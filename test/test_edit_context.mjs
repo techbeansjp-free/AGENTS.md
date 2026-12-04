@@ -22,20 +22,23 @@ const state=t=>{const dir=tempDir('asc-edit-context-');t.after(()=>fs.rmSync(dir
 test('(a) Edit/Write/MultiEdit: the section of the path, once per section per session; ASC/Host files, outside paths and no session give nothing',t=>{
  const opts=state(t);
  const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
- assert.equal(first.section,'implementation');
- assert.deepEqual(first.sections,['implementation',...['writing','writing-facts','writing-review']],'a document: the general section and the writing rules (#2076)');
+ assert.equal(first.section,'writing');
+ assert.deepEqual(first.sections,['writing','writing-facts','writing-review'],'a document: only the writing rules, no build or tests (#2076)');
  const code=editContext({session_id:'p',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts);
  assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
- const cc=ctx(code.output).additionalContext;
- const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+ const c=ctx(code.output),cc=c.additionalContext,impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
- assert(c.additionalContext.includes('\n'+sectionText(impl,'実装と検証の実行')+'\n\n'),'the whole section text');
+ assert(cc.includes('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
- assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行/);
- assert.match(c.additionalContext,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
- assert.deepEqual(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).sections,['precheck'],'same section, same session: once (code adds only the common check)');
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath src\/a\.mjs/);
+ const fc=ctx(first.output).additionalContext;
+ assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\n/,'a document first: the line comes with the writing rules');
+ assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
+ const later=editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts);
+ assert.deepEqual(later.sections,['precheck','implementation'],'code after a document: the common and the general section');
+ assert(!ctx(later.output).additionalContext.startsWith('変更を伴う作業のASCの手順'),'the line once per session');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/y.mjs'}},opts).output,'','then nothing');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
  assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
@@ -94,6 +97,8 @@ test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, 
  for(const c of ["python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nE",'echo x > "$OUT"','patch -p1 < fix.diff','git apply fix.diff','cd "$DIR" && echo > a.ts','bash -c "$CMD"'])
   assert.deepEqual(bash(c),{trigger:'write',paths:[],unknown:true},c);
  assert.equal(sectionFor([]).id,'implementation');
+ assert.equal(sectionFor(['README.md']).id,'writing','documents only: the writing rules, not an error (#2076)');
+ assert.equal(sectionFor(['docs/img/flow.png']),undefined);
 });
 
 test('(c) review fixes: python open() with a nested first argument, comparison followed by a write, expansion-only sh -c, perl -lpi',()=>{
@@ -209,6 +214,12 @@ test('a subagent (agent_id) gets each section once itself; the ASC entry line co
  assert.equal(write({agent_id:'agent-2'},'src/c.ts').section,'implementation','another subagent');
  const start=editContext({session_id:'n',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts'}},opts);
  assert.match(ctx(start.output).additionalContext,/^ASCの案内/,'start names the Skill itself');
+ // A start of documents only gives only the writing rules (#2076); the change of code after it still has no entry line.
+ const docStart=editContext({session_id:'d',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}},opts);
+ assert.deepEqual(docStart.sections,['writing','writing-facts','writing-review']);
+ const after=editContext({session_id:'d',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/src/a.ts'}},opts);
+ assert.deepEqual(after.sections,['precheck','implementation']);
+ assert.match(ctx(after.output).additionalContext,/^ASCの案内/,'no entry line after start');
 });
 
 test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{
@@ -218,7 +229,8 @@ test('start names where the matching sections are (path, headings, bytes; not th
  const text=fs.readFileSync(g.path,'utf8');
  assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
  assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
- assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['実装と検証の実行']);
+ assert.equal(startGuidance(['docs/db/tables.md']).sections,undefined,'documents only: no section of implementation.md (#2076)');
+ assert.deepEqual(startGuidance(['docs/db/tables.md','src/a.mjs']).sections,['変更前の確認','実装と検証の実行'],'mixed: code decides');
  // Both shapes of start's output: an ordinary directory, and a dedicated worktree (the main use). The repository
  // checkout itself is not used: in CI it is not a dedicated worktree, which start refuses.
  const base=tempDir('asc-start-guidance-');
@@ -250,10 +262,10 @@ test('every section is in the packaged reference whole and within the limit, so 
  }
 });
 
-test('the sections of paths: tests before boundaries, stored-data shapes, and documents give only the common ones',()=>{
+test('the sections of paths: tests before boundaries, stored-data shapes, and documents give none of these (#2076)',()=>{
  // The writing sections (#2076) are tested on their own below.
  const ids=paths=>sectionsFor(paths).filter(s=>!s.writing).map(s=>s.id);
- const P=['precheck'],I=['implementation'];
+ const P=['precheck'],I=['implementation'],D=[];
  const code=[...P,...I],test_=[...P,'test',...I],ui=[...P,'boundary',...I],stored=[...P,'storage','boundary',...I];
  // [paths, sections, why]
  const cases=[
@@ -290,25 +302,26 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['package.json'],code],[['pnpm-lock.yaml'],code],[['pyproject.toml'],code],[['go.mod'],code],[['Gemfile'],code],
   [['Cargo.toml'],code],[['pom.xml'],code],[['build.gradle.kts'],code],[['docs/package.json'],code,'the docs site manifest'],
   [['src/docs/generator.ts'],code,'code under a docs directory'],[['docs/conf.py'],code],
-  [['docs/db/tables.md','README.md'],I,'documents only: no common check'],[['LICENSE.txt'],I],[['docs/img/flow.png'],I],[['doc/api.rst'],I],
+  [['docs/db/tables.md','README.md'],D,'documents only: no common check, no build or tests'],[['LICENSE.txt'],D],[['docs/img/flow.png'],D],[['doc/api.rst'],D],
+  [['docs/report-users-api.md','src/a.mjs'],code,'documents with code: the code decides'],[['README.md','tests/a.mjs'],test_],[['docs/x.md','package.json'],code],
   [['docs/swagger.yaml'],ui,'swaggo writes the API contract under docs/'],[['docs/openapi.json'],ui],[['app/views/docs/index.html.erb'],ui],[['src/components/docs/Sidebar.css'],ui],
   [['requirements/base.txt'],code,'requirements directory'],[['requirements/production.in'],code],
   [['src/main/java/com/x/MyResourceSpec.java'],code,'a Kubernetes spec class'],[['src/PodSpec.kt'],code],[['src/DeploymentSpec.cs'],code],
   [['test/UserSpec.groovy'],test_],[['src/UserSpec.scala'],test_],[['api/api_spec.yaml'],ui,'not an RSpec file'],[['config/api_spec.yaml'],code],
   [['test/fixtures/schema.graphql'],test_,'a fixture, not the contract'],[['src/test/proto/x.proto'],test_],[['tests/fixtures/openapi.json'],test_],
   [['pkg/testdata/golden.txt'],test_,'Go golden file'],[['test/fixtures/expected.md'],test_],[['app/fixtures/initial.json'],code,'Django seed data outside tests'],
-  [['docs/_layouts/default.html'],I,'a docs site page at the top'],[['docs/assets/css/style.scss'],I],[['docs/index.html'],I],
-  [['src/views/page.hbs'],ui],[['docs/requirements/login.txt'],I,'a requirements document'],[['docs/constraints/limits.txt'],I],
+  [['docs/_layouts/default.html'],D,'a docs site page at the top'],[['docs/assets/css/style.scss'],D],[['docs/index.html'],D],
+  [['src/views/page.hbs'],ui],[['docs/requirements/login.txt'],D,'a requirements document'],[['docs/constraints/limits.txt'],D],
   [['cypress/fixtures/schema.graphql'],test_],[['cypress/fixtures/expected.md'],test_],[['e2e/fixtures/out.md'],test_],
   [['src/test/resources/expected.txt'],test_,'Maven test resources'],[['tests/data/expected.txt'],test_],
   [['backend/requirements/base.txt'],code,'monorepo requirements'],[['docs/requirements.txt'],code,'the docs build manifest'],
-  [['src/main/resources/spec/openapi.yaml'],ui,'resources above spec/ is not test data'],[['docs/spec/data/retention.md'],I],[['data/test/README.md'],I],
+  [['src/main/resources/spec/openapi.yaml'],ui,'resources above spec/ is not test data'],[['docs/spec/data/retention.md'],D],[['data/test/README.md'],D],
   [['config/database.yml.erb'],code,'a config template is not UI'],[['generators/app/templates/package.json.ejs'],code],
   [['src/templates/page.hbs'],ui,'a page template'],[['src/Page.astro'],ui],[['lib/mail/welcome.html.erb'],ui],
   [['e2e/schema.graphql'],test_,'an API contract under a test directory'],[['src/__mocks__/api.proto'],test_],
   [['packages/site/docs/index.html'],ui,'a docs/ not at the top'],
-  [['test/fixtures/docs/guide.md'],test_,'docs/ inside test data'],[['__tests__/__fixtures__/docs/config.json'],test_],[['specs/requirements/login.txt'],I],
-  [['test/fixtures/docs/spec/data/expected.md'],test_],[['test/fixtures/docs/spec/sample.json'],test_],[['src/__snapshots__/openapi.json'],test_,'an API contract in snapshots'],[['packages/docs/test/fixtures/a.md'],I],
+  [['test/fixtures/docs/guide.md'],test_,'docs/ inside test data'],[['__tests__/__fixtures__/docs/config.json'],test_],[['specs/requirements/login.txt'],D],
+  [['test/fixtures/docs/spec/data/expected.md'],test_],[['test/fixtures/docs/spec/sample.json'],test_],[['src/__snapshots__/openapi.json'],test_,'an API contract in snapshots'],[['packages/docs/test/fixtures/a.md'],D],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];
@@ -329,11 +342,15 @@ test('all matching sections are given once each: later writes add only the new o
  assert.equal(write('docs/y.md').output,'');
 });
 
-test('documents first: the common check comes with the first change of code, once',t=>{
+test('documents first: the common and the general section come with the first change of code, once (#2076)',t=>{
  const opts=state(t);
  const write=file=>editContext({session_id:'f',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
- assert.deepEqual(write('docs/a.md').sections,['implementation',...['writing','writing-facts','writing-review']]);
- assert.deepEqual(write('src/a.mjs').sections,['precheck']);
+ const doc=write('docs/a.md');
+ assert.deepEqual(doc.sections,['writing','writing-facts','writing-review'],'a document: only the writing rules');
+ assert(!ctx(doc.output).additionalContext.includes('implementation.md#'),'no section of implementation.md for a document');
+ assert.equal(write('docs/b.png').output,'','a non-text document: nothing');
+ assert.deepEqual(write('src/a.mjs').sections,['precheck','implementation']);
+ assert.equal(write('src/b.mjs').output,'');
 });
 
 // #2076: the rules for text people read come at the scenes of writing (a text document, a commit, a PR) and never with
@@ -386,7 +403,7 @@ test('a code-only session gets no writing rules; its first commit gets them once
 
 test('start names where the writing rules are for documents (Hosts without the hook read them there)',()=>{
  const g=startGuidance(['README.md']);
- assert.deepEqual(g.sections,['実装と検証の実行']);
+ assert.deepEqual(Object.keys(g),['writing'],'documents only: the writing rules, no section of implementation.md (#2076)');
  assert.deepEqual(g.writing.sections,['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる']);
  assert.match(g.writing.path,/skills\/work-coordination\/SKILL\.md$/);
  assert.equal(startGuidance(['src/a.mjs']).writing,undefined,'code: no writing rules');
@@ -397,4 +414,23 @@ test('a commit first does not take the ASC entry line from the first change of f
  const run=(tool_name,tool_input)=>editContext({session_id:'m1',cwd:'/w',tool_name,tool_input},opts);
  assert(!ctx(run('Bash',{command:'git commit -m x'}).output).additionalContext.includes('ASCの手順（作業場所の決定'));
  assert.match(ctx(run('Edit',{file_path:'/w/src/a.mjs'}).output).additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は/);
+});
+
+test('a start of documents with no new section still marks the entry line given (commit, start of documents, code)',t=>{
+ const opts=state(t);
+ const run=(tool_name,tool_input)=>editContext({session_id:'m2',cwd:'/w',tool_name,tool_input},opts);
+ assert.deepEqual(run('Bash',{command:'git commit -m x'}).sections,WRITING_IDS);
+ assert.equal(run('Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}).output,'','the writing rules are given already');
+ const code=run('Edit',{file_path:'/w/src/a.mjs'});
+ assert.deepEqual(code.sections,['precheck','implementation']);
+ assert.match(ctx(code.output).additionalContext,/^ASCの案内/,'start named the Skill: no entry line');
+});
+
+test('a write of a document next to a write whose path is not static counts as more than documents',t=>{
+ assert.deepEqual(bash('printf x > docs/a.md; printf x > "$TARGET"'),{trigger:'write',paths:['docs/a.md'],unknown:true});
+ assert.deepEqual(bash('printf x > docs/a.md'),{trigger:'write',paths:['docs/a.md'],unknown:false});
+ const opts=state(t);
+ const run=command=>editContext({session_id:'u',cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
+ assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','implementation',...WRITING_IDS]);
+ assert.deepEqual(editContext({session_id:'u2',cwd:'/w',tool_name:'Bash',tool_input:{command:'printf x > docs/a.md'}},opts).sections,WRITING_IDS,'documents only: the writing rules only');
 });

@@ -1,0 +1,15 @@
+{
+ "schema": "asc-2067f-x1-hook-check/v1",
+ "hook": "node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :",
+ "apply": {
+  "command": "terraform apply",
+  "exit": 0,
+  "decision": "ask"
+ },
+ "version": {
+  "command": "terraform version",
+  "exit": 0,
+  "decision": null
+ },
+ "pass": true
+}
