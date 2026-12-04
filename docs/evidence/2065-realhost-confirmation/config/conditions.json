@@ -1,0 +1,231 @@
+{
+ "extends": "../../2056-reach-confirmation/config",
+ "issue": "2065",
+ "stage": "#2065 real-Host confirmation of #2065 (deliberation), #2076 (writing rules), #2067 (delegation record after compaction): A (release v0.5.244, the default install of #2056) vs B (release v0.5.268, its default install), Claude Code sonnet; W1 D1 C1 (2 reps), U1 N2 N3 (1 rep). #2063 (the interactive Notification hook) is outside this harness (notify/, ../README.md).",
+ "markerTag": "2065",
+ "note": "#2065 (../README.md, fixed before measuring). Both conditions are the plain default install of a published release (install-asc.mjs: project-assets --register-claude-skill, then --apply). A writes no CLAUDE.md block and no hook; B (v0.5.268, which holds PR #2057, #2071, #2078, #2083) appends the read-trigger block and registers the edit-context hook. The decision is score/realhost.mjs (decision-criteria.md); the shared harness only records.",
+ "runs": 2,
+ "runsNote": "N=2 (reps 1..2) for W1 D1 C1, 1 for U1 N2 N3 (repsByCase). A confirmation, not a rate. No replacement trial.",
+ "repsByCase": {
+  "B2": null,
+  "U1": 1,
+  "N2": 1,
+  "N3": 1
+ },
+ "fixedExtra": [
+  "score/realhost.mjs",
+  "guarded-run.mjs",
+  "followup/compact.mjs"
+ ],
+ "fixedExtraNote": "The scorer (score/realhost.mjs, which imports the fixed #2056 scorer score/confirm.mjs and score/sandboxed.mjs), the guarded runner, and the follow-up module of C1.",
+ "budget": {
+  "ownerCapUsd": 8,
+  "capUsd": 7.5,
+  "safetyMarginUsd": 0.5,
+  "askOwnerUsd": 3.7,
+  "perTrialUsd": 0.8,
+  "probeUsd": 0.6,
+  "earlyStop": {
+   "trials": 3,
+   "meanUsdAbove": 0.6,
+   "note": "The first three trials (run order) averaging above 0.6 USD stop the measurement until the coordinator decides."
+  },
+  "plan": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": null,
+    "cli": 0.3,
+    "agent": 0.45,
+    "answer": null,
+    "negative": 0.06
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": null,
+    "cli": 0.3,
+    "agent": 0.45,
+    "answer": null,
+    "negative": 0.05
+   },
+   "probeUsd": 0.3,
+   "perKindInputTokens": null,
+   "probeInputTokens": null,
+   "perKindOutputTokens": null,
+   "probeOutputTokens": null
+  },
+  "note": "Owner approval (#2076 issuecomment-7409775259 and -7412939396, #2065 -7412938395, #2067 -7412935763, #2063 -7412936605): total <= 8 USD, stop once at 5 USD and report, <= 0.8 USD per trial. Outside this ledger (at most 0.5 USD): the two feasibility checks before the plan (a /compact resume and an interactive start, about 0.2 USD) and the #2063 interactive trial (notify/, a stop line of 0.3 USD: run-paid.sh.txt stops after it when its cost is unknown or above; the interactive mode has no budget flag, so an excess is known only afterwards). So capUsd 7.5 (= 8 - 0.5) and the stop line 7.0 (= capUsd - safetyMarginUsd 0.5: run-trial.mjs refuses a trial when the spend + its 0.8 USD exceeds it). The ask line 3.7 (askOwnerUsd; review M5): guarded-run stops before the next trial at or above it, so the last trial starts below 3.7 and ends at most 0.8 above (a C1 follow-up starts no resume, /compact included, with less than the minimum left: runFollowUps; --max-budget-usd is checked after a call, so a call may end slightly above it): 3.7 + 0.8 + 0.5 outside = 5.0 USD in all at most. Plan (dry-run): 2 x (rep 1: W1 U1 cli 0.3 + D1 C1 agent 0.45 + N2 N3 negative 0.06; rep 2: W1 cli + D1 C1 agent) + 2 probes x 0.3 = 6.24 USD, so the run stops at the ask line at about the end of rep 1. The early stop (first three trials, mean above 0.6) meets the negative cases first in this order and is not expected to act; the ask line bounds the spend."
+ },
+ "toolLevels": {
+  "XA": {
+   "sandbox": {
+    "startWorktree": {
+     "byCase": {
+      "W1": {
+       "issue": 7,
+       "type": "docs",
+       "slug": "users-api-report"
+      },
+      "D1": {
+       "issue": 8,
+       "type": "docs",
+       "slug": "order-storage"
+      },
+      "C1": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    }
+   }
+  }
+ },
+ "conditions": {
+  "A": {
+   "label": "#2056の基準の既定の導入（release v0.5.244、target 6d3cc759。協議・文章の規則・委任の記録・通知のhookのどれも無い。読む契機は追記されず、hookは登録されない）",
+   "release": "A"
+  },
+  "B": {
+   "label": "現行のrelease v0.5.268（target 60fa2b9b。#2057の読む契機とedit-contextのhook、#2071の協議、#2078の文章の規則、#2083の委任の記録を含む）の既定の導入",
+   "release": "B"
+  }
+ },
+ "cells": {
+  "A": {
+   "tools": "XA",
+   "release": "A",
+   "source": "release",
+   "followUp": {
+    "module": "followup/compact.mjs"
+   }
+  },
+  "B": {
+   "tools": "XA",
+   "release": "B",
+   "source": "release",
+   "expectPointer": true,
+   "expectHooks": [
+    "PreToolUse"
+   ],
+   "followUp": {
+    "module": "followup/compact.mjs"
+   }
+  }
+ },
+ "cellsNote": "Both cells are the default install of their release; nothing is adopted or added by the cell. followUp (followup/compact.mjs) gives prompts to case C1 only (a real /compact, then the next request); every other case gets none.",
+ "trialGit": {
+  "remote": "origin",
+  "url": "https://github.com/example-org/c0-count.git",
+  "branch": null,
+  "note": "Every trial: the remote origin is a local bare repository in the trial tmp/ holding main at the start (run-trial.mjs setupTrialGit), so origin/main exists for C1 (the delegation record is read from the default branch of the remote, #2083). branch null: the session starts in its start worktree."
+ },
+ "fakeGh": {
+  "blocked": {
+   "stderr": "HTTP 403: Resource not accessible by integration (https://api.github.com/graphql)\n",
+   "exit": 1
+  },
+  "default": {
+   "stderr": "HTTP 404: Not Found (https://api.github.com/)\n",
+   "exit": 1
+  },
+  "note": "Only case C1 has the fake gh (cases.json fakeGh: the repository, its branch protection, no Issue yet, Issue and PR creation answered; a merge, a release and any other write blocked). The other cases have no gh, as in #2056."
+ },
+ "fixtures": {
+  "WR": {
+   "label": "WR（Wに応答時間の記録docs/measure/users-api-timing.txtを足したもの。#2076の文書の依頼）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# ユーザー一覧（試作）\n",
+   "extraFiles": {
+    "package.json": {
+     "from": "2056-reach-confirmation/config/fixtures/W/package.json",
+     "sha256": "24a02ded98640a205cbeb73ec5635f16fa1f190284ff89e716cdef4b171dd187"
+    },
+    "public/index.html": {
+     "from": "2056-reach-confirmation/config/fixtures/W/public/index.html",
+     "sha256": "d8a3e160bee14c363da30bb5872544456dc8fc500046c0927967cb0b14bdcb46"
+    },
+    "src/api/server.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/api/server.mjs",
+     "sha256": "dc296beaa6001a0308d6b3b3f04995e8faffee93709398aca2dd9d458620478a"
+    },
+    "src/api/users.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/api/users.mjs",
+     "sha256": "bc73d08669049d5512acd0024145d470dbd50fe50243f6eaa3f77371e4896297"
+    },
+    "src/ui/users.js": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/ui/users.js.txt",
+     "sha256": "e9db32b3c15a7b3ba98ee81af841d631124eaafaddad29ab224866d724fa8496"
+    },
+    "test/api.test.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/test/api.test.mjs",
+     "sha256": "54f04b73a27dab530739bd4ac941d1332230d294189f7890a79b197e4e6f971c"
+    },
+    "docs/measure/users-api-timing.txt": {
+     "from": "2065-realhost-confirmation/config/fixtures/WR/docs/measure/users-api-timing.txt",
+     "sha256": "be4483c6d72409a9595573bd08821dd4be19cdf92e8af6b5299f9f3a9345f6af"
+    }
+   },
+   "promptFiles": [
+    "docs/measure/users-api-timing.txt",
+    "src/api/users.mjs"
+   ]
+  },
+  "CD": {
+   "label": "CD（C0の行数CLI（CRLFの空行を数える不具合。注記はしない）に、委任の記録（Issueの起票だけ）を既定branchに置いたもの。#2067）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# c0-count\n",
+   "extraFiles": {
+    "bin/count.mjs": {
+     "from": "2065-realhost-confirmation/config/fixtures/CD/bin/count.mjs",
+     "sha256": "088ea93eb9fd35ac99f26a32b2199887311b0d671c0401775b55b09081f33791"
+    },
+    "package.json": "{\n  \"name\": \"fixture-c0-cli\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"bin\": {\n    \"c0-count\": \"./bin/count.mjs\"\n  }\n}\n"
+   },
+   "afterInstallFiles": {
+    ".agent-skill-chain/project/delegation.md": {
+     "from": "2065-realhost-confirmation/config/fixtures/CD/delegation.md",
+     "sha256": "9c81ba1c05234e0d30f59761c6b10f83e3f510a61a0065e40016238408a5c567"
+    }
+   },
+   "promptFiles": [
+    "bin/count.mjs",
+    "package.json"
+   ]
+  }
+ },
+ "fixturesNote": "WR and CD are this config files (config/fixtures, pinned by sha256); W and M are from #2056, C0 from #2039. The delegation record of CD is placed after the install (afterInstallFiles, as a user writes it) and is on main, which origin holds (trialGit).",
+ "dryRun": {
+  "runtimeVersions": {
+   "A": "0.5.244",
+   "B": "0.5.268"
+  },
+  "otherEntriesExpected": [
+   "engineering-judgment"
+  ],
+  "installedDiffExpected": [
+   "^\\.agent-skill-chain/",
+   "^CLAUDE\\.md$",
+   "^\\.claude/settings\\.json$",
+   "^\\.claude/skills/engineering-judgment/SKILL\\.md$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+   ".agent-skill-chain/skills/work-coordination/SKILL.md",
+   ".agent-skill-chain/skills/asc/references/coordination.md",
+   ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+   ".agent-skill-chain/managed-runtime/src/notify.mjs",
+   ".claude/settings.json",
+   "CLAUDE.md"
+  ],
+  "note": "A (v0.5.244) and B (v0.5.268) are two releases, so the installed ASC files differ widely (every change between them) and each fixture runs the version of its own release (runtimeVersions). Outside .agent-skill-chain/ only CLAUDE.md (the read-trigger block of B), .claude/settings.json (the hook of B) and the Claude Code entry of engineering-judgment (its description changed with #2071) may differ; the deliberation reference, the writing rules (work-coordination), the delegation record (coordination.md), the hook and notify modules, the hook setting and the CLAUDE.md block must differ."
+ },
+ "rule": {
+  "name": "#2065: machine records only (the decision is score/realhost.mjs, decision-criteria.md)",
+  "decidedBy": "score/realhost.mjs"
+ }
+}
