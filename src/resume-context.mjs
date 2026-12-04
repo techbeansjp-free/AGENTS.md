@@ -51,7 +51,9 @@ export function markedFiling(record){
   const item=/^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line.trim());
   if(!item||!item[1].includes(MARK))continue;
   const at=item[1].indexOf(MARK),operation=operationOf(item[1].slice(0,at)),condition=item[1].slice(at+MARK.length).replace(/^\s*[:：]\s*/,'');
-  if(FILING.test(operation))filing.push(`${operation}: 「${oneLine(condition)}」`);else others++;
+  // A struck-through item (~~...~~) is not in force, and a second mark on the line means it names more than filing.
+  const struck=/^\s*~~/.test(item[1]),again=condition.includes(MARK);
+  if(FILING.test(operation)&&!struck&&!again)filing.push(`${operation}: 「${oneLine(condition)}」`);else others++;
  }
  return {filing,others};
 }
