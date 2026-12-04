@@ -60,6 +60,7 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
   - 1（load average約556、記録では555.8〜556.2）：全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms。
   - 3（load average 33.9〜38.1、8 CPU）：全体p50 122.5 ms・p95 229.4 ms、空のNodeの起動p50 116.9 ms・p95 130.6 ms、同じprocessの`editContext`はp50 0.7 ms・p95 1.2 ms。
 - 3を負荷の低い時に測った値は無い。直しはBashのcommandの字句解析の分岐だけで、同じprocessの処理は1 ms前後なので、2との差は起動の時間（負荷）によると推定する。測っていないので、出荷するcodeの合格線5は確かめていない。
+- 4（出荷するcode、HEAD `6aee89107`、2026-12-04 09:39 JST、[results/latency-shipped-head-6aee891.json](config/results/latency-shipped-head-6aee891.json)、300起動）：load average 144.2→89.7（8 CPU、計測前は終了後の`uptime`でも83〜144と高いまま）。全体p50 191.2 ms・p95 434.4 ms、空のNodeの起動p50 95.1 ms・p95 124.2 ms、同じprocessの`editContext`はp50 1.0 ms・p95 2.6 ms。**合格線5（p95 100 ms以下）の判定には使えない**（負荷が高く、空のNodeの起動だけでp95が線を超える。上の3と同じ理由）。この計測は測定時点で負荷が下がるのを待たずに行った。判定に使う計測（2）を出荷するcodeの計測に置き換えるかどうかは、ownerの確認事項として別に決めている。
 
 ### #2028の試行の記録での再生（測定ではない）
 
