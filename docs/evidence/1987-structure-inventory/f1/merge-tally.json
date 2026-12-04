@@ -1,7 +1,9 @@
 {
- "schema": "asc-1987-f1-merge-tally/v2",
+ "schema": "asc-1987-f1-merge-tally/v3",
  "until": "2026-12-04T01:20:00.000Z",
  "windowMinutes": 180,
+ "beforeWindowMinutes": 360,
+ "filesWithBash": 543,
  "directMergeCalls": 135,
  "directWithoutPrNumber": 10,
  "directErrorResult": 11,
@@ -51,15 +53,14 @@
  "all": {
   "n": 126,
   "mergeCheckBefore": 24,
-  "threadCheckBefore": 123,
-  "revocationBefore": 99,
+  "threadCheckBefore": 122,
+  "revocationBefore": 98,
   "matchHead": 122,
   "admin": 0,
   "afterMergeCheck": 21,
   "postMergeCheck": 27,
   "ffSync": 123,
   "worktreeRemove": 120,
-  "anySyncAfter": 125,
   "via": {
    "direct": 91,
    "direct-loop": 9,
@@ -198,15 +199,14 @@
  "preMergeCheck": {
   "n": 103,
   "mergeCheckBefore": 1,
-  "threadCheckBefore": 100,
-  "revocationBefore": 76,
+  "threadCheckBefore": 99,
+  "revocationBefore": 75,
   "matchHead": 102,
   "admin": 0,
   "afterMergeCheck": 1,
   "postMergeCheck": 4,
   "ffSync": 102,
   "worktreeRemove": 101,
-  "anySyncAfter": 102,
   "via": {
    "direct": 86,
    "direct-loop": 9,
@@ -330,7 +330,6 @@
   "postMergeCheck": 23,
   "ffSync": 21,
   "worktreeRemove": 19,
-  "anySyncAfter": 23,
   "via": {
    "direct": 5,
    "direct-loop": 0,
@@ -626,7 +625,7 @@
    "era": "pre-merge-check",
    "inSubagent": false,
    "mergeCheckBefore": false,
-   "threadCheckBefore": true,
+   "threadCheckBefore": false,
    "revocationBefore": false,
    "matchHead": true,
    "admin": false,
@@ -1086,7 +1085,7 @@
    "inSubagent": false,
    "mergeCheckBefore": false,
    "threadCheckBefore": true,
-   "revocationBefore": true,
+   "revocationBefore": false,
    "matchHead": true,
    "admin": false,
    "afterMergeCheck": false,
@@ -2526,8 +2525,8 @@
   }
  ],
  "sources": {
-  "files": 1242,
-  "sessionGroups": 593,
+  "files": 1250,
+  "sessionGroups": 601,
   "subagentFiles": 649,
   "ledger": "scratchpad of the coordinator session (path not recorded)"
  }

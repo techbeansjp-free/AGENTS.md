@@ -11,28 +11,18 @@
    "unitBytes": 10482,
    "excludedUnits": [],
    "M": 2,
-   "E": 7,
-   "N": 49,
-   "mixed": 8,
-   "core": 29,
+   "E": 5,
+   "N": 51,
+   "mixed": 10,
+   "core": 34,
    "x1887": 15,
    "nocli": 2,
    "shareCountMOnly": 3.4,
-   "shareCountME": 15.5,
-   "shareBytesME": 14.5,
+   "shareCountME": 12.1,
+   "shareBytesME": 10.2,
    "shareCountLiberal": 29.3,
    "shareBytesLiberal": 37.3,
    "movable": [
-    {
-     "id": 15,
-     "cls": "E",
-     "bytes": 158
-    },
-    {
-     "id": 23,
-     "cls": "M",
-     "bytes": 87
-    },
     {
      "id": 28,
      "cls": "E",
@@ -42,11 +32,6 @@
      "id": 50,
      "cls": "E",
      "bytes": 45
-    },
-    {
-     "id": 51,
-     "cls": "E",
-     "bytes": 289
     },
     {
      "id": 52,
@@ -59,8 +44,10 @@
      "bytes": 136
     }
    ],
-   "movableBytes": 952,
+   "movableBytes": 418,
    "upperBoundBytes": 3914,
+   "unlockedBytes": 3832,
+   "unlockedMergeOnlyBytes": 1723,
    "verbatim1887": [
     {
      "id": 10,
@@ -226,6 +213,8 @@
    "movable": [],
    "movableBytes": 0,
    "upperBoundBytes": 92,
+   "unlockedBytes": 297,
+   "unlockedMergeOnlyBytes": 297,
    "verbatim1887": []
   },
   {
@@ -236,16 +225,16 @@
    "units": 28,
    "unitBytes": 3776,
    "excludedUnits": [],
-   "M": 2,
+   "M": 1,
    "E": 4,
-   "N": 22,
-   "mixed": 4,
+   "N": 23,
+   "mixed": 5,
    "core": 5,
    "x1887": 1,
    "nocli": 1,
-   "shareCountMOnly": 7.1,
-   "shareCountME": 21.4,
-   "shareBytesME": 29.8,
+   "shareCountMOnly": 3.6,
+   "shareCountME": 17.9,
+   "shareBytesME": 27.1,
    "shareCountLiberal": 35.7,
    "shareBytesLiberal": 51.5,
    "movable": [
@@ -258,11 +247,6 @@
      "id": 6,
      "cls": "M",
      "bytes": 501
-    },
-    {
-     "id": 21,
-     "cls": "M",
-     "bytes": 101
     },
     {
      "id": 23,
@@ -280,8 +264,10 @@
      "bytes": 78
     }
    ],
-   "movableBytes": 1126,
+   "movableBytes": 1025,
    "upperBoundBytes": 1946,
+   "unlockedBytes": 3147,
+   "unlockedMergeOnlyBytes": 3147,
    "verbatim1887": [
     {
      "id": 7,
@@ -320,24 +306,19 @@
     36,
     37
    ],
-   "M": 6,
-   "E": 1,
-   "N": 18,
+   "M": 5,
+   "E": 0,
+   "N": 20,
    "mixed": 3,
    "core": 1,
    "x1887": 0,
    "nocli": 1,
-   "shareCountMOnly": 24,
-   "shareCountME": 28,
-   "shareBytesME": 29.6,
-   "shareCountLiberal": 40,
-   "shareBytesLiberal": 59.9,
+   "shareCountMOnly": 20,
+   "shareCountME": 20,
+   "shareBytesME": 26.5,
+   "shareCountLiberal": 32,
+   "shareBytesLiberal": 56.8,
    "movable": [
-    {
-     "id": 9,
-     "cls": "M",
-     "bytes": 77
-    },
     {
      "id": 10,
      "cls": "M",
@@ -360,25 +341,22 @@
     },
     {
      "id": 18,
-     "cls": "E",
-     "bytes": 117
-    },
-    {
-     "id": 20,
      "cls": "M",
-     "bytes": 35
+     "bytes": 117
     }
    ],
-   "movableBytes": 1063,
-   "upperBoundBytes": 2149,
+   "movableBytes": 951,
+   "upperBoundBytes": 2037,
+   "unlockedBytes": 3548,
+   "unlockedMergeOnlyBytes": 3548,
    "verbatim1887": []
   }
  ],
  "allMergeRelated": {
   "units": 114,
-  "ME": 22,
-  "M": 10,
-  "shareCountME": 19.3,
-  "shareCountMOnly": 8.8
+  "ME": 17,
+  "M": 8,
+  "shareCountME": 14.9,
+  "shareCountMOnly": 7
  }
 }

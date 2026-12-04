@@ -3,7 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unitsOf} from './split-sentences.mjs';
 import {classify} from './classify.mjs';
-import {signalsOf, splitAtMerge, tally} from './tally-merge.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {signalsOf, splitAtMerge, tally, ledgerOf} from './tally-merge.mjs';
 
 test('units: table rows are units, 。 inside （） and code spans does not split', () => {
   const md = '## H\n\n前の文（括弧。中）である。`a。b`も一つ。\n\n| 段 | 範囲 |\n| --- | --- |\n| 既定 | しない。続き |\n\n## 次\n外';
@@ -19,8 +22,12 @@ test('classify: fails when the section changed after classification', () => {
 test('classify: shares, movable excludes core and #1887 units', () => {
   const md = '## H\nA。BB。CCC。';
   const bytes = Buffer.byteLength(md);
-  const spec = {base: 'x', sections: [{file: 'f', heading: 'H', primary: true, units: 3, sectionBytes: bytes, rows: [[1, 'M', [], ''], [2, 'E', ['x9'], ''], [3, 'N', ['mixed'], '']]}]};
+  const sha = unitsOf(md, 'H').units.map((u) => u.sha);
+  const spec = {base: 'x', sections: [{file: 'f', heading: 'H', primary: true, units: 3, sectionBytes: bytes, rows: [[1, 'M', [], '', sha[0]], [2, 'E', ['x9'], '', sha[1]], [3, 'N', ['mixed'], '', sha[2]]]}]};
   const s = classify(spec, () => md).sections[0];
+  // A same-length edit of a unit is caught by its sha256 prefix.
+  assert.throws(() => classify(spec, () => md.replace('BB', 'XX')), /changed/);
+  assert.throws(() => classify({...spec, sections: [{...spec.sections[0], rows: [...spec.sections[0].rows, [9, 'N', [], '', 'x']]}]}, () => md), /out-of-range/);
   assert.equal(s.shareCountME, 66.7);
   assert.equal(s.movableBytes, Buffer.byteLength('A。'));
   assert.equal(s.verbatim1887.length, 1);
@@ -48,4 +55,26 @@ test('tally: a merge call counts only when GitHub merged that PR right after it'
   assert.equal(out.all.n, 1);
   assert.equal(out.all.mergeCheckBefore, 1); assert.equal(out.all.ffSync, 1); assert.equal(out.all.worktreeRemove, 1); assert.equal(out.all.threadCheckBefore, 1);
   assert.equal(out.directUnmatched, 1);
+});
+
+test('ledger: the merge-check output counts only for the merged HEAD and before mergedAt', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'f1-ledger-'));
+  const mc = (head, at) => JSON.stringify({mode: 'before-merge', passed: true, head, observedAt: at, items: [{name: 'threads', status: 'pass'}, {name: 'revocation', status: 'pass'}]});
+  fs.writeFileSync(path.join(dir, 'mc1.json'), mc('a'.repeat(40), '2026-12-03T00:00:00Z'));
+  fs.writeFileSync(path.join(dir, 'mc2.json'), mc('b'.repeat(40), '2026-12-03T00:00:00Z'));
+  fs.writeFileSync(path.join(dir, 'pmc1.json'), JSON.stringify({passed: false}));
+  fs.writeFileSync(path.join(dir, 'ship1.log'), '{"after":true}\n+ git -C r merge --ff-only --no-overwrite-ignore x\n');
+  const ok = ledgerOf(dir, '1', {head: 'a'.repeat(40), mergedAt: Date.parse('2026-12-03T00:01:00Z')});
+  assert.equal(ok.mergeCheckBefore, true); assert.equal(ok.threadCheckBefore, true); assert.equal(ok.postMergeCheck, true); assert.equal(ok.postMergeCheckPassed, false);
+  assert.equal(ok.afterMergeCheck, true); assert.equal(ok.ffSync, true); assert.equal(ok.worktreeRemove, false);
+  assert.equal(ledgerOf(dir, '2', {head: 'c'.repeat(40), mergedAt: Date.parse('2026-12-03T00:01:00Z')}).mergeCheckBefore, false);
+  assert.equal(ledgerOf(dir, '1', {head: 'a'.repeat(40), mergedAt: Date.parse('2026-12-02T00:00:00Z')}).mergeCheckBefore, false);
+  fs.rmSync(dir, {recursive: true});
+});
+
+test('tally: a check older than the before-window does not count', () => {
+  const line = (t, c) => JSON.stringify({type: 'assistant', timestamp: t, message: {content: [{type: 'tool_use', id: t, name: 'Bash', input: {command: c}}]}});
+  const text = [line('2026-12-02T00:00:00Z', 'node bin/asc-v05.mjs merge-check o/r 2100 --head h --base main --reviewed h'), line('2026-12-02T08:00:00Z', 'gh pr merge 2100 --merge --match-head-commit h')].join('\n');
+  const out = tally({sources: [{file: 'a', sub: false, group: 'g'}], prs: [{number: 2100, mergedAt: '2026-12-02T08:00:05Z'}], until: Date.parse('2026-12-04T00:00:00Z'), windowMs: 3600_000, read: () => text});
+  assert.equal(out.all.n, 1); assert.equal(out.all.mergeCheckBefore, 0);
 });

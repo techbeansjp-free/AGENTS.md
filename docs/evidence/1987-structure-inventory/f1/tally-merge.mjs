@@ -13,6 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {unquote, GH_MERGE, projectKeyOf} from '../../1967-real-usage/aggregate.mjs';
 
+// Checks count as before a merge only within this window (an old check of another HEAD is not counted).
+export const BEFORE_MS = 6 * 3600_000;
 export const MERGE_CHECK_AT = Date.parse('2026-12-02T01:05:35Z'); // PR #2015（merge-check）がmainに入った時刻
 
 const ASC = String.raw`(?:asc-v05\.mjs|(?:^|[\s;&|(])asc)\s+`;
@@ -106,6 +108,9 @@ export function usesOf(text, until) {
 
 // ship.sh writes mc<PR>.json (merge-check before the merge), pmc<PR>.json (post-merge-check) and ship<PR>.log.
 // A ledger counts only when the merge-check output is for the merged HEAD and was observed before GitHub's mergedAt.
+// The after-merge and sync signals depend on ship.sh's own log format (it prints {"after":<passed>} with jq and
+// "+ <command>" before running each post-merge-check command); a "+" line shows the command was started, not that it
+// succeeded.
 export function ledgerOf(dir, pr, {head, mergedAt}, readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8')), readText = (f) => fs.readFileSync(f, 'utf8')) {
   const out = {};
   const exists = (f) => { try { fs.accessSync(f); return true; } catch { return false; } };
@@ -132,8 +137,10 @@ const KEYS = ['mergeCheckBefore', 'threadCheckBefore', 'revocationBefore', 'matc
 export function tally({sources, prs, until, windowMs, ledger = null, read = (f) => fs.readFileSync(f, 'utf8')}) {
   const merged = new Map(prs.filter((p) => p.mergedAt && Date.parse(p.mergedAt) < until).map((p) => [String(p.number), {mergedAt: Date.parse(p.mergedAt), head: p.headRefOid ?? null}]));
   const groups = new Map();
+  let filesWithBash = 0;
   for (const s of sources) {
-    const ev = usesOf(read(s.file), until).map((u) => ({...u, sub: s.sub, sig: signalsOf(u.cmd)}));
+    const uses = usesOf(read(s.file), until); if (uses.length) filesWithBash++;
+    const ev = uses.map((u) => ({...u, sub: s.sub, sig: signalsOf(u.cmd)}));
     const g = groups.get(s.group) ?? []; g.push(...ev); groups.set(s.group, g);
   }
   const stats = {directMergeCalls: 0, directWithoutPrNumber: 0, directErrorResult: 0, directUnmatched: 0, wrapperCalls: 0};
@@ -164,7 +171,7 @@ export function tally({sources, prs, until, windowMs, ledger = null, read = (f) 
   for (const c of cands) { const p = byPr.get(c.pr); if (!p || rank(c) < rank(p)) byPr.set(c.pr, c); }
   const rows = [...byPr.values()].sort((a, b) => a.mergedAt - b.mergedAt).map((c) => {
     const pivot = c.via.startsWith('direct') ? c.t : c.mergedAt;
-    const before = c.ev.filter((x) => x.t < pivot && x.error !== true), after = c.ev.filter((x) => x.t > pivot && x.t <= pivot + windowMs && x.error !== true);
+    const before = c.ev.filter((x) => x.t < pivot && x.t >= pivot - BEFORE_MS && x.error !== true), after = c.ev.filter((x) => x.t > pivot && x.t <= pivot + windowMs && x.error !== true);
     if (c.via.startsWith('direct')) { const sp = splitAtMerge(c.e.cmd); before.push({sig: sp.before}); after.push({sig: sp.after}); }
     const has = (list, k) => list.some((x) => (x.sig[k] ?? []).includes?.(c.pr));
     const r = {
@@ -185,12 +192,12 @@ export function tally({sources, prs, until, windowMs, ledger = null, read = (f) 
     return r;
   });
   const count = (rs, k) => rs.filter((r) => r[k]).length;
-  const summarize = (rs) => ({n: rs.length, ...Object.fromEntries(KEYS.map((k) => [k, count(rs, k)])), anySyncAfter: rs.filter((r) => r.ffSync || r.postMergeCheck).length, via: Object.fromEntries(['direct', 'direct-loop', 'merge-seq', 'ship'].map((v) => [v, rs.filter((r) => r.via === v).length])), prs: rs.map((r) => r.pr)});
+  const summarize = (rs) => ({n: rs.length, ...Object.fromEntries(KEYS.map((k) => [k, count(rs, k)])), via: Object.fromEntries(['direct', 'direct-loop', 'merge-seq', 'ship'].map((v) => [v, rs.filter((r) => r.via === v).length])), prs: rs.map((r) => r.pr)});
   const first = Math.min(...rows.map((r) => Date.parse(r.mergedAt)));
   const population = [...merged].filter(([, m]) => m.mergedAt >= first).map(([n]) => Number(n)).sort((a, b) => a - b);
   const found = new Set(rows.map((r) => r.pr));
   return {
-    schema: 'asc-1987-f1-merge-tally/v2', until: new Date(until).toISOString(), windowMinutes: windowMs / 60000, ...stats,
+    schema: 'asc-1987-f1-merge-tally/v3', until: new Date(until).toISOString(), windowMinutes: windowMs / 60000, beforeWindowMinutes: BEFORE_MS / 60000, filesWithBash, ...stats,
     mergedPrsSinceFirstFound: population.length, mergedPrsWithoutRecord: population.filter((n) => !found.has(n)),
     all: summarize(rows),
     preMergeCheck: summarize(rows.filter((r) => r.era === 'pre-merge-check')),
@@ -204,6 +211,7 @@ function main(argv) {
   if (!a.projects || !a['repo-root'] || !a.prs || !a.until) { console.error('usage: tally-merge.mjs --projects <dir> --repo-root <abs> --prs <prs.json> --until <ISO> [--ledger <dir>] [--window-min N] [--out file]'); process.exit(2); }
   const sources = sourcesOf(a.projects, a['repo-root']);
   const out = tally({sources, prs: JSON.parse(fs.readFileSync(a.prs, 'utf8')), until: Date.parse(a.until), windowMs: Number(a['window-min'] ?? 180) * 60000, ledger: a.ledger ?? null});
+  // filesWithBash (in the result) counts only the files with a Bash use before --until; files: all the files read.
   out.sources = {files: sources.length, sessionGroups: new Set(sources.map((s) => s.group)).size, subagentFiles: sources.filter((s) => s.sub).length, ledger: a.ledger ? 'scratchpad of the coordinator session (path not recorded)' : null};
   const json = JSON.stringify(out, null, 1);
   if (a.out) fs.writeFileSync(a.out, `${json}\n`); else console.log(json);

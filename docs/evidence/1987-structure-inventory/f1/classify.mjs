@@ -15,7 +15,13 @@ export function classify(spec, read) {
   const sections = spec.sections.map((s) => {
     const {sectionBytes, units} = unitsOf(read(s.file), s.heading);
     if (units.length !== s.units || sectionBytes !== s.sectionBytes) throw Error(`${s.file} ${s.heading}: ${units.length} units / ${sectionBytes} B, classified ${s.units} / ${s.sectionBytes} B`);
-    const rows = s.rows.map(([id, cls, flags, note]) => ({...units[id - 1], cls, flags, note}));
+    const ids = s.rows.map(([id]) => id);
+    if (new Set(ids).size !== ids.length || ids.some((id) => !Number.isInteger(id) || id < 1 || id > units.length)) throw Error(`${s.file} ${s.heading}: duplicate or out-of-range unit id`);
+    const rows = s.rows.map(([id, cls, flags, note, sha]) => {
+      // The text of each unit is pinned by its sha256 prefix: an edit of the same length is caught too.
+      if (sha !== units[id - 1].sha) throw Error(`${s.file} ${s.heading}: unit ${id} changed (sha ${units[id - 1].sha}, classified ${sha})`);
+      return {...units[id - 1], cls, flags, note};
+    });
     const listed = new Set(rows.map((r) => r.id)), excluded = new Set(s.exclude ?? []);
     for (const u of units) if (!listed.has(u.id) && !excluded.has(u.id)) throw Error(`${s.file} ${s.heading}: unit ${u.id} is not classified`);
     const sum = (f) => rows.filter(f).reduce((a, r) => a + r.bytes, 0), n = (f) => rows.filter(f).length;
@@ -30,6 +36,9 @@ export function classify(spec, read) {
       movable: rows.filter((r) => machine(r) && !locked(r)).map((r) => ({id: r.id, cls: r.cls, bytes: r.bytes})),
       movableBytes: sum((r) => machine(r) && !locked(r)),
       upperBoundBytes: sum(liberal),
+      // C2b-style move: every unit without a core or #1887 mark, machine-checkable or not, delivered at the merge only.
+      unlockedBytes: sum((r) => !locked(r)),
+      unlockedMergeOnlyBytes: sum((r) => !locked(r) && !(s.neededOutsideMerge ?? []).includes(r.id)),
       verbatim1887: rows.filter((r) => r.flags.some((f) => X.includes(f))).map((r) => ({id: r.id, line: r.line, bytes: r.bytes, sha: r.sha, flags: r.flags.filter((f) => X.includes(f))})),
     };
   });
@@ -42,7 +51,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const out = classify(spec, (f) => readFileSync(f, 'utf8'));
   if (process.argv.includes('--json')) console.log(JSON.stringify(out, null, 1));
   else {
-    for (const s of out.sections) console.log(`${s.file} / ${s.heading}: units ${s.units} M ${s.M} E ${s.E} N ${s.N} (mixed ${s.mixed}, core ${s.core}, #1887 ${s.x1887}, nocli ${s.nocli}) | M+E ${s.shareCountME}% of units, ${s.shareBytesME}% of bytes | liberal ${s.shareCountLiberal}% / ${s.shareBytesLiberal}% | movable ${s.movableBytes} B, upper bound ${s.upperBoundBytes} B`);
+    for (const s of out.sections) console.log(`${s.file} / ${s.heading}: units ${s.units} M ${s.M} E ${s.E} N ${s.N} (mixed ${s.mixed}, core ${s.core}, #1887 ${s.x1887}, nocli ${s.nocli}) | M+E ${s.shareCountME}% of units, ${s.shareBytesME}% of bytes | liberal ${s.shareCountLiberal}% / ${s.shareBytesLiberal}% | movable ${s.movableBytes} B, upper bound ${s.upperBoundBytes} B, unlocked ${s.unlockedBytes} B (merge-only ${s.unlockedMergeOnlyBytes} B)`);
     console.log(`all merge-related: units ${out.allMergeRelated.units}, M+E ${out.allMergeRelated.ME} (${out.allMergeRelated.shareCountME}%), M ${out.allMergeRelated.M} (${out.allMergeRelated.shareCountMOnly}%)`);
   }
 }
