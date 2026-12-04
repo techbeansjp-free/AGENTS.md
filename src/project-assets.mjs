@@ -270,13 +270,26 @@ export const EDIT_HOOK_PATH='.claude/settings.json';
 const editHookId='claude-settings',editHookLocal='.claude/settings.local.json';
 export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook 2>/dev/null || :';
 export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+// Post-edit spec check (#2097): the same treatment as the edit-time hook (shown first, --no-spec-hook declines it,
+// recorded once, uninstall removes it), as a PostToolUse entry in the same file. It never blocks; see src/spec-check.mjs.
+// The shell starts Node only when the input may name a spec file: `.md"` after `/details/` (`\details\` in a Windows
+// path) or after `00_` (the guide), also when such text is only in the edited content. Any other edit (code, README.md)
+// costs a read of stdin and no second Node process (#2097 bounds that added time). It ends with `:`: never an error.
+export const SPEC_HOOK_COMMAND=`i=$(cat); case "$i" in *'/details/'*'.md"'*|*'\\details\\'*'.md"'*|*'00_'*'.md"'*) printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" spec-check --hook 2>/dev/null;; esac; :`;
+export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:SPEC_HOOK_COMMAND,timeout:10}]});
+// The settings hooks ASC proposes, by record key. When both are added in one apply, the spec hook is planned on the
+// bytes the edit hook leaves, so the two diffs read in order and the file is written once.
+const SETTINGS_HOOKS={
+ editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
+ specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook'},
+};
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-// Any PreToolUse command hook that runs it (also a hand-written one from earlier usage text) counts as present; a mere
-// mention elsewhere (a Stop hook that echoes the words) does not.
-const registersEditHook=settings=>{
- const list=settings?.hooks?.PreToolUse;
- return Array.isArray(list)&&list.some(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&/(?:^|[\s"'(;&|])edit-context\s+--hook(?![\w-])/.test(h.command)));
+// Any command hook of the hook's event that runs it (also a hand-written one from earlier usage text) counts as present;
+// a mere mention elsewhere (a Stop hook that echoes the words) does not.
+const registersHook=(settings,hook)=>{
+ const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
+ return Array.isArray(list)&&list.some(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command)));
 };
 function settingsJson(bytes){
  // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.
@@ -293,10 +306,11 @@ function fileDiff(name,before,after){
   return r.stdout.split('\n').filter(l=>!/^(?:diff --git|index |new file mode)/.test(l)).join('\n').replace(/^--- a\/f$/m,`--- a/${name}`).replace(/^\+\+\+ b\/f$/m,`+++ b/${name}`);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function editHookPlan(repo,state){
- const result={default:editHookId,options:[]};
+// base: the settings bytes another hook of the same apply leaves (null: the file as it is).
+function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
+ const result={default:hook.id,options:[]};
  if(state)return {result:{...result,[state.state]:true},current:null,after:null};
- const entryText=JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2);
+ const entryText=JSON.stringify({hooks:{[hook.event]:[hook.entry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
  // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
  const casedDir=fs.readdirSync(repo).find(n=>n!=='.claude'&&n.toLowerCase()==='.claude');
@@ -314,33 +328,37 @@ function editHookPlan(repo,state){
   let v=null;try{v=JSON.parse(utf8Text(local.bytes)??'');}catch{/* unreadable local settings: checked below */}
   if(!plainObject(v))return manual(`${editHookLocal} is not a JSON object; add the hook by hand if wanted`);
   if(v.disableAllHooks===true)return manual(`${editHookLocal} sets disableAllHooks; hooks do not run here`);
-  if(registersEditHook(v))return {result:{...result,present:editHookLocal},current:null,after:null,present:true};
+  if(registersHook(v,hook))return {result:{...result,present:editHookLocal},current:null,after:null,present:true};
  }
- let settings={};
- if(current.bytes!==null){
-  settings=settingsJson(current.bytes);
+ let settings={};const bytes=base??current.bytes;
+ if(bytes!==null){
+  settings=settingsJson(bytes);
   if(settings===null)return manual(`${EDIT_HOOK_PATH} is not in the exact 2-space JSON form ASC can extend without changing other bytes (comments, other indentation, CRLF, BOM or duplicate keys); add the hook by hand if wanted`);
   if(settings.disableAllHooks===true)return manual(`${EDIT_HOOK_PATH} sets disableAllHooks; hooks do not run here`);
-  if(registersEditHook(settings))return {result:{...result,present:EDIT_HOOK_PATH},current:null,after:null,present:true};
-  if(settings.hooks!==undefined&&!plainObject(settings.hooks)||plainObject(settings.hooks)&&settings.hooks.PreToolUse!==undefined&&!Array.isArray(settings.hooks.PreToolUse))return manual(`${EDIT_HOOK_PATH} has an unexpected hooks shape; add the hook by hand if wanted`);
+  if(registersHook(settings,hook))return {result:{...result,present:EDIT_HOOK_PATH},current:null,after:null,present:true};
+  if(settings.hooks!==undefined&&!plainObject(settings.hooks)||plainObject(settings.hooks)&&settings.hooks[hook.event]!==undefined&&!Array.isArray(settings.hooks[hook.event]))return manual(`${EDIT_HOOK_PATH} has an unexpected hooks shape; add the hook by hand if wanted`);
  }
- const next=structuredClone(settings);next.hooks??={};next.hooks.PreToolUse??=[];next.hooks.PreToolUse.push(editHookEntry());
+ const next=structuredClone(settings);next.hooks??={};next.hooks[hook.event]??=[];next.hooks[hook.event].push(hook.entry());
  const after=Buffer.from(canonicalJson(next));
- result.options.push({id:editHookId,path:EDIT_HOOK_PATH,action:current.bytes===null?'create':'update',shared:'project settings shared with everyone who uses this repository',beforeSha256:current.bytes===null?'absent':hash(current.bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,current.bytes,after)});
+ result.options.push({id:hook.id,path:EDIT_HOOK_PATH,action:bytes===null?'create':'update',shared:'project settings shared with everyone who uses this repository',beforeSha256:bytes===null?'absent':hash(bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,bytes,after)});
  return {result,current,after};
 }
-// Uninstall: the recorded entry is removed when the file is still in the exact form and holds it exactly once.
-function editHookRemoval(repo,state){
- if(state?.state!=='adopted')return null;
- let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return {retained:'the settings file cannot be read safely; remove the edit-context hook entry by hand'};}
+// Uninstall: the recorded entries are removed when the file is still in the exact form and holds each exactly once.
+function editHookRemoval(repo,states){
+ const adopted=Object.keys(SETTINGS_HOOKS).filter(key=>states[key]?.state==='adopted');
+ if(!adopted.length)return null;
+ const names=adopted.map(key=>SETTINGS_HOOKS[key].name).join(' and ');
+ let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return {retained:`the settings file cannot be read safely; remove the ${names} hook entry by hand`};}
  if(current.bytes===null)return {retained:null};
- const settings=settingsJson(current.bytes),entry=JSON.stringify(editHookEntry());
- const list=settings?.hooks?.PreToolUse;
- if(!Array.isArray(list)||list.filter(e=>JSON.stringify(e)===entry).length!==1)return {retained:'the settings file changed shape or holds the entry other than once; remove the edit-context hook entry by hand'};
- const next=structuredClone(settings);next.hooks.PreToolUse=list.filter(e=>JSON.stringify(e)!==entry);
- if(!next.hooks.PreToolUse.length)delete next.hooks.PreToolUse;
+ const settings=settingsJson(current.bytes),next=structuredClone(settings);
+ for(const key of adopted){
+  const {event,entry}=SETTINGS_HOOKS[key],text=JSON.stringify(entry()),list=settings?.hooks?.[event];
+  if(!Array.isArray(list)||list.filter(e=>JSON.stringify(e)===text).length!==1)return {retained:`the settings file changed shape or holds the entry other than once; remove the ${names} hook entry by hand`};
+  next.hooks[event]=list.filter(e=>JSON.stringify(e)!==text);
+  if(!next.hooks[event].length)delete next.hooks[event];
+ }
  if(!Object.keys(next.hooks).length)delete next.hooks;
- const after=state.created&&!Object.keys(next).length?null:Buffer.from(canonicalJson(next));
+ const after=adopted.some(key=>states[key].created)&&!Object.keys(next).length?null:Buffer.from(canonicalJson(next));
  return {current,after};
 }
 // Asset Git children never read stdin. With a large spawnSync input on a
@@ -390,18 +408,19 @@ function distributionState(repo){
  }
  // Declined (--no-read-trigger) or found already written by hand (present): never applied by default afterwards.
  const triggerDeclined=parsed?.readTrigger?.declined===true,triggerPresent=parsed?.readTrigger?.present===true;
- let editHook=null;
- if(parsed&&'editHook' in parsed){
-  const h=parsed.editHook;
-  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean')),'Invalid edit hook record');
-  editHook={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created}:{})};
+ const hookStates={};
+ for(const key of Object.keys(SETTINGS_HOOKS)){
+  if(!parsed||!(key in parsed))continue;
+  const h=parsed[key];
+  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean')),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
+  hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created}:{})};
  }
- return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,editHook};
+ return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates};
 }
-export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,packageRoot=defaultPackage}={}){
+export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,editHook}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
  const hosts=hostNames.filter(host=>selected.has(host)),assets=catalog(packageRoot,hosts);
  // Retained canonical/runtime assets keep their original preimages. Only
@@ -458,21 +477,30 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  // fix of the file never brings the default back; a block found written by hand is recorded as present.
  const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger));
  const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
- // Edit-time hook: only for the Claude Code host; --apply adds it unless --no-edit-hook declines it.
- const hook=hosts.includes('.claude')?editHookPlan(repo,editHook):null;
- const hookOption=hook?.result.options[0]??null,hookAdd=hookOption&&!noEditHook?hookOption:null;
- if(hook)hook.result.onApply=hookAdd?hookAdd.id:null;
- // --no-edit-hook is recorded whatever the plan was (an option, manual text or a registration already there).
- const editHookNext=hookAdd?{state:'adopted',path:EDIT_HOOK_PATH,created:hookAdd.action==='create'}:noEditHook&&hook&&!editHook?{state:'declined'}:hook?.present?{state:'present'}:editHook;
+ // Settings hooks: only for the Claude Code host; --apply adds each unless --no-edit-hook / --no-spec-hook declines it.
+ // The spec hook is planned on the bytes the edit hook leaves when that one is added in the same apply.
+ const declined={editHook:noEditHook,specHook:noSpecHook},plans={},adds={},hookRecords={};let base=null;
+ for(const key of hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]){
+  const plan=editHookPlan(repo,hookStates[key],SETTINGS_HOOKS[key],base),option=plan.result.options[0]??null;
+  plans[key]=plan;plan.result.onApply=option&&!declined[key]?option.id:null;
+  if(plan.result.onApply){adds[key]=option;base=plan.after;}
+ }
+ const hookAfter=base,hookCurrent=Object.values(plans).find(plan=>plan.current)?.current??null;
+ for(const key of Object.keys(SETTINGS_HOOKS)){
+  // A decline is recorded whatever the plan was (an option, manual text or a registration already there).
+  const add=adds[key],plan=plans[key],state=hookStates[key];
+  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.action==='create'}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
+  if(next)hookRecords[key]=next;
+ }
  const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
- const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...(editHookNext?{editHook:editHookNext}:{})},null,2)+'\n');
- const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...(hook?{editHook:hook.result}:{})};
+ const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...hookRecords},null,2)+'\n');
+ const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...Object.fromEntries(Object.entries(plans).map(([key,plan])=>[key,plan.result]))};
  if(!apply||conflicts.length)return result;
  // No candidate hooks, network, index changes, or global/session locks.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-assets-'));
  const transaction=changes.map(change=>[change.path,before.get(change.path),assets.get(change.path)??null]);
  if(adoption){before.set(readTriggerPath,adoption.current);transaction.push([readTriggerPath,adoption.current,adoption.after]);}
- if(hookAdd){before.set(EDIT_HOOK_PATH,hook.current);transaction.push([EDIT_HOOK_PATH,hook.current,hook.after]);}
+ if(hookAfter){before.set(EDIT_HOOK_PATH,hookCurrent);transaction.push([EDIT_HOOK_PATH,hookCurrent,hookAfter]);}
  if(result.recordChanged)transaction.push([record,priorRecord,nextRecord]);
  let applying=false;
  try{
@@ -480,7 +508,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   const write=(base,name,bytes)=>{if(bytes===null)return;const file=path.join(base,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);};
   for(const change of changes){const current=before.get(change.path);write(old,current.path,current.bytes);write(next,current.path,assets.get(change.path)??null);}
   if(adoption){write(old,adoption.current.path,adoption.current.bytes);write(next,adoption.current.path,adoption.after);}
-  if(hookAdd){write(old,hook.current.path,hook.current.bytes);write(next,hook.current.path,hook.after);}
+  if(hookAfter){write(old,hookCurrent.path,hookCurrent.bytes);write(next,hookCurrent.path,hookAfter);}
   if(result.recordChanged){write(old,record,priorBytes);write(next,record,nextRecord);}
   const diff=spawnSync('git',['-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'diff','--no-index','--no-ext-diff','--no-textconv','--binary','--','old','new'],{cwd:temp,stdio:['ignore','pipe','pipe'],encoding:null,maxBuffer:16000000,timeout:LOCAL_GIT_TIMEOUT_MILLISECONDS,env:{PATH:process.env.PATH,HOME:temp,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE}});
   if(diff.error||![0,1].includes(diff.status))throw Error(gitFailureMessage('Cannot prepare asset patch',diff));
@@ -499,10 +527,10 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired asset or Host entry verification failed');
   demand(read(repo,record)?.equals(nextRecord),'Applied distribution record verification failed');
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
-  if(hookAdd)demand(read(repo,EDIT_HOOK_PATH)?.equals(hook.after),'Applied edit hook verification failed');
+  if(hookAfter)demand(read(repo,EDIT_HOOK_PATH)?.equals(hookAfter),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(hookAdd?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[])];
-  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...(hookAdd?{editHookAdopted:{id:hookAdd.id,path:EDIT_HOOK_PATH,action:hookAdd.action,beforeSha256:hookAdd.beforeSha256,afterSha256:hookAdd.afterSha256}}:{}),...(notices.length?{notices}:{})};
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[])];
+  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:EDIT_HOOK_PATH,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
   throw error;
@@ -529,12 +557,12 @@ function uninstallCatalog(packageRoot){
 /** Remove only recorded, unchanged files inside the trusted distribution catalog. */
 export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaultPackage}={}){
  const {repo}=projectLocation(directory);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,editHook}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,hookStates}=distributionState(repo);
  // An adopted read trigger is part of the owner's CLAUDE.md: it is kept and listed, never edited or removed here.
  const result={schema:'asc-project-uninstall-plan/v1',repo,applied:false,recordPresent:priorBytes!==null,registeredHosts:hostNames.filter(host=>selected.has(host)),changes:[],conflicts:[...ownershipConflicts],retained:adoptedTriggers.map(a=>({path:a.path,kind:'read-trigger',reason:'owner file; remove the delimited block by hand if no longer wanted'}))};
  if(priorBytes===null)return {...result,notice:'No distribution record; unrecorded files were not inspected or removed.'};
- // The hook entry ASC added would call a removed launcher: take it out of the settings when that is exact, else list it.
- const hookRemoval=editHookRemoval(repo,editHook);
+ // The hook entries ASC added would call a removed launcher: take them out of the settings when that is exact, else list them.
+ const hookRemoval=editHookRemoval(repo,hookStates);
  if(hookRemoval?.retained)result.retained.push({path:EDIT_HOOK_PATH,kind:'edit-hook',reason:hookRemoval.retained});
  if(hookRemoval?.current)result.changes.push({path:EDIT_HOOK_PATH,kind:'edit-hook',action:hookRemoval.after===null?'delete':'update',beforeSha256:hash(hookRemoval.current.bytes),afterSha256:hookRemoval.after===null?null:hash(hookRemoval.after)});
  // ASC does not distribute special permissions. Refuse them before removal,

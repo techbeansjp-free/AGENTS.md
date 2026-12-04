@@ -2,7 +2,8 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {checkSpecs,placementTable} from '../src/spec-check.mjs';
+import {Readable} from 'node:stream';
+import {checkSpecs,placementTable,specCheckHookOutput,runSpecCheckHook} from '../src/spec-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const templates=fileURLToPath(new URL('../v05/templates/specs',import.meta.url));
 const WARRANTY='details/02_要件/03_品質保証範囲.md';
@@ -74,4 +75,63 @@ test('the CLI is read-only, exits 0 on pass, 2 on findings and 1 on an unreadabl
  const bad=run(ok,'--table',guide);assert.equal(bad.status,1);assert.match(bad.stderr,/置き場の表/);
  assert.match(run('--help').stdout,/spec-check <specs-directory> \[--table <guide.md>\]/);
  assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('spec-check'));
+});
+
+// spec-check --hook (PostToolUse): only findings that touch the edited file, with the other places; never blocks.
+const JUDGEMENT='どちらを正本に残し、他を参照に置き換えるかは判断が要る';
+const post=(root,file,tool='Edit')=>({hook_event_name:'PostToolUse',tool_name:tool,cwd:root,tool_input:{file_path:path.join(root,file)}});
+const context=output=>{const v=JSON.parse(output);assert.equal(v.hookSpecificOutput.hookEventName,'PostToolUse');assert.equal(Object.keys(v).length,1,'no decision or block');return v.hookSpecificOutput.additionalContext;};
+const COMPAT='details/11_非機能/02_利用性・互換性・保守性.md';
+
+test('hook: an edit that writes a value twice tells the duplicate with both places, the fact apart from the judgement',t=>{
+ const root=specs(t,{[WARRANTY]:'# 品質保証範囲\n\n'+table(['ID','分類','保証する値と測定条件（正本の参照）','値'],['WAR-001','動作環境','REQ-web-001','Chrome 120以上'])});
+ for(const tool of ['Edit','Write','MultiEdit']){
+  const text=context(specCheckHookOutput(post(root,WARRANTY,tool),{projectDir:root}));
+  assert.match(text,new RegExp(`二重記載: ID REQ-web-001の値「Chrome 120以上」.*${WARRANTY}:5（編集したファイル）、${COMPAT}:5`),tool);
+  const [fact,judgement]=text.split('判断が要ること');
+  assert(fact.includes('検出した事実')&&!fact.includes(JUDGEMENT),'the fact comes first, without the judgement');
+  assert(judgement.includes(JUDGEMENT));
+ }
+ // The other side of the same finding is told when that file is edited; an unrelated spec edit repeats nothing.
+ assert.match(context(specCheckHookOutput(post(root,COMPAT),{projectDir:root})),/二重記載/);
+ assert.equal(specCheckHookOutput(post(root,'details/04_機能/01_FN-001_注文.md'),{projectDir:root}),null);
+ // A spec tree without findings tells nothing.
+ const ok=specs(t);assert.equal(specCheckHookOutput(post(ok,WARRANTY),{projectDir:ok}),null);
+});
+
+test('hook: a broken reference is told for the warranty file, and editing the guide tells every finding',t=>{
+ const root=specs(t,{[WARRANTY]:'# 品質保証範囲\n\n'+table(['ID','分類','保証する値と測定条件（正本の参照）','値'],['WAR-001','動作環境','REQ-web-001','Chrome 120以上'],['WAR-002','データ','REQ-web-999','提案'])});
+ const text=context(specCheckHookOutput(post(root,WARRANTY),{projectDir:root}));
+ assert.match(text,new RegExp(`参照切れ: ${WARRANTY}:6（編集したファイル）が参照するID REQ-web-999が`));
+ const guide=context(specCheckHookOutput(post(root,'00_利用案内.md','Write'),{projectDir:root}));
+ assert(guide.includes('二重記載')&&guide.includes('参照切れ'));
+ assert.equal(context(specCheckHookOutput(post(root,COMPAT),{projectDir:root})).includes('参照切れ'),false,'only findings that touch the edited file');
+});
+
+test('hook: other edits, other tools, a tree without the table and a spec directory above the project print nothing',t=>{
+ const root=specs(t,{[WARRANTY]:'# 品質保証範囲\n\n'+table(['ID','分類','保証する値と測定条件（正本の参照）','値'],['WAR-001','動作環境','REQ-web-001','Chrome 120以上'])});
+ fs.writeFileSync(path.join(root,'notes.md'),'# notes\n');fs.writeFileSync(path.join(root,'app.ts'),'');
+ for(const input of [post(root,'app.ts'),post(root,'notes.md'),post(root,WARRANTY,'Read'),post(root,WARRANTY,'NotebookEdit'),{tool_name:'Edit',cwd:root,tool_input:{}},{},null])
+  assert.equal(specCheckHookOutput(input,{projectDir:root}),null,JSON.stringify(input));
+ // The project is a directory inside the spec tree: the search never goes above it.
+ const inner=path.join(root,'details/02_要件');
+ assert.equal(specCheckHookOutput(post(root,WARRANTY),{projectDir:inner}),null);
+ // Without the placement table heading the tree is not a spec tree of the template.
+ fs.writeFileSync(path.join(root,'00_利用案内.md'),'# 案内\n');
+ assert.equal(specCheckHookOutput(post(root,WARRANTY),{projectDir:root}),null);
+});
+
+test('hook entry: broken input, a failing check and the CLI path print nothing and exit 0; a finding prints one JSON line',async t=>{
+ const root=specs(t,{[WARRANTY]:'# 品質保証範囲\n\n'+table(['ID','分類','保証する値と測定条件（正本の参照）','値'],['WAR-001','動作環境','REQ-web-001','Chrome 120以上'])});
+ const run=async(input,projectDir=root)=>{const out=[];process.exitCode=undefined;await runSpecCheckHook(Readable.from([Buffer.from(input)]),{write:s=>out.push(s),projectDir});const code=process.exitCode;process.exitCode=undefined;return {out:out.join(''),code};};
+ assert.deepEqual(await run('not json'),{out:'',code:0});
+ const found=await run(JSON.stringify(post(root,WARRANTY)));
+ assert.equal(found.code,0);assert.match(context(found.out),/二重記載/);
+ // A placement table the check cannot read is a failure: nothing is printed (fail open).
+ const broken=specs(t);fs.writeFileSync(path.join(broken,'00_利用案内.md'),'## 置き場の表\n\n| a | b |\n|---|---|\n| x | y |\n');
+ assert.deepEqual(await run(JSON.stringify(post(broken,WARRANTY)),broken),{out:'',code:0});
+ const cliRun=input=>spawnSync(process.execPath,[cli,'spec-check','--hook'],{input,encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:root}});
+ const ok=cliRun(JSON.stringify(post(root,WARRANTY)));
+ assert.equal(ok.status,0);assert.match(context(ok.stdout),new RegExp(JUDGEMENT));
+ for(const input of ['','{}',JSON.stringify(post(root,'app.ts'))])assert.deepEqual([cliRun(input).status,cliRun(input).stdout],[0,''],input);
 });
