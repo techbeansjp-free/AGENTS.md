@@ -1,0 +1,181 @@
+{
+ "repo": "addyosmani/agent-skills",
+ "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+ "commitDate": "2026-12-02T21:46:18-08:00",
+ "subject": "chore(release): bump plugin manifests to 0.6.19",
+ "treeSha": "d9b36ad1856d20ce20eda8dbb880e0d21da0522d",
+ "license": {
+  "spdx": "MIT",
+  "file": "LICENSE",
+  "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
+  "copyright": "Copyright (c) 2025 Addy Osmani"
+ },
+ "gitArchiveTarSha256": "4d890ee0e96c72cfe406fd27558e850d3f067a03c3b5ffde23c537021f31f281",
+ "gitArchiveNote": "git archive --format=tar <commit> を shasum -a 256 に通した値。git版で変わり得るため、照合は treeSha を正とする",
+ "lsTreeRecursiveSha256": "60dae565d499e251d108d9688b7a74352fbfd66bf00d3586bcca880d73a6e3f4",
+ "fileCount": 290,
+ "skillCount": 26,
+ "skills": {
+  "accessibility-engineering": {
+   "skillMdSha256": "75890ff5b6ec110606d023905a2905294b5fd87de60ae7b5f675099ee24dcebe",
+   "skillMdLines": 133,
+   "fileCount": 3
+  },
+  "api-and-interface-design": {
+   "skillMdSha256": "cc5e2166c484b2c297e8253f56e7525e5031f81d66101ca4e760ef378ea6bad0",
+   "skillMdLines": 369,
+   "fileCount": 1
+  },
+  "browser-testing-with-devtools": {
+   "skillMdSha256": "16375691721c2dd26b36037d2090509ea5c10628f336161a591900e25ca3fd00",
+   "skillMdLines": 319,
+   "fileCount": 1
+  },
+  "ci-cd-and-automation": {
+   "skillMdSha256": "db0d56d0c442442cc63bf7bc746ec71229535537e1c836309dfe5ece7c273b36",
+   "skillMdLines": 395,
+   "fileCount": 1
+  },
+  "code-review-and-quality": {
+   "skillMdSha256": "56a436f56ccc9863081f57ea779f7a8c5b043eab13c3031240d23582d849313d",
+   "skillMdLines": 403,
+   "fileCount": 4
+  },
+  "code-simplification": {
+   "skillMdSha256": "e13b433345e6bf425c3625442ac1b3507b371c18d7ea3e3db822da7a7f742a29",
+   "skillMdLines": 331,
+   "fileCount": 1
+  },
+  "constraint-driven-development": {
+   "skillMdSha256": "4b8934e4026745ae663dbe80150230f2bbcdbb3dec49a6fbcaef23e07f34b22a",
+   "skillMdLines": 319,
+   "fileCount": 3
+  },
+  "context-engineering": {
+   "skillMdSha256": "aaa46e0956c9c46a303772134fde44aab75db05a36b851b0b72526fb545650a7",
+   "skillMdLines": 355,
+   "fileCount": 2
+  },
+  "debugging-and-error-recovery": {
+   "skillMdSha256": "1d3cf0730acb9d03f924689c9cde5f4f1afdc3d05cc6153a5e318299f8aa8db4",
+   "skillMdLines": 302,
+   "fileCount": 2
+  },
+  "deprecation-and-migration": {
+   "skillMdSha256": "1896d7db836fc067e2856739664db9ff5bb642526fdff2126d08ec0d588da4b7",
+   "skillMdLines": 252,
+   "fileCount": 1
+  },
+  "documentation-and-adrs": {
+   "skillMdSha256": "e346deb22a9aa12f1983663a8c36b463f6a3ab4281d9005f3a03f86b99e5cad9",
+   "skillMdLines": 324,
+   "fileCount": 1
+  },
+  "doubt-driven-development": {
+   "skillMdSha256": "f2f381941259630dde8163c7a1640b04b8a4675f0b25d3db3cf7e73abc4c64f8",
+   "skillMdLines": 245,
+   "fileCount": 2
+  },
+  "frontend-ui-engineering": {
+   "skillMdSha256": "f433fd2f53ed5310855e6c4135a0ba073818f2266e92f64b4ad561da046ff21a",
+   "skillMdLines": 346,
+   "fileCount": 2
+  },
+  "git-workflow-and-versioning": {
+   "skillMdSha256": "eda099c54b9fd33ae280b315dba346d6ef56f3cba93f5f1940b71888ef794dd1",
+   "skillMdLines": 360,
+   "fileCount": 2
+  },
+  "idea-refine": {
+   "skillMdSha256": "c226c1cd369bef2671073f5fd1f4108731691f725ef28f8c8c01d247c214d0c3",
+   "skillMdLines": 195,
+   "fileCount": 5
+  },
+  "incremental-implementation": {
+   "skillMdSha256": "91364c5768309c0787a17f017de877cab40d199f1c2f320b007fc1f05188da72",
+   "skillMdLines": 249,
+   "fileCount": 2
+  },
+  "interview-me": {
+   "skillMdSha256": "ace4b675999bb504593d572e0f73f3d7e803ad6fddf318445598c82c11939db2",
+   "skillMdLines": 235,
+   "fileCount": 1
+  },
+  "observability-and-instrumentation": {
+   "skillMdSha256": "34a1c3889dfd2558692fcbf1ada020e71f41116722e30c1a7dbeb6268953d4cc",
+   "skillMdLines": 238,
+   "fileCount": 2
+  },
+  "performance-optimization": {
+   "skillMdSha256": "4faf8222e2f1adf55458501bb3ab16fee81b229041421a8b733feb545af26853",
+   "skillMdLines": 267,
+   "fileCount": 3
+  },
+  "planning-and-task-breakdown": {
+   "skillMdSha256": "79a81f25f4e32ad94fb654e6fa85f63cc69455f1ff2edc8704647d4e0d6c23e1",
+   "skillMdLines": 259,
+   "fileCount": 2
+  },
+  "security-and-hardening": {
+   "skillMdSha256": "61eb8050566ffab5ab0f891c247cacae615f685b83f0d9e02283561761ea692b",
+   "skillMdLines": 216,
+   "fileCount": 3
+  },
+  "shipping-and-launch": {
+   "skillMdSha256": "ba569d7e9252c3c946794fd310dff3adc5361ba16e8062a03a8ae73a9fe84b08",
+   "skillMdLines": 338,
+   "fileCount": 5
+  },
+  "source-driven-development": {
+   "skillMdSha256": "36d95022095067b424c533041132e03577be99d4eb8165d30d76f1bb719e04c8",
+   "skillMdLines": 218,
+   "fileCount": 1
+  },
+  "spec-driven-development": {
+   "skillMdSha256": "516eaa5fbe8b1dd2e3a675f0a4361443d3828c41aec04750ae4b3143bb4f82ed",
+   "skillMdLines": 307,
+   "fileCount": 1
+  },
+  "test-driven-development": {
+   "skillMdSha256": "e091e4569a448c03bce50e2eef565f10c04a24d58392b454ae625804132f2ac0",
+   "skillMdLines": 400,
+   "fileCount": 2
+  },
+  "using-agent-skills": {
+   "skillMdSha256": "64480af1093a735cc8844ffe6157295a7920c4d5e4160b7c1967098a4545c5f3",
+   "skillMdLines": 194,
+   "fileCount": 2
+  }
+ },
+ "fileCountNote": "各skillsのfileCountはSKILL.mdを含む、そのSkill directory配下のgit管理file数（references/shared、scripts等を含む）",
+ "previousSurveys": {
+  "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74": {
+   "role": "#1991起票時の調査基点（Issue本文）",
+   "tree": "e3efe619ae879ab25d9ccb5eabb1089620fcb315",
+   "commitDate": "2026-11-23T23:11:15-08:00",
+   "skillCount": 26,
+   "commitsToPinned": 52,
+   "diffShortstatAll": "50 files changed, 1249 insertions(+), 81 deletions(-)",
+   "diffShortstatSkills": "13 files changed, 366 insertions(+), 9 deletions(-)",
+   "diffShortstatEvals": "9 files changed, 95 insertions(+)",
+   "command": "git diff --shortstat e997ac5b..57d90c8b [-- skills|evals]; git rev-list --count e997ac5b..57d90c8b"
+  },
+  "39b723ceebf81474d0557c1fecd01eddab585563": {
+   "role": "#1671/#1740の比較基点（docs/evidence/1671-agent-skills-comparison/source-hashes.json）",
+   "tree": "6e773dca46ab0fcc75e3771db1412cb0dd309a7f",
+   "commitDate": "2026-11-13T20:33:55-08:00",
+   "skillCount": 25,
+   "commitsToPinned": 109,
+   "diffShortstatAll": "111 files changed, 6113 insertions(+), 265 deletions(-)",
+   "diffShortstatSkills": "44 files changed, 3730 insertions(+), 74 deletions(-)",
+   "added": [
+    "accessibility-engineering"
+   ],
+   "floorGuardSha256Previous": "b24459dd17569a1cc12686afb2253d8a47991325310e6e003cba4b384d7535d9",
+   "floorGuardSha256Pinned": "db4d4d84a272114bea5dde730119e7ad5f204c23a7610bd31042fa2202e9f2b8",
+   "command": "git diff --shortstat 39b723ce..57d90c8b [-- skills]; sha256はsource-hashes.jsonの値と対象版file"
+  }
+ },
+ "redistributed": false,
+ "executed": false
+}
