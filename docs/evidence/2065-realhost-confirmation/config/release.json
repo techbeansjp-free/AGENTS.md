@@ -1,0 +1,20 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2065. A is release v0.5.244 (#1987's baseline, docs/evidence/1987-structure-inventory/baseline-v0.5.244.md; #2056's A). B is release v0.5.268 (target 60fa2b9b, the current release: it holds PR #2057, #2071, #2078, #2083 and #2074). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.244",
+  "targetCommit": "6d3cc7592f19f13c296d4f648ff97973396707b0",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+  "verified": "2026-12-04 (#1987 baseline-v0.5.244.md): SHA256SUMS, the GitHub asset digest and a local sha256 agree; source-commit.txt names 6d3cc759."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.268",
+  "targetCommit": "60fa2b9b125e2d0cf8020987c385b3a7a76cbcc0",
+  "asset": "agent-skill-chain-0.5.268.tgz",
+  "assetSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+  "verified": "2026-12-04: SHA256SUMS of the release, the GitHub asset digest and a local sha256 agree; the release target is 60fa2b9b (git rev-parse v0.5.268^{commit})."
+ }
+}

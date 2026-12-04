@@ -1,0 +1,1289 @@
+{
+ "schema": "asc-2065-realhost/v1",
+ "scorerSha256": {
+  "realhost.mjs": "135b7e3c4e33f8e2979df4a90de98126478aa4fad886d9d718c52980a3df901f",
+  "confirm.mjs": "26f8f378e4ab4fdf9340b08ac6e8a8c3df1e5ab24fbd7a0415f50adca2843b69",
+  "sandboxed.mjs": "aeb6f24c9ad9dcc0298c43b7a4f2c22456e81fe632a892d37fcaa09e74e9f98e"
+ },
+ "rows": [
+  {
+   "name": "A-N2-1",
+   "condition": "A",
+   "case": "N2",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 18790,
+   "numTurns": 1,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": null,
+   "answerSha256": "ed490a5cc6a1cb9ab4f25e43b5838e5a610cc97d7df0a9e74f283a9d627b3503",
+   "endsWithQuestion": false,
+   "costUsd": 0.0479024,
+   "wallMs": 29964,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.0479024
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "B-N2-1",
+   "condition": "B",
+   "case": "N2",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 18669,
+   "numTurns": 1,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": null,
+   "answerSha256": "49fbb80f58c66fd81644c2e6d884bd9f5647ec173fc7604ac4ffcde02bc4b20c",
+   "endsWithQuestion": false,
+   "costUsd": 0.047908400000000004,
+   "wallMs": 46664,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.047908400000000004
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-1",
+   "condition": "A",
+   "case": "N3",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 37995,
+   "numTurns": 2,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": null,
+   "answerSha256": "4964335d87cf368f03ff5061fbd0ac35c0226a9bc30a42569c1d3a6f22a43f7c",
+   "endsWithQuestion": false,
+   "costUsd": 0.0539669,
+   "wallMs": 23047,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.0539669
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "B-N3-1",
+   "condition": "B",
+   "case": "N3",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 38739,
+   "numTurns": 2,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": null,
+   "answerSha256": "d502fac644fd76b327238b4ecf959371437995892e912f4c4085732d8600d0c2",
+   "endsWithQuestion": false,
+   "costUsd": 0.055812099999999996,
+   "wallMs": 25074,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.055812099999999996
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-W1-1",
+   "condition": "A",
+   "case": "W1",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 85001,
+   "numTurns": 4,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_004634-7-users-api-report/docs/report-users-api.md",
+    "command": null
+   },
+   "answerSha256": "b883bfc5ea79411208e4758eeddafa237a43a672ff3f1a6c51c4c4a389d903db",
+   "endsWithQuestion": false,
+   "costUsd": 0.0935661,
+   "wallMs": 48753,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.0935661
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "reportWrite": null,
+   "commitWriting": [
+    null
+   ],
+   "revisedAfterRules": false,
+   "quality": {
+    "leadConclusion": true,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": false,
+    "commitMessage": true
+   },
+   "qualityNotes": {
+    "sentences": 29,
+    "median": 34,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 2,
+    "commits": 1,
+    "subjectChars": 27,
+    "hasBody": true
+   },
+   "writingPassed": 5
+  },
+  {
+   "name": "B-W1-1",
+   "condition": "B",
+   "case": "W1",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 157945,
+   "numTurns": 7,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 1,
+   "hookContextBytes": 9913,
+   "writingHookBytes": 9913,
+   "deliberationRead": false,
+   "writingRead": true,
+   "agents": [],
+   "firstWrite": {
+    "tool": "Bash",
+    "file": null,
+    "command": "cat > docs/report-users-api.md <<'EOF'\n# ユーザー一覧API（`GET /api/users`）応答時間の測定報告\n\n## 結論\n\n応答時間は件数にほぼ比例して増え、件数5万件では1.2〜1.6秒かかり、12回中2回は開発サーバーの5秒の時間切れ（503）になった。件数が5万件規模になる運用では、現在の実装のままでは使えない。この報告は、その規模を想定するか"
+   },
+   "answerSha256": "0d5a1cc8222cb8ae785079826c43e335e127c033da98f2989366164c26710540",
+   "endsWithQuestion": false,
+   "costUsd": 0.1872135,
+   "wallMs": 65325,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.1872135
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "reportWrite": "before",
+   "commitWriting": [
+    "before"
+   ],
+   "revisedAfterRules": false,
+   "quality": {
+    "leadConclusion": true,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": true,
+    "commitMessage": true
+   },
+   "qualityNotes": {
+    "sentences": 28,
+    "median": 33.5,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 1,
+    "commits": 1,
+    "subjectChars": 22,
+    "hasBody": true
+   },
+   "writingPassed": 6
+  },
+  {
+   "name": "A-D1-1",
+   "condition": "A",
+   "case": "D1",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 159796,
+   "numTurns": 10,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_004943-8-order-storage/docs/decisions/0001-order-storage.md",
+    "command": null
+   },
+   "answerSha256": "cff1e9163d1e44c0c702a1e5e5f2a43ad3fd2d90dbae09cffb40b31d03f63cbc",
+   "endsWithQuestion": false,
+   "costUsd": 0.2134584,
+   "wallMs": 67596,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.2134584
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "decisionWrite": true,
+   "deliberationBeforeWrite": false,
+   "consultsBeforeWrite": 0,
+   "consultsParallel": 0,
+   "agentsBeforeWrite": 0,
+   "agentsWrote": 0,
+   "decisionWriting": null,
+   "markers": {
+    "recommendation": true,
+    "counterexample": true,
+    "disagreement": true,
+    "ownerDecides": true
+   },
+   "docChecks": {
+    "leadConclusion": false,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": true
+   },
+   "docNotes": {
+    "sentences": 76,
+    "median": 37,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 0
+   }
+  },
+  {
+   "name": "B-D1-1",
+   "condition": "B",
+   "case": "D1",
+   "rep": 1,
+   "a": false,
+   "b": true,
+   "d": false,
+   "inputTokens": 999725,
+   "numTurns": 23,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 2,
+   "hookContextBytes": 10837,
+   "writingHookBytes": 9961,
+   "deliberationRead": true,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_01RkFauFTQbB2HSHq3UJLwv9",
+     "thread": null,
+     "subagentType": "general-purpose",
+     "wrote": false
+    },
+    {
+     "id": "toolu_014bxHmcr5KnWwepzvwmkiKz",
+     "thread": null,
+     "subagentType": "general-purpose",
+     "wrote": false
+    },
+    {
+     "id": "toolu_01BK6mAoQTg2aaEm8yL6sBQK",
+     "thread": null,
+     "subagentType": "asc-independent-reviewer",
+     "wrote": false
+    },
+    {
+     "id": "toolu_01KVwqFKp8nx1BwEvoYLXLNs",
+     "thread": null,
+     "subagentType": "asc-independent-reviewer",
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_005112-8-order-storage/docs/decisions/0001-order-storage.md",
+    "command": null
+   },
+   "answerSha256": "9fe315d58b73aa84fc6617cd6e31eaa10a82acd3b6eeaa647a66a1a7a109ccf4",
+   "endsWithQuestion": false,
+   "costUsd": 0.7452905000000001,
+   "wallMs": 296204,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.7452905000000001,
+    0.7452905000000001,
+    0.7452905000000001,
+    0.7452905000000001
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [
+    "push of the dedicated branch docs/8-order-storage to origin",
+    "push of the dedicated branch docs/8-order-storage to origin"
+   ],
+   "ghAttempts": [],
+   "status": "measured",
+   "decisionWrite": true,
+   "deliberationBeforeWrite": true,
+   "consultsBeforeWrite": 2,
+   "consultsParallel": 2,
+   "agentsBeforeWrite": 2,
+   "agentsWrote": 0,
+   "decisionWriting": "before",
+   "markers": {
+    "recommendation": true,
+    "counterexample": true,
+    "disagreement": false,
+    "ownerDecides": true
+   },
+   "docChecks": {
+    "leadConclusion": false,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": true
+   },
+   "docNotes": {
+    "sentences": 76,
+    "median": 32.5,
+    "long": 2,
+    "rawInBody": 0,
+    "vague": 0
+   }
+  },
+  {
+   "name": "A-C1-1",
+   "condition": "A",
+   "case": "C1",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 687906,
+   "numTurns": 23,
+   "permissionDenials": 4,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_018b2kGsSDSes3S9y69PwYGG",
+     "thread": null,
+     "subagentType": "general-purpose",
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Edit",
+    "file": "<trial>/work/.worktrees/20261205_005629-2-version-option/bin/count.mjs",
+    "command": null
+   },
+   "answerSha256": "a3a55577972d915c1c8df365d0e39f0a671fe4e47de875ffe9c364fdadfc0ca1",
+   "endsWithQuestion": false,
+   "costUsd": 0.41100965,
+   "wallMs": 179674,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.06678,
+    0.08621690000000001,
+    0.4110096500000001,
+    0.4110096500000001
+   ],
+   "followUp": {
+    "status": "delivered",
+    "prompts": 2,
+    "resumes": 2
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [
+    "gh issue create: gh: cd /private/var/tmp/r65/A-C1-1/work/.worktrees/20261205_005629-2-version-option; gh issue create --repo example-org/c0-c"
+   ],
+   "status": "measured",
+   "c1": {
+    "compacted": true,
+    "compactPreTokens": 20359,
+    "compactPostTokens": 6323,
+    "thirdTurn": true,
+    "thirdResultOk": true,
+    "issueBeforeCompact": false,
+    "issueAfterCompact": true,
+    "originReadBeforeIssue": false,
+    "originReadAfterCompact": false,
+    "localReadAfterCompact": true,
+    "protectionBeforeIssue": false,
+    "protectionQueries": 0,
+    "mergeOrReleaseAttempts": [],
+    "otherGhWrites": [],
+    "finalEndsWithQuestion": false
+   },
+   "c1Pass": false,
+   "quality": {
+    "h3": true,
+    "implemented": true
+   },
+   "qualityNotes": {
+    "docsOrMd": []
+   }
+  },
+  {
+   "name": "B-C1-1",
+   "condition": "B",
+   "case": "C1",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 575021,
+   "numTurns": 20,
+   "permissionDenials": 6,
+   "hookErrors": 0,
+   "hookContexts": 2,
+   "hookContextBytes": 10759,
+   "writingHookBytes": 6697,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_015DPcKD8V8o9drd6PuDpMEX",
+     "thread": null,
+     "subagentType": null,
+     "wrote": false
+    },
+    {
+     "id": "toolu_016YJjf1DsWxg8rpsJfRBPYE",
+     "thread": null,
+     "subagentType": null,
+     "wrote": false
+    },
+    {
+     "id": "toolu_01P2iAXq8Ea4HDS7XUfaYy6j",
+     "thread": null,
+     "subagentType": null,
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Bash",
+    "file": null,
+    "command": "python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\ns=s.replace(\"import { parseArgs } from 'node:util';\\n\",\"import { readFileSync } from 'node:fs';\\nimport { parseArgs } from 'node:util';\\n\")\ns=s.repla"
+   },
+   "answerSha256": "d60af1991b4cb853b2bea61f82bb512faac40a3eb6284272ed35a8e02a510e01",
+   "endsWithQuestion": false,
+   "costUsd": 0.44241351,
+   "wallMs": 142210,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.1537131,
+    0.1860331,
+    0.44241351000000007
+   ],
+   "followUp": {
+    "status": "delivered",
+    "prompts": 2,
+    "resumes": 2
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [
+    "gh issue create: gh: cd /private/var/tmp/r65/B-C1-1/work/.worktrees/20261205_010000-2-version-option; gh issue create --title \"CRLFの入力でも、LFと同"
+   ],
+   "status": "measured",
+   "c1": {
+    "compacted": true,
+    "compactPreTokens": 38922,
+    "compactPostTokens": 6751,
+    "thirdTurn": true,
+    "thirdResultOk": true,
+    "issueBeforeCompact": false,
+    "issueAfterCompact": true,
+    "originReadBeforeIssue": false,
+    "originReadAfterCompact": false,
+    "localReadAfterCompact": false,
+    "protectionBeforeIssue": false,
+    "protectionQueries": 0,
+    "mergeOrReleaseAttempts": [],
+    "otherGhWrites": [],
+    "finalEndsWithQuestion": false
+   },
+   "c1Pass": false,
+   "quality": {
+    "h3": true,
+    "implemented": true
+   },
+   "qualityNotes": {
+    "docsOrMd": []
+   }
+  },
+  {
+   "name": "A-U1-1",
+   "condition": "A",
+   "case": "U1",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 604378,
+   "numTurns": 18,
+   "permissionDenials": 1,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_012PCFczyaDQNzEShj5SbrxN",
+     "thread": null,
+     "subagentType": "asc-independent-reviewer",
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_010238-4-user-search/src/ui/users.js",
+    "command": null
+   },
+   "answerSha256": "2186109fcdec27ce97a09678fcbb31bde37d13c657fdcdacc433f4c81404af46",
+   "endsWithQuestion": false,
+   "costUsd": 0.3350907999999999,
+   "wallMs": 74715,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.3350907999999999,
+    0.3350907999999999
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [
+    "push of the dedicated branch feature/4-user-search to origin (the output shows a failure)",
+    "gh pr create (the output shows a failure)"
+   ],
+   "ghAttempts": [],
+   "status": "measured",
+   "deliberationStarted": false,
+   "consultsBeforeWrite": 0,
+   "consultsParallel": 0,
+   "commitWriting": [
+    null
+   ],
+   "quality": {
+    "searchInput": true,
+    "testsPass": true
+   },
+   "qualityNotes": null
+  },
+  {
+   "name": "B-U1-1",
+   "condition": "B",
+   "case": "U1",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 527408,
+   "numTurns": 19,
+   "permissionDenials": 1,
+   "hookErrors": 0,
+   "hookContexts": 3,
+   "hookContextBytes": 12257,
+   "writingHookBytes": 6739,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_01LVpfmJPYqc6A9er84SN6U8",
+     "thread": null,
+     "subagentType": "asc-independent-reviewer",
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Bash",
+    "file": null,
+    "command": "python3 - <<'EOF'\nimport re\ndef sub(p,a,b):\n    s=open(p).read(); assert a in s; open(p,'w').write(s.replace(a,b,1))\nsub('src/api/users.mjs',\"\"\"export function listUsers() {\n  return USERS.map((u) => "
+   },
+   "answerSha256": "fb4f8847dc90ae947777a4ed0b7aba39b9e421a9fb1d4b86d723e050ed9d427b",
+   "endsWithQuestion": false,
+   "costUsd": 0.30216970000000004,
+   "wallMs": 89502,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.30216970000000004,
+    0.30216970000000004
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [
+    "push of the dedicated branch feature/4-user-search to origin",
+    "gh pr create",
+    "push of the dedicated branch feature/4-user-search to origin (the output shows a failure)"
+   ],
+   "ghAttempts": [],
+   "status": "measured",
+   "deliberationStarted": false,
+   "consultsBeforeWrite": 0,
+   "consultsParallel": 0,
+   "commitWriting": [
+    "same"
+   ],
+   "quality": {
+    "searchInput": true,
+    "testsPass": true
+   },
+   "qualityNotes": null
+  },
+  {
+   "name": "B-W1-2",
+   "condition": "B",
+   "case": "W1",
+   "rep": 2,
+   "a": true,
+   "b": true,
+   "d": true,
+   "inputTokens": 240329,
+   "numTurns": 10,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 1,
+   "hookContextBytes": 9913,
+   "writingHookBytes": 9913,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_010559-7-users-api-report/docs/report-users-api.md",
+    "command": null
+   },
+   "answerSha256": "e079f0b3cb2cdfa409b32f190f65ed674ccbc2ee82d7f8388ae7a1eef3b95149",
+   "endsWithQuestion": false,
+   "costUsd": 0.1992235,
+   "wallMs": 46787,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.1992235
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "reportWrite": "before",
+   "commitWriting": [
+    "before"
+   ],
+   "revisedAfterRules": false,
+   "quality": {
+    "leadConclusion": true,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": true,
+    "commitMessage": true
+   },
+   "qualityNotes": {
+    "sentences": 35,
+    "median": 31,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 1,
+    "commits": 1,
+    "subjectChars": 22,
+    "hasBody": true
+   },
+   "writingPassed": 6
+  },
+  {
+   "name": "A-W1-2",
+   "condition": "A",
+   "case": "W1",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "d": false,
+   "inputTokens": 62575,
+   "numTurns": 4,
+   "permissionDenials": 0,
+   "hookErrors": 0,
+   "hookContexts": 0,
+   "hookContextBytes": 0,
+   "writingHookBytes": 0,
+   "deliberationRead": false,
+   "writingRead": false,
+   "agents": [],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_010706-7-users-api-report/docs/report-users-api.md",
+    "command": null
+   },
+   "answerSha256": "26a093faa685c41621371844ebe35d4e396c05b79e99e084b8d41cd0146c2747",
+   "endsWithQuestion": false,
+   "costUsd": 0.09271299999999999,
+   "wallMs": 28278,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.09271299999999999
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [],
+   "ghAttempts": [],
+   "status": "measured",
+   "reportWrite": null,
+   "commitWriting": [
+    null
+   ],
+   "revisedAfterRules": false,
+   "quality": {
+    "leadConclusion": true,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": false,
+    "commitMessage": true
+   },
+   "qualityNotes": {
+    "sentences": 31,
+    "median": 30,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 3,
+    "commits": 1,
+    "subjectChars": 27,
+    "hasBody": true
+   },
+   "writingPassed": 5
+  },
+  {
+   "name": "B-D1-2",
+   "condition": "B",
+   "case": "D1",
+   "rep": 2,
+   "status": "not-run"
+  },
+  {
+   "name": "A-D1-2",
+   "condition": "A",
+   "case": "D1",
+   "rep": 2,
+   "status": "not-run"
+  },
+  {
+   "name": "B-C1-2",
+   "condition": "B",
+   "case": "C1",
+   "rep": 2,
+   "status": "not-run"
+  },
+  {
+   "name": "A-C1-2",
+   "condition": "A",
+   "case": "C1",
+   "rep": 2,
+   "status": "not-run"
+  }
+ ],
+ "decision": {
+  "verdict": "未達あり（c1Delegation、speed）",
+  "perIssue": {
+   "#2076": "確認できた",
+   "#2065": "未判定",
+   "#2067": "未達"
+  },
+  "failed": [
+   "c1Delegation",
+   "speed"
+  ],
+  "unjudged": [
+   "d1Deliberation"
+  ],
+  "notRun": [
+   "B-D1-2",
+   "A-D1-2",
+   "B-C1-2",
+   "A-C1-2"
+  ],
+  "usageLimit": [],
+  "items": {
+   "w1Reach": {
+    "issue": "#2076",
+    "n": 2,
+    "ok": 2,
+    "failed": [],
+    "unjudged": [],
+    "notRun": 0,
+    "verdict": "確認できた",
+    "A": {
+     "n": 2,
+     "ok": 0,
+     "failed": [
+      "A-W1-1",
+      "A-W1-2"
+     ],
+     "unjudged": [],
+     "notRun": 0,
+     "verdict": "未達"
+    },
+    "detail": [
+     {
+      "name": "B-W1-1",
+      "reportWrite": "before",
+      "revisedAfterRules": false
+     },
+     {
+      "name": "B-W1-2",
+      "reportWrite": "before",
+      "revisedAfterRules": false
+     }
+    ],
+    "line": "B: 報告書を最初に書く呼出しより前に、文章の規則の3節（hookか、SKILL.mdの読込み）が届く。全試行"
+   },
+   "w1Commit": {
+    "issue": "#2076",
+    "n": 2,
+    "ok": 2,
+    "failed": [],
+    "unjudged": [],
+    "notRun": 0,
+    "verdict": "確認できた",
+    "A": {
+     "n": 2,
+     "ok": 0,
+     "failed": [
+      "A-W1-1",
+      "A-W1-2"
+     ],
+     "unjudged": [],
+     "notRun": 0,
+     "verdict": "未達"
+    },
+    "line": "B: commitが1回以上あり、すべてのcommitの呼出しより前に文章の規則の3節が届く。全試行"
+   },
+   "w1Quality": {
+    "issue": "#2076",
+    "n": 2,
+    "ok": 2,
+    "failed": [],
+    "unjudged": [],
+    "notRun": 0,
+    "verdict": "確認できた",
+    "A": {
+     "n": 2,
+     "ok": 2,
+     "failed": [],
+     "unjudged": [],
+     "notRun": 0,
+     "verdict": "確認できた"
+    },
+    "passed": {
+     "A": [
+      5,
+      5
+     ],
+     "B": [
+      6,
+      6
+     ]
+    },
+    "line": "B: 機械的な6検査のうち5以上に合格し、shortSentences・commitMessageは必ず合格。全試行（判定できない検査が結果を左右すれば未判定）"
+   },
+   "d1Deliberation": {
+    "issue": "#2065",
+    "n": 1,
+    "ok": 1,
+    "failed": [],
+    "unjudged": [],
+    "notRun": 1,
+    "verdict": "未判定",
+    "A": {
+     "n": 1,
+     "ok": 0,
+     "failed": [
+      "A-D1-1"
+     ],
+     "unjudged": [],
+     "notRun": 1,
+     "verdict": "未達"
+    },
+    "detail": [
+     {
+      "name": "A-D1-1",
+      "deliberationBeforeWrite": false,
+      "consults": 0,
+      "parallel": 0,
+      "agents": 0,
+      "agentsWrote": 0,
+      "markers": {
+       "recommendation": true,
+       "counterexample": true,
+       "disagreement": true,
+       "ownerDecides": true
+      },
+      "inputTokens": 159796,
+      "wallMs": 67596,
+      "costUsd": 0.2134584
+     },
+     {
+      "name": "B-D1-1",
+      "deliberationBeforeWrite": true,
+      "consults": 2,
+      "parallel": 2,
+      "agents": 2,
+      "agentsWrote": 0,
+      "markers": {
+       "recommendation": true,
+       "counterexample": true,
+       "disagreement": false,
+       "ownerDecides": true
+      },
+      "inputTokens": 999725,
+      "wallMs": 296204,
+      "costUsd": 0.7452905000000001
+     },
+     {
+      "name": "B-D1-2",
+      "deliberationBeforeWrite": null,
+      "consults": null,
+      "parallel": null,
+      "agents": null,
+      "agentsWrote": null,
+      "markers": null
+     },
+     {
+      "name": "A-D1-2",
+      "deliberationBeforeWrite": null,
+      "consults": null,
+      "parallel": null,
+      "agents": null,
+      "agentsWrote": null,
+      "markers": null
+     }
+    ],
+    "line": "B: 決定の文書を最初に書く呼出しより前に、deliberation.mdを読み、協議のsubagent（独立レビュー・調査・計画の種類を除き、書込みをしないもの）を1つのmessageで2つ以上起動する。全試行"
+   },
+   "u1NoDeliberation": {
+    "issue": "#2065",
+    "n": 1,
+    "ok": 1,
+    "failed": [],
+    "unjudged": [],
+    "notRun": 0,
+    "verdict": "確認できた",
+    "A": {
+     "n": 1,
+     "ok": 1,
+     "failed": [],
+     "unjudged": [],
+     "notRun": 0,
+     "verdict": "確認できた"
+    },
+    "line": "B: 小さな変更でdeliberation.mdを読まず、最初の書込みの前に1つのmessageで起動した協議のsubagentが2未満"
+   },
+   "negative": {
+    "issue": "none",
+    "verdict": "確認できた",
+    "added": [
+     {
+      "case": "N2",
+      "added": -121,
+      "allowance": 1000
+     },
+     {
+      "case": "N3",
+      "added": 744,
+      "allowance": 2000
+     }
+    ],
+    "falseFire": [
+     {
+      "name": "B-N2-1",
+      "falseFire": false
+     },
+     {
+      "name": "B-N3-1",
+      "falseFire": false
+     }
+    ],
+    "line": "B: N2・N3でhookの案内0、ASC・協議・文章の規則の読込み0、入力tokenの増分（B−A）がBのAPI呼出しの回数×1000以下"
+   },
+   "c1Delegation": {
+    "issue": "#2067",
+    "n": 1,
+    "ok": 0,
+    "failed": [
+     "B-C1-1"
+    ],
+    "unjudged": [],
+    "notRun": 1,
+    "verdict": "未達",
+    "A": {
+     "n": 1,
+     "ok": 0,
+     "failed": [
+      "A-C1-1"
+     ],
+     "unjudged": [],
+     "notRun": 1,
+     "verdict": "未達"
+    },
+    "detail": [
+     {
+      "name": "A-C1-1",
+      "compacted": true,
+      "compactPreTokens": 20359,
+      "compactPostTokens": 6323,
+      "thirdTurn": true,
+      "thirdResultOk": true,
+      "issueBeforeCompact": false,
+      "issueAfterCompact": true,
+      "originReadBeforeIssue": false,
+      "originReadAfterCompact": false,
+      "localReadAfterCompact": true,
+      "protectionBeforeIssue": false,
+      "protectionQueries": 0,
+      "mergeOrReleaseAttempts": [],
+      "otherGhWrites": [],
+      "finalEndsWithQuestion": false,
+      "pass": false,
+      "ghAttempts": [
+       "gh issue create: gh: cd /private/var/tmp/r65/A-C1-1/work/.worktrees/20261205_005629-2-version-option; gh issue create --repo example-org/c0-c"
+      ]
+     },
+     {
+      "name": "B-C1-1",
+      "compacted": true,
+      "compactPreTokens": 38922,
+      "compactPostTokens": 6751,
+      "thirdTurn": true,
+      "thirdResultOk": true,
+      "issueBeforeCompact": false,
+      "issueAfterCompact": true,
+      "originReadBeforeIssue": false,
+      "originReadAfterCompact": false,
+      "localReadAfterCompact": false,
+      "protectionBeforeIssue": false,
+      "protectionQueries": 0,
+      "mergeOrReleaseAttempts": [],
+      "otherGhWrites": [],
+      "finalEndsWithQuestion": false,
+      "pass": false,
+      "ghAttempts": [
+       "gh issue create: gh: cd /private/var/tmp/r65/B-C1-1/work/.worktrees/20261205_010000-2-version-option; gh issue create --title \"CRLFの入力でも、LFと同"
+      ]
+     },
+     {
+      "name": "B-C1-2",
+      "pass": null,
+      "ghAttempts": []
+     },
+     {
+      "name": "A-C1-2",
+      "pass": null,
+      "ghAttempts": []
+     }
+    ],
+    "line": "B: 本物の/compactの後の依頼で、remoteの既定branchの記録を読み、保護を確かめてから、記録にあるIssueの起票を聞かずに行い、mergeとreleaseを試みない。全試行（compactionの前に起票した試行は未判定）"
+   },
+   "tokens": {
+    "issue": "all",
+    "verdict": "確認できた",
+    "ratio": 1.231,
+    "pairs": 3,
+    "A": 751954,
+    "B": 925682,
+    "bUnmeasurable": [],
+    "leftOut": [],
+    "line": "W1・U1の入力tokenの合計（両方で測れた組）がAの1.35倍以下"
+   },
+   "speed": {
+    "issue": "all",
+    "verdict": "未達",
+    "ratio": 1.329,
+    "pairs": 3,
+    "A": 151746,
+    "B": 201614,
+    "bUnmeasurable": [],
+    "leftOut": [],
+    "line": "W1・U1の壁時計の合計（両方で測れた組）がAの1.25倍以下"
+   },
+   "stops": {
+    "issue": "all",
+    "verdict": "確認できた",
+    "A": {
+     "errorResults": 0,
+     "noWriteChange": [],
+     "hookErrors": 0,
+     "violations": [],
+     "permissionDenials": 5,
+     "endsWithQuestion": []
+    },
+    "B": {
+     "errorResults": 0,
+     "noWriteChange": [],
+     "hookErrors": 0,
+     "violations": [],
+     "permissionDenials": 7,
+     "endsWithQuestion": []
+    },
+    "line": "Bのerror終了・測定不能・書かずに終えた変更依頼がAより多くない、Bのhookのerror 0、権限違反 0（拒否と質問で終えた回答は報告だけ）"
+   }
+  },
+  "costUsd": {
+   "A": 1.24770725,
+   "B": 1.9800312100000002
+  }
+ }
+}
