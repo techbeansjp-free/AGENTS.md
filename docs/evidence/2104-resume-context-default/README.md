@@ -1,3 +1,4 @@
+<!-- evidence-summary: #2104 compactionの後にresume-contextを既定で差し込み、委任の記録の「（聞かずに行う）」の起票の行を要約する。時間はこのrepositoryで1回あたり約0.6〜0.8秒、出力は約1.5〜2.1 KB。実Hostでの発火と起票は未確認 -->
 # #2104 compaction後の現在地・委任の記録の差し込みを既定で登録する（0 USDの範囲）
 
 対象: branch `feature/2104-resume-context-default`（base `ddc39db5e`）。有償の実Hostでの試行（完了の基準2・3）はこのPRに含めず、別のsessionで行う。
