@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex} from './bash-writes.mjs';
+import {lex,substitutionsIn} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing).
@@ -95,7 +95,8 @@ function expand(w,vars,ctx){
  if(/^~[^/]/.test(text))return {unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};
  if(!w.expand)return {values:[tilde(text,ctx)]};
  let values=[''];let unknown=null;
- const add=list=>{values=values.flatMap(v=>list.map(x=>v+x)).slice(0,64);};
+ // More than 64 combinations are not judged one by one: the value is read as not static.
+ const add=list=>{values=values.flatMap(v=>list.map(x=>v+x));if(values.length>64)unknown=`値の組合せが多すぎる ${text} を使う`;};
  for(let i=0;i<text.length&&!unknown;){
   const c=text[i];
   if(c==='$'&&text[i+1]==='('||c==='`'){
@@ -174,8 +175,11 @@ function deletion(cw){
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
   // comma. -path, -wholename and -regex match whole paths and are not read as selective.
-  const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&args.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*'));
-  const names=args.flatMap((a,i)=>/^-i?name$/.test(a.v)&&args[i+1]?[[a.v,args[i+1].v]]:[]);
+  // Only the tests before the first action narrow it (find evaluates left to right: find . -delete -name x deletes all).
+  const action=args.findIndex(a=>a.v==='-delete'||['-exec','-execdir','-ok','-okdir'].includes(a.v));
+  const tests=action<0?args:args.slice(0,action);
+  const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&tests.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(tests[i+1]?.v??'*'));
+  const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
   return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra};
@@ -201,7 +205,7 @@ function commands(tokens){
   if(t.t==='op'&&SEP.has(t.v)){push();continue;}
   if(t.t==='redir'){
    const r={op:t.v};
-   if(t.v==='<<'||t.v==='<<-')r.heredoc=t.heredoc??'';
+   if(t.v==='<<'||t.v==='<<-'){r.heredoc=t.heredoc??'';r.quoted=t.quotedDelim;}
    else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand,subs:n.subs};k++;}}
    cur.redirs.push(r);continue;
   }
@@ -225,13 +229,15 @@ function globMatches(test,pattern,names){
 }
 // Names inside a .git directory that a -name test from the main checkout's root would also select.
 const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
- 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
+ 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','pack-0123456789abcdef0123456789abcdef01234567.rev','pack-0123456789abcdef0123456789abcdef01234567.keep','x.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
 // The code of the command and process substitutions that run in a simple command (the lexer's subs: an escaped \$( or
 // \` in double quotes is data), when it mentions a deletion.
-const substitutions=cmd=>[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]).filter(c=>HINT.test(c));
+// The body of a here-document whose delimiter is not quoted runs its substitutions too.
+const substitutions=cmd=>[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
+ ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))].filter(c=>HINT.test(c));
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */

@@ -47,3 +47,5 @@
   - 是正しないLow（記録のみ）：repositoryの下位dirからの`-path`・`-regex`で入れ子のcloneの`.git`を選ぶ削除、linked worktreeの根・`-maxdepth 1`・`-name '*.lock'`の過剰な拒否（安全側）。
 - 5回目（#2057 のmerge後、origin/main `dc36755f9ad97b2ae631a01cebae343fb6e4ba88` を取り込んだ後）：HEAD `f22146e95106880d406be976a78a1b667db1cbaf`、base を origin/main にしてこのPRの10個のpathに限った差分（sha256 `e4b4b1c4cb543537f69fe1e9747c1cd2c118cc0ef392c175083d79bf7f761b49`）。衝突の解消（在庫の3file、上限322、binの説明）と 9f51516 の Low の是正に High・Mediumなし。mainの notify（Notification・Stop）・secret-guard（UserPromptSubmit）はPreToolUseと別のイベントで、DECISIONSの経路と矛盾しない。
   - 是正しないLow（記録のみ）：`${…}`・`[[…]]`の中の二重引用符にある`'`を単一引用符の始まりとして読み、その後ろの置換を読み落とす。`.git`の`*.rev`・`*.keep`を選ぶ`-name`。
+- 6回目（origin/main `7b996e9b6` の取込み後）：HEAD `8833206d029f748198290e06a3a2a38fc1a81df6`、差分sha256 `7909c1147976134cd09285cf73a38c396affc4b66d2d422372b6b8b7bf9e8247`。High・Mediumなし。委任の記録（coordination.md）との食い違いなし。その後の `e6d539548` の取込みは、このPRのpathを変えていない。
+- CodeRabbit（`8b2a6ec`・`2d2e24f`）：`find -delete -name x`のように動作の後の`-name`を絞り込みに数えていた（Major）、`.git`の`*.idx`・`pack-*.keep`を選ぶ`-name`が通る（Major）、値の組合せが64件を超えると残りを判定しない（Minor）、引用符なしのhere-documentの本文の置換を読まない（Minor）→ すべて是正した。

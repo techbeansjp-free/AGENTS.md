@@ -33,7 +33,7 @@ function skipDouble(s,i){
 }
 // The code of the command substitutions $(…) and `…` that run in raw text: double-quoted text (an escaped \$ or \` is
 // data) or, with quotes, unquoted text such as ${…}, $((…)) and [[…]] (a single-quoted part is data).
-function substitutionsIn(raw,quotes=false){
+export function substitutionsIn(raw,quotes=false){
  const subs=[];
  for(let i=0;i<raw.length;i++){
   if(raw[i]==='\\'){i++;continue;}
