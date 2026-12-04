@@ -67,8 +67,12 @@ const REVIEW_ROLE = /レビュー|レビュア|Review|review|再確認|是正の
 // An implementation or investigation subagent often has "review" in its description ("Implement #1993 review path") but
 // edits files or commits; counting it as a review overstated the review count and cost (F2, #2049).
 const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
-const WRITE_BASH = /\bgit\s+(push|commit|add)\b|\bgh\b[^|;&]*\bpr\s+(create|edit|ready|comment|review|merge)\b/;
-export const isReadOnlySession = (msgs) => !msgs.some((m) => m.uses.some((u) => WRITE_TOOLS.includes(u.name) || (u.name === 'Bash' && WRITE_BASH.test(String(u.input?.command ?? '')))));
+// Writes through Bash: git history/tree changes (also `git -C <dir> ...`), gh PR/issue writes, redirects to a file, tee, sed -i,
+// rm/mv/cp. The command is tested without quoted text (unquote), so a search for "git push" is not a write. Not detected:
+// a child launched by an Agent call, an MCP write tool, a file written by an interpreter (node -e), and a review that
+// only posts its findings (gh pr review/comment is a write here, so such a subagent is not counted as a review).
+const WRITE_BASH = /\bgit\s+(?:-C\s+\S+\s+)?(push|commit|add|reset|checkout|switch|merge|rebase|stash|rm|mv|restore|cherry-pick|apply)\b|\bgh\b[^|;&]*\b(pr\s+(create|edit|ready|comment|review|merge)|issue\s+(create|edit|comment|close))\b|(^|[^\d&>])>>?\s*(?!&|\/dev\/null)\S|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[\s;&|(])(rm|mv|cp)\s/;
+export const isReadOnlySession = (msgs) => !msgs.some((m) => m.uses.some((u) => WRITE_TOOLS.includes(u.name) || (u.name === 'Bash' && WRITE_BASH.test(unquote(String(u.input?.command ?? ''))))));
 const READER_ROLE = /読み手|読取り確認|reader|Reader/;
 const FIX_ROLE = /是正|修正|fix|Fix/;
 export const STEP_IDS = ['eval-trial', 'ask-owner', 'research', 'rules', 'skill-docs', 'asc-cli', 'issue', 'implement', 'test', 'eval', 'review', 'fix', 'delegate', 'pr', 'wait', 'merge-check', 'merge', 'post-merge', 'git', 'bash', 'text'];

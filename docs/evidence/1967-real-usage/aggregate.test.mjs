@@ -220,6 +220,13 @@ test('subagent role: "review" in the description counts as a review only when th
   assert.equal(roleOf('Implement #1993 review path', [read, edit]), 'subagent-work');
   assert.equal(roleOf('Investigate #1993 review path', [read, bash('git commit -m x')]), 'subagent-work');
   assert.equal(roleOf('#1969 stage1b review and measure', [read, bash('gh pr comment 1 -b x')]), 'subagent-work');
-  assert.equal(roleOf('Remediate review findings', [read, edit]), 'subagent-work'); // FIX_ROLE, unchanged
+  assert.equal(roleOf('Fix review findings', [read]), 'subagent-work'); // FIX_ROLE alone (read-only): unchanged
+  assert.equal(roleOf('Remediate review findings', [read, edit]), 'subagent-work'); // no FIX_ROLE word: the write decides
   assert.equal(roleOf('Issue本文の再確認', []), 'subagent-review');
+  // Bash writes (also through git -C, a redirect, tee) are writes; a search for the text of a write is not.
+  assert.equal(roleOf('review of #1', [bash('git -C /w/x commit -m a')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('git diff > /w/out.txt')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('node t.mjs | tee /w/log')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('gh pr create -t x')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash("rg 'git push' skills/ && grep -n \"gh pr comment\" a.md 2>&1 | head > /dev/null")]), 'subagent-review');
 });
