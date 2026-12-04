@@ -321,15 +321,22 @@ export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'co
 // bytes the edit hook leaves, so the two diffs read in order and the file is written once.
 const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
- specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook'},
+ specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
 };
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // Any command hook of the hook's event that runs it (also a hand-written one from earlier usage text) counts as present;
 // a mere mention elsewhere (a Stop hook that echoes the words) does not.
+// A hook that names the tools it needs counts only when the entry's matcher (a tool-name pattern; empty or * is every
+// tool) covers each of them, so a registration under another matcher does not stop the proposal.
+const coversTools=(matcher,tools)=>{
+ if(!tools||matcher===undefined||matcher===''||matcher==='*')return true;
+ if(typeof matcher!=='string')return false;
+ try{const pattern=new RegExp(`^(?:${matcher})$`);return tools.every(tool=>pattern.test(tool));}catch{return false;}
+};
 const registersHook=(settings,hook)=>{
  const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
- return Array.isArray(list)&&list.some(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command)));
+ return Array.isArray(list)&&list.some(e=>coversTools(e?.matcher,hook.tools)&&Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command)));
 };
 function settingsJson(bytes){
  // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.

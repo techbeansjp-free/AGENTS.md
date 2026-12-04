@@ -307,12 +307,15 @@ test('an earlier install with only the edit hook gets the spec hook as an update
 });
 
 test('an existing spec-check registration is present (not doubled); a PreToolUse one is not; the command fails open',t=>{
- const own={matcher:'Write',hooks:[{type:'command',command:'node .agent-skill-chain/bin/asc.mjs spec-check --hook'}]};
+ const own={matcher:'Edit|MultiEdit|Write',hooks:[{type:'command',command:'node .agent-skill-chain/bin/asc.mjs spec-check --hook'}]};
  const f=fixture(t);put(f.local,canonical({hooks:{PostToolUse:[own]}}));
  projectAssets(f.work,opts(f,{apply:true,noEditHook:true,noSpecHook:false}));
  assert.deepEqual(record(f).specHook,{state:'present'});assert(!fs.existsSync(f.settings));
  const g=fixture(t);put(g.settings,canonical({hooks:{PreToolUse:[own]}}));
  assert.equal(projectAssets(g.work,opts(g)).specHook.options.length,1);
+ // A registration whose matcher misses an edit tool (only Bash or only Write) does not count; * covers every tool.
+ for(const matcher of ['Bash','Write']){const m=fixture(t);put(m.settings,canonical({hooks:{PostToolUse:[{...own,matcher}]}}));assert.equal(projectAssets(m.work,opts(m)).specHook.options.length,1,matcher);}
+ const all=fixture(t);put(all.settings,canonical({hooks:{PostToolUse:[{...own,matcher:'*'}]}}));assert.equal(projectAssets(all.work,opts(all)).specHook.options.length,0);
  const h=fixture(t);put(h.settings,canonical({hooks:{PostToolUse:{}}}));
  assert.equal(typeof projectAssets(h.work,opts(h)).specHook.manual.reason,'string');
  const dir=tempDir('asc-spec-hook-cmd-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

@@ -108,6 +108,13 @@ test('hook: a broken reference is told for the warranty file, and editing the gu
  assert.equal(context(specCheckHookOutput(post(root,COMPAT),{projectDir:root})).includes('参照切れ'),false,'only findings that touch the edited file');
 });
 
+test('hook: removing a definition from its canonical document tells the broken reference it leaves',t=>{
+ const root=specs(t,{'details/02_要件/00_要件一覧.md':'# 要件一覧\n\n'+table(['ID','区分','要件','優先度'],['REQ-web-002','非機能','検索の応答時間をピーク時も守る','条件付き'])});
+ const text=context(specCheckHookOutput(post(root,'details/02_要件/00_要件一覧.md'),{projectDir:root}));
+ assert.match(text,new RegExp(`参照切れ: ${WARRANTY}:\\d+が参照するID REQ-web-001が`));
+ assert.equal(specCheckHookOutput(post(root,'details/04_機能/01_FN-001_注文.md'),{projectDir:root}),null,'an unrelated document tells nothing');
+});
+
 test('hook: other edits, other tools, a tree without the table and a spec directory above the project print nothing',t=>{
  const root=specs(t,{[WARRANTY]:'# 品質保証範囲\n\n'+table(['ID','分類','保証する値と測定条件（正本の参照）','値'],['WAR-001','動作環境','REQ-web-001','Chrome 120以上'])});
  fs.writeFileSync(path.join(root,'notes.md'),'# notes\n');fs.writeFileSync(path.join(root,'app.ts'),'');

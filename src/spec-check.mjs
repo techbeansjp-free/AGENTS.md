@@ -205,7 +205,10 @@ const shellQuote=text=>`'${text.replaceAll("'","'\\''")}'`;
 export function hookMessage(result,edited,shownSpecs){
  const all=edited===GUIDE,mine=location=>all||location.file===edited;
  const mark=location=>`${location.file}:${location.line}${location.file===edited?'（編集したファイル）':''}`;
- const duplicates=result.duplicates.filter(d=>d.locations.some(mine)),broken=result.brokenReferences.filter(mine);
+ // A broken reference also concerns the canonical document that should define the ID (an edit that removed it).
+ const inDetails=file=>file.startsWith('details/')?file.slice('details/'.length):null,editedDetail=inDetails(edited);
+ const defines=r=>editedDetail!==null&&r.canonical.some(c=>inDetails(c)!==null&&matches(inDetails(c),editedDetail));
+ const duplicates=result.duplicates.filter(d=>d.locations.some(mine)),broken=result.brokenReferences.filter(r=>mine(r)||defines(r));
  const lines=[
   ...duplicates.map(d=>`- 二重記載: ID ${d.ids.join('・')}の値「${d.value}」が${d.locations.length}か所にある: ${d.locations.map(mark).join('、')}。置き場の表の正本: ${d.canonical.join('、')||'なし'}。`),
   ...broken.map(r=>`- 参照切れ: ${mark(r)}が参照するID ${r.id}が、正本（${r.canonical.join('、')||'置き場の表に無い'}）に定義されていない。`)
