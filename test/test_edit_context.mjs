@@ -292,6 +292,7 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['src/templates/page.hbs'],ui,'a page template'],[['src/Page.astro'],ui],[['lib/mail/welcome.html.erb'],ui],
   [['e2e/schema.graphql'],test_,'an API contract under a test directory'],[['src/__mocks__/api.proto'],test_],
   [['packages/site/docs/index.html'],ui,'a docs/ not at the top'],
+  [['test/fixtures/docs/guide.md'],test_,'docs/ inside test data'],[['__tests__/__fixtures__/docs/config.json'],test_],[['specs/requirements/login.txt'],I],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];

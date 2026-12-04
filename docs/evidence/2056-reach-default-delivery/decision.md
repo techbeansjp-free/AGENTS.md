@@ -175,3 +175,5 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L-3：`.erb`・`.ejs`・`.hbs`は、設定・sourceのtemplate（`config/database.yml.erb`・`package.json.ejs`）を境界に数えない。
 - L-4：コメントを実装に合わせた（直下でない`docs/`の下のページ・styleはUI。`packages/site/docs/`も含む）。
 - L-5：拡張子・`TEST_DIR_API`・退行の例を表に足した。
+
+8回目（範囲：`b7a9dacf1`..`6a2489a28`）：High 0、Medium 0、Low 1。資材の下の`docs/`（`test/fixtures/docs/guide.md`）がテストから外れる退行を是正した（除くのは`docs/`の下のテストのdirectoryだけ）。参考の`specs/requirements/login.txt`も、`docs/`と同じく依存の定義に数えないようにした。

@@ -29,22 +29,23 @@ const TEST_NAME=/[a-z0-9](?:Tests?\.(?:java|kts?|cs|scala|groovy|swift|php)|Spec
 // Test data (Go testdata/, fixtures and golden files under a test directory) is a test even with a document extension.
 // spec/ is left out of TEST_DIR_API: an API contract there (spec/openapi.yaml) is the contract, not an RSpec file.
 const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress)\//i;
-// The data directory must be below the test directory (src/main/resources/spec/openapi.yaml is not test data), and not
-// in documents (docs/spec/data/retention.md).
+// The data directory must be below the test directory (src/main/resources/spec/openapi.yaml is not test data), and the
+// test directory not inside documents (docs/spec/data/retention.md; test/fixtures/docs/guide.md is test data).
 const TEST_DATA_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/(?:[^/]+\/)*(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i;
-const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DATA_DIR.test(p)&&!DOCUMENT_DIR.test(p);
+const DOCS_ABOVE_TEST=/(?:^|\/)docs?\/(?:[^/]+\/)*(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\//i;
+const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DATA_DIR.test(p)&&!DOCS_ABOVE_TEST.test(p);
 // Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
 // src/docs/generator.ts or docs/swagger.yaml). A docs site's pages and styles at the top (docs/_layouts/default.html)
 // are documents; under a docs/ that is not at the top (app/views/docs/index.html.erb, also packages/site/docs/) they are
 // UI. Dependency manifests and build files are not documents (requirements.txt, backend/requirements/base.txt,
-// CMakeLists.txt; docs/requirements/login.txt is one), nor is test data.
+// CMakeLists.txt; docs/requirements/login.txt and specs/requirements/login.txt are), nor is test data.
 const DOCUMENT_EXT=/\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 const DOCUMENT_DIR=/(?:^|\/)docs?\//i;
 const UI_EXT=/\.(?:html?|css|scss|sass|less|erb|hbs|ejs|astro)$/i;
 const CODE_EXT=/\.(?:[cm]?[jt]sx?|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
 const REQUIREMENTS_DIR=/(?:^|\/)requirements\/[^/]+\.(?:txt|in)$/i;
 const BUILD_FILE=/(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
-const isBuild=p=>BUILD_FILE.test(p)||REQUIREMENTS_DIR.test(p)&&!DOCUMENT_DIR.test(p);
+const isBuild=p=>BUILD_FILE.test(p)||REQUIREMENTS_DIR.test(p)&&!/(?:^|\/)(?:docs?|specs)\//i.test(p);
 const isDocument=p=>!isBuild(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p)&&(!UI_EXT.test(p)||/^docs?\//i.test(p)));
 // An API contract is a test only under a test directory (spec/openapi.yaml is the contract, not an RSpec file).
 const isTest=p=>isTestData(p)||!isDocument(p)&&!(API_SCHEMA.test(p)&&!TEST_DIR_API.test(p))&&(TEST_PATH.test(p)||TEST_NAME.test(p));
