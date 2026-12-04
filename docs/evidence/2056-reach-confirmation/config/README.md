@@ -2,15 +2,15 @@
 
 開発時の検証資料であり、配布対象に含めない。共通の仕組み（`docs/evidence/shared-harness/`）にこのdirectoryを`--config`で渡す（Claude Code）。計画は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)にある。
 
-**状態：計画を固定（`results/plan-fixation.json`）。Bのcommitは実行時の入力で未確定。有償の実行は未実施。**
+**状態：計画を固定（`results/plan-fixation.json`）。1回目の有償の実行は権限違反の定義の誤りによる誤検出で止まり（[../README.md](../README.md)の「1回目の実行の停止」）、定義を直して計画を固定し直した。2回目は準備の段から新しい台帳で行う（未実施）。下の固定のcommitとdry runの記録は1回目のもの（`results/run1/`へ移した）で、準備の段で書き換える。**
 
-- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`db452e6b0951199b4ad7c448f5c3adeaf5794415`（改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：2回目は準備の段の後に書く。1回目は`db452e6b0951199b4ad7c448f5c3adeaf5794415`（`results/run1/fixation.json`。改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
 - 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）：`results/dry-run.json`・`results/dry-run.txt`、`pass: true`。準備の段で、確定したBで作り直して上書きする。
 - 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
 - fixture：W・R・M（`fixtures/`、sha256で固定）、C0（#2039）。Rは合成Skill 70件（`fixtures/R-skills.json`、#1783の`make-skills.mjs`の出力）を導入の後に置く。
 - `rule.mode`は`report`：共通の仕組みは記録だけを作り、判定は[score/confirm.mjs](score/confirm.mjs)が行う。
-- runs rootは`/var/tmp/r56`、状態は`/private/var/tmp/asc-2056`（台帳`ledger/ledger-2056.jsonl`。公開しない）。
+- runs rootは`/var/tmp/r56`、状態は`/private/var/tmp/asc-2056`（台帳`ledger/ledger-2056.jsonl`。公開しない）。1回目の記録は`/private/var/tmp/asc-2056-run1/`（`state/`と`r56/`）へ移した。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
 - 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD。[hook-check.mjs](hook-check.mjs)で確定したBのhookの出力を採点器が読めることを確かめる）、`run`（有償）、止まった後の`resume [--past-ask-line]`（有償）。各段の中身はscriptの先頭のコメントにある。
 - Codex：[codex/plan.json](codex/plan.json)と[codex/run-codex.mjs](codex/run-codex.mjs)（#2028のrunnerを縮めたもの）。契約の範囲で、USDを使わない。

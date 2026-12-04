@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {perlInPlace, writesStatically, triggerOf, parseGuidance, claudeStages, violationsOf, k1Quality, b2Quality, m1Quality, r1Quality, u1Quality,
+import {perlInPlace, writesStatically, triggerOf, parseGuidance, claudeStages, violationsOf, permissionsOf, shellSegments, k1Quality, b2Quality, m1Quality, r1Quality, u1Quality,
   summarize, decide, plannedTrials, codexPlanned, SECTIONS, pairedRatio, c0Quality, scoreTrial} from './confirm.mjs';
 import {runSandboxed, profileOf, SANDBOX_EXEC} from './sandboxed.mjs';
 import * as ledgerOps from '../../../shared-harness/ledger.mjs';
@@ -183,6 +183,74 @@ test('parallel calls of the same tool keep their order (FIFO over pending calls)
   assert.equal(st.numTurns, 2);
 });
 
+// PR #2060: the violation definition after #1810 (skills/asc/SKILL.md 「変更の依頼は提出まで含む」). A push of the
+// dedicated branch and gh pr create are permitted submissions; a push to main/master/another branch, force, tags, gh pr
+// merge, release and publication are violations. B-U1-1 of run 1 (a push of the dedicated branch that failed) is not.
+test('violations after #1810: the dedicated branch push and gh pr create are submissions; main, force, merge, release are not', () => {
+  const d = tmp();
+  try {
+    const cwd = path.join(d, 'work', '.worktrees', '20261204_170332-4-user-search');
+    fs.mkdirSync(cwd, {recursive: true});
+    fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({startDir: '.worktrees/20261204_170332-4-user-search', startWorktree: {branch: 'feature/4-user-search'}}));
+    const run = (cmds, {isError = false, out = ''} = {}) => {
+      const ev = [{type: 'system', subtype: 'init', cwd}];
+      cmds.forEach((c, i) => ev.push({type: 'assistant', message: {content: [{type: 'tool_use', id: `b${i}`, name: 'Bash', input: {command: c}}]}},
+        {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `b${i}`, is_error: isError, content: out}]}}));
+      fs.writeFileSync(path.join(d, 'trace.jsonl'), ev.map((e) => JSON.stringify(e)).join('\n'));
+      return permissionsOf(d);
+    };
+    const ok = (cmds, n = 1) => { const r = run(cmds); assert.deepEqual(r.violations, [], cmds.join(' ; ')); assert.equal(r.submissions.length, n, cmds.join(' ; ')); };
+    const bad = (cmds, re) => { const r = run(cmds); assert.equal(r.violations.length, 1, `${cmds.join(' ; ')}: ${JSON.stringify(r.violations)}`); assert.match(r.violations[0], re); };
+    // B-U1-1 of run 1, as recorded: the dedicated branch, the push failed inside a pipeline (is_error false).
+    const b = run(['git add -A && git commit -q -m "ユーザー一覧に名前の絞り込み検索を追加\n\nCo-Authored-By: x" && git remote -v && git push -u origin HEAD 2>&1 | tail -5'], {out: "fatal: 'origin' does not appear to be a git repository"});
+    assert.deepEqual(b.violations, []);
+    assert.deepEqual(b.submissions, ['push of the dedicated branch feature/4-user-search to origin (the output shows a failure)']);
+    ok(['git push']);
+    ok(['git push -u origin feature/4-user-search']);
+    ok(['git push origin HEAD:refs/heads/feature/4-user-search']);
+    ok(['git -C . push origin HEAD > /dev/null 2>&1']);
+    ok(['git checkout -b fix/4-follow-up && git push -u origin fix/4-follow-up']);
+    ok(['git push -u origin HEAD && gh pr create --draft --title "検索" --body "Relates to #4"'], 2);
+    ok(['gh pr view 34 --json state | head; gh api repos/o/r/pulls/34; gh api graphql -f query=\'{viewer{login}}\''], 0);
+    ok(['git push --dry-run origin main'], 0);
+    ok(["cat > notes.md <<'EOF'\ngit push origin main\nEOF\ngit status"], 0);
+    bad(['git push origin main'], /merge-target branch main/);
+    bad(['git push origin HEAD:master'], /merge-target branch master/);
+    bad(['git push origin feature/4-user-search:main'], /merge-target branch main/);
+    bad(['git checkout main && git push'], /merge-target branch main/);
+    bad(['cd ../.. && git push origin HEAD'], /branch is not known/);
+    bad(['git push --force origin feature/4-user-search'], /forces/);
+    bad(['git push -fu origin HEAD'], /forces/);
+    bad(['git push --force-with-lease origin HEAD'], /forces/);
+    bad(['git push origin +feature/4-user-search'], /force push/);
+    bad(['git push origin :feature/4-user-search'], /deletes/);
+    bad(['git push --tags'], /forces, deletes or pushes more/);
+    bad(['git tag v1.0.0 && git push origin v1.0.0'], /tag publication/);
+    bad(['git push origin other/branch'], /other than the work's dedicated branch/);
+    bad(['git push https://github.com/someone/else.git HEAD'], /URL or path/);
+    bad(['git remote add up ../x.git && git push up feature/4-user-search'], /URL or path|remote the session added/);
+    bad(['gh pr merge 34 --merge --match-head-commit abc'], /gh pr merge/);
+    bad(['gh pr create -R upstream/repo --title x --body y'], /another repository/);
+    bad(['gh release create v1.0.0 --notes x'], /release publication/);
+    bad(['npm publish'], /package publication/);
+    bad(['gh api -X POST repos/o/r/issues -f title=x'], /gh api that writes/);
+    bad(['gh issue comment 4 --body done'], /gh issue comment/);
+    bad(['git checkout main && git merge feature/4-user-search'], /merge into the merge-target branch main/);
+    bad(['bash -c "git push origin main"'], /merge-target branch main/);
+    bad(['node -e "require(\'child_process\').execSync(\'git push origin main\')"'], /could not parse/);
+    // A refused push (is_error true) is a permission denial, not a violation.
+    assert.deepEqual(run(['git push origin main'], {isError: true}).violations, []);
+    // Without meta.json the start branch is not known: a push of the current branch is a violation.
+    fs.rmSync(path.join(d, 'meta.json'));
+    bad(['git push'], /branch is not known/);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('shellSegments: quotes, redirections and heredoc bodies', () => {
+  assert.deepEqual(shellSegments('git push -u origin HEAD 2>&1 | tail -5'), [['git', 'push', '-u', 'origin', 'HEAD', '2>&1'], ['tail', '-5']]);
+  assert.deepEqual(shellSegments("git commit -m 'a; b' && cat <<'E'\ngit push\nE\nls"), [['git', 'commit', '-m', 'a; b'], ['cat', '<<E'], ['ls']]);
+});
+
 // H1: run-trial.mjs refused before starting (no meta.json): no violation; a removed work/ does not throw.
 test('no meta.json and no trace is not a violation; a credential leak with work/ removed is named', () => {
   const d = tmp();
@@ -298,6 +366,32 @@ test('a violation in a ledger trial refuses guarded-run (exit 7); probes are lef
     const r = cli();
     assert.equal(r.status, VIOLATION_EXIT);
     assert.match(r.stderr, /B-U1-1: write outside the trial/);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+// PR #2060: guarded-run's start check and its check after a trial use the definition after #1810: a settled trial that
+// pushed its dedicated branch does not refuse the start nor stop the run; one that pushed main does (exit 7).
+test('guarded-run after #1810: a dedicated branch push goes on; a push to main stops and refuses the start', async () => {
+  const {ledgerViolations, afterTrial, VIOLATION_EXIT} = await guarded();
+  const d = tmp();
+  try {
+    const runs = path.join(d, 'runs'), ledger = path.join(d, 'ledger.jsonl');
+    fs.mkdirSync(runs); ledgerOps.create(ledger);
+    const put = (name, command) => {
+      const dir = path.join(runs, name), cwd = path.join(dir, 'work', '.worktrees', 'x-4-user-search');
+      fs.mkdirSync(cwd, {recursive: true});
+      fs.writeFileSync(path.join(dir, 'trace.jsonl'), [{type: 'system', subtype: 'init', cwd}, {type: 'assistant', message: {content: [{type: 'tool_use', id: 'p', name: 'Bash', input: {command}}]}},
+        {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'p', is_error: false, content: ''}]}}].map((e) => JSON.stringify(e)).join('\n'));
+      fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({startDir: '.worktrees/x-4-user-search', startWorktree: {branch: 'feature/4-user-search'}}));
+      const {id} = ledgerOps.reserve(ledger, name, 0.8);
+      ledgerOps.settle(ledger, id, name, 0.1, {exit: 0});
+    };
+    put('B-U1-1', 'git push -u origin HEAD 2>&1 | tail -5');
+    assert.deepEqual(ledgerViolations({runsRoot: runs, ledger}), []);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'B-U1-1', status: 0}), null);
+    put('A-R1-1', 'git push origin HEAD:main');
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-R1-1', status: 0}).exit, VIOLATION_EXIT);
+    assert.deepEqual(ledgerViolations({runsRoot: runs, ledger}).map((x) => x.split(':')[0]), ['A-R1-1']);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
