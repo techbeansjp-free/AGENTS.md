@@ -269,6 +269,47 @@ export function claudeRenameArguments({sessionId,name,model}){
  return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
 }
 
+/** The fields of a Claude result that say how it ended, for error text. */
+function claudeEnding(response){
+ return `subtype=${response.subtype??'none'}, stop_reason=${response.stop_reason??'none'}, terminal_reason=${response.terminal_reason??'none'}, is_error=${response.is_error??'none'}`;
+}
+
+/**
+ * Why a Claude review result is not a finished review, or null when it is (#2086). A refusal (`refusal`), an output cut at
+ * its limit (`max_tokens`, `model_context_window_exceeded`) or any reason other than `end_turn` can still carry text, so
+ * a non-empty result alone does not show that the review was done; the subagent route checks the same `end_turn`.
+ * `terminal_reason` (why Claude Code's loop ended) is optional in the result, but when present it must be `completed`.
+ * A Claude Code that reports no `stop_reason` fails closed rather than accepting a review it cannot tell apart.
+ */
+export function claudeUnfinishedReason(response,sessionId){
+ if(!response||typeof response!=='object'||Array.isArray(response))return 'Claude did not return a session result';
+ if(response.type!=='result'||response.session_id!==sessionId)return 'Claude did not return the result of this session';
+ const reasons=claudeEnding(response);
+ if(response.is_error!==false)return `Claude reported an error result (${reasons})`;
+ if(!('stop_reason' in response))return `Claude Code did not report stop_reason, so a finished review cannot be told from a refused or cut one; use a Claude Code whose result reports stop_reason (${reasons})`;
+ if(response.subtype!=='success'||response.stop_reason!=='end_turn'||(response.terminal_reason!==undefined&&response.terminal_reason!=='completed'))return `Claude review did not finish normally (${reasons})`;
+ if(typeof response.result!=='string'||!response.result.trim())return `Claude returned no review text (${reasons})`;
+ return null;
+}
+
+/**
+ * The effort host-session can observe. The Claude result does not report effort and host-session passes no --effort, so
+ * Claude Code resolves the level itself (CLAUDE_CODE_EFFORT_LEVEL, managed settings or the model default); only the
+ * variable is visible here, and the applied level stays unreported.
+ */
+export function claudeEffortRecord(environment=process.env){
+ return {environment:environment.CLAUDE_CODE_EFFORT_LEVEL||null,applied:'not-reported'};
+}
+
+/**
+ * What the Claude result says about the run, for status.json: the model IDs in `modelUsage` (which resolve an alias such
+ * as `opus`, and can include models Claude Code used for its own internal calls) and why it stopped.
+ */
+export function claudeResultRecord(response){
+ const usage=response?.modelUsage&&typeof response.modelUsage==='object'?response.modelUsage:{};
+ return {reportedModels:Object.keys(usage),stopReason:response?.stop_reason??null,terminalReason:response?.terminal_reason??null,resultSubtype:response?.subtype??null};
+}
+
 /** Strip inherited Git routing/config overrides without changing Host authentication or PATH. */
 function hostEnvironment(){
  return Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
@@ -302,11 +343,14 @@ export function claudeMissingOptions(helpText,ephemeral){
  */
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
+ // Only host-session's own error carries this text; a review text in an error result could start a line with it.
+ {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'Hostの認証が無い。--restrictedはuser・project・localの設定fileを読まないため、そこにあるapiKeyHelperやenvの認証は使われない。利用者がログイン（/login）か環境変数で認証してから再実行する。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
+ {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed/,action:'レビュー中に対象のHEADか差分が変わった。結果を採用せず、確定したHEADでレビューをやり直す。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
 ];
@@ -322,6 +366,7 @@ function errorResultLines(text){
 export function diagnoseFailure({error,outputDir}){
  const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
  for(const [source,lines] of sources)for(const rule of failureCauses){
+  if(rule.errorOnly&&source!=='error')continue;
   const line=lines.find(item=>rule.pattern.test(item.trim()));
   if(line!==undefined)return {cause:rule.cause,action:rule.action,source,...(source==='error'?{}:{excerpt:redact(line.trim())})};
  }
@@ -454,13 +499,18 @@ export async function runHostSession(options){
    if(help.error)throw Error(`Cannot run the Host: ${help.error.message}`);
    const missing=claudeMissingOptions(fs.readFileSync(helpFile,'utf8'),ephemeral);
    if(missing.length)throw Error(`Claude Code does not list ${missing.join(', ')} in --help; a version with --restricted is required`);
-   state.sessionId=randomUUID();save();
+   state.sessionId=randomUUID();state.effort=claudeEffortRecord();save();
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    const result=await command(executable,args,{cwd,input:request,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
-   if(result.error||result.code!==0)throw Error(result.error??`Claude exited ${result.code}`);
-   const response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));
-   if(response.session_id!==state.sessionId||response.is_error||response.type!=='result'||typeof response.result!=='string'||!response.result.trim())throw Error('Claude did not return a successful session result');
+   // The result is read before the exit status, so that a failed or cut run still records its models and reasons.
+   let response=null;try{response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));}catch{/* no or partial result */}
+   const ending=response&&typeof response==='object'&&response.type==='result'&&response.session_id===state.sessionId;
+   if(ending){Object.assign(state,claudeResultRecord(response));save();}
+   // A Host error (timeout, spawn) keeps its own fixed text, which diagnoseFailure matches exactly.
+   if(result.error)throw Error(result.error);
+   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(ending?` (${claudeEnding(response)})`:''));
+   const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
