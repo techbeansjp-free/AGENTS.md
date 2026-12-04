@@ -7,7 +7,7 @@
 ## 結論
 
 - 基準版は**release v0.5.244**に固定した。tagの指すcommitはPR #2043のmerge commit `6d3cc7592f19f13c296d4f648ff97973396707b0`そのもので、手順4の決定の「#2043を含む最初の正式release」に当たる。
-- 公開tarballを、隔離した新しいGit projectへ導入できた（導入に使ったNodeはv20.12.2で、tarballの`engines`の対応範囲外。下の表を参照）。導入されたfileはtarballと完全に一致した。既定ではhookが登録されない。
+- 公開tarballを、隔離した新しいGit projectへ導入できた（導入に使ったNodeはv20.12.2で、tarballの`engines`の対応範囲外。下の表を参照）。`managed-runtime/`の168 fileはtarballと完全に一致した（`cmp`）。既定ではhookが登録されない。
 - **基準版Aの有償の基準実測は「未実測」**である。受け皿にする予定だったE1は行わない（手順4の後の決定）ため、実測していない。このfileの値は、固定と導入の確認であり、性能・費用の測定値ではない。
 - 後続の文書変更（(b) 読取り`gh`の許可設定の案内、(d) `v05/USAGE.md`の内部名の言い換え）は、**この基準版より後の変更**である。基準版には含まれない。
 
@@ -25,8 +25,8 @@
 | 内部の版 | `package.json`の`version`は`0.5.244`、導入後の`.agent-skill-chain/runtime.json`は`{"schema":"asc-runtime/v1","version":"0.5.244"}` | 導入後に確認 |
 | Claude Code | `2.1.323 (Claude Code)` | `claude --version`。#1965の評価記録（`trials.json`の`claudeVersion`）と同じ版 |
 | 評価用のmodel（計画・**未実行**） | 手順4の計画は`sonnet`。過去の評価（#1965、`docs/evidence/1965-asc-overhead-cut/config/results/trials.json`）で`sonnet`が解決されたID: `claude-sonnet-5-5`。**計画であり、今回は実行していない** | 過去の記録から転記。今回のモデル解決は行っていない |
-| 設定 | **C4改のhook（編集・`start`の直前に、該当するASCの節を届けるhook）は登録しない（基準版A）**。実装（`edit-context --hook`）はtarballに同梱されているが、Hostの設定へは登録されない。read-trigger（CLAUDE.mdの案内文）も採用しない。projectの`.claude/settings*.json`は作られない | 下の導入結果 |
-| Node（導入に使った。基準版の環境として固定する値ではない） | `v20.12.2`。基準版で使うNodeは「22.13以上」とだけ決め、22.13以上での導入は未確認。tarballの`engines`は`>=22.13.0`のため、`npm install`が`EBADENGINE`の警告を出した。`project-assets`・`start`はこの版で正常に完了した | 有償評価を行う場合は、Node 22.13以上で再確認する |
+| 設定 | **C4改のhook（編集・Bashで静的に分かる書込み・`start`の直前に、該当するASCの節を届けるhook）は登録しない（基準版A）**。実装（`edit-context --hook`）はtarballに同梱されているが、Hostの設定へは登録されない。read-trigger（CLAUDE.mdの案内文）も採用しない。projectの`.claude/settings*.json`は作られない | 下の導入結果 |
+| Node（導入に使った。基準版の環境として固定する値ではない） | `v20.12.2`。基準版で使うNodeは、tarballの`engines`に合わせて「22.13以上とする予定」であり、決定ではない。22.13以上での導入は未確認。tarballの`engines`は`>=22.13.0`のため、`npm install`が`EBADENGINE`の警告を出した。`project-assets`・`start`はこの版で正常に完了した | 有償評価を行う場合は、Node 22.13以上で再確認する |
 
 `baseline-pin.mjs`の出力（`node docs/evidence/shared-harness/baseline-pin.mjs --release v0.5.244 --issue 1987 --pr 2043 --host claude --markdown`、終了コード0、「すべての項目を読み、照合が一致した」）: 収集 2026-12-04T02:19:38Z、`origin/main`（GitHubのmainと一致）`9b17513fd6d5d71621c4861ff41e82ed7d77acc7`、tagのcommitはbaseと異なる、tarballはSHA256SUMS・GitHub digestと一致・収録`package.json`の`version`は0.5.244・`source-commit.txt`はtagのcommitと一致、Host `claude 2.1.323`、Node v20.12.2、Git 2.50.1、Issue #1987 OPEN、PR #2043 MERGED（head `e2173c93a59e`、merge `6d3cc7592f19`）。上の表の値と一致する。
 
@@ -71,7 +71,7 @@ tarballの`source-commit.txt`の中身は`6d3cc7592f19f13c296d4f648ff97973396707
 
 - 導入先に`.claude/settings.json`・`.claude/settings.local.json`は作られない（`find`で確認）。`.claude/`の下はSkill入口17とagent 1だけ。
 - `project-assets`は利用者のHost設定を書き換えない（`v05/USAGE.md`の記述どおり）。hookの実装（`src/edit-context.mjs`など）と登録例の説明（`v05/USAGE.md`）は配布物に含まれるが、Hostの設定への登録は`project-assets`が行わない。
-- このため、C4改のhook（案内を読む契機の追加）は登録されていない。これが基準版Aである。
+- このため、C4改のhook（編集・Bashで静的に分かる書込み・`start`の直前にASCの節を届けるhook）は登録されていない。これが基準版Aである。
 
 ## 未実測と範囲
 
