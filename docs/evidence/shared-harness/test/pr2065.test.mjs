@@ -79,3 +79,17 @@ test('#2065 followUpRecord: a list that ended early is not delivered', () => {
   assert.equal(RT.followUpRecord({...base, resumeRun: {stdout, status: 0, resumes: 1, stoppedForBudget: true}}).status, 'resume-failed');
   assert.equal(RT.followUpRecord({...base, resumeRun: {stdout, status: 0, resumes: 2}}).status, 'delivered');
 });
+
+test('#2065 (CodeRabbit PR #2091): a list whose last resume gave no result is not delivered and its cost is unknown', () => {
+  const ok = (total) => ({stdout: JSON.stringify({type: 'result', is_error: false, total_cost_usd: total}) + '\n'});
+  const r = RT.runFollowUps(['/compact', 'go on'], {budget: 0.8, startTotal: 0.1, run: (p, usd, i) => (i === 0 ? ok(0.2) : {stdout: ''})});
+  assert.equal(r.runs.length, 2);
+  assert.equal(r.lastOk, false);
+  const ev = (o) => JSON.stringify(o);
+  const stdout = [ev({type: 'system', subtype: 'init', session_id: 's', model: 'm'}), ev({type: 'result', is_error: false, total_cost_usd: 0.2})].join('\n');
+  const base = {sessionResult: {is_error: false, total_cost_usd: 0.1}, sessionId: 's', moduleRun: {status: 0, stdout: JSON.stringify({prompts: ['/compact', 'go on']})}, cwd: '/x'};
+  const rec = RT.followUpRecord({...base, resumeRun: {stdout, status: 0, resumes: 2, lastOk: false, lastHasResult: false}});
+  assert.equal(rec.status, 'resume-failed');
+  assert.equal(rec.trialCostUsd, null);
+  assert.equal(RT.followUpRecord({...base, resumeRun: {stdout, status: 0, resumes: 2, lastOk: true, lastHasResult: true}}).status, 'delivered');
+});

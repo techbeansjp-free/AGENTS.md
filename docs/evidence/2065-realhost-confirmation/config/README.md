@@ -11,3 +11,5 @@
 - `rule.mode`は`report`：共通の仕組みは記録だけを作り、判定は[score/realhost.mjs](score/realhost.mjs)が行う。#2063のI1は[notify/run-notify.mjs](notify/run-notify.mjs)が別に記録と判定をする。
 - runs rootは`/var/tmp/r65`、状態は`/private/var/tmp/asc-2065`（台帳`ledger/ledger-2065.jsonl`。公開しない）。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。
+- 測定の後の変更（PR #2091のCodeRabbitの指摘）：共通の仕組みの`run-trial.mjs`で、follow-upのlistの最後のresumeが結果を返さなかった場合に、`resume-failed`とし費用を不明にするよう直した（`runFollowUps`の`lastOk`）。この確認の試行には当たらない（C1の2試行とも、3回の呼出しが結果を返した）。このcommit以降の`fixation.mjs check`と`plan-fixation.mjs check`は、`harness/run-trial.mjs`の差を示す（実測）。測定に使ったbyteは、固定のcommit `d4335a1f6`（I1の手順は`24c6212c5`）で照らす。
+- 固定したfile（採点器・事例・規則・`run-paid.sh.txt`・`notify/`）へのCodeRabbitの指摘は、測定の後なので直していない。各指摘がこの結果に影響したかを記録で確かめ、PR #2091の各threadに返答した。
