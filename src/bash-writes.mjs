@@ -173,14 +173,15 @@ function ascStart(cw){
  }
  return {dir,paths};
 }
-// The text people read that this command writes (#2076): 'commit' for git commit (not --no-edit or --dry-run, which
-// write no message), 'pr' for gh pr create|new|edit; else null. Git options before the subcommand are skipped.
+// The text people read that this command writes (#2076): 'commit' for git commit (not one that writes no new message), 'pr' for gh pr create|new|edit; else null. Git options before the subcommand are skipped.
 const GIT_OPTION_ARG=new Set(['-C','-c','--git-dir','--work-tree','--namespace']);
+// A commit that writes no new message: --no-edit, --dry-run, reusing a message (-C, --reuse-message) or --fixup.
+const NO_MESSAGE=/^(?:--no-edit|--dry-run|-C.*|--reuse-message(?:=.*)?|--fixup(?:=.*)?)$/;
 function textOf(cw){
  const n=base(cw[0]);let k=1;
  if(n==='git'){
   while(cw[k]?.v.startsWith('-')){if(GIT_OPTION_ARG.has(cw[k].v))k++;k++;}
-  return cw[k]?.v==='commit'&&!cw.slice(k+1).some(a=>a.v==='--no-edit'||a.v==='--dry-run')?'commit':null;
+  return cw[k]?.v==='commit'&&!cw.slice(k+1).some(a=>NO_MESSAGE.test(a.v))?'commit':null;
  }
  if(n==='gh'){
   while(cw[k]?.v.startsWith('-')){if(cw[k].v==='-R'||cw[k].v==='--repo')k++;k++;}

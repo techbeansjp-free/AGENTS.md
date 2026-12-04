@@ -330,7 +330,7 @@ test('(d) a commit or a PR in Bash: git commit and gh pr create|edit are writing
   ['gh pr create --title t --body-file b.md',['pr']],['gh pr new -t t -b b',['pr']],['gh pr edit 12 --body x',['pr']],['gh -R o/r pr edit 1 -b x',['pr']],
   ['git commit -m x && gh pr create -t t -b b',['commit','pr']]])
   assert.deepEqual(bash(c),{trigger:'text',paths:[],unknown:false,texts},c);
- for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
+ for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','git commit -C HEAD','git commit --reuse-message=HEAD~1','git commit --fixup HEAD~2','git commit --fixup=HEAD','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
   assert.equal(bash(c).trigger,null,c);
  assert.deepEqual(bash('echo x > src/a.ts && git commit -am x'),{trigger:'write',paths:['src/a.ts'],unknown:false,texts:['commit']},'a write and a commit');
 });
@@ -372,4 +372,11 @@ test('start names where the writing rules are for documents (Hosts without the h
  assert.deepEqual(g.writing.sections,['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる']);
  assert.match(g.writing.path,/skills\/work-coordination\/SKILL\.md$/);
  assert.equal(startGuidance(['src/a.mjs']).writing,undefined,'code: no writing rules');
+});
+
+test('a commit first does not take the ASC entry line from the first change of files that follows',t=>{
+ const opts=state(t);
+ const run=(tool_name,tool_input)=>editContext({session_id:'m1',cwd:'/w',tool_name,tool_input},opts);
+ assert(!ctx(run('Bash',{command:'git commit -m x'}).output).additionalContext.includes('ASCの手順（作業場所の決定'));
+ assert.match(ctx(run('Edit',{file_path:'/w/src/a.mjs'}).output).additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は/);
 });
