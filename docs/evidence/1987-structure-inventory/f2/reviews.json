@@ -1,0 +1,2308 @@
+{
+ "schema": "asc-1987-f2-reviews/v1",
+ "population": [
+  {
+   "issue": "1973",
+   "prs": [
+    2011,
+    2016
+   ],
+   "reviews": 25,
+   "usd": 150.101,
+   "reviewUsd": 35.569,
+   "fixUsd": 5.092
+  },
+  {
+   "issue": "1964",
+   "prs": [
+    2018,
+    2021,
+    2030
+   ],
+   "reviews": 18,
+   "usd": 104.4504,
+   "reviewUsd": 23.831,
+   "fixUsd": 5.098
+  },
+  {
+   "issue": "1969",
+   "prs": [
+    2009,
+    2025
+   ],
+   "reviews": 16,
+   "usd": 82.9644,
+   "reviewUsd": 18.554,
+   "fixUsd": 3.378
+  },
+  {
+   "issue": "1963",
+   "prs": [
+    2010
+   ],
+   "reviews": 14,
+   "usd": 80.0776,
+   "reviewUsd": 18.746,
+   "fixUsd": 2.464
+  },
+  {
+   "issue": "2003",
+   "prs": [
+    2005,
+    2015,
+    2017,
+    2019,
+    2020,
+    2023,
+    2024
+   ],
+   "reviews": 21,
+   "usd": 64.4893,
+   "reviewUsd": 16.482,
+   "fixUsd": 2.2
+  },
+  {
+   "issue": "1976",
+   "prs": [
+    1999,
+    2001,
+    2002
+   ],
+   "reviews": 6,
+   "usd": 35.3724,
+   "reviewUsd": 5.843,
+   "fixUsd": 0
+  },
+  {
+   "issue": "1984",
+   "prs": [
+    1985,
+    1986,
+    1990,
+    1994
+   ],
+   "reviews": 10,
+   "usd": 35.1874,
+   "reviewUsd": 10.769,
+   "fixUsd": 0.914
+  },
+  {
+   "issue": "1993",
+   "prs": [
+    2000
+   ],
+   "reviews": 7,
+   "usd": 33.3849,
+   "reviewUsd": 17.188,
+   "fixUsd": 0.531
+  },
+  {
+   "issue": "1956",
+   "prs": [
+    2004,
+    2012
+   ],
+   "reviews": 4,
+   "usd": 12.806,
+   "reviewUsd": 3.482,
+   "fixUsd": 0.695
+  },
+  {
+   "issue": "2013",
+   "prs": [
+    2027
+   ],
+   "reviews": 3,
+   "usd": 11.1307,
+   "reviewUsd": 2.192,
+   "fixUsd": 0.107
+  },
+  {
+   "issue": "1957",
+   "prs": [
+    2008
+   ],
+   "reviews": 4,
+   "usd": 9.4166,
+   "reviewUsd": 1.729,
+   "fixUsd": 0
+  },
+  {
+   "issue": "1979",
+   "prs": [
+    2007
+   ],
+   "reviews": 2,
+   "usd": 8.419,
+   "reviewUsd": 2.029,
+   "fixUsd": 0.246
+  },
+  {
+   "issue": "1982",
+   "prs": [
+    1983
+   ],
+   "reviews": 4,
+   "usd": 6.5578,
+   "reviewUsd": 3.074,
+   "fixUsd": 0
+  },
+  {
+   "issue": "1992",
+   "prs": [
+    1998
+   ],
+   "reviews": 2,
+   "usd": 6.2384,
+   "reviewUsd": 1.537,
+   "fixUsd": 0
+  },
+  {
+   "issue": "2014",
+   "prs": [
+    2022
+   ],
+   "reviews": 2,
+   "usd": 3.4514,
+   "reviewUsd": 0.978,
+   "fixUsd": 0
+  },
+  {
+   "issue": "1995",
+   "prs": [
+    1997
+   ],
+   "reviews": 2,
+   "usd": 1.5266,
+   "reviewUsd": 1.337,
+   "fixUsd": 0
+  },
+  {
+   "issue": "1988",
+   "prs": [
+    1989
+   ],
+   "reviews": 1,
+   "usd": 1.498,
+   "reviewUsd": 0.842,
+   "fixUsd": 0.076
+  }
+ ],
+ "reviews": [
+  {
+   "id": "1956-01",
+   "issue": "1956",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T20:57:28.841Z",
+   "minutes": 3.5,
+   "gapMinutes": null,
+   "usd": 1.358,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1956-02",
+   "issue": "1956",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T21:12:44.276Z",
+   "minutes": 1.4,
+   "gapMinutes": 11.8,
+   "usd": 0.605,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1956-03",
+   "issue": "1956",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T23:04:10.485Z",
+   "minutes": 2.2,
+   "gapMinutes": 110,
+   "usd": 0.879,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 6
+   }
+  },
+  {
+   "id": "1956-04",
+   "issue": "1956",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-01T23:10:59.439Z",
+   "minutes": 1,
+   "gapMinutes": 4.6,
+   "usd": 0.332,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 5
+   }
+  },
+  {
+   "id": "1957-01",
+   "issue": "1957",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T21:40:55.653Z",
+   "minutes": 2.1,
+   "gapMinutes": null,
+   "usd": 0.689,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1957-02",
+   "issue": "1957",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T21:45:06.734Z",
+   "minutes": 1,
+   "gapMinutes": 2.1,
+   "usd": 0.307,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1957-03",
+   "issue": "1957",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T23:17:03.345Z",
+   "minutes": 0.9,
+   "gapMinutes": 90.9,
+   "usd": 0.262,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1957-04",
+   "issue": "1957",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-01T23:19:11.227Z",
+   "minutes": 0.6,
+   "gapMinutes": 1.3,
+   "usd": 0.187,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1963-01",
+   "issue": "1963",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T22:00:55.389Z",
+   "minutes": 4,
+   "gapMinutes": null,
+   "usd": 2.34,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1963-02",
+   "issue": "1963",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T22:06:50.942Z",
+   "minutes": 1.5,
+   "gapMinutes": 1.9,
+   "usd": 0.896,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1963-03",
+   "issue": "1963",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-02T00:10:12.152Z",
+   "minutes": 5.9,
+   "gapMinutes": 121.9,
+   "usd": 2.313,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1963-04",
+   "issue": "1963",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-02T00:28:00.138Z",
+   "minutes": 2.6,
+   "gapMinutes": 11.9,
+   "usd": 1.173,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1963-05",
+   "issue": "1963",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-02T01:07:05.889Z",
+   "minutes": 1.2,
+   "gapMinutes": 36.5,
+   "usd": 0.433,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1963-06",
+   "issue": "1963",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-02T01:41:24.185Z",
+   "minutes": 1.8,
+   "gapMinutes": 33.2,
+   "usd": 0.727,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1963-07",
+   "issue": "1963",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-02T01:49:20.784Z",
+   "minutes": 1.1,
+   "gapMinutes": 6.2,
+   "usd": 0.391,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1963-08",
+   "issue": "1963",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-02T18:23:12.985Z",
+   "minutes": 2.5,
+   "gapMinutes": 992.8,
+   "usd": 1.85,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1963-09",
+   "issue": "1963",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-02T18:26:38.520Z",
+   "minutes": 1.3,
+   "gapMinutes": 0.9,
+   "usd": 0.575,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1963-10",
+   "issue": "1963",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-02T19:20:14.467Z",
+   "minutes": 4.5,
+   "gapMinutes": 52.3,
+   "usd": 2.672,
+   "findings": {
+    "High": 0,
+    "Medium": 3,
+    "Low": 8
+   }
+  },
+  {
+   "id": "1963-11",
+   "issue": "1963",
+   "seq": 11,
+   "role": "review-host",
+   "start": "2026-12-02T19:47:06.171Z",
+   "minutes": 2.1,
+   "gapMinutes": 22.4,
+   "usd": 0.957,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 6
+   }
+  },
+  {
+   "id": "1963-12",
+   "issue": "1963",
+   "seq": 12,
+   "role": "review-host",
+   "start": "2026-12-02T21:59:08.180Z",
+   "minutes": 2.7,
+   "gapMinutes": 129.9,
+   "usd": 1.512,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1963-13",
+   "issue": "1963",
+   "seq": 13,
+   "role": "review-host",
+   "start": "2026-12-02T22:02:44.076Z",
+   "minutes": 0.9,
+   "gapMinutes": 0.9,
+   "usd": 0.362,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1963-14",
+   "issue": "1963",
+   "seq": 14,
+   "role": "review-host",
+   "start": "2026-12-03T00:49:40.463Z",
+   "minutes": 2.3,
+   "gapMinutes": 166,
+   "usd": 1.318,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-01",
+   "issue": "1964",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T23:43:35.608Z",
+   "minutes": 4.2,
+   "gapMinutes": null,
+   "usd": 1.517,
+   "findings": {
+    "High": 1,
+    "Medium": 4,
+    "Low": 5
+   }
+  },
+  {
+   "id": "1964-02",
+   "issue": "1964",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T23:51:54.284Z",
+   "minutes": 1.5,
+   "gapMinutes": 4.1,
+   "usd": 0.597,
+   "findings": {
+    "High": 1,
+    "Medium": 5,
+    "Low": 6
+   }
+  },
+  {
+   "id": "1964-03",
+   "issue": "1964",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-02T01:51:00.400Z",
+   "minutes": 1.8,
+   "gapMinutes": 117.6,
+   "usd": 0.582,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-04",
+   "issue": "1964",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-02T01:54:19.637Z",
+   "minutes": 0.9,
+   "gapMinutes": 1.6,
+   "usd": 0.329,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-05",
+   "issue": "1964",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-02T02:56:01.658Z",
+   "minutes": 3.7,
+   "gapMinutes": 60.8,
+   "usd": 1.83,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-06",
+   "issue": "1964",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-02T03:14:33.256Z",
+   "minutes": 1.6,
+   "gapMinutes": 14.8,
+   "usd": 0.814,
+   "findings": {
+    "High": 2,
+    "Medium": 3,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-07",
+   "issue": "1964",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-02T07:34:52.510Z",
+   "minutes": 6.1,
+   "gapMinutes": 258.7,
+   "usd": 2.594,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-08",
+   "issue": "1964",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-02T07:50:44.112Z",
+   "minutes": 3.7,
+   "gapMinutes": 9.8,
+   "usd": 1.712,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1964-09",
+   "issue": "1964",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-02T09:34:53.747Z",
+   "minutes": 2.9,
+   "gapMinutes": 100.5,
+   "usd": 1.573,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-10",
+   "issue": "1964",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-02T18:10:55.366Z",
+   "minutes": 1.4,
+   "gapMinutes": 513.1,
+   "usd": 1.904,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-11",
+   "issue": "1964",
+   "seq": 11,
+   "role": "review-host",
+   "start": "2026-12-02T19:04:38.994Z",
+   "minutes": 4.6,
+   "gapMinutes": 52.3,
+   "usd": 2.1,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-12",
+   "issue": "1964",
+   "seq": 12,
+   "role": "review-host",
+   "start": "2026-12-02T19:29:30.750Z",
+   "minutes": 3.1,
+   "gapMinutes": 20.3,
+   "usd": 1.16,
+   "findings": {
+    "High": 0,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-13",
+   "issue": "1964",
+   "seq": 13,
+   "role": "review-host",
+   "start": "2026-12-02T20:32:27.245Z",
+   "minutes": 2,
+   "gapMinutes": 59.8,
+   "usd": 1.442,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-14",
+   "issue": "1964",
+   "seq": 14,
+   "role": "review-host",
+   "start": "2026-12-02T20:32:27.260Z",
+   "minutes": 4.1,
+   "gapMinutes": 0,
+   "usd": 1.945,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1964-15",
+   "issue": "1964",
+   "seq": 15,
+   "role": "review-host",
+   "start": "2026-12-02T23:30:26.665Z",
+   "minutes": 1.7,
+   "gapMinutes": 173.9,
+   "usd": 0.499,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-16",
+   "issue": "1964",
+   "seq": 16,
+   "role": "review-host",
+   "start": "2026-12-03T00:20:28.397Z",
+   "minutes": 1.2,
+   "gapMinutes": 48.3,
+   "usd": 0.327,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-17",
+   "issue": "1964",
+   "seq": 17,
+   "role": "review-host",
+   "start": "2026-12-03T00:27:20.544Z",
+   "minutes": 0.6,
+   "gapMinutes": 5.7,
+   "usd": 0.156,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1964-18",
+   "issue": "1964",
+   "seq": 18,
+   "role": "review-host",
+   "start": "2026-12-03T00:37:17.531Z",
+   "minutes": 2.5,
+   "gapMinutes": 9.3,
+   "usd": 0.913,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-01",
+   "issue": "1969",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T22:00:08.297Z",
+   "minutes": 3,
+   "gapMinutes": null,
+   "usd": 1.379,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1969-02",
+   "issue": "1969",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T22:07:01.250Z",
+   "minutes": 1,
+   "gapMinutes": 3.9,
+   "usd": 0.444,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 8
+   }
+  },
+  {
+   "id": "1969-03",
+   "issue": "1969",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T22:08:58.709Z",
+   "minutes": 2.1,
+   "gapMinutes": 1,
+   "usd": 0.772,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 8
+   }
+  },
+  {
+   "id": "1969-04",
+   "issue": "1969",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-02T04:28:30.301Z",
+   "minutes": 5.2,
+   "gapMinutes": 377.4,
+   "usd": 1.368,
+   "findings": {
+    "High": 2,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-05",
+   "issue": "1969",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-02T04:47:16.753Z",
+   "minutes": 4.2,
+   "gapMinutes": 13.6,
+   "usd": 1.521,
+   "findings": {
+    "High": 0,
+    "Medium": 3,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-06",
+   "issue": "1969",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-02T15:14:41.199Z",
+   "minutes": 3.6,
+   "gapMinutes": 623.2,
+   "usd": 1.501,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1969-07",
+   "issue": "1969",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-02T15:19:59.015Z",
+   "minutes": 1.6,
+   "gapMinutes": 1.7,
+   "usd": 0.616,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1969-08",
+   "issue": "1969",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-02T15:23:16.052Z",
+   "minutes": 0.8,
+   "gapMinutes": 1.7,
+   "usd": 0.322,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-09",
+   "issue": "1969",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-02T16:55:07.527Z",
+   "minutes": 2.8,
+   "gapMinutes": 91.1,
+   "usd": 1.236,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1969-10",
+   "issue": "1969",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-02T17:28:14.064Z",
+   "minutes": 1.8,
+   "gapMinutes": 30.3,
+   "usd": 0.602,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-11",
+   "issue": "1969",
+   "seq": 11,
+   "role": "review-host",
+   "start": "2026-12-02T17:36:08.020Z",
+   "minutes": 1.7,
+   "gapMinutes": 6.1,
+   "usd": 0.709,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-12",
+   "issue": "1969",
+   "seq": 12,
+   "role": "review-host",
+   "start": "2026-12-02T17:38:47.985Z",
+   "minutes": 0.6,
+   "gapMinutes": 1,
+   "usd": 0.373,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-13",
+   "issue": "1969",
+   "seq": 13,
+   "role": "review-host",
+   "start": "2026-12-02T22:51:41.813Z",
+   "minutes": 8.1,
+   "gapMinutes": 312.3,
+   "usd": 2.239,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-14",
+   "issue": "1969",
+   "seq": 14,
+   "role": "review-host",
+   "start": "2026-12-02T23:19:55.922Z",
+   "minutes": 2.8,
+   "gapMinutes": 20.1,
+   "usd": 0.993,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1969-15",
+   "issue": "1969",
+   "seq": 15,
+   "role": "subagent-review",
+   "start": "2026-12-02T23:27:13.187Z",
+   "minutes": 14.6,
+   "gapMinutes": 4.5,
+   "usd": 2.313,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1969-16",
+   "issue": "1969",
+   "seq": 16,
+   "role": "review-host",
+   "start": "2026-12-02T23:31:18.040Z",
+   "minutes": 3.9,
+   "gapMinutes": 0,
+   "usd": 1.029,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-01",
+   "issue": "1973",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T22:54:24.883Z",
+   "minutes": 2.6,
+   "gapMinutes": null,
+   "usd": 1.06,
+   "findings": {
+    "High": 0,
+    "Medium": 4,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1973-02",
+   "issue": "1973",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T23:00:21.408Z",
+   "minutes": 1.7,
+   "gapMinutes": 3.3,
+   "usd": 0.701,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1973-03",
+   "issue": "1973",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T23:17:03.823Z",
+   "minutes": 1,
+   "gapMinutes": 15.1,
+   "usd": 0.454,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-04",
+   "issue": "1973",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-02T00:13:04.200Z",
+   "minutes": 5,
+   "gapMinutes": 55,
+   "usd": 1.981,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-05",
+   "issue": "1973",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-02T00:26:16.328Z",
+   "minutes": 1.9,
+   "gapMinutes": 8.2,
+   "usd": 0.927,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-06",
+   "issue": "1973",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-02T01:54:09.222Z",
+   "minutes": 4.6,
+   "gapMinutes": 86,
+   "usd": 1.672,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-07",
+   "issue": "1973",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-02T02:01:04.908Z",
+   "minutes": 2.9,
+   "gapMinutes": 2.3,
+   "usd": 1.015,
+   "findings": {
+    "High": 2,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-08",
+   "issue": "1973",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-02T02:05:14.484Z",
+   "minutes": 1.3,
+   "gapMinutes": 1.3,
+   "usd": 0.544,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-09",
+   "issue": "1973",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-02T02:07:09.307Z",
+   "minutes": 0.7,
+   "gapMinutes": 0.6,
+   "usd": 0.299,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-10",
+   "issue": "1973",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-02T02:14:51.219Z",
+   "minutes": 1.6,
+   "gapMinutes": 7,
+   "usd": 0.734,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-11",
+   "issue": "1973",
+   "seq": 11,
+   "role": "review-host",
+   "start": "2026-12-02T07:57:23.625Z",
+   "minutes": 5.3,
+   "gapMinutes": 340.9,
+   "usd": 2.15,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-12",
+   "issue": "1973",
+   "seq": 12,
+   "role": "review-host",
+   "start": "2026-12-02T07:57:29.919Z",
+   "minutes": 3.5,
+   "gapMinutes": 0,
+   "usd": 1.749,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-13",
+   "issue": "1973",
+   "seq": 13,
+   "role": "review-host",
+   "start": "2026-12-02T09:43:16.020Z",
+   "minutes": 2.9,
+   "gapMinutes": 102.3,
+   "usd": 1.199,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-14",
+   "issue": "1973",
+   "seq": 14,
+   "role": "review-host",
+   "start": "2026-12-02T10:06:55.171Z",
+   "minutes": 2.5,
+   "gapMinutes": 20.8,
+   "usd": 0.933,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1973-15",
+   "issue": "1973",
+   "seq": 15,
+   "role": "review-host",
+   "start": "2026-12-02T10:38:03.023Z",
+   "minutes": 3.1,
+   "gapMinutes": 28.6,
+   "usd": 1.103,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-16",
+   "issue": "1973",
+   "seq": 16,
+   "role": "review-host",
+   "start": "2026-12-02T10:52:08.135Z",
+   "minutes": 3,
+   "gapMinutes": 11,
+   "usd": 1.01,
+   "findings": {
+    "High": 1,
+    "Medium": 0,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-17",
+   "issue": "1973",
+   "seq": 17,
+   "role": "review-host",
+   "start": "2026-12-02T12:33:01.731Z",
+   "minutes": 7.6,
+   "gapMinutes": 97.9,
+   "usd": 2.894,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-18",
+   "issue": "1973",
+   "seq": 18,
+   "role": "review-host",
+   "start": "2026-12-02T13:35:23.631Z",
+   "minutes": 1.6,
+   "gapMinutes": 54.8,
+   "usd": 0.905,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-19",
+   "issue": "1973",
+   "seq": 19,
+   "role": "review-host",
+   "start": "2026-12-02T14:05:39.250Z",
+   "minutes": 1.4,
+   "gapMinutes": 28.7,
+   "usd": 0.682,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1973-20",
+   "issue": "1973",
+   "seq": 20,
+   "role": "review-host",
+   "start": "2026-12-02T18:30:44.941Z",
+   "minutes": 3,
+   "gapMinutes": 263.7,
+   "usd": 2.063,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-21",
+   "issue": "1973",
+   "seq": 21,
+   "role": "review-host",
+   "start": "2026-12-02T18:35:18.611Z",
+   "minutes": 2.1,
+   "gapMinutes": 1.5,
+   "usd": 1.136,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1973-22",
+   "issue": "1973",
+   "seq": 22,
+   "role": "review-host",
+   "start": "2026-12-02T19:03:14.261Z",
+   "minutes": 5.6,
+   "gapMinutes": 25.8,
+   "usd": 3.331,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-23",
+   "issue": "1973",
+   "seq": 23,
+   "role": "review-host",
+   "start": "2026-12-02T19:43:54.276Z",
+   "minutes": 1.9,
+   "gapMinutes": 35.1,
+   "usd": 1.255,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1973-24",
+   "issue": "1973",
+   "seq": 24,
+   "role": "review-host",
+   "start": "2026-12-02T21:27:48.948Z",
+   "minutes": 3.2,
+   "gapMinutes": 102,
+   "usd": 1.843,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1973-25",
+   "issue": "1973",
+   "seq": 25,
+   "role": "review-host",
+   "start": "2026-12-03T00:49:03.761Z",
+   "minutes": 2.1,
+   "gapMinutes": 198,
+   "usd": 1.146,
+   "findings": {
+    "High": 2,
+    "Medium": 2,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1976-01",
+   "issue": "1976",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T07:41:36.726Z",
+   "minutes": 3.8,
+   "gapMinutes": null,
+   "usd": 1.635,
+   "findings": {
+    "High": 1,
+    "Medium": 4,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1976-02",
+   "issue": "1976",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T07:48:08.903Z",
+   "minutes": 2.2,
+   "gapMinutes": 2.7,
+   "usd": 0.65,
+   "findings": {
+    "High": 0,
+    "Medium": 4,
+    "Low": 7
+   }
+  },
+  {
+   "id": "1976-03",
+   "issue": "1976",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T07:51:38.621Z",
+   "minutes": 1.7,
+   "gapMinutes": 1.3,
+   "usd": 0.631,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1976-04",
+   "issue": "1976",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-01T10:22:16.775Z",
+   "minutes": 3.4,
+   "gapMinutes": 148.9,
+   "usd": 1.416,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1976-05",
+   "issue": "1976",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-01T10:26:39.308Z",
+   "minutes": 1.2,
+   "gapMinutes": 1,
+   "usd": 0.476,
+   "findings": {
+    "High": 1,
+    "Medium": 3,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1976-06",
+   "issue": "1976",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-01T18:28:58.000Z",
+   "minutes": 1.4,
+   "gapMinutes": 481.1,
+   "usd": 0.502,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1979-01",
+   "issue": "1979",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T21:31:58.712Z",
+   "minutes": 2.6,
+   "gapMinutes": null,
+   "usd": 1.08,
+   "findings": {
+    "High": 1,
+    "Medium": 3,
+    "Low": 4
+   }
+  },
+  {
+   "id": "1979-02",
+   "issue": "1979",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T21:37:29.018Z",
+   "minutes": 1.2,
+   "gapMinutes": 2.9,
+   "usd": 0.727,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1982-01",
+   "issue": "1982",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T04:20:45.271Z",
+   "minutes": 5.8,
+   "gapMinutes": null,
+   "usd": 1.452,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1982-02",
+   "issue": "1982",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T04:37:05.420Z",
+   "minutes": 3.9,
+   "gapMinutes": 10.6,
+   "usd": 0.923,
+   "findings": {
+    "High": 1,
+    "Medium": 3,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1982-03",
+   "issue": "1982",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T04:42:34.704Z",
+   "minutes": 1.3,
+   "gapMinutes": 1.6,
+   "usd": 0.376,
+   "findings": {
+    "High": 0,
+    "Medium": 3,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1982-04",
+   "issue": "1982",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-01T04:46:15.688Z",
+   "minutes": 0.9,
+   "gapMinutes": 2.4,
+   "usd": 0.286,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-01",
+   "issue": "1984",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T06:07:05.976Z",
+   "minutes": 3.9,
+   "gapMinutes": null,
+   "usd": 2.115,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-02",
+   "issue": "1984",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T06:07:05.979Z",
+   "minutes": 3.7,
+   "gapMinutes": 0,
+   "usd": 2.43,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-03",
+   "issue": "1984",
+   "seq": 3,
+   "role": "subagent-review",
+   "start": "2026-12-01T06:12:49.397Z",
+   "minutes": 8.3,
+   "gapMinutes": 2,
+   "usd": 0.407,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1984-04",
+   "issue": "1984",
+   "seq": 4,
+   "role": "subagent-review",
+   "start": "2026-12-01T06:12:49.407Z",
+   "minutes": 5.7,
+   "gapMinutes": 0,
+   "usd": 0.197,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1984-05",
+   "issue": "1984",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-01T06:19:06.460Z",
+   "minutes": 0.9,
+   "gapMinutes": 0.6,
+   "usd": 0.394,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-06",
+   "issue": "1984",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-01T06:26:56.145Z",
+   "minutes": 1.5,
+   "gapMinutes": 6.9,
+   "usd": 0.839,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1984-07",
+   "issue": "1984",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-01T06:26:56.214Z",
+   "minutes": 1.5,
+   "gapMinutes": 0,
+   "usd": 0.693,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1984-08",
+   "issue": "1984",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-01T07:23:13.617Z",
+   "minutes": 3.2,
+   "gapMinutes": 54.8,
+   "usd": 1.91,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-09",
+   "issue": "1984",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-01T07:27:32.618Z",
+   "minutes": 1.8,
+   "gapMinutes": 1.1,
+   "usd": 0.614,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1984-10",
+   "issue": "1984",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-01T07:31:45.401Z",
+   "minutes": 0.5,
+   "gapMinutes": 2.4,
+   "usd": 0.233,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1988-01",
+   "issue": "1988",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T06:12:25.279Z",
+   "minutes": 1.7,
+   "gapMinutes": null,
+   "usd": 0.842,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1992-01",
+   "issue": "1992",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T09:21:49.230Z",
+   "minutes": 2.1,
+   "gapMinutes": null,
+   "usd": 0.972,
+   "findings": {
+    "High": 1,
+    "Medium": 4,
+    "Low": 3
+   }
+  },
+  {
+   "id": "1992-02",
+   "issue": "1992",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T09:25:46.818Z",
+   "minutes": 1,
+   "gapMinutes": 1.8,
+   "usd": 0.271,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1993-01",
+   "issue": "1993",
+   "seq": 1,
+   "role": "subagent-review",
+   "start": "2026-12-01T09:06:15.463Z",
+   "minutes": 11,
+   "gapMinutes": null,
+   "usd": 2.273,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1993-02",
+   "issue": "1993",
+   "seq": 2,
+   "role": "subagent-review",
+   "start": "2026-12-01T10:28:42.555Z",
+   "minutes": 26.2,
+   "gapMinutes": 71.5,
+   "usd": 6.593,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1993-03",
+   "issue": "1993",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T10:56:44.914Z",
+   "minutes": 4.3,
+   "gapMinutes": 1.8,
+   "usd": 1.556,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 2
+   }
+  },
+  {
+   "id": "1993-04",
+   "issue": "1993",
+   "seq": 4,
+   "role": "subagent-review",
+   "start": "2026-12-01T11:01:28.615Z",
+   "minutes": 23.6,
+   "gapMinutes": 0.4,
+   "usd": 4.141,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "1993-05",
+   "issue": "1993",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-01T11:25:42.579Z",
+   "minutes": 2,
+   "gapMinutes": 0.6,
+   "usd": 0.733,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1993-06",
+   "issue": "1993",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-01T11:31:15.026Z",
+   "minutes": 0.5,
+   "gapMinutes": 3.5,
+   "usd": 0.192,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1993-07",
+   "issue": "1993",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-01T11:51:51.587Z",
+   "minutes": 0.6,
+   "gapMinutes": 20.1,
+   "usd": 0.286,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1995-01",
+   "issue": "1995",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T07:36:56.238Z",
+   "minutes": 2.2,
+   "gapMinutes": null,
+   "usd": 0.981,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "1995-02",
+   "issue": "1995",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T07:41:19.429Z",
+   "minutes": 1.1,
+   "gapMinutes": 2.1,
+   "usd": 0.357,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-01",
+   "issue": "2003",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-01T21:02:09.873Z",
+   "minutes": 2.6,
+   "gapMinutes": null,
+   "usd": 1.03,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-02",
+   "issue": "2003",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-01T21:12:25.386Z",
+   "minutes": 1.4,
+   "gapMinutes": 7.6,
+   "usd": 0.508,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 4
+   }
+  },
+  {
+   "id": "2003-03",
+   "issue": "2003",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-01T23:18:12.058Z",
+   "minutes": 4.2,
+   "gapMinutes": 124.4,
+   "usd": 1.297,
+   "findings": {
+    "High": 0,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-04",
+   "issue": "2003",
+   "seq": 4,
+   "role": "review-host",
+   "start": "2026-12-01T23:28:22.798Z",
+   "minutes": 1.6,
+   "gapMinutes": 6,
+   "usd": 0.523,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-05",
+   "issue": "2003",
+   "seq": 5,
+   "role": "review-host",
+   "start": "2026-12-01T23:54:52.971Z",
+   "minutes": 1.1,
+   "gapMinutes": 24.9,
+   "usd": 1.169,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "2003-06",
+   "issue": "2003",
+   "seq": 6,
+   "role": "review-host",
+   "start": "2026-12-02T00:32:51.701Z",
+   "minutes": 0,
+   "gapMinutes": 36.8,
+   "usd": 0,
+   "findings": {
+    "High": 0,
+    "Medium": 0,
+    "Low": 0
+   }
+  },
+  {
+   "id": "2003-07",
+   "issue": "2003",
+   "seq": 7,
+   "role": "review-host",
+   "start": "2026-12-02T01:02:46.240Z",
+   "minutes": 1.7,
+   "gapMinutes": 29.9,
+   "usd": 1.092,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-08",
+   "issue": "2003",
+   "seq": 8,
+   "role": "review-host",
+   "start": "2026-12-02T01:21:03.073Z",
+   "minutes": 2.6,
+   "gapMinutes": 16.5,
+   "usd": 1.43,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 7
+   }
+  },
+  {
+   "id": "2003-09",
+   "issue": "2003",
+   "seq": 9,
+   "role": "review-host",
+   "start": "2026-12-02T01:26:38.200Z",
+   "minutes": 1.4,
+   "gapMinutes": 3,
+   "usd": 0.475,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 7
+   }
+  },
+  {
+   "id": "2003-10",
+   "issue": "2003",
+   "seq": 10,
+   "role": "review-host",
+   "start": "2026-12-02T01:32:05.274Z",
+   "minutes": 1.1,
+   "gapMinutes": 4.1,
+   "usd": 0.592,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-11",
+   "issue": "2003",
+   "seq": 11,
+   "role": "review-host",
+   "start": "2026-12-02T01:57:11.093Z",
+   "minutes": 3.1,
+   "gapMinutes": 24,
+   "usd": 1.026,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 6
+   }
+  },
+  {
+   "id": "2003-12",
+   "issue": "2003",
+   "seq": 12,
+   "role": "review-host",
+   "start": "2026-12-02T02:08:21.661Z",
+   "minutes": 1.3,
+   "gapMinutes": 8.1,
+   "usd": 0.493,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 7
+   }
+  },
+  {
+   "id": "2003-13",
+   "issue": "2003",
+   "seq": 13,
+   "role": "review-host",
+   "start": "2026-12-02T02:12:10.782Z",
+   "minutes": 1.2,
+   "gapMinutes": 2.5,
+   "usd": 0.51,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-14",
+   "issue": "2003",
+   "seq": 14,
+   "role": "review-host",
+   "start": "2026-12-02T02:51:09.645Z",
+   "minutes": 3.8,
+   "gapMinutes": 37.8,
+   "usd": 1.251,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 7
+   }
+  },
+  {
+   "id": "2003-15",
+   "issue": "2003",
+   "seq": 15,
+   "role": "review-host",
+   "start": "2026-12-02T03:01:31.541Z",
+   "minutes": 1.5,
+   "gapMinutes": 6.5,
+   "usd": 0.523,
+   "findings": {
+    "High": 1,
+    "Medium": 2,
+    "Low": 7
+   }
+  },
+  {
+   "id": "2003-16",
+   "issue": "2003",
+   "seq": 16,
+   "role": "review-host",
+   "start": "2026-12-02T03:25:35.463Z",
+   "minutes": 1.4,
+   "gapMinutes": 22.6,
+   "usd": 0.581,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-17",
+   "issue": "2003",
+   "seq": 17,
+   "role": "review-host",
+   "start": "2026-12-02T03:49:38.178Z",
+   "minutes": 2.6,
+   "gapMinutes": 22.6,
+   "usd": 0.86,
+   "findings": {
+    "High": 0,
+    "Medium": 2,
+    "Low": 5
+   }
+  },
+  {
+   "id": "2003-18",
+   "issue": "2003",
+   "seq": 18,
+   "role": "review-host",
+   "start": "2026-12-02T03:57:01.736Z",
+   "minutes": 1.2,
+   "gapMinutes": 4.8,
+   "usd": 0.491,
+   "findings": {
+    "High": 1,
+    "Medium": 3,
+    "Low": 6
+   }
+  },
+  {
+   "id": "2003-19",
+   "issue": "2003",
+   "seq": 19,
+   "role": "review-host",
+   "start": "2026-12-02T04:22:35.277Z",
+   "minutes": 0.6,
+   "gapMinutes": 24.4,
+   "usd": 0.327,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2003-20",
+   "issue": "2003",
+   "seq": 20,
+   "role": "review-host",
+   "start": "2026-12-02T04:32:29.910Z",
+   "minutes": 0.4,
+   "gapMinutes": 9.3,
+   "usd": 0.146,
+   "findings": {
+    "High": 0,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "2003-21",
+   "issue": "2003",
+   "seq": 21,
+   "role": "review-host",
+   "start": "2026-12-02T04:33:37.546Z",
+   "minutes": 0.2,
+   "gapMinutes": 0.7,
+   "usd": 0.046,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "2013-01",
+   "issue": "2013",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-02T15:29:18.344Z",
+   "minutes": 4.5,
+   "gapMinutes": null,
+   "usd": 1.28,
+   "findings": {
+    "High": 0,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2013-02",
+   "issue": "2013",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-02T15:34:57.053Z",
+   "minutes": 0.8,
+   "gapMinutes": 1.1,
+   "usd": 0.341,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 0
+   }
+  },
+  {
+   "id": "2013-03",
+   "issue": "2013",
+   "seq": 3,
+   "role": "review-host",
+   "start": "2026-12-02T17:35:22.412Z",
+   "minutes": 0.9,
+   "gapMinutes": 119.6,
+   "usd": 0.279,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 1
+   }
+  },
+  {
+   "id": "2014-01",
+   "issue": "2014",
+   "seq": 1,
+   "role": "review-host",
+   "start": "2026-12-02T03:45:20.231Z",
+   "minutes": 1.8,
+   "gapMinutes": null,
+   "usd": 0.587,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 3
+   }
+  },
+  {
+   "id": "2014-02",
+   "issue": "2014",
+   "seq": 2,
+   "role": "review-host",
+   "start": "2026-12-02T03:57:32.146Z",
+   "minutes": 1,
+   "gapMinutes": 10.4,
+   "usd": 0.298,
+   "findings": {
+    "High": 1,
+    "Medium": 1,
+    "Low": 2
+   }
+  }
+ ]
+}
