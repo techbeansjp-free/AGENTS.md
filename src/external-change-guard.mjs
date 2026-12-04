@@ -13,7 +13,7 @@ import {lex,substitutionsIn} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot be in the list (checked before lexing).
-const HINT=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|push|release|workflow|close|reset|worktree|repo)\b/;
+const HINT=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|push|release|workflow|rerun|close|reset|worktree|repo)\b/;
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
@@ -22,6 +22,8 @@ const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
+// Operations that only read or change local credentials/config (a kubeconfig, a login token, a query of logs).
+const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-query|stop-query|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
 const CLOUD_VERB=/^(?:create|delete|update|deploy|set|add-[\w-]+|remove-[\w-]+|patch|import|apply|start|stop|restart|resize|enable|disable|purge|reset|attach|detach|move|rollback|cancel|submit|upload)$/;
 const CLOUD_READ=/^(?:list|describe|show|get|read|tail|logs?|(?:list|describe|get|show)-[\w-]+)$/;
 const KUBE_VERB=new Set(['apply','create','delete','replace','patch','edit','scale','rollout','drain','cordon','uncordon','taint','label','annotate','set','expose','run','autoscale']);
@@ -65,7 +67,7 @@ export function externalOperation(cw){
  if(n==='aws'){
   const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}
   const [svc='',op='']=p;
-  if(!svc||!op||svc==='configure'||svc==='sso'||op==='help')return null;
+  if(!svc||!op||svc==='configure'||svc==='sso'||svc==='sts'||op==='help'||AWS_LOCAL.test(op))return null;
   if(svc==='s3'){
    if(/^(?:ls|presign)$/.test(op))return null;
    if(/^(?:cp|sync)$/.test(op)&&!(p.at(-1)??'').startsWith('s3://'))return null;
@@ -106,6 +108,7 @@ export function externalOperation(cw){
  if(n==='gh'){
   if(a1==='release'&&/^(?:create|delete|upload|edit)$/.test(a2))return `gh release ${a2}`;
   if(a1==='workflow'&&a2==='run')return 'gh workflow run';
+  if(a1==='run'&&a2==='rerun')return 'gh run rerun';
   if(a1==='repo'&&a2==='delete')return 'gh repo delete';
   return null;
  }

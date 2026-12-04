@@ -677,7 +677,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 ```
 
 **費用と効果**：
-- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除と外部を変える既定の操作の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
+- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms。外部を変える操作の判定を足す前の値で、足した後のhookの起動は測り直していない。判定の関数だけでは1回約0.3 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除と外部を変える既定の操作の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
 - tokenは、当てはまる依頼で約4.2〜9.4 KB（触れるpathの種類による。上の量）。当てはまらない依頼では0。
 - 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
@@ -694,13 +694,12 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - 基盤：`terraform`・`tofu`・`terragrunt`の`apply`・`destroy`・`import`・`taint`・`state rm`等、`pulumi up`・`destroy`等、`cdk deploy`・`destroy`、`sam deploy`、`serverless deploy`、`ansible-playbook`（`--check`を除く）。
 - クラウド：`aws`の読取り以外の操作（`describe-*`・`get-*`・`list-*`・`s3 ls`・`s3`からの`cp`等は通す）、`gcloud`・`az`の変更系の動詞（`create`・`delete`・`update`・`deploy`等。`config`・`auth`・`list`・`describe`等は通す）。
 - cluster：`kubectl`・`oc`の`apply`・`delete`・`patch`・`scale`・`rollout restart`等（`get`・`describe`・`logs`・`diff`・`exec`・`rollout status`・`--dry-run`は通す）、`helm`の`install`・`upgrade`・`uninstall`・`rollback`・`push`。
-- 公開・反映：`npm`・`pnpm`・`yarn`の`publish`・`unpublish`・`deprecate`、`docker`・`podman`の`push`と`--push`、`gh release create`・`delete`等、`gh workflow run`、`gh repo delete`、`firebase deploy`、`vercel --prod`、`netlify deploy --prod`、`fly deploy`、`wrangler deploy`。
+- 公開・反映：`npm`・`pnpm`・`yarn`の`publish`・`unpublish`・`deprecate`、`docker`・`podman`の`push`と`--push`、`gh release create`・`delete`等、`gh workflow run`、`gh run rerun`、`gh repo delete`、`firebase deploy`、`vercel --prod`、`netlify deploy --prod`、`fly deploy`、`wrangler deploy`。
 - 別の作業場所：sessionの作業場所と別のcheckout（`git -C`・`cd`の先）や、worktreeを持つ本体のcheckoutでの`git reset --hard`、`git worktree remove --force`、繰返し（`for`・`while`・`xargs`）の中の`gh issue close`・`gh pr close`。
 
 `env`・`sudo`・`time`・`timeout`・`nohup`・`xargs`・`npx`・`pnpm exec`等の前置き、代入の前置き、`terraform -chdir=… apply`・`kubectl -n … apply`のような前のoption、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは確認しない。判定はcommandの字句と（`git reset --hard`だけ）`.git`の位置を読み、network・別processを使わず、例外では判定なしとして通す。当てはまらないcommandの出力は変わらない。
 
-この一覧はASCの既定の候補であり、選ぶのはownerである。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。足すには、次節のHostの確認つき権限を使う。
-
+この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
 ## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。このhookの登録は任意で、`project-assets`は登録しない（`project-assets`が既定で足すのは[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookだけ）。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。
@@ -744,7 +743,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 
 ## 取り消せない操作を確認つきにする
 
-長時間の自律運用で、ownerが口頭で止めた操作は、要約やContextの更新で指示が落ちると守られなくなる。止めたい操作は、口頭ではなくHostの確認つき権限（Claude Codeの`permissions.ask`）に書く。Hostの設定はContextの外にあり、要約の影響を受けない。ASCは候補を示すだけで、対象はownerが選ぶ。`project-assets`は利用者のHost設定を書き換えない。
+長時間の自律運用で、ownerが口頭で止めた操作は、要約やContextの更新で指示が落ちると守られなくなる。止めたい操作は、口頭ではなくHostの確認つき権限（Claude Codeの`permissions.ask`）に書く。Hostの設定はContextの外にあり、要約の影響を受けない。ASCは候補を示すだけで、対象はownerが選ぶ（[既定のhook](#外部を変える操作を確認つきにする)の一覧は、ownerの指示に基づく既定で、ownerが外せる）。`project-assets`は利用者のHost設定を書き換えない。
 
 **選ぶ観点**：次のどれかに当たる操作を確認つきにする。
 - 取り消せない：基盤・データの削除、公開registryへの公開、`git reset --hard`・`--force`の削除。
@@ -755,8 +754,9 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 
 **取りこぼす経路と対策**：接頭辞の一致は、commandの書き方が変わると当たらない。
 - 確かめた経路（下の観測）：`permissions.ask`の`Bash(terraform apply:*)`は、`bash -c 'terraform apply …'`では確認にならず実行された。`make deploy`の中の`terraform apply`も確認にならない（hookも同じく、Makefileの中は読まない）。入口の`Bash(make deploy:*)`を足すと確認になった。
-- 確かめていない経路：`AWS_PROFILE=x aws …`のような代入の前置き、`terraform -chdir=infra apply`のような前のoption、shellの別名（alias）・関数、`npm run`のscript、Agentが書いたscript。
+- 確かめていない経路：`AWS_PROFILE=x aws …`のような代入の前置き、`terraform -chdir=infra apply`のような前のoption、`cd infra && terraform apply`のような前のcommand、shellの別名（alias）・関数、`npm run`のscript、Agentが書いたscript。
 - 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。前置き・前のoption・`bash -c`・`eval`は、上の[既定のhook](#外部を変える操作を確認つきにする)が読む（既定の一覧の操作だけ）。scriptやMakefileの中身はhookも読まないので、入口を確認つきにする以外に防げない。
+- hookがすり抜ける・誤る経路：`gh api …/dispatches`のようなAPIの直接の呼出し（`gh run rerun`は読む）、`env -S '…'`の中のcommand、shellの別名・関数・script・Makefile・`npm run`の中。`aws`は値を取るoptionのうち`--profile`・`--region`等の主なものだけを知っており、それ以外（`--cli-binary-format`等）を前に置くと値を操作と読み、確認する側に倒れることがある。
 
 **通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる。設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
 

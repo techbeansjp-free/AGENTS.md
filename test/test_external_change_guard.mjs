@@ -23,7 +23,7 @@ const ASK=[
  'kubectl apply -f k.yaml','kubectl -n prod delete pod p','kubectl --context c scale deploy/a --replicas=0','kubectl rollout restart deploy/a','oc patch dc/a -p x',
  'helm upgrade --install r c','helm -n x uninstall r','ansible-playbook site.yml',
  'npm publish','pnpm publish --access public','yarn npm publish','docker push img:1','docker buildx build --push -t i .','podman push i',
- 'gh release create v1','gh workflow run ci.yml','gh repo delete o/r --yes','firebase deploy','vercel --prod','wrangler deploy','fly deploy',
+ 'gh release create v1','gh workflow run ci.yml','gh run rerun 123','gh repo delete o/r --yes','firebase deploy','vercel --prod','wrangler deploy','fly deploy',
  // indirection: env/sudo/time/timeout prefixes, sh -c, eval, here-documents, substitutions, xargs, subshells
  'env AWS_REGION=x terraform apply','sudo -u ops kubectl apply -f x','time terraform apply','timeout 600 helm upgrade r c','nohup terraform apply &',
  'bash -c "terraform apply"',"sh -c 'kubectl delete ns x'",'eval terraform apply','bash <<EOF\nterraform apply\nEOF','echo $(kubectl delete pod p)',
@@ -34,6 +34,8 @@ const ASK=[
 const PASS=[
  'terraform plan','terraform init','terraform state list','terraform show','pulumi preview','cdk diff','cdk synth',
  'aws s3 ls s3://b','aws s3 cp s3://b/k .','aws ec2 describe-instances','aws sts get-caller-identity','aws --profile prod s3api list-buckets','aws configure set region x','aws logs tail g','aws ec2 run-instances --dry-run',
+ 'aws sts assume-role --role-arn a --role-session-name s','aws eks update-kubeconfig --name c','aws logs start-query --log-group-name g','aws logs get-query-results --query-id q',
+ 'aws codeartifact login --tool npm --domain d','aws rds generate-db-auth-token --hostname h','aws ecr get-login-password',
  'gcloud compute instances list','gcloud config set project p','az vm show -n v','az account set -s x','gcloud auth login',
  'kubectl get pods','kubectl -n prod describe pod p','kubectl logs p','kubectl rollout status deploy/a','kubectl apply --dry-run=client -f x','kubectl diff -f x','kubectl exec p -- ls',
  'helm list','helm template r c','helm upgrade r c --dry-run','ansible-playbook site.yml --check',
