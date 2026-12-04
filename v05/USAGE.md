@@ -731,7 +731,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 {"hooks":{"Notification":[{"matcher":"permission_prompt|idle_prompt|elicitation_dialog","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}]}}
 ```
 
-既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。
+既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。登録は任意で、`project-assets`はこのhookを登録しない（既定で足すのは変更の直前の案内のhookだけ）。ASCを`uninstall`した後はこのhookのcommandが失敗するので、手で足した項目も取り除く。
 
 | 確認した版 | 確かめたこと | 未確認 |
 | --- | --- | --- |
