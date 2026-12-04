@@ -36,6 +36,10 @@ export function run(a) {
   const want = new Set(pop.map((p) => p.issue));
   const prMap = prMapOf(prs);
   const pricing = read(path.join(HERE, '../../1932-asc-overhead/config/conditions.json')).overhead.pricing;
+  if (a.raw) {
+    const raw = path.resolve(a.raw), repo = path.resolve(a.repo);
+    if (raw === repo || raw.startsWith(`${repo}${path.sep}`)) throw new Error('--raw must be outside the repository (it holds prompt and report text)');
+  }
   const reviews = [];
   for (const src of sourcesOf(a.projects, a.repo)) {
     if (src.kind === 'eval') continue;
@@ -62,6 +66,11 @@ export function run(a) {
     if (a.raw) fs.writeFileSync(path.join(a.raw, `${id}.md`), `# ${id}\n\n## prompt\n\n${r.prompt}\n\n## report\n\n${r.report}\n`);
     prev = {issue: r.issue, seq, end: r.end};
   }
+  // The Issue of a subagent is chosen here without aggregate.mjs's launch map; the per-Issue counts must still be its.
+  const got = {};
+  for (const r of out) got[r.issue] = (got[r.issue] ?? 0) + 1;
+  const bad = pop.filter((p) => got[p.issue] !== p.reviews).map((p) => `${p.issue}: ${got[p.issue] ?? 0} != ${p.reviews}`);
+  if (bad.length) throw new Error(`review counts differ from the aggregate: ${bad.join(', ')}`);
   return {population: pop, reviews: out};
 }
 
