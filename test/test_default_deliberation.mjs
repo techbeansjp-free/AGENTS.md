@@ -22,9 +22,9 @@ test('the reference states objective triggers, explicit non-triggers, a bounded 
  for(const [i,word] of [[1,'戻すのに、保存済みデータ'],[2,'戻すのに、2つ以上'],[3,'戻すのに、契約'],[4,'認証・権限・信頼境界'],[5,'段階移行の戦略']])assert.match(triggers,new RegExp(`^${i}\\. [^\\n]*${word}`,'mu'),String(i));
  for(const word of ['1つのmodule','前例','既に決まっている','協議済み','試作','利用者側が決める'])assert.ok(non.includes(word),word);
  const procedure=section(text,'手順');
- for(const word of ['2つ同時に起動','提案役','反証役','同じ問い','相手の結論は渡さない','往復は1回','1回追加','読取りだけ','省かない','止まらずに'])assert.ok(procedure.includes(word),word);
+ for(const word of ['2つ同時に起動','提案役','反証役','同じ問い','相手の結論は渡さない','往復は1回','1回追加','読取りだけ','省かない','止まらずに','探索専用のAgentは使わない'])assert.ok(procedure.includes(word),word);
  const output=section(text,'出力と記録');
- for(const word of ['推奨1つ','反例','不一致','利用者が決める点','質問は増やさない','独立レビュー'])assert.ok(output.includes(word),word);
+ for(const word of ['推奨1つ','反例','意見が分かれた点とその解き方','不一致','利用者が決める点','質問は増やさない','独立レビュー'])assert.ok(output.includes(word),word);
  assert.match(text,/迷いの有無によらず/u);assert.match(text,/小さな変更や通常の設計判断には協議を足さない/u);
 });
 
