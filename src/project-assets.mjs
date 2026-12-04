@@ -47,7 +47,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // retired src/repository-facts.mjs stays valid (#1727). The Claude review agent definition (#1993) brings the active
 // count back to 305 with both Hosts, inside the same bound and reserve. #2003 K4 adds src/post-merge-check.mjs: 314.
 // #2039 adds src/guidance-section.mjs, src/bash-writes.mjs and src/edit-context.mjs: 317.
-const maxAssets=317;
+// #1976 added skills/project-foundation/references/ui-dependencies.md without raising the bound, and #2061 adds
+// skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
+const maxAssets=319;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
