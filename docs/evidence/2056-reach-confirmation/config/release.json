@@ -12,8 +12,8 @@
  "B": {
   "kind": "candidate",
   "asset": "agent-skill-chain-0.5.244.tgz",
-  "assetSha256": "03645f706b8e0ad77089114a806c2244bb6f85564ac04b9bd92acb2f8144138e",
-  "packedFromCommit": "1f70a4c307b66d862eb98e7f9ee04202be20e393",
+  "assetSha256": "34aceb827ac4c646fc63244e79ede60b17a8d8fb9448d44106e9e1fc35221ff5",
+  "packedFromCommit": "0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba",
   "packCommand": "git archive <PR #2057 HEAD> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.244 (prepare-b.mjs; the version of A, as #2039 packed Q with A's version, so runtime.json is the same in A and B)",
   "baseCondition": "A",
   "note": "The values here are those of the dry run (PR #2057 HEAD 1f70a4c30 on 2026-12-04). prepare-b.mjs replaces packedFromCommit and assetSha256 with the coordinator's final HEAD before the fixation; the fixation records this file's sha256.",
