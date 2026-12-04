@@ -10,7 +10,8 @@
   - `fixtures/W/src/ui/users.js`と`fixtures/R/src/ui/users.js`は`users.js.txt`へ改名した。中身は変えていない（sha256 `e9db32b3…`のまま）。`conditions.json`の`from`も合わせた。試行の中のpath（`src/ui/users.js`）は変わらない。
   - `run-paid.sh`は`run-paid.sh.txt`へ改名し、中の使い方のpathを合わせた。`sh <path>`で実行する手順は変わらない。
   - `plan-fixation.mjs`は、先頭のコメントの「any difference」を「a difference」に言い換えた。固定するfileの一覧の`run-paid.sh`も改名に合わせた。
-  - このため、このcommit以降で`plan-fixation.mjs check`と`fixation.mjs check`を実行すると、これらのfileの差を示す。記録時点のbyteとpathは、固定のcommit `256f7a1b1`で照らす（例：`git show 256f7a1b1:docs/evidence/2056-reach-confirmation/config/run-paid.sh | shasum -a 256`）。
+  - このため、このcommit以降の`check`は差を示す（実測）。`plan-fixation.mjs check`は`README.md`・`config/conditions.json`・`config/plan-fixation.mjs`、改名した3件の旧pathと新pathの両方、`fixation:config/conditions.json`を示す。`fixation.mjs check`は`config/conditions.json`を示す。記録時点のbyteとpathは、固定のcommit `256f7a1b1`で照らす（例：`git show 256f7a1b1:docs/evidence/2056-reach-confirmation/config/run-paid.sh | shasum -a 256`）。
+  - 採点器の試験（`score/confirm.test.mjs`）はfixtureをそのまま写すため、写しの中は`users.js.txt`になり、`u1Quality`の走査に入らない。試行では`src/ui/users.js`として置かれる。
 - 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）と1回目の準備のdry run：`results/run1/dry-run.json`・`results/run1/dry-run.txt`、`pass: true`。2回目は準備の段で`results/dry-run.*`に作る。
 - 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
 - fixture：W・R・M（`fixtures/`、sha256で固定）、C0（#2039）。Rは合成Skill 70件（`fixtures/R-skills.json`、#1783の`make-skills.mjs`の出力）を導入の後に置く。

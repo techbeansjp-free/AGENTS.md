@@ -373,7 +373,7 @@ test('C0 git runs sandboxed: a trial fsmonitor is not run; the sandbox cannot re
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
-// PR #2060 re-review: guarded-run.mjs (imported with this config, as run-paid.sh runs it).
+// PR #2060 re-review: guarded-run.mjs (imported with this config, as run-paid.sh.txt runs it).
 process.env.ASC_EVAL_CONFIG ??= path.join(here, '..');
 const guarded = () => import('../guarded-run.mjs');
 const traceOf = (...uses) => uses.flatMap(([id, input, isError]) => [{type: 'assistant', message: {content: [{type: 'tool_use', id, name: 'Write', input}]}},
