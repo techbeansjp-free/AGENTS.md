@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionFor,guidanceOf,skillFile,IMPLEMENTATION} from './guidance-section.mjs';
+import {sectionsFor,guidanceOf,skillFile,IMPLEMENTATION} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -24,11 +24,11 @@ const git=(repo,...args)=>gitRaw(repo,args,'utf8').trim();
 export function startWorktree(directory,paths=[]){
  return describeProject(projectLocation(directory),paths);
 }
-// Where the ASC guidance for these paths is (the section the edit-time hook gives), not its text: about 200 B, near
-// the top so a cut output keeps it. Hosts without the hook read it from here.
+// Where the ASC guidance for these paths is (the sections the edit-time hook gives), not its text: a few hundred bytes,
+// near the top so a cut output keeps it. Hosts without the hook read the sections from here.
 export function startGuidance(paths){
- const section=sectionFor(paths),g=guidanceOf(section);
- return g?{path:skillFile(IMPLEMENTATION),section:section.heading,bytes:Buffer.byteLength(g.text)}:null;
+ const found=sectionsFor(paths).map(s=>[s.heading,guidanceOf(s)]).filter(([,g])=>g);
+ return found.length?{path:skillFile(IMPLEMENTATION),sections:found.map(([h])=>h),bytes:found.reduce((n,[,g])=>n+Buffer.byteLength(g.text),0)}:null;
 }
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths),guidance=startGuidance(paths);

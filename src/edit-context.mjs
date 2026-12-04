@@ -1,7 +1,7 @@
-/** #2039 C4改: a Claude Code PreToolUse hook that gives the ASC guidance section applying to a change just before it, as
- * additionalContext, at the first of (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
+/** #2039 C4改: a Claude Code PreToolUse hook that gives the ASC guidance sections applying to a change just before it, as
+ * additionalContext (every matching section not given yet, the common 変更前の確認 with the first; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
- * gives the general section). Each section is given once per session: its marker file is created with the exclusive flag
+ * gives the general section). Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. It never blocks a tool; on a failure it gives
  * no output and exit 0. It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionFor,guidanceOf,SECTIONS,GUIDANCE_MAX_BYTES,skillFile} from './guidance-section.mjs';
+import {sectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 
 const P=path.posix;
@@ -81,24 +81,26 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
  const target=hookTargets(input);
  if(!target.trigger)return {output:'',section:null};
- const section=sectionFor(target.paths);
- const marker=markerOf(sid,stateDir,section.id,aid);
- if(fs.existsSync(marker))return {output:'',section:null};
- const g=guidanceOf(section,...(packageRoot?[packageRoot]:[]));
- if(!g)return {output:'',section:null};
- const where=target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる節`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の節`;
+ // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
+ const pending=sectionsFor(target.paths).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ if(!pending.length)return {output:'',section:null};
+ const given=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
+ if(!given.length)return {output:'',section:null};
+ const where=target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
  // inside its coordinator's ASC work).
  const first=target.trigger!=='start'&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
  const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
- const text=`${entry}ASCの案内（${g.source}。${where}。このsessionでは1回だけ示す）\n${g.text}`;
- const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
- if(Buffer.byteLength(output)>GUIDANCE_MAX_BYTES*2)return {output:'',section:null};
  ownDir(stateDir);
- // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created it prints.
- try{fs.closeSync(fs.openSync(marker,'wx',0o600));}catch(error){if(error?.code==='EEXIST')return {output:'',section:null};throw error;}
- return {output,section:section.id};
+ // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
+ // that section.
+ const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch(error){if(error?.code==='EEXIST')return false;throw error;}});
+ if(!mine.length)return {output:'',section:null};
+ const text=entry+mine.map(({s,g})=>`ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
+ const specific=mine.find(({s})=>!s.common)??mine[0];
+ return {output,section:specific.s.id,sections:mine.map(({s})=>s.id)};
 }
 // The hook input on stdin (at most 1 MiB, 2 seconds).
 export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={}){

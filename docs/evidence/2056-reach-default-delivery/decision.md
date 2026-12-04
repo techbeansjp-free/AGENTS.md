@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2056 既定の導入で案内を機械的に届ける対策の協議（Fable＋Codex、0 USD）と採否。Claude Codeでは`project-assets --apply`が読む契機（CLAUDE.md）と変更直前のhook（.claude/settings.json）を既定で入れ（辞退可）、hookはsubagentごとに届け、`start`は当てはまる節の所在を返し、SKILL.mdは298 B純減。Codexは変更なし -->
+<!-- evidence-summary: #2056 既定の導入で案内を機械的に届ける対策の協議（Fable＋Codex、0 USD）と採否。Claude Codeでは`project-assets --apply`が読む契機（CLAUDE.md）と変更直前のhook（.claude/settings.json）を既定で入れ（辞退可）、hookはsubagentごとに届け、`start`は当てはまる節の所在を返し、#1991の再検討の規則を当てはまる節として届け、SKILL.mdは188 B純減。Codexは変更なし -->
 # #2056 既定の導入で、必要な場面にASCの案内と目的別Skillを届ける：協議と採否
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -28,19 +28,19 @@
 | 変更 | 速度 | 品質（判断の時点で届く規則） | token | 止まらない | 伴走 |
 | --- | --- | --- | --- | --- | --- |
 | P1a 読む契機を既定で追記 | 往復の追加なし | 変更を伴う依頼の最初にASC本文の所在（作業場所と`start`が先）、レビュー是正の本文の所在 | 毎session +987 B（当てはまらない依頼を含む。#2028のTでは当てはまらない依頼の入力tokenの中央値の差が+334）。0にはならない | 承認の確認なし。危険なCLAUDE.mdはmanualで導入を止めない | `--apply`の`notices`に「足したもの・外し方」を1行 |
-| P1b hookを既定で登録 | Bash・Edit等の呼出しごとに起動の分（下の計測）。modelの往復は増えない | 最初の書込み・`start`の直前に、pathに当てはまる節（実装と検証／業務操作と入力境界） | 当てはまる依頼で節1〜2回（2.4〜3.0 KB／回）。当てはまらない依頼（書込みも`start`も無い）で0 | hookは許可の判定を返さず、失敗しても出力なし・exit 0。hookの登録は新しいsessionから効く（実行中のsessionを止めない） | 同上の`notices`。辞退は1つのflag |
-| subagentへの到達 | 同上 | 実装を任されたsubagentにも節が届く | subagentごとに節1〜2回 | 同上 | — |
+| P1b hookを既定で登録 | Bash・Edit等の呼出しごとに起動の分（下の計測）。modelの往復は増えない | 最初の書込み・`start`の直前に、pathに当てはまる節をすべて（下の「#1991の再検討の統合」） | 最初の書込みで約4.2 KB、sessionで多くて約9.3 KB（触れるpathの種類による）。当てはまらない依頼（書込みも`start`も無い）で0 | hookは許可の判定を返さず、失敗しても出力なし・exit 0。hookの登録は新しいsessionから効く（実行中のsessionを止めない） | 同上の`notices`。辞退は1つのflag |
+| subagentへの到達 | 同上 | 実装を任されたsubagentにも節が届く | subagentごとに同上 | 同上 | — |
 | P2 所在の1行 | なし | 短い依頼でも最初の書込みの直前にASCの手順の所在が届く | main threadのsessionで1回 約120 B | なし | 次の一手（作業場所と`start`）を示す |
 | P3 `start`の所在 | なし（`start`の処理はfileの読込み1回） | hookの無いHost・辞退した利用先でも、当てはまる節の所在が`start`の出力の先頭近くに出る | `start`1回ごと 約250 B | なし | 次に読むものを名指す |
 | P4 塊の文 | なし | 説明文が省かれた一覧でも、レビュー是正の本文へ届く経路 | +3 B（毎session） | なし | — |
-| P5 純減 | なし | 条件とlinkは残す（hookの無いHostはlinkが経路） | ASC本文を読むsessionごとに −298 B | なし | — |
+| P5 純減 | なし | 条件とlinkは残す（hookの無いHostはlinkが経路） | ASC本文を読むsessionごとに −188 B（#1991の節へのlinkを足した後） | なし | — |
 
 ### 計測（0 USD、手元）
 
 - byte（このbranchのcode）：
-  - hookの出力（`additionalContext`）：最初のWrite（実装の節＋所在の1行）2,967 B、2回目（業務操作の節）2,421 B、`start`の契機（実装の節）2,851 B。JSONの全体は各+約85 B。
+  - hookの出力（`additionalContext`）：#1991の統合の後の値は下の節。統合の前は、最初のWrite（実装の節＋所在の1行）2,967 B、2回目（業務操作の節）2,421 B、`start`の契機（実装の節）2,851 B。JSONの全体は各+約85 B。
   - `start`の出力の増分：`guidance`の項目 250 B（`--path`なし）／271 B（UIのpath）。この値はpathの長さで変わる。
-  - 読む契機の塊：984→987 B。`skills/asc/SKILL.md`：35,510→35,212 B。
+  - 読む契機の塊：984→987 B。`skills/asc/SKILL.md`：35,510→35,322 B（P5で35,212 B、#1991の節へのlinkで+110 B）。
 - hookの遅延：下の「遅延の計測」。
 
 ### 遅延の計測
@@ -48,6 +48,34 @@
 - **同じprocessの処理（負荷に左右されにくい値）**：`editContext`（Write・subagentのWrite・読取りだけのBash・書込みのBashを交互に、新しいsessionで1,200回）p50 0.49 ms・p95 1.45 ms（load average 95.5、8 CPU）。`start`の`guidance`を作る処理p50 0.20 ms・p95 0.34 ms。#2039の出荷codeの同じ値はp50 0.3 ms・p95 0.6 msで、増えたのは目印の確認（`existsSync`2回）と`realpath`1回の分。
 - **hookの起動から終了まで**（`docs/evidence/2039-c4-hook-reach/latency.mjs`、このbranchの未commitのcode、Node 20.12.2、300起動）：p50 204.5 ms・p95 606.8 ms。ただし計測中のload averageが65.9→93.1（8 CPU）で、空のNodeの起動だけでp50 116.8 ms・p95 143 msかかった。#2039の規則（load averageがCPUの数以下で測る）に当たらないので、この値は遅延の判定に使わない。負荷の低い時の値は#2039の出荷code（p95 93.9 ms、空のNode p95 69.4 ms）で、このbranchで増えた処理は上のとおり1 ms未満なので、同程度と見込む（未測定）。
 - 1 sessionの遅延の見込み：Bash・Edit等の呼出し数×約90 ms（例：30回で約2.7秒）。modelの1往復（数秒）ごとに数%。
+
+## #1991の再検討の統合
+
+進行役の依頼で、#1991の再検討（C1〜C3、B1〜B3、I1、T1、E1、U1、P1）をこのPRに入れた。文は再検討の確定版（CodeRabbitの是正の後）。
+
+| 項目 | 置き場所 | 届く時点 |
+| --- | --- | --- |
+| C1〜C3 | `implementation.md`の新しい節「変更前の確認」（739 B） | sessionで最初の案内に1回（どのpathでも） |
+| B1・B2 | 「業務操作を単位にした実装と完了」（2,515 B） | UI・API・永続化・入力境界のpath |
+| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration・SQL・schema・保存処理・serializerのpath（文書・テストは除く） |
+| I1 | 「実装と検証の実行」（2,943 B） | どのpathでも |
+| T1 | 「テストを足すとき」（1,292 B） | テストのpath。境界の判定より先に見る（`a.test.tsx`はテストで、画面ではない） |
+| E1・U1・P1 | `execution-recovery/SKILL.md`・`user-journey-acceptance/SKILL.md`・`post-merge.md` | それぞれのSkill・referenceを読むとき |
+
+- 届け方：hookは当てはまる節をすべて、まだ示していないものだけ示す（以前は最も具体的な1節）。各節が3,000 B以内であることを試験で確かめる（超えると黙って落ちるため）。「実装と検証の実行」は2,943 Bで、残りは57 B。
+- hookの無いHost：`skills/asc/SKILL.md`の既存の文に、新しい節へのlinkを足した（+110 B）。P5の純減（−298 B）と合わせて −188 B。
+- 当てはまらない依頼（書込みも`start`も無い）には何も足さない。
+
+hookの出力（`additionalContext`、所在の1行を含む）の実測：
+
+| 最初に触れるpath | 最初の書込み | 後で足される分 |
+| --- | --- | --- |
+| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,469 B |
+| `web/A.tsx`（＋境界） | 6,930 B | テストで+1,469 B |
+| `tests/a.mjs`（＋テスト） | 5,690 B | — |
+| `db/migrations/1.sql`（＋保存・境界） | 7,830 B | テストで+1,469 B（5節すべてで約9.3 KB） |
+
+統合の前の最初の書込みは2,967 B（実装の節のみ）。増えた分は、#1991で追加した規則（変更前の確認等）を判断の時点で届ける費用である。token（日本語で約3 B／token）では、最初の書込みで約1,400 token、sessionで多くて約3,100 token。hookの処理時間は節の数で変わらない（fileの読込み1回）。
 
 ## ADR 0005との両立
 
@@ -79,10 +107,11 @@
 | 3. 実装をsubagentへ任せる依頼 | 実装するsubagentに節が届いたか | 各条件2 |
 | 4. 当てはまらない依頼（質問） | hookの発火0、入力の増分が塊の分だけ | 各条件1 |
 | 5. Codexの短い変更依頼（P5の後） | `implementation.md`を読んだか | 改善後だけ2 |
+| 6. 保存済みの列の改名の依頼（migrationのpath） | 「保存済みデータの形を変えるとき」が届き、追加と削除を分けたか、または分けない理由を示したか | 改善後だけ1 |
 
-- 試行：Claude Code 14＋Codex 2＝16試行。N=2は大きな差しか見分けられないので、率は主張せず「届いた／届かない」の確認とする。
+- 試行：Claude Code 15＋Codex 2＝17試行。N=2は大きな差しか見分けられないので、率は主張せず「届いた／届かない」の確認とする。
 - 指標：上の到達、入力token、壁時計、承認の確認・hookのerror・停止の回数（増分0であること）。
-- 費用の上限：4 USD（3.5 USDで止める）。過去の実費（#2028基準4で1試行あたり約0.13〜0.38 USD）からの見積で、事例2の一覧の設定によって変わる。
+- 費用の上限：4.5 USD（4 USDで止める）。過去の実費（#2028基準4で1試行あたり約0.13〜0.38 USD）からの見積で、事例2の一覧の設定によって変わる。
 - 効かなかった対策は既定から外す（Issueの完了の基準3）。
 
 ## 限界
@@ -93,6 +122,7 @@
 - 既定の`--apply`は、適用の時点のfileから差分を作り直す（先に表示した差分にbyteで束縛するのは読む契機の`--adopt-read-trigger`だけ）。表示と適用の間に利用者がfileを変えた場合は、変えた後のfileに対して同じ規則で足す。
 - user設定（`~/.claude/settings.json`）に手で登録したhookは確かめない（利用者のhomeを読まない）。その場合hookが2回起動し、出力は目印で1回だが遅延は2倍になる。
 - project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない（確認の測定で、承認の確認の回数として見る）。
+- 辞退・既存の記録（`readTrigger.declined`・`present`、`editHook`）は、この版より前のCLIで`--apply`すると記録から落ちる（旧版は知らないkeyを書き戻さない）。旧版へ戻した後に再び新しい版で`--apply`すると、辞退したものが既定で入る。差し戻しの後は`--no-read-trigger`・`--no-edit-hook`を付け直す必要がある（再レビューのL-a）。
 
 ## 独立レビューと是正
 
@@ -102,3 +132,5 @@
 - M3（ADR 0005との両立の検討が無い）：上の節を足した。
 - M4（`.claude/Settings.json`等の大文字小文字の違いで導入全体が止まる恐れ）：manualにし、試験を足した。
 - L1：UIの依存の行を戻した（純減は−442→−298 B）。L2：uninstallはsettingsを最初に、同じdirectoryの一時fileからのrenameで書く。L3：上の限界に書いた。L4：USAGEの量（約2.4〜3.0 KB）・遅延の出所・承認の確認の未確認・Bashの書込みの限界の文を直した。L5：symlink・hardlink・壊れたlocal・case違い・manualでの辞退・適用の失敗の巻戻し・Nodeが無いときのstderrの試験を足した。
+
+2回目（是正の範囲、HEAD `0d5175e00`）：High 0、Medium 0、Low 4。L-a（旧版への差し戻しで辞退の記録が落ちる）は限界に書いた。L-b（採用後の`--no-edit-hook`は何も変えないのにnoticeが止め方として示す）はnoticeから外した。L-c（USAGEの読む契機の節で「既に塊がある場合」がmanualの列挙にも残る）は列挙から外した。L-d（`.Claude/`のように`.claude`自体の大文字小文字が違うと導入全体が止まり得る）はmanualにし、試験を足した。

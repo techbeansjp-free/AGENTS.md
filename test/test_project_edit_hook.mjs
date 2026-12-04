@@ -47,7 +47,7 @@ test('the plan shows creating .claude/settings.json with the entry and writes no
  assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()]}}));
  assert.equal(sha(bytes),o.afterSha256);
  assert.deepEqual(applied.editHookAdopted,{id:'claude-settings',path:EDIT_HOOK_PATH,action:'create',beforeSha256:'absent',afterSha256:o.afterSha256});
- assert(applied.notices.some(n=>n.includes(EDIT_HOOK_PATH)&&n.includes('--no-edit-hook')),'the user is told what was added and how to take it back');
+ assert(applied.notices.some(n=>n.includes(EDIT_HOOK_PATH)&&n.includes('remove that PreToolUse entry')),'the user is told what was added and how to take it back');
  assert.deepEqual(record(f).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true});
  const again=projectAssets(f.work,opts(f));
  assert.deepEqual([again.editHook.adopted,again.editHook.options.length,again.editHook.onApply],[true,0,null]);
@@ -186,11 +186,15 @@ test('symlinked or hardlinked settings, unreadable local settings and differentl
   'broken local':f=>put(f.local,'{ not json'),
   'cased settings':f=>put(path.join(f.work,'.claude/Settings.json'),canonical({a:1})),
   'cased local':f=>put(path.join(f.work,'.claude/SETTINGS.local.json'),canonical({a:1})),
+  'cased directory':f=>put(path.join(f.work,'.Claude/notes.txt'),'x'),
  };
  for(const [name,setup] of Object.entries(setups)){
   const f=fixture(t);setup(f);
   const plan=projectAssets(f.work,opts(f));
   assert.equal(plan.editHook.options.length,0,name);assert.equal(typeof plan.editHook.manual.reason,'string',name);
+  // A differently cased .claude directory also stops the Host entries on a case-insensitive file system (an earlier,
+  // separate behaviour): only the hook plan is checked there.
+  if(name==='cased directory')continue;
   assert.equal(projectAssets(f.work,opts(f,{apply:true})).applied,true,name);
   assert.equal(record(f).editHook,undefined,name);
   if(name==='symlink'||name==='hardlink')assert.equal(fs.readFileSync(path.join(f.work,'mine.json'),'utf8'),canonical({a:1}),name);

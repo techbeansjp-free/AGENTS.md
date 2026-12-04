@@ -288,6 +288,8 @@ function editHookPlan(repo,state){
  const entryText=JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
  // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
+ const casedDir=fs.readdirSync(repo).find(n=>n!=='.claude'&&n.toLowerCase()==='.claude');
+ if(casedDir)return manual(`a directory named ${casedDir} exists; add the hook by hand in the settings Claude Code reads`);
  const dir=path.join(repo,'.claude');
  if(fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory()){
   const names=fs.readdirSync(dir),wanted=['settings.json','settings.local.json'];
@@ -488,7 +490,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   if(hookAdd)demand(read(repo,EDIT_HOOK_PATH)?.equals(hook.after),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(hookAdd?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again), or use --no-edit-hook next time.`]:[])];
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(hookAdd?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[])];
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...(hookAdd?{editHookAdopted:{id:hookAdd.id,path:EDIT_HOOK_PATH,action:hookAdd.action,beforeSha256:hookAdd.beforeSha256,afterSha256:hookAdd.afterSha256}}:{}),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}

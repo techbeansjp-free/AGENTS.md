@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
-import {guidanceOf,sectionFor,sectionText} from '../src/guidance-section.mjs';
+import {GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
@@ -23,11 +23,14 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  const opts=state(t);
  const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
  assert.equal(first.section,'implementation');
+ assert.deepEqual(first.sections,['precheck','implementation'],'the common check before the change, then the section of the path');
  const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
  assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
+ assert(c.additionalContext.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
+ assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(c.additionalContext,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).output,'','same section, same session: once');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
  assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
@@ -172,16 +175,53 @@ test('a subagent (agent_id) gets each section once itself; the ASC entry line co
  assert.match(ctx(start.output).additionalContext,/^ASCの案内/,'start names the Skill itself');
 });
 
-test('start names where the matching section is (path, heading, bytes; not its text), before the project context',()=>{
+test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{
  const g=startGuidance(['web/A.tsx']);
- assert.equal(g.section,'業務操作を単位にした実装と完了');
+ assert.deepEqual(g.sections,['変更前の確認','業務操作を単位にした実装と完了','実装と検証の実行']);
  assert(g.path.endsWith(path.join('skills','asc','references','implementation.md'))&&fs.existsSync(g.path));
- assert.equal(g.bytes,Buffer.byteLength(sectionText(fs.readFileSync(g.path,'utf8'),g.section)));
- assert.equal(startGuidance([]).section,'実装と検証の実行');
- assert.equal(startGuidance(['docs/db/tables.md']).section,'実装と検証の実行');
+ const text=fs.readFileSync(g.path,'utf8');
+ assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
+ assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
+ assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['変更前の確認','実装と検証の実行']);
  const out=spawnSync(process.execPath,[cli,'start',root,'--path','src/a.mjs'],{encoding:'utf8'});
  assert.equal(out.status,0);
  const keys=Object.keys(JSON.parse(out.stdout));
  assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
  assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
+});
+
+test('every section is in the packaged reference whole and within the limit, so none is silently dropped',()=>{
+ const impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+ for(const s of SECTIONS){
+  const text=sectionText(impl,s.heading);
+  assert(text,`${s.heading} exists`);
+  assert(Buffer.byteLength(text)<=GUIDANCE_MAX_BYTES,`${s.heading}: ${Buffer.byteLength(text)} B`);
+  assert.equal(guidanceOf(s)?.text,text);
+ }
+});
+
+test('the sections of paths: tests before boundaries, stored-data shapes, and documents give only the common ones',()=>{
+ const ids=paths=>sectionsFor(paths).map(s=>s.id);
+ assert.deepEqual(ids(['web/A.test.tsx']),['precheck','test','implementation'],'a test of a screen is a test');
+ assert.deepEqual(ids(['tests/api/users.ts']),['precheck','test','implementation']);
+ assert.deepEqual(ids(['app/test_models.py']),['precheck','test','implementation']);
+ assert.deepEqual(ids(['db/migrations/0002_rename.sql']),['precheck','storage','boundary','implementation']);
+ assert.deepEqual(ids(['src/user_serializer.rb']),['precheck','storage','implementation']);
+ assert.deepEqual(ids(['prisma/schema.prisma']),['precheck','storage','boundary','implementation']);
+ assert.deepEqual(ids(['web/A.tsx']),['precheck','boundary','implementation']);
+ assert.deepEqual(ids(['docs/db/tables.md','README.md']),['precheck','implementation']);
+ assert.deepEqual(ids(['src/a.mjs']),['precheck','implementation']);
+ assert.deepEqual(ids(['web/A.tsx','web/A.test.tsx']),['precheck','test','boundary','implementation']);
+});
+
+test('all matching sections are given once each: later writes add only the new ones, and nothing for repeated kinds',t=>{
+ const opts=state(t);
+ const write=file=>editContext({session_id:'k',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck','implementation']);
+ const ui=write('web/A.tsx');
+ assert.deepEqual(ui.sections,['boundary']);
+ assert(!ctx(ui.output).additionalContext.includes('変更の前に1回'),'the common section only once');
+ assert.deepEqual(write('web/A.test.tsx').sections,['test']);
+ assert.deepEqual(write('db/migrations/1.sql').sections,['storage']);
+ for(const f of ['src/b.mjs','web/B.tsx','tests/b.mjs','db/migrations/2.sql','docs/x.md'])assert.equal(write(f).output,'',f);
 });
