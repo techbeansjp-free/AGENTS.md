@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {Readable} from 'node:stream';
+import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
+
+const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+
+test('the text names the project and the event only, never the prompt or the answer',()=>{
+ const t=notificationText({hook_event_name:'Stop',cwd:'/work/shop-app',last_assistant_message:'secret-token-123',stop_hook_active:false,background_tasks:[{}]},{projectDir:''});
+ assert.deepEqual(t,{title:'ASC: 応答の終了',body:'shop-appで応答の終了（背景の処理1件あり）'});
+ assert.equal(JSON.stringify(t).includes('secret'),false);
+ assert.equal(notificationText({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a',message:'Claude needs your permission to use Bash'},{projectDir:''}).body,'aで確認待ち');
+ assert.equal(notificationText({hook_event_name:'Notification',notification_type:'idle_prompt',cwd:'/w/a'}).title,'ASC: 入力待ち');
+});
+
+test('nothing is sent for a re-entered Stop, an unrelated notification or another event',()=>{
+ assert.equal(notificationText({hook_event_name:'Stop',stop_hook_active:true,cwd:'/w/a'}),null);
+ assert.equal(notificationText({hook_event_name:'Notification',notification_type:'auth_success',cwd:'/w/a'}),null);
+ assert.equal(notificationText({hook_event_name:'PreToolUse',cwd:'/w/a'}),null);
+ assert.equal(notificationText(null),null);
+});
+
+test('the OS command is chosen per platform and an unknown platform sends nothing',async()=>{
+ const calls=[];const runner=(cmd,args)=>{calls.push([cmd,args]);return Promise.resolve(true);};
+ await osNotify({title:'t "q"',body:'b'},{platform:'darwin',runner});
+ await osNotify({title:'t',body:'b'},{platform:'linux',runner});
+ assert.equal(await osNotify({title:'t',body:'b'},{platform:'win32',runner}),false);
+ assert.equal(calls[0][0],'osascript');assert.match(calls[0][1][1],/with title "t \\"q\\""/);
+ assert.deepEqual(calls[1],['notify-send',['t','b']]);
+});
+
+test('Slack is used only for a hooks.slack.com webhook and failures resolve false',async()=>{
+ const sent=[];const fetcher=async(url,init)=>{sent.push([url,JSON.parse(init.body)]);return {ok:true};};
+ assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'',fetcher}),false);
+ assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://example.com/x',fetcher}),false);
+ assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://hooks.slack.com/services/X',fetcher}),true);
+ assert.deepEqual(sent,[['https://hooks.slack.com/services/X',{text:'t\nb'}]]);
+ assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{throw Error('network');}}),false);
+});
+
+test('the CLI hook exits 0 without output for broken, empty and filtered input',()=>{
+ for(const input of ['','not json','{"hook_event_name":"Stop","stop_hook_active":true,"cwd":"/w/a"}','{"hook_event_name":"Notification","notification_type":"auth_success","cwd":"/w/a"}']){
+  const r=spawnSync(process.execPath,[cli,'notify','--hook'],{input,encoding:'utf8',timeout:15000,env:{...process.env,ASC_NOTIFY_SLACK_WEBHOOK:'https://hooks.slack.com/services/unreachable.invalid'}});
+  assert.equal(r.status,0,input);assert.equal(r.stdout,'');
+ }
+});
+
+test('the project directory names the worktree even when the session moved into a subdirectory',()=>{
+ assert.equal(notificationText({hook_event_name:'Stop',cwd:'/w/shop-app/src'},{projectDir:'/w/shop-app'}).body,'shop-appで応答の終了');
+ assert.equal(notificationText({hook_event_name:'Stop',cwd:'/w/shop-app/src'},{projectDir:''}).body,'srcで応答の終了');
+});
+
+test('a missing notification command and a command that hangs both resolve false in bounded time',async()=>{
+ assert.equal(await run('asc-no-such-notifier-command',[],1000),false);
+ const started=Date.now();assert.equal(await run('sleep',['5'],300),false);assert.ok(Date.now()-started<2000);
+});
+
+test('Slack text escapes link and mention syntax in the project name',async()=>{
+ const sent=[];await slackNotify({title:'t',body:'<!channel>&x'},{webhook:'https://hooks.slack.com/services/X',fetcher:async(u,i)=>{sent.push(JSON.parse(i.body).text);return {ok:true};}});
+ assert.equal(sent[0],'t\n&lt;!channel&gt;&amp;x');
+});
+
+test('a valid event with failing OS and Slack senders still resolves with exit code 0',async()=>{
+ const input=Readable.from([Buffer.from(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}))]);
+ const calls=[];process.exitCode=undefined;
+ await runNotifyHook(input,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.reject(Error('boom'));}},slack:{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{calls.push('slack');throw Error('network');}}});
+ assert.deepEqual(calls.sort(),['osascript','slack']);assert.equal(process.exitCode,0);
+});
