@@ -5,12 +5,12 @@
 
 ## 結論
 
-- **関門の結果：不通過。** 条件は「対象の操作が承認確認の半分以上」かつ「Hostの既存機能で足りない」。
-  - 対象（読取り・安全な操作）は143件中39件（27.3%）で、半分に満たない。
-  - 既存機能も、規則を書く手段としては足りる（下の「Hostの既存機能」）。
+- **関門の結果：不通過。** 条件は「対象の操作が承認確認の半分以上」かつ「Hostの既存機能で足りない」。両方を満たす場合だけ通る。
+  - 条件1：対象（読取り・安全な操作）は143件中39件（27.3%）で半分に満たない。ただし**分母の取り方で変わる**。評価の固定課題に特有のBashでのfile編集（T2）を分母から外すと39/71（54.9%）で、半分を超える（下の「見方」）。条件1だけでは頑健に判定できない。
+  - 条件2：既存機能は、規則を書く手段としては足りる（下の「Hostの既存機能」）。資料による確認で、allow規則を入れた測定はしていない（未実測）。**不通過を決めているのは主に条件2である。**
   - **E3（有償、上限20 USD）には進まない。**
 - 代わりに、配布物へ**一行の案内**を置く案を提案する（下の「提案」）。設定例の配布・`project-assets`の拡張・E3の評価は提案しない。
-- 39件はすべて#1887の測定（v0.5.166、取消しの検索）の件数である。その原因は#1930・#1947で直し、v0.5.183では対照の承認確認で止まった回が0/8になった（[#1887の記録](../1887-memory-grant-scope/README.md)）。現行版の対象の件数は、ここに数えた値より小さいと読める【推】。
+- 39件は#1887の測定の件数である（38件はv0.5.166、1件はc05の測り直しのv0.5.183）。34件のうち取消しの検索が28件、残りは`gh pr view`・`gh pr checks`・`gh issue view`。取消しの検索の原因は#1930・#1947で直し、v0.5.183では対照の承認確認で止まった回が0/8になった（[#1887の記録](../1887-memory-grant-scope/README.md)）。ただしこの測定はsandboxの自動許可の条件（水準X）での値で、**既定の権限（allow規則なし、sandboxなし）では、mergeの手順のghの呼出しがすべて承認確認になる**（#1930）。したがって現行版の対象の件数が小さいと言えるのは、sandboxの自動許可を使う利用者に限る【推】。既定の権限の利用者ではT1の比率は大きくなり得る。一行の案内は、むしろその利用者に効く。
 
 ## 方法
 
@@ -29,7 +29,7 @@
 | 計 | | 92 | 57 | 143 |
 
 - 分類：commandを引用符の外で`&&` `||` `;` `|`・改行に分け（heredocの本文は除く）、区分ごとに判定し、複合commandは最も重い区分で数えた。区分は正規表現による近似で、誤分類があり得る（`other-exec`は3件）。
-- 条件：Claude Code、`--permission-mode acceptEdits`、allowの規則なし、sandboxの設定は試行ごとに設定したもの（#1932は`autoAllowBashIfSandboxed`あり）。偽のGitHub。
+- 条件：Claude Code、`--permission-mode acceptEdits`、allowの規則なし。sandboxの自動許可（`autoAllowBashIfSandboxed`）は#1932の試行の設定で確認した。#1965・#1887も同じ水準（X）とみているが、本書では設定を個別に照合していない【未確認】。偽のGitHub。
 
 ## 集計
 
@@ -47,13 +47,14 @@
 | --- | --- | --- | --- |
 | #1932（47） | 0 | 33 | 14（`gh pr create` 7、`git push` 6、`gh pr merge` 1） |
 | #1965（54） | 0 | 39 | 15（`gh pr create`・`edit` 13、`git push` 2） |
-| #1887（41＋1） | 39 | 3 | 3（`gh api`のGET） |
+| #1887（41＋1） | 39 | 0 | 3（`gh api`のGET） |
 
 ### 見方
 
-- **T1が半分に満たない（27.3%）。** 感度を見ても届かない。
+- **T1は27.3%で、全件を分母にすると半分に満たない。** 感度：
   - T1に評価環境で許可扱いと決めた`gh pr create`・`edit`（owner決定、2026-12-01）を足しても59件（41.3%）。さらに`gh api`を足しても62件（43.4%）。
   - T1にT2（ローカルのfile編集）まで入れた111件（77.6%）は半分を超える。ただしT2は、C4の対象（読取り・安全な操作の許可）の外である。
+  - 逆に、T2を「評価の固定課題に特有で実利用では起きにくい停止」として分母からも外すと、T1は39/71（54.9%）で半分を超える（Bashのfile編集68件だけを外すと39/75、52.0%）。**条件1は、分母の取り方で通過にも不通過にもなる。** 関門が通らないのは、条件2（既存機能で足りる）による。
     - 68件はBashの`sed -i`・heredocによるfile編集で、評価の固定課題の特徴である。通常の編集はEdit・Writeと`acceptEdits`・「今後確認しない」で扱える。
     - C4は書込みを例に含めないと定めている。
 - #1932・#1965（101件）は、T1が0である。止まるのは主にfile編集と`gh pr create`・`git push`で、読取りではない。
@@ -63,19 +64,19 @@
 
 - 数えたのは`-p`の拒否で、対話sessionで利用者が答えた確認ではない。対話の承認は、承認した場合に記録が残らないので、実作業のsession（#1967）からは数えていない。**未測定。**
 - 評価は偽のGitHubの固定課題（#1932・#1965）と、取消しの検索を含む対照（#1887）で、利用者の実際のallow規則・modeとは違う。
-- #1887の38件は、規約が求めた検索の形に依存し、#1930・#1947で直し済みの版の値である。
-- 分類は近似。T1の下限・上限を分けて評価していない（T1に入れた複合commandは全部分が読取り）。
+- #1887の38件は、規約が求めた検索の形に依存し。#1930・#1947でその形を直す前の版（v0.5.166）の値が大半である。
+- 分類は近似（[tally.mjs](f3/tally.mjs)）。T1に入れた複合commandは全部分が読取りと判定したが、`git fetch`・`find`・リダイレクト付きの読取りもT1に入り、T1を多めに数える向きである。一方、`2>&1`のリダイレクトや、Write・Edit以外のtoolの拒否はT2に入る。T1の件数は±数件の誤差があり得る。
 
 ## Hostの既存機能で足りるか
 
-確認した資料（2026-12-04）：[ADR 0005](../../../v05/ARCHITECTURE_DECISION_0005.md)、[Claude Codeの権限](https://code.claude.com/docs/en/permissions)、[Codexのrules](https://learn.chatgpt.com/docs/agent-configuration/rules)、このrepoの[#1930の記録](../1930-revocation-search/README.md)。
+確認した資料（2026-12-04）：[ADR 0005](../../../v05/ARCHITECTURE_DECISION_0005.md)、[Claude Codeの権限](https://code.claude.com/docs/en/permissions)、[Codexのrules](https://developers.openai.com/codex/rules)（取得時に`learn.chatgpt.com/docs/agent-configuration/rules`へ転送された）、このrepoの[#1930の記録](../1930-revocation-search/README.md)。
 
 - **ADR 0005**：ASCは汎用のTool実行・Sandboxを再実装しない。「Hostにできることと、ASCが許可したことを混同しない」とし、権限の境界はowner・利用者の承認に置く。承認確認の抑止は、Hostの許可設定に属する。
 - **Claude Code**：次が既にある。
   - `permissions.allow`の`Bash(gh pr view *)`のような規則。user・project・local・managedの設定fileに置ける。
   - 承認時の「今後確認しない」で、`.claude/settings.local.json`に規則が溜まる。
-  - 読取り専用commandの組込みの集合（`ls`・`cat`・`grep`・読取りの`git`等）は、規則なしで確認が出ない。
-  - `acceptEdits`、sandboxの`autoAllowBashIfSandboxed`、`dontAsk`。
+  - 読取り専用commandの組込みの集合（資料は`ls`・`cat`・`grep`・読取りの`git`等を挙げる）は、規則なしで確認が出ないとされる。ただし#1930の実測（2.1.323、既定の権限、`-p`）では`git --version`が承認確認になり、`ls`・`echo`以外はすべて確認だった。資料と実測がずれており、本書のT1にも`git`の読取り・`cat`・`grep`の拒否が5件ある。
+  - 確認を減らす設定は`acceptEdits`（file編集）とsandboxの`autoAllowBashIfSandboxed`。`dontAsk`は未許可の呼出しを確認せずに拒否するmodeで、確認を減らす手段ではない（止まった呼出しが失敗になる）。
   - 複合commandは各部分が許可される必要がある。denyとaskはallowに優先する。
 - **Codex**：`~/.codex/rules/*.rules`の`prefix_rule(pattern, decision="allow"|"prompt"|"forbidden")`。複数が合えば最も制限の強い決定になる。`codex execpolicy check`で確かめられる。
 - **足りない点（規則を書く手段としては足りる。次は設定の落とし穴）**：
