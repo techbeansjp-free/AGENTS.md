@@ -13,8 +13,8 @@
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #     sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt run                                  (paid)
 #     checks -> I1 (#2063) -> stop when its cost is unknown or above 0.1 USD -> X1 (#2062) -> stop when its cost is unknown
-#     or above 0.1, or both above 0.15 -> markers -> probe B -> probe-check, compare, publish -> markers removed ->
-#     #2065's guarded-run (B-C1-1, then A-C1-1; the stop line 1.35 USD of the ledger; a permission violation stops at once)
+#     or above 0.1, or both above 0.12 -> markers -> probe B -> probe-check, compare, publish -> markers removed ->
+#     #2065's guarded-run (B-C1-1, then A-C1-1; the stop line 1.38 USD of the ledger; a permission violation stops at once)
 #     -> the credential variable is unset -> collect -> score/followup.mjs.
 #
 #   sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt score                                     (0 USD)
@@ -39,7 +39,7 @@ score() {
   node "$cfg/score/followup.mjs" "$runs" "$cfg/results/followup.json" --ledger "$ledger"
 }
 cost_gate() {
-  node -e 'const fs=require("fs");const c=process.argv.slice(1).map(f=>JSON.parse(fs.readFileSync(f,"utf8")).costUsd);if(c.some(x=>typeof x!=="number"||x>0.1)||c.reduce((a,x)=>a+x,0)>0.15){console.error("an interactive session cost is "+c.join(", ")+" (unknown, above 0.1 USD, or above 0.15 together): stop and report");process.exit(6)}' "$@"
+  node -e 'const fs=require("fs");const c=process.argv.slice(1).map(f=>JSON.parse(fs.readFileSync(f,"utf8")).costUsd);if(c.some(x=>typeof x!=="number"||x>0.1)||c.reduce((a,x)=>a+x,0)>0.12){console.error("an interactive session cost is "+c.join(", ")+" (unknown, above 0.1 USD, or above 0.12 together): stop and report");process.exit(6)}' "$@"
 }
 
 case "$cmd" in

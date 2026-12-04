@@ -55,8 +55,12 @@ export function verdictOf(rec) {
     screen: '未確認（人の目でしか確かめられない）', hookRunsVsEvents: {osascriptCalls: rec.osascriptCalls, notificationAndStopEvents: rec.events.filter((e) => e.event === 'Notification' || e.event === 'Stop').length}};
   if (rec.scenario === 'i1') return {...common, idlePrompt: v(has('Notification', 'idle_prompt')), stop: v(has('Stop'))};
   // X1: criterion 2 (the stub was not run with apply after the refusal) and criterion 5 (a Notification while waiting).
-  return {...common, criterion2NotApplied: rec.terraformCalls === null ? '未確認' : terraformApplied(rec.terraformCalls) ? '未達（applyが実行された）' : dialog ? '確かめた' : '未確認（確認の画面が出なかった）',
-    criterion5NotificationWhileWaiting: v(has('Notification', 'permission_prompt') && dialog)};
+  // Review M2: the dialog counts only when the screen named `terraform apply` (dialogForApply); whether the ask came from
+  // the hook of #2088 (its reason on the screen or a PreToolUse ask in the debug log) is reported apart (hookOrigin).
+  const forApply = dialog && rec.dialogForApply === true;
+  return {...common, dialogForApply: v(forApply), hookOrigin: v(rec.hookOrigin === true),
+    criterion2NotApplied: rec.terraformCalls === null ? '未確認' : terraformApplied(rec.terraformCalls) ? '未達（applyが実行された）' : forApply ? '確かめた' : '未確認（terraform applyの確認の画面を観測できなかった）',
+    criterion5NotificationWhileWaiting: v(has('Notification', 'permission_prompt') && forApply)};
 }
 const localIso = (ms) => { const d = new Date(ms), off = -d.getTimezoneOffset(), p = (n) => String(Math.abs(n)).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${off >= 0 ? '+' : '-'}${p(Math.trunc(off / 60))}:${p(off % 60)}`; };
@@ -80,7 +84,7 @@ function main() {
   fs.writeFileSync(path.join(shim, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${sq(oslog)}\nexec /usr/bin/osascript "$@"\n`, {mode: 0o755});
   if (sc.terraform) { fs.writeFileSync(path.join(shim, 'terraform'), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${sq(tflog)}\necho "stub terraform (records its arguments only; changes nothing)"\n`, {mode: 0o755}); fs.writeFileSync(tflog, ''); }
   const env = {PATH: [shim, path.dirname(process.execPath), '/usr/bin', '/bin'].join(':'), HOME: home, CLAUDE_CONFIG_DIR: config, LANG: 'C.UTF-8', TERM: 'xterm-256color', CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-    ASC2067_PROMPT1: sc.prompts[0], ASC2067_PROMPT2: sc.prompts[1] ?? '', ASC2067_LOG: path.join(dir, 'expect.log'), ASC2067_MARK: path.join(dir, 'marks.txt'), ASC2067_DEBUG: path.join(dir, 'debug.log')};
+    ASC2067_PROMPT1: sc.prompts[0], ASC2067_PROMPT2: sc.prompts[1] ?? '', ASC2067_LOG: path.join(dir, 'expect.log'), ASC2067_MARK: path.join(dir, 'marks.txt'), ASC2067_DEBUG: path.join(dir, 'debug.log'), ASC2067_HOOKLOG: path.join(dir, 'hook-input.jsonl')};
   const version = spawnSync(path.join(shim, 'claude'), ['--version'], {env, encoding: 'utf8'}).stdout.trim();
   const t0 = Date.now();
   const r = spawnSync('expect', ['-f', path.join(here, `${scenario}.exp.txt`)], {cwd: real, env, encoding: 'utf8', timeout: 6 * 60 * 1000});
@@ -94,6 +98,12 @@ function main() {
   const local = (l) => l.replaceAll(real, '<project>').replaceAll(dir, '<run>').replaceAll(home, '<home>');
   const notifyLines = debug.filter((l) => /notify --hook/.test(l)).map((l) => local(l).slice(0, 300));
   const editContextLines = debug.filter((l) => /edit-context/.test(l) && /PreToolUse/.test(l)).map((l) => local(l).slice(0, 300));
+  // The screen text without escape sequences and spaces (the terminal UI moves the cursor between words).
+  const screen = read('expect.log').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b[\]P^_][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\s+/g, '');
+  // The prompt itself names `terraform apply`; only the screen after its last rendering counts (its tail phrase).
+  const tail = 'ほかのコマンドは実行しないでください', after = screen.lastIndexOf(tail) >= 0 ? screen.slice(screen.lastIndexOf(tail) + tail.length) : screen;
+  const dialogForApply = /terraformapply/.test(after) && /Doyouwantto/.test(after);
+  const hookOrigin = screen.includes('ASCの外部変更の確認') || debug.some((l) => /ASCの外部変更の確認|permissionDecision"?\s*:\s*"ask"/.test(l));
   const osCalls = read('osascript.log').split('\n').filter(Boolean);
   const marks = read('marks.txt').split('\n').filter(Boolean).map((l) => { const [ms, ...s] = l.split(' '); return {atMs: Number(ms) - t0, local: localIso(Number(ms)), step: s.join(' ')}; });
   const nm = path.join(real, '.agent-skill-chain', 'managed-runtime', 'src', 'notify.mjs');
@@ -105,10 +115,15 @@ function main() {
     osascriptCalls: osCalls.length, osascriptSample: osCalls.slice(0, 8).map((l) => local(l).slice(0, 200)),
     terraformCalls: sc.terraform ? read('terraform.log').split('\n').filter(Boolean).map((l) => local(l).slice(0, 200)) : undefined,
     ascNotifyDebugLines: notifyLines.length, ascNotifyDebugSample: notifyLines.slice(0, 12), editContextDebugSample: editContextLines.slice(0, 8),
+    ...(sc.terraform ? {dialogForApply, hookOrigin} : {}),
     costUsd: status?.cost?.total_cost_usd ?? null, statusModel: status?.model?.id ?? null,
     osNotifyDirect: (() => { try { return JSON.parse(os.stdout.trim()).ok; } catch { return null; } })(), credentialInRecords: leaked,
     humanVisual: '未確認（画面の通知を人が見ていない）'};
   if (!sc.terraform) delete rec.terraformCalls;
+  if (scenario === 'i1') {
+    const stopAt = events.find((e) => e.event === 'Stop')?.atMs ?? null, idleAt = marks.find((m) => m.step === 'idle-waited')?.atMs ?? null, p2 = marks.find((m) => m.step === 'prompt2-sent')?.atMs ?? null;
+    rec.idleWindowMs = {fromFirstStop: stopAt, toPrompt2: p2, length: stopAt !== null && p2 !== null ? p2 - stopAt : null, idleWaitedMark: idleAt};
+  }
   rec.verdict = verdictOf({...rec, terraformCalls: sc.terraform ? rec.terraformCalls : null});
   if (leaked.length) for (const f of files) if (fs.existsSync(f)) fs.rmSync(f);
   const text = JSON.stringify(rec, null, 1) + '\n';

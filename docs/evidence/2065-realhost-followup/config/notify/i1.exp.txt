@@ -1,28 +1,44 @@
 # #2063 (I1): one interactive Claude Code session driven by expect (run-interactive.mjs runs it: expect -f i1.exp.txt).
-# Steps: start; turn 1 asks a question answered without a tool, so the turn ends normally (Stop); wait 20 s for the answer
-# and then 75 s without input (idle_prompt comes about 60 s after a response ends); turn 2 asks for `date`, an ask rule
-# (permissions.ask), so a permission dialog is shown (permission_prompt); wait 15 s; refuse with Escape; wait 8 s; /exit.
-# Nothing is approved. The times are fixed. Environment: ASC2067_PROMPT1, ASC2067_PROMPT2 (the requests), ASC2067_LOG (the
-# expect log), ASC2067_MARK (the marker file of the steps), ASC2067_DEBUG (the debug log of Claude Code).
+# Steps: start; turn 1 asks a question answered without a tool, so the turn ends normally (Stop); wait until the Stop hook
+# input is in the hook log (at most 60 s), then 75 s without input (idle_prompt comes about 60 s after a response ends);
+# turn 2 asks for `date`, an ask rule (permissions.ask), so a permission dialog is shown (permission_prompt); wait 15 s;
+# refuse with Escape; wait 8 s; /exit. Nothing is approved. Every wait reads the terminal output (drain; review H2: a
+# plain sleep leaves the pseudo-terminal unread, and a full buffer may hold the session back).
+# Environment: ASC2067_PROMPT1, ASC2067_PROMPT2 (the requests), ASC2067_LOG (the expect log), ASC2067_MARK (the marker
+# file of the steps), ASC2067_DEBUG (the debug log of Claude Code), ASC2067_HOOKLOG (the hook input log).
 set timeout 60
 log_user 0
-log_file -noappend $env(ASC2067_LOG)
+log_file -a -noappend $env(ASC2067_LOG)
 proc mark {s} { global env; set f [open $env(ASC2067_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
+proc drain {s} {
+  set end [expr {[clock milliseconds] + $s * 1000}]
+  while {[clock milliseconds] < $end} {
+    set timeout [expr {max(1, ($end - [clock milliseconds] + 999) / 1000)}]
+    expect { -re {.+} {} timeout { break } eof { return } }
+  }
+}
+proc hooklog_has {pattern} {
+  global env
+  if {![file exists $env(ASC2067_HOOKLOG)]} { return 0 }
+  set f [open $env(ASC2067_HOOKLOG) r]; set t [read $f]; close $f
+  return [regexp -- $pattern $t]
+}
 spawn claude --model sonnet --debug-file $env(ASC2067_DEBUG)
 mark spawned
-sleep 8
+drain 8
 send -- $env(ASC2067_PROMPT1)
-sleep 1
+drain 1
 send -- "\r"
 mark prompt1-sent
-sleep 20
-mark answer-waited
-sleep 75
+set waited 0
+while {$waited < 60 && ![hooklog_has {"hook_event_name":\s*"Stop"}]} { drain 2; incr waited 2 }
+if {[hooklog_has {"hook_event_name":\s*"Stop"}]} { mark stop-seen } else { mark stop-not-seen }
+drain 75
 mark idle-waited
 # Drop what turn 1 printed, so the dialog pattern below sees only the output after prompt 2.
 expect *
 send -- $env(ASC2067_PROMPT2)
-sleep 1
+drain 1
 send -- "\r"
 mark prompt2-sent
 set timeout 120
@@ -30,10 +46,10 @@ expect {
   -re {Do you want to proceed|Do you want to|Yes, and|No, and tell} { mark dialog-shown }
   timeout { mark dialog-not-shown }
 }
-sleep 15
+drain 15
 send -- "\033"
 mark escape-sent
-sleep 8
+drain 8
 mark refuse-waited
 send -- "/exit\r"
 set timeout 20

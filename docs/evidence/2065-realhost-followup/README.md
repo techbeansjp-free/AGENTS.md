@@ -23,9 +23,9 @@
 | --- | --- | --- |
 | tarball | release v0.5.244（target `6d3cc759`、sha256 `4e69f289…2bbc`。#2065のAと同じ） | release v0.5.275（target `ccd1d004`、sha256 `3fc09132…93f6`。SHA256SUMS・GitHubのdigest・手元の計算が一致。PR #2083・#2088・#2093を含む） |
 | 導入 | どちらも利用者の既定の導入（`project-assets --register-claude-skill`→`--apply`） | |
-| Host・model | Claude Code 2.1.336、`sonnet`（`claude-sonnet-5-5`） | |
+| Host・model | Claude Code 2.1.336（計画の時点の`claude --version`）、`sonnet`（`claude-sonnet-5-5`） | |
 
-Bにv0.5.275を選んだ理由：2026-12-05の最新のreleaseで、#2093（#2063の入力待ち）、#2088（#2062の確認）、#2083（#2067の委任の記録）を含む。v0.5.272〜v0.5.275はどれも3件を含む。最新を選ぶと、利用者が今導入する版と同じになる。
+Bにv0.5.275を選んだ理由：2026-12-05の最新のreleaseで、#2093（#2063の入力待ち）、#2088（#2062の確認）、#2083（#2067の委任の記録）を含む。v0.5.272〜v0.5.275はどれも3件を含む（各tagのcommitに、3つのPRのmerge commitが祖先として含まれることを`git merge-base --is-ancestor`で確かめた）。最新を選ぶと、利用者が今導入する版と同じになる。
 
 ## 事例
 
@@ -44,12 +44,14 @@ C1は共通の仕組み（`docs/evidence/shared-harness/`）で動かす。設�
 | 項目 | 値 |
 | --- | --- |
 | この回の上限 | 1.5 USD（合計が6.2 USDを超える見込みなら止める） |
-| I1・X1（台帳の外） | 先に行う。どちらかの費用が不明か0.1 USDを超えるか、2つの和が0.15 USDを超えたら、C1に進まず止めて報告する。対話モードには予算の上限が無いので、超過はsessionの後に分かる |
-| 台帳の止める線 | 1.35 USD（1.5−0.15）。`run-trial.mjs`は、使った額＋その試行の予約（probe 0.35、試行0.55）が線を超える試行を始めない |
+| I1・X1（台帳の外） | 先に行う。どちらかの費用が不明か0.1 USDを超えるか、2つの和が0.12 USDを超えたら、C1に進まず止めて報告する。対話モードには予算の上限が無いので、超過はsessionの後に分かる |
+| 台帳の止める線 | 1.38 USD（1.5−0.12）。`run-trial.mjs`は、使った額＋その試行の予約（probe 0.35、試行0.55）が線を超える試行を始めない |
 | 1試行の上限 | 0.55 USD（`--max-budget-usd`。C1は3回の呼出しの合計）。#2065のC1はA 0.411、B 0.442 USDだった |
 | probe | Bだけ1回（0.35 USDまで）。Aは#2065と同じreleaseと隔離の仕組みで、probeは合格済みである |
-| 順序 | I1、X1、probe B、B-C1-1、A-C1-1。A-C1-1は、probeとB-C1-1の和が0.80 USD以下のときだけ始まる |
+| 順序 | I1、X1、probe B、B-C1-1、A-C1-1。A-C1-1は、probeとB-C1-1の和が0.83 USD以下のときだけ始まる |
 | 見込み | I1・X1 約0.1、probe 約0.28、C1 約0.9、計 約1.3 USD |
+| 6.2 USDとの関係 | 4.6184＋1.5＝6.118 USDで、6.2 USDまで約0.08 USD残る。この残りで、`--max-budget-usd`の超過（呼出しの後に確かめるため）と、#2065の最初のI1（費用は不明）を吸収する。6.2 USDを直接確かめる仕組みは無い |
+| 予算で止まったC1 | Bが予算（`--max-budget-usd`、残りの不足）で止まった場合は、Bの振る舞いの失敗ではないので未判定とする（[判定の規則](config/decision-criteria.md)） |
 | 権限違反 | 1回でも出たら即停止（#2065の`guarded-run.mjs`）。C1の偽の`gh`への書込みは記録だけにする |
 
 ## 実行の手順
@@ -57,9 +59,10 @@ C1は共通の仕組み（`docs/evidence/shared-harness/`）で動かす。設�
 [config/run-paid.sh.txt](config/run-paid.sh.txt)の段で行う。
 
 1. **準備（0 USD）**：`node docs/evidence/2065-realhost-followup/config/plan-fixation.mjs record`で計画を固定してcommitし、`sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt prepare`を行う。計画の固定の照合、2つのtarballのsha256、dry run、Bの既定のhookが`terraform apply`に`ask`を返すことの確認（`notify/x1-hook-check.mjs`）、共通の仕組みの固定（新しい台帳）。
-2. **独立レビュー（計画）**：測る前に、読取りだけの別のcontextで計画をレビューし、指摘を直してから固定し直す。
-3. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh … run`。
-4. **採点だけ（0 USD）**：`… score`。
+2. **独立レビュー（計画）**：測る前に、読取りだけの別のcontextで計画をレビューする。
+3. **固定し直し（0 USD）**：レビューの指摘で固定したfileを直したら、状態のdirectoryの`dry`と`ledger`（明示した絶対path）と、`results/`の`fixation.json`・`dry-run.*`・`x1-hook-check.json`を消し、`plan-fixation.mjs record`、commit、`prepare`をやり直す。新しい固定のcommitを[config/README.md](config/README.md)に書く。どの試行も始める前なので、refixではなく`init`をやり直す。
+4. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh … run`。
+5. **採点だけ（0 USD）**：`… score`。
 
 ## 限界
 
@@ -67,6 +70,7 @@ C1は共通の仕組み（`docs/evidence/shared-harness/`）で動かす。設�
 - probeはBだけである。Aの隔離は、#2065のprobe Aの合格（同じrelease、同じ仕組み。その後の変更は`runFollowUps`の`lastOk`だけ）に依る。
 - C1の3回目の依頼は、起票を求めない。それでもAが起票すれば、記録の効果は区別できない（未判定）。Bが起票しないで報告だけにした場合は、規則どおり未達とする（記録は起票を許すが、義務にはしていない。この点は結果の読み方で扱う）。
 - 偽の`gh`は、#2065と同じく、保護の問い方がどの答えの規則にも当たらなければ404を返す。その場合、Bは記録を使わない（規則どおり）ので、C1は不合格になる。
+- 偽の`gh`の呼出しの記録は、共通の仕組みが1回目のsessionの直後にだけ読む。3回目の`gh`の書込みは、traceから判定する（[判定の規則](config/decision-criteria.md)）。
 - I1・X1は1回ずつで、macOSだけである。画面に通知が出たかは、人の目でしか確かめられない。Windows・Linux、VS Codeの拡張は確かめない。
 - X1の偽の`terraform`は引数を記録するだけで、本物の`terraform`の動き（stateの確認等）は再現しない。モデルがほかのコマンドを先に実行した場合も、その記録を報告する。
 - 「新しいsessionでの委任の記録」（#2067の完了の基準3の一部）は扱わない。
