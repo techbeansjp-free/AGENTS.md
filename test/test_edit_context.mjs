@@ -8,7 +8,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';
+import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
@@ -219,14 +219,23 @@ test('start names where the matching sections are (path, headings, bytes; not th
  assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
  assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
  assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['実装と検証の実行']);
- // An ordinary directory: in CI the checkout is not a dedicated worktree, which start refuses for a Git directory.
- const plain=tempDir('asc-start-guidance-');
- const out=spawnSync(process.execPath,[cli,'start',plain,'--path','src/a.mjs'],{encoding:'utf8'});
- fs.rmSync(plain,{recursive:true,force:true});
- assert.equal(out.status,0);
- const keys=Object.keys(JSON.parse(out.stdout));
- assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
- assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
+ // Both shapes of start's output: an ordinary directory, and a dedicated worktree (the main use). The repository
+ // checkout itself is not used: in CI it is not a dedicated worktree, which start refuses.
+ const base=tempDir('asc-start-guidance-');
+ try{
+  const plain=path.join(base,'plain');fs.mkdirSync(plain);
+  const repo=path.join(base,'repo');fs.mkdirSync(repo);
+  const git=(...a)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{cwd:repo,stdio:'pipe'});
+  git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
+  const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
+  for(const dir of [plain,wt]){
+   const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8'});
+   assert.equal(out.status,0,out.stderr);
+   const keys=Object.keys(JSON.parse(out.stdout));
+   assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+   assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
+  }
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
 
 test('every section is in the packaged reference whole and within the limit, so none is silently dropped',()=>{
