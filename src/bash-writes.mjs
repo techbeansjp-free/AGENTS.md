@@ -175,8 +175,9 @@ function ascStart(cw){
 }
 // The text people read that this command writes (#2076): 'commit' for git commit (not one that writes no new message), 'pr' for gh pr create|new|edit; else null. Git options before the subcommand are skipped.
 const GIT_OPTION_ARG=new Set(['-C','-c','--git-dir','--work-tree','--namespace']);
-// A commit that writes no new message: --no-edit, --dry-run, reusing a message (-C, --reuse-message) or a plain --fixup
-// (not --fixup=amend:|reword:, which write one); a message given (-m, -F, -e/--edit) still writes one.
+// A commit that writes no new message: --dry-run (always), --no-edit, reusing a message (-C, --reuse-message) or a plain
+// --fixup (not --fixup=amend:|reword: or --fixup amend:|reword:, which write one); with those but --dry-run, a message
+// given (-m, -F, -e/--edit) still writes one.
 const NO_MESSAGE=/^(?:--no-edit|--dry-run|-C.*|--reuse-message(?:=.*)?|--fixup(?:=(?!amend:|reword:).*)?)$/;
 const MESSAGE=/^(?:-[mFe].*|--message(?:=.*)?|--file(?:=.*)?|--edit)$/;
 function textOf(cw){
@@ -184,7 +185,9 @@ function textOf(cw){
  if(n==='git'){
   while(cw[k]?.v.startsWith('-')){if(GIT_OPTION_ARG.has(cw[k].v))k++;k++;}
   const rest=cw.slice(k+1);
-  return cw[k]?.v==='commit'&&(rest.some(a=>MESSAGE.test(a.v))||!rest.some(a=>NO_MESSAGE.test(a.v)))?'commit':null;
+  if(cw[k]?.v!=='commit'||rest.some(a=>a.v==='--dry-run'))return null;
+  const reuse=rest.some((a,j)=>NO_MESSAGE.test(a.v)&&!(a.v==='--fixup'&&/^(?:amend|reword):/.test(rest[j+1]?.v??'')));
+  return rest.some(a=>MESSAGE.test(a.v))||!reuse?'commit':null;
  }
  if(n==='gh'){
   while(cw[k]?.v.startsWith('-')){if(cw[k].v==='-R'||cw[k].v==='--repo')k++;k++;}

@@ -330,9 +330,10 @@ test('(d) a commit or a PR in Bash: git commit and gh pr create|edit are writing
   ['gh pr create --title t --body-file b.md',['pr']],['gh pr new -t t -b b',['pr']],['gh pr edit 12 --body x',['pr']],['gh -R o/r pr edit 1 -b x',['pr']],
   ['git commit -m x && gh pr create -t t -b b',['commit','pr']],
   ['git commit -c HEAD',['commit']],['git commit --fixup=reword:HEAD',['commit']],['git commit --fixup=amend:HEAD',['commit']],
-  ['git commit --fixup HEAD -m "body"',['commit']],['git commit -C HEAD -e',['commit']],['git commit --no-edit --amend -F msg',['commit']]])
+  ['git commit --fixup HEAD -m "body"',['commit']],['git commit -C HEAD -e',['commit']],['git commit --no-edit --amend -F msg',['commit']],
+  ['git commit --fixup amend:HEAD',['commit']],['git commit --fixup reword:HEAD',['commit']]])
   assert.deepEqual(bash(c),{trigger:'text',paths:[],unknown:false,texts},c);
- for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','git commit -C HEAD','git commit --reuse-message=HEAD~1','git commit --fixup HEAD~2','git commit --fixup=HEAD','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
+ for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','git commit -C HEAD','git commit --reuse-message=HEAD~1','git commit --fixup HEAD~2','git commit --fixup=HEAD','git commit --dry-run -m x','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
   assert.equal(bash(c).trigger,null,c);
  assert.deepEqual(bash('echo x > src/a.ts && git commit -am x'),{trigger:'write',paths:['src/a.ts'],unknown:false,texts:['commit']},'a write and a commit');
 });
