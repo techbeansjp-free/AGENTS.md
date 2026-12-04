@@ -1,0 +1,199 @@
+環境	対象	場面	条件	有効回/全回	外部負荷で除外	中央値（秒）	中央値の比（候補/A）	95%信頼区間	p90 候補/A	場面の判定	Aの場面
+linux	hexyl	S1-cold	A	5/5	0	10.71	基準	-	-	-	-
+linux	hexyl	S1-cold	Bp	5/5	0	9.73	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	C1	4/5	1	11.58	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	C2	5/5	0	12.56	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	C3	5/5	0	11.79	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	C4	5/5	0	12.10	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	Dm3	5/5	0	11.06	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	Dm2	5/5	0	11.04	-	-	-	測定不能	S1-cold
+linux	hexyl	S1-cold	Dw	5/5	0	10.75	-	-	-	測定不能	S1-cold
+linux	hexyl	S2-nochange	A	5/5	0	0.16	基準	-	-	-	-
+linux	hexyl	S2-nochange	Bp	5/5	0	0.16	-	-	-	測定不能	S2-nochange
+linux	hexyl	S2-nochange	C1	5/5	0	0.16	-	-	-	測定不能	S2-nochange
+linux	hexyl	S2-nochange	C2	5/5	0	0.16	-	-	-	測定不能	S2-nochange
+linux	hexyl	S2-nochange	C3	5/5	0	0.16	-	-	-	測定不能	S2-nochange
+linux	hexyl	S2-nochange	C4	5/5	0	0.16	-	-	-	測定不能	S2-nochange
+linux	hexyl	S3-fn-body	A	5/5	0	1.00	基準	-	-	-	-
+linux	hexyl	S3-fn-body	Bp	5/5	0	0.89	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	C1	5/5	0	1.37	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	C2	5/5	0	1.00	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	C3	5/5	0	1.35	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	C4	4/5	1	1.02	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	Dm3	5/5	0	1.08	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	Dm2	5/5	0	1.06	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S3-fn-body	Dw	5/5	0	1.05	-	-	-	測定不能	S3-fn-body
+linux	hexyl	S4-public-api	A	5/5	0	0.77	基準	-	-	-	-
+linux	hexyl	S4-public-api	Bp	5/5	0	0.67	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	C1	5/5	0	1.35	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	C2	4/5	1	0.79	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	C3	5/5	0	1.40	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	C4	5/5	0	0.83	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	Dm3	5/5	0	0.88	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	Dm2	5/5	0	0.90	-	-	-	測定不能	S4-public-api
+linux	hexyl	S4-public-api	Dw	5/5	0	0.85	-	-	-	測定不能	S4-public-api
+linux	hexyl	S5-dependency	A	4/5	1	2.46	基準	-	-	-	-
+linux	hexyl	S5-dependency	Bp	5/5	0	2.33	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	C1	5/5	0	2.12	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	C2	4/5	1	2.62	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	C3	5/5	0	2.19	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	C4	5/5	0	2.63	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	Dm3	4/5	1	2.69	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	Dm2	5/5	0	2.80	-	-	-	測定不能	S5-dependency
+linux	hexyl	S5-dependency	Dw	5/5	0	2.61	-	-	-	測定不能	S5-dependency
+linux	hexyl	S6-new-worktree	A	5/5	0	10.76	基準	-	-	-	-
+linux	hexyl	S6-new-worktree	Bp	5/5	0	9.53	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S6-new-worktree	C1	5/5	0	3.70	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S6-new-worktree	C2	4/5	1	4.12	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S6-new-worktree	C3	4/5	1	3.62	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S6-new-worktree	C4	5/5	0	4.29	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S7-parallel-2	A	5/5	0	21.42	基準	-	-	-	-
+linux	hexyl	S7-parallel-2	C1	5/5	0	6.85	-	-	-	測定不能	S7-parallel-2
+linux	hexyl	S7-parallel-2	C2	4/5	1	8.05	-	-	-	測定不能	S7-parallel-2
+linux	hexyl	S7-parallel-2	C3	5/5	0	6.61	-	-	-	測定不能	S7-parallel-2
+linux	hexyl	S7-parallel-2	C4	5/5	0	7.60	-	-	-	測定不能	S7-parallel-2
+linux	hexyl	S8-parallel-4	A	5/5	0	43.65	基準	-	-	-	-
+linux	hexyl	S8-parallel-4	C1	5/5	0	13.74	-	-	-	測定不能	S8-parallel-4
+linux	hexyl	S8-parallel-4	C2	5/5	0	15.46	-	-	-	測定不能	S8-parallel-4
+linux	hexyl	S8-parallel-4	C3	5/5	0	13.00	-	-	-	測定不能	S8-parallel-4
+linux	hexyl	S8-parallel-4	C4	5/5	0	15.01	-	-	-	測定不能	S8-parallel-4
+linux	hexyl	S9-long-lived-cache	C1	5/5	0	3.85	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S9-long-lived-cache	C2	5/5	0	4.34	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S9-long-lived-cache	C3	5/5	0	3.90	-	-	-	測定不能	S6-new-worktree
+linux	hexyl	S9-long-lived-cache	C4	5/5	0	4.31	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S1-cold	A	6/6	0	29.57	基準	-	-	-	-
+linux	ripgrep	S1-cold	Bp	5/5	0	31.40	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	C1	6/6	0	27.53	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	C2	5/5	0	31.14	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	C3	6/6	0	27.55	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	C4	6/6	0	31.87	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	Dm3	5/5	0	36.45	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	Dm2	4/5	1	36.91	-	-	-	測定不能	S1-cold
+linux	ripgrep	S1-cold	Dw	6/6	0	30.55	-	-	-	測定不能	S1-cold
+linux	ripgrep	S2-nochange	A	6/6	0	5.99	基準	-	-	-	-
+linux	ripgrep	S2-nochange	Bp	5/5	0	6.20	-	-	-	測定不能	S2-nochange
+linux	ripgrep	S2-nochange	C1	6/6	0	5.81	-	-	-	測定不能	S2-nochange
+linux	ripgrep	S2-nochange	C2	4/5	1	5.96	-	-	-	測定不能	S2-nochange
+linux	ripgrep	S2-nochange	C3	4/6	2	5.89	-	-	-	測定不能	S2-nochange
+linux	ripgrep	S2-nochange	C4	5/6	1	5.89	-	-	-	測定不能	S2-nochange
+linux	ripgrep	S3-fn-body	A	6/6	0	6.76	基準	-	-	-	-
+linux	ripgrep	S3-fn-body	Bp	5/5	0	6.95	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	C1	6/6	0	9.34	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	C2	5/5	0	6.68	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	C3	5/6	1	9.32	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	C4	5/6	1	6.80	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	Dm3	5/5	0	7.73	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	Dm2	5/5	0	7.73	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S3-fn-body	Dw	6/6	0	7.09	-	-	-	測定不能	S3-fn-body
+linux	ripgrep	S4-public-api	A	6/6	0	7.80	基準	-	-	-	-
+linux	ripgrep	S4-public-api	Bp	5/5	0	8.00	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	C1	6/6	0	12.01	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	C2	5/5	0	7.84	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	C3	5/6	1	11.94	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	C4	6/6	0	7.80	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	Dm3	5/5	0	8.91	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	Dm2	5/5	0	9.24	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S4-public-api	Dw	6/6	0	7.93	-	-	-	測定不能	S4-public-api
+linux	ripgrep	S5-dependency	A	6/6	0	23.60	基準	-	-	-	-
+linux	ripgrep	S5-dependency	Bp	5/5	0	23.77	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	C1	5/6	1	19.83	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	C2	5/5	0	23.89	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	C3	5/6	1	19.76	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	C4	5/6	1	23.67	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	Dm3	5/5	0	27.85	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	Dm2	5/5	0	28.29	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S5-dependency	Dw	6/6	0	23.48	-	-	-	測定不能	S5-dependency
+linux	ripgrep	S6-new-worktree	A	6/6	0	30.05	基準	-	-	-	-
+linux	ripgrep	S6-new-worktree	Bp	5/5	0	31.34	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S6-new-worktree	C1	4/6	2	18.59	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S6-new-worktree	C2	5/5	0	22.73	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S6-new-worktree	C3	5/6	1	16.20	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S6-new-worktree	C4	5/6	1	21.96	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S7-parallel-2	A	6/6	0	55.03	基準	-	-	-	-
+linux	ripgrep	S7-parallel-2	C1	5/6	1	33.07	-	-	-	測定不能	S7-parallel-2
+linux	ripgrep	S7-parallel-2	C2	5/5	0	41.17	-	-	-	測定不能	S7-parallel-2
+linux	ripgrep	S7-parallel-2	C3	5/6	1	28.04	-	-	-	測定不能	S7-parallel-2
+linux	ripgrep	S7-parallel-2	C4	5/6	1	38.34	-	-	-	測定不能	S7-parallel-2
+linux	ripgrep	S8-parallel-4	A	6/6	0	109.79	基準	-	-	-	-
+linux	ripgrep	S8-parallel-4	C1	4/6	2	64.90	-	-	-	測定不能	S8-parallel-4
+linux	ripgrep	S8-parallel-4	C2	4/5	1	80.36	-	-	-	測定不能	S8-parallel-4
+linux	ripgrep	S8-parallel-4	C3	6/6	0	55.56	-	-	-	測定不能	S8-parallel-4
+linux	ripgrep	S8-parallel-4	C4	5/6	1	75.51	-	-	-	測定不能	S8-parallel-4
+linux	ripgrep	S9-long-lived-cache	C1	5/6	1	18.81	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S9-long-lived-cache	C2	4/5	1	23.62	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S9-long-lived-cache	C3	6/6	0	16.35	-	-	-	測定不能	S6-new-worktree
+linux	ripgrep	S9-long-lived-cache	C4	6/6	0	21.60	-	-	-	測定不能	S6-new-worktree
+mac	hexyl	S1-cold	A	10/10	0	16.90	基準	-	-	-	-
+mac	hexyl	S1-cold	Bp	10/10	0	16.28	0.963	[0.950, 0.995]	17.14 / 17.12	どちらでもない	S1-cold
+mac	hexyl	S1-cold	C2	10/10	0	19.19	1.136	[1.119, 1.166]	19.95 / 17.12	悪化	S1-cold
+mac	hexyl	S1-cold	C3	10/10	0	18.84	1.115	[1.095, 1.132]	19.21 / 17.12	悪化	S1-cold
+mac	hexyl	S1-cold	C4	10/10	0	19.48	1.153	[1.135, 1.180]	20.37 / 17.12	悪化	S1-cold
+mac	hexyl	S2-nochange	A	10/10	0	0.68	基準	-	-	-	-
+mac	hexyl	S2-nochange	Bp	10/10	0	0.65	0.963	[0.864, 1.088]	0.79 / 0.72	どちらでもない	S2-nochange
+mac	hexyl	S2-nochange	C2	10/10	0	0.74	1.096	[0.955, 1.179]	0.81 / 0.72	どちらでもない	S2-nochange
+mac	hexyl	S2-nochange	C3	10/10	0	0.68	0.997	[0.928, 1.138]	0.77 / 0.72	どちらでもない	S2-nochange
+mac	hexyl	S2-nochange	C4	10/10	0	0.66	0.974	[0.917, 1.172]	0.80 / 0.72	どちらでもない	S2-nochange
+mac	hexyl	S3-fn-body	A	9/10	1	4.09	基準	-	-	-	-
+mac	hexyl	S3-fn-body	Bp	9/10	1	4.10	1.003	[0.977, 1.027]	4.75 / 4.80	どちらでもない	S3-fn-body
+mac	hexyl	S3-fn-body	C2	10/10	0	4.30	1.051	[0.990, 1.083]	4.42 / 4.80	どちらでもない	S3-fn-body
+mac	hexyl	S3-fn-body	C3	10/10	0	4.20	1.026	[0.974, 1.044]	4.27 / 4.80	どちらでもない	S3-fn-body
+mac	hexyl	S3-fn-body	C4	9/10	1	4.15	1.014	[0.985, 1.036]	4.22 / 4.80	どちらでもない	S3-fn-body
+mac	hexyl	S4-public-api	A	9/10	1	4.07	基準	-	-	-	-
+mac	hexyl	S4-public-api	Bp	10/10	0	4.00	0.981	[0.876, 1.118]	4.81 / 5.17	どちらでもない	S4-public-api
+mac	hexyl	S4-public-api	C2	10/10	0	3.97	0.975	[0.871, 1.059]	4.11 / 5.17	どちらでもない	S4-public-api
+mac	hexyl	S4-public-api	C3	10/10	0	4.15	1.019	[0.901, 1.100]	4.21 / 5.17	どちらでもない	S4-public-api
+mac	hexyl	S4-public-api	C4	10/10	0	4.02	0.987	[0.884, 1.076]	4.23 / 5.17	どちらでもない	S4-public-api
+mac	hexyl	S5-dependency	A	10/10	0	10.64	基準	-	-	-	-
+mac	hexyl	S5-dependency	Bp	9/10	1	10.03	0.942	[0.924, 0.988]	10.53 / 10.92	どちらでもない	S5-dependency
+mac	hexyl	S5-dependency	C2	9/10	1	11.61	1.090	[1.063, 1.113]	11.78 / 10.92	どちらでもない	S5-dependency
+mac	hexyl	S5-dependency	C3	10/10	0	10.97	1.031	[1.007, 1.053]	11.13 / 10.92	どちらでもない	S5-dependency
+mac	hexyl	S5-dependency	C4	10/10	0	11.50	1.081	[1.060, 1.103]	11.73 / 10.92	どちらでもない	S5-dependency
+mac	hexyl	S6-new-worktree	A	10/10	0	16.91	基準	-	-	-	-
+mac	hexyl	S6-new-worktree	Bp	10/10	0	16.05	0.949	[0.930, 0.962]	16.24 / 17.38	どちらでもない	S6-new-worktree
+mac	hexyl	S6-new-worktree	C2	9/10	1	11.33	0.670	[0.644, 0.680]	11.82 / 17.38	改善	S6-new-worktree
+mac	hexyl	S6-new-worktree	C3	10/10	0	10.75	0.636	[0.612, 0.654]	11.10 / 17.38	改善	S6-new-worktree
+mac	hexyl	S6-new-worktree	C4	10/10	0	11.85	0.701	[0.680, 0.718]	12.20 / 17.38	どちらでもない	S6-new-worktree
+mac	hexyl	S7-parallel-2	A	10/10	0	32.94	基準	-	-	-	-
+mac	hexyl	S7-parallel-2	C2	10/10	0	20.79	0.631	[0.606, 0.671]	22.68 / 33.33	改善	S7-parallel-2
+mac	hexyl	S7-parallel-2	C3	10/10	0	19.32	0.586	[0.567, 0.610]	20.21 / 33.33	改善	S7-parallel-2
+mac	hexyl	S7-parallel-2	C4	10/10	0	20.83	0.632	[0.611, 0.656]	21.94 / 33.33	改善	S7-parallel-2
+mac	hexyl	S9-long-lived-cache	C2	10/10	0	11.87	0.702	[0.671, 0.737]	12.62 / 17.38	どちらでもない	S6-new-worktree
+mac	hexyl	S9-long-lived-cache	C3	10/10	0	11.07	0.655	[0.618, 0.693]	11.79 / 17.38	改善	S6-new-worktree
+mac	hexyl	S9-long-lived-cache	C4	9/10	1	11.73	0.693	[0.665, 0.721]	19.14 / 17.38	どちらでもない	S6-new-worktree
+mac	ripgrep	S1-cold	A	10/10	0	49.36	基準	-	-	-	-
+mac	ripgrep	S1-cold	Bp	10/10	0	46.50	0.942	[0.925, 0.962]	48.17 / 50.05	どちらでもない	S1-cold
+mac	ripgrep	S1-cold	C2	9/10	1	51.91	1.052	[1.041, 1.072]	53.23 / 50.05	どちらでもない	S1-cold
+mac	ripgrep	S1-cold	C3	10/10	0	48.48	0.982	[0.970, 1.000]	49.27 / 50.05	どちらでもない	S1-cold
+mac	ripgrep	S1-cold	C4	9/10	1	52.17	1.057	[1.043, 1.082]	54.67 / 50.05	どちらでもない	S1-cold
+mac	ripgrep	S2-nochange	A	10/10	0	11.50	基準	-	-	-	-
+mac	ripgrep	S2-nochange	Bp	10/10	0	11.13	0.968	[0.916, 0.989]	11.33 / 12.30	どちらでもない	S2-nochange
+mac	ripgrep	S2-nochange	C2	9/10	1	11.40	0.992	[0.941, 1.012]	12.62 / 12.30	どちらでもない	S2-nochange
+mac	ripgrep	S2-nochange	C3	10/10	0	11.39	0.991	[0.939, 1.011]	11.60 / 12.30	どちらでもない	S2-nochange
+mac	ripgrep	S2-nochange	C4	10/10	0	11.49	1.000	[0.949, 1.035]	11.92 / 12.30	どちらでもない	S2-nochange
+mac	ripgrep	S3-fn-body	A	10/10	0	13.99	基準	-	-	-	-
+mac	ripgrep	S3-fn-body	Bp	10/10	0	13.48	0.964	[0.936, 0.983]	13.85 / 14.65	どちらでもない	S3-fn-body
+mac	ripgrep	S3-fn-body	C2	9/10	1	13.92	0.995	[0.960, 1.019]	16.76 / 14.65	どちらでもない	S3-fn-body
+mac	ripgrep	S3-fn-body	C3	10/10	0	16.66	1.190	[1.157, 1.208]	16.93 / 14.65	悪化	S3-fn-body
+mac	ripgrep	S3-fn-body	C4	10/10	0	14.12	1.009	[0.978, 1.035]	14.82 / 14.65	どちらでもない	S3-fn-body
+mac	ripgrep	S4-public-api	A	10/10	0	19.83	基準	-	-	-	-
+mac	ripgrep	S4-public-api	Bp	10/10	0	19.25	0.971	[0.926, 0.989]	19.81 / 20.82	どちらでもない	S4-public-api
+mac	ripgrep	S4-public-api	C2	9/10	1	19.97	1.007	[0.960, 1.026]	20.97 / 20.82	どちらでもない	S4-public-api
+mac	ripgrep	S4-public-api	C3	10/10	0	22.68	1.144	[1.091, 1.179]	23.58 / 20.82	悪化	S4-public-api
+mac	ripgrep	S4-public-api	C4	10/10	0	19.99	1.008	[0.961, 1.044]	20.89 / 20.82	どちらでもない	S4-public-api
+mac	ripgrep	S5-dependency	A	10/10	0	40.44	基準	-	-	-	-
+mac	ripgrep	S5-dependency	Bp	10/10	0	37.99	0.939	[0.917, 0.972]	39.30 / 41.27	どちらでもない	S5-dependency
+mac	ripgrep	S5-dependency	C2	10/10	0	41.84	1.035	[1.011, 1.061]	43.11 / 41.27	どちらでもない	S5-dependency
+mac	ripgrep	S5-dependency	C3	10/10	0	37.53	0.928	[0.907, 0.943]	38.94 / 41.27	どちらでもない	S5-dependency
+mac	ripgrep	S5-dependency	C4	10/10	0	42.01	1.039	[1.012, 1.071]	43.08 / 41.27	どちらでもない	S5-dependency
+mac	ripgrep	S6-new-worktree	A	10/10	0	50.07	基準	-	-	-	-
+mac	ripgrep	S6-new-worktree	Bp	10/10	0	46.45	0.928	[0.912, 0.950]	47.58 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S6-new-worktree	C2	10/10	0	43.38	0.866	[0.850, 0.888]	44.99 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S6-new-worktree	C3	10/10	0	37.14	0.742	[0.718, 0.760]	38.48 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S6-new-worktree	C4	10/10	0	42.57	0.850	[0.832, 0.877]	44.39 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S7-parallel-2	A	10/10	0	85.94	基準	-	-	-	-
+mac	ripgrep	S7-parallel-2	C2	10/10	0	73.59	0.856	[0.833, 0.877]	75.73 / 88.52	どちらでもない	S7-parallel-2
+mac	ripgrep	S7-parallel-2	C3	10/10	0	60.80	0.707	[0.688, 0.722]	62.90 / 88.52	どちらでもない	S7-parallel-2
+mac	ripgrep	S7-parallel-2	C4	10/10	0	71.14	0.828	[0.806, 0.844]	73.51 / 88.52	どちらでもない	S7-parallel-2
+mac	ripgrep	S9-long-lived-cache	C2	10/10	0	43.44	0.868	[0.847, 0.890]	44.35 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S9-long-lived-cache	C3	10/10	0	37.07	0.740	[0.723, 0.765]	38.37 / 51.54	どちらでもない	S6-new-worktree
+mac	ripgrep	S9-long-lived-cache	C4	10/10	0	42.96	0.858	[0.827, 0.887]	44.55 / 51.54	どちらでもない	S6-new-worktree
