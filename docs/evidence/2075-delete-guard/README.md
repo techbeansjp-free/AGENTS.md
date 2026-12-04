@@ -28,3 +28,12 @@
 ## 判定
 
 #1988の「途中停止」には当たらない（denyは両者一致。askは無人実行で待たないことをprobeで確認）。実装を続けた。
+
+## 独立レビュー（#1988との整合を含む）
+
+- 1回目：`host-session claude`（opus、`--restricted --tools Read,Glob,Grep`）、HEAD `7c099a19227a3e74ff8c5608a1bb04d3f04e5da8`、差分sha256 `7b3cb2f5da4311a4a3c1c64bef7e3a690419d9fb3bdd1d790933b76fe5ee8c57`。基準5（network なし・fail-open）と基準6（同じprocess・削除でないcommandの出力が同じ）は満たすと判定。拒否の抜けと文書の指摘（High 1・Medium 3・Low 7）を同じPRで是正した。
+  - H1：`find`の`-name '*'`・`!`・`-o`・`-name .git`で根・中身全部・.gitの削除が通る → 全部を選ぶ名前・否定・選択肢は個別の削除とみなさず、`.git`を名前で選ぶ削除は拒否。
+  - 前置の代入（`TMPDIR=/tmp/x rm -rf "$TMPDIR"`）・subshellの中の`cd`・静的に決まらない`cd`の後の`sh -c`：レビュー中に是正済み。
+  - M1 値を変える展開（`${X%/*}`等）、M2 brace展開 → 静的に決まらないとして拒否。M3 採用済みの利用先の外し方 → USAGEに`.claude/settings.json`の1項目を消すと書いた。
+  - L1 引数を取るwrapperのoption、L2 `find -exec`・`xargs`のshell・`~user`、L4 mktempの後に続くcommand → 拒否。L3 `-empty`は個別の削除、`-mtime`等は全部とみなす（repositoryの根では.gitを壊すため）。L5 文書の矛盾 → 直した。L7 確認（ask）でも案内の目印を作っていた → 判定を出したcallでは案内を出さず目印も作らない。
+  - 未対応（Low、記録のみ）：`echo 'rm -rf /' | sh`のようにpipeでshellへ渡すcodeは読まない。

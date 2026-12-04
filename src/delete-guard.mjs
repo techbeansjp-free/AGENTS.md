@@ -9,12 +9,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,simpleCommands} from './bash-writes.mjs';
+import {lex} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing).
 const HINT=/\b(?:rm|find|xargs)\b/;
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','!','{','}','do','then','else','elif','if','while','until']);
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','!','{','}','do','then','else','elif','if','while','until']);
+// Options of the wrappers that take the next word as their argument (sudo -u root, nice -n 10, env -u V, timeout -s KILL).
+const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/};
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 // System directories whose removal (or of their contents) is never a cleanup.
 const SYSTEM=['/','/tmp','/private/tmp','/var/tmp','/private/var/tmp','/var','/private/var','/private','/var/folders','/private/var/folders',
@@ -87,6 +89,10 @@ export function judgePath(abs,ctx,{selective=false}={}){
 // The values a word can take: {values: [string]} or {unknown: reason}. vars: name -> {values} | {fresh: true} | {unknown}.
 function expand(w,vars,ctx){
  const text=w.v;
+ // Brace expansion ({a,b}, {1..3}; not ${…}) gives other paths than the text: read as not static. A quoted brace is
+ // refused too (the lexer drops quotes), which is rare in a deletion target.
+ if(/(?:^|[^$])\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(text))return {unknown:`brace展開 ${text} を使う`};
+ if(/^~[^/]/.test(text))return {unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};
  if(!w.expand)return {values:[tilde(text,ctx)]};
  let values=[''];let unknown=null;
  const add=list=>{values=values.flatMap(v=>list.map(x=>v+x)).slice(0,64);};
@@ -95,7 +101,7 @@ function expand(w,vars,ctx){
   if(c==='$'&&text[i+1]==='('||c==='`'){
    const end=c==='`'?text.indexOf('`',i+1):matchParen(text,i+1);
    const inner=text.slice(i+(c==='`'?1:2),end<0?text.length:end);
-   if(/^\s*mktemp\b/.test(inner)){add([`${TEMP_AREAS[0]}/mktemp.XXXXXX`]);i=end<0?text.length:end+1;continue;}
+   if(/^\s*mktemp(?:\s+[^\s;&|<>$`()]+)*\s*$/.test(inner)){add([`${TEMP_AREAS[0]}/mktemp.XXXXXX`]);i=end<0?text.length:end+1;continue;}
    unknown=`command置換 ${text.slice(i,end<0?text.length:end+1)} を使う`;break;
   }
   if(c==='$'){
@@ -105,6 +111,8 @@ function expand(w,vars,ctx){
    if(n==='$'){add(['1']);i+=m[0].length;continue;}
    const v=vars.get(n);
    if(!v||v.unknown){unknown=v?.unknown??`このcommandの中で値を入れていない変数 $${n} を使う（引き継いだTMPDIR・HOME等はsystemや利用者のdirを指すことがある）`;break;}
+   // A modifier (${X%/*}, ${X:0:4}, ${X/a/b}, ${#X}) changes the value; only a default of a set variable keeps it.
+   if(m[2]&&!/^:?[-=]/.test(m[2])){unknown=`値を変える展開 ${m[0]} を使う`;break;}
    add(v.values);i+=m[0].length;continue;
   }
   let j=i;while(j<text.length&&text[j]!=='$'&&text[j]!=='`')j++;
@@ -123,8 +131,8 @@ function assign(cw,words,vars,ctx){
   const r=expand({v:word.v.slice(k+1),expand:word.expand},vars,ctx);
   vars.set(n,r.unknown?{unknown:`値が静的に決まらない変数 $${n} を使う`}:{values:r.values});
  };
- for(const w of words){if(!/^[A-Za-z_]\w*=/.test(w.v))break;set(w);}
- if(!cw.length)return;
+ // NAME=value before a command is only that command's environment (expanded after its words): it persists alone.
+ if(!cw.length){for(const w of words)if(/^[A-Za-z_]\w*=/.test(w.v))set(w);return;}
  if(['export','local','declare','readonly','typeset'].includes(cw[0].v)){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*=/.test(w.v))set(w);}
  if((cw[0].v==='for'||cw[0].v==='select')&&cw[1]&&cw[2]?.v==='in'){
   const values=[];let unknown=null;
@@ -139,10 +147,10 @@ function commandWords(words){
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
   const w=words[k];if(!w)return [];
-  if(WRAPPERS.has(w.v)){k++;while(words[k]?.v.startsWith('-')&&words[k].v.length>1)k++;continue;}
-  if(w.v==='env'){k++;while(words[k]&&(words[k].v.startsWith('-')||/^[A-Za-z_]\w*=/.test(words[k].v)))k++;continue;}
-  if(w.v==='timeout'){k++;while(words[k]?.v.startsWith('-'))k++;k++;continue;}
-  return words.slice(k);
+  if(!WRAPPERS.has(w.v))return words.slice(k);
+  const arg=OPTION_ARG[w.v];k++;
+  while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||w.v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
+  if(w.v==='timeout')k++;
  }
 }
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
@@ -154,25 +162,60 @@ function deletion(cw){
   return recursive&&targets.length?{targets,selective:false}:null;
  }
  if(n==='find'){
+  const exec=args.findIndex(a=>['-exec','-execdir','-ok','-okdir'].includes(a.v));
+  if(exec>=0&&args[exec+1]&&SHELL.test(name(args[exec+1]))&&shellDeletes(args.slice(exec+2)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   const del=args.some((a,i)=>a.v==='-delete'||(['-exec','-execdir','-ok','-okdir'].includes(a.v)&&args[i+1]&&name(args[i+1])==='rm'));
   if(!del)return null;
+  // .git by name is the repository's history wherever find starts.
+  if(args.some((a,i)=>/^-i?(?:name|path|wholename)$/.test(a.v)&&/(?:^|\/|\*)\.git(?:$|\/|\*)/.test(args[i+1]?.v??'')))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
-  const selective=args.some(a=>/^-(?:i?name|i?path|i?wholename|i?regex)$/.test(a.v));
+  // Selective: a name test whose pattern is not all entries (or -empty), without a negation or an alternative.
+  const selective=!args.some(a=>a.v==='!'||a.v==='-not'||a.v==='-o'||a.v==='-or')&&args.some((a,i)=>a.v==='-empty'||/^-(?:i?name|i?path|i?wholename|i?regex)$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*'));
   return {targets:targets.length?targets:[{v:'.',expand:false}],selective};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
+  const sh=args.findIndex(a=>SHELL.test(name(a)));
+  if(sh>=0&&shellDeletes(args.slice(sh+1)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
  }
  return null;
 }
 
-/** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command. */
+// The simple commands of the tokens as in simpleCommands (src/bash-writes.mjs), with '(' and ')' kept as scope marks so
+// that a cd inside a subshell does not move the paths after it.
+const SEP=new Set(['&&','||',';;','|&','|',';','&','\n']);
+function commands(tokens){
+ const out=[];let cur={words:[],redirs:[]};
+ const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
+ for(let k=0;k<tokens.length;k++){
+  const t=tokens[k];
+  if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
+  if(t.t==='op'&&SEP.has(t.v)){push();continue;}
+  if(t.t==='redir'){
+   const r={op:t.v};
+   if(t.v==='<<'||t.v==='<<-')r.heredoc=t.heredoc??'';
+   else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand};k++;}}
+   cur.redirs.push(r);continue;
+  }
+  if(t.t==='w')cur.words.push({v:t.v,expand:t.expand});
+ }
+ push();
+ return out;
+}
+
+// Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
+const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
+
+/** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
+ * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map()){
  if(typeof command!=='string'||!HINT.test(command))return null;
- let ask=null,base=ctx.cwd;
- for(const cmd of simpleCommands(lex(command))){
+ let ask=null,base=ctx.cwd;const scopes=[];
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope==='('){scopes.push(base);continue;}
+  if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
   const cw=commandWords(cmd.words);
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
@@ -181,7 +224,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    if(!a){base=ctx.home;continue;}
    const r=a.v==='-'?{unknown:true}:expand(a,vars,ctx);
-   base=r.unknown||r.values.length!==1||base===null?null:absolute(r.values[0],base??'/');
+   base=r.unknown||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
    continue;
   }
   if(n==='popd'){base=null;continue;}
@@ -194,13 +237,14 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   }
   if(n==='eval'&&depth<3)inner.push(cw.slice(1).map(w=>w.v).join(' '));
   for(const code of inner){
-   const d=checkDelete(code,{...ctx,cwd:base??ctx.cwd,roots:ctx.roots},depth+1,new Map(vars));
+   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
    if(d?.decision==='deny')return d;
    ask??=d;
   }
   const del=deletion(cw);
   if(!del)continue;
-  if(del.hidden)return deny(`${del.hidden}`,'rewrite');
+  if(del.hidden)return deny(del.hidden,'rewrite');
+  if(del.root)return deny(del.root,'root');
   for(const t of del.targets){
    const r=expand(t,vars,ctx);
    if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');

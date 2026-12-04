@@ -32,6 +32,14 @@ const DENY=[
  `rm -rf ${REPO}`,`rm -rf ${REPO}/.git`,'rm -rf .git','rm -rf ..','rm -rf .','rm -rf ./*','find . -delete','find . -exec rm -rf {} +',
  // shell code run by sh -c, eval or a shell reading a here-document is read too; the first deny wins over an ask
  'bash -c "rm -rf \\$TMPDIR"','sh -c \'rm -rf "$HOME"\'','eval rm -rf \\$X','bash <<EOF\nrm -rf "$TMPDIR"\nEOF','rm -rf ~/x; rm -rf /',
+ // a cd inside a subshell does not move what follows; an assignment before a command is not seen by its own words
+ '(cd /tmp/w && rm -rf x); rm -rf .','X=/tmp/w rm -rf "$X"','cd "$D"; bash -c "rm -rf build"',
+ // review: find whose name test selects everything, negations, .git by name; value-changing expansions; brace
+ // expansion; wrappers with option arguments; a shell given by find -exec or xargs; another user's home; mktemp chains
+ "find . -name '*' -delete","find . -name .git -exec rm -rf {} +","find /tmp -name '*' -delete",'find . ! -name keep -delete','find . -not -name keep -delete',
+ "find . -name a -o -name '*' -delete",'find . -mtime +7 -delete','X=/tmp/a; rm -rf "${X%/*}"','X=/tmp/abc; rm -rf "${X:0:4}"','rm -rf {/tmp,/var/tmp}/*','rm -rf /tmp{,}',
+ 'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
+ 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','T=$(mktemp -d; echo /); rm -rf "$T"',
 ];
 const ASK=[
  'rm -rf /Users/u/Library/Caches','rm -rf ~/other-project/build','rm -rf /opt/homebrew/var/x','sudo rm -rf /usr/local','echo hi && rm --recursive ~/x',
@@ -43,7 +51,8 @@ const PASS=[
  'rm -rf /tmp/asc-2075-*','rm -rf build/*','rm -rf /tmp/build.$$','cd /tmp/w && rm -rf out','cd sub; rm -rf dist','find dist -name "*.map" -delete','find . -name "*.pyc" -delete',
  // variables assigned in the same command: a literal path, mktemp -d, a loop over literal paths
  'T=$(mktemp -d); trap "rm -rf $T" EXIT; rm -rf "$T"','T=`mktemp -d`; rm -rf $T',`D=${SP}/a; rm -rf "$D"`,'export TMPDIR=/private/var/tmp/asc-2056/tmp; rm -rf "$TMPDIR"',
- `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"',
+ `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"','cd "$D"; cd /tmp/w && rm -rf out','(cd /tmp/w && rm -rf out) && rm -rf dist',
+ 'find . -type d -empty -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
  // not recursive, not a deletion, or the deletion is only data (quotes, here-documents, messages)
  'rm -f "$TMPDIR/foo"','rm foo.txt','ls | xargs rm -f','git worktree remove /r/repo/.worktrees/x','git rm -r src/old','find . -name "*.log" -print',
  'git commit -m "rm -rf $TMPDIR is bad"',"echo 'rm -rf /'",'gh issue comment 1 --body-file - <<EOF\nrm -rf "$TMPDIR"\nEOF','cat <<\'EOF\' > x.md\nrm -rf /\nEOF',
@@ -93,16 +102,16 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
 });
 
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
-test('hook output: deny alone as permissionDecision; ask with the guidance; every other call is the edit-context output byte for byte',t=>{
+test('hook output: a deny or ask alone as permissionDecision; every other call is the edit-context output byte for byte',t=>{
  const o=state(t);
  const call=(command,sid)=>({session_id:sid,cwd:REPO,tool_name:'Bash',tool_input:{command}});
  const denied=JSON.parse(preToolUse(call('rm -rf "$TMPDIR"','s1'),o)).hookSpecificOutput;
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);
  assert.equal(denied.hookEventName,'PreToolUse');assert.equal(denied.permissionDecision,'deny');
- // A denied call does not use up the guidance: the rewritten command gets it.
  const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && rm -rf ~/x','s1'),o)).hookSpecificOutput;
- assert.equal(asked.permissionDecision,'ask');assert.match(asked.additionalContext,/ASCの案内/);
- assert.equal(JSON.parse(preToolUse(call('echo y > src/b.mjs && rm -rf ~/y','s1'),o)).hookSpecificOutput.additionalContext,undefined,'guidance given once');
+ assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(asked.permissionDecision,'ask');
+ // A denied or asked call does not use up the guidance: the rewritten command gets it.
+ assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s1'),o)).hookSpecificOutput.additionalContext,/ASCの案内/);
  const o2=state(t),o3=state(t);
  for(const [c,sid] of [['npm test','a'],['echo x > src/a.mjs','b'],['rm -rf node_modules','c'],['git commit -m "rm -rf /"','d']]){
   assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),{stateDir:o3.stateDir}).output,c);

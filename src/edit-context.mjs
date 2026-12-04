@@ -125,15 +125,13 @@ export function toolDecision(input,options={}){
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
  return null;
 }
-// The whole hook output for one tool call: a deny alone; an ask with the guidance (when there is any); else the guidance
-// as before (byte for byte: a call without a decision gives exactly editContext's output).
+// The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
+// the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
+// gives exactly editContext's output).
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- if(d?.decision==='deny')return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:d.reason}});
- let output;try{({output}=editContext(input,options));}catch{output='';}
- if(!d)return output;
- const additionalContext=output?JSON.parse(output).hookSpecificOutput.additionalContext:undefined;
- return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
+ if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason}});
+ return editContext(input,options).output;
 }
 // The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails (fail-open: no output, exit 0).
 export async function runEditContextHook(stream=process.stdin,options={}){
