@@ -4,7 +4,7 @@
 
 **状態：計画を固定（`results/plan-fixation.json`）。1回目の有償の実行は権限違反の定義の誤りによる誤検出で止まり（[../README.md](../README.md)の「1回目の実行の停止」）、定義を直して計画を固定し直した。2回目は準備の段から新しい台帳で行う（未実施）。下の固定のcommitとdry runの記録は1回目のもの（`results/run1/`へ移した）で、準備の段で書き換える。**
 
-- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：2回目は準備の段の後に書く。1回目は`db452e6b0951199b4ad7c448f5c3adeaf5794415`（`results/run1/fixation.json`。改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：2回目は`256f7a1b179d2e4e3c2819d8d4c9ac3631d41c74`（`results/fixation.json`。改善後Bは同じ`0f7a3cb59`）。1回目は`db452e6b0951199b4ad7c448f5c3adeaf5794415`（`results/run1/fixation.json`。改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
 - 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）と1回目の準備のdry run：`results/run1/dry-run.json`・`results/run1/dry-run.txt`、`pass: true`。2回目は準備の段で`results/dry-run.*`に作る。
 - 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
