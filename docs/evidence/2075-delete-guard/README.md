@@ -40,3 +40,6 @@
 - 2回目（是正の再レビュー、範囲を限定）：HEAD `d6d4eaa648446b794b3bfd1f0dff47167e96a006`、差分sha256 `a7184feaec23b7a43492a4a263b72e9e09ab229913ca9c43fca7dad478c65e36`。H1の一部（`-path`・`-regex`で全部を選ぶ、`-regex`・globで`.git`を選ぶ）が残り、範囲外のMedium（command置換・process置換の中の削除を読まない）が新たに出た。
   - 是正：`-path`・`-wholename`・`-regex`は個別の削除とみなさない。`-name`・`-path`・`-regex`の型を`.git`に当てはめ、一致すれば拒否。`,`演算子も個別とみなさない。`-exec`の後のwrapper（`sudo rm`）を読む。`$(…)`・`` `…` ``・`<(…)`の中を同じ判定にかける。
   - 是正しないLow（記録のみ）：`env -C`・`sudo -D`による作業dirの変更、subshell・pipeの範囲での変数の区切り、main checkoutの根での`find . -type d -empty -delete`（`.git`の空dirが消え得るが作り直せる）、pipeでshellへ渡すcode。
+- 3回目（是正の再レビュー）：HEAD `2b988893697e54128d41ad9ed095a1df190de57a`、差分sha256 `8e1770d447bbe24f7ddb1000a4c671bf81dda4a7fa7cddefe726caca21ff3737`。前回の指摘はすべて解消。是正差分の回帰のMedium（二重引用符の中でescapeした`` \` ``・`\$(`を置換として読み、commit messageを誤って拒否する）と、範囲外のMedium（main checkoutの根からの`find -name`が`.git`の中の名前も選ぶ）が出た。
+  - 是正：lexer（`src/bash-writes.mjs`）が、実行される置換の中身だけを語の`subs`として返し、判定はそれだけを読む。repositoryの根（以上）からの`-name`の型が`.git`の中の名前（objects・refs・logs・*.pack等）に当たれば拒否。`.git`の判定は`-name`の全部でない型だけにかけ、globの`\`を扱う。`-exec rm`の`{}`以外の引数も判定する。
+  - 是正しないLow（記録のみ）：`$(cat <<'EOF' … EOF)`の本文に対にならない`)`がある場合の読み違い。

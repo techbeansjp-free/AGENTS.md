@@ -30,11 +30,22 @@ function skipDouble(s,i){
  }
  return s.length;
 }
-// Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+// The code of the command substitutions $(…) and `…` that run in raw double-quoted text (an escaped \$ or \` is data).
+function substitutionsIn(raw){
+ const subs=[];
+ for(let i=0;i<raw.length;i++){
+  if(raw[i]==='\\'){i++;continue;}
+  if(raw[i]==='$'&&raw[i+1]==='('&&raw[i+2]!=='('){const e=skipBalanced(raw,i+1,'(',')');subs.push(raw.slice(i+2,e));i=e;}
+  else if(raw[i]==='`'){let j=i+1;while(j<raw.length&&raw[j]!=='`'){if(raw[j]==='\\')j++;j++;}subs.push(raw.slice(i+1,j));i=j;}
+ }
+ return subs;
+}
+// Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
+// process substitutions that run)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
-  let v='',expand=false,any=false;
+  let v='',expand=false,any=false;const subs=[];
   while(i<s.length){
    const c=s[i];
    if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
@@ -44,18 +55,18 @@ export function lex(s){
    if(c==='$'&&s[i+1]==="'"){let j=i+2;let t='';for(;j<s.length&&s[j]!=="'";j++){if(s[j]==='\\'){t+=({n:'\n',t:'\t'})[s[j+1]]??s[j+1]??'';j++;}else t+=s[j];}v+=t;i=j+1;continue;}
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
-    if(/[$`]/.test(inner))expand=true;
+    if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}
     v+=inner.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x);i=e+1;continue;
    }
    if(c==='$'){
     expand=true;
-    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');v+=s.slice(i,e+1);i=e+1;continue;}
+    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));v+=s.slice(i,e+1);i=e+1;continue;}
     v+=c;i++;continue;
    }
-   if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;v+=s.slice(i,e+1);i=e+1;continue;}
+   if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;subs.push(s.slice(i+1,e));v+=s.slice(i,e+1);i=e+1;continue;}
    v+=c;i++;
   }
-  return any?{t:'w',v,expand}:null;
+  return any?{t:'w',v,expand,subs}:null;
  };
  const readHeredocs=()=>{
   for(const h of pending.splice(0)){
@@ -80,7 +91,7 @@ export function lex(s){
   if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
   if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,adjacent:e});i=e;continue;}
   // Process substitution <(…) / >(…) is a word (not a redirection) and is not analysed.
-  if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
+  if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1});i=e+1;continue;}
   const op=OPS.find(o=>s.startsWith(o,i));
   if(op){
    i+=op.length;

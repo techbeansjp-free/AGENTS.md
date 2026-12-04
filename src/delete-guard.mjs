@@ -168,13 +168,17 @@ function deletion(cw){
   const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
-  if(args.some((a,i)=>/^-i?(?:name|path|wholename|regex)$/.test(a.v)&&namesGit(a.v,args[i+1]?.v??'')))return {root:'.gitを名前で選んで消す'};
+  // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
+  if(args.some((a,i)=>/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*')&&globMatches(a.v,args[i+1]?.v??'',['.git'])))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
   // comma. -path, -wholename and -regex match whole paths and are not read as selective.
   const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&args.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*'));
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective};
+  const names=args.flatMap((a,i)=>/^-i?name$/.test(a.v)&&args[i+1]?[[a.v,args[i+1].v]]:[]);
+  // Paths that -exec rm deletes besides the found ones ({}).
+  const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
@@ -198,39 +202,36 @@ function commands(tokens){
   if(t.t==='redir'){
    const r={op:t.v};
    if(t.v==='<<'||t.v==='<<-')r.heredoc=t.heredoc??'';
-   else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand};k++;}}
+   else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand,subs:n.subs};k++;}}
    cur.redirs.push(r);continue;
   }
-  if(t.t==='w')cur.words.push({v:t.v,expand:t.expand});
+  if(t.t==='w')cur.words.push({v:t.v,expand:t.expand,subs:t.subs});
  }
  push();
  return out;
 }
 
-// Whether a find test's pattern can select .git (a glob for -name/-path/-wholename, a regular expression for -regex).
-function namesGit(test,pattern){
- if(test.endsWith('regex'))return /\\?\.git(?![\w-])/i.test(pattern);
- try{
-  const re=new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g,'\\$&').replaceAll('*','.*').replaceAll('?','.')}$`,test.startsWith('-i')?'i':'');
-  return ['.git','./.git','x/.git'].some(p=>re.test(p));
- }catch{return /\.git(?![\w-])/.test(pattern);}
+// Whether a find -name glob matches one of the names (\ quotes the next character).
+function globMatches(test,pattern,names){
+ let re='';
+ for(let i=0;i<pattern.length;i++){
+  const c=pattern[i];
+  if(c==='\\'){re+=(pattern[i+1]??'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');i++;}
+  else if(c==='*')re+='.*';else if(c==='?')re+='.';
+  else if(c==='['){const e=pattern.indexOf(']',i+2);if(e<0){re+='\\[';continue;}re+=`[${pattern.slice(i+1,e).replace(/^!/,'^').replace(/\\/g,'\\\\')}]`;i=e;}
+  else re+=c.replace(/[.+^${}()|\]\\]/g,'\\$&');
+ }
+ try{const r=new RegExp(`^${re}$`,test.startsWith('-i')?'i':'');return names.some(n=>r.test(n));}catch{return true;}
 }
+// Names inside a .git directory that a -name test from the main checkout's root would also select.
+const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
+ 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','x.pack','x.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
-// The code of the substitutions in the words and redirection targets of a simple command that mention a deletion.
-function substitutions(cmd){
- const codes=[];
- for(const w of [...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)]){
-  if(!w.expand||!HINT.test(w.v))continue;
-  const t=w.v;
-  for(let i=0;i<t.length;i++){
-   if((t[i]==='$'||t[i]==='<'||t[i]==='>')&&t[i+1]==='('&&t[i+2]!=='('){const e=matchParen(t,i+1);codes.push(t.slice(i+2,e<0?t.length:e));i=e<0?t.length:e;}
-   else if(t[i]==='`'){const e=t.indexOf('`',i+1);codes.push(t.slice(i+1,e<0?t.length:e));i=e<0?t.length:e;}
-  }
- }
- return codes;
-}
+// The code of the command and process substitutions that run in a simple command (the lexer's subs: an escaped \$( or
+// \` in double quotes is data), when it mentions a deletion.
+const substitutions=cmd=>[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]).filter(c=>HINT.test(c));
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
@@ -275,12 +276,17 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
-  for(const t of del.targets){
+  for(const t of [...del.targets,...(del.extra??[])]){
+   const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
    if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');
    for(const v of r.values){
     if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
-    const j=judgePath(absolute(v,base),ctx,{selective:del.selective});
+    const abs=absolute(v,base);
+    // From the root of a repository (or above), a -name test also reaches into .git.
+    if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>abs===r||under(r,abs)))
+     return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
+    const j=judgePath(abs,ctx,{selective});
     if(j?.level==='deny')return deny(`対象 ${t.v} は、${j.why}`,j.kind);
     if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
    }
