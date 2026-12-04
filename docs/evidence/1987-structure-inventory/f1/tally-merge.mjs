@@ -188,11 +188,14 @@ export function tally({sources, prs, until, windowMs, ledger = null, read = (f) 
       const l = ledgerOf(ledger, c.pr, merged.get(c.pr));
       for (const k of KEYS) if (l[k]) r[k] = true;
       r.fromLedger = Object.keys(l).length > 0; r.ledgerMcHeadMismatch = l.ledgerMcHeadMismatch ?? false;
+      // Whether the ledger alone shows a valid merge-check before the merge (mc<PR>.json for the merged HEAD, passed,
+      // observed before mergedAt), apart from the session signals merged into mergeCheckBefore above.
+      r.ledgerMergeCheckValid = l.mergeCheckBefore === true; r.ledgerHasMc = 'mergeCheckBefore' in l; r.ledgerHasLog = 'afterMergeCheck' in l;
     }
     return r;
   });
   const count = (rs, k) => rs.filter((r) => r[k]).length;
-  const summarize = (rs) => ({n: rs.length, ...Object.fromEntries(KEYS.map((k) => [k, count(rs, k)])), via: Object.fromEntries(['direct', 'direct-loop', 'merge-seq', 'ship'].map((v) => [v, rs.filter((r) => r.via === v).length])), prs: rs.map((r) => r.pr)});
+  const summarize = (rs) => ({n: rs.length, ...Object.fromEntries(KEYS.map((k) => [k, count(rs, k)])), ledgerMergeCheckValid: count(rs, 'ledgerMergeCheckValid'), ledgerHasLog: count(rs, 'ledgerHasLog'), via: Object.fromEntries(['direct', 'direct-loop', 'merge-seq', 'ship'].map((v) => [v, rs.filter((r) => r.via === v).length])), prs: rs.map((r) => r.pr)});
   const first = Math.min(...rows.map((r) => Date.parse(r.mergedAt)));
   const population = [...merged].filter(([, m]) => m.mergedAt >= first).map(([n]) => Number(n)).sort((a, b) => a - b);
   const found = new Set(rows.map((r) => r.pr));

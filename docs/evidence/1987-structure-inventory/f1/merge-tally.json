@@ -61,6 +61,8 @@
   "postMergeCheck": 27,
   "ffSync": 123,
   "worktreeRemove": 120,
+  "ledgerMergeCheckValid": 18,
+  "ledgerHasLog": 15,
   "via": {
    "direct": 91,
    "direct-loop": 9,
@@ -207,6 +209,8 @@
   "postMergeCheck": 4,
   "ffSync": 102,
   "worktreeRemove": 101,
+  "ledgerMergeCheckValid": 0,
+  "ledgerHasLog": 0,
   "via": {
    "direct": 86,
    "direct-loop": 9,
@@ -330,6 +334,8 @@
   "postMergeCheck": 23,
   "ffSync": 21,
   "worktreeRemove": 19,
+  "ledgerMergeCheckValid": 18,
+  "ledgerHasLog": 15,
   "via": {
    "direct": 5,
    "direct-loop": 0,
@@ -2215,7 +2221,10 @@
    "ffSync": true,
    "worktreeRemove": false,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": false
   },
   {
    "pr": 2022,
@@ -2233,7 +2242,10 @@
    "ffSync": true,
    "worktreeRemove": false,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": false
   },
   {
    "pr": 2023,
@@ -2251,7 +2263,10 @@
    "ffSync": false,
    "worktreeRemove": false,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": false
   },
   {
    "pr": 2025,
@@ -2269,7 +2284,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2027,
@@ -2287,7 +2305,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2030,
@@ -2305,7 +2326,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2033,
@@ -2323,7 +2347,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2035,
@@ -2341,7 +2368,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2036,
@@ -2359,7 +2389,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2034,
@@ -2377,7 +2410,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2031,
@@ -2395,7 +2431,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2040,
@@ -2413,7 +2452,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2041,
@@ -2431,7 +2473,10 @@
    "ffSync": false,
    "worktreeRemove": false,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2042,
@@ -2449,7 +2494,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2044,
@@ -2467,7 +2515,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2038,
@@ -2485,7 +2536,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2045,
@@ -2503,7 +2557,10 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   },
   {
    "pr": 2046,
@@ -2521,12 +2578,15 @@
    "ffSync": true,
    "worktreeRemove": true,
    "fromLedger": true,
-   "ledgerMcHeadMismatch": false
+   "ledgerMcHeadMismatch": false,
+   "ledgerMergeCheckValid": true,
+   "ledgerHasMc": true,
+   "ledgerHasLog": true
   }
  ],
  "sources": {
-  "files": 1250,
-  "sessionGroups": 601,
+  "files": 1251,
+  "sessionGroups": 602,
   "subagentFiles": 649,
   "ledger": "scratchpad of the coordinator session (path not recorded)"
  }
