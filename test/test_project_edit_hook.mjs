@@ -155,7 +155,7 @@ test('the registered command prints nothing and exits 0 when the launcher or the
   assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],input);
  }
  const r=spawnSync('/bin/sh',['-c',EDIT_HOOK_COMMAND],{input:'{}',encoding:'utf8',env:{PATH:'/nonexistent',CLAUDE_PROJECT_DIR:dir}});
- assert.deepEqual([r.status,r.stdout],[0,''],'no node on PATH');
+ assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],'no node on PATH');
 });
 
 test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger excludes --adopt-read-trigger',t=>{
@@ -167,4 +167,51 @@ test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger ex
  assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
  assert.equal(run('--register-claude-skill','--apply','--no-edit-hook','--no-read-trigger').status,0);
  assert(!fs.existsSync(f.settings));assert(!fs.existsSync(path.join(f.work,'CLAUDE.md')));
+});
+
+test('--no-edit-hook is recorded also when the plan was manual, so fixing the file later never adds the hook',t=>{
+ const f=fixture(t);put(f.settings,'{"a":1}');
+ projectAssets(f.work,opts(f,{apply:true,noEditHook:true}));
+ assert.deepEqual(record(f).editHook,{state:'declined'});
+ fs.writeFileSync(f.settings,canonical({a:1}));
+ const later=projectAssets(f.work,opts(f,{apply:true}));
+ assert.equal(later.editHook.declined,true);
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({a:1}));
+});
+
+test('symlinked or hardlinked settings, unreadable local settings and differently cased names get manual text; the install still applies',t=>{
+ const setups={
+  symlink:f=>{const target=path.join(f.work,'mine.json');fs.writeFileSync(target,canonical({a:1}));fs.mkdirSync(path.dirname(f.settings),{recursive:true});fs.symlinkSync(target,f.settings);},
+  hardlink:f=>{const target=path.join(f.work,'mine.json');fs.writeFileSync(target,canonical({a:1}));fs.mkdirSync(path.dirname(f.settings),{recursive:true});fs.linkSync(target,f.settings);},
+  'broken local':f=>put(f.local,'{ not json'),
+  'cased settings':f=>put(path.join(f.work,'.claude/Settings.json'),canonical({a:1})),
+  'cased local':f=>put(path.join(f.work,'.claude/SETTINGS.local.json'),canonical({a:1})),
+ };
+ for(const [name,setup] of Object.entries(setups)){
+  const f=fixture(t);setup(f);
+  const plan=projectAssets(f.work,opts(f));
+  assert.equal(plan.editHook.options.length,0,name);assert.equal(typeof plan.editHook.manual.reason,'string',name);
+  assert.equal(projectAssets(f.work,opts(f,{apply:true})).applied,true,name);
+  assert.equal(record(f).editHook,undefined,name);
+  if(name==='symlink'||name==='hardlink')assert.equal(fs.readFileSync(path.join(f.work,'mine.json'),'utf8'),canonical({a:1}),name);
+ }
+});
+
+test('a failed apply restores .claude/settings.json; uninstall plans from the current settings and keeps an owner edit made after an earlier plan',t=>{
+ const f=fixture(t);const before=canonical({a:1});put(f.settings,before);
+ const tools=path.join(path.dirname(f.work),'tools');fs.mkdirSync(tools);
+ const realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim(),originalPath=process.env.PATH;
+ fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nconst {spawnSync}=require('node:child_process');const args=process.argv.slice(2);const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});if(args.includes('apply'))process.exit(1);process.exit(r.status??1);\n`,{mode:0o755});
+ try{process.env.PATH=tools+path.delimiter+originalPath;assert.throws(()=>projectAssets(f.work,opts(f,{apply:true})),/Asset Git operation failed/);}finally{process.env.PATH=originalPath;}
+ assert.equal(fs.readFileSync(f.settings,'utf8'),before);
+ const g=fixture(t);projectAssets(g.work,opts(g,{apply:true}));
+ const installed=fs.readFileSync(g.settings);
+ const plan=uninstallProjectAssets(g.work,{packageRoot:g.pkg});
+ assert(plan.changes.some(c=>c.kind==='edit-hook'));
+ // The owner edits the file after the plan: the apply re-plans from the current bytes.
+ const edited=canonical({...JSON.parse(installed),model:'x'});fs.writeFileSync(g.settings,edited);
+ const r=uninstallProjectAssets(g.work,{packageRoot:g.pkg,apply:true});
+ // A fresh uninstall plans from the edited file: the entry is taken out and the owner's key stays.
+ assert.equal(r.applied,true);
+ assert.deepEqual(JSON.parse(fs.readFileSync(g.settings,'utf8')),{model:'x'});
 });

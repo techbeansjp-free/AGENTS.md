@@ -234,3 +234,19 @@ test('CLI: --adopt-read-trigger needs --apply and one value',t=>{
  assert.equal(run('--register-claude-skill','--apply','--adopt-read-trigger',approve(o)).status,0);
  assert.equal(fs.readFileSync(f.claude,'utf8'),block());
 });
+
+test('a block already written by hand is recorded as present (removing it later never brings the default back); --no-read-trigger on manual is recorded',t=>{
+ const f=fixture(t);fs.writeFileSync(f.claude,'# P\n<!-- asc:read-trigger v1 -->\nown text\n<!-- /asc:read-trigger -->\n');
+ projectAssets(f.work,{...opts(f),apply:true});
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8')).readTrigger.present,true);
+ fs.writeFileSync(f.claude,'# P\n');
+ const later=projectAssets(f.work,{...opts(f),apply:true});
+ assert.deepEqual([later.readTrigger.present,later.readTrigger.onApply],[true,null]);
+ assert.equal(fs.readFileSync(f.claude,'utf8'),'# P\n');
+ const g=fixture(t);fs.writeFileSync(g.claude,'# Claude\n@AGENTS.md\n');
+ projectAssets(g.work,{...opts(g),apply:true,noReadTrigger:true});
+ assert.equal(JSON.parse(fs.readFileSync(path.join(g.work,'.agent-skill-chain/distribution.json'),'utf8')).readTrigger.declined,true);
+ fs.writeFileSync(g.claude,'# Claude\nOwn rules.\n');
+ projectAssets(g.work,{...opts(g),apply:true});
+ assert.equal(fs.readFileSync(g.claude,'utf8'),'# Claude\nOwn rules.\n');
+});

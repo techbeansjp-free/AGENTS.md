@@ -287,6 +287,13 @@ function editHookPlan(repo,state){
  if(state)return {result:{...result,[state.state]:true},current:null,after:null};
  const entryText=JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
+ // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
+ const dir=path.join(repo,'.claude');
+ if(fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory()){
+  const names=fs.readdirSync(dir),wanted=['settings.json','settings.local.json'];
+  const cased=names.filter(n=>!wanted.includes(n)&&wanted.includes(n.toLowerCase()));
+  if(cased.length)return manual(`a file named .claude/${cased[0]} exists; add the hook by hand in the file Claude Code reads`);
+ }
  let local,current;
  try{local=inspect(repo,editHookLocal);current=inspect(repo,EDIT_HOOK_PATH);}
  catch(error){return manual(`the Claude Code settings cannot be read safely (${error.message}); add the hook by hand if wanted`);}
@@ -366,21 +373,22 @@ function distributionState(repo){
   const a=parsed.readTrigger?.adopted;
   demand(Array.isArray(a)&&a.length<=8&&a.every(x=>x&&x.id===readTriggerId&&x.path===readTriggerPath&&typeof x.blockSha256==='string'&&/^[a-f0-9]{64}$/.test(x.blockSha256)),'Invalid read trigger record');
   adoptedTriggers.push(...a.map(x=>({id:x.id,path:x.path,blockSha256:x.blockSha256})));
-  demand(!('declined' in parsed.readTrigger)||parsed.readTrigger.declined===true,'Invalid read trigger record');
+  for(const flag of ['declined','present'])demand(!(flag in parsed.readTrigger)||parsed.readTrigger[flag]===true,'Invalid read trigger record');
  }
- const triggerDeclined=parsed?.readTrigger?.declined===true;
+ // Declined (--no-read-trigger) or found already written by hand (present): never applied by default afterwards.
+ const triggerDeclined=parsed?.readTrigger?.declined===true,triggerPresent=parsed?.readTrigger?.present===true;
  let editHook=null;
  if(parsed&&'editHook' in parsed){
   const h=parsed.editHook;
   demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean')),'Invalid edit hook record');
   editHook={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created}:{})};
  }
- return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,editHook};
+ return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,editHook};
 }
 export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,editHook}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,editHook}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
  const hosts=hostNames.filter(host=>selected.has(host)),assets=catalog(packageRoot,hosts);
  // Retained canonical/runtime assets keep their original preimages. Only
@@ -417,8 +425,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  // Read trigger: only for the Claude Code host. --apply adopts the shown option unless --no-read-trigger declines it (or
  // it was declined before); --adopt-read-trigger still binds the exact preimage and text from an earlier plan.
  const trigger=hosts.includes('.claude')?readTriggerPlan(repo,packageRoot,adoptedTriggers):null;
- const autoTrigger=trigger?.result.options.length&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined?trigger.result.options[0]:null;
- if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;}
+ const autoTrigger=trigger?.result.options.length&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined&&!triggerPresent?trigger.result.options[0]:null;
+ if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;if(triggerPresent&&!trigger.result.adopted.length)trigger.result.present=true;}
  let adoption=null;
  if(autoTrigger&&apply)adoptReadTrigger=`${autoTrigger.id}@${autoTrigger.beforeSha256}:${autoTrigger.blockSha256}`;
  if(adoptReadTrigger!==null){
@@ -433,13 +441,17 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   demand(trigger.current.bytes===null||adoption.after.subarray(0,trigger.current.bytes.length).equals(trigger.current.bytes),'Read trigger would change existing bytes');
  }
  const adoptedNext=adoption?[...adoptedTriggers,{id:adoption.option.id,path:adoption.option.path,blockSha256:adoption.blockSha256}]:adoptedTriggers;
- const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger?.result.options.length));
+ // --no-read-trigger is recorded whatever the plan was (an option, manual text or a block already there), so a later
+ // fix of the file never brings the default back; a block found written by hand is recorded as present.
+ const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger));
+ const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
  // Edit-time hook: only for the Claude Code host; --apply adds it unless --no-edit-hook declines it.
  const hook=hosts.includes('.claude')?editHookPlan(repo,editHook):null;
  const hookOption=hook?.result.options[0]??null,hookAdd=hookOption&&!noEditHook?hookOption:null;
  if(hook)hook.result.onApply=hookAdd?hookAdd.id:null;
- const editHookNext=hookAdd?{state:'adopted',path:EDIT_HOOK_PATH,created:hookAdd.action==='create'}:hookOption&&noEditHook?{state:'declined'}:hook?.present?{state:'present'}:editHook;
- const readTriggerRecord=adoptedNext.length||declinedNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{})}}:{};
+ // --no-edit-hook is recorded whatever the plan was (an option, manual text or a registration already there).
+ const editHookNext=hookAdd?{state:'adopted',path:EDIT_HOOK_PATH,created:hookAdd.action==='create'}:noEditHook&&hook&&!editHook?{state:'declined'}:hook?.present?{state:'present'}:editHook;
+ const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
  const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...(editHookNext?{editHook:editHookNext}:{})},null,2)+'\n');
  const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...(hook?{editHook:hook.result}:{})};
  if(!apply||conflicts.length)return result;
@@ -535,17 +547,23 @@ export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaul
  if(hookRemoval?.current)unchanged(EDIT_HOOK_PATH,hookRemoval.current);
  const transaction=[];
  try{
-  for(const [name,original] of before){
-   unchanged(name,original);transaction.push([name,original,null]);fs.unlinkSync(path.join(repo,original.path));
-  }
-  for(const [name] of before)demand(read(repo,name)===null,'Uninstalled asset verification failed');
+  // The settings entry first, while the record still names it: a stop after this leaves no unrecorded hook behind.
   if(hookRemoval?.current){
    const {current,after}=hookRemoval;unchanged(EDIT_HOOK_PATH,current);transaction.push([EDIT_HOOK_PATH,current,after]);
    const target=path.join(repo,current.path);
    if(after===null)fs.unlinkSync(target);
-   else{const fd=fs.openSync(target,fs.constants.O_WRONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);try{fs.ftruncateSync(fd,0);fs.writeFileSync(fd,after);}finally{fs.closeSync(fd);}}
+   else{
+    // Written whole beside the file and renamed over it: a failed write never leaves half a JSON file.
+    const temp=path.join(path.dirname(target),`.settings.json.asc-${process.pid}`);
+    fs.writeFileSync(temp,after,{flag:'wx',mode:current.mode});
+    try{unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);}catch(error){fs.rmSync(temp,{force:true});throw error;}
+   }
    demand(sameBytes(read(repo,EDIT_HOOK_PATH),after),'Edit hook removal verification failed');
   }
+  for(const [name,original] of before){
+   unchanged(name,original);transaction.push([name,original,null]);fs.unlinkSync(path.join(repo,original.path));
+  }
+  for(const [name] of before)demand(read(repo,name)===null,'Uninstalled asset verification failed');
   return {...result,applied:true};
  }catch(error){
   const failed=restorePreimages(repo,transaction);
