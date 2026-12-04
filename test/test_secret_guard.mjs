@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {Readable} from 'node:stream';
+import {detectSecrets,runSecretGuardHook} from '../src/secret-guard.mjs';
+
+const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+// Test values are assembled at run time so the repository holds no secret-shaped literal.
+const gh=['ghp','_',''.padEnd(36,'a1B2')].join('');
+const aws=['AK','IA',''.padEnd(16,'Q7')].join('');
+const key=['-----BEGIN ','OPENSSH',' PRIVATE KEY-----'].join('');
+const slack=['xo','xb-','1234567890-abcdef'].join('');
+const pass='Tr0ub4dor-3';
+
+test('each kind is detected and named, never echoed',()=>{
+ const cases=[[gh,'GitHubのtoken'],[`export AWS_ACCESS_KEY_ID=${aws}`,'AWSのアクセスキー'],[`${key}\nb3Blbn`,'秘密鍵'],[slack,'Slackのtoken'],
+  [`https://admin:${pass}@staging.example.test/`,'URL内の認証情報'],['Authorization: Basic dXNlcjpwYXNzd29yZA==','Authorizationの値'],[`DB_PASSWORD=${pass}`,'パスワード等の代入'],[`{"api_key": "${pass}"}`,'パスワード等の代入']];
+ for(const [text,kind] of cases)assert.ok(detectSecrets(`これを使って ${text}`).includes(kind),kind);
+});
+
+test('names, placeholders and ordinary text are not detected',()=>{
+ for(const text of ['DB_PASSWORDは環境変数から読む','password=$DB_PASSWORD','password=${DB_PASSWORD}','api_key=<your-key>','password=','password=****','password: string',
+  'token=process.env.TOKEN','https://user@example.test/','https://example.test/a:b@c','ghp_を含む名前のtokenを1Passwordの項目「staging-admin」に置いた','password=abc','Authorization: Bearer $TOKEN'])
+  assert.deepEqual(detectSecrets(text),[],text);
+ assert.deepEqual(detectSecrets(undefined),[]);
+});
+
+test('the hook blocks a detected prompt with the kind only, and passes others without output',async()=>{
+ let out='';
+ await runSecretGuardHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:`DB_PASSWORD=${pass} ${gh}`}))]),{write:s=>{out+=s;}});
+ const result=JSON.parse(out);
+ assert.equal(result.decision,'block');assert.match(result.reason,/GitHubのtoken・パスワード等の代入/);
+ assert.equal(out.includes(pass)||out.includes(gh),false);
+ out='';
+ await runSecretGuardHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:'テストを直して'}))]),{write:s=>{out+=s;}});
+ assert.equal(out,'');assert.equal(process.exitCode,0);
+});
+
+test('the CLI hook exits 0: block JSON only on detection, no output for broken or unrelated input',()=>{
+ for(const input of ['','not json','null','{"prompt":42}','{"hook_event_name":"UserPromptSubmit","prompt":"READMEを直して"}']){
+  const r=spawnSync(process.execPath,[cli,'secret-guard','--hook'],{input,encoding:'utf8',timeout:15000});
+  assert.equal(r.status,0,input);assert.equal(r.stdout,'',input);
+ }
+ const r=spawnSync(process.execPath,[cli,'secret-guard','--hook'],{input:JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:aws}),encoding:'utf8',timeout:15000});
+ assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).decision,'block');assert.equal(r.stdout.includes(aws),false);
+});
