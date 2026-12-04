@@ -168,3 +168,10 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L-3：テストのdirectoryに`cypress/`・`e2e/`・`__mocks__/`を足し、テストの下の`resources/`・`data/`（`src/test/resources/`）も資材とした。API契約をテストに数えないのは、`spec/`とテストのdirectoryの外だけ。
 - L-4：USAGEの1回の書込みの量を「約0.9 KBから約6 KBまで」に直した（文書を先に書いたsessionでは変更前の確認も後に回るため）。
 - 記録：`config/database_test.yml`のような`_test.`の設定fileもテストと判定する（以前からの挙動）。直していない。
+
+7回目（範囲：`43d1cc028`..`b7a9dacf1`）：High 0、Medium 0、Low 5。6回目の是正の退行を是正した。
+- L-1：入れ子の`requirements/`（`backend/requirements/base.txt`）も依存の定義に戻した。`docs/`の下だけ文書。
+- L-2：テストの資材のdirectoryは、テストのdirectoryの下にある場合だけ（`src/main/resources/spec/openapi.yaml`は境界）、`docs/`の下は除く。
+- L-3：`.erb`・`.ejs`・`.hbs`は、設定・sourceのtemplate（`config/database.yml.erb`・`package.json.ejs`）を境界に数えない。
+- L-4：コメントを実装に合わせた（直下でない`docs/`の下のページ・styleはUI。`packages/site/docs/`も含む）。
+- L-5：拡張子・`TEST_DIR_API`・退行の例を表に足した。

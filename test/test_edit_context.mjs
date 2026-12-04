@@ -286,6 +286,12 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['src/views/page.hbs'],ui],[['docs/requirements/login.txt'],I,'a requirements document'],[['docs/constraints/limits.txt'],I],
   [['cypress/fixtures/schema.graphql'],test_],[['cypress/fixtures/expected.md'],test_],[['e2e/fixtures/out.md'],test_],
   [['src/test/resources/expected.txt'],test_,'Maven test resources'],[['tests/data/expected.txt'],test_],
+  [['backend/requirements/base.txt'],code,'monorepo requirements'],[['docs/requirements.txt'],code,'the docs build manifest'],
+  [['src/main/resources/spec/openapi.yaml'],ui,'resources above spec/ is not test data'],[['docs/spec/data/retention.md'],I],[['data/test/README.md'],I],
+  [['config/database.yml.erb'],code,'a config template is not UI'],[['generators/app/templates/package.json.ejs'],code],
+  [['src/templates/page.hbs'],ui,'a page template'],[['src/Page.astro'],ui],[['lib/mail/welcome.html.erb'],ui],
+  [['e2e/schema.graphql'],test_,'an API contract under a test directory'],[['src/__mocks__/api.proto'],test_],
+  [['packages/site/docs/index.html'],ui,'a docs/ not at the top'],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];

@@ -18,7 +18,7 @@ const STORAGE_NAME=/[a-z0-9](?:Serializers?|Entity)\.[^/]+$/;
 const API_SCHEMA=/\.(?:graphqls?|gql|proto)$|(?:^|\/)(?:openapi|swagger)[^/]*\.(?:ya?ml|json)$/i;
 // Paths of UI, API and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them); stored
 // data is a persistence boundary too (isStorage).
-export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|astro|html?|erb|hbs|ejs|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
+export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
 // Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen). specs/ (plural) is where
 // specification documents live, so only spec/ (RSpec) counts as a test directory. .cy. only with a script extension
 // (messages.cy.xlf is the Welsh translation).
@@ -29,23 +29,30 @@ const TEST_NAME=/[a-z0-9](?:Tests?\.(?:java|kts?|cs|scala|groovy|swift|php)|Spec
 // Test data (Go testdata/, fixtures and golden files under a test directory) is a test even with a document extension.
 // spec/ is left out of TEST_DIR_API: an API contract there (spec/openapi.yaml) is the contract, not an RSpec file.
 const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress)\//i;
-const TEST_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\//i;
-const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DIR.test(p)&&/(?:^|\/)(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i.test(p);
+// The data directory must be below the test directory (src/main/resources/spec/openapi.yaml is not test data), and not
+// in documents (docs/spec/data/retention.md).
+const TEST_DATA_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/(?:[^/]+\/)*(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i;
+const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DATA_DIR.test(p)&&!DOCUMENT_DIR.test(p);
 // Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
 // src/docs/generator.ts or docs/swagger.yaml). A docs site's pages and styles at the top (docs/_layouts/default.html)
-// are documents; nested under the code (app/views/docs/index.html.erb) they are UI. Dependency manifests and build files are not documents
-// (requirements.txt, requirements/base.txt, CMakeLists.txt), nor is test data.
+// are documents; under a docs/ that is not at the top (app/views/docs/index.html.erb, also packages/site/docs/) they are
+// UI. Dependency manifests and build files are not documents (requirements.txt, backend/requirements/base.txt,
+// CMakeLists.txt; docs/requirements/login.txt is one), nor is test data.
 const DOCUMENT_EXT=/\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 const DOCUMENT_DIR=/(?:^|\/)docs?\//i;
 const UI_EXT=/\.(?:html?|css|scss|sass|less|erb|hbs|ejs|astro)$/i;
 const CODE_EXT=/\.(?:[cm]?[jt]sx?|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
-const BUILD_FILE=/^requirements\/[^/]+\.(?:txt|in)$|(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
-const isDocument=p=>!BUILD_FILE.test(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p)&&(!UI_EXT.test(p)||/^docs?\//i.test(p)));
+const REQUIREMENTS_DIR=/(?:^|\/)requirements\/[^/]+\.(?:txt|in)$/i;
+const BUILD_FILE=/(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
+const isBuild=p=>BUILD_FILE.test(p)||REQUIREMENTS_DIR.test(p)&&!DOCUMENT_DIR.test(p);
+const isDocument=p=>!isBuild(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p)&&(!UI_EXT.test(p)||/^docs?\//i.test(p)));
 // An API contract is a test only under a test directory (spec/openapi.yaml is the contract, not an RSpec file).
 const isTest=p=>isTestData(p)||!isDocument(p)&&!(API_SCHEMA.test(p)&&!TEST_DIR_API.test(p))&&(TEST_PATH.test(p)||TEST_NAME.test(p));
 const code=p=>!isDocument(p)&&!isTest(p);
 const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_NAME.test(p));
-const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||API_SCHEMA.test(p)||isStorage(p));
+// Page templates are UI; a template of a config or source file (config/database.yml.erb, package.json.ejs) is not.
+const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|sh|toml|ini|env|properties|xml|txt|[cm]?[jt]s|py)\.(?:erb|ejs|hbs)$/i.test(p);
+const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 export const SECTIONS=[
