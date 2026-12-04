@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
-import {GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
+import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
@@ -23,13 +23,13 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  const opts=state(t);
  const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
  assert.equal(first.section,'implementation');
- assert.deepEqual(first.sections,['implementation'],'a document: the general section only');
+ assert.deepEqual(first.sections,['implementation',...['writing','writing-facts','writing-review']],'a document: the general section and the writing rules (#2076)');
  const code=editContext({session_id:'p',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts);
  assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
  const cc=ctx(code.output).additionalContext;
  const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
- assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
+ assert(c.additionalContext.includes('\n'+sectionText(impl,'実装と検証の実行')+'\n\n'),'the whole section text');
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
@@ -227,9 +227,8 @@ test('start names where the matching sections are (path, headings, bytes; not th
 });
 
 test('every section is in the packaged reference whole and within the limit, so none is silently dropped',()=>{
- const impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  for(const s of SECTIONS){
-  const text=sectionText(impl,s.heading);
+  const text=sectionText(fs.readFileSync(path.join(root,s.file??IMPLEMENTATION),'utf8'),s.heading);
   assert(text,`${s.heading} exists`);
   assert(Buffer.byteLength(text)<=GUIDANCE_MAX_BYTES,`${s.heading}: ${Buffer.byteLength(text)} B`);
   assert.equal(guidanceOf(s)?.text,text);
@@ -237,7 +236,8 @@ test('every section is in the packaged reference whole and within the limit, so 
 });
 
 test('the sections of paths: tests before boundaries, stored-data shapes, and documents give only the common ones',()=>{
- const ids=paths=>sectionsFor(paths).map(s=>s.id);
+ // The writing sections (#2076) are tested on their own below.
+ const ids=paths=>sectionsFor(paths).filter(s=>!s.writing).map(s=>s.id);
  const P=['precheck'],I=['implementation'];
  const code=[...P,...I],test_=[...P,'test',...I],ui=[...P,'boundary',...I],stored=[...P,'storage','boundary',...I];
  // [paths, sections, why]
@@ -309,12 +309,67 @@ test('all matching sections are given once each: later writes add only the new o
  assert(!ctx(ui.output).additionalContext.includes('変更の前に1回'),'the common section only once');
  assert.deepEqual(write('web/A.test.tsx').sections,['test']);
  assert.deepEqual(write('db/migrations/1.sql').sections,['storage']);
- for(const f of ['src/b.mjs','web/B.tsx','tests/b.mjs','db/migrations/2.sql','docs/x.md'])assert.equal(write(f).output,'',f);
+ for(const f of ['src/b.mjs','web/B.tsx','tests/b.mjs','db/migrations/2.sql'])assert.equal(write(f).output,'',f);
+ assert.deepEqual(write('docs/x.md').sections,['writing','writing-facts','writing-review'],'a document: only the writing rules are new (#2076)');
+ assert.equal(write('docs/y.md').output,'');
 });
 
 test('documents first: the common check comes with the first change of code, once',t=>{
  const opts=state(t);
  const write=file=>editContext({session_id:'f',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
- assert.deepEqual(write('docs/a.md').sections,['implementation']);
+ assert.deepEqual(write('docs/a.md').sections,['implementation',...['writing','writing-facts','writing-review']]);
  assert.deepEqual(write('src/a.mjs').sections,['precheck']);
+});
+
+// #2076: the rules for text people read come at the scenes of writing (a text document, a commit, a PR) and never with
+// code only.
+const WRITING_IDS=['writing','writing-facts','writing-review'];
+test('(d) a commit or a PR in Bash: git commit and gh pr create|edit are writing scenes; reading and quoting are not',()=>{
+ for(const [c,texts] of [['git commit -m "fix: a"',['commit']],['git -C /w/sub -c core.editor=true commit -F msg.txt',['commit']],
+  ['git add -A && git commit -m x',['commit']],["git commit -F - <<'EOF'\nmessage\nEOF",['commit']],['bash -c "git commit -m x"',['commit']],
+  ['gh pr create --title t --body-file b.md',['pr']],['gh pr new -t t -b b',['pr']],['gh pr edit 12 --body x',['pr']],['gh -R o/r pr edit 1 -b x',['pr']],
+  ['git commit -m x && gh pr create -t t -b b',['commit','pr']]])
+  assert.deepEqual(bash(c),{trigger:'text',paths:[],unknown:false,texts},c);
+ for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
+  assert.equal(bash(c).trigger,null,c);
+ assert.deepEqual(bash('echo x > src/a.ts && git commit -am x'),{trigger:'write',paths:['src/a.ts'],unknown:false,texts:['commit']},'a write and a commit');
+});
+
+test('the writing sections apply to text documents and to a commit or a PR, never to code, images or test data',()=>{
+ const ids=(paths,texts)=>sectionsFor(paths,texts).filter(s=>s.writing).map(s=>s.id);
+ for(const p of ['README.md','docs/db/tables.md','CHANGELOG.md','doc/api.rst','notes.txt','docs/requirements/login.txt'])assert.deepEqual(ids([p]),WRITING_IDS,p);
+ for(const p of ['src/a.mjs','web/A.tsx','package.json','requirements.txt','docs/img/flow.png','docs/index.html','test/fixtures/expected.md','pkg/testdata/golden.txt'])assert.deepEqual(ids([p]),[],p);
+ assert.deepEqual(ids([]),[],'a write whose path is not static');
+ assert.deepEqual(ids([],['commit']),WRITING_IDS);
+ assert.deepEqual(ids(['src/a.mjs'],['pr']),WRITING_IDS);
+});
+
+test('a code-only session gets no writing rules; its first commit gets them once, without the change sections; a PR then gets nothing',t=>{
+ const opts=state(t);
+ const run=(tool_name,tool_input,extra={})=>editContext({session_id:'w',cwd:'/w',tool_name,tool_input,...extra},opts);
+ const code=[run('Write',{file_path:'/w/src/a.mjs'}),run('Edit',{file_path:'/w/test/a.test.mjs'}),run('Bash',{command:'npm test && git status && git diff'}),run('Bash',{command:'echo x > src/b.mjs'})];
+ assert(code.every(r=>!(r.sections??[]).some(id=>WRITING_IDS.includes(id))),'code only: no writing section');
+ assert(!code.map(r=>r.output).join('').includes('人に読ませる文章'),'code only: 0 bytes of the writing rules');
+ const commit=run('Bash',{command:'git add -A && git commit -m "feat: a"'});
+ assert.deepEqual(commit.sections,WRITING_IDS,'only the writing sections: a commit is not a change of files');
+ const text=ctx(commit.output).additionalContext;
+ assert.match(text,/^人に読ませる文章（報告・PR本文・commit message・文書）の規則である。[^\n]*`git commit --amend`[^\n]*`gh pr edit`/,'the note first: the text of this call is written already');
+ assert(!text.includes('ASCの手順（作業場所の決定'),'no ASC entry line for a commit');
+ assert.match(text,/ASCの案内（skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く。commit messageを書く操作に当てはまる節。/);
+ const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
+ for(const h of ['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる'])assert(text.includes('\n'+sectionText(skill,h)),`${h}: whole`);
+ // The measured amount given once (bytes of additionalContext): kept under 8 KB.
+ assert(Buffer.byteLength(text)<8000,`${Buffer.byteLength(text)} B`);
+ assert.equal(run('Bash',{command:'gh pr create -t t -b b'}).output,'','a PR after the commit: given already');
+ assert.equal(run('Write',{file_path:'/w/README.md'}).sections?.some(id=>WRITING_IDS.includes(id))??false,false,'a document after it: not again');
+ assert.deepEqual(run('Bash',{command:'gh pr edit 1 -b x'},{agent_id:'sub'}).sections,WRITING_IDS,'a subagent gets them once itself');
+ assert.deepEqual(editContext({session_id:'w2',cwd:'/w',tool_name:'Bash',tool_input:{command:'gh pr create -t t -b b'}},opts).sections,WRITING_IDS,'another session');
+});
+
+test('start names where the writing rules are for documents (Hosts without the hook read them there)',()=>{
+ const g=startGuidance(['README.md']);
+ assert.deepEqual(g.sections,['実装と検証の実行']);
+ assert.deepEqual(g.writing.sections,['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる']);
+ assert.match(g.writing.path,/skills\/work-coordination\/SKILL\.md$/);
+ assert.equal(startGuidance(['src/a.mjs']).writing,undefined,'code: no writing rules');
 });
