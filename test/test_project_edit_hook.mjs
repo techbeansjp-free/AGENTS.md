@@ -380,8 +380,16 @@ test('hand-written resume-context registrations from earlier usage text are pres
   assert.deepEqual(record(f).resumeHook,{state:'present'},name);
   assert(fs.readFileSync(f[file]).equals(before),name);
  }
- // Only one of the two sources, or the command under another event, does not count.
- for(const settings of [{SessionStart:[{...claude,matcher:'compact'}]},{SessionStart:[{...claude,matcher:'startup'}]},{PreToolUse:[claude]}]){
+ // Separate compact and clear entries cover both sources together; the proposal would run the hook twice per compaction.
+ {
+  const f=fixture(t);put(f.settings,canonical({hooks:{SessionStart:[{...claude,matcher:'compact'},{...anchored,matcher:'clear'}]}}));
+  const before=fs.readFileSync(f.settings);
+  projectAssets(f.work,opts(f,{apply:true,noEditHook:true,noResumeHook:false}));
+  assert.deepEqual(record(f).resumeHook,{state:'present'});assert(fs.readFileSync(f.settings).equals(before));
+ }
+ // Only one of the two sources (also with another command for the other), or the command under another event, does not count.
+ const other={matcher:'clear',hooks:[{type:'command',command:'echo resume-context'}]};
+ for(const settings of [{SessionStart:[{...claude,matcher:'compact'}]},{SessionStart:[{...claude,matcher:'compact'},other]},{SessionStart:[{...claude,matcher:'startup'}]},{PreToolUse:[claude]}]){
   const f=fixture(t);put(f.settings,canonical({hooks:settings}));
   assert.equal(projectAssets(f.work,opts(f,{noResumeHook:false})).resumeHook.options.length,1,JSON.stringify(settings));
  }

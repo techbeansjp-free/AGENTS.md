@@ -336,9 +336,10 @@ const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // Any command hook of the hook's event that runs it (also a hand-written one from earlier usage text) counts as present;
 // a mere mention elsewhere (a Stop hook that echoes the words) does not.
-// A hook that names the tools it needs counts only when the entry's matcher (a tool-name pattern; empty or * is every
-// tool) covers each of them, so a registration under another matcher does not stop the proposal. For SessionStart the
-// names are session sources (compact, clear): `compact|clear` and `^(compact|clear)$` from earlier usage text count.
+// A hook that names the tools it needs counts only when the matchers (a tool-name pattern; empty or * is every tool) of
+// the entries that run it cover each of them together, so a registration under another matcher does not stop the
+// proposal, while separate entries for each tool do. For SessionStart the names are session sources (compact, clear):
+// `compact|clear`, `^(compact|clear)$` and separate `compact` and `clear` entries count.
 const coversTools=(matcher,tools)=>{
  if(!tools||matcher===undefined||matcher===''||matcher==='*')return true;
  if(typeof matcher!=='string')return false;
@@ -346,7 +347,8 @@ const coversTools=(matcher,tools)=>{
 };
 const registersHook=(settings,hook)=>{
  const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
- return Array.isArray(list)&&list.some(e=>coversTools(e?.matcher,hook.tools)&&Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command)));
+ const runs=Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command))):[];
+ return runs.length>0&&(hook.tools??[]).every(tool=>runs.some(e=>coversTools(e?.matcher,[tool])));
 };
 function settingsJson(bytes){
  // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.
@@ -404,7 +406,7 @@ function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
 function editHookRemoval(repo,states){
  const adopted=Object.keys(SETTINGS_HOOKS).filter(key=>states[key]?.state==='adopted');
  if(!adopted.length)return null;
- const names=adopted.map(key=>SETTINGS_HOOKS[key].name).join(' and ');
+ const list=adopted.map(key=>SETTINGS_HOOKS[key].name),names=list.length<3?list.join(' and '):`${list.slice(0,-1).join(', ')} and ${list.at(-1)}`;
  let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return {retained:`the settings file cannot be read safely; remove the ${names} hook entry by hand`};}
  if(current.bytes===null)return {retained:null};
  const settings=settingsJson(current.bytes),next=structuredClone(settings);

@@ -6,8 +6,8 @@
 
 - `project-assets --apply`（`--register-claude-skill`の利用先）が、`.claude/settings.json`の`hooks.SessionStart`へ`resume-context --hook`を1項目足す（`resumeHook`）。扱いは`editHook`・`specHook`と同じ表（`SETTINGS_HOOKS`）で、差分の提示、`--no-resume-hook`での辞退、配布記録（`resumeHook`）、`uninstall`での除去、手での採用の文例を共有する。
   - 項目: matcher `compact|clear`、command `node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`、timeout 30。
-  - 以前の手順の手書きの登録（matcher `compact|clear`・`^(compact|clear)$`・空・`*`、`settings.local.json`を含む）は登録済み（`present`）として足さない。`compact`だけ・`startup`だけのmatcher、別のeventの登録は数えない。
-- `resume-context`: 既定branch（localの`refs/remotes/origin/HEAD`）に委任の記録があれば、記録の項目のうち操作に「起票」を含み「（聞かずに行う）」を付けた行を、操作と条件の1行（各200文字・5行まで。コードブロックの中と項目でない文は除く）で示し、その条件に当たる不具合を見つけたら、聞いて終える前・報告して終える前に、fetch後の既定branchの記録とbranchの保護を確かめたうえで聞かずに起票しURLを添える旨を1行で示す。起票以外の行の印は、規則で無視することを件数で示す。記録の行に「既定branchの保護を確かめる」を足した。ネットワークなし、全体の時間の上限（約10秒）と終了コード0は従来どおり。記録の本文を読めなければ、記録がある旨の1行だけを残す。
+  - 以前の手順の手書きの登録（matcher `compact|clear`・`^(compact|clear)$`・空・`*`、`settings.local.json`を含む）は登録済み（`present`）として足さない。`compact`と`clear`の別々の項目も登録済みとする。`compact`だけ・`startup`だけのmatcher、別のeventの登録は数えない。
+- `resume-context`: 既定branch（localの`refs/remotes/origin/HEAD`）に委任の記録があれば、記録の項目のうち操作が「起票」か「Issueの起票」そのもので「（聞かずに行う）」を付けた行を、操作と「」で囲んだ条件の1行（code pointで200文字・5行まで。Unicodeの制御文字・書式文字を除く。フェンス・字下げのコードブロック、HTMLコメント、項目でない文は除く）で示し、その条件に当たりそのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に、fetch後の既定branchの記録とbranchの保護を確かめたうえで聞かずに起票しURLを添える旨を1行で示す。残件の置き場として起票しないこと、要約の文は許可を広げないこと（release・本番反映・merge等は規則のとおり）を添える。起票以外の操作の行の印は、規則で無視することを件数で示す。記録の行に「既定branchの保護を確かめる」を足した。ネットワークなし、全体の時間の上限（約10秒）と終了コード0は従来どおり。記録の本文を読めなければ、記録がある旨の1行だけを残す。
 
 ## 設計の判断
 
