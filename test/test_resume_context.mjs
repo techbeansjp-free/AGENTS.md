@@ -150,11 +150,11 @@ test('an unknown option is refused instead of being read as a directory',()=>{
  assert.equal(r.status,1);assert.match(r.stderr,/resume-context \[<directory>\]/);
 });
 
-test('a delegation record on the default branch (origin/HEAD) adds one line; none, a missing ref or an error adds nothing',t=>{
+test('a delegation record on the default branch (refs/remotes/origin/HEAD) adds one line; none, a missing ref, a directory or an error adds nothing',t=>{
  const {main,work}=repository(t);
  const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
  const git=(...args)=>execFileSync('git',['-C',main,...args],{encoding:'utf8',env}).trim();
- const line=/^委任の記録: 既定branch（origin\/HEAD）に\.agent-skill-chain\/project\/delegation\.mdがある。.*「委任の記録」）。$/m;
+ const line=/^委任の記録: localのref（refs\/remotes\/origin\/HEAD）では、既定branchに\.agent-skill-chain\/project\/delegation\.mdがある。この行はfetchせずlocalのrefから読んだ。使う前にfetchし、remoteの既定branchの記録を読む。.*「委任の記録」）。$/m;
  assert.doesNotMatch(resumeContext(work),/委任の記録/,'no origin/HEAD');
  git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
  assert.doesNotMatch(resumeContext(work),/委任の記録/,'origin/HEAD without the record');
@@ -172,4 +172,18 @@ test('a delegation record on the default branch (origin/HEAD) adds one line; non
  assert.doesNotMatch(resumeContext('/w',{git:failing}),/委任の記録/);
  const absent=(cwd,args)=>args[0]==='cat-file'?{status:128,stdout:''}:failing(cwd,args);
  assert.doesNotMatch(resumeContext('/w',{git:absent}),/委任の記録/);
+ // The path is a directory on the default branch: `cat-file -t` answers `tree`, which is not a record.
+ const directory=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:'tree\n'}:failing(cwd,args);
+ assert.doesNotMatch(resumeContext('/w',{git:directory}),/委任の記録/);
+ // The worktree list cannot be read: the line still follows the current place, and the full ref is asked for.
+ const calls=[];
+ const unlisted=(cwd,args)=>{calls.push(args);return args[0]==='cat-file'?{status:0,stdout:'blob\n'}:args[0]==='worktree'?{status:128,stdout:''}:failing(cwd,args);};
+ const partial=resumeContext('/w',{git:unlisted}).split('\n');
+ assert.equal(partial.findIndex(l=>line.test(l)),partial.findIndex(l=>l.startsWith('現在の作業場所: '))+1);
+ assert.ok(partial.some(l=>l.startsWith('worktree一覧を読めない。')));
+ assert.deepEqual(calls.find(a=>a[0]==='cat-file'),['cat-file','-t','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md']);
+ // The record is read after the worktree list and states, so it never takes their share of the deadline.
+ const order=[];
+ resumeContext('/w',{git:(cwd,args)=>{order.push(args[0]);return failing(cwd,args);}});
+ assert.deepEqual(order,['rev-parse','worktree','status','cat-file']);
 });
