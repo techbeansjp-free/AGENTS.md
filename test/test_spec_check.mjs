@@ -120,8 +120,12 @@ test('hook: other edits, other tools, a tree without the table and a spec direct
  const copy=path.join(root,'.agent-skill-chain/templates/specs');fs.mkdirSync(path.join(copy,'details/02_要件'),{recursive:true});
  fs.copyFileSync(path.join(root,'00_利用案内.md'),path.join(copy,'00_利用案内.md'));fs.copyFileSync(path.join(root,WARRANTY),path.join(copy,WARRANTY));
  assert.equal(specCheckHookOutput(post(root,'.agent-skill-chain/templates/specs/'+WARRANTY),{projectDir:root}),null);
+ // A distributed copy below a package directory is skipped as well.
+ const nested=path.join(root,'packages/app/.agent-skill-chain/templates/specs');fs.mkdirSync(path.join(nested,'details/02_要件'),{recursive:true});
+ fs.copyFileSync(path.join(root,'00_利用案内.md'),path.join(nested,'00_利用案内.md'));fs.copyFileSync(path.join(root,WARRANTY),path.join(nested,WARRANTY));
+ assert.equal(specCheckHookOutput(post(root,'packages/app/.agent-skill-chain/templates/specs/'+WARRANTY),{projectDir:root}),null);
  // The pointer to every finding is a command the agent can run as written.
- assert.match(context(specCheckHookOutput(post(root,WARRANTY),{projectDir:root})),/全件はproject directoryで node \.agent-skill-chain\/bin\/asc\.mjs spec-check ".+" を実行すると見られる/);
+ assert.match(context(specCheckHookOutput(post(root,WARRANTY),{projectDir:root})),/全件はproject directoryで node \.agent-skill-chain\/bin\/asc\.mjs spec-check '[^']+' を実行すると見られる/);
  // Without the placement table heading the tree is not a spec tree of the template.
  fs.writeFileSync(path.join(root,'00_利用案内.md'),'# 案内\n');
  assert.equal(specCheckHookOutput(post(root,WARRANTY),{projectDir:root}),null);

@@ -525,7 +525,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   plans[key]=plan;plan.result.onApply=option&&!declined[key]?option.id:null;
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
- const hookAfter=base,hookCurrent=Object.values(plans).find(plan=>plan.current)?.current??null;
+ // The bytes checked before writing are the read the first added plan was made from (later ones build on its after).
+ const firstAdded=Object.keys(adds)[0],hookAfter=base,hookCurrent=firstAdded?plans[firstAdded].current??null:null;
  for(const key of Object.keys(SETTINGS_HOOKS)){
   // A decline is recorded whatever the plan was (an option, manual text or a registration already there).
   const add=adds[key],plan=plans[key],state=hookStates[key];
