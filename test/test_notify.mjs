@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {Readable,PassThrough} from 'node:stream';
 import {setTimeout} from 'node:timers';
-import {notificationText,osNotify,slackNotify,run,runNotifyHook,READ_TIMEOUT_MS} from '../src/notify.mjs';
+import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
@@ -70,10 +70,13 @@ test('a valid event with failing OS and Slack senders still resolves with exit c
  assert.deepEqual(calls.sort(),['osascript','slack']);assert.equal(process.exitCode,0);
 });
 
-test('an input the Host writes late (a busy session) still notifies; the wait stays below the 10 s hook timeout',async()=>{
- assert.ok(READ_TIMEOUT_MS>=5000&&READ_TIMEOUT_MS<10000);
- const input=new PassThrough();const calls=[];
- setTimeout(()=>{input.end(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}));},400);
- await runNotifyHook(input,{readTimeoutMs:2000,os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
+test('an input the Host writes late (after the old 2 s wait) still notifies; an open stdin with whole JSON ends the wait at once',async()=>{
+ const ev=JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'});
+ const late=new PassThrough();const calls=[];
+ setTimeout(()=>{late.end(ev);},2200);
+ await runNotifyHook(late,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
  assert.deepEqual(calls,['osascript']);
+ const open=new PassThrough();const started=Date.now();open.write(ev);
+ await runNotifyHook(open,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
+ assert.ok(Date.now()-started<1000);assert.equal(calls.length,2);
 });

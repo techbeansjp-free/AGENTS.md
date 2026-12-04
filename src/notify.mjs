@@ -9,12 +9,9 @@
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {readHookInput} from './resume-context.mjs';
+import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 
 const SLACK_PREFIX='https://hooks.slack.com/';
-// The Host may write the input seconds after starting the hook when it is busy (#2063: an interactive session under load
-// ended the hook with no notification). Wait for the input up to just below the registered timeout (10 s, v05/USAGE.md).
-export const READ_TIMEOUT_MS=8000;
 const KINDS={permission_prompt:'確認待ち',idle_prompt:'入力待ち',elicitation_dialog:'入力待ち'};
 
 /** Builds the notification text from the hook input, or null when nothing should be sent. */
@@ -56,7 +53,7 @@ export function osNotify({title,body},{platform=process.platform,runner=run,time
 const slackEscape=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
 /** Posts to a Slack incoming webhook only for a hooks.slack.com URL; returns false otherwise. */
-export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_SLACK_WEBHOOK,fetcher=globalThis.fetch,timeoutMs=5000,allowPrefix=SLACK_PREFIX}={}){
+export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_SLACK_WEBHOOK,fetcher=globalThis.fetch,timeoutMs=3000,allowPrefix=SLACK_PREFIX}={}){
  if(typeof webhook!=='string'||!webhook.startsWith(allowPrefix)||typeof fetcher!=='function')return false;
  try{
   const response=await fetcher(webhook,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:slackEscape(`${title}\n${body}`)}),signal:globalThis.AbortSignal.timeout(timeoutMs),redirect:'error'});
@@ -67,7 +64,7 @@ export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_S
 /** The hook entry: reads the input, sends what applies, and always resolves without output. */
 export async function runNotifyHook(stream,options={}){
  try{
-  const raw=await readHookInput(stream,{timeoutMs:options.readTimeoutMs??READ_TIMEOUT_MS});
+  const raw=await readHookInput(stream,{timeoutMs:options.readTimeoutMs??LATE_INPUT_WAIT_MS,untilJson:true});
   let input;try{input=JSON.parse(raw);}catch{return;}
   const text=notificationText(input,options.text);if(!text)return;
   await Promise.allSettled([osNotify(text,options.os),slackNotify(text,options.slack)]);

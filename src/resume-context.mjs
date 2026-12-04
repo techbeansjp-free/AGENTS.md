@@ -61,12 +61,16 @@ export function hookDirectory(input,fallback=process.cwd()){
  * Read the hook's stdin within `timeoutMs` and `maxBytes`: a Host that keeps stdin open must not hold the hook past
  * its deadline. Whatever arrived by then is returned; the stream is released so the process can exit.
  */
-export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT}={}){
+// A busy Host may write a hook's input seconds after starting it (#2063: an interactive session ended the notify hook
+// with no notification). The Notification/Stop and UserPromptSubmit hooks wait this long, and stop reading as soon as the
+// input is one whole JSON value, so a stdin the Host keeps open does not cost the full wait.
+export const LATE_INPUT_WAIT_MS=5000;
+export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJson=false}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
   const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();resolve(Buffer.concat(chunks).toString('utf8'));};
   const timer=setTimeout(finish,timeoutMs);
-  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);});
+  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);if(untilJson){try{JSON.parse(Buffer.concat(chunks).toString('utf8'));finish();}catch{/* not whole yet */}}});
   stream.on('end',finish);stream.on('error',finish);
  });
 }
