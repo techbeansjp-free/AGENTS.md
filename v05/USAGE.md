@@ -105,6 +105,14 @@ pathはproject root相対、`appliesTo`はglobではなく完全一致またはd
 
 任意：読取りのghの呼出し（`gh pr view`・`gh pr checks`・`gh search issues`）が承認確認で止まる場合、利用者は自分のHostの許可設定で、読取りに限って許可を選べる。`gh api`（前方一致の許可は書込みのmethodも通す）と、merge・release・push等の書込みは許可に含めない。ASCは利用者の設定を変更せず、この許可規則の効果は測定していない。
 
+任意：repositoryの委任の記録（`.agent-skill-chain/project/delegation.md`。規則は[委任の記録](../skills/asc/references/coordination.md#委任の記録)）で許可した操作がHostの承認確認で止まる場合、利用者は同じ範囲をHostの許可設定へ写せる。Claude Codeの例（merge・Issueの起票・PRのReady化を委任した場合。`.claude/settings.json`か`.claude/settings.local.json`）:
+
+```json
+{"permissions":{"allow":["Bash(gh pr merge *)","Bash(gh issue create *)","Bash(gh pr ready *)"]}}
+```
+
+Hostの許可は条件（必須CI・独立レビュー等）を判定しないため、条件はASCの規則が照合する。auto modeを使う場合は、その許可の設定（`autoMode`）にも同じ範囲を書ける（書式は使うClaude Codeの版の案内に従う。ASCでは確かめていない）。記録にない操作（release・`gh api`・push --force等）は写さない。`permissions.ask`・`permissions.deny`にした操作は、委任の記録があっても確認・拒否が優先される。記録を取り消し・縮小したら、写した許可も同じ範囲で外す。ASCは利用者のHost設定を書き換えない。
+
 `asc-v05 docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]`は、そのworktreeのcompose project（既定はdirectory名をcomposeの規則で正規化した名前）と`asc.worktree=<worktreeの実path>`（既定）のlabelを持つcontainer・volume・image・networkを読取り専用で調べ、種別ごとの削除候補と保持理由、`down`を行うべきかをJSONで返す。Dockerの`version`・`ls`・`inspect`だけを呼び、削除・停止・`down`は行わない。出力は削除許可ではない。build cacheは列挙しない。projectとworktreeのどちらのlabelも持たない資源は、project containerが使うものだけを常に保持として一覧する。`asc.worktree`等のlabelを持つcompose外のcontainerでも、running・paused・restartingのものは削除候補にせず保持とし、それが使う資源も保持する。`--output`は`worktree-verify`と同じくworktree外の新規fileにだけ書き、`down`前の記録に使う。Dockerが使えない・応答しない場合はexit 1で終了する。
 
 `asc-v05 merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]`は、GitHubのPRについてmerge直前に機械で観測できる項目（open・Draftでない、HEAD・baseの一致、`mergeStateStatus`、レビュー対象HEADとの一致かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkの全成功、strictなbaseではHEADがbaseを含むこと、未解決thread、記録された「常に許可」の取消しの定型行、closing keywordと関連付けの一覧）をJSONで返す。`--after-merge`はMERGED状態・merge commit・baseがそのcommitを含むこと・merge commitとPRのHEADのtreeの一致を読み戻す。`gh api`のGETとGraphQLのqueryだけを使い、merge・`update-branch`・CIの再実行は行わない。1項目でも成功でなければexit 2で、読めない・未完了・必須checkの未設定も失敗とする。`info`（closingの一覧、merge後のtreeの不一致等）と`not-applicable`は失敗に含めない。`BEHIND`やcancelledのcheckには次の手順を`next`に示す。出力はmergeの許可ではない。
