@@ -441,10 +441,10 @@ test('distribution inventory remains bounded after adding a second Host',t=>{
  assert.equal(fs.existsSync(path.join(f.work,asset)),false);
 });
 
-test('the inventory bound includes retained preimages as well as all seventeen registered Skills and optional assets',t=>{
+test('the inventory bound includes retained preimages as well as all seventeen registered Skills',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
- const bound=318,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
+ const bound=322,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
  assert.ok(active>=304&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
  const record='.agent-skill-chain/distribution.json';
  const retired=count=>JSON.stringify({schema:'asc-project-assets/v1',files:Object.fromEntries(Array.from({length:count},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))});
@@ -455,14 +455,23 @@ test('the inventory bound includes retained preimages as well as all seventeen r
  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(f.work,record))).files).length,bound);
 });
 
-test('explicit deliberation is distributed intact but never auto-registered',t=>{
+test('the deliberation reference reaches both Hosts through engineering-judgment; the retired optional Skill is removed on update (#2065)',t=>{
  const f=fixture(t);
  projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
- const optional='.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/';
- assert.equal(fs.readFileSync(path.join(f.work,optional,'agents/openai.yaml'),'utf8'),fs.readFileSync(path.join(f.pkg,'v05/optional-skills/model-deliberation/agents/openai.yaml'),'utf8'));
- assert.match(fs.readFileSync(path.join(f.work,optional,'agents/openai.yaml'),'utf8'),/allow_implicit_invocation: false/);
- for(const host of ['.agents','.claude'])assert.equal(fs.existsSync(path.join(f.work,host,'skills/model-deliberation')),false);
- assert.equal(fs.existsSync(path.join(f.work,'.agents/skills/tracker-issue-writing/SKILL.md')),true);
+ const reference='.agent-skill-chain/skills/engineering-judgment/references/deliberation.md';
+ assert.equal(fs.readFileSync(path.join(f.work,reference),'utf8'),fs.readFileSync(path.join(f.pkg,'skills/engineering-judgment/references/deliberation.md'),'utf8'));
+ for(const host of ['.agents','.claude']){
+  assert.equal(fs.existsSync(path.join(f.work,host,'skills/engineering-judgment/SKILL.md')),true);
+  assert.equal(fs.existsSync(path.join(f.work,host,'skills/model-deliberation')),false);
+ }
+ // A project installed before #2065 records the two optional assets; a normal update removes them while unedited.
+ const old='.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/';
+ const record=path.join(f.work,'.agent-skill-chain/distribution.json'),m=JSON.parse(fs.readFileSync(record,'utf8'));
+ for(const name of ['SKILL.md','agents/openai.yaml']){const file=path.join(f.work,old,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,name);m.files[old+name]=createHash('sha256').update(name).digest('hex');}
+ fs.writeFileSync(record,JSON.stringify(m));
+ assert.equal(projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true}).applied,true);
+ for(const name of ['SKILL.md','agents/openai.yaml'])assert.equal(fs.existsSync(path.join(f.work,old,name)),false,name);
+ assert.equal(Object.keys(JSON.parse(fs.readFileSync(record,'utf8')).files).some(name=>name.startsWith(old)),false);
 });
 
 function decomposeNames(directory){

@@ -647,17 +647,13 @@ Claude Code（`--register-claude-skill`で登録した利用先）では、`proj
 
 Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の少ないSkillから説明文を省いて名前だけにする。2.1.323の予算は、1M Contextのモデルで30,000文字、200k Contextのモデルで8,000文字だった。200k Contextのモデルでは、Claude Codeの同梱Skillの構成によって予算をわずかに超えて警告が出て、同梱Skillの説明文が省かれることがある。個人用Skillや同梱Skillがさらに増えると、ASCの説明文も省かれうる。1M Contextでは、どのSkillも使用回数0のとき個人用Skillがprojectに登録したSkillより先に説明文を残したため、個人用Skillが多い環境では未使用のASCの入口が名前だけになりうる。名前だけになると、開始・再開・レビューの依頼が別のSkillへ流れることがある。超過は`claude --debug`のログの`Skill listing over budget`で確かめる。`/context`のSkills行（予算付近の値）は目安で、超過が小さいと見分けられない。Skillごとの行は、説明文が省かれたかどうかと一致しない場合がある。利用者は設定で次を選べる：`skillListingBudgetFraction`（例：`0.02`）で予算を上げる（毎回のContextが増える）、使わない個人用・projectのSkillを`skillOverrides`で`"name-only"`にする（pluginのSkillには効かない）。2.1.323の1M Contextでは、どちらでも一覧の説明文が残ることを確かめた（200k Contextでは予算の変更だけ）。ASCはこれらの設定を変更しない。Codexの一覧は別の仕様である（公式資料・sourceでの確認で、実機では未測定）：既定でContextの2%、repo登録のSkillを個人用より先に残し、`skills.max_context_tokens`で変更する。Claude Codeの設定をCodexへ流用しない。
 
-### 明示依頼専用の協議手順（Codexへの任意導入）
+### 協議の手順
 
-複数モデル協議は通常の全Skill登録から除外している。必要な利用者だけが、同梱packageの `v05/optional-skills/model-deliberation/` 全体を、利用先の `.agents/skills/model-deliberation/` へ変更内容を確認して採用する。既存同名directoryがあれば上書きせず、本文とmetadataを照合する。`agents/openai.yaml` の `policy.allow_implicit_invocation: false` も含めて保持する。本文だけをコピーした登録は提供対象外である。
-
-Codexでは新しいsessionで `$model-deliberation` を明示選択する。自然文の協議依頼だけで起動しない場合は、この明示選択を行う。通常の設計依頼では自動選択しない設定であり、ファイルを直接指定する読取りまで権限機構として禁止するものではない。本文でも明示協議依頼を確認し、Agent起動を制限する。使用するCodex版で明示選択と非選択を実測してから採用する。[公式Skill設定](https://developers.openai.com/codex/skills/)を確認する。
-
-この任意directoryは `project-assets --register-skill` の登録対象ではなく、managed-runtime内の配布原本である。採用後の任意登録もproject-assetsの自動更新対象ではない。更新時は元の配布原本と採用先を比較し、policyを落とさない。Claude Codeや他Hostの登録への変換は本提供方法では扱わない。未確認のHostで明示限定を保証したとはしない。
+後から変えにくい決定の協議と、利用者が明示した複数モデルの協議の手順は、`engineering-judgment`のreference（`skills/engineering-judgment/references/deliberation.md`）にあり、通常のSkill登録で届く。別のSkillの任意導入は不要である。以前の版で`.agents/skills/model-deliberation/`へ任意に採用したdirectoryは利用者の所有で、ASCは更新・削除しない。残すと、Codexで`$model-deliberation`を明示選択したときに旧手順が使われるため、不要なら利用者が削除する。
 
 ## 変更の直前に当てはまるASCの案内を示す（Claude Codeでは導入時に既定で登録）
 
-`edit-context --hook`は、Claude CodeのPreToolUse hookとして、sessionで次のうち最初に起きたものの直前に、そのpathに当てはまるASCの案内の節（`skills/asc/references/implementation.md`の1節の全文）を差し込む。
+`edit-context --hook`は、Claude CodeのPreToolUse hookとして、sessionで次の操作の直前に、そのpathに当てはまるASCの案内の節（`skills/asc/references/implementation.md`の節の全文。当てはまる節が複数あればすべて）を差し込む。後の操作では、まだ示していない節だけを足す（下記）。
 
 - Edit・Write・MultiEdit・NotebookEditでの編集（pathは編集するfile）。
 - BashでのASCの`start`の実行（pathは`--path`の値。`--path`が無ければ既定の節）。
@@ -665,7 +661,7 @@ Codexでは新しいsessionで `$model-deliberation` を明示選択する。自
 
 当てはまる節をすべて示す。どの変更にも「実装と検証の実行」、文書だけでない変更には「変更前の確認」（sessionで1回）、テストのpathには「テストを足すとき」、migration・SQL・DBのschema・保存処理・ORMのmodel/entity・serializerのpathには「保存済みデータの形を変えるとき」、UI・API（GraphQL・OpenAPIの定義を含む）・永続化（保存の節のpathを含む）・入力境界のpathには「業務操作を単位にした実装と完了」を足す（テストと文書のpathは保存・境界の節に数えない。依存の定義・build fileは文書に数えない）。各節は3,000 B以内であることを試験で確かめている。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。subagentの呼出し（hookの入力の`agent_id`）は、そのsubagentごとに1回示す（subagentは親と別のContextを持つため）。Bashの`start`以外で最初に示すときは、ASCの手順の所在（`.agent-skill-chain/skills/asc/SKILL.md`）を1行添える（Issue・PRの語の無い短い変更依頼で本文に届いていない場合の補い。subagentには添えない）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。[再帰削除の判定](#取り返しのつかない再帰削除を止める)のほかはtoolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は、最初の書込みで約4.2 KB（共通の節と全般の節。文書だけなら約3.3 KB）、UIのpathを含むと約6.9 KB、migrationを含むと約7.9 KB。後の書込みでは、まだ示していない種類の節だけを足す（1回の書込みで約0.9 KBから、残りの節すべてで約6 KBまで）。sessionの合計は多くて約9.4 KB（5節すべて）。当てはまらない依頼、つまり書込みも`start`も無い依頼では0。Codexには対応しない（Codexは測定で本文とreferenceを読んでいた）。
 
-**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。commandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。
+**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
 
 ```json
 {"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :","timeout":10}]}]}}
@@ -722,6 +718,57 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
 merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。以前の版の`merge-guard --hook`は現在提供していないため、登録済みなら利用者の`.claude/settings.json`から手で外す。
+
+## 止まったことを通知する
+
+長い作業を任せている間に、Agentが確認待ち・入力待ち・応答の終了で止まったことを、画面を見に行かなくても知るための任意のhookである。`notify --hook`をClaude Codeの`Notification`と`Stop`に登録すると、OSの通知（macOSは`osascript`、Linuxは`notify-send`。無ければ何もしない）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
+
+- 既定では外へ何も送らない。Slackにも送りたい場合は、設定できる人が環境変数`ASC_NOTIFY_SLACK_WEBHOOK`にSlackのincoming webhookのURL（`https://hooks.slack.com/`で始まるもの）を設定する。URLは秘密として扱い、repositoryや設定fileに書かない。
+- sessionを止めない。入力の誤り、通知の仕組みが無い、network失敗のどれでも、出力なしで終了コード0で終わる（`Stop` hookが2で終わるとモデルが止まらなくなるため）。
+- 費用：1回の起動で約0.6秒（`bin/asc-v05.mjs`経由、macOS、5回）。`Stop`は応答の終わりごとに動く。
+- 確認待ちで止まらない設定（`permissions.allow`・auto mode）が多いほど確認待ちの通知は減る。確認つきにした操作（`permissions.ask`）で止まったときに知らせるのが主な用途である。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"Notification":[{"matcher":"permission_prompt|idle_prompt|elicitation_dialog","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}]}}
+```
+
+既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。登録は任意で、`project-assets`はこのhookを登録しない（既定で足すのは変更の直前の案内のhookだけ）。ASCを`uninstall`した後はこのhookのcommandが失敗するので、手で足した項目も取り除く。
+
+| 確認した版 | 確かめたこと | 未確認 |
+| --- | --- | --- |
+| Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
+
+Codexには対応しない。
+
+## 秘密の値を送らない・読ませない
+
+ASCの規則（[実装の案内](../skills/asc/references/implementation.md)）では、Agentは秘密の値を名前（環境変数名・パスワードマネージャーの項目名）で扱い、利用者に値を求めず、値を表示しない。登録しない利用者にはこの規則だけが効く。利用者がうっかり貼る・Agentが読んでしまう経路を減らすには、次の設定を任意で登録する。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。既存の`hooks`・`permissions`がある場合は各配列へ追加し、他の設定を消さない。
+
+(a) 入力を送信前に止めるhook：`secret-guard --hook`をClaude Codeの`UserPromptSubmit`に登録すると、入力に次の形があれば送信を止め、種類だけを示す（値は出さない）。秘密鍵の見出し、AWSのアクセスキー（`AKIA`・`ASIA`）、GitHubのtoken（`ghp_`等・`github_pat_`）、Slackのtoken（`xoxb-`等）、`sk-`で始まるAPIキー、`Authorization: Basic`・`Bearer`の値、URL内の`利用者:password@`、`password=`・`api_key=`・`token=`等の代入（値が`$変数`・`${...}`・`<...>`・`****`・`process.env`等か6文字未満なら止めない）。
+
+- **止めても、sessionの名前の生成には送られ得る**：Claude Code 2.1.323の`claude -p`で、止めた入力の内容を要約した表題がsessionに付いた（下の表。対話モード・VS Codeは未確認）。本物の値を貼った場合は、止まっても発行し直す。
+- 検知はlocalの正規表現だけで、外へ送らない。検知以外（入力の誤り・読取りの失敗を含む）は出力なしで終了コード0で、入力を通す。
+- 費用：1回の起動で約0.65秒（`bin/asc-v05.mjs`経由、macOS、5回）。入力を送るごとに動く。
+- 誤検知なら、該当部分を伏せるか書き換えて送り直す。
+
+(b)・(c) 秘密fileの読取りと値を表示するBashを禁じる権限設定：`permissions.deny`は確認なしの設定（`permissions.allow`・auto mode）より優先される。`Bash(echo $*)`は`echo $PATH`等の無害な表示も止める。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" secret-guard --hook","timeout":10}]}]},
+ "permissions":{"deny":["Read(./.env)","Read(./.env.*)","Bash(printenv)","Bash(printenv *)","Bash(env)","Bash(cat .env)","Bash(cat .env*)","Bash(echo $*)","Bash(echo \"$*)"]}}
+```
+
+(d) commit前の秘密検査：[gitleaks](https://github.com/gitleaks/gitleaks)等を、Gitのpre-commit hookやpre-commit frameworkで、stageした変更に対して動かす（例：`gitleaks git --pre-commit --staged --redact`）。CIでも同じ検査を動かすと、hookを入れていない人のcommitも検査できる。ASCは導入しない。
+
+| 確認した版 | 確かめたこと | 未確認 |
+| --- | --- | --- |
+| Claude Code 2.1.323（macOS、`claude -p`、使い捨てのfixture project） | (a) AWSのアクセスキーの形を含む入力で`UserPromptSubmit operation blocked by hook`と種類が表示され、sessionの記録に利用者の発言とモデルの応答が無かった（会話のモデルには送られていない）。ただし、sessionの名前の自動生成には入力が送られた（記録の表題が入力の内容を要約したものになり、費用の記録にAPIの呼出しがあった）。止めた入力は端末の表示（`Original prompt:`）とlocalのsessionの記録に残る。よって、Anthropicへ一切送られないことは保証できない。(b) Readの`.env`、Grepでの`.env`の検索、Bashの`cat .env`・`grep . .env`が拒否され、`note.txt`は読めた。(c) `printenv 名前`・`env`が拒否された。`echo $名前`は`Bash(echo $*)`を足すまで実行され、足した後は拒否、`echo hello`・`ls`は実行された。すり抜けた例：`node -e 'console.log(process.env.名前)'`、`bash -c printenv`。誤検知の例（hookの検知関数で確認）：文書の例の`token=abcdef123456`、`https://user:example@localhost/`、AWSの文書の例のキー。すり抜ける例（同）：日本語の文の「パスワードは〜です」、引用符の無いYAMLの`password: 値`、分割した値、base64にした値、6文字未満の値、JWT。4 MiBを超える入力は読まずに通す（設計） | 対話モード・VS Code拡張での表示と入力欄の扱い、sessionの名前の生成を止める設定、subdirectoryの`.env`、IDEで開いているfileの名前・選択範囲の送信、gitleaks（試していない）。スクリーンショット・画像に写った値は止められない |
+
+Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 

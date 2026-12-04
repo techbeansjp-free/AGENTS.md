@@ -7,6 +7,10 @@ import {spawnSync} from 'node:child_process';
 // The PreToolUse hook (#2039) runs on every Bash call: it runs in this process (no second Node, no CLI imports) and never
 // fails the tool (no output and exit 0 on any error, also a missing or mismatched runtime).
 const editHook=process.argv.length===4&&process.argv[2]==='edit-context'&&process.argv[3]==='--hook';
+// The Notification/Stop hook (#2063) must not fail the session either: same in-process path, exit 0 on any error.
+const notifyHook=process.argv.length===4&&process.argv[2]==='notify'&&process.argv[3]==='--hook';
+// The UserPromptSubmit hook (#2073) blocks only on a detection; any error lets the prompt through.
+const secretGuardHook=process.argv.length===4&&process.argv[2]==='secret-guard'&&process.argv[3]==='--hook';
 try {
  const location=fileURLToPath(import.meta.url);
  const pin=JSON.parse(fs.readFileSync(new URL('../runtime.json',import.meta.url),'utf8'));
@@ -28,9 +32,11 @@ try {
  if(pkg.name!=='agent-skill-chain'||pkg.version!==pin.version)throw Error(`ASC runtime version mismatch: required ${pin.version}, found ${pkg.version}`);
  if(fs.realpathSync(cli)!==fs.realpathSync(path.join(path.dirname(manifest),'bin/asc-v05.mjs')))throw Error('ASC_CLI must identify the installed package CLI');
  if(editHook){const {runEditContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/edit-context.mjs')).href);await runEditContextHook(process.stdin);}
+ else if(notifyHook){const {runNotifyHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/notify.mjs')).href);await runNotifyHook(process.stdin);}
+ else if(secretGuardHook){const {runSecretGuardHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/secret-guard.mjs')).href);await runSecretGuardHook(process.stdin);}
  else{
  const result=spawnSync(process.execPath,[cli,...process.argv.slice(2)],{stdio:'inherit',env:process.env});
  if(result.error)throw result.error;
  process.exitCode=result.status ?? 1;
  }
-}catch(error){if(editHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}
+}catch(error){if(editHook||notifyHook||secretGuardHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}

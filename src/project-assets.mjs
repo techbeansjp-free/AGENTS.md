@@ -46,13 +46,20 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // (from 305, the v0.5.64-v0.5.66 value), keeping the 8-preimage reserve it had, so a record that also keeps the
 // retired src/repository-facts.mjs stays valid (#1727). The Claude review agent definition (#1993) brings the active
 // count back to 305 with both Hosts, inside the same bound and reserve. #2003 K4 adds src/post-merge-check.mjs: 314.
-// #2039 adds src/guidance-section.mjs, src/bash-writes.mjs and src/edit-context.mjs: 317. #2075 adds src/delete-guard.mjs: 318.
-const maxAssets=318;
+// #2039 adds src/guidance-section.mjs, src/bash-writes.mjs and src/edit-context.mjs: 317.
+// #1976 added skills/project-foundation/references/ui-dependencies.md without raising the bound, and #2061 adds
+// skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
+// #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
+// #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
+// #2075 adds src/delete-guard.mjs: 322.
+const maxAssets=322;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
-const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json'];
+// v05/optional-skills/model-deliberation/ (SKILL.md, agents/openai.yaml) was folded into
+// skills/engineering-judgment/references/deliberation.md by #2065.
+const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml'];
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;
@@ -561,10 +568,14 @@ export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaul
    else{
     // Written whole beside the file and renamed over it: a failed write never leaves half a JSON file.
     const temp=path.join(path.dirname(target),`.settings.json.asc-${process.pid}`);
-    fs.writeFileSync(temp,after,{flag:'wx',mode:current.mode});
-    // The create mode is masked by the umask: restore the original mode before the rename. Only the temp file this
-    // call created is removed on a failure.
-    try{fs.chmodSync(temp,current.mode);unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);}catch(error){fs.rmSync(temp,{force:true});throw error;}
+    // Created exclusively first (an existing file is never taken over or removed); from then on this call owns the
+    // temp file and removes it on any failure, including a write that stops part way (ENOSPC etc.).
+    const fd=fs.openSync(temp,'wx',current.mode);
+    try{
+     try{fs.writeFileSync(fd,after);}finally{fs.closeSync(fd);}
+     // The create mode is masked by the umask: restore the original mode before the rename.
+     fs.chmodSync(temp,current.mode);unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);
+    }catch(error){fs.rmSync(temp,{force:true});throw error;}
    }
    demand(sameBytes(read(repo,EDIT_HOOK_PATH),after),'Edit hook removal verification failed');
   }

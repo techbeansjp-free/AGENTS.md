@@ -1,4 +1,4 @@
-<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧、候補と既存の決裁の照合）。採否・評価・試作・製品変更なし -->
+<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧、候補と既存の決裁の照合、不採用・現行維持とした16件の再検討）。採否・評価・試作・製品変更なし -->
 # #1991 現状整理：外部26 SkillとASCの照合（0 USD）
 
 #1987の判断確定前にIssueが許す範囲だけを行った資料整理。範囲の確認：[#1987のコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1987#issuecomment-7397709286)の「#1991」節（外部repoの対象commit・licenseの固定と、26 SkillとASCの照合表）。有料評価・試作・製品変更・採否判断・既存Issue本文の変更はしていない。
@@ -38,6 +38,7 @@
 - [gaps.md](gaps.md)：不足の候補一覧（採否未決定）。
 - [source-pin.json](source-pin.json)：対象版・license・digest・26 SkillのSKILL.md digest。
 - [decision-check.md](decision-check.md)：G01〜G21と既存の決裁の照合（#1987後、0 USD）。既決7・既存Issue3・残る候補11、関門1に記録のある候補はG02・G06の2件。
+- [reconsider.md](reconsider.md)：不採用・現行維持とした16件（既決7・関門1不通過9）を、ownerの命題（速い・高品質・場面に見合うtoken・止まらない・伴走）と#2056の場面で届ける前提で再検討（0 USD、Fable＋Codexと協議）。採る4・条件付き5・維持7、本文案と置き場所・量・#2056への届け方の提案。
 
 ## 限界・未実施
 
