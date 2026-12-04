@@ -219,8 +219,9 @@ test('the record\'s issue-filing lines marked to be done without asking are summ
 test('only an operation that is issue filing itself is summarized; other operations that mention filing are counted',()=>{
  const summary=markedFiling(['- Issueの起票とPRのmerge（聞かずに行う）: 必須CIが成功したとき','- 起票しない一括close（聞かずに行う）: 常に',
   '- 残件の起票（聞かずに行う）: 残件を見つけたら','- **Issueの起票**（聞かずに行う）: 実在の不具合','- 起\u200b票（聞かずに行う）: ゼロ幅の文字を含む',
-  '- ~~Issueの起票~~（聞かずに行う）: 取り消した行','- Issueの起票（聞かずに行う）、PRのmerge（聞かずに行う）: 2つ目の印'].join('\n'));
- assert.deepEqual(summary,{filing:['Issueの起票: 「実在の不具合」','起票: 「ゼロ幅の文字を含む」'],others:5});
+  '- ~~Issueの起票~~（聞かずに行う）: 取り消した行','- Issueの起票（聞かずに行う）、PRのmerge（聞かずに行う）: 2つ目の印','- **~~Issueの起票~~**（聞かずに行う）: 強調の中の取消し線',
+  '- ```text','  - Issueの起票（聞かずに行う）: リストの中のコードの例','  ```'].join('\n'));
+ assert.deepEqual(summary,{filing:['Issueの起票: 「実在の不具合」','起票: 「ゼロ幅の文字を含む」'],others:6});
  const git=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':'- Issueの起票とPRのmerge（聞かずに行う）: 必須CIが成功したとき\n'}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'}:{status:0,stdout:''};
  const text=resumeContext('/w',{git});
  assert.doesNotMatch(text,/PRのmerge/);assert.doesNotMatch(text,/聞かずにIssueを起票/);

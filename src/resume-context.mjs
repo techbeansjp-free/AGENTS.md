@@ -49,10 +49,13 @@ export function markedFiling(record){
    else{const start=rest.indexOf('<!--');if(start<0){line+=rest;break;}line+=rest.slice(0,start);rest=rest.slice(start+4);comment=true;}
   }
   const item=/^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line.trim());
+  // A fence may open inside a list item ("- ```"): what follows up to its close is code, not items.
+  const inner=item&&/^(`{3,}|~{3,})(.*)$/.exec(item[1]);
+  if(inner&&!(inner[1][0]==='`'&&inner[2].includes('`'))){fence=inner[1];continue;}
   if(!item||!item[1].includes(MARK))continue;
   const at=item[1].indexOf(MARK),operation=operationOf(item[1].slice(0,at)),condition=item[1].slice(at+MARK.length).replace(/^\s*[:：]\s*/,'');
   // A struck-through item (~~...~~) is not in force, and a second mark on the line means it names more than filing.
-  const struck=/^\s*~~/.test(item[1]),again=condition.includes(MARK);
+  const struck=item[1].slice(0,at).includes('~~'),again=condition.includes(MARK);
   if(FILING.test(operation)&&!struck&&!again)filing.push(`${operation}: 「${oneLine(condition)}」`);else others++;
  }
  return {filing,others};
