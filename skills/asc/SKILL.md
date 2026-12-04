@@ -35,7 +35,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 進行役は元要求・契約・範囲・依存から割り当て、実装と既存テストの詳細調査は担当へ任せる。割当てが明確なら依頼文のためだけに全文を先読みせず、所在と未解決の問いを渡す。分担・共有設計・指摘・競合・統合失敗の判断に必要な箇所は進行役も確認し、不明な影響は読取りを広げる。自分が実装する変更と独立Reviewerにはこの分担を適用しない。
 
-実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える・機能を消す場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。
+実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える・機能を消す場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。秘密の値は[名前で扱う](references/implementation.md#秘密の値の扱い)。
 
 ASC配布版の更新依頼では、[作業場所の手順](references/workspace.md#asc配布版の更新を依頼されたとき)を読み、利用先・導入版・競合・更新後の入口を確認する。通常作業へ更新を追加しない。
 

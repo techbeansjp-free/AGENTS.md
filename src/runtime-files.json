@@ -51,6 +51,7 @@
   "src/bash-writes.mjs",
   "src/edit-context.mjs",
   "src/notify.mjs",
+  "src/secret-guard.mjs",
   "src/spec-check.mjs",
   "src/unit-candidate.mjs",
   "src/unit-thread.mjs",

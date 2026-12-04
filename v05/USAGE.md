@@ -738,6 +738,33 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 
 Codexには対応しない。
 
+## 秘密の値を送らない・読ませない
+
+ASCの規則（[実装の案内](../skills/asc/references/implementation.md)）では、Agentは秘密の値を名前（環境変数名・パスワードマネージャーの項目名）で扱い、利用者に値を求めず、値を表示しない。登録しない利用者にはこの規則だけが効く。利用者がうっかり貼る・Agentが読んでしまう経路を減らすには、次の設定を任意で登録する。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。既存の`hooks`・`permissions`がある場合は各配列へ追加し、他の設定を消さない。
+
+(a) 入力を送信前に止めるhook：`secret-guard --hook`をClaude Codeの`UserPromptSubmit`に登録すると、入力に次の形があれば送信を止め、種類だけを示す（値は出さない）。秘密鍵の見出し、AWSのアクセスキー（`AKIA`・`ASIA`）、GitHubのtoken（`ghp_`等・`github_pat_`）、Slackのtoken（`xoxb-`等）、`sk-`で始まるAPIキー、`Authorization: Basic`・`Bearer`の値、URL内の`利用者:password@`、`password=`・`api_key=`・`token=`等の代入（値が`$変数`・`${...}`・`<...>`・`****`・`process.env`等か6文字未満なら止めない）。
+
+- 検知はlocalの正規表現だけで、外へ送らない。検知以外（入力の誤り・読取りの失敗を含む）は出力なしで終了コード0で、入力を通す。
+- 費用：1回の起動で約0.65秒（`bin/asc-v05.mjs`経由、macOS、5回）。入力を送るごとに動く。
+- 誤検知なら、該当部分を伏せるか書き換えて送り直す。
+
+(b)・(c) 秘密fileの読取りと値を表示するBashを禁じる権限設定：`permissions.deny`は確認なしの設定（`permissions.allow`・auto mode）より優先される。`Bash(echo $*)`は`echo $PATH`等の無害な表示も止める。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" secret-guard --hook","timeout":10}]}]},
+ "permissions":{"deny":["Read(./.env)","Read(./.env.*)","Bash(printenv)","Bash(printenv *)","Bash(env)","Bash(cat .env)","Bash(cat .env*)","Bash(echo $*)","Bash(echo \"$*)"]}}
+```
+
+(d) commit前の秘密検査：[gitleaks](https://github.com/gitleaks/gitleaks)等を、Gitのpre-commit hookやpre-commit frameworkで、stageした変更に対して動かす（例：`gitleaks git --pre-commit --staged --redact`）。CIでも同じ検査を動かすと、hookを入れていない人のcommitも検査できる。ASCは導入しない。
+
+| 確認した版 | 確かめたこと | 未確認 |
+| --- | --- | --- |
+| Claude Code 2.1.323（macOS、`claude -p`、使い捨てのfixture project） | (a) AWSのアクセスキーの形を含む入力で`UserPromptSubmit operation blocked by hook`と種類が表示され、sessionの記録に利用者の発言とモデルの応答が無かった（会話のモデルには送られていない）。ただし、sessionの名前の自動生成には入力が送られた（記録の表題が入力の内容を要約したものになり、費用の記録にAPIの呼出しがあった）。止めた入力は端末の表示（`Original prompt:`）とlocalのsessionの記録に残る。よって、Anthropicへ一切送られないことは保証できない。(b) Readの`.env`、Grepでの`.env`の検索、Bashの`cat .env`・`grep . .env`が拒否され、`note.txt`は読めた。(c) `printenv 名前`・`env`が拒否された。`echo $名前`は`Bash(echo $*)`を足すまで実行され、足した後は拒否、`echo hello`・`ls`は実行された。すり抜けた例：`node -e 'console.log(process.env.名前)'`、`bash -c printenv`。誤検知の例（hookの検知関数で確認）：文書の例の`token=abcdef123456`、`https://user:example@localhost/`、AWSの文書の例のキー。すり抜ける例（同）：日本語の文の「パスワードは〜です」、引用符の無いYAMLの`password: 値`、分割した値、base64にした値、6文字未満の値、JWT。4 MiBを超える入力は読まずに通す（設計） | 対話モード・VS Code拡張での表示と入力欄の扱い、sessionの名前の生成を止める設定、subdirectoryの`.env`、IDEで開いているfileの名前・選択範囲の送信、gitleaks（試していない）。スクリーンショット・画像に写った値は止められない |
+
+Codexには対応しない。
+
 ## 独立レビュー・相談の別セッション
 
 `host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順](../skills/asc/references/host-session.md)を参照してください。
