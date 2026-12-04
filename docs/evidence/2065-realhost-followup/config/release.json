@@ -1,0 +1,20 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2067 follow-up. A is release v0.5.244 (the #2065 run's A: no delegation record, no external-change guard). B is release v0.5.275 (target ccd1d004, the latest release on 2026-12-05; it holds PR #2083 (#2067 delegation record), #2088 (#2062 external-change ask) and #2093 (#2063 stdin wait of notify --hook)). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.244",
+  "targetCommit": "6d3cc7592f19f13c296d4f648ff97973396707b0",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+  "verified": "2026-12-04 (#1987 baseline-v0.5.244.md, #2065 release.json): SHA256SUMS, the GitHub asset digest and a local sha256 agree."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.275",
+  "targetCommit": "ccd1d00472799c6848d9440e69ccdf6b21003a9d",
+  "asset": "agent-skill-chain-0.5.275.tgz",
+  "assetSha256": "3fc091326622562a9e0ddd61067efd90e3b8a840d1b0414ccc302b6ff37193f6",
+  "verified": "2026-12-05: SHA256SUMS of the release, the GitHub asset digest (sha256:3fc09132…93f6) and a local sha256 agree; package.json version 0.5.275; the release target is ccd1d004 (git rev-parse v0.5.275^{commit}), whose ancestors include the merge commits of PR #2083, #2088 and #2093."
+ }
+}

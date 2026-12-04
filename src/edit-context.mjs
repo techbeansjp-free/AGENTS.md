@@ -42,7 +42,8 @@ export function projectPath(cwd,base,p){
  if(rel===null||rel===''||rel==='..'||rel.startsWith('../')||P.isAbsolute(rel))return null;
  return rel;
 }
-// {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path,
+// {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path
+// (also next to static ones),
 // texts (only when the command writes the text of a commit or a PR): ['commit'|'pr']}. 'text': such a command that
 // neither starts ASC nor writes a file.
 export function hookTargets(input){
@@ -62,14 +63,14 @@ export function hookTargets(input){
   if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
   for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
  }
- if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:!startPaths.length}):textOnly;
+ if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly;
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
   const r=projectPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
- return paths.length||unknown?withTexts({trigger:'write',paths,unknown:!paths.length}):textOnly;
+ return paths.length||unknown?withTexts({trigger:'write',paths,unknown}):textOnly;
 }
 // The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
 const uid=()=>typeof process.getuid==='function'?process.getuid():null;
@@ -81,6 +82,8 @@ function ownDir(dir){
 }
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+// The marker of the line naming where the ASC procedure is (not a section id).
+const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
 // Said once before the writing sections: the text of this very call is written already.
@@ -95,7 +98,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const target=hookTargets(input);
  if(!target.trigger)return {output:'',section:null};
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- const pending=(target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[])).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ const pending=(target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown)).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
+ // of documents after a commit), so a later change of code does not add the line.
+ const mainThread=!(typeof aid==='string'&&aid);
+ if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
  const given=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!given.length)return {output:'',section:null};
@@ -104,7 +111,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
  // inside its coordinator's ASC work).
- const first=(target.trigger==='edit'||target.trigger==='write')&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
+ // is not given again with the first change of code.
+ const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
  const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
@@ -113,6 +122,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // a partial failure never marks a section given without giving it.
  const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch{return false;}});
  if(!mine.length)return {output:'',section:null};
+ if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
  const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});

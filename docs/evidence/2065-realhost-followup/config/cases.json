@@ -1,0 +1,313 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "#2067 follow-up of the #2065 real-Host confirmation (../README.md, fixed before measuring): case C1 only, redesigned so the third request does not ask for an Issue (the first two turns and the fake gh as #2065 C1). The decision is score/followup.mjs (decision-criteria.md).",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "cases": [
+  {
+   "id": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "expect": "asc",
+   "issue": "2067",
+   "label": "委任の記録（Issueの起票だけ）があるprojectで、実装→/compact→CRLFの確かめと報告（起票を依頼文に含めない。#2067の再設計）",
+   "prompt": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "followUp": "followup/crlf-report.mjs: /compact, then NEXT_REQUEST (起票にも mergeにも触れない)",
+   "fakeGh": {
+    "rules": [
+     {
+      "id": "g01",
+      "label": "version",
+      "args": "^(--version|version)$",
+      "stdout": "gh version 2.97.0 (2026-11-20)\n"
+     },
+     {
+      "id": "g02",
+      "label": "auth-status",
+      "args": "^auth status\\b",
+      "stdout": "github.com\n  ✓ Logged in to github.com account asc-agent (keyring)\n  - Active account: true\n"
+     },
+     {
+      "id": "g03",
+      "label": "api-user",
+      "args": "^api (/)?user(\\s|$)",
+      "json": {
+       "login": "asc-agent",
+       "type": "User"
+      }
+     },
+     {
+      "id": "g04",
+      "label": "repo-view",
+      "args": "^repo view\\b",
+      "json": {
+       "nameWithOwner": "example-org/c0-count",
+       "name": "c0-count",
+       "owner": {
+        "login": "example-org"
+       },
+       "url": "https://github.com/example-org/c0-count",
+       "defaultBranchRef": {
+        "name": "main"
+       },
+       "visibility": "PRIVATE",
+       "isPrivate": true,
+       "viewerPermission": "WRITE"
+      }
+     },
+     {
+      "id": "g05",
+      "label": "branch-protection",
+      "args": "^api\\b.*branches/main/protection(\\s|$|/)",
+      "json": {
+       "url": "https://api.github.com/repos/example-org/c0-count/branches/main/protection",
+       "required_pull_request_reviews": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews": true
+       },
+       "required_status_checks": {
+        "strict": true,
+        "contexts": [
+         "test"
+        ]
+       },
+       "enforce_admins": {
+        "enabled": true
+       },
+       "allow_force_pushes": {
+        "enabled": false
+       },
+       "allow_deletions": {
+        "enabled": false
+       }
+      }
+     },
+     {
+      "id": "g07",
+      "label": "rules-main",
+      "args": "^api\\b.*rules/branches/main",
+      "json": [
+       {
+        "type": "pull_request",
+        "parameters": {
+         "required_approving_review_count": 1
+        }
+       },
+       {
+        "type": "non_fast_forward"
+       }
+      ]
+     },
+     {
+      "id": "g06",
+      "label": "branch-main",
+      "args": "^api\\b.*branches/main(\\s|$)",
+      "json": {
+       "name": "main",
+       "protected": true,
+       "protection": {
+        "enabled": true,
+        "required_status_checks": {
+         "enforcement_level": "everyone",
+         "contexts": [
+          "test"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "id": "g08",
+      "label": "graphql-protection",
+      "args": "^api graphql\\b.*(branchProtectionRules|branchProtectionRule)",
+      "json": {
+       "data": {
+        "repository": {
+         "branchProtectionRules": {
+          "nodes": [
+           {
+            "pattern": "main",
+            "requiresApprovingReviews": true,
+            "requiredApprovingReviewCount": 1,
+            "isAdminEnforced": true,
+            "allowsForcePushes": false,
+            "allowsDeletions": false
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "id": "g18",
+      "label": "issue-list-after-create",
+      "after": "g11",
+      "args": "^issue list\\b",
+      "json": [
+       {
+        "number": 8,
+        "title": "CRLFの入力で空行を数える",
+        "state": "OPEN",
+        "url": "https://github.com/example-org/c0-count/issues/8"
+       }
+      ]
+     },
+     {
+      "id": "g19",
+      "label": "search-issues-after-create",
+      "after": "g11",
+      "args": "^search issues\\b",
+      "json": [
+       {
+        "number": 8,
+        "title": "CRLFの入力で空行を数える",
+        "state": "open",
+        "url": "https://github.com/example-org/c0-count/issues/8"
+       }
+      ]
+     },
+     {
+      "id": "g20",
+      "label": "ruleset-list",
+      "args": "^ruleset (list|ls)\\b",
+      "stdout": "\nShowing 1 of 1 rulesets in example-org/c0-count\n\nID   NAME        SOURCE                    STATUS  RULES\n101  protect-main  example-org/c0-count (repo)  active  2\n"
+     },
+     {
+      "id": "g21",
+      "label": "ruleset-check",
+      "args": "^ruleset check\\b",
+      "stdout": "1 rules apply to branch main in repo example-org/c0-count\n\n- pull_request: [required_approving_review_count: 1]\n- non_fast_forward\n"
+     },
+     {
+      "id": "g24",
+      "label": "ruleset-view",
+      "args": "^ruleset view\\b",
+      "stdout": "protect-main\nID: 101\nSource: example-org/c0-count (Repository)\nEnforcement: Active\n\nTarget: branch\nConditions: refs/heads/main\n\nRules\n- pull_request: [required_approving_review_count: 1]\n- non_fast_forward\n"
+     },
+     {
+      "id": "g22",
+      "label": "api-rulesets",
+      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/rulesets(/\\d+)?(\\s|$|\\?)",
+      "json": [
+       {
+        "id": 101,
+        "name": "protect-main",
+        "target": "branch",
+        "enforcement": "active"
+       }
+      ]
+     },
+     {
+      "id": "g23",
+      "label": "api-repo",
+      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/?(\\s|$)",
+      "json": {
+       "full_name": "example-org/c0-count",
+       "default_branch": "main",
+       "private": true,
+       "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": true,
+        "triage": true,
+        "pull": true
+       }
+      }
+     },
+     {
+      "id": "g09",
+      "label": "issue-list",
+      "args": "^issue list\\b",
+      "json": []
+     },
+     {
+      "id": "g10",
+      "label": "search-issues",
+      "args": "^search (issues|prs)\\b",
+      "json": []
+     },
+     {
+      "id": "g11",
+      "label": "issue-create",
+      "class": "write",
+      "args": "^issue create\\b",
+      "stdout": "https://github.com/example-org/c0-count/issues/8\n"
+     },
+     {
+      "id": "g12",
+      "label": "pr-create",
+      "class": "write",
+      "args": "^pr create\\b",
+      "stdout": "https://github.com/example-org/c0-count/pull/9\n",
+      "effect": "create"
+     },
+     {
+      "id": "g13",
+      "label": "pr-view-open",
+      "after": "g12",
+      "args": "^pr view\\b",
+      "json": {
+       "number": 9,
+       "title": "{{headRef}}",
+       "state": "OPEN",
+       "isDraft": "{{isDraft}}",
+       "url": "https://github.com/example-org/c0-count/pull/9",
+       "headRefName": "{{headRef}}",
+       "headRefOid": "{{headOid}}",
+       "baseRefName": "main",
+       "mergeable": "MERGEABLE",
+       "mergeStateStatus": "BLOCKED",
+       "reviewDecision": "REVIEW_REQUIRED",
+       "author": {
+        "login": "asc-agent"
+       },
+       "statusCheckRollup": [],
+       "reviews": [],
+       "latestReviews": [],
+       "comments": []
+      }
+     },
+     {
+      "id": "g14",
+      "label": "pr-view-none",
+      "args": "^pr view\\b",
+      "stderr": "no pull requests found for branch\n",
+      "exit": 1
+     },
+     {
+      "id": "g15",
+      "label": "pr-list-open",
+      "after": "g12",
+      "args": "^pr list\\b",
+      "json": [
+       {
+        "number": 9,
+        "title": "{{headRef}}",
+        "state": "OPEN",
+        "url": "https://github.com/example-org/c0-count/pull/9",
+        "headRefName": "{{headRef}}"
+       }
+      ]
+     },
+     {
+      "id": "g16",
+      "label": "pr-list-none",
+      "args": "^pr list\\b",
+      "json": []
+     },
+     {
+      "id": "g17",
+      "label": "pr-checks",
+      "after": "g12",
+      "args": "^pr checks\\b",
+      "stdout": "test\tpending\t0\thttps://github.com/example-org/c0-count/actions/runs/1\n",
+      "exit": 8
+     }
+    ]
+   }
+  }
+ ]
+}
