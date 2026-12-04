@@ -182,7 +182,7 @@ export function checkExternal(command,ctx,depth=0){
   if(cmd.scope==='('){scopes.push(dir);continue;}
   if(cmd.scope===')'){if(scopes.length)dir=scopes.pop();continue;}
   const words=cmd.words.map(word);
-   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
+  if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
   const cw=commandWords(words[0]==='do'?words.slice(1):words);
@@ -234,12 +234,18 @@ export function externalChangeDecision(input,options={}){
 // never checked here.
 const SESSION_HINT=/\b(?:claude|codex)\b/;
 const AUTO_NAME=/^(?:済: )?自動: \S/;
+// Options of codex exec that take the next word.
+const OPTION_VALUE=/^(?:-[mcsCpio]|--(?:model|config|sandbox|cd|profile|image|output-last-message|output-schema|color|add-dir|local-provider|enable|disable))$/;
 const HELP=v=>v==='-h'||v==='--help'||v==='-v'||v==='--version';
 /** 'claude' for `claude -p`/`--print` without -n/--name '自動: …' (or '済: 自動: …') or --no-session-persistence,
  * 'codex' for `codex exec` (alias e) without --ephemeral, else null. A resumed session (claude --resume/--continue
- * without --fork-session, codex exec resume) is not a new one and keeps its name. cw: the command words. */
+ * without --fork-session, codex exec resume) is not a new one and keeps its name. cw: the command words (also through
+ * npm exec, pnpm dlx and the like, and npx with the package names). */
 export function unnamedSession(cw){
- const n=cw.length?base(cw[0]):'';
+ let n=cw.length?base(cw[0]):'';
+ const rest0=cw.slice(1);
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest0)[0])){const i=rest0.indexOf(positionals(rest0)[0]);return unnamedSession(commandWords(rest0.slice(i+1).filter(v=>v!=='--')));}
+ if(n==='claude-code')n='claude';
  if(n==='claude'){
   const end=cw.indexOf('--',1),a=cw.slice(1,end<0?undefined:end);
   if(!a.some(v=>v==='-p'||v==='--print')||a.some(HELP)||a.includes('--no-session-persistence'))return null;
@@ -253,7 +259,9 @@ export function unnamedSession(cw){
   for(;k<a.length&&a[k].startsWith('-');k++)if(!a[k].includes('=')&&a[k+1]!==undefined&&!a[k+1].startsWith('-')&&!['exec','e'].includes(a[k+1]))k++;
   if(a[k]!=='exec'&&a[k]!=='e')return null;
   const rest=a.slice(k+1),end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
-  if(opts.includes('--ephemeral')||opts.some(HELP)||positionals(opts)[0]==='resume')return null;
+  // The first positional after the options of exec and their values (codex exec -C /w resume --last).
+  let j=0;for(;j<opts.length&&opts[j].startsWith('-');j++)if(!opts[j].includes('=')&&opts[j+1]!==undefined&&!opts[j+1].startsWith('-')&&opts[j+1]!=='resume'&&OPTION_VALUE.test(opts[j]))j++;
+  if(opts.includes('--ephemeral')||opts.some(HELP)||opts[j]==='resume')return null;
   return 'codex';
  }
  return null;
@@ -270,8 +278,8 @@ function checkSession(command,depth){
  return null;
 }
 const SESSION_REASON={
- claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>'`を付け、正常終了後に`claude -p --resume <id> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
- codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file> --output-dir <新しいdirectory>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
+ claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
+ codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file> --output-dir <新しいdirectory>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
 };
 /** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
  * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default

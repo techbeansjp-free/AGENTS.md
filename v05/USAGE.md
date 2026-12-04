@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認と、外部を変える操作の確認も行う）を`.claude/settings.json`へ登録する。どちらも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。どちらも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -468,7 +468,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
-未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`の1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。同じhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
+未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`の1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。同じhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)・[外部を変える操作の確認](#外部を変える操作を確認つきにする)・[名前の無い別セッションの拒否](#名前の無い別セッションの起動を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
 隔離環境や別PCでは、登録入口だけでなく`.agent-skill-chain/skills/`の本文・referencesとASC実行本体をまとめて配置する。コンテナへHostのホームディレクトリ全体を渡す必要はない。プロジェクトをGitで共有する場合は必要なHost入口も共有し、その隔離環境内でHostを起動して認識を確認する。設定でSkillを無効化した環境や参照先をmountしていない環境は、配置済みでも利用できない。
 
@@ -708,7 +708,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - `claude -p`・`claude --print`で、`-n`・`--name`の値が`自動: `か`済: 自動: `で始まらないもの（`-n`が無いものを含む）。`--no-session-persistence`、`--resume`・`--continue`での再開（`--fork-session`を除く）、`--help`・`--version`、`-p`の無い起動（`claude setup-token`等）は通す。
 - `codex exec`（`codex e`）で`--ephemeral`の無いもの。`codex exec resume`と`--help`は通す。
 
-前置き・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。外すには、環境変数`ASC_SESSION_NAMING_DENY=0`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
+前置き（`npm exec`・`pnpm dlx`・`npx`等を含む）・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。二重引用符の中の`$(…)`・backtickは実行されるため、PR本文等に書くときは単一引用符か引用したhere-documentを使う。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。外すには、環境変数`ASC_SESSION_NAMING_DENY=0`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
 ## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。このhookの登録は任意で、`project-assets`は登録しない（`project-assets`が既定で足すのは[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookだけ）。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。

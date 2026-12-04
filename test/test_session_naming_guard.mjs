@@ -20,17 +20,18 @@ const DENY_CLAUDE=[
  '/usr/local/bin/claude -p x','env CLAUDE_CODE_EFFORT_LEVEL=high claude -p x','timeout 600 claude -p x','cd /tmp && claude -p x',
  'bash -c "claude -p x"','eval claude -p x','echo "$(claude -p x)"','claude -p x | tee out.txt','bash <<EOF\nclaude -p x\nEOF',
  'claude -p --resume abc --fork-session x','for i in 1 2; do claude -p x; done',
+ 'pnpm exec claude -p x','npx @anthropic-ai/claude-code -p x','gh pr create --body "直接の`claude -p`は"',
 ];
 const DENY_CODEX=[
  'codex exec --sandbox read-only "review"','codex exec - < prompt.txt','codex -m gpt-5 exec x','codex --full-auto exec x','codex e x',
- 'npx codex exec x','sh -c "codex exec x"','codex exec x -- --ephemeral',
+ 'npx codex exec x','sh -c "codex exec x"','codex exec x -- --ephemeral','npm exec -- codex exec x','codex exec -m o3 x',
 ];
 const PASS=[
  "claude -p -n '自動: #2098 協議' --model opus < p","claude -p --name '自動: #1 独立レビュー' x",'claude -p --name=\'自動: #1 x\' x',
  "claude -p --resume 0b6c -n '済: 自動: #2098 協議' --model haiku --max-turns 1 --tools ''",'claude -p --resume 0b6c x','claude -p -c x',
  "claude -p --no-session-persistence --restricted --tools Read,Glob,Grep -- 'x'",
  'claude --help','claude -p --help','claude --version','claude setup-token','claude mcp list','claude','claude "hi"','claude -- -p',
- 'codex exec --ephemeral -s read-only -C /w x','codex exec resume --last x','codex exec --help','codex login','codex app-server','codex',
+ 'codex exec --ephemeral -s read-only -C /w x','codex exec resume --last x','codex exec -C /w resume --last','codex exec -s read-only resume --last','pnpm exec claude -p -n "自動: #1 x" x','codex exec --help','codex login','codex app-server','codex',
  // mentions are not runs
  'git commit -m "claude -p で協議した"',"echo 'codex exec x'",'cat <<EOF\nclaude -p x\ncodex exec y\nEOF',"grep -rn 'claude -p' skills",
  'gh pr create --body "$(cat <<\'EOF\'\nclaude -p x\nEOF\n)"','ls claude-p','npm test',
@@ -49,7 +50,7 @@ test('passes named, resumed, non-persistent, help and setup runs, and mentions i
 test('the reason says how to rewrite and go on: host-session first, else the name or --ephemeral',()=>{
  const claude=decide('claude -p x').reason,codex=decide('codex exec x').reason;
  for(const r of [claude,codex]){assert.match(r,/書き直して続ける/);assert.match(r,/host-session (?:claude|codex) <対象directory> --name/);assert.match(r,/node \.agent-skill-chain\/bin\/asc\.mjs/);}
- assert.match(claude,/-n '自動: <Issue> <内容>'/);assert.match(claude,/-n '済: 自動: <Issue> <内容>'/);assert.match(claude,/--diff-base HEAD/);assert.match(claude,/--no-session-persistence/);
+ assert.match(claude,/-n '自動: <Issue> <内容>' --session-id <生成したUUID>/);assert.match(claude,/二重引用符の中でも`\$\(…\)`とbacktickは実行される/);assert.match(claude,/-n '済: 自動: <Issue> <内容>'/);assert.match(claude,/--diff-base HEAD/);assert.match(claude,/--no-session-persistence/);
  assert.match(codex,/codex exec --ephemeral/);
  // The rewrites the reason gives pass.
  for(const c of ["claude -p -n '自動: #1 協議' x","claude -p --resume id -n '済: 自動: #1 協議' --model haiku --max-turns 1 --tools ''",'claude -p --no-session-persistence x','codex exec --ephemeral x'])assert.equal(decide(c),null,c);
