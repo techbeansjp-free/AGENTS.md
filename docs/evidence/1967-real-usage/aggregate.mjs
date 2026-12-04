@@ -63,6 +63,17 @@ const BASH_STEPS = [
 ];
 const POST_MERGE_BASH = /\bgit\s+(worktree\s+(remove|prune)|branch\s+-[dD]|push\s+[^;&|]*--delete|pull\b|merge\s+--ff-only|switch\b|checkout\b)/;
 const REVIEW_ROLE = /レビュー|レビュア|Review|review|再確認|是正の確認/;
+// #1987 (a2): a subagent is a review only if its description says so AND it ran read-only (the launch shape of a review).
+// An implementation or investigation subagent often has "review" in its description ("Implement #1993 review path") but
+// edits files or commits; counting it as a review overstated the review count and cost (F2, #2049).
+const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+// Writes through Bash: git history/tree changes (also `git -C <dir> ...`), gh PR/issue writes, redirects to a file, tee, sed -i,
+// rm/mv/cp. The command is tested without quoted text (unquote), so a search for "git push" is not a write. Not detected:
+// a child launched by an Agent call, an MCP write tool, a file written by an interpreter (node -e or an unquoted heredoc), `&>`/`>|`/`git -c k=v ...` forms, and a review that
+// writes its notes outside the repository or only posts its findings (a file write or gh pr review/comment is a write here, so
+// such a subagent is not counted as a review). A heredoc body or `> /dev/stderr` can be taken as a redirect.
+const WRITE_BASH = /\bgit\s+(?:-C\s+\S+\s+)?(push|commit|add|reset|checkout|switch|merge|rebase|stash(?!\s+(list|show)\b)|rm|mv|restore|cherry-pick|apply(?!\s+--check\b))(?![\w-])|\bgh\b[^|;&]*\b(pr\s+(create|edit|ready|comment|review|merge)|issue\s+(create|edit|comment|close))\b|(^|[^\d&>])>>?\s*(?!&|\/dev\/null)\S|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[\s;&|(])(rm|mv|cp)\s/;
+export const isReadOnlySession = (msgs) => !msgs.some((m) => m.uses.some((u) => WRITE_TOOLS.includes(u.name) || (u.name === 'Bash' && WRITE_BASH.test(unquote(String(u.input?.command ?? ''))))));
 const READER_ROLE = /読み手|読取り確認|reader|Reader/;
 const FIX_ROLE = /是正|修正|fix|Fix/;
 export const STEP_IDS = ['eval-trial', 'ask-owner', 'research', 'rules', 'skill-docs', 'asc-cli', 'issue', 'implement', 'test', 'eval', 'review', 'fix', 'delegate', 'pr', 'wait', 'merge-check', 'merge', 'post-merge', 'git', 'bash', 'text'];
@@ -164,7 +175,7 @@ export function readSession(text, {role, cutoff = null, meta = null} = {}) {
   let r = role;
   if (role === 'subagent' && meta) {
     const d = `${meta.description ?? ''} ${meta.agentType ?? ''}`;
-    r = READER_ROLE.test(d) ? 'subagent-issue' : REVIEW_ROLE.test(d) && !FIX_ROLE.test(d) ? 'subagent-review' : 'subagent-work';
+    r = READER_ROLE.test(d) ? 'subagent-issue' : REVIEW_ROLE.test(d) && !FIX_ROLE.test(d) && isReadOnlySession(msgs) ? 'subagent-review' : 'subagent-work';
   }
   if (role === 'main' && firstPrompt && /独立|レビュー|Reviewer|レビュア/.test(firstPrompt.text.slice(0, 300)) && !msgs.some((m) => m.uses.some((u) => u.name === 'Agent'))) r = 'review-host';
   return {role: r, msgs, events, firstPrompt};

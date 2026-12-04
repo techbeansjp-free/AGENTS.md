@@ -211,3 +211,25 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.deepEqual(row('1001').quality.findings, {High: 0, Medium: 1, Low: 1});
   fs.rmSync(root, {recursive: true, force: true});
 });
+
+test('subagent role: "review" in the description counts as a review only when the subagent ran read-only (#1987 a2)', () => {
+  const rec = (id, uses) => JSON.stringify({type: 'assistant', timestamp: '2026-11-30T00:00:00Z', message: {id, model: 'claude-opus-5-5', usage: {input_tokens: 1, output_tokens: 1}, content: uses.map((u, i) => ({type: 'tool_use', id: `${id}-${i}`, ...u}))}});
+  const roleOf = (description, uses) => readSession(rec('a', uses), {role: 'subagent', meta: {description, agentType: 'general-purpose'}}).role;
+  const read = {name: 'Read', input: {file_path: 'a.md'}}, edit = {name: 'Edit', input: {file_path: 'a.md'}};
+  assert.equal(roleOf('Independent review of #1', [read, bash('git diff')]), 'subagent-review');
+  assert.equal(roleOf('Implement #1993 review path', [read, edit]), 'subagent-work');
+  assert.equal(roleOf('Investigate #1993 review path', [read, bash('git commit -m x')]), 'subagent-work');
+  assert.equal(roleOf('#1969 stage1b review and measure', [read, bash('gh pr comment 1 -b x')]), 'subagent-work');
+  assert.equal(roleOf('Fix review findings', [read]), 'subagent-work'); // FIX_ROLE alone (read-only): unchanged
+  assert.equal(roleOf('Remediate review findings', [read, edit]), 'subagent-work'); // no FIX_ROLE word: the write decides
+  assert.equal(roleOf('Issue本文の再確認', []), 'subagent-review');
+  // Bash writes (also through git -C, a redirect, tee) are writes; a search for the text of a write is not.
+  assert.equal(roleOf('review of #1', [bash('git -C /w/x commit -m a')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('git diff > /w/out.txt')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('node t.mjs | tee /w/log')]), 'subagent-work');
+  assert.equal(roleOf('review of #1', [bash('gh pr create -t x')]), 'subagent-work');
+  for (const c of ['sed -i s/a/b/ x.md', 'rm /w/x', 'cp a b', 'mv a b', 'gh issue comment 1 -b x', 'git stash', 'git apply x.patch']) assert.equal(roleOf('review of #1', [bash(c)]), 'subagent-work', c);
+  for (const c of ['git diff $(git merge-base origin/main HEAD)', 'git merge-tree a b c', 'git stash list', 'git apply --check x.patch', 'node t.mjs 2>&1 | head']) assert.equal(roleOf('review of #1', [bash(c)]), 'subagent-review', c);
+  for (const w of ['Write', 'MultiEdit']) assert.equal(roleOf('review of #1', [{name: w, input: {file_path: 'a'}}]), 'subagent-work', w);
+  assert.equal(roleOf('review of #1', [bash("rg 'git push' skills/ && grep -n \"gh pr comment\" a.md 2>&1 | head > /dev/null")]), 'subagent-review');
+});
