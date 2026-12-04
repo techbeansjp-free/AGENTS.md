@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
@@ -53,7 +54,12 @@ try {
   const q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] * 10) / 10; };
   const stat = (xs) => ({n: xs.length, p50Ms: q(xs, 0.5), p95Ms: q(xs, 0.95), maxMs: q(xs, 1)});
   const all = Object.values(samples).flat();
-  const result = {schema: 'asc-2039-latency/v1', measuredAt: new Date().toISOString(), node: process.version, platform: `${process.platform} ${os.release()} ${os.arch()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model ?? null,
+  // Review (range 2, M2): what was measured — the commit, uncommitted changes and the sha256 of the measured files.
+  const measuredFiles = ['src/project-launcher.mjs', 'src/edit-context.mjs', 'src/bash-writes.mjs', 'src/guidance-section.mjs', 'bin/asc-v05.mjs', 'skills/asc/references/implementation.md'];
+  const git = (...a) => spawnSync('git', a, {cwd: repo, encoding: 'utf8'}).stdout.trim();
+  const code = {commit: git('rev-parse', 'HEAD') || null, dirty: git('status', '--porcelain', '--', ...measuredFiles).split('\n').filter(Boolean),
+    sha256: Object.fromEntries(measuredFiles.map((f) => [f, crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, f))).digest('hex')]))};
+  const result = {schema: 'asc-2039-latency/v1', measuredAt: new Date().toISOString(), code, node: process.version, platform: `${process.platform} ${os.release()} ${os.arch()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model ?? null,
     loadAverageBefore: loadBefore, loadAverageAfter: os.loadavg().map((x) => Math.round(x * 10) / 10),
     method: 'spawnSync of a new Node process of the project launcher per hook input (stdin JSON), wall time from spawn to exit; kinds interleaved',
     summary: stat(all), byKind: Object.fromEntries(Object.entries(samples).map(([k, xs]) => [k, {...stat(xs), printed: printed[k]}])), inProcessEditContext: stat(inproc),

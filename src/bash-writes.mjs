@@ -76,6 +76,9 @@ export function lex(s){
   if(c==='\\'&&s[i+1]==='\n'){i+=2;continue;}
   if(c==='\n'){i++;out.push({t:'op',v:'\n'});if(pending.length)readHeredocs();continue;}
   if(c==='#'){while(i<s.length&&s[i]!=='\n')i++;continue;}
+  // Arithmetic (( … )) and the test [[ … ]] are kept as one word: their < and > compare, they do not redirect.
+  if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
+  if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,adjacent:e});i=e;continue;}
   // Process substitution <(…) / >(…) is a word (not a redirection) and is not analysed.
   if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
   const op=OPS.find(o=>s.startsWith(o,i));
@@ -123,7 +126,7 @@ const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin',
 const base=w=>w.v.split('/').at(-1);
 // Write signs of inline code; a string literal right after the call is taken as its path.
 const CODE_WRITES={
- python:[/,\s*(?:mode\s*=\s*)?['"](?:[wax]b?\+?|r\+b?|rb\+)['"]\s*[,)]/,/\bopen\s*\(\s*(?:(['"])(.*?)\1|[^,()]*)\s*,\s*(?:mode\s*=\s*)?[rbt]*['"][^'"]*[wax+]/,/\.(?:write_text|write_bytes|touch|unlink|rename|replace)\s*\(/,/\bshutil\.(?:copy\w*|move|rmtree)\s*\(/,/\bos\.(?:rename|replace|remove|unlink)\s*\(/],
+ python:[/\.open\s*\(\s*(?:mode\s*=\s*)?['"](?:[wax]b?\+?|r\+b?|rb\+)['"]\s*[,)]/,/\bopen\s*\([^()]*,\s*mode\s*=\s*['"](?:[wax]b?\+?|r\+b?|rb\+)['"]/,/\bopen\s*\(\s*(?:(['"])([^'"]*)\1|[^,()'"]*)\s*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][rbtwax+]*['"]/,/\.(?:write_text|write_bytes|touch|unlink)\s*\(/,/\bPath\s*\([^()]*\)\.(?:rename|replace)\s*\(/,/\bshutil\.(?:copy\w*|move|rmtree)\s*\(/,/\bos\.(?:rename|replace|remove|unlink)\s*\(/],
  node:[/\b(?:writeFile|appendFile|copyFile|rename|unlink|rm|truncate)(?:Sync)?\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcreateWriteStream\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcpSync\s*\(/],
  ruby:[/\b(?:File|IO)\.write\s*\(\s*(?:(['"])(.*?)\1)?/,/\bFile\.open\s*\(\s*(?:(['"])(.*?)\1|[^,()]*)\s*,\s*['"][wa]/,/\bFileUtils\./],
  perl:[/\bopen\s*\(?\s*(?:my\s+)?\$?\w+\s*,\s*['"]\s*(?:>|\+<)/,/\bopen\s*\(?\s*\w+\s*,\s*['"]>/,/\b(?:unlink|rename)\s*\(/],
@@ -169,6 +172,12 @@ function ascStart(cw){
  }
  return {dir,paths};
 }
+// perl -i in a switch cluster (-pi, -i.bak); a switch that takes an argument (-I, -M, -e, …) ends the cluster.
+function perlInPlace(a){
+ if(!/^-[^-]/.test(a))return false;
+ for(const ch of a.slice(1)){if(ch==='i')return true;if(!/[a-zA-Z]/.test(ch)||'IMmeExCdD0l'.includes(ch))return false;}
+ return false;
+}
 // {start: null | {dir, paths}, writes: [path|null], cds: applied in order} for one simple command.
 function analyse(cmd,depth){
  const writes=[],starts=[];
@@ -199,8 +208,8 @@ function analyse(cmd,depth){
   }
   if(inPlace)for(const f of script?files:files.slice(1))writes.push(lit(f));
  }
- else if(name==='perl'&&args.some(a=>/^-[a-zA-Z]*i/.test(a.v))){
-  const files=[];for(let j=0;j<args.length;j++){const a=args[j].v;if(a==='-e'||a==='-E'){j++;continue;}if(a.startsWith('-'))continue;files.push(args[j]);}
+ else if(name==='perl'&&args.some(a=>perlInPlace(a.v))){
+  const files=[];for(let j=0;j<args.length;j++){const a=args[j].v;if(/^-[a-zA-Z]*[eE]$/.test(a)){j++;continue;}if(a.startsWith('-'))continue;files.push(args[j]);}
   for(const f of files)writes.push(lit(f));
  }
  else if(['cp','mv','install','ln'].includes(name)){
@@ -214,7 +223,8 @@ function analyse(cmd,depth){
  else if(name==='patch'||(name==='git'&&args[0]?.v==='apply'&&!args.some(a=>a.v==='--check'||a.v==='--stat'))){writes.push(null);}
  else if(/^(?:ba|z|da|k)?sh$/.test(name)&&depth<3){
   const c=args.findIndex(a=>/^-[a-z]*c$/.test(a.v));
-  if(c>=0&&args[c+1]&&!args[c+1].expand){const inner=readCommand(args[c+1].v,depth+1);
+  if(c>=0&&args[c+1]?.expand)writes.push({v:args[c+1].v,expand:true});
+  else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
    for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
    starts.push(...inner.starts);}
  }

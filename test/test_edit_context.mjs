@@ -69,6 +69,8 @@ test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, 
   "sed -i '' 's/a/b/' bin/count.mjs":['bin/count.mjs'],
   'sed -i.bak -e s/a/b/ x.txt':['x.txt'],
   "perl -pi -e 's/a/b/' lib/a.pl":['lib/a.pl'],
+  "perl -i.bak -pe 's/a/b/' lib/b.pl":['lib/b.pl'],
+  "perl -Ilib -pi -e 's/a/b/' lib/c.pl":['lib/c.pl'],
   'cmd &> build.log':['build.log'],
   'cp a.txt b/c.txt':['b/c.txt'],
   'mkdir -p docs/db && cd docs/db && echo hi > tables.md':['docs/db/tables.md'],
@@ -79,7 +81,7 @@ test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, 
  };
  for(const [c,paths] of Object.entries(cases)){const r=bash(c);assert.equal(r.trigger,'write',c);assert.deepEqual(r.paths,paths,c);}
  // A write whose path is not static gives the general section.
- for(const c of ["python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nE",'echo x > "$OUT"','patch -p1 < fix.diff','git apply fix.diff','cd "$DIR" && echo > a.ts'])
+ for(const c of ["python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nE",'echo x > "$OUT"','patch -p1 < fix.diff','git apply fix.diff','cd "$DIR" && echo > a.ts','bash -c "$CMD"'])
   assert.deepEqual(bash(c),{trigger:'write',paths:[],unknown:true},c);
  assert.equal(sectionFor([]).id,'implementation');
 });
@@ -88,7 +90,9 @@ test('(c) negatives: read-only Bash, interpreters without a write sign, here-doc
  for(const c of ['cat package.json; ls','grep -r "a > b" .','echo "a > b"',"echo 'x' # > comment.txt",'node bin/count.mjs --help 2>/dev/null','cmd 2>&1 | head -20','cmd >&2','ls >(cat)',
   'git status && git diff && git log --oneline -3','sed -n 1,10p f','sed s/a/b/ f','perl -ne "print if />/" f','python3 script.py','node bin/count.mjs --version',
   "python3 -c \"print(open('x').read())\"","python3 - <<EOF\nimport json; print(json.load(open('p.json')))\nEOF",'node -e "console.log(require(\'fs\').readFileSync(\'a\',\'utf8\'))"',
-  "cat <<EOF\na > b\ntee x\nEOF",'echo hi > /tmp/x.log','cat > $TMPDIR/p.md <<E\nx\nE','tee "${TMPDIR}/out.txt" < a','echo > ~/notes.md','cmd > /dev/null 2>&1','wc -l < input.txt'])
+  "cat <<EOF\na > b\ntee x\nEOF",'echo hi > /tmp/x.log','cat > $TMPDIR/p.md <<E\nx\nE','tee "${TMPDIR}/out.txt" < a','echo > ~/notes.md','cmd > /dev/null 2>&1','wc -l < input.txt',
+  "python3 -c \"print(open('a').read().replace('x','y'))\"","python3 -c \"import json; d=json.load(open('p.json')); print(d.get('k', 'a'), 'a-b'.replace('-', 'x'))\"",
+  'perl -Ilib t/a.t','perl -Mstrict -ne "print" data.txt','(( n > 0 )) && echo ok','[[ "$a" > "$b" ]] && echo gt','if [[ $n -gt 0 && "$a" < "$b" ]]; then echo y; fi'])
   assert.equal(bash(c).trigger,null,c);
 });
 
