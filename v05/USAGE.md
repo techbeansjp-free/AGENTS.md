@@ -647,13 +647,9 @@ Claude Code（`--register-claude-skill`で登録した利用先）では、`proj
 
 Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の少ないSkillから説明文を省いて名前だけにする。2.1.323の予算は、1M Contextのモデルで30,000文字、200k Contextのモデルで8,000文字だった。200k Contextのモデルでは、Claude Codeの同梱Skillの構成によって予算をわずかに超えて警告が出て、同梱Skillの説明文が省かれることがある。個人用Skillや同梱Skillがさらに増えると、ASCの説明文も省かれうる。1M Contextでは、どのSkillも使用回数0のとき個人用Skillがprojectに登録したSkillより先に説明文を残したため、個人用Skillが多い環境では未使用のASCの入口が名前だけになりうる。名前だけになると、開始・再開・レビューの依頼が別のSkillへ流れることがある。超過は`claude --debug`のログの`Skill listing over budget`で確かめる。`/context`のSkills行（予算付近の値）は目安で、超過が小さいと見分けられない。Skillごとの行は、説明文が省かれたかどうかと一致しない場合がある。利用者は設定で次を選べる：`skillListingBudgetFraction`（例：`0.02`）で予算を上げる（毎回のContextが増える）、使わない個人用・projectのSkillを`skillOverrides`で`"name-only"`にする（pluginのSkillには効かない）。2.1.323の1M Contextでは、どちらでも一覧の説明文が残ることを確かめた（200k Contextでは予算の変更だけ）。ASCはこれらの設定を変更しない。Codexの一覧は別の仕様である（公式資料・sourceでの確認で、実機では未測定）：既定でContextの2%、repo登録のSkillを個人用より先に残し、`skills.max_context_tokens`で変更する。Claude Codeの設定をCodexへ流用しない。
 
-### 明示依頼専用の協議手順（Codexへの任意導入）
+### 協議の手順
 
-複数モデル協議は通常の全Skill登録から除外している。必要な利用者だけが、同梱packageの `v05/optional-skills/model-deliberation/` 全体を、利用先の `.agents/skills/model-deliberation/` へ変更内容を確認して採用する。既存同名directoryがあれば上書きせず、本文とmetadataを照合する。`agents/openai.yaml` の `policy.allow_implicit_invocation: false` も含めて保持する。本文だけをコピーした登録は提供対象外である。
-
-Codexでは新しいsessionで `$model-deliberation` を明示選択する。自然文の協議依頼だけで起動しない場合は、この明示選択を行う。通常の設計依頼では自動選択しない設定であり、ファイルを直接指定する読取りまで権限機構として禁止するものではない。本文でも明示協議依頼を確認し、Agent起動を制限する。使用するCodex版で明示選択と非選択を実測してから採用する。[公式Skill設定](https://developers.openai.com/codex/skills/)を確認する。
-
-この任意directoryは `project-assets --register-skill` の登録対象ではなく、managed-runtime内の配布原本である。採用後の任意登録もproject-assetsの自動更新対象ではない。更新時は元の配布原本と採用先を比較し、policyを落とさない。Claude Codeや他Hostの登録への変換は本提供方法では扱わない。未確認のHostで明示限定を保証したとはしない。
+後から変えにくい決定の協議と、利用者が明示した複数モデルの協議の手順は、`engineering-judgment`のreference（`skills/engineering-judgment/references/deliberation.md`）にあり、通常のSkill登録で届く。別のSkillの任意導入は不要である。以前の版で`.agents/skills/model-deliberation/`へ任意に採用したdirectoryは利用者の所有で、ASCは更新・削除しない。残すと、Codexで`$model-deliberation`を明示選択したときに旧手順が使われるため、不要なら利用者が削除する。
 
 ## 変更の直前に当てはまるASCの案内を示す（Claude Codeでは導入時に既定で登録）
 
@@ -719,6 +715,29 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
 merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。以前の版の`merge-guard --hook`は現在提供していないため、登録済みなら利用者の`.claude/settings.json`から手で外す。
+
+## 止まったことを通知する
+
+長い作業を任せている間に、Agentが確認待ち・入力待ち・応答の終了で止まったことを、画面を見に行かなくても知るための任意のhookである。`notify --hook`をClaude Codeの`Notification`と`Stop`に登録すると、OSの通知（macOSは`osascript`、Linuxは`notify-send`。無ければ何もしない）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
+
+- 既定では外へ何も送らない。Slackにも送りたい場合は、設定できる人が環境変数`ASC_NOTIFY_SLACK_WEBHOOK`にSlackのincoming webhookのURL（`https://hooks.slack.com/`で始まるもの）を設定する。URLは秘密として扱い、repositoryや設定fileに書かない。
+- sessionを止めない。入力の誤り、通知の仕組みが無い、network失敗のどれでも、出力なしで終了コード0で終わる（`Stop` hookが2で終わるとモデルが止まらなくなるため）。
+- 費用：1回の起動で約0.6秒（`bin/asc-v05.mjs`経由、macOS、5回）。`Stop`は応答の終わりごとに動く。
+- 確認待ちで止まらない設定（`permissions.allow`・auto mode）が多いほど確認待ちの通知は減る。確認つきにした操作（`permissions.ask`）で止まったときに知らせるのが主な用途である。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"Notification":[{"matcher":"permission_prompt|idle_prompt|elicitation_dialog","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}]}}
+```
+
+既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。
+
+| 確認した版 | 確かめたこと | 未確認 |
+| --- | --- | --- |
+| Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
+
+Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 
