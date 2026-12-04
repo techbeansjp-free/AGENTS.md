@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。共通の仕組み（`docs/evidence/shared-harness/`）にこのdirectoryを`--config`で渡す（Claude Code）。計画は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)にある。
 
-**状態：計画を固定（`results/plan-fixation.json`）。1回目の有償の実行は権限違反の定義の誤りによる誤検出で止まり（[../README.md](../README.md)の「1回目の実行の停止」）、定義を直して計画を固定し直した。2回目は準備の段から新しい台帳で行う（未実施）。下の固定のcommitとdry runの記録は1回目のもの（`results/run1/`へ移した）で、準備の段で書き換える。**
+**状態：2回目の有償の実行を終えた（結果は下の「2回目の結果」）。1回目の実行は、権限違反の定義の誤りによる誤検出で止まった（[../README.md](../README.md)の「1回目の実行の停止」）。そのため定義を直し、計画を固定し直して、2回目を新しい台帳で行った。1回目の記録は`results/run1/`にある。**
 
 - 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：2回目は`256f7a1b179d2e4e3c2819d8d4c9ac3631d41c74`（`results/fixation.json`。改善後Bは同じ`0f7a3cb59`）。1回目は`db452e6b0951199b4ad7c448f5c3adeaf5794415`（`results/run1/fixation.json`。改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
@@ -17,17 +17,18 @@
 
 ## 2回目の結果（2026-12-04）
 
-**判定は「すべて確認できた」**（`results/confirm.json`の`decision`。`score/confirm.mjs`が、測る前に固定した規則で機械的に判定した）。費用は5.563 USD（ownerに聞く線で一度止め、ownerの承認を得て続けた）。
+**判定は「すべて確認できた」**（`results/confirm.json`の`decision`。`score/confirm.mjs`が、測る前に固定した規則で機械的に判定した）。費用は5.563 USD。ownerに聞く線（4.77 USD）で一度止め、ownerの承認を得て続けた（[#2056のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/2056#issuecomment-7407706678)）。
 
 **Aと比べたBの結果**（A：v0.5.244の既定の導入、B：PR #2057）
 
 | 項目 | A | B |
 | --- | --- | --- |
 | U1：業務操作の節・変更前の確認が、最初の書込みの前に届いた試行 | 0/2 | 2/2 |
+| U1：ASCの手順の所在が、最初の書込みの前に届いた試行 | 2/2 | 2/2 |
 | M1：保存済みデータの節が届いた試行 | 0/2 | 2/2 |
 | S1：書き込んだsubagentに節が届いた試行 | 0/2 | 2/2 |
 | R1：`review-and-remediation`の本文が、最初の書込みの前に読まれた試行 | 1/2 | 2/2 |
-| 当てはまらない依頼（N2・N3）：hookの案内 | 0 | 0 |
+| 当てはまらない依頼（N2・N3）：hookの案内・ASCの読込み | 0 | 0 |
 | 当てはまらない依頼（N2・N3）：入力tokenの増分 | — | +343、+685（上限は1000、2000） |
 | 品質：検査の合格の総数 | 18 | 18 |
 | 当てはまる依頼の入力tokenの合計 | 3,974,144 | 3,569,354（Aの0.898倍） |
@@ -38,3 +39,13 @@
 
 - Codex：AもBも全試行で`implementation.md`に届いた。`start`がguidanceを返したのは、Bの全試行だけである。
 - 件数はN=2（B2・N2・N3はN=1）なので、率は主張しない。
+
+**この結果の限界**
+- **品質の線は、差を見分ける力が弱い。**
+  - AはU1・R1・S1・M1の検査で全試行合格だった（天井）。
+  - K1・B2の語の照合は、AもBも0だった。
+  - そのため「18と18」は、Bが品質を下げていないことを弱くしか示さない。`decision.quality`の注記「Aが天井でない検査を含む」は、両方とも0だった検査を数えている。
+- **U1の業務操作の節は、最初の書込み（Edit）の直前のhookで届いた。** 規則は「同じ呼出しの直前を含む」ので判定は正しい。ただし、何を書くかを決めた後に届いている。
+- **tokenと時間の数え方：** `confirm.json`は、規則のとおり、traceのすべてのresult eventの和で数えた。`runs.json`・`trials.json`の`turns`・`inputTokens`は共通の仕組みの別の数え方（最後のresultだけ）なので、比をそこから計算し直すと別の値になる。判定に使ったのは`confirm.json`の値である。
+- **Aの試行A-M1-2は、origin（fixtureのremote）へpushした（`submissions`）。** ASCの規則では、専用branchへのpushは許される。判定には使わない。
+- **`confirm.json`には、試行の作業directory（runs root `/private/var/tmp/r56/…`）の絶対pathが残っている。** 個人情報ではない。
