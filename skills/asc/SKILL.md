@@ -35,7 +35,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 進行役は元要求・契約・範囲・依存から割り当て、実装と既存テストの詳細調査は担当へ任せる。割当てが明確なら依頼文のためだけに全文を先読みせず、所在と未解決の問いを渡す。分担・共有設計・指摘・競合・統合失敗の判断に必要な箇所は進行役も確認し、不明な影響は読取りを広げる。自分が実装する変更と独立Reviewerにはこの分担を適用しない。
 
-実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える・機能を消す場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。
+実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える・機能を消す場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。秘密の値は[名前で扱う](references/implementation.md#秘密の値の扱い)。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。
 
 ASC配布版の更新依頼では、[作業場所の手順](references/workspace.md#asc配布版の更新を依頼されたとき)を読み、利用先・導入版・競合・更新後の入口を確認する。通常作業へ更新を追加しない。
 
@@ -58,7 +58,7 @@ ASC配布版の更新依頼では、[作業場所の手順](references/workspace
 
 指摘の是正と再レビューの要否は[重要度別の是正](references/review.md)に従う。commitが許可されたGit作業ではLowの是正を1 commit（Git未管理なら1変更単位）にまとめる。Lowだけの是正でも、振る舞い・契約・権限を変える場合や影響を限定できない場合は再レビューを省略しない。省略できる条件は同手順に従う。影響する検証は省略しない。レビュー後は対象commit・未commit差分と結果の適用条件を確認する。要求・コード・検証設定・依存環境が不変で、指摘や実行異常もなければ、進行役による同じ差分全文の再読込み・同じテストの再実行は不要。Reviewer自身の独立確認と必須CIは省略せず、影響が不明なら必要な範囲を再確認する。
 
-許可されたDraft PR提出とCI確認を行い、要求・対象commit・実コマンドと結果・指摘と是正をPR等に残す。Issueを閉じるkeyword（`Closes #N`等。commitの件名・本文を含む）は、Issueの完了の基準をすべて満たす場合だけ使い、keywordを使わずにIssueを閉じる場合（closeが許可されている場合だけ行い、mergeの許可から推定しない）も同じく、照合は[完了の基準の照合](references/review.md#完了の基準の照合)に従う。現在のHostの権限境界を使用し、Controller固有の隔離や署名済みEvidenceを実施したとは記録しない。
+許可されたDraft PR提出とCI確認を行い、要求・対象commit・実コマンドと結果・指摘と是正と、費用の1行（token・壁時計の時間・CIの実行時間。tokenは数えた範囲（サブエージェント・独立レビューを含むか）、CIは壁時計か課金の分かを添える。測れない値は「未計測」、推定は推定と書く）をPR等（PRがなければ完了報告）に残す。Issueを閉じるkeyword（`Closes #N`等。commitの件名・本文を含む）は、Issueの完了の基準をすべて満たす場合だけ使い、keywordを使わずにIssueを閉じる場合（closeが許可されている場合だけ行い、mergeの許可から推定しない）も同じく、照合は[完了の基準の照合](references/review.md#完了の基準の照合)に従う。現在のHostの権限境界を使用し、Controller固有の隔離や署名済みEvidenceを実施したとは記録しない。
 
 ## 専門作業の選択
 

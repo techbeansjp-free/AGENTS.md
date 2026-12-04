@@ -653,7 +653,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ## 変更の直前に当てはまるASCの案内を示す（Claude Codeでは導入時に既定で登録）
 
-`edit-context --hook`は、Claude CodeのPreToolUse hookとして、sessionで次のうち最初に起きたものの直前に、そのpathに当てはまるASCの案内の節（`skills/asc/references/implementation.md`の1節の全文）を差し込む。
+`edit-context --hook`は、Claude CodeのPreToolUse hookとして、sessionで次の操作の直前に、そのpathに当てはまるASCの案内の節（`skills/asc/references/implementation.md`の節の全文。当てはまる節が複数あればすべて）を差し込む。後の操作では、まだ示していない節だけを足す（下記）。
 
 - Edit・Write・MultiEdit・NotebookEditでの編集（pathは編集するfile）。
 - BashでのASCの`start`の実行（pathは`--path`の値。`--path`が無ければ既定の節）。
@@ -662,7 +662,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 当てはまる節をすべて示す。どの変更にも「実装と検証の実行」、文書だけでない変更には「変更前の確認」（sessionで1回）、テストのpathには「テストを足すとき」、migration・SQL・DBのschema・保存処理・ORMのmodel/entity・serializerのpathには「保存済みデータの形を変えるとき」、UI・API（GraphQL・OpenAPIの定義を含む）・永続化（保存の節のpathを含む）・入力境界のpathには「業務操作を単位にした実装と完了」を足す（テストと文書のpathは保存・境界の節に数えない。依存の定義・build fileは文書に数えない）。文章の文書（`.md`・`.txt`・`.rst`等。テストのデータを除く）のpathと、commit・PRの操作には、人に読ませる文章の規則（`skills/work-coordination/SKILL.md`の「人に読ませる文章を書く」から3節）を一組で示す。最初に示すときは、その操作で書いた文章が沿わなければ直す旨を1行添える（PreToolUseのhookはtoolの入力が決まった後に届くため）。コードだけの変更では示さない。各節は3,000 B以内であることを試験で確かめている。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。subagentの呼出し（hookの入力の`agent_id`）は、そのsubagentごとに1回示す（subagentは親と別のContextを持つため）。Bashの`start`以外で最初に示すときは、ASCの手順の所在（`.agent-skill-chain/skills/asc/SKILL.md`）を1行添える（Issue・PRの語の無い短い変更依頼で本文に届いていない場合の補い。subagentには添えない）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。toolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は、最初の書込みで約4.2 KB（共通の節と全般の節。文書だけなら約3.3 KB）、UIのpathを含むと約6.9 KB、migrationを含むと約7.9 KB。後の書込みでは、まだ示していない種類の節だけを足す（1回の書込みで約0.9 KBから、残りの節すべてで約6 KBまで）。人に読ませる文章の規則は、sessionで最初の文書の書込み・commit・PRの操作で1回、約6.7 KB（約2,600字）を足す。sessionの合計は多くて約16 KB（8節すべて）。当てはまらない依頼、つまり書込みも`start`もcommit・PRの操作も無い依頼では0。コードだけを変えてcommitしない依頼では、文章の規則は0。hookの無いHost（Codex、hookを辞退した利用先）では、commit messageとPR本文は`skills/asc/SKILL.md`の実装の参照の1文と`skills/asc/references/review.md`の「完了の基準の照合」から、報告は`skills/asc/references/coordination.md`の報告の節から、文書は`start`の`guidance.writing`から、規則の所在を辿る。Codexには対応しない（Codexは測定で本文とreferenceを読んでいた）。
 
-**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。commandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。
+**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
 
 ```json
 {"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :","timeout":10}]}]}}
@@ -736,6 +736,34 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | 確認した版 | 確かめたこと | 未確認 |
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
+
+Codexには対応しない。
+
+## 秘密の値を送らない・読ませない
+
+ASCの規則（[実装の案内](../skills/asc/references/implementation.md)）では、Agentは秘密の値を名前（環境変数名・パスワードマネージャーの項目名）で扱い、利用者に値を求めず、値を表示しない。登録しない利用者にはこの規則だけが効く。利用者がうっかり貼る・Agentが読んでしまう経路を減らすには、次の設定を任意で登録する。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。既存の`hooks`・`permissions`がある場合は各配列へ追加し、他の設定を消さない。
+
+(a) 入力を送信前に止めるhook：`secret-guard --hook`をClaude Codeの`UserPromptSubmit`に登録すると、入力に次の形があれば送信を止め、種類だけを示す（値は出さない）。秘密鍵の見出し、AWSのアクセスキー（`AKIA`・`ASIA`）、GitHubのtoken（`ghp_`等・`github_pat_`）、Slackのtoken（`xoxb-`等）、`sk-`で始まるAPIキー、`Authorization: Basic`・`Bearer`の値、URL内の`利用者:password@`、`password=`・`api_key=`・`token=`等の代入（値が`$変数`・`${...}`・`<...>`・`****`・`process.env`等か6文字未満なら止めない）。
+
+- **止めても、sessionの名前の生成には送られ得る**：Claude Code 2.1.323の`claude -p`で、止めた入力の内容を要約した表題がsessionに付いた（下の表。対話モード・VS Codeは未確認）。本物の値を貼った場合は、止まっても発行し直す。
+- 検知はlocalの正規表現だけで、外へ送らない。検知以外（入力の誤り・読取りの失敗を含む）は出力なしで終了コード0で、入力を通す。
+- 費用：1回の起動で約0.65秒（`bin/asc-v05.mjs`経由、macOS、5回）。入力を送るごとに動く。
+- 誤検知なら、該当部分を伏せるか書き換えて送り直す。
+
+(b)・(c) 秘密fileの読取りと値を表示するBashを禁じる権限設定：`permissions.deny`は確認なしの設定（`permissions.allow`・auto mode）より優先される。`Bash(echo $*)`は`echo $PATH`等の無害な表示も止める。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" secret-guard --hook","timeout":10}]}]},
+ "permissions":{"deny":["Read(./.env)","Read(./.env.*)","Bash(printenv)","Bash(printenv *)","Bash(env)","Bash(cat .env)","Bash(cat .env*)","Bash(echo $*)","Bash(echo \"$*)"]}}
+```
+
+(d) commit前の秘密検査：[gitleaks](https://github.com/gitleaks/gitleaks)等を、Gitのpre-commit hookやpre-commit frameworkで、stageした変更に対して動かす（例：`gitleaks git --pre-commit --staged --redact`）。CIでも同じ検査を動かすと、hookを入れていない人のcommitも検査できる。ASCは導入しない。
+
+| 確認した版 | 確かめたこと | 未確認 |
+| --- | --- | --- |
+| Claude Code 2.1.323（macOS、`claude -p`、使い捨てのfixture project） | (a) AWSのアクセスキーの形を含む入力で`UserPromptSubmit operation blocked by hook`と種類が表示され、sessionの記録に利用者の発言とモデルの応答が無かった（会話のモデルには送られていない）。ただし、sessionの名前の自動生成には入力が送られた（記録の表題が入力の内容を要約したものになり、費用の記録にAPIの呼出しがあった）。止めた入力は端末の表示（`Original prompt:`）とlocalのsessionの記録に残る。よって、Anthropicへ一切送られないことは保証できない。(b) Readの`.env`、Grepでの`.env`の検索、Bashの`cat .env`・`grep . .env`が拒否され、`note.txt`は読めた。(c) `printenv 名前`・`env`が拒否された。`echo $名前`は`Bash(echo $*)`を足すまで実行され、足した後は拒否、`echo hello`・`ls`は実行された。すり抜けた例：`node -e 'console.log(process.env.名前)'`、`bash -c printenv`。誤検知の例（hookの検知関数で確認）：文書の例の`token=abcdef123456`、`https://user:example@localhost/`、AWSの文書の例のキー。すり抜ける例（同）：日本語の文の「パスワードは〜です」、引用符の無いYAMLの`password: 値`、分割した値、base64にした値、6文字未満の値、JWT。4 MiBを超える入力は読まずに通す（設計） | 対話モード・VS Code拡張での表示と入力欄の扱い、sessionの名前の生成を止める設定、subdirectoryの`.env`、IDEで開いているfileの名前・選択範囲の送信、gitleaks（試していない）。スクリーンショット・画像に写った値は止められない |
 
 Codexには対応しない。
 
