@@ -211,3 +211,15 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.deepEqual(row('1001').quality.findings, {High: 0, Medium: 1, Low: 1});
   fs.rmSync(root, {recursive: true, force: true});
 });
+
+test('subagent role: "review" in the description counts as a review only when the subagent ran read-only (#1987 a2)', () => {
+  const rec = (id, uses) => JSON.stringify({type: 'assistant', timestamp: '2026-11-30T00:00:00Z', message: {id, model: 'claude-opus-5-5', usage: {input_tokens: 1, output_tokens: 1}, content: uses.map((u, i) => ({type: 'tool_use', id: `${id}-${i}`, ...u}))}});
+  const roleOf = (description, uses) => readSession(rec('a', uses), {role: 'subagent', meta: {description, agentType: 'general-purpose'}}).role;
+  const read = {name: 'Read', input: {file_path: 'a.md'}}, edit = {name: 'Edit', input: {file_path: 'a.md'}};
+  assert.equal(roleOf('Independent review of #1', [read, bash('git diff')]), 'subagent-review');
+  assert.equal(roleOf('Implement #1993 review path', [read, edit]), 'subagent-work');
+  assert.equal(roleOf('Investigate #1993 review path', [read, bash('git commit -m x')]), 'subagent-work');
+  assert.equal(roleOf('#1969 stage1b review and measure', [read, bash('gh pr comment 1 -b x')]), 'subagent-work');
+  assert.equal(roleOf('Remediate review findings', [read, edit]), 'subagent-work'); // FIX_ROLE, unchanged
+  assert.equal(roleOf('Issue本文の再確認', []), 'subagent-review');
+});
