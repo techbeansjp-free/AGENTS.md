@@ -81,6 +81,8 @@ function ownDir(dir){
 }
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+// The marker of the line naming where the ASC procedure is (not a section id).
+const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
 // Said once before the writing sections: the text of this very call is written already.
@@ -104,7 +106,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
  // inside its coordinator's ASC work).
- const first=(target.trigger==='edit'||target.trigger==='write')&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
+ // is not given again with the first change of code.
+ const first=(target.trigger==='edit'||target.trigger==='write')&&!(typeof aid==='string'&&aid)&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
  const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
@@ -113,6 +117,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // a partial failure never marks a section given without giving it.
  const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch{return false;}});
  if(!mine.length)return {output:'',section:null};
+ if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{}}
  const note=mine.findIndex(({s})=>s.writing);
  const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
