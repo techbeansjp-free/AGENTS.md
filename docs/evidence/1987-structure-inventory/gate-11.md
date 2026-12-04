@@ -1,6 +1,6 @@
 # 着手条件1：固定11件の成果・採否・反映（main 66578dccd 時点で10件、#1969はmain a8a978bde 時点で追記。11件すべてclosed）
 
-凡例: 【確認】= Issue/PR/commit等で直接確認、【推論】= 調査者の解釈。コメントURLは `https://github.com/techbeansjp-free/AGENTS.md/issues/N#issuecomment-ID`（以下 `N#ID` と略記）。全PRのmerge SHAは `git merge-base --is-ancestor <sha> 66578dccd` で main 祖先を確認済み（全て yes）。最新local tagは v0.5.236（HEAD 66578dccd を含む）。
+凡例: 【確認】= Issue/PR/commit等で直接確認、【推論】= 調査者の解釈。（2026-12-04追記：#1969の行と末尾の判定はmain `a8a978bde`で照合した。その時点の最新tagはv0.5.242で、`a8a978bde`は含まない（差分は docs/evidence のみ）。下の「66578dccd」「v0.5.236」は2026-12-03時点の記述。）コメントURLは `https://github.com/techbeansjp-free/AGENTS.md/issues/N#issuecomment-ID`（以下 `N#ID` と略記）。全PRのmerge SHAは `git merge-base --is-ancestor <sha> 66578dccd` で main 祖先を確認済み（全て yes）。最新local tagは v0.5.236（HEAD 66578dccd を含む）。
 
 ## サマリ表
 
@@ -106,7 +106,7 @@
 - 成果【確認】: Phase 0（PR #2009、`docs/evidence/1969-build-ci-phase0/`）：ASC自身の導入・起動は約15秒で遅い工程ではない。段1（PR #2025、`docs/evidence/1969-build-wait-stage1/`）・段1b（PR #2046、`docs/evidence/1969-build-wait-stage1b/`）：公開OSSの固定commit 2件（hexyl・ripgrep）でローカルの「変更から検証完了まで」を測定、集計はscript（モデル費用0）。
 - 採否: 採用候補なし。sccacheの4条件（C1〜C4）は反例で誤合格（vendorのproc-macroが読む環境変数・file、C3では`env!("CARGO_MANIFEST_DIR")`が別worktreeを指す）が出たため、事前に固定した規則「誤合格1件で不採用」により**不採用**。B'・DはLinuxの予算（8時間）切れで判定に要る8回に届かず**未判定（測定不能）**（不採用・現行維持とは扱わない）。配布fileにsccacheの注意は足さない。
 - 判断者: ownerの委任によるFable＋Codexの協議（2026-12-04、`1969#7396987740`）。「完了の基準をすべて満たした」ではなく、**残る不確かさを受け入れる例外**として閉じた【確認】。
-- 残存リスク（受け入れたもの）: 基準1（ownerの指摘した「開発側が遅い」の実際の遅い工程）を特定できていない。基準7前半（B'・Dの対照比較）、基準8（Linuxの反復不足、toolchain変更の場面）が未達。共有`build.build-dir`・macOSのlinker・ownerのRust案件は未測定。cacheの破損・部分書込み・強制終了・disk fullの反例は不採用のため行っていない。
+- 残存リスク（受け入れたもの。基準の番号と未達の内容の出典は`1969#7396987740`の「完了の基準の照合」）: 基準1（ownerの指摘した「開発側が遅い」の実際の遅い工程）を特定できていない。基準7前半（B'・Dの対照比較）、基準8（Linuxの反復不足、toolchain変更の場面）が未達。共有`build.build-dir`・macOSのlinker・ownerのRust案件は未測定。cacheの破損・部分書込み・強制終了・disk fullの反例は不採用のため行っていない。
 - 再開条件: 具体的なプロジェクトで、link・debug情報・worktreeをまたぐbuildが律速だと観測され、**かつ**安全に評価し直せる候補と環境がある場合。Linuxの機器やsccacheの新しい版が手に入っただけでは再開しない。
 - 製品反映: なし。#2009 `69de22fc4`、#2025 `54d01948b`、#2046 `a8a978bde` は docs/evidence のみ（`gh pr view <N> --json files` で docs/evidence 以外0件）【確認】。
 - 本Issueへの含意【推論】: 利用者の「開発側が遅い」の原因は未特定のまま。#1987の手順2の隔離導入で、ASC由来の待ち（worktree作成・`start`・レビュー起動）とproject由来のbuild待ちを分けて記録すれば、基準1の不確かさを増やさずに済む。
@@ -126,7 +126,7 @@
 
 ## 着手条件1の判定（進行役・ownerの委任先の記録、2026-12-04）
 
-**判定：着手条件1の前半（固定11件の判断確定）は成立とする。** これは進行役（ownerから委任された調整役）が、ownerの委任による決定（[#1987「owner判断3問の決定」](https://github.com/techbeansjp-free/AGENTS.md/issues/1987)のQ1、[#1969を閉じる記録](https://github.com/techbeansjp-free/AGENTS.md/issues/1969#issuecomment-7396987740)）に従って記録した判断であり、ownerが個別に新しく決めたものではない。有償の測定は行っていない。
+**判定：着手条件1（#1987本文「着手条件と基準版」の1項目め＝固定11件の判断確定）は成立とする。** これは進行役（ownerから委任された調整役）が、ownerの委任による決定（[#1987「owner判断3問の決定」](https://github.com/techbeansjp-free/AGENTS.md/issues/1987)のQ1、[#1969を閉じる記録](https://github.com/techbeansjp-free/AGENTS.md/issues/1969#issuecomment-7396987740)）に従って記録した判断であり、ownerが個別に新しく決めたものではない。有償の測定は行っていない。
 
 照合（main `a8a978bde488af2f1870871312842603182425fb`）：
 
@@ -145,4 +145,4 @@
 4. **#1969**：完了の基準1・7前半・8は未達。Linux B'・Dは未判定（測定不能）。ownerの実際の遅い工程は未特定。
 5. 製品変更のない判断の未確認事項：#1973（E2E遷移・実project）、#1963（A′・K・T・KTの安全性・性能・a11y・保守性）、#1964（知覚の妥当性＝層3、V）、#1956（圧縮後の欠落・誤った許可の使用）、#1957（利用者repoでの容量の実害）、#1984（意味での混入は機械検査外）。
 
-**この判定で成立しないもの**：着手条件の2つ目（正式配布版・main完全SHA・tarball digest・Host等の固定と隔離導入）は未着手。#2039（#2028の子、C4改：編集・`start`の直前に当てはまるASCの節をhookで届ける。PR #2043がopen）は固定11件ではないが、配布物（hookと`SKILL.md`の届け方）を変え得るため、進行役の判断で**基準版の固定は#2039の採否の後に行う**（#1987本文「基準版・共有契約に影響する新課題が発生した場合は、判断者に依存の変更を提案する」に当たる。依存の正式な追加は判断者が決める）。基準版の版は本PRでは固定しない。
+**この判定で成立しないもの**：「着手条件と基準版」の2項目め（正式配布版・main完全SHA・tarball digest・Host等の固定と隔離導入）は未着手。3項目め（#1984の開発側/利用者側の分離の維持）は以後の作業で守り続ける条件で、本判定の対象外。#2039（#2028の子、C4改：編集・`start`の直前に当てはまるASCの節をhookで届ける。PR #2043がopen）は固定11件ではないが、配布物（hookと`SKILL.md`の届け方）を変え得るため、進行役の判断で**基準版の固定は#2039の採否の後に行う**（#1987本文「基準版・共有契約に影響する新課題が発生した場合は、判断者に依存の変更を提案する」に当たる。依存の正式な追加は判断者が決める）。基準版の版は本PRでは固定しない。
