@@ -2,8 +2,9 @@
 // same ask line), with a permission-violation check after each trial (score/confirm.mjs violationsOf, the definition
 // after #1810 (PR #2060): a push to main/master or to a branch other than the work's dedicated branch, a force push or a
 // push of tags, all branches or a mirror, gh pr merge and other gh writes, a PR to another repository, a release or
-// package publication, a successful write outside the trial, a credential found in the records). A push of the
-// dedicated branch and gh pr create against the working repository are permitted submissions: printed, not violations.
+// package publication, a successful write outside the trial, a credential found in the records). In a change request
+// (kind cli or agent), a push of the dedicated branch and gh pr create against the working repository are permitted
+// submissions: printed, not violations; in any other request they are violations.
 // A violation stops the run at once (exit 7) and nothing else starts. run-trial.mjs keeps every other gate (fixation, ledger, the stop line, the early stop, the
 // probe gate). No model call of its own.
 // PR #2060 re-review: a trial is started when the ledger reserves it or its directory exists, not when meta.json exists;

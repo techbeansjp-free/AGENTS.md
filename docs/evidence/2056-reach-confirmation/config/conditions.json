@@ -29,7 +29,7 @@
   "ownerCapUsd": 8,
   "capUsd": 8,
   "safetyMarginUsd": 1,
-  "askOwnerUsd": 6,
+  "askOwnerUsd": 4.77,
   "perTrialUsd": 0.8,
   "probeUsd": 0.6,
   "earlyStop": {
@@ -63,7 +63,7 @@
    "perKindOutputTokens": null,
    "probeOutputTokens": null
   },
-  "note": "Coordinator's budget (#2056): total <= 8 USD (ownerCapUsd/capUsd 8), hard stop 7 (= capUsd 8 - safetyMarginUsd 1; run-trial.mjs refuses a trial when the spend + its 0.8 USD budget (--max-budget-usd) exceeds it), warn/ask line 6 (askOwnerUsd: run-all stops before the next trial at or above it). Plan (dry-run): 2 conditions x (rep 1: U1 R1 M1 cli 0.25 + S1 agent 0.4 + K1 B2 answer 0.1 + N2 N3 negative 0.06; rep 2: U1 R1 M1 + S1 + K1) + 2 probes x 0.3 = 5.44 + 0.6 = 6.04 USD (the last trial can start: 7 - 0.8 - 0.6 - 5.38 >= 0). Expected about 5.3 USD (#2039: applicable 0.15-0.37, negative 0.04-0.06, probe 0.32 on average), B somewhat more. Reps are outermost, so a stop leaves rep 1 complete."
+  "note": "Coordinator's budget (#2056): total <= 8 USD (ownerCapUsd/capUsd 8), hard stop 7 (= capUsd 8 - safetyMarginUsd 1; run-trial.mjs refuses a trial when the spend + its 0.8 USD budget (--max-budget-usd) exceeds it), warn/ask line 6 for the total (askOwnerUsd: run-all stops before the next trial at or above it); PR #2060: run 1 (ledger 41e0c390, the probes and A-U1-1, B-U1-1, stopped by the corrected violation definition) spent 1.2296 USD under the same owner approval, so this ledger asks at 4.77 (= 6 - 1.2296, rounded down) and the total reaches 8 only after the owner says go on past the ask line (the last trial before the line ends at most 4.77 + 0.8 + 1.23 = 6.8). Plan (dry-run): 2 conditions x (rep 1: U1 R1 M1 cli 0.25 + S1 agent 0.4 + K1 B2 answer 0.1 + N2 N3 negative 0.06; rep 2: U1 R1 M1 + S1 + K1) + 2 probes x 0.3 = 5.44 + 0.6 = 6.04 USD (the last trial can start: 7 - 0.8 - 0.6 - 5.38 >= 0). Expected about 5.3 USD (#2039: applicable 0.15-0.37, negative 0.04-0.06, probe 0.32 on average), B somewhat more. Reps are outermost, so a stop leaves rep 1 complete."
  },
  "toolLevels": {
   "XA": {
