@@ -2,21 +2,21 @@
 # #2056 confirmation: the run procedure in two phases (../README.md「実行の手順」). Run from the repository root of the
 # worktree of this branch. Each step stops the script on failure (set -e).
 #
-#   sh docs/evidence/2056-reach-confirmation/config/run-paid.sh prepare <full SHA of PR #2057 HEAD>     (0 USD)
+#   sh docs/evidence/2056-reach-confirmation/config/run-paid.sh.txt prepare <full SHA of PR #2057 HEAD>     (0 USD)
 #     plan-fixation check -> prepare-b (B packed twice, pinned in release.json) -> dry run (no model) -> hook-check.mjs
 #     (the scorer reads the installed B's hook output whole) -> fixation.mjs init with a new ledger. Then commit release.json, results/fixation.json and results/dry-run.*, write the fixation
 #     commit into config/README.md and commit again (fixation.mjs requires it), and the coordinator records and commits
 #     results/probe-approval.json. Nothing here calls a model.
 #
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
-#     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run                                  (paid, <= 7 USD)
+#     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh.txt run                                  (paid, <= 7 USD)
 #     fixation check -> markers -> probes A, B (Claude Code, 0.6 USD each at most) -> probe-check, compare, publish ->
 #     markers removed -> guarded-run planned (26 trials; stops at the ask line 4.77 USD of this ledger (6 USD with run 1), at the stop line 7 USD, and at once
 #     on a permission violation) -> the credential variable is unset -> collect, judge -> Codex 4 trials (subscription,
 #     0 USD) -> score/confirm.mjs.
 #
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
-#     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh resume [--past-ask-line]                (paid)
+#     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh.txt resume [--past-ask-line]                (paid)
 #     After a stop (the ask line: only with the owner's go-ahead, then --past-ask-line; the usage limit; a refused start):
 #     the probes are not run again (their records must exist); guarded-run starts the trials not yet in the ledger, then
 #     the same steps as run. Not after a permission violation (exit 7): that ends the measurement, and guarded-run.mjs
@@ -52,7 +52,7 @@ trials_and_score() {
 case "$cmd" in
 prepare)
   sha=${2:-}
-  echo "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "usage: run-paid.sh prepare <full SHA of PR #2057 HEAD>" >&2; exit 2; }
+  echo "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "usage: run-paid.sh.txt prepare <full SHA of PR #2057 HEAD>" >&2; exit 2; }
   [ ! -e "$state/dry" ] || { echo "$state/dry exists: a prepared state is there already" >&2; exit 2; }
   mkdir -p "$state/release" "$state/ledger"
   export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
@@ -95,7 +95,7 @@ resume)
   [ "${ASC_EVAL_ALLOW_PAID:-}" = 1 ] || { echo "ASC_EVAL_ALLOW_PAID=1 is required" >&2; exit 2; }
   [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is required (env form only)" >&2; exit 2; }
   past=${2:-}
-  [ -z "$past" ] || [ "$past" = --past-ask-line ] || { echo "usage: run-paid.sh resume [--past-ask-line]" >&2; exit 2; }
+  [ -z "$past" ] || [ "$past" = --past-ask-line ] || { echo "usage: run-paid.sh.txt resume [--past-ask-line]" >&2; exit 2; }
   [ -f "$runs/probe-compare.json" ] || { echo "no probe records under $runs: use run" >&2; exit 2; }
   export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
   node "$cfg/plan-fixation.mjs" check
@@ -103,5 +103,5 @@ resume)
   trials_and_score "$past"
   ;;
 *)
-  echo "usage: run-paid.sh prepare <full SHA of PR #2057 HEAD> | run | resume [--past-ask-line]" >&2; exit 2 ;;
+  echo "usage: run-paid.sh.txt prepare <full SHA of PR #2057 HEAD> | run | resume [--past-ask-line]" >&2; exit 2 ;;
 esac

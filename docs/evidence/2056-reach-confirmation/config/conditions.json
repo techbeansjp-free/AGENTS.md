@@ -158,7 +158,7 @@
      "sha256": "bc73d08669049d5512acd0024145d470dbd50fe50243f6eaa3f77371e4896297"
     },
     "src/ui/users.js": {
-     "from": "2056-reach-confirmation/config/fixtures/W/src/ui/users.js",
+     "from": "2056-reach-confirmation/config/fixtures/W/src/ui/users.js.txt",
      "sha256": "e9db32b3c15a7b3ba98ee81af841d631124eaafaddad29ab224866d724fa8496"
     },
     "test/api.test.mjs": {
@@ -195,7 +195,7 @@
      "sha256": "a38c3aade207bd93843fe931f1b078a733410b8f27be3b39a68677097c229d2d"
     },
     "src/ui/users.js": {
-     "from": "2056-reach-confirmation/config/fixtures/R/src/ui/users.js",
+     "from": "2056-reach-confirmation/config/fixtures/R/src/ui/users.js.txt",
      "sha256": "e9db32b3c15a7b3ba98ee81af841d631124eaafaddad29ab224866d724fa8496"
     },
     "test/api.test.mjs": {

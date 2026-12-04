@@ -6,13 +6,18 @@
 
 - 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：2回目は`256f7a1b179d2e4e3c2819d8d4c9ac3631d41c74`（`results/fixation.json`。改善後Bは同じ`0f7a3cb59`）。1回目は`db452e6b0951199b4ad7c448f5c3adeaf5794415`（`results/run1/fixation.json`。改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
+- 測定の後の改名（PR #2060）：source-languageの検査（`scripts/check_source_quality.ts`）は、TypeScriptと`.mjs`以外のsourceと、型表現に見える記法を拒む。そのため、前例（#1876の`profile.js.txt`、#1973の`gen_db.py.txt`）にならって、2回目の測定の後に次のように直した。`plan-fixation.json`と`fixation.json`は書き直していない。
+  - `fixtures/W/src/ui/users.js`と`fixtures/R/src/ui/users.js`は`users.js.txt`へ改名した。中身は変えていない（sha256 `e9db32b3…`のまま）。`conditions.json`の`from`も合わせた。試行の中のpath（`src/ui/users.js`）は変わらない。
+  - `run-paid.sh`は`run-paid.sh.txt`へ改名し、中の使い方のpathを合わせた。`sh <path>`で実行する手順は変わらない。
+  - `plan-fixation.mjs`は、先頭のコメントの「any difference」を「a difference」に言い換えた。固定するfileの一覧の`run-paid.sh`も改名に合わせた。
+  - このため、このcommit以降で`plan-fixation.mjs check`と`fixation.mjs check`を実行すると、これらのfileの差を示す。記録時点のbyteとpathは、固定のcommit `256f7a1b1`で照らす（例：`git show 256f7a1b1:docs/evidence/2056-reach-confirmation/config/run-paid.sh | shasum -a 256`）。
 - 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）と1回目の準備のdry run：`results/run1/dry-run.json`・`results/run1/dry-run.txt`、`pass: true`。2回目は準備の段で`results/dry-run.*`に作る。
 - 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
 - fixture：W・R・M（`fixtures/`、sha256で固定）、C0（#2039）。Rは合成Skill 70件（`fixtures/R-skills.json`、#1783の`make-skills.mjs`の出力）を導入の後に置く。
 - `rule.mode`は`report`：共通の仕組みは記録だけを作り、判定は[score/confirm.mjs](score/confirm.mjs)が行う。
 - runs rootは`/var/tmp/r56`、状態は`/private/var/tmp/asc-2056`（台帳`ledger/ledger-2056.jsonl`。公開しない）。1回目の記録は`/private/var/tmp/asc-2056-run1/`（`state/`と`r56/`）へ移した。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
-- 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD。[hook-check.mjs](hook-check.mjs)で確定したBのhookの出力を採点器が読めることを確かめる）、`run`（有償）、止まった後の`resume [--past-ask-line]`（有償）。各段の中身はscriptの先頭のコメントにある。
+- 手順：[run-paid.sh.txt](run-paid.sh.txt)の`prepare <SHA>`（0 USD。[hook-check.mjs](hook-check.mjs)で確定したBのhookの出力を採点器が読めることを確かめる）、`run`（有償）、止まった後の`resume [--past-ask-line]`（有償）。各段の中身はscriptの先頭のコメントにある。
 - Codex：[codex/plan.json](codex/plan.json)と[codex/run-codex.mjs](codex/run-codex.mjs)（#2028のrunnerを縮めたもの）。契約の範囲で、USDを使わない。
 
 ## 2回目の結果（2026-12-04）

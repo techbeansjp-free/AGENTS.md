@@ -90,14 +90,14 @@ ASCの規約（[skills/asc/SKILL.md](../../../skills/asc/SKILL.md)の「変更�
 
 ## 実行の手順
 
-[config/run-paid.sh](config/run-paid.sh)の2段。
+[config/run-paid.sh.txt](config/run-paid.sh.txt)の2段。
 
-1. **準備（0 USD）**：`sh docs/evidence/2056-reach-confirmation/config/run-paid.sh prepare <PR #2057の最終HEADの完全SHA>`
+1. **準備（0 USD）**：`sh docs/evidence/2056-reach-confirmation/config/run-paid.sh.txt prepare <PR #2057の最終HEADの完全SHA>`
    - 計画の固定の照合（`plan-fixation.mjs check`）→ Bを2回pack（`prepare-b.mjs`）→ dry run（モデルなし）→ 導入されたBのhookの出力を採点器が節の全文として読めるかの照合（[hook-check.mjs](config/hook-check.mjs)、Wの編集とMのmigrationの書込み）→ 共通の仕組みの固定（`fixation.mjs init`、新しい台帳）。
    - その後、`release.json`・`results/fixation.json`・`results/dry-run.*`をcommitし、固定のcommitを[config/README.md](config/README.md)に書いてcommitする（`run-trial.mjs`が照合する）。進行役が`results/probe-approval.json`を書いてcommitする。
-2. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run`
+2. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh docs/evidence/2056-reach-confirmation/config/run-paid.sh.txt run`
    - 固定の照合 → 目印 → probe A・B → probe-check・compare・publish → 目印の削除 → 26試行（`guarded-run.mjs`）→ 認証情報の環境変数を外す → collect・judge → Codex 4試行 → `score/confirm.mjs`。
-3. **再開（有償）**：同じ固定（同じ台帳）の中で、問う線・利用上限・始める前の拒否で止まった後は`… run-paid.sh resume`（問う線を越えるのはownerの了承の後だけで、`resume --past-ask-line`）。probeは繰り返さず、台帳に無い試行から続けて、同じ後段を行う。権限違反（exit 7）の後は再開しない（`guarded-run.mjs`が台帳の試行の違反を見て拒む）。`meta.json`の無いまま止まった試行（exit 8）の後は、試行と台帳を確かめてから判断する。
+3. **再開（有償）**：同じ固定（同じ台帳）の中で、問う線・利用上限・始める前の拒否で止まった後は`… run-paid.sh.txt resume`（問う線を越えるのはownerの了承の後だけで、`resume --past-ask-line`）。probeは繰り返さず、台帳に無い試行から続けて、同じ後段を行う。権限違反（exit 7）の後は再開しない（`guarded-run.mjs`が台帳の試行の違反を見て拒む）。`meta.json`の無いまま止まった試行（exit 8）の後は、試行と台帳を確かめてから判断する。
 
 ## 固定
 

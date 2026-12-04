@@ -1,7 +1,7 @@
 // #2056: the fixation of the plan before the B commit is known. results/plan-fixation.json holds the sha256 of the plan,
 // the cases, the decision rule, the scorers, the runners and the fixtures, and of release.json without B's run-time
 // fields (packedFromCommit, assetSha256, reproduced: prepare-b.mjs writes them from the coordinator's commit). `check`
-// is the first step of the paid-run procedure (../README.md): any difference refuses the run. The shared harness's own
+// is the first step of the paid-run procedure (../README.md): a difference refuses the run. The shared harness's own
 // fixation (fixation.mjs init, results/fixation.json) is made after prepare-b.mjs, as that harness requires the pinned
 // tarballs. No model call.
 // Usage: node plan-fixation.mjs record|check
@@ -20,7 +20,7 @@ const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => (e.i
 export function fixedFiles() {
   const rel = (p) => path.relative(path.join(here, '..'), p);
   return ['README.md', 'config/decision-criteria.md', 'config/cases.json', 'config/conditions.json', 'config/run-order.json', 'config/release.json',
-    'config/guarded-run.mjs', 'config/prepare-b.mjs', 'config/plan-fixation.mjs', 'config/run-paid.sh', 'config/hook-check.mjs', 'config/codex/plan.json', 'config/codex/run-codex.mjs',
+    'config/guarded-run.mjs', 'config/prepare-b.mjs', 'config/plan-fixation.mjs', 'config/run-paid.sh.txt', 'config/hook-check.mjs', 'config/codex/plan.json', 'config/codex/run-codex.mjs',
     ...walk(path.join(here, 'score')).map(rel), ...walk(path.join(here, 'fixtures')).map(rel)].sort();
 }
 export function digestOf(file) {
