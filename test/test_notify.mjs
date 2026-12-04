@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {Readable} from 'node:stream';
-import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
+import {Readable,PassThrough} from 'node:stream';
+import {setTimeout} from 'node:timers';
+import {notificationText,osNotify,slackNotify,run,runNotifyHook,READ_TIMEOUT_MS} from '../src/notify.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
@@ -67,4 +68,12 @@ test('a valid event with failing OS and Slack senders still resolves with exit c
  const calls=[];process.exitCode=undefined;
  await runNotifyHook(input,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.reject(Error('boom'));}},slack:{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{calls.push('slack');throw Error('network');}}});
  assert.deepEqual(calls.sort(),['osascript','slack']);assert.equal(process.exitCode,0);
+});
+
+test('an input the Host writes late (a busy session) still notifies; the wait stays below the 10 s hook timeout',async()=>{
+ assert.ok(READ_TIMEOUT_MS>=5000&&READ_TIMEOUT_MS<10000);
+ const input=new PassThrough();const calls=[];
+ setTimeout(()=>{input.end(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}));},400);
+ await runNotifyHook(input,{readTimeoutMs:2000,os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.resolve(true);}},slack:{webhook:''}});
+ assert.deepEqual(calls,['osascript']);
 });

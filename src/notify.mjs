@@ -12,6 +12,9 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {readHookInput} from './resume-context.mjs';
 
 const SLACK_PREFIX='https://hooks.slack.com/';
+// The Host may write the input seconds after starting the hook when it is busy (#2063: an interactive session under load
+// ended the hook with no notification). Wait for the input up to just below the registered timeout (10 s, v05/USAGE.md).
+export const READ_TIMEOUT_MS=8000;
 const KINDS={permission_prompt:'確認待ち',idle_prompt:'入力待ち',elicitation_dialog:'入力待ち'};
 
 /** Builds the notification text from the hook input, or null when nothing should be sent. */
@@ -64,7 +67,7 @@ export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_S
 /** The hook entry: reads the input, sends what applies, and always resolves without output. */
 export async function runNotifyHook(stream,options={}){
  try{
-  const raw=await readHookInput(stream,{timeoutMs:2000});
+  const raw=await readHookInput(stream,{timeoutMs:options.readTimeoutMs??READ_TIMEOUT_MS});
   let input;try{input=JSON.parse(raw);}catch{return;}
   const text=notificationText(input,options.text);if(!text)return;
   await Promise.allSettled([osNotify(text,options.os),slackNotify(text,options.slack)]);

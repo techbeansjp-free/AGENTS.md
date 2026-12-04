@@ -808,6 +808,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | 確認した版 | 確かめたこと | 未確認 |
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
+| Claude Code 2.1.336（macOS、対話モード、1回。#2065の実Hostでの確認） | 確認つきの操作で確認の画面が出ると、`Notification`（`permission_prompt`）が発火し、`notify --hook`が起動した。しかし通知の命令は呼ばれなかった。同じ入力をshellから渡すと呼ばれた。入力が起動から2秒より後に届くと、何もせず終わることを再現した（0 USD）。忙しいsessionではHostが入力を遅れて渡すことがあると推定し、入力を待つ時間を8秒（登録のtimeout 10秒の内側）に延ばした。Escで拒否した後は、75秒待っても`Stop`・`idle_prompt`が発火しなかった（Claude Codeの説明では、`Stop`は利用者の中断では動かず、`idle_prompt`は応答を終えてから約60秒後に出る） | 延ばした後の対話モードでの通知の呼出し、画面に通知が出ること（人の目で確かめる）、Hostが入力を遅らせた直接の観測 |
 
 Codexには対応しない。
 

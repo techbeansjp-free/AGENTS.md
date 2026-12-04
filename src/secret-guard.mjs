@@ -10,6 +10,8 @@ import {readHookInput} from './resume-context.mjs';
 
 // A pasted log can be long; a larger prompt is not read and passes (v05/USAGE.md lists it as a slip-through).
 const MAX_INPUT=4*1024*1024;
+// A busy Host may write the input late (#2063); a 2 s wait let such a prompt through unchecked. 8 s stays below the
+// registered timeout (10 s, v05/USAGE.md).
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
@@ -45,7 +47,7 @@ export function blockReason(kinds){
 /** The hook entry: blocks only on a detection, otherwise resolves without output. */
 export async function runSecretGuardHook(stream,{write=s=>process.stdout.write(s)}={}){
  try{
-  const raw=await readHookInput(stream,{timeoutMs:2000,maxBytes:MAX_INPUT});
+  const raw=await readHookInput(stream,{timeoutMs:8000,maxBytes:MAX_INPUT});
   let input;try{input=JSON.parse(raw);}catch{return;}
   if(!input||typeof input!=='object'||typeof input.prompt!=='string')return;
   const kinds=detectSecrets(input.prompt);
