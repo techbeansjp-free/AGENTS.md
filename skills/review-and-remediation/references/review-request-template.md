@@ -24,7 +24,7 @@ ASCを導入していなくても、手元のAIへ貼るだけで変更のレビ
 # 対象
 - repository: {場所}
 - 差分: git diff {base}...{HEAD}（base・HEADは完全なcommit IDで書く）
-- 未commitの変更: {あり/なし}（ありなら`git status`と`git diff HEAD`も見る）
+- 未commitの変更: {あり/なし}（ありなら`git diff HEAD`を見て、`git status`に出る未追跡fileは中身も読む）
 
 # 要求（受入条件）
 {依頼者の言葉。番号付きで}
