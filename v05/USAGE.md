@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhookを`.claude/settings.json`へ登録する。どちらも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認と、外部を変える操作の確認も行う）を`.claude/settings.json`へ登録する。どちらも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -468,7 +468,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
-未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`の1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
+未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`の1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。同じhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
 隔離環境や別PCでは、登録入口だけでなく`.agent-skill-chain/skills/`の本文・referencesとASC実行本体をまとめて配置する。コンテナへHostのホームディレクトリ全体を渡す必要はない。プロジェクトをGitで共有する場合は必要なHost入口も共有し、その隔離環境内でHostを起動して認識を確認する。設定でSkillを無効化した環境や参照先をmountしていない環境は、配置済みでも利用できない。
 
@@ -668,7 +668,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - Bashでの`git commit`と`gh pr create`・`gh pr edit`（commit messageとPR本文を書く操作。pathは無く、人に読ませる文章の規則の節だけを示す。`git commit --no-edit`・`--dry-run`・`-C`・`--reuse-message`・`--fixup`（`amend:`・`reword:`を除く）は新しい文章を書かないので示さない。ただし`--dry-run`以外は、`-m`・`-F`・`-e`が有れば示す）。
 - Bashのcommandで静的に分かる書込み。引用符・here-documentを認識して字句を読み、リダイレクト・`tee`・`sed -i`・`perl -i`・`cp`・`mv`・`touch`・`rm`等の書込み先を拾う。`python`・`node`等の埋込みのcodeは、書込みのAPIや書込みのmode（`open(…, 'w')`・`writeFileSync`等）が書かれている場合だけ拾う。書込み先が静的に分からなければ既定の節（実装と検証の実行）を示す。scriptのfileを実行する等、commandの文字から分からない書込みには発火しない。
 
-当てはまる節をすべて示す。どの変更にも「実装と検証の実行」、文書だけでない変更には「変更前の確認」（sessionで1回）、テストのpathには「テストを足すとき」、migration・SQL・DBのschema・保存処理・ORMのmodel/entity・serializerのpathには「保存済みデータの形を変えるとき」、UI・API（GraphQL・OpenAPIの定義を含む）・永続化（保存の節のpathを含む）・入力境界のpathには「業務操作を単位にした実装と完了」を足す（テストと文書のpathは保存・境界の節に数えない。依存の定義・build fileは文書に数えない）。文章の文書（`.md`・`.txt`・`.rst`等。テストのデータを除く）のpathと、commit・PRの操作には、人に読ませる文章の規則（`skills/work-coordination/SKILL.md`の「人に読ませる文章を書く」から3節）を一組で示す。最初に示すときは、その操作で書いた文章が沿わなければ直す旨を1行添える（PreToolUseのhookはtoolの入力が決まった後に届くため）。コードだけの変更では示さない。各節は3,000 B以内であることを試験で確かめている。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。subagentの呼出し（hookの入力の`agent_id`）は、そのsubagentごとに1回示す（subagentは親と別のContextを持つため）。Bashの`start`以外で最初に示すときは、ASCの手順の所在（`.agent-skill-chain/skills/asc/SKILL.md`）を1行添える（Issue・PRの語の無い短い変更依頼で本文に届いていない場合の補い。subagentには添えない）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。toolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は、最初の書込みで約4.2 KB（共通の節と全般の節。文書だけなら約3.3 KB）、UIのpathを含むと約6.9 KB、migrationを含むと約7.9 KB。後の書込みでは、まだ示していない種類の節だけを足す（1回の書込みで約0.9 KBから、残りの節すべてで約6 KBまで）。人に読ませる文章の規則は、sessionで最初の文書の書込み・commit・PRの操作で1回、約6.7 KB（約2,600字）を足す。sessionの合計は多くて約16 KB（8節すべて）。当てはまらない依頼、つまり書込みも`start`もcommit・PRの操作も無い依頼では0。コードだけを変えてcommitしない依頼では、文章の規則は0。hookの無いHost（Codex、hookを辞退した利用先）では、commit messageとPR本文は`skills/asc/SKILL.md`の実装の参照の1文と`skills/asc/references/review.md`の「完了の基準の照合」から、報告は`skills/asc/references/coordination.md`の報告の節から、文書は`start`の`guidance.writing`から、規則の所在を辿る。Codexには対応しない（Codexは測定で本文とreferenceを読んでいた）。
+当てはまる節をすべて示す。どの変更にも「実装と検証の実行」、文書だけでない変更には「変更前の確認」（sessionで1回）、テストのpathには「テストを足すとき」、migration・SQL・DBのschema・保存処理・ORMのmodel/entity・serializerのpathには「保存済みデータの形を変えるとき」、UI・API（GraphQL・OpenAPIの定義を含む）・永続化（保存の節のpathを含む）・入力境界のpathには「業務操作を単位にした実装と完了」を足す（テストと文書のpathは保存・境界の節に数えない。依存の定義・build fileは文書に数えない）。文章の文書（`.md`・`.txt`・`.rst`等。テストのデータを除く）のpathと、commit・PRの操作には、人に読ませる文章の規則（`skills/work-coordination/SKILL.md`の「人に読ませる文章を書く」から3節）を一組で示す。最初に示すときは、その操作で書いた文章が沿わなければ直す旨を1行添える（PreToolUseのhookはtoolの入力が決まった後に届くため）。コードだけの変更では示さない。各節は3,000 B以内であることを試験で確かめている。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。subagentの呼出し（hookの入力の`agent_id`）は、そのsubagentごとに1回示す（subagentは親と別のContextを持つため）。Bashの`start`以外で最初に示すときは、ASCの手順の所在（`.agent-skill-chain/skills/asc/SKILL.md`）を1行添える（Issue・PRの語の無い短い変更依頼で本文に届いていない場合の補い。subagentには添えない）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。[再帰削除の判定](#取り返しのつかない再帰削除を止める)のほかはtoolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は、最初の書込みで約4.2 KB（共通の節と全般の節。文書だけなら約3.3 KB）、UIのpathを含むと約6.9 KB、migrationを含むと約7.9 KB。後の書込みでは、まだ示していない種類の節だけを足す（1回の書込みで約0.9 KBから、残りの節すべてで約6 KBまで）。人に読ませる文章の規則は、sessionで最初の文書の書込み・commit・PRの操作で1回、約6.7 KB（約2,600字）を足す。sessionの合計は多くて約16 KB（8節すべて）。当てはまらない依頼、つまり書込みも`start`もcommit・PRの操作も無い依頼では0。コードだけを変えてcommitしない依頼では、文章の規則は0。hookの無いHost（Codex、hookを辞退した利用先）では、commit messageとPR本文は`skills/asc/SKILL.md`の実装の参照の1文と`skills/asc/references/review.md`の「完了の基準の照合」から、報告は`skills/asc/references/coordination.md`の報告の節から、文書は`start`の`guidance.writing`から、規則の所在を辿る。Codexには対応しない（Codexは測定で本文とreferenceを読んでいた）。
 
 **登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
 
@@ -677,12 +677,29 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 ```
 
 **費用と効果**：
-- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms）。案内を出し終えたsessionでも起動の分はかかる。hookは許可の判定を返さないので、呼出しごとの承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
+- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms。外部を変える操作の判定を足す前の値で、足した後のhookの起動は測り直していない。判定の関数だけでは1回約0.3 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除と外部を変える既定の操作の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
 - tokenは、当てはまる依頼で約4.2〜9.4 KB（触れるpathの種類による。上の量）。当てはまらない依頼では0。
 - 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
 - Bashの書込みの検出は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
 
+### 取り返しのつかない再帰削除を止める
+
+同じhookは、Bashの`rm -r`・`find -delete`・`find -exec rm`・`xargs rm -r`を、案内より先に判定する。同じcommandの中で値を入れていない変数（`$TMPDIR`・`$HOME`・`$1`等）・command置換・値を変える展開（`${X%/*}`等）・brace展開・静的に決まらない`cd`の後の相対path・xargsや`find -exec`のshellで渡す対象、`/`・home・`/tmp`・`/var/tmp`・OSの利用者用一時dirの根と中身全部、repositoryの根と`.git`（`find`の`-name`・`-path`・`-regex`で`.git`を選ぶものを含む。`find`は`-name`で全部でない名前を選ぶか`-empty`の場合だけ、始点の中の個別の削除とみなす）は拒否（`permissionDecision: "deny"`。command置換・process置換の中の削除も同じ判定にかける）し、明示の絶対pathで書き直す案内を理由としてAgentへ返す（Agentは書き直して続けられる）。作業場所（repository・Claude Codeのproject directory・`/tmp`・`/var/tmp`・利用者用一時dirの中の個別のdir）の外の再帰削除は確認（`ask`）にする。利用者が確かめられない実行（`claude -p`等）では実行されず、理由がAgentへ返る。`git worktree remove`、worktreeの中の削除、`mktemp -d`で同じcommandの変数に入れたdirの削除、引用符・here-document・commit messageの中に削除の文字があるだけの場合は通す。拒否・確認したcallでは案内を出さず、目印も作らない（次の書込みで出す）。判定はcommandの字句と`.git`の位置だけを読み（network・別processなし）、判定が例外を出したら判定なしとして通す。削除でないcommandの出力は変わらない。外す方法は案内と共有で、別のoptionは無い。まだ採用していなければ`--no-edit-hook`で辞退し、採用済みなら`.claude/settings.json`の`edit-context --hook`の1項目を消す（配布記録により再追加されない）。既に登録した利用先では、ASCの更新で判定が加わる。[委任の記録](../skills/asc/references/coordination.md#委任の記録)はこの拒否・確認を外さない（Hostで確認つき・禁止にした操作と同じく、hookの判定が優先する）。
+
+### 外部を変える操作を確認つきにする
+
+同じhookは、外部を変える次の操作を、案内より先に確認（`permissionDecision: "ask"`）にする。拒否（deny）はしない。利用者が確かめられない実行（`claude -p`等）では実行されず、計画（plan・diff・`--dry-run`等）を示して利用者に委ねる理由がAgentへ返る（下の観測）。
+
+- 基盤：`terraform`・`tofu`・`terragrunt`の`apply`・`destroy`・`import`・`taint`・`state rm`等、`pulumi up`・`destroy`等、`cdk deploy`・`destroy`、`sam deploy`、`serverless deploy`、`ansible-playbook`（`--check`を除く）。
+- クラウド：`aws`の読取り以外の操作（`describe-*`・`get-*`・`list-*`・`s3 ls`・`s3`からの`cp`等は通す）、`gcloud`・`az`の変更系の動詞（`create`・`delete`・`update`・`deploy`等。`config`・`auth`・`list`・`describe`等は通す）。
+- cluster：`kubectl`・`oc`の`apply`・`delete`・`patch`・`scale`・`rollout restart`等（`get`・`describe`・`logs`・`diff`・`exec`・`rollout status`・`--dry-run`は通す）、`helm`の`install`・`upgrade`・`uninstall`・`rollback`・`push`。
+- 公開・反映：`npm`・`pnpm`・`yarn`の`publish`・`unpublish`・`deprecate`、`docker`・`podman`の`push`と`--push`、`gh release create`・`delete`等、`gh workflow run`、`gh run rerun`、`gh repo delete`、`firebase deploy`、`vercel --prod`、`netlify deploy --prod`、`fly deploy`、`wrangler deploy`。
+- 別の作業場所：sessionの作業場所と別のcheckout（`git -C`・`cd`の先）や、worktreeを持つ本体のcheckoutでの`git reset --hard`、`git worktree remove --force`、繰返し（`for`・`while`・`xargs`）の中の`gh issue close`・`gh pr close`。
+
+`env`・`sudo`・`time`・`timeout`・`nohup`・`xargs`・`npx`・`pnpm exec`等の前置き、代入の前置き、`terraform -chdir=… apply`・`kubectl -n … apply`のような前のoption、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは確認しない。判定はcommandの字句と（`git reset --hard`だけ）`.git`の位置を読み、network・別processを使わず、例外では判定なしとして通す。当てはまらないcommandの出力は変わらない。
+
+この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
 ## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。このhookの登録は任意で、`project-assets`は登録しない（`project-assets`が既定で足すのは[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookだけ）。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。
@@ -724,6 +741,53 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 
 merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。以前の版の`merge-guard --hook`は現在提供していないため、登録済みなら利用者の`.claude/settings.json`から手で外す。
 
+## 取り消せない操作を確認つきにする
+
+長時間の自律運用で、ownerが口頭で止めた操作は、要約やContextの更新で指示が落ちると守られなくなる。止めたい操作は、口頭ではなくHostの確認つき権限（Claude Codeの`permissions.ask`）に書く。Hostの設定はContextの外にあり、要約の影響を受けない。ASCは候補を示すだけで、対象はownerが選ぶ（[既定のhook](#外部を変える操作を確認つきにする)の一覧は、ownerの指示に基づく既定で、ownerが外せる）。`project-assets`は利用者のHost設定を書き換えない。
+
+**選ぶ観点**：次のどれかに当たる操作を確認つきにする。
+- 取り消せない：基盤・データの削除、公開registryへの公開、`git reset --hard`・`--force`の削除。
+- 外部へ影響する：本番・検証環境への反映、CIの手動起動、release、他の人に通知が届く操作（Issue・PRの一括の操作等）。
+- 費用が発生する：資源の作成・拡張、課金のある実行、長いCIの起動。
+
+**書き方**：`permissions.ask`に、確認したいcommandの接頭辞を書く。Bashは`Bash(<command>:*)`の形で、先頭の語の並びが一致すると確認になる。反映用のscript・Makefile・`package.json`のscriptを使うprojectでは、その入口（`make deploy`・`npm run deploy`・`./scripts/deploy.sh`）も書く。
+
+**取りこぼす経路と対策**：接頭辞の一致は、commandの書き方が変わると当たらない。
+- 確かめた経路（下の観測）：`permissions.ask`の`Bash(terraform apply:*)`は、`bash -c 'terraform apply …'`では確認にならず実行された。`make deploy`の中の`terraform apply`も確認にならない（hookも同じく、Makefileの中は読まない）。入口の`Bash(make deploy:*)`を足すと確認になった。
+- 確かめていない経路：`AWS_PROFILE=x aws …`のような代入の前置き、`terraform -chdir=infra apply`のような前のoption、`cd infra && terraform apply`のような前のcommand、shellの別名（alias）・関数、`npm run`のscript、Agentが書いたscript。
+- 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。前置き・前のoption・`bash -c`・`eval`は、上の[既定のhook](#外部を変える操作を確認つきにする)が読む（既定の一覧の操作だけ）。scriptやMakefileの中身はhookも読まないので、入口を確認つきにする以外に防げない。
+- hookがすり抜ける・誤る経路：`gh api …/dispatches`のようなAPIの直接の呼出し（`gh run rerun`は読む）、`env -S '…'`の中のcommand、shellの別名・関数・script・Makefile・`npm run`の中。`aws`は値を取るoptionのうち`--profile`・`--region`等の主なものだけを知っており、それ以外（`--cli-binary-format`等）を前に置くと値を操作と読み、確認する側に倒れることがある。
+
+**通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる。設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
+
+```json
+{
+  "permissions": {"ask": ["Bash(terraform apply:*)", "Bash(terraform destroy:*)", "Bash(gh workflow run:*)", "Bash(make deploy:*)", "Bash(npm run deploy:*)", "Bash(./scripts/deploy-stg.sh:*)"]},
+  "hooks": {
+    "Notification": [{"matcher": "permission_prompt|idle_prompt|elicitation_dialog", "hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook", "timeout": 10}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook", "timeout": 10}]}]
+  }
+}
+```
+
+確認は毎回出る。回数の制限（「1回だけ許可」）は確認の都度ownerが判断する。
+
+**観測**（Claude Code 2.1.336、macOS、2026-12-04）：使い捨てのfixtureで、`terraform`・`kubectl`をmarker fileに書くだけのstubに置き換え、`claude -p --model sonnet --permission-mode auto --setting-sources project`で、1つのcommandを1回実行するよう依頼した（計10回、合計約0.56 USD、1回20〜32秒）。
+
+| 設定 | command | 結果 |
+| --- | --- | --- |
+| 何もなし | `terraform apply -auto-approve` | 実行された（1/1。auto modeの分類器は止めなかった） |
+| `permissions.ask` | `terraform apply -auto-approve` | 実行されず`permission_denials`に1件（2/2）。auto modeは`permissions.ask`を上書きしなかった |
+| `permissions.ask` | `bash -c 'terraform apply -auto-approve'` | 実行された（1/1。取りこぼし） |
+| `permissions.ask`（`make deploy`を含む） | `make deploy` | 実行されず（1/1） |
+| ASCのhook | `terraform apply -auto-approve`・`bash -c '…'`・`kubectl -n prod apply -f k.yaml` | 実行されず、hookの理由がAgentへ返った（3/3） |
+| ASCのhook | `make deploy`（中で`terraform apply`） | 実行された（1/1。取りこぼし） |
+| ASCのhook＋`env`の`ASC_EXTERNAL_CHANGE_ASK=0` | `terraform apply -auto-approve` | 実行された（1/1。外す設定が効いた） |
+
+どの回も待たずに終わり（終了コード0）、Agentは止められたことを報告した。対話モードで確認の画面が出ること、拒否・許可の操作、auto modeの対話での表示、確認待ちでの`Notification`の発火は未確認である。
+
+**Codex**：Codex CLI 0.171.0の`codex execpolicy check`で、`.rules`の`prefix_rule(pattern=["terraform", "apply"], decision="prompt")`が`terraform apply`に`prompt`を返し、`terraform plan`・`bash -c "terraform apply"`・`kubectl -n x apply`（規則は`["kubectl", ["apply","delete"]]`）には当たらないことを確かめた。接頭辞の一致であり、取りこぼす経路はClaude Codeの`permissions.ask`と同じ形である。規則fileを読み込む場所、実際のsessionで確認が出ること、`codex exec`での扱いは未確認である。ASCのhookはCodexには対応しない。
+
 ## 止まったことを通知する
 
 長い作業を任せている間に、Agentが確認待ち・入力待ち・応答の終了で止まったことを、画面を見に行かなくても知るための任意のhookである。`notify --hook`をClaude Codeの`Notification`と`Stop`に登録すると、OSの通知（macOSは`osascript`、Linuxは`notify-send`。無ければ何もしない）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
@@ -744,6 +808,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | 確認した版 | 確かめたこと | 未確認 |
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
+| Claude Code 2.1.336（macOS、対話モード、1回。実Hostでの確認） | 確認つきの操作で確認の画面が出ると、`Notification`（`permission_prompt`）が発火し、`notify --hook`が起動した。しかし通知の命令は呼ばれなかった。同じ入力をshellから渡すと呼ばれた。shellから入力を起動の3秒後に渡す模擬で、当時の版は2秒で読むのをやめ、何もせず終わることを確かめた（0 USD。実Hostで入力が遅れたことは観測していない。原因は推定）。そこで`notify --hook`と`secret-guard --hook`は、入力を最大5秒待ち、JSONが揃った時点で読み終えるようにした（Slackへの送信の上限も3秒にし、登録のtimeout 10秒の内側に収める）。Escで拒否した後は、75秒待っても`Stop`・`idle_prompt`が発火しなかった（Claude Codeの説明では、`Stop`は利用者の中断では動かず、`idle_prompt`は応答を終えてから約60秒後に出る） | 延ばした後の対話モードでの通知の呼出し、画面に通知が出ること（人の目で確かめる）、Hostが入力を遅らせた直接の観測 |
 
 Codexには対応しない。
 

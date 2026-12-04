@@ -1,0 +1,88 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+/**
+ * #2062: the PreToolUse hook asks (never denies) before a Bash command of the default list that changes something
+ * outside (cloud, cluster, infrastructure state, a public registry, GitHub releases/workflows) or another work place
+ * (git reset --hard outside the session's worktree, git worktree remove --force, closing Issues/PRs in a loop), reads
+ * through wrappers and shell code, passes read-only verbs, and is turned off by ASC_EXTERNAL_CHANGE_ASK=0.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+
+const CWD='/r/repo';
+const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
+
+const ASK=[
+ 'terraform apply','terraform -chdir=infra apply -auto-approve','tofu destroy','terraform state rm aws_s3_bucket.x','terragrunt run-all apply',
+ 'pulumi up --yes','cdk deploy','npx cdk deploy','pnpm exec cdk destroy','sam deploy','sls deploy',
+ 'aws s3 rm s3://b/k','aws s3 sync . s3://b','aws --profile prod ec2 terminate-instances --instance-ids i-1','AWS_PROFILE=x aws iam delete-user --user-name u','aws lambda update-function-code --function-name f',
+ 'gcloud compute instances delete vm','gcloud run deploy svc','az group delete -n rg',
+ 'kubectl apply -f k.yaml','kubectl -n prod delete pod p','kubectl --context c scale deploy/a --replicas=0','kubectl rollout restart deploy/a','oc patch dc/a -p x',
+ 'helm upgrade --install r c','helm -n x uninstall r','ansible-playbook site.yml',
+ 'npm publish','pnpm publish --access public','yarn npm publish','docker push img:1','docker buildx build --push -t i .','podman push i',
+ 'gh release create v1','gh workflow run ci.yml','gh run rerun 123','gh repo delete o/r --yes','firebase deploy','vercel --prod','wrangler deploy','fly deploy',
+ // indirection: env/sudo/time/timeout prefixes, sh -c, eval, here-documents, substitutions, xargs, subshells
+ 'env AWS_REGION=x terraform apply','sudo -u ops kubectl apply -f x','time terraform apply','timeout 600 helm upgrade r c','nohup terraform apply &',
+ 'bash -c "terraform apply"',"sh -c 'kubectl delete ns x'",'eval terraform apply','bash <<EOF\nterraform apply\nEOF','echo $(kubectl delete pod p)',
+ 'cd infra && terraform apply','(cd infra; terraform apply)','make plan && terraform apply','ls | xargs -n1 kubectl delete pod',
+ // bulk close and worktree removal by force
+ 'for n in 1 2 3; do gh issue close $n; done','gh pr list -q x | xargs -n1 gh pr close','git worktree remove --force .worktrees/x','git worktree remove -f x',
+];
+const PASS=[
+ 'terraform plan','terraform init','terraform state list','terraform show','pulumi preview','cdk diff','cdk synth',
+ 'aws s3 ls s3://b','aws s3 cp s3://b/k .','aws ec2 describe-instances','aws sts get-caller-identity','aws --profile prod s3api list-buckets','aws configure set region x','aws logs tail g','aws ec2 run-instances --dry-run',
+ 'aws sts assume-role --role-arn a --role-session-name s','aws eks update-kubeconfig --name c','aws logs start-query --log-group-name g','aws logs get-query-results --query-id q',
+ 'aws codeartifact login --tool npm --domain d','aws rds generate-db-auth-token --hostname h','aws ecr get-login-password',
+ 'gcloud compute instances list','gcloud config set project p','az vm show -n v','az account set -s x','gcloud auth login',
+ 'kubectl get pods','kubectl -n prod describe pod p','kubectl logs p','kubectl rollout status deploy/a','kubectl apply --dry-run=client -f x','kubectl diff -f x','kubectl exec p -- ls',
+ 'helm list','helm template r c','helm upgrade r c --dry-run','ansible-playbook site.yml --check',
+ 'npm test','npm run build','npm publish --dry-run','pnpm install','docker build -t x .','docker pull i','docker compose push',
+ 'gh pr create --fill','gh issue close 12','gh release view v1','gh workflow list','gh run list',
+ 'git push origin feature/x','git reset --soft HEAD~1','git worktree remove .worktrees/x','git commit -m "terraform apply"','echo "kubectl delete pod p"',
+ "grep -rn 'terraform apply' docs",'cat <<EOF\nterraform apply\nEOF','vercel','netlify deploy','ls',
+];
+
+test('asks for the default list, through wrappers and shell code',()=>{
+ for(const c of ASK){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/^ASCの外部変更の確認：.+確かめられない実行では行わない/,c);
+ }
+});
+test('passes read-only verbs, dry runs, local commands and quoted text',()=>{
+ for(const c of PASS)assert.equal(decide(c),null,c);
+});
+test('never denies, and ASC_EXTERNAL_CHANGE_ASK=0 turns the list off',()=>{
+ for(const c of ASK)assert.notEqual(decide(c)?.decision,'deny',c);
+ for(const v of ['0','off','false'])assert.equal(decide('terraform apply',CWD,{ASC_EXTERNAL_CHANGE_ASK:v}),null,v);
+ assert.equal(decide('terraform apply',CWD,{ASC_EXTERNAL_CHANGE_ASK:'1'})?.decision,'ask');
+ assert.equal(externalChangeDecision({tool_name:'Edit',tool_input:{file_path:'x'}},{env:{}}),null);
+ assert.equal(externalChangeDecision(null,{env:{}}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{}}),null);
+});
+test('git reset --hard: the own worktree passes; the main checkout with worktrees and another place ask',t=>{
+ const dir=tempDir('asc-external-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const main=path.join(dir,'main'),wt=path.join(main,'.worktrees','w'),other=path.join(dir,'other');
+ fs.mkdirSync(path.join(main,'.git','worktrees','w'),{recursive:true});fs.mkdirSync(wt,{recursive:true});fs.mkdirSync(path.join(other,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(wt,'.git'),`gitdir: ${main}/.git/worktrees/w\n`);
+ assert.equal(decide('git reset --hard HEAD',wt),null);
+ assert.equal(decide('git reset --hard origin/main',main)?.decision,'ask');
+ assert.equal(decide(`git -C ${main} reset --hard`,wt)?.decision,'ask');
+ assert.equal(decide(`cd ${other} && git reset --hard`,wt)?.decision,'ask');
+ assert.equal(decide('cd "$X" && git reset --hard',wt)?.decision,'ask');
+ assert.equal(decide(`cd ${other} && git reset --hard`,other),null,'a checkout without worktrees is the session\'s own');
+});
+test('hook: an asked call gives only the decision; other calls give exactly the guidance as before',t=>{
+ const dir=tempDir('asc-external-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const call=(command,sid)=>({session_id:sid,cwd:CWD,tool_name:'Bash',tool_input:{command}});
+ assert.ok(DECISIONS.includes(externalChangeDecision));
+ const o={stateDir:path.join(dir,'a')};
+ const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && terraform apply','s'),o)).hookSpecificOutput;
+ assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(asked.permissionDecision,'ask');
+ assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s'),o)).hookSpecificOutput.additionalContext,/ASCの案内/,'the asked call did not use up the guidance');
+ const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
+ for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
+});

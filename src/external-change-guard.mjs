@@ -1,0 +1,222 @@
+/** #2062: the decision of the PreToolUse hook on a Bash command that changes something outside the machine (cloud,
+ * cluster, infrastructure state, a public registry, GitHub releases and workflows) or that cannot be undone in another
+ * place (git reset --hard outside the session's worktree, git worktree remove --force, closing Issues/PRs in a loop or
+ * by xargs). It only asks (permissionDecision 'ask'), never denies: the owner confirms, and an unattended run (claude -p)
+ * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
+ * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
+ * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
+ * such as env, sudo, time, xargs, npx are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
+ * network. A command without a listed word gives null before lexing. Errors are the caller's: it fails open. */
+import fs from 'node:fs';
+import path from 'node:path';
+import {lex,substitutionsIn} from './bash-writes.mjs';
+
+const P=path.posix;
+// A Bash command without one of these words cannot be in the list (checked before lexing).
+const HINT=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|push|release|workflow|rerun|close|reset|worktree|repo)\b/;
+const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
+const SHELL=/^(?:ba|z|da|k)?sh$/;
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
+// Options of the wrappers that take the next word (sudo -u root, env -u V, nice -n 10, xargs -I {}, npx -p pkg).
+const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
+// aws options before the service that take the next word.
+const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
+const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
+// Operations that only read or change local credentials/config (a kubeconfig, a login token, a query of logs).
+const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-query|stop-query|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
+const CLOUD_VERB=/^(?:create|delete|update|deploy|set|add-[\w-]+|remove-[\w-]+|patch|import|apply|start|stop|restart|resize|enable|disable|purge|reset|attach|detach|move|rollback|cancel|submit|upload)$/;
+const CLOUD_READ=/^(?:list|describe|show|get|read|tail|logs?|(?:list|describe|get|show)-[\w-]+)$/;
+const KUBE_VERB=new Set(['apply','create','delete','replace','patch','edit','scale','rollout','drain','cordon','uncordon','taint','label','annotate','set','expose','run','autoscale']);
+const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','config','auth','wait','port-forward','events','cluster-info','exec','cp','debug','attach','proxy','kustomize','completion','plugin']);
+const word=w=>w.v;
+const base=v=>v.split('/').at(-1);
+const positionals=ws=>ws.filter(v=>!v.startsWith('-'));
+const dryRun=ws=>ws.some(v=>/^--dry-run(?:=(?!none$).*)?$/.test(v));
+
+// The command words after assignments, wrappers and keywords.
+function commandWords(words){
+ let k=0;
+ for(;;){
+  while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
+  const w=words[k];if(w===undefined)return [];
+  if(!WRAPPERS.has(w))return words.slice(k);
+  const arg=OPTION_ARG[w];k++;
+  while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){if(words[k]==='--'){k++;break;}if(arg?.test(words[k]))k++;k++;}
+  if(w==='timeout')k++;
+ }
+}
+
+/** The listed operation of one command (its words after wrappers), or null. */
+export function externalOperation(cw){
+ if(!cw.length)return null;
+ let n=base(cw[0]);const rest=cw.slice(1);
+ // npm exec / pnpm dlx / yarn dlx run the next command.
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
+ const pos=positionals(rest);
+ const [a1='',a2='']=pos;
+ if(['terraform','tofu','terragrunt'].includes(n)){
+  const p=n==='terragrunt'&&['run-all','run'].includes(a1)?pos.slice(1):pos;
+  if(/^(?:apply|destroy|import|taint|untaint|force-unlock)$/.test(p[0]??''))return `${n} ${p[0]}`;
+  if(p[0]==='state'&&/^(?:rm|mv|push|replace-provider)$/.test(p[1]??''))return `${n} state ${p[1]}`;
+  return null;
+ }
+ if(n==='pulumi')return /^(?:up|update|destroy|import|refresh|cancel)$/.test(a1)||a1==='state'&&/^(?:delete|move|rename|edit|unprotect|upgrade)$/.test(a2)?`pulumi ${pos.slice(0,a1==='state'?2:1).join(' ')}`:null;
+ if(n==='cdk')return /^(?:deploy|destroy|bootstrap|import)$/.test(a1)?`cdk ${a1}`:null;
+ if(n==='sam')return /^(?:deploy|delete|sync)$/.test(a1)?`sam ${a1}`:null;
+ if(n==='serverless'||n==='sls')return /^(?:deploy|remove)$/.test(a1)?`${n} ${a1}`:null;
+ if(n==='aws'){
+  const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}
+  const [svc='',op='']=p;
+  if(!svc||!op||svc==='configure'||svc==='sso'||svc==='sts'||op==='help'||AWS_LOCAL.test(op))return null;
+  if(svc==='s3'){
+   if(/^(?:ls|presign)$/.test(op))return null;
+   if(/^(?:cp|sync)$/.test(op)&&!(p.at(-1)??'').startsWith('s3://'))return null;
+   return `aws s3 ${op}`;
+  }
+  if(dryRun(rest))return null;
+  return AWS_READ.test(op)?null:`aws ${svc} ${op}`;
+ }
+ if(n==='gcloud'||n==='az'){
+  if(['config','account','auth','login','logout','components','extension','version','help'].includes(a1))return null;
+  for(const v of pos){if(CLOUD_READ.test(v))return null;if(CLOUD_VERB.test(v))return `${n} ${pos.slice(0,pos.indexOf(v)+1).join(' ')}`;}
+  return null;
+ }
+ if(n==='kubectl'||n==='oc'){
+  if(dryRun(rest))return null;
+  for(let i=0;i<pos.length;i++){
+   const v=pos[i];
+   if(KUBE_READ.has(v))return null;
+   if(KUBE_VERB.has(v))return v==='rollout'&&/^(?:status|history)$/.test(pos[i+1]??'')?null:`${n} ${v}${v==='rollout'&&pos[i+1]?' '+pos[i+1]:''}`;
+  }
+  return null;
+ }
+ if(n==='helm'){
+  if(dryRun(rest))return null;
+  for(const v of pos){if(/^(?:install|upgrade|uninstall|delete|rollback|push)$/.test(v))return `helm ${v}`;if(/^(?:list|ls|get|status|history|show|template|lint|search|repo|dependency|dep|version|env|pull|package|plugin|registry|test|verify|completion|create)$/.test(v))return null;}
+  return null;
+ }
+ if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
+ if(['npm','pnpm','yarn','bun'].includes(n)){
+  const p=n==='yarn'&&a1==='npm'?pos.slice(1):pos;
+  return /^(?:publish|unpublish|deprecate)$/.test(p[0]??'')&&!dryRun(rest)?`${n} ${p[0]}`:null;
+ }
+ if(n==='docker'||n==='podman'){
+  if(a1==='push'||a1==='image'&&a2==='push')return `${n} push`;
+  if(rest.includes('--push')||rest.some(v=>/^--output=.*push=true/.test(v)))return `${n} ${a1} --push`;
+  return null;
+ }
+ if(n==='gh'){
+  if(a1==='release'&&/^(?:create|delete|upload|edit)$/.test(a2))return `gh release ${a2}`;
+  if(a1==='workflow'&&a2==='run')return 'gh workflow run';
+  if(a1==='run'&&a2==='rerun')return 'gh run rerun';
+  if(a1==='repo'&&a2==='delete')return 'gh repo delete';
+  return null;
+ }
+ if(n==='firebase')return a1==='deploy'?'firebase deploy':null;
+ if(n==='vercel')return a1==='deploy'&&rest.includes('--prod')||!a1&&rest.includes('--prod')||/^(?:remove|rm|promote|rollback)$/.test(a1)?`vercel ${a1||'--prod'}`:null;
+ if(n==='netlify')return a1==='deploy'&&rest.includes('--prod')?'netlify deploy --prod':null;
+ if(n==='fly'||n==='flyctl')return /^(?:deploy|destroy)$/.test(a1)||a1==='apps'&&/^(?:destroy|delete)$/.test(a2)?`${n} ${pos.slice(0,a1==='apps'?2:1).join(' ')}`:null;
+ if(n==='wrangler')return /^(?:deploy|publish|delete|rollback)$/.test(a1)?`wrangler ${a1}`:null;
+ return null;
+}
+
+// The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')'}.
+function commands(tokens){
+ const out=[];let cur={words:[],redirs:[]};
+ const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
+ for(let k=0;k<tokens.length;k++){
+  const t=tokens[k];
+  if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
+  if(t.t==='op'&&SEP.has(t.v)){push();continue;}
+  if(t.t==='redir'){
+   const r={op:t.v};
+   if(t.v==='<<'||t.v==='<<-'){r.heredoc=t.heredoc??'';r.quoted=t.quotedDelim;}
+   else{const n=tokens[k+1];if(n?.t==='w'){r.target=n;k++;}}
+   cur.redirs.push(r);continue;
+  }
+  if(t.t==='w')cur.words.push(t);
+ }
+ push();
+ return out;
+}
+
+// The directory holding .git above dir (its .git entry: a directory for a main checkout, a file for a linked worktree).
+function gitRoot(dir){
+ for(let d=dir;;d=P.dirname(d)){
+  let st=null;try{st=fs.lstatSync(P.join(d,'.git'));}catch{/* not here */}
+  if(st)return {root:d,main:st.isDirectory()};
+  if(d==='/')return null;
+ }
+}
+const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktrees')).length>0;}catch{return false;}};
+// Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
+function resetWhy(dir,cwd){
+ if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
+ const here=gitRoot(cwd),there=gitRoot(dir);
+ if(!there)return null;
+ if(!here||here.root!==there.root)return `git reset --hard を別の作業場所（${there.root}）で行う`;
+ if(there.main&&hasWorktrees(there.root))return `git reset --hard を、worktreeを持つ本体のcheckout（${there.root}）で行う`;
+ return null;
+}
+
+/** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). */
+export function checkExternal(command,ctx,depth=0){
+ if(typeof command!=='string'||!HINT.test(command))return null;
+ let dir=ctx.cwd,loop=0;const scopes=[];
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope==='('){scopes.push(dir);continue;}
+  if(cmd.scope===')'){if(scopes.length)dir=scopes.pop();continue;}
+  const words=cmd.words.map(word);
+  // Code in command and process substitutions, sh -c, eval and a shell reading a here-document runs too.
+  const inner=depth<3?[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))]:[];
+  if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
+  const inLoop=loop>0;
+  if(words[0]==='done'&&loop>0)loop--;
+  const cw=commandWords(words[0]==='do'?words.slice(1):words);
+  const n=cw.length?base(cw[0]):'';
+  // The token of cw[i] (for its expand flag).
+  const tok=i=>cmd.words[words.length-cw.length+i];
+  if(depth<3&&SHELL.test(n)){
+   const c=cw.findIndex((v,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(v));
+   if(c>0&&cw[c+1]!==undefined)inner.push(cw[c+1]);
+   else if(!cw.slice(1).some(v=>!v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
+  }
+  if(depth<3&&n==='eval')inner.push(cw.slice(1).join(' '));
+  for(const code of inner){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  if(n==='cd'||n==='pushd'){
+   const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
+   dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
+   continue;
+  }
+  if(n==='popd'){dir=null;continue;}
+  const op=externalOperation(cw);
+  if(op)return op;
+  if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
+   return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
+  if(n==='git'){
+   let d=dir,k=1;
+   for(;k<cw.length&&cw[k].startsWith('-');k++){
+    if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:P.resolve(d??'/',cw[k+1]??'.');k++;}
+    else if(cw[k]==='-c')k++;
+    else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
+   }
+   const sub=cw[k],args=cw.slice(k+1);
+   if(sub==='reset'&&args.includes('--hard')){const why=resetWhy(d,ctx.cwd);if(why)return why;}
+   if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
+  }
+ }
+ return null;
+}
+
+/** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
+ * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false) turns the list off. */
+export function externalChangeDecision(input,options={}){
+ if(input?.tool_name!=='Bash')return null;
+ const command=input.tool_input?.command;
+ if(typeof command!=='string'||!HINT.test(command))return null;
+ if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK??''))return null;
+ const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
+ const op=checkExternal(command,{cwd});
+ if(!op)return null;
+ return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
+}
