@@ -8,10 +8,10 @@ import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/no
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 test('the text names the project and the event only, never the prompt or the answer',()=>{
- const t=notificationText({hook_event_name:'Stop',cwd:'/work/shop-app',last_assistant_message:'secret-token-123',stop_hook_active:false,background_tasks:[{}]});
+ const t=notificationText({hook_event_name:'Stop',cwd:'/work/shop-app',last_assistant_message:'secret-token-123',stop_hook_active:false,background_tasks:[{}]},{projectDir:''});
  assert.deepEqual(t,{title:'ASC: 応答の終了',body:'shop-appで応答の終了（背景の処理1件あり）'});
  assert.equal(JSON.stringify(t).includes('secret'),false);
- assert.equal(notificationText({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a',message:'Claude needs your permission to use Bash'}).body,'aで確認待ち');
+ assert.equal(notificationText({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a',message:'Claude needs your permission to use Bash'},{projectDir:''}).body,'aで確認待ち');
  assert.equal(notificationText({hook_event_name:'Notification',notification_type:'idle_prompt',cwd:'/w/a'}).title,'ASC: 入力待ち');
 });
 
