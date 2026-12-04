@@ -138,6 +138,9 @@ const ascEntryDirectory='.claude/skills/asc',ascProjectDirectory=prefix+'skills/
 export function embeddedAscEntry(projectCopy){
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc'),body=text.slice(frontmatter.length);
  if(/!`|\$ARGUMENTS|\$[0-9]|\$\{CLAUDE_/.test(body))return null;
+ // Reference forms v1 does not rebase (reference definitions, <...> or titled link targets, HTML attributes) would stay
+ // relative to the project copy and break in the entry: use the relay instead of writing a broken entry.
+ if(/^ {0,3}\[[^\]]+\]:|\]\(\s*<|\]\([^)\s]+\s|\b(?:href|src)\s*=/im.test(body))return null;
  const rebase=target=>{
   if(/^(?:#|[a-z][a-z0-9+.-]*:|\/)/i.test(target))return target;
   const cut=target.indexOf('#'),file=cut<0?target:target.slice(0,cut),fragment=cut<0?'':target.slice(cut);
@@ -161,7 +164,10 @@ function provenEntry(repo,name,previous){
   // A path/hash claim alone cannot make unrelated owner content an ASC entry.
   // Prove a known generated wrapper preimage, independently of its current edit.
   try{if(hash(entryBytes(skill,skillFrontmatter(bytes,skill)))===previous[name])return true;}catch{ /* not a known generated preimage */ }
-  // An embedded ASC entry is proven only from a recorded, unedited project or runtime copy of the Skill, never from itself.
+  // An embedded ASC entry is proven only from a recorded, unedited project or runtime copy of the Skill. The entry itself is
+ // excluded as a precaution: regenerating from an embedded entry adds the heading paragraph again, so it never matches.
+ // The runtime copy is converted with this release's distributedAscSkill; a later change to that conversion makes this
+ // path unprovable (a conflict, never an adoption).
   if(skill==='asc'&&source!==name)try{
    const embedded=embeddedAscEntry(source.startsWith(prefix+'managed-runtime/')?distributedAscSkill(bytes):bytes);
    if(embedded&&hash(embedded)===previous[name])return true;
