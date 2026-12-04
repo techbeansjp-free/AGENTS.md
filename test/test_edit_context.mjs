@@ -146,17 +146,19 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
 
 test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
  const {stateDir}=state(t);
- const input={session_id:'enoent',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
  const open=fs.openSync;
  t.after(()=>{fs.openSync=open;});
  fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
  const r=editContext(input,{stateDir});
  assert.deepEqual(r.sections,['implementation'],'only the section whose marker was made');
  assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
- fs.openSync=()=>{const e=new Error('EIO');e.code='EIO';throw e;};
+ let markers=0;
+ fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
  assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir}),{output:'',section:null},'every marker fails: no output');
+ assert.equal(markers,2,'the sections were read; only their markers failed');
  fs.openSync=open;
- assert.deepEqual(editContext({...input,session_id:'enoent'},{stateDir}).sections,['precheck'],'the unmarked section comes later');
+ assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir}).sections,['precheck'],'the unmarked section comes later');
 });
 
 test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
@@ -274,6 +276,12 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['Cargo.toml'],code],[['pom.xml'],code],[['build.gradle.kts'],code],[['docs/package.json'],code,'the docs site manifest'],
   [['src/docs/generator.ts'],code,'code under a docs directory'],[['docs/conf.py'],code],
   [['docs/db/tables.md','README.md'],I,'documents only: no common check'],[['LICENSE.txt'],I],[['docs/img/flow.png'],I],[['doc/api.rst'],I],
+  [['docs/swagger.yaml'],ui,'swaggo writes the API contract under docs/'],[['docs/openapi.json'],ui],[['app/views/docs/index.html.erb'],ui],[['src/components/docs/Sidebar.css'],ui],
+  [['requirements/base.txt'],code,'requirements directory'],[['requirements/production.in'],code],
+  [['src/main/java/com/x/MyResourceSpec.java'],code,'a Kubernetes spec class'],[['src/PodSpec.kt'],code],[['src/DeploymentSpec.cs'],code],
+  [['test/UserSpec.groovy'],test_],[['src/UserSpec.scala'],test_],[['api/api_spec.yaml'],ui,'not an RSpec file'],[['config/api_spec.yaml'],code],
+  [['test/fixtures/schema.graphql'],test_,'a fixture, not the contract'],[['src/test/proto/x.proto'],test_],[['tests/fixtures/openapi.json'],test_],
+  [['pkg/testdata/golden.txt'],test_,'Go golden file'],[['test/fixtures/expected.md'],test_],[['app/fixtures/initial.json'],code,'Django seed data outside tests'],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];

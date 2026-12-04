@@ -147,10 +147,17 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L6（`.Claude/`があると、case-insensitiveなFSで導入全体が止まる）：hookの計画はmanualにしたが、Hostの入口（Skillの登録）が止まるのは既存の挙動として残る。このPRでは直さない。
 
 4回目（範囲：`1e7cf715b`..`1f70a4c30`）：High 0、Medium 0、Low 6。pathの判定の誤りは、正しい節が届くかを決める（#2056の目的）ので是正した。判定は表の試験（約90例）で固定した。
-- L-1：CamelCaseの`UserSerializer.java`・`userSerializer.ts`と`serialization/`を保存に数える（`JsonSerializerOptions.cs`は数えない）。ORMのmodel/entity（`models/`・`models.py`・`entities/`・`*.entity.ts`・`UserEntity.java`・`*.hbm.xml`・`ent/schema/`）も保存に足した。`models/`は機械学習のmodel等も含み得るが、保存の節は675 Bと小さく、取りこぼしより費用が小さいと判断した。
+- L-1：CamelCaseの`UserSerializer.java`・`userSerializer.ts`と`serialization/`を保存に数える（`JsonSerializerOptions.cs`は数えない）。ORMのmodel/entity（`models/`・`models.py`・`entities/`・`*.entity.ts`・`UserEntity.java`・`*.hbm.xml`・`ent/schema/`）も保存に足した。`models/`は機械学習のmodelやfrontendの型も含み得る。誤検出では保存と境界の節で約3.6 KB（境界が出た後なら675 B強）が足されるが、sessionで各1回であり、ORMのmodelで保存の節を取りこぼす方が損失が大きいと判断した。
 - L-2：依存の定義・build file（`requirements*.txt`・`CMakeLists.txt`・`package.json`・lockfile・`pyproject.toml`・`go.mod`・`Gemfile`・`Cargo.toml`・`pom.xml`・`build.gradle`等）は文書に数えない。`docs/`の下はコードの拡張子でなければ文書（`src/docs/generator.ts`・`docs/conf.py`はコード）。
 - L-3：`.cy.`はscriptの拡張子だけテスト（`messages.cy.xlf`は翻訳）。`__snapshots__/`・`*.snap`・`__mocks__/`・`testdata/`・`e2e/`・`conftest.py`・`*_spec.rb`・JUnit/xUnitの`UserServiceTest.java`・`UserTests.cs`もテストに足した（`Latest.java`は数えない）。
 - L-4：保存のpathはすべて永続化の境界にも数える（`alembic/versions/`・Rails・Django・Liquibase等でmigrationの扱いをそろえた）。GraphQL・OpenAPI・protobufの定義は境界だけ（APIの契約で保存済みデータではない。以前は`schema.graphql`を保存に数えていた）。`spec/openapi.yaml`はテストに数えない。
 - L-5：decision.mdとコメントの古い記述を直した。
 - L-6：EEXIST以外の目印の失敗の試験を足した（1節だけ失敗すれば残りだけ出す、全部失敗すれば出力なし、書けない目印directoryではCLIが出力なし・終了コード0・stderrなし）。
-- 量：既存の表の最初の書込みの値は変わらない。serializerは境界の節も付くので、境界が未出なら+3,598 B（以前+878 B）。hookのprocessと読むfileは増やしていない（正規表現の判定のみ）。
+- 量：既存の表の最初の書込みの値は変わらない。serializer・modelは境界の節も付くので、境界が未出なら+3,598 B（以前+878 B）。hookのprocessと読むfileは増やしていない（正規表現の判定のみ。4つのpathの判定は1回約13 µs、以前約4 µs。起動の数十msに比べて無視できる）。
+
+5回目（範囲：`1f70a4c30`..`53b18187d`）：High 0、Medium 0、Low 5。正しい節が届くかに関わるので是正した。
+- L-1：`docs/`の下のAPI契約（`docs/swagger.yaml`等）とUIのfile（`.html`・`.css`・`.erb`等）を文書に数えない。
+- L-2：`requirements/base.txt`等のdirectoryの依存の定義を文書に数えない。
+- L-3：`Spec`の名前はScala・Groovy・Swift・PHPだけテスト（`PodSpec.java`・`.kt`・`.cs`は実装）。`_spec.`はscriptの拡張子だけ。
+- L-4：`testdata/`と、テストのdirectoryの下の`fixtures/`・`golden/`は、文書の拡張子やAPI契約でもテスト（`app/fixtures/`のseedは数えない）。API契約をテストから外すのは、テストのdirectoryの外（`spec/openapi.yaml`等）だけにした。
+- L-5：上のmodelの費用とUSAGEの量の記述を直した。
