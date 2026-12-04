@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,IMPLEMENTATION,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -27,11 +27,17 @@ export function startWorktree(directory,paths=[]){
 // Where the ASC guidance for these paths is (the sections the edit-time hook gives), not its text: a few hundred bytes,
 // near the top so a cut output keeps it. Hosts without the hook read the sections from here.
 // The headings and bytes are those of the file named by path (the project's shared copy when there is one).
+// The rules for text people read (#2076) apply to documents: they are another file, named under writing.
 export function startGuidance(paths){
- const file=skillFile(IMPLEMENTATION);
- let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
- const found=sectionsFor(paths).map(s=>[s.heading,sectionText(markdown,s.heading)]).filter(([,t])=>t&&Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES);
- return found.length?{path:file,sections:found.map(([h])=>h),bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)}:null;
+ const of=(relative,sections)=>{
+  if(!sections.length)return null;
+  const file=skillFile(relative);
+  let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
+  const found=sections.map(s=>[s.heading,sectionText(markdown,s.heading)]).filter(([,t])=>t&&Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES);
+  return found.length?{path:file,sections:found.map(([h])=>h),bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)}:null;
+ };
+ const all=sectionsFor(paths),main=of(IMPLEMENTATION,all.filter(s=>!s.file)),writing=of(WRITING,all.filter(s=>s.file===WRITING));
+ return main?{...main,...(writing?{writing}:{})}:writing?{writing}:null;
 }
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths),guidance=startGuidance(paths);
