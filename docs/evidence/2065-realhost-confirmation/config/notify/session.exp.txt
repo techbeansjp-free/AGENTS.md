@@ -1,0 +1,32 @@
+# #2063: one interactive Claude Code session driven by expect (run-notify.mjs runs it: expect -f session.exp.txt).
+# The terminal is a pseudo-terminal, so Claude Code runs in its interactive mode (not -p). Steps: start; send one request
+# whose Bash command is an ask rule (permissions.ask), so a permission dialog is shown; wait 20 s (permission_prompt);
+# refuse with Escape; wait 75 s without input (idle_prompt after 60 s); /exit. Nothing is approved. The times are fixed.
+# Environment: ASC2065_PROMPT (the request), ASC2065_LOG (the expect log), ASC2065_MARK (the marker file of the steps).
+set timeout 60
+log_user 0
+log_file -noappend $env(ASC2065_LOG)
+proc mark {s} { global env; set f [open $env(ASC2065_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
+spawn claude --model sonnet --debug-file $env(ASC2065_DEBUG)
+mark spawned
+sleep 8
+send -- $env(ASC2065_PROMPT)
+sleep 1
+send -- "\r"
+mark prompt-sent
+set timeout 120
+expect {
+  -re {Do you want to proceed|Do you want to|Yes, and|No, and tell} { mark dialog-shown }
+  timeout { mark dialog-not-shown }
+}
+sleep 20
+send -- "\033"
+mark escape-sent
+sleep 75
+mark idle-waited
+send -- "/exit\r"
+set timeout 20
+expect {
+  eof { mark exited }
+  timeout { mark exit-timeout }
+}

@@ -3745,7 +3745,8 @@ test('#1888 trialTimeoutMinutes: 15 minutes without the field; the 1888 config 2
   // #1932 (merge with main): the session and its resume run through runClaude (one spawnSync with the limit, or
   // spawnGrouped with timeoutMs); the follow-up module has its own.
   assert.equal(src.match(/timeout: timeoutMs,/g).length, 2, 'runClaude and the follow-up module');
-  assert.equal(src.match(/runClaude\(\['-p', (prompt|out\.prompt),/g).length, 2, 'the session and the resume');
+  // #2065: the resume runs once per prompt of the follow-up (runFollowUps), through the same runClaude call.
+  assert.equal(src.match(/runClaude\(\['-p', (prompt|out\.prompt|p),/g).length, 2, 'the session and the resume');
   assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env, timeoutMs,/);
 });
 
