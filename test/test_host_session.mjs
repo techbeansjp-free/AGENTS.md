@@ -169,7 +169,7 @@ for(const [mode,reason] of [['refusal',/^Claude review did not finish normally \
  const status=JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8'));
  assert.equal(status.status,'failed');assert.equal(status.stopReason,mode==='refusal'?'refusal':'max_tokens');
  assert.deepEqual(status.reportedModels,['resolved-'+options.model],'The models are recorded on failure too');assert.equal(status.effort.applied,'not-reported');
- if(mode==='refusal')assert.equal(status.failure.cause,'unfinished-review');
+ assert.equal(status.failure.cause,'unfinished-review');
 });
 test('Claude result: only a non-error end_turn result with a completed or absent terminal_reason is a finished review',t=>{
  const id='session-1',finished={type:'result',session_id:id,is_error:false,result:'REVIEW',subtype:'success',stop_reason:'end_turn',terminal_reason:'completed'};
@@ -195,7 +195,12 @@ test('Claude result: only a non-error end_turn result with a completed or absent
  const error=claudeUnfinishedReason({type:'result',session_id:id,is_error:false,result:'REVIEW',subtype:'success'},id);
  assert.match(error,/did not report stop_reason.*use a Claude Code whose result reports stop_reason/);
  const outputDir=tempDir('asc-diagnose-');t.after(()=>fs.rmSync(outputDir,{recursive:true,force:true}));
- assert.equal(diagnoseFailure({error,outputDir}).cause,'unsupported-version');
+ const diagnosis=diagnoseFailure({error,outputDir});assert.equal(diagnosis.cause,'unsupported-version');assert.match(diagnosis.action,/stop_reason/);
+ // Only the CLI's own error starts with the phrase; a cut review text quoting it in an error result is no version problem.
+ fs.writeFileSync(path.join(outputDir,'events.jsonl'),JSON.stringify({type:'result',is_error:true,result:'The diff checks "Claude Code did not report stop_reason" here.'}));
+ assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir}).cause,'unknown');
+ // A Host timeout keeps its fixed text even after a full result was written.
+ assert.equal(diagnoseFailure({error:'Host command timeout',outputDir}).cause,'timeout');
 });
 test('status.json records the effort variable but not an applied effort, which the result does not report',()=>{
  assert.deepEqual(claudeEffortRecord({CLAUDE_CODE_EFFORT_LEVEL:'high'}),{environment:'high',applied:'not-reported'});
@@ -434,9 +439,10 @@ test('claude: a Claude Code without --restricted stops before launching and says
  assert.deepEqual(claudeMissingOptions('  --restricted  --tools <t>\n --permission-mode <m> --strict-mcp-config --settings <f> --session-id <id> --append-system-prompt <p>\n -n, --name <n>',false),[]);
  assert.deepEqual(claudeMissingOptions('--allowedTools --restricted-mode',true),['--restricted','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt','--no-session-persistence']);
 });
-for(const [mode,cause,source,excerpt] of [['not-logged-in','authentication','events.jsonl',/Not logged in/],['unknown-option','unsupported-version','stderr.txt',/unknown option '--strict-mcp-config'/]])test(`claude: ${cause} failure is reported from ${source}`,async t=>{
+// The not-logged-in result is an error result, whose ending fields are added to the exit error (#2086); they do not change the cause.
+for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication','events.jsonl',/Not logged in/,'Claude exited 1 (subtype=none, stop_reason=none, terminal_reason=none, is_error=true)'],['unknown-option','unsupported-version','stderr.txt',/unknown option '--strict-mcp-config'/,'Claude exited 1']])test(`claude: ${cause} failure is reported from ${source}`,async t=>{
  const {options}=fixture(t,'claude',mode);const result=await runHostSession(options);
- assert.equal(result.status,'failed');assert.equal(result.error,'Claude exited 1');
+ assert.equal(result.status,'failed');assert.equal(result.error,error);
  assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});

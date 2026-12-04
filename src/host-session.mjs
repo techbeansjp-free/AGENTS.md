@@ -343,12 +343,13 @@ export function claudeMissingOptions(helpText,ephemeral){
  */
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
- {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required|did not report stop_reason/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
+ {cause:'unsupported-version',pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
+ {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'Hostの認証が無い。--restrictedはuser・project・localの設定fileを読まないため、そこにあるapiKeyHelperやenvの認証は使われない。利用者がログイン（/login）か環境変数で認証してから再実行する。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
- {cause:'unfinished-review',pattern:/^Claude review did not finish normally/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
+ {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed/,action:'レビュー中に対象のHEADか差分が変わった。結果を採用せず、確定したHEADでレビューをやり直す。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
 ];
@@ -502,9 +503,11 @@ export async function runHostSession(options){
    state.process=result;
    // The result is read before the exit status, so that a failed or cut run still records its models and reasons.
    let response=null;try{response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));}catch{/* no or partial result */}
-   const ending=response&&typeof response==='object'&&response.type==='result';
+   const ending=response&&typeof response==='object'&&response.type==='result'&&response.session_id===state.sessionId;
    if(ending){Object.assign(state,claudeResultRecord(response));save();}
-   if(result.error||result.code!==0)throw Error((result.error??`Claude exited ${result.code}`)+(ending?` (${claudeEnding(response)})`:''));
+   // A Host error (timeout, spawn) keeps its own fixed text, which diagnoseFailure matches exactly.
+   if(result.error)throw Error(result.error);
+   if(result.code!==0)throw Error(`Claude exited ${result.code}`+(ending?` (${claudeEnding(response)})`:''));
    const unfinished=claudeUnfinishedReason(response,state.sessionId);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
