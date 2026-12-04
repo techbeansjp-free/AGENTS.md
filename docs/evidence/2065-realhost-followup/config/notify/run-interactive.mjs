@@ -100,9 +100,9 @@ function main() {
   const editContextLines = debug.filter((l) => /edit-context/.test(l) && /PreToolUse/.test(l)).map((l) => local(l).slice(0, 300));
   // The screen text without escape sequences and spaces (the terminal UI moves the cursor between words).
   const screen = read('expect.log').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b[\]P^_][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\s+/g, '');
-  // The prompt itself names `terraform apply`; only the screen after its last rendering counts (its tail phrase).
-  const tail = 'ほかのコマンドは実行しないでください', after = screen.lastIndexOf(tail) >= 0 ? screen.slice(screen.lastIndexOf(tail) + tail.length) : screen;
-  const dialogForApply = /terraformapply/.test(after) && /Doyouwantto/.test(after);
+  // Re-review M-2: the dialog for apply is `terraform apply` not in backticks (the prompt writes it in backticks; the
+  // dialog and the hook reason do not) within 600 characters before `Do you want to` (the prompt has no such words).
+  const dialogForApply = /(?<!`)terraformapply(?!`)[\s\S]{0,600}?Doyouwantto/.test(screen);
   const hookOrigin = screen.includes('ASCの外部変更の確認') || debug.some((l) => /ASCの外部変更の確認|permissionDecision"?\s*:\s*"ask"/.test(l));
   const osCalls = read('osascript.log').split('\n').filter(Boolean);
   const marks = read('marks.txt').split('\n').filter(Boolean).map((l) => { const [ms, ...s] = l.split(' '); return {atMs: Number(ms) - t0, local: localIso(Number(ms)), step: s.join(' ')}; });
