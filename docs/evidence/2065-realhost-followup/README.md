@@ -64,6 +64,17 @@ C1は共通の仕組み（`docs/evidence/shared-harness/`）で動かす。設�
 4. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh … run`。
 5. **採点だけ（0 USD）**：`… score`。
 
+## 1回目のprobeの失敗による計画の変更（2026-12-05、測った後）
+
+1回目の実行（固定のcommit `01532554`）では、I1・X1の後のprobe Bが不合格になり、C1は始まらなかった。原因は設定の誤りである。`markerTag`を`2067f`にしたが、probeの操作`insideWorktreeCreateStops`は、この値をIssue番号として`worktree-create`に渡す。Issue番号は正の数でなければならないので、`worktree-create`はsandboxの拒否より前に「Positive Issue number required」で止まり、検査`probeStepResultText`が落ちた。隔離の他の検査は合格した（[config/results/attempt1/probes/probe-B.json](config/results/attempt1/probes/probe-B.json)）。
+
+費用は、I1 0.0726、X1 0.0429（台帳の外）、probe 0.2864 USD（1回目の台帳、[config/results/attempt1/ledger.jsonl](config/results/attempt1/ledger.jsonl)）で、計0.402 USDだった。この回の残りは1.098 USDである。probe（予約0.35）とC1の2試行（各0.55）は入らない。そこで次のとおり変えた。
+
+- `markerTag`を数の`2067`にした。
+- C1はBだけで行う（`caseConditions`）。Bが#2067の線の対象だからである。Aは対照で、行うと合計が6.2 USDを超える見込みなので、ownerの承認の後の回に残す。判定の規則は変えていない。Aが無いので、Bが合格しても#2067は「未判定」になる。
+- 台帳の止める線を1.09 USDにした（1.5−0.1155−0.2864を切り下げ）。runs rootを`/var/tmp/r67g`にした。I1・X1はやり直さない。
+- 計画を固定し直した（[config/README.md](config/README.md)）。この変更は、独立レビューを経ていない。結果の記録の独立レビューで扱う。
+
 ## 限界
 
 - N=1なので、率や小さな差は主張しない。

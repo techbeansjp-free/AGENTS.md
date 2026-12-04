@@ -14,13 +14,14 @@
 #     sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt run                                  (paid)
 #     checks -> I1 (#2063) -> stop when its cost is unknown or above 0.1 USD -> X1 (#2062) -> stop when its cost is unknown
 #     or above 0.1, or both above 0.12 -> markers -> probe B -> probe-check, compare, publish -> markers removed ->
-#     #2065's guarded-run (B-C1-1, then A-C1-1; the stop line 1.38 USD of the ledger; a permission violation stops at once)
+#     #2065's guarded-run (attempt 2: B-C1-1 only, conditions.json caseConditions; the stop line 1.09 USD of the ledger; a permission violation stops at once)
 #     -> the credential variable is unset -> collect -> score/followup.mjs.
 #
 #   sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt score                                     (0 USD)
 #     collect and score/followup.mjs only.
 #
-# State lives in $ASC2067F_STATE (default /private/var/tmp/asc-2067f). The credential is only read from the environment
+# State lives in $ASC2067F_STATE (default /private/var/tmp/asc-2067f). Attempt 1 used the runs root /var/tmp/r67f and its
+# dry run and ledger were moved to dry-attempt1 and ledger-attempt1 there; i1 and x1 stay, so run does not repeat them. The credential is only read from the environment
 # by run-trial.mjs and run-interactive.mjs; this script never prints it.
 set -eu
 cmd=${1:-}
@@ -28,7 +29,7 @@ cfg=docs/evidence/2065-realhost-followup/config
 base=docs/evidence/2065-realhost-confirmation/config
 h=docs/evidence/shared-harness
 state=${ASC2067F_STATE:-/private/var/tmp/asc-2067f}
-runs=/var/tmp/r67f
+runs=/var/tmp/r67g
 ledger=$state/ledger/ledger-2067f.jsonl
 A_TGZ=$state/release/agent-skill-chain-0.5.244.tgz
 B_TGZ=$state/release/agent-skill-chain-0.5.275.tgz
