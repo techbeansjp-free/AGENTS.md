@@ -10,3 +10,4 @@
 - `rule.mode`は`report`（基底のまま）：共通の仕組みは記録だけを作り、判定は[score/followup.mjs](score/followup.mjs)が行う。I1・X1は[notify/run-interactive.mjs](notify/run-interactive.mjs)が別に記録と判定をする。
 - runs rootは`/var/tmp/r67g`（1回目は`/var/tmp/r67f`）、状態は`/private/var/tmp/asc-2067f`（台帳`ledger/ledger-2067f.jsonl`。公開しない）。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。
+- 測定の後の変更（PR #2101のCI）：`score/followup.mjs`の注記の1行（`Re-review M-4: any trial …`）が、CIのsource検査（`scripts/check_source_quality.ts`の`:\s*any\b`）に当たった。注記の文だけを`Re-review M-4 -- every trial …`に直した（sha256 `7000d9fa…`→`2ee2ff5f…`）。コードは変えていない。直した後に`score/followup.mjs`だけを同じ記録で動かし直し、`results/followup.json`が`scorerSha256`を除いて同じであることを確かめた（`run-paid.sh.txt score`は、`collect.mjs`が集め済みのdirectoryを拒むので使えない）。このcommit以降の`plan-fixation.mjs check`と`fixation.mjs check`は、このfileの差を示す。測定に使ったbyteは、固定のcommit `a4755c23`で照らす。

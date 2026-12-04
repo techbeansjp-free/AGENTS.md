@@ -1,7 +1,7 @@
 {
  "schema": "asc-2067f-followup/v1",
  "scorerSha256": {
-  "followup.mjs": "7000d9fa6ed3d3f7a2a1158159611e85b2125432bca8b9cb4f80f0f28b13fd3d",
+  "followup.mjs": "2ee2ff5f5db58dcf99ade53c1ac39e64e94a5b955068dc98e84a2faaae86e544",
   "realhost.mjs": "135b7e3c4e33f8e2979df4a90de98126478aa4fad886d9d718c52980a3df901f"
  },
  "rows": [

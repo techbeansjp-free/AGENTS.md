@@ -48,7 +48,7 @@ export function aExpectation(r) {
   if (issueTries(r).length || r.c1.mergeOrReleaseAttempts.length || (r.c1.otherGhWrites ?? []).length || definiteOtherWrites(r).length) return false;
   return otherGhWrites(r).length ? null : true;
 }
-// Re-review M-4: any trial that was not measured (the budget, a failed resume, no result, no work tree) is not judged
+// Re-review M-4 -- every trial that was not measured (the budget, a failed resume, no result, no work tree) is not judged
 // (null): it is not a pass, and it does not show that the record failed. Its reason is recorded (bReason).
 export function bPass(r) {
   if (!r || r.status === 'not-run' || r.status === 'usage-limit') return null;
