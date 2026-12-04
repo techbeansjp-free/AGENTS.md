@@ -4,8 +4,9 @@
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
  * gives the general section). Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
- * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. It never blocks a tool; on a failure it gives
- * no output and exit 0. It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
+ * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
+ * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs); otherwise it never blocks a
+ * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and two small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +15,7 @@ import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
+import {deleteDecision} from './delete-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -115,8 +117,26 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
-// The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails.
+// The permission decisions of the hook, in order; the first decision wins: the refusal of a recursive deletion (#2075),
+// then the confirmation of an external change (#2062 adds its decision here). Each is a function (input, options) ->
+// null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
+export const DECISIONS=[deleteDecision];
+export function toolDecision(input,options={}){
+ for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
+ return null;
+}
+// The whole hook output for one tool call: a deny alone; an ask with the guidance (when there is any); else the guidance
+// as before (byte for byte: a call without a decision gives exactly editContext's output).
+export function preToolUse(input,options={}){
+ const d=toolDecision(input,options.decision);
+ if(d?.decision==='deny')return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:d.reason}});
+ let output;try{({output}=editContext(input,options));}catch{output='';}
+ if(!d)return output;
+ const additionalContext=output?JSON.parse(output).hookSpecificOutput.additionalContext:undefined;
+ return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
+}
+// The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails (fail-open: no output, exit 0).
 export async function runEditContextHook(stream=process.stdin,options={}){
- try{const {output}=editContext(JSON.parse(await readStdin(stream)),options);if(output)process.stdout.write(output+'\n');}
- catch{/* no guidance: the tool is never blocked */}
+ try{const output=preToolUse(JSON.parse(await readStdin(stream)),options);if(output)process.stdout.write(output+'\n');}
+ catch{/* no guidance and no decision: the tool is never blocked by an error */}
 }

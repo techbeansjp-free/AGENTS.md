@@ -672,11 +672,13 @@ Codexでは新しいsessionで `$model-deliberation` を明示選択する。自
 ```
 
 **費用と効果**：
-- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms）。案内を出し終えたsessionでも起動の分はかかる。hookは許可の判定を返さないので、呼出しごとの承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
+- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
 - tokenは、当てはまる依頼で約4.2〜9.4 KB（触れるpathの種類による。上の量）。当てはまらない依頼では0。
 - 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
 - Bashの書込みの検出は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
+
+**取り返しのつかない再帰削除を止める**：同じhookは、Bashの`rm -r`・`find -delete`・`find -exec rm`・`xargs rm -r`を、案内より先に判定する。同じcommandの中で値を入れていない変数（`$TMPDIR`・`$HOME`・`$1`等）・command置換・静的に決まらない`cd`の後の相対path・xargsで渡す対象、`/`・home・`/tmp`・`/var/tmp`・OSの利用者用一時dirの根と中身全部、repositoryの根と`.git`は拒否（`permissionDecision: "deny"`）し、明示の絶対pathで書き直す案内を理由としてAgentへ返す（Agentは書き直して続けられる）。作業場所（repository・Claude Codeのproject directory・`/tmp`・`/var/tmp`・利用者用一時dirの中の個別のdir）の外の再帰削除は確認（`ask`）にする。利用者が確かめられない実行（`claude -p`等）では実行されず、理由がAgentへ返る。`git worktree remove`、worktreeの中の削除、`mktemp -d`で同じcommandの変数に入れたdirの削除、引用符・here-document・commit messageの中に削除の文字があるだけの場合は通す。判定はcommandの字句と`.git`の位置だけを読み（network・別processなし）、判定が例外を出したら判定なしとして通す。削除でないcommandの出力は変わらない。外すときは上のhookごと`--no-edit-hook`で辞退する（別のoptionは無い）。既に登録した利用先では、ASCの更新で判定が加わる。
 
 ## compaction後に現在地を差し込む
 

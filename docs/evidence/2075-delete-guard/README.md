@@ -1,0 +1,30 @@
+<!-- evidence-summary: #2075 既定のhookで再帰削除を拒否・確認する変更が、#1988（止めるhookを配布から外した決定）の「自律運用の途中停止」に当たるかの協議（Fable＋Codex、読取りだけ）と実機のprobe。denyは当たらない（両者一致）。askは無人実行で停止点になり得るという指摘があり、`claude -p`ではaskが待たずに不実行＋理由の返却になることを確かめた。askの範囲はIssueの完了の基準2のまま残し、ownerの判断事項としてPRに挙げる -->
+# #2075 再帰削除のhookと#1988の整合
+
+開発時の検証資料であり、配布対象に含めない。記載のcommitに対する記録で、現行仕様の正本ではない。
+
+- 対象：[#2075](https://github.com/techbeansjp-free/AGENTS.md/issues/2075)。基点 `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`（#2057のHEAD）。
+- 協議：Fable（`claude-fable-5-2`、tool は Read・Grep・Glob だけ、promptはstdin）と Codex（`codex exec --sandbox read-only`、stdinは閉じた）へ、同じ依頼文を独立に渡した（相手の回答は渡していない）。費用：Fable 約1.12 USD・35秒、Codex 約2万token。
+- 論点：denyでも理由を返すのでAgentは書き直して続けられる、fail-open、networkなし。この性質が#1988の「自律運用の途中停止」に当たるか。
+
+## 結論
+
+| 論点 | Fable | Codex | 採った扱い |
+| --- | --- | --- | --- |
+| deny | 当たらない。#1988の原因はfail closed・network依存・静的に確かめられない形での停止。今回は決定的な字句解析で、失敗時は通る。mergeと違い、localの削除には後段で止める場所が無い | 当たらない。拒否されるのは当該toolだけで、Agentは安全なcommandへ直して続けられる | 実装する |
+| ask | 無人実行では人を待つか不実行になり、停止点になり得る。既定から外し、denyと通すに振り分ける案 | 無人実行で確認できなければ完了不能を招く。denyへ寄せる案 | 下のprobeで「待たない」ことを確かめ、完了の基準2（ownerの要求）どおり残す。範囲を変えるかはownerの判断事項としてPRに挙げる |
+| 理由文 | 該当した字句と通る形の例を入れる。根（/・home・repositoryの根）には「書き直す」ではなく「個別の子を指定する、または利用者に委ねる」 | 同じ。根には「この対象は許可しない」と分ける | 採用（根とそれ以外で文を分け、例を入れた） |
+| 文書 | USAGEの「hookは許可の判定を返さない」が偽になる | — | 採用（同じ変更で直した） |
+| 試験 | 通す例でdenyの誤検出0、削除でないcommandの出力0 byte | 引用符・heredoc・代入・`--`・find/xargs・mktempを回帰試験に | 採用（`test/test_delete_guard.mjs`） |
+
+## probe：無人実行でのask
+
+使い捨てのdirに、Bashの`echo probe-ask`に`permissionDecision: "ask"`を返すhookを置き、`claude -p --model claude-haiku-5-5 --allowedTools Bash`で実行した（2026-12-04）。
+
+- 結果：commandは実行されず、`permission_denials`に1件。hookの理由（`permissionDecisionReason`）がtoolの結果としてmodelへ返り、modelはそれを報告して正常に終わった（終了コード0、7秒）。待ちは生じなかった。
+- このため、無人実行（`-p`）でのaskは、denyと同じく「不実行＋理由の返却」になり、sessionは止まらない。対話のsessionでは利用者の確認を待つ（完了の基準2の意図）。auto modeでの扱いは確かめていない。
+- askの理由文には、利用者が確かめられない実行ではAgentが作業場所の中の明示の絶対pathへ書き直すか利用者に委ねる、という案内を入れた。
+
+## 判定
+
+#1988の「途中停止」には当たらない（denyは両者一致。askは無人実行で待たないことをprobeで確認）。実装を続けた。
