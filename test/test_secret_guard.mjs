@@ -45,3 +45,12 @@ test('the CLI hook exits 0: block JSON only on detection, no output for broken o
  const r=spawnSync(process.execPath,[cli,'secret-guard','--hook'],{input:JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:aws}),encoding:'utf8',timeout:15000});
  assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).decision,'block');assert.equal(r.stdout.includes(aws),false);
 });
+
+test('a long pasted log (over 64 KiB) is still read and checked',async()=>{
+ let out='';
+ const key=['AKIA','ABCDEFGHIJKLMNOP'].join('');
+ const prompt=`${'log line\n'.repeat(20000)}${key}`;
+ await runSecretGuardHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt}))]),{write:s=>{out+=s;}});
+ assert.match(out,/"decision":"block"/);
+ assert.ok(!out.includes(key));
+});
