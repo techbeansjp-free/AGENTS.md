@@ -7,7 +7,7 @@
 ## 結論
 
 - 基準版は**release v0.5.244**に固定した。tagの指すcommitはPR #2043のmerge commit `6d3cc7592f19f13c296d4f648ff97973396707b0`そのもので、手順4の決定の「#2043を含む最初の正式release」に当たる。
-- 公開tarballを、隔離した新しいGit projectへ導入できた。導入されたfileはtarballと完全に一致した。既定ではhookが登録されない。
+- 公開tarballを、隔離した新しいGit projectへ導入できた（導入に使ったNodeはv20.12.2で、tarballの`engines`の対応範囲外。下の表を参照）。導入されたfileはtarballと完全に一致した。既定ではhookが登録されない。
 - **基準版Aの有償の基準実測は「未実測」**である。受け皿にする予定だったE1は行わない（手順4の後の決定）ため、実測していない。このfileの値は、固定と導入の確認であり、性能・費用の測定値ではない。
 - 後続の文書変更（(b) 読取り`gh`の許可設定の案内、(d) `v05/USAGE.md`の内部名の言い換え）は、**この基準版より後の変更**である。基準版には含まれない。
 
@@ -25,16 +25,18 @@
 | 内部の版 | `package.json`の`version`は`0.5.244`、導入後の`.agent-skill-chain/runtime.json`は`{"schema":"asc-runtime/v1","version":"0.5.244"}` | 導入後に確認 |
 | Claude Code | `2.1.323 (Claude Code)` | `claude --version`。#1965の評価記録（`trials.json`の`claudeVersion`）と同じ版 |
 | 評価用のmodel（計画・**未実行**） | 手順4の計画は`sonnet`。過去の評価（#1965、`docs/evidence/1965-asc-overhead-cut/config/results/trials.json`）で`sonnet`が解決されたID: `claude-sonnet-5-5`。**計画であり、今回は実行していない** | 過去の記録から転記。今回のモデル解決は行っていない |
-| 設定 | **C4改のhookは登録しない（基準版A）**。read-trigger（CLAUDE.mdの案内文）も採用しない。projectの`.claude/settings*.json`は作られない | 下の導入結果 |
-| Node（導入に使った） | `v20.12.2`。tarballの`engines`は`>=22.13.0`のため、`npm install`が`EBADENGINE`の警告を出した。`project-assets`・`start`はこの版で正常に完了した | 有償評価を行う場合は、Node 22.13以上で再確認する |
+| 設定 | **C4改のhook（編集・`start`の直前に、該当するASCの節を届けるhook）は登録しない（基準版A）**。実装（`edit-context --hook`）はtarballに同梱されているが、Hostの設定へは登録されない。read-trigger（CLAUDE.mdの案内文）も採用しない。projectの`.claude/settings*.json`は作られない | 下の導入結果 |
+| Node（導入に使った。基準版の環境として固定する値ではない） | `v20.12.2`。基準版で使うNodeは「22.13以上」とだけ決め、22.13以上での導入は未確認。tarballの`engines`は`>=22.13.0`のため、`npm install`が`EBADENGINE`の警告を出した。`project-assets`・`start`はこの版で正常に完了した | 有償評価を行う場合は、Node 22.13以上で再確認する |
+
+`baseline-pin.mjs`の出力（`node docs/evidence/shared-harness/baseline-pin.mjs --release v0.5.244 --issue 1987 --pr 2043 --host claude --markdown`、終了コード0、「すべての項目を読み、照合が一致した」）: 収集 2026-12-04T02:19:38Z、`origin/main`（GitHubのmainと一致）`9b17513fd6d5d71621c4861ff41e82ed7d77acc7`、tagのcommitはbaseと異なる、tarballはSHA256SUMS・GitHub digestと一致・収録`package.json`の`version`は0.5.244・`source-commit.txt`はtagのcommitと一致、Host `claude 2.1.323`、Node v20.12.2、Git 2.50.1、Issue #1987 OPEN、PR #2043 MERGED（head `e2173c93a59e`、merge `6d3cc7592f19`）。上の表の値と一致する。
 
 tarballの`source-commit.txt`の中身は`6d3cc7592f19f13c296d4f648ff97973396707b0`。リポジトリのmainは、tag後にPR #2047などが進んでいる（この記録の基準は、あくまでtagのcommit）。
 
 ## 0 USDの隔離導入
 
-手順は[`v05/USAGE.md`](../../../v05/USAGE.md)の冒頭の導入手順に従った。
+手順は[`v05/USAGE.md`（tag v0.5.244の版）](https://github.com/techbeansjp-free/AGENTS.md/blob/v0.5.244/v05/USAGE.md)の冒頭の導入手順に従った。
 
-1. 空の作業directoryに新しいGit repo（`git init`、`README.md`1つをcommit）を作った。`project-assets`はlinked worktreeを要求するため、そのrepoにASCの`worktree-create`で専用worktreeを作り、そこを導入先にした（導入先のHEADは空の初期commit）。
+1. 空の作業directoryに新しいGit repo（`git init`、`README.md`1つをcommit）を作った。最初に`project-assets`を通常のrepoで実行すると、「Use a dedicated Git worktree, or explicitly select isolated-clone」で終了コード1になった（観測）。そのため、そのrepoにASCの`worktree-create`で専用worktreeを作り、そこを導入先にした（導入先のHEADは空の初期commit）。
 2. tarballを、新しい専用の一時prefix（`TMPDIR`も専用の`mktemp -d`）へ`npm install --offline --ignore-scripts --no-audit --no-fund --no-save --package-lock=false`で導入した。
 3. その一時prefixのCLIで`project-assets <worktree> --register-claude-skill`（差分表示、終了コード0）→ `--apply`（終了コード0）。`--adopt-read-trigger`は指定していない（既定どおり、案内文を足さない）。
 4. 導入後に`node .agent-skill-chain/bin/asc.mjs start <worktree>`が`asc-worktree/v1`を返した。同じ`project-assets`を再実行すると、変更0件・競合なし（`applied:false`、`changes:0`）。
@@ -68,7 +70,7 @@ tarballの`source-commit.txt`の中身は`6d3cc7592f19f13c296d4f648ff97973396707
 ### hookが既定で登録されないこと
 
 - 導入先に`.claude/settings.json`・`.claude/settings.local.json`は作られない（`find`で確認）。`.claude/`の下はSkill入口17とagent 1だけ。
-- `project-assets`は利用者のHost設定を書き換えない（`v05/USAGE.md`の記述どおり）。`hooks`を含むのは配布された説明文（`v05/USAGE.md`）だけで、実行される登録ではない。
+- `project-assets`は利用者のHost設定を書き換えない（`v05/USAGE.md`の記述どおり）。hookの実装（`src/edit-context.mjs`など）と登録例の説明（`v05/USAGE.md`）は配布物に含まれるが、Hostの設定への登録は`project-assets`が行わない。
 - このため、C4改のhook（案内を読む契機の追加）は登録されていない。これが基準版Aである。
 
 ## 未実測と範囲
@@ -76,6 +78,9 @@ tarballの`source-commit.txt`の中身は`6d3cc7592f19f13c296d4f648ff97973396707
 - **基準版Aの有償の基準実測: 未実測**（E1は行わない）。今回の導入確認は、費用・時間・品質の測定ではない。
 - model IDの`claude-sonnet-5-5`は**計画の値**であり、今回の導入では呼んでいない。有償評価を行う場合は、そのときの解決IDを再確認する。
 - 導入の確認は、tarballと導入先のfileの一致、CLIの起動、既定の登録の有無までである。実際のsessionでSkillが読まれるか・hookの挙動は、モデルを呼ばない範囲では確かめていない。
+- 基準版Aの権限設定（permission modeなど）は記録していない（今回の導入は権限を変えない既定のまま）。
+- 「評価用のmodel（計画）」は、手順4で計画した評価（E1）を指す。E1は行わないため、今後の有償評価のときに再決定する。
+- 導入先の`.agent-skill-chain/v05/USAGE.md`のsha256は、tarballの`v05/USAGE.md`と異なる。導入時に相対リンク（例：`templates/…`→`../templates/…`）が書き換えられるためで（`diff`で1行を確認）、`managed-runtime/v05/USAGE.md`はtarballと一致する。
 - 開発repoの配布外hook（`asc-guard`）は、導入先に存在しない。
 
 #1991は、この記録を参照する。
