@@ -130,8 +130,9 @@ try {
   secret-guard --hook
       任意のClaude CodeのUserPromptSubmit hook用。入力に秘密らしい文字列があれば送信前に止め、種類だけを示す（値は出さない・失敗時は止めない）
   spec-check <specs-directory> [--table <guide.md>]
-  spec-check --hook
       任意。仕様書の品質保証範囲の参照切れと同じ値の二重記載を読取り専用で検査（書き換えない）
+  spec-check --hook
+      Claude CodeのPostToolUse hook用。仕様書の編集の直後に同じ検査を走らせ、編集したfileに関わる検出をAgentへ伝える（止めない・失敗しても終了コード0）
 明示選択のsnapshot実行:
   run --snapshot <external-owner-request.json>
       範囲が明確な変更を実装・検証・独立レビューし、Draft PR/CIへ進める

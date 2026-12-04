@@ -184,7 +184,8 @@ export function specDirectoryOf(file,root){
  if(typeof file!=='string'||!file.endsWith('.md')||typeof root!=='string'||!path.isAbsolute(root))return null;
  const top=fs.realpathSync(root),real=fs.realpathSync(path.resolve(top,file));
  const inside=dir=>dir===top||dir.startsWith(top.endsWith(path.sep)?top:top+path.sep);
- if(!inside(real))return null;
+ // ASC's own distributed copy of the spec templates is not the user's specs (edit-context skips ASC files too).
+ if(!inside(real)||path.relative(top,real).split(path.sep)[0]==='.agent-skill-chain')return null;
  for(let dir=path.dirname(real);inside(dir);dir=path.dirname(dir)){
   const edited=path.relative(dir,real).split(path.sep).join('/').normalize('NFC');
   if((edited===GUIDE||edited.startsWith('details/'))&&fs.statSync(path.join(dir,'details'),{throwIfNoEntry:false})?.isDirectory()){
@@ -211,7 +212,7 @@ export function hookMessage(result,edited,shownSpecs){
   `ASC spec-check: 編集した${shownSpecs}/${edited}について、仕様書の機械検査で次を検出した（仕様書は書き換えていない）。`,
   '検出した事実:',...lines.slice(0,MAX_REPORTED),...rest,
   `判断が要ること（Agentと利用者が決める）: ${[...(duplicates.length?['二重記載は、どちらを正本に残し、他を参照に置き換えるかは判断が要る。']:[]),...(broken.length?['参照切れは、正本に定義を足すか、参照を直すかを決める。']:[])].join('')}`,
-  `全件はspec-check ${shownSpecs}で見られる。`
+  `全件は node .agent-skill-chain/bin/asc.mjs spec-check ${JSON.stringify(shownSpecs)} で見られる。`
  ].join('\n');
 }
 

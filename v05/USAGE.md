@@ -352,7 +352,7 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 
 **編集の直後の検査（Claude Codeでは導入時に既定で登録）**：`spec-check --hook`は、Claude CodeのPostToolUse hook（matcher `Edit|Write|MultiEdit`）として、Agentが仕様書を編集した直後に同じ検査を走らせる。仕様書とは、置き場の表を持つ`00_利用案内.md`と、その隣の`details/`の下のMarkdownである。編集したfileから上へ、project directoryの中だけを探す。伝えるのは、場所に編集したfileを含む検出と、その検出の他のfile側の場所である（`00_利用案内.md`の編集では全件）。他のfileだけにある既存の検出は、編集のたびには伝えない。伝える文は、検出の事実（file・行・ID・値）と、判断が要ること（どちらを正本に残し、他を参照に置き換えるか等）を分けて書く。検出が無ければ何も伝えない。toolを止めず、仕様書以外の編集・雛形の構成でないproject・検査の失敗・時間切れでは何も出さずに終わる（終了コード0）。
 
-登録と辞退は[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookと同じ扱いである。`project-assets`の差分表示が、`.claude/settings.json`の`hooks.PostToolUse`へ次の1項目を足す案を`specHook`として示し（commandは、入力に`details`の下か`00_`で始まるMarkdownのpathらしい文字列が無ければ、Nodeを起動せずに終わる。コードやREADME.mdの編集で足す時間を小さくするため）、`--apply`は、まだ採用も辞退もしていなければそれを適用する。登録しない場合は`--no-spec-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。採用後に止める場合は、この1項目を消す（配布記録により再追加されない）。`uninstall`は、ASCが足したこの項目も取り除く。
+登録と辞退は[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookと同じ扱いである。`project-assets`の差分表示が、`.claude/settings.json`の`hooks.PostToolUse`へ次の1項目を足す案を`specHook`として示し（commandは、入力に`/details/`（Windowsでは`\details\`）か`00_`の後に`.md"`が続く文字列が無ければ、Nodeを起動せずに終わる。コードやREADME.mdの編集で足す時間を小さくするため）、`--apply`は、まだ採用も辞退もしていなければそれを適用する。登録しない場合は`--no-spec-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。採用後に止める場合は、この1項目を消す（配布記録により再追加されない）。`uninstall`は、ASCが足したこの項目も取り除く（ASCが足したhookの項目が1つでも欠けていれば、どれも外さず`retained`に示す）。ASCが配置した`.agent-skill-chain/`の下の雛形の写しは検査しない。hookの前段はHostが入力を閉じることを前提にしており、閉じないHostでは編集ごとに登録のtimeout（10秒）まで待ちうる。
 
 ```json
 {"hooks":{"PostToolUse":[{"matcher":"Edit|Write|MultiEdit","hooks":[{"type":"command","command":"i=$(cat); case \"$i\" in *'/details/'*'.md\"'*|*'\\details\\'*'.md\"'*|*'00_'*'.md\"'*) printf '%s' \"$i\" | node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" spec-check --hook 2>/dev/null;; esac; :","timeout":10}]}]}}
@@ -478,7 +478,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
-未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`と`spec-check`の各1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。同じhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
+未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`と`spec-check`の各1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。`edit-context`のhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
 隔離環境や別PCでは、登録入口だけでなく`.agent-skill-chain/skills/`の本文・referencesとASC実行本体をまとめて配置する。コンテナへHostのホームディレクトリ全体を渡す必要はない。プロジェクトをGitで共有する場合は必要なHost入口も共有し、その隔離環境内でHostを起動して認識を確認する。設定でSkillを無効化した環境や参照先をmountしていない環境は、配置済みでも利用できない。
 
