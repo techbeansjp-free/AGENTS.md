@@ -105,13 +105,13 @@ pathはproject root相対、`appliesTo`はglobではなく完全一致またはd
 
 任意：読取りのghの呼出し（`gh pr view`・`gh pr checks`・`gh search issues`）が承認確認で止まる場合、利用者は自分のHostの許可設定で、読取りに限って許可を選べる。`gh api`（前方一致の許可は書込みのmethodも通す）と、merge・release・push等の書込みは許可に含めない。ASCは利用者の設定を変更せず、この許可規則の効果は測定していない。
 
-任意：repositoryの委任の記録（`.agent-skill-chain/project/delegation.md`。規則は[委任の記録](../skills/asc/references/coordination.md#委任の記録)）で許可した操作がHostの承認確認で止まる場合、利用者は同じ範囲をHostの許可設定へ写せる。Claude Codeの例（merge・Issueの起票・PRのReady化を委任した場合。`.claude/settings.json`か`.claude/settings.local.json`）:
+任意：repositoryの委任の記録（`.agent-skill-chain/project/delegation.md`。規則は[委任の記録](../skills/asc/references/coordination.md#委任の記録)）で許可した操作がHostの承認確認で止まる場合、利用者は同じ範囲をHostの許可設定へ写せる。Claude Codeの例（merge・Issueの起票・PRのReady化を委任した場合。共同作業者へ効かないよう`.claude/settings.local.json`を推奨）:
 
 ```json
-{"permissions":{"allow":["Bash(gh pr merge *)","Bash(gh issue create *)","Bash(gh pr ready *)"]}}
+{"permissions":{"allow":["Bash(gh pr merge *)","Bash(gh issue create *)","Bash(gh pr ready *)"],"deny":["Bash(gh pr merge *--admin*)"]}}
 ```
 
-Hostの許可は条件（必須CI・独立レビュー等）を判定しないため、条件はASCの規則が照合する。auto modeを使う場合は、その許可の設定（`autoMode`）にも同じ範囲を書ける（書式は使うClaude Codeの版の案内に従う。ASCでは確かめていない）。記録にない操作（release・`gh api`・push --force等）は写さない。`permissions.ask`・`permissions.deny`にした操作は、委任の記録があっても確認・拒否が優先される。記録を取り消し・縮小したら、写した許可も同じ範囲で外す。ASCは利用者のHost設定を書き換えない。
+Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・repository（`-R`）も判定しないため、条件はASCの規則が照合する。auto modeを使う場合は、その許可の設定（`autoMode`）にも同じ範囲を書ける（書式は使うClaude Codeの版の案内に従う。ASCでは確かめていない）。記録にない操作（release・`gh api`・push --force等）は写さない。`permissions.ask`・`permissions.deny`にした操作は、委任の記録があっても確認・拒否が優先される。記録を取り消し・縮小したら、写した許可も同じ範囲で外す。ASCは利用者のHost設定を書き換えない。
 
 `asc-v05 docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]`は、そのworktreeのcompose project（既定はdirectory名をcomposeの規則で正規化した名前）と`asc.worktree=<worktreeの実path>`（既定）のlabelを持つcontainer・volume・image・networkを読取り専用で調べ、種別ごとの削除候補と保持理由、`down`を行うべきかをJSONで返す。Dockerの`version`・`ls`・`inspect`だけを呼び、削除・停止・`down`は行わない。出力は削除許可ではない。build cacheは列挙しない。projectとworktreeのどちらのlabelも持たない資源は、project containerが使うものだけを常に保持として一覧する。`asc.worktree`等のlabelを持つcompose外のcontainerでも、running・paused・restartingのものは削除候補にせず保持とし、それが使う資源も保持する。`--output`は`worktree-verify`と同じくworktree外の新規fileにだけ書き、`down`前の記録に使う。Dockerが使えない・応答しない場合はexit 1で終了する。
 
