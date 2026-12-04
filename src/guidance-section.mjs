@@ -1,31 +1,48 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
  * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model, no file contents
- * of the project). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change; tests,
- * stored-data shapes and UI/API/persistence boundaries add theirs. Each section is given whole or not at all
- * (GUIDANCE_MAX_BYTES, held for every section by a test). */
+ * of the project). The common section (変更前の確認) applies to every change except one of documents only; the general
+ * one (実装と検証の実行) to every change; tests, stored-data shapes and UI/API/persistence boundaries add theirs. Each
+ * section is given whole or not at all (GUIDANCE_MAX_BYTES, held for every section by a test). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
-// Paths of UI, API, persistence and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them).
-export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|migrations?|db|database|storage|persistence|models?|schemas?)(?:\/|$)|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$/i;
-// Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen).
-// specs/ (plural) is where specification documents live, so only spec/ (RSpec) counts as a test directory.
-export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec|cy)\.[^/]+$|_test\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
-// Paths that define the shape of stored data: migrations, SQL, schema files, storage/persistence code and serializers.
-export const STORAGE_PATH=/(?:^|\/)(?:migrations?|db|database|storage|persistence)(?:\/|$)|(?:^|\/)alembic\/versions\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$|(?:^|[/_.-])serializers?(?:[/_.-]|$)/i;
-// Documents about those parts (docs/db/tables.md) are not the parts themselves.
-const DOCUMENT_PATH=/(?:^|\/)docs?\/|\.(?:md|mdx|txt|rst|adoc)$/i;
-const code=(p,re)=>re.test(p)&&!DOCUMENT_PATH.test(p)&&!TEST_PATH.test(p);
+// Paths that define the shape of stored data: migrations (Django/Rails/Alembic/Prisma/Flyway/Liquibase/EF/TypeORM...),
+// SQL, DB schema files, storage/persistence code, ORM models/entities and serializers (UserSerializer.java too).
+export const STORAGE_PATH=/(?:^|\/)(?:migrations?|migrate|db|database|storage|persistence|models?|entit(?:y|ies)|serializ(?:ers?|ation)|liquibase|flyway)(?:\/|$)|(?:^|\/)(?:alembic\/versions|ent\/schema)\/|\.(?:sql|prisma)$|(?:^|\/)(?:schema\.rb|models\.py|db\.changelog[^/]*)$|\.(?:entity\.[cm]?[jt]s|hbm\.xml)$|(?:^|[/_.-])serializers?(?:[/_.-]|$)/i;
+// Case-sensitive: a CamelCase type name (UserSerializer.java, userSerializer.ts, UserEntity.kt; not JsonSerializerOptions.cs).
+const STORAGE_NAME=/[a-z0-9](?:Serializers?|Entity)\.[^/]+$/;
+// API contracts (GraphQL, OpenAPI/Swagger, protobuf): a boundary, not stored data.
+const API_SCHEMA=/\.(?:graphqls?|gql|proto)$|(?:^|\/)(?:openapi|swagger)[^/]*\.(?:ya?ml|json)$/i;
+// Paths of UI, API and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them); stored
+// data is a persistence boundary too (isStorage).
+export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
+// Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen). specs/ (plural) is where
+// specification documents live, so only spec/ (RSpec) counts as a test directory. .cy. only with a script extension
+// (messages.cy.xlf is the Welsh translation).
+export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|spec|testdata|e2e|cypress)\/|\.(?:test|spec)\.[^/]+$|\.cy\.[cm]?[jt]sx?$|_(?:test|spec)\.[^/]+$|(?:^|\/)(?:test_[^/]+|conftest)\.py$|\.snap$/i;
+// Case-sensitive: JUnit/xUnit/Spock names (UserServiceTest.java, UserTests.cs; not Latest.java).
+const TEST_NAME=/[a-z0-9](?:Tests?|Spec)\.(?:java|kts?|cs|scala|groovy|swift|php)$/;
+// Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
+// src/docs/generator.ts). Dependency manifests and build files are not documents (requirements.txt, CMakeLists.txt).
+const DOCUMENT_EXT=/\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
+const DOCUMENT_DIR=/(?:^|\/)docs?\//i;
+const CODE_EXT=/\.(?:[cm]?[jt]sx?|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
+const BUILD_FILE=/(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
+const isDocument=p=>!BUILD_FILE.test(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p));
+const isTest=p=>!isDocument(p)&&!API_SCHEMA.test(p)&&(TEST_PATH.test(p)||TEST_NAME.test(p));
+const code=p=>!isDocument(p)&&!isTest(p);
+const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_NAME.test(p));
+const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 export const SECTIONS=[
- {id:'precheck',heading:'変更前の確認',common:true,match:paths=>!paths.length||paths.some(p=>!DOCUMENT_PATH.test(p))},
- {id:'test',heading:'テストを足すとき',match:paths=>paths.some(p=>TEST_PATH.test(p)&&!DOCUMENT_PATH.test(p))},
- {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(p=>code(p,STORAGE_PATH))},
- {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(p=>code(p,BOUNDARY_PATH))},
+ {id:'precheck',heading:'変更前の確認',common:true,match:paths=>!paths.length||paths.some(p=>!isDocument(p))},
+ {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},
+ {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
+ {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'implementation',heading:'実装と検証の実行',match:()=>true},
 ];
 // Every section that applies to the paths, in order; no path (a write whose path is not known statically) gives the

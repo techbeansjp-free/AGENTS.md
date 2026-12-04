@@ -1,5 +1,6 @@
 /** #2039 C4改: a Claude Code PreToolUse hook that gives the ASC guidance sections applying to a change just before it, as
- * additionalContext (every matching section not given yet, the common 変更前の確認 with the first; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
+ * additionalContext (every matching section not given yet; the common 変更前の確認 once, with the first change of more than
+ * documents; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
  * gives the general section). Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths

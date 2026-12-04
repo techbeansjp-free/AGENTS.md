@@ -55,23 +55,23 @@
 
 | 項目 | 置き場所 | 届く時点 |
 | --- | --- | --- |
-| C1〜C3 | `implementation.md`の新しい節「変更前の確認」（739 B） | sessionで最初の案内に1回（どのpathでも） |
-| B1・B2 | 「業務操作を単位にした実装と完了」（2,515 B） | UI・API・永続化・入力境界のpath |
-| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration（`alembic/versions/`を含む）・SQL・schema・保存処理・serializerのpath（文書・テストは除く） |
+| C1〜C3 | `implementation.md`の新しい節「変更前の確認」（739 B） | 文書だけでない変更の最初の案内に1回（pathが分からない書込みを含む） |
+| B1・B2 | 「業務操作を単位にした実装と完了」（2,515 B） | UI・API（GraphQL・OpenAPI・protobufの定義を含む。保存の節には数えない）・永続化・入力境界のpath |
+| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration（Django・Rails・Alembic・Prisma・Flyway・Liquibase等）・SQL・DBのschema・保存処理・ORMのmodel/entity・serializer（`UserSerializer.java`等のCamelCaseを含む）のpath（文書・テストは除く）。これらは永続化の境界として下のB1・B2の節も付く |
 | I1 | 「実装と検証の実行」（2,943 B） | どのpathでも |
 | T1 | 「テストを足すとき」（1,292 B） | テストのpath。境界の判定より先に見る（`a.test.tsx`はテストで、画面ではない） |
 | E1・U1・P1 | `execution-recovery/SKILL.md`・`user-journey-acceptance/SKILL.md`・`post-merge.md` | それぞれのSkill・referenceを読むとき |
 
 - 届け方：hookは当てはまる節をすべて、まだ示していないものだけ示す（以前は最も具体的な1節）。各節が3,000 B以内であることを試験で確かめる（超えると黙って落ちるため）。「実装と検証の実行」は2,943 Bで、残りは57 B。
 - hookの無いHost：`skills/asc/SKILL.md`の既存の文に、新しい節へのlinkを足した（+226 B）。P5の純減（−298 B）と合わせて −72 B。UIの依存の入口の文は`SKILL.md`に残す（#1888の測定で、referenceからのlinkだけの経路は読込み2/12、入口の文で10/12）。
-- 「変更前の確認」は、文書だけの変更（`docs/`・`.md`等）には出さない（3項目は振る舞いを変える変更向け。誤字修正にtokenを足さない）。pathが分からない書込みには出す。
+- 「変更前の確認」は、文書だけの変更（`.md`・`.txt`等の文書の拡張子と、`docs/`の下のコードでないfile）には出さない（3項目は振る舞いを変える変更向け。誤字修正にtokenを足さない）。依存の定義・build file（`requirements.txt`・`CMakeLists.txt`・`package.json`・lockfile等）と`docs/`の下のコードは文書に数えない。pathが分からない書込みには出す。
 - 当てはまらない依頼（書込みも`start`も無い）には何も足さない。
 
 hookの出力（`additionalContext`、所在の1行を含む）の実測：
 
 | 最初に触れるpath | 最初の書込み | 後で足される分 |
 | --- | --- | --- |
-| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,466 B、serializerで+878 B |
+| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,466 B、serializerで+3,598 B（保存＋境界。境界が出た後なら+878 B） |
 | `README.md`（文書だけ、全般） | 3,342 B | コードのpathで+876 B（共通） |
 | `web/A.tsx`（＋境界） | 6,930 B | テストで+1,469 B |
 | `tests/a.mjs`（＋テスト） | 5,690 B | — |
@@ -145,3 +145,12 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L4（pathの判定）：`serializer`は語の境界で判定、`specs/`（仕様書）はテストに数えず`spec/`だけ、`.cy.`をテスト、`alembic/versions/`を保存、`storage/`・`persistence/`を境界にも足した。試験に正例・負例を足した。
 - L5（量・処理時間の記述）：上の記述とUSAGEを直した。
 - L6（`.Claude/`があると、case-insensitiveなFSで導入全体が止まる）：hookの計画はmanualにしたが、Hostの入口（Skillの登録）が止まるのは既存の挙動として残る。このPRでは直さない。
+
+4回目（範囲：`1e7cf715b`..`1f70a4c30`）：High 0、Medium 0、Low 6。pathの判定の誤りは、正しい節が届くかを決める（#2056の目的）ので是正した。判定は表の試験（約90例）で固定した。
+- L-1：CamelCaseの`UserSerializer.java`・`userSerializer.ts`と`serialization/`を保存に数える（`JsonSerializerOptions.cs`は数えない）。ORMのmodel/entity（`models/`・`models.py`・`entities/`・`*.entity.ts`・`UserEntity.java`・`*.hbm.xml`・`ent/schema/`）も保存に足した。`models/`は機械学習のmodel等も含み得るが、保存の節は675 Bと小さく、取りこぼしより費用が小さいと判断した。
+- L-2：依存の定義・build file（`requirements*.txt`・`CMakeLists.txt`・`package.json`・lockfile・`pyproject.toml`・`go.mod`・`Gemfile`・`Cargo.toml`・`pom.xml`・`build.gradle`等）は文書に数えない。`docs/`の下はコードの拡張子でなければ文書（`src/docs/generator.ts`・`docs/conf.py`はコード）。
+- L-3：`.cy.`はscriptの拡張子だけテスト（`messages.cy.xlf`は翻訳）。`__snapshots__/`・`*.snap`・`__mocks__/`・`testdata/`・`e2e/`・`conftest.py`・`*_spec.rb`・JUnit/xUnitの`UserServiceTest.java`・`UserTests.cs`もテストに足した（`Latest.java`は数えない）。
+- L-4：保存のpathはすべて永続化の境界にも数える（`alembic/versions/`・Rails・Django・Liquibase等でmigrationの扱いをそろえた）。GraphQL・OpenAPI・protobufの定義は境界だけ（APIの契約で保存済みデータではない。以前は`schema.graphql`を保存に数えていた）。`spec/openapi.yaml`はテストに数えない。
+- L-5：decision.mdとコメントの古い記述を直した。
+- L-6：EEXIST以外の目印の失敗の試験を足した（1節だけ失敗すれば残りだけ出す、全部失敗すれば出力なし、書けない目印directoryではCLIが出力なし・終了コード0・stderrなし）。
+- 量：既存の表の最初の書込みの値は変わらない。serializerは境界の節も付くので、境界が未出なら+3,598 B（以前+878 B）。hookのprocessと読むfileは増やしていない（正規表現の判定のみ）。

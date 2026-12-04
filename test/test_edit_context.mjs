@@ -144,6 +144,33 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
  assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
 });
 
+test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
+ const {stateDir}=state(t);
+ const input={session_id:'enoent',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ const open=fs.openSync;
+ t.after(()=>{fs.openSync=open;});
+ fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
+ const r=editContext(input,{stateDir});
+ assert.deepEqual(r.sections,['implementation'],'only the section whose marker was made');
+ assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
+ fs.openSync=()=>{const e=new Error('EIO');e.code='EIO';throw e;};
+ assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir}),{output:'',section:null},'every marker fails: no output');
+ fs.openSync=open;
+ assert.deepEqual(editContext({...input,session_id:'enoent'},{stateDir}).sections,['precheck'],'the unmarked section comes later');
+});
+
+test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
+ if(process.platform==='win32'||process.getuid?.()===0)return t.skip('permissions are not enforced');
+ const {dir}=state(t),stateDir=path.join(dir,`asc-edit-context-${process.getuid()}`);
+ fs.mkdirSync(stateDir,{mode:0o500});
+ const input=JSON.stringify({session_id:'ro',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}});
+ try{
+  const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env:{...process.env,TMPDIR:dir}});
+  assert.equal(r.status,0);assert.equal(r.stdout,'');assert.equal(r.stderr,'');
+  assert.deepEqual(fs.readdirSync(stateDir),[]);
+ }finally{fs.chmodSync(stateDir,0o700);}
+});
+
 test('CLI and the project launcher: bad input gives no output and exit 0; the launcher runs the hook in its own process',t=>{
  for(const input of ['','not json','{"session_id":"x"}']){
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
@@ -209,22 +236,48 @@ test('every section is in the packaged reference whole and within the limit, so 
 
 test('the sections of paths: tests before boundaries, stored-data shapes, and documents give only the common ones',()=>{
  const ids=paths=>sectionsFor(paths).map(s=>s.id);
- assert.deepEqual(ids(['web/A.test.tsx']),['precheck','test','implementation'],'a test of a screen is a test');
- assert.deepEqual(ids(['tests/api/users.ts']),['precheck','test','implementation']);
- assert.deepEqual(ids(['app/test_models.py']),['precheck','test','implementation']);
- assert.deepEqual(ids(['db/migrations/0002_rename.sql']),['precheck','storage','boundary','implementation']);
- assert.deepEqual(ids(['src/user_serializer.rb']),['precheck','storage','implementation']);
- assert.deepEqual(ids(['prisma/schema.prisma']),['precheck','storage','boundary','implementation']);
- assert.deepEqual(ids(['web/A.tsx']),['precheck','boundary','implementation']);
- assert.deepEqual(ids(['docs/db/tables.md','README.md']),['implementation'],'documents only: no common check');
- assert.deepEqual(ids([]),['precheck','implementation'],'unknown paths: the common check too');
- assert.deepEqual(ids(['src/deserialize-args.mjs','lib/serialize-error.ts']),['precheck','implementation'],'not a serializer');
- assert.deepEqual(ids(['specs/openapi.yaml']),['precheck','implementation'],'specification documents are not tests');
- assert.deepEqual(ids(['cypress/e2e/login.cy.ts']),['precheck','test','implementation']);
- assert.deepEqual(ids(['alembic/versions/ab12_add_col.py']),['precheck','storage','implementation']);
- assert.deepEqual(ids(['src/persistence/users.ts']),['precheck','storage','boundary','implementation']);
- assert.deepEqual(ids(['src/a.mjs']),['precheck','implementation']);
- assert.deepEqual(ids(['web/A.tsx','web/A.test.tsx']),['precheck','test','boundary','implementation']);
+ const P=['precheck'],I=['implementation'];
+ const code=[...P,...I],test_=[...P,'test',...I],ui=[...P,'boundary',...I],stored=[...P,'storage','boundary',...I];
+ // [paths, sections, why]
+ const cases=[
+  [['web/A.test.tsx'],test_,'a test of a screen is a test'],
+  [['tests/api/users.ts'],test_],[['app/test_models.py'],test_],[['app/conftest.py'],test_],
+  [['cypress/e2e/login.cy.ts'],test_],[['src/a.cy.js'],test_],
+  [['src/__snapshots__/A.test.tsx.snap'],test_,'snapshots'],[['src/__mocks__/fs.ts'],test_],[['pkg/testdata/in.json'],test_],
+  [['src/test/java/com/x/UserServiceTest.java'],test_],[['src/main/java/com/x/UserServiceTest.java'],test_,'JUnit name'],
+  [['App.Tests/UserTests.cs'],test_,'xUnit name'],[['spec/models/user_spec.rb'],test_],[['lib/user_spec.rb'],test_],
+  [['src/Latest.java'],code,'not a test name'],[['src/contest/a.ts'],code],[['src/attest.go'],code],
+  [['src/locale/messages.cy.xlf'],code,'the Welsh translation is not a test'],[['src/i18n/messages.cy.json'],code],
+  [['locales/en.json'],code],[['src/locale/messages.xlf'],code],[['po/ja.po'],code],
+  [['db/migrations/0002_rename.sql'],stored],[['app/migrations/0001_initial.py'],stored,'Django'],
+  [['db/migrate/20240101000000_create_users.rb'],stored,'Rails'],[['db/schema.rb'],stored],
+  [['prisma/schema.prisma'],stored],[['prisma/schema/user.prisma'],stored],[['prisma/migrations/20240101_init/migration.sql'],stored,'Prisma'],
+  [['src/main/resources/db/migration/V2__add_col.sql'],stored,'Flyway'],[['src/main/java/db/migration/V3__Backfill.java'],stored],
+  [['src/main/resources/db/changelog/db.changelog-master.yaml'],stored,'Liquibase'],[['src/main/resources/liquibase/changes.xml'],stored],
+  [['config/db.changelog-1.0.xml'],stored],
+  [['alembic/versions/ab12_add_col.py'],stored,'Alembic: a migration is also a persistence boundary'],
+  [['Migrations/20240101_Init.cs'],stored,'EF Core'],[['src/migration/1700000000000-Init.ts'],stored,'TypeORM'],
+  [['src/persistence/users.ts'],stored],[['src/storage/blob.ts'],stored],
+  [['app/models.py'],stored,'Django models'],[['app/models/user.rb'],stored,'Rails models'],[['src/entities/user.ts'],stored],
+  [['src/main/java/com/x/entity/User.java'],stored],[['src/user.entity.ts'],stored,'TypeORM entity'],[['src/main/java/com/x/UserEntity.java'],stored],
+  [['src/main/resources/User.hbm.xml'],stored],[['ent/schema/user.go'],stored],
+  [['src/user_serializer.rb'],stored],[['api/serializers.py'],stored],[['src/serializers/user.ts'],stored],
+  [['src/main/java/com/x/UserSerializer.java'],stored,'CamelCase serializer'],[['src/userSerializer.ts'],stored],[['src/serialization/x.ts'],stored],
+  [['src/deserialize-args.mjs','lib/serialize-error.ts'],code,'not a serializer'],[['src/JsonSerializerOptions.cs'],code],[['src/Identity.cs'],code],
+  [['schema.graphql'],ui,'an API contract, not stored data'],[['src/graphql/user.gql'],ui],[['api/openapi.yaml'],ui],
+  [['specs/openapi.yaml'],ui,'specification documents are not tests'],[['spec/openapi.yaml'],ui,'an API contract under spec/ is not a test'],
+  [['swagger.json'],ui],[['proto/user.proto'],ui],[['src/schemas/input.ts'],ui],
+  [['web/A.tsx'],ui],[['src/routes/users.ts'],ui],
+  [['web/A.tsx','web/A.test.tsx'],[...P,'test','boundary',...I]],
+  [['requirements.txt'],code,'a dependency manifest is not a document'],[['requirements-dev.txt'],code],[['CMakeLists.txt'],code],
+  [['package.json'],code],[['pnpm-lock.yaml'],code],[['pyproject.toml'],code],[['go.mod'],code],[['Gemfile'],code],
+  [['Cargo.toml'],code],[['pom.xml'],code],[['build.gradle.kts'],code],[['docs/package.json'],code,'the docs site manifest'],
+  [['src/docs/generator.ts'],code,'code under a docs directory'],[['docs/conf.py'],code],
+  [['docs/db/tables.md','README.md'],I,'documents only: no common check'],[['LICENSE.txt'],I],[['docs/img/flow.png'],I],[['doc/api.rst'],I],
+  [['src/a.mjs'],code],
+  [[],code,'unknown paths: the common check too'],
+ ];
+ for(const [paths,want,why] of cases)assert.deepEqual(ids(paths),want,`${paths.join(', ')}${why?` (${why})`:''}`);
 });
 
 test('all matching sections are given once each: later writes add only the new ones, and nothing for repeated kinds',t=>{
