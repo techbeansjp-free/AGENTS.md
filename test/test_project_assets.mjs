@@ -9,7 +9,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
@@ -798,4 +798,51 @@ test('every relative link of the installed asc Skill and its managed-runtime cop
  }
  const skill=fs.readFileSync(path.join(f.work,'.agent-skill-chain/skills/asc/SKILL.md'),'utf8');
  assert(skill.includes('](../../templates/specs/00_利用案内.md#書き方)'));assert(!skill.includes('../../v05/templates/specs/'));
+});
+// #2092: the embedded ASC entry. This release proves it and still writes the relay, so the release that writes it can
+// be rolled back to this one by the ordinary procedure.
+const ascEntries=['.claude/skills/asc/SKILL.md','.agents/skills/asc/SKILL.md'],ascCopy='.agent-skill-chain/skills/asc/SKILL.md';
+function embedAscEntries(f){
+ const recordFile=path.join(f.work,'.agent-skill-chain/distribution.json'),saved=JSON.parse(fs.readFileSync(recordFile,'utf8'));
+ const bytes=embeddedAscEntry(fs.readFileSync(path.join(f.work,ascCopy)));assert(bytes);
+ for(const entry of ascEntries){f.write(entry,bytes);saved.files[entry]=createHash('sha256').update(bytes).digest('hex');}
+ fs.writeFileSync(recordFile,JSON.stringify(saved));return {recordFile,saved,bytes};
+}
+test('the embedded ASC entry generator v1 rebases references, keeps fragments and refuses invocation-time syntax',()=>{
+ const input='---\nname: asc\ndescription: d\n---\n\n# T\n[r](references/a.md#x) [o](../x/SKILL.md) [s](#y) [u](https://e.x/a) `../../bin/asc.mjs` `references/b.md` `start`\n';
+ assert.equal(embeddedAscEntry(Buffer.from(input)).toString(),'---\nname: asc\ndescription: d\n---\n\n[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文を、相対参照をこの入口の位置へ書き換えて下に埋め込んである。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n\n# T\n[r](../../../.agent-skill-chain/skills/asc/references/a.md#x) [o](../../../.agent-skill-chain/skills/x/SKILL.md) [s](#y) [u](https://e.x/a) `../../../.agent-skill-chain/bin/asc.mjs` `../../../.agent-skill-chain/skills/asc/references/b.md` `start`\n');
+ for(const syntax of ['!`date`','$ARGUMENTS','$1','${CLAUDE_SKILL_DIR}'])assert.equal(embeddedAscEntry(Buffer.from(input+syntax+'\n')),null,syntax);
+ assert.throws(()=>embeddedAscEntry(Buffer.from(input+'[e](../../../../outside.md)\n')),/leaves the distribution/);
+});
+test('the shipped ASC Skill embeds with every rebased reference resolving in an installed project',t=>{
+ const f=fixture(t);projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
+ const text=embeddedAscEntry(fs.readFileSync(path.join(f.work,ascCopy))).toString();
+ const targets=[...text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...text.matchAll(/`(\.\.\/[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
+ assert(targets.length>30);
+ for(const entry of ascEntries)for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,entry)),target)),`${entry}: ${target}`);
+});
+test('an unedited embedded ASC entry is owned: rolled back to the relay, removed by uninstall',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ const relay=fs.readFileSync(path.join(f.work,ascEntries[0]));embedAscEntries(f);
+ const preview=projectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(preview.conflicts,[]);
+ assert.deepEqual(preview.changes.filter(c=>ascEntries.includes(c.path)).map(c=>[c.path,c.action]).sort(),ascEntries.map(e=>[e,'update']).sort());
+ assert.equal(projectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);
+ for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)).toString().replace(/^---\n[\s\S]*?\n---\n/,''),relay.toString().replace(/^---\n[\s\S]*?\n---\n/,''));
+ embedAscEntries(f);const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
+ for(const entry of ascEntries)assert(!removal.conflicts.includes(entry),entry);
+});
+test('an embedded ASC entry is proven from the runtime copy when the project copy is edited, never from itself',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ const {recordFile,saved}=embedAscEntries(f);
+ fs.appendFileSync(path.join(f.work,ascCopy),'\nOwner edit\n');
+ assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).conflicts,[ascCopy]);
+ const runtime='.agent-skill-chain/managed-runtime/skills/asc/SKILL.md';saved.files[runtime]='a'.repeat(64);fs.writeFileSync(recordFile,JSON.stringify(saved));
+ const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);
+ for(const entry of ascEntries)assert(result.conflicts.includes(entry),entry);
+});
+test('an edited embedded ASC entry conflicts and is not overwritten',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ const {bytes}=embedAscEntries(f);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);f.write(ascEntries[0],edited);
+ const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[ascEntries[0]]);
+ assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
 });

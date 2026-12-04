@@ -119,6 +119,39 @@ function entryBytes(name,frontmatter='---\nname: asc\ndescription: ASCで許可�
 [プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)を読み、指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
 `:`\n[${name}](../../../.agent-skill-chain/skills/${name}/SKILL.md)の本文を読み、今回の要求に必要なreferencesをその本文の指示に従って読み適用する。参照先は正本のSkillディレクトリを基準に解決する。入口が欠落していれば導入状態を確認し、推測で別版へ切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n`));
 }
+// The project copy of the ASC Skill (.agent-skill-chain/skills/asc/SKILL.md) made from the package's skills/asc/SKILL.md.
+function distributedAscSkill(bytes){
+ return Buffer.from(bytes.toString()
+  .replaceAll('../../bin/asc-v05.mjs','../../bin/asc.mjs')
+  .replaceAll('](../../v05/templates/specs/','](../../templates/specs/')
+  .replace('このSkillは配布パッケージ内の場所で使用する。','このSkillはプロジェクトで共有できる。入口はruntime.jsonの版と一致するローカルパッケージを使用する。標準は同梱の.agent-skill-chain/managed-runtime/で、ASC_CLIや別インストールは不要。明示的に別版の実行先を選ぶ場合だけ環境変数ASC_CLIを使う。共有ファイルに絶対パスを書かない。'));
+}
+// #2092: an ASC Host entry that carries the Skill body itself, so that invoking the Skill delivers the body without a
+// second read of the project copy. Generator v1: a pure function of the project copy's bytes. Relative link targets and
+// the relative paths in code spans are rewritten from the project copy's directory to the entry's directory (.claude
+// and .agents entries are at the same depth). Returns null when the body holds syntax a Host would expand or run on
+// invocation (Claude Code `!` command injection and argument substitution); the relay entry is used then.
+// Rollout (#2092, decided by deliberation): a release first proves this form (provenEntry) while still writing the
+// relay, and only a later release writes it, so each release can be rolled back to the one before by the ordinary
+// procedure. A changed generator follows the same order: keep this one for proof, add the new one, write it later.
+const ascEntryDirectory='.claude/skills/asc',ascProjectDirectory=prefix+'skills/asc';
+export function embeddedAscEntry(projectCopy){
+ const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc'),body=text.slice(frontmatter.length);
+ if(/!`|\$ARGUMENTS|\$[0-9]|\$\{CLAUDE_/.test(body))return null;
+ const rebase=target=>{
+  if(/^(?:#|[a-z][a-z0-9+.-]*:|\/)/i.test(target))return target;
+  const cut=target.indexOf('#'),file=cut<0?target:target.slice(0,cut),fragment=cut<0?'':target.slice(cut);
+  const resolved=path.posix.normalize(path.posix.join(ascProjectDirectory,file));
+  demand(resolved.startsWith(prefix),'ASC Skill reference leaves the distribution');
+  return path.posix.relative(ascEntryDirectory,resolved)+fragment;
+ };
+ const rewritten=body
+  .replace(/\]\(([^)\s]+)\)/g,(_,target)=>`](${rebase(target)})`)
+  .replace(/`((?:\.\.\/|references\/)[^`\s]*)`/g,(_,target)=>`\`${rebase(target)}\``);
+ return Buffer.from(frontmatter+`
+[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文を、相対参照をこの入口の位置へ書き換えて下に埋め込んである。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
+`+rewritten);
+}
 function provenEntry(repo,name,previous){
  const skill=hostEntry.exec(name)[2];
  if(skill==='asc'&&hash(entryBytes(skill))===previous[name])return true;
@@ -128,6 +161,11 @@ function provenEntry(repo,name,previous){
   // A path/hash claim alone cannot make unrelated owner content an ASC entry.
   // Prove a known generated wrapper preimage, independently of its current edit.
   try{if(hash(entryBytes(skill,skillFrontmatter(bytes,skill)))===previous[name])return true;}catch{ /* not a known generated preimage */ }
+  // An embedded ASC entry is proven only from a recorded, unedited project or runtime copy of the Skill, never from itself.
+  if(skill==='asc'&&source!==name)try{
+   const embedded=embeddedAscEntry(source.startsWith(prefix+'managed-runtime/')?distributedAscSkill(bytes):bytes);
+   if(embedded&&hash(embedded)===previous[name])return true;
+  }catch{ /* not a known generated preimage */ }
  }
  return false;
 }
@@ -173,11 +211,7 @@ function catalog(packageRoot,hosts){
   const bytes=read(packageRoot,'v05/'+name);
   assets.set(prefix+'v05/'+name,name==='USAGE.md'?Buffer.from(bytes.toString().replaceAll('](templates/specs/','](../templates/specs/')):bytes);
  }
- const skill=read(packageRoot,'skills/asc/SKILL.md').toString()
-  .replaceAll('../../bin/asc-v05.mjs','../../bin/asc.mjs')
-  .replaceAll('](../../v05/templates/specs/','](../../templates/specs/')
-  .replace('このSkillは配布パッケージ内の場所で使用する。','このSkillはプロジェクトで共有できる。入口はruntime.jsonの版と一致するローカルパッケージを使用する。標準は同梱の.agent-skill-chain/managed-runtime/で、ASC_CLIや別インストールは不要。明示的に別版の実行先を選ぶ場合だけ環境変数ASC_CLIを使う。共有ファイルに絶対パスを書かない。');
- assets.set(prefix+'skills/asc/SKILL.md',Buffer.from(skill));
+ assets.set(prefix+'skills/asc/SKILL.md',distributedAscSkill(read(packageRoot,'skills/asc/SKILL.md')));
  assets.set(prefix+'00_利用案内.md',Buffer.from(`# ASC v0.5 利用案内\n\n- [実行手順](v05/USAGE.md)\n- [移行手順](v05/MIGRATION_PLAN.md)\n- [実行Skill](skills/asc/SKILL.md)\n- [開発基盤・規約の構築Skill](skills/project-foundation/SKILL.md)\n- [受託開発の保証範囲の合意Skill](skills/warranty-scope/SKILL.md)\n- [目的別Skill一覧](skills/README.md)\n- [任意の仕様書雛形](templates/specs/00_利用案内.md)\n\nproject/と既存の固有ルールは利用者が所有し、ASC更新では変更しない。作成済み仕様書も利用者の成果物として保持する。Host用入口は初回に--register-skill（.agents）または--register-claude-skill（.claude）で選ぶ。登録したHostの入口は以後の通常更新で追加・更新し、配布からなくなった未編集の管理入口だけを削除する。ファイル配置だけで実際のHost認識を確認したことにはならない。\n`));
  const metadata=new Map();
  if(hosts.length)for(const name of skillNames){
