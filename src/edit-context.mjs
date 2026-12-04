@@ -1,0 +1,107 @@
+/** #2039 C4改: a Claude Code PreToolUse hook that gives the ASC guidance section applying to a change just before it, as
+ * additionalContext, at the first of (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
+ * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
+ * gives the general section). Each section is given once per session: its marker file is created with the exclusive flag
+ * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
+ * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. It never blocks a tool; on a failure it gives
+ * no output and exit 0. It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
+ * no Git, no network. The entry is light (node built-ins and two small modules) because Bash calls are frequent. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {setTimeout,clearTimeout} from 'node:timers';
+import {sectionFor,guidanceOf,SECTIONS,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {readCommand} from './bash-writes.mjs';
+
+const P=path.posix;
+// ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
+const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)/;
+const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
+// A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
+const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|start|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
+// A target that names the temp directory or the home directory is outside the project.
+const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
+const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
+// The path relative to cwd after lexical normalisation, or null when it is outside cwd (or cwd is unknown for an absolute path).
+export function projectPath(cwd,base,p){
+ if(typeof p!=='string'||!p||p.startsWith('~'))return null;
+ p=slash(p);
+ const root=typeof cwd==='string'&&P.isAbsolute(slash(cwd))?P.normalize(slash(cwd)):null;
+ const abs=P.isAbsolute(p)?P.normalize(p):P.normalize(P.join(base&&P.isAbsolute(base)?base:P.join(root??'',base??'.'),p));
+ const rel=root?P.relative(root,abs):P.isAbsolute(abs)?null:abs;
+ if(rel===null||rel===''||rel==='..'||rel.startsWith('../')||P.isAbsolute(rel))return null;
+ return rel;
+}
+// {trigger: 'edit'|'start'|'write'|null, paths: [cwd-relative], unknown: a write or start without a static path}.
+export function hookTargets(input){
+ const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
+ const none={trigger:null,paths:[],unknown:false};
+ if(EDIT_TOOLS.has(tool)){
+  const paths=[t.file_path,t.notebook_path].filter(p=>typeof p==='string').map(p=>projectPath(cwd,'.',p)).filter(p=>p!==null&&!UNMATCHED.test(p));
+  return paths.length?{trigger:'edit',paths,unknown:false}:none;
+ }
+ if(tool!=='Bash'||typeof t.command!=='string'||!BASH_HINT.test(t.command))return none;
+ const {starts,writes}=readCommand(t.command);
+ const startPaths=[];let startUnknown=false;
+ for(const s of starts){
+  // --path is relative to the project directory given to start (a later worktree, also outside cwd).
+  if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
+  for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
+ }
+ if(starts.length)return startPaths.length||startUnknown?{trigger:'start',paths:startPaths,unknown:!startPaths.length}:none;
+ const paths=[];let unknown=false;
+ for(const w of writes){
+  if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
+  const r=projectPath(cwd,w.base,w.path);
+  if(r!==null&&!UNMATCHED.test(r))paths.push(r);
+ }
+ return paths.length||unknown?{trigger:'write',paths,unknown:!paths.length}:none;
+}
+// The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
+const uid=()=>typeof process.getuid==='function'?process.getuid():null;
+export const defaultStateDir=()=>path.join(os.tmpdir(),`asc-edit-context-${uid()??'user'}`);
+function ownDir(dir){
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ const st=fs.lstatSync(dir);
+ if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))throw new Error('state directory is not this user\'s own directory');
+}
+const markerOf=(sessionId,dir,id)=>path.join(dir,`${createHash('sha256').update(String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
+// {output: JSON string or '', section}. stateDir holds one marker file per session and section.
+export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
+ const sid=input?.session_id;
+ if(typeof sid!=='string'||!sid)return {output:'',section:null};
+ // Every section given already: nothing to read or lex.
+ if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id))))return {output:'',section:null};
+ const target=hookTargets(input);
+ if(!target.trigger)return {output:'',section:null};
+ const section=sectionFor(target.paths);
+ const marker=markerOf(sid,stateDir,section.id);
+ if(fs.existsSync(marker))return {output:'',section:null};
+ const g=guidanceOf(section,...(packageRoot?[packageRoot]:[]));
+ if(!g)return {output:'',section:null};
+ const where=target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる節`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の節`;
+ const text=`ASCの案内（${g.source}。${where}。このsessionでは1回だけ示す）\n${g.text}`;
+ const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
+ if(Buffer.byteLength(output)>GUIDANCE_MAX_BYTES*2)return {output:'',section:null};
+ ownDir(stateDir);
+ // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created it prints.
+ try{fs.closeSync(fs.openSync(marker,'wx',0o600));}catch(error){if(error?.code==='EEXIST')return {output:'',section:null};throw error;}
+ return {output,section:section.id};
+}
+// The hook input on stdin (at most 1 MiB, 2 seconds).
+export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={}){
+ return new Promise(resolve=>{
+  const chunks=[];let size=0,done=false;
+  const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();resolve(Buffer.concat(chunks).toString('utf8'));};
+  const timer=setTimeout(finish,timeoutMs);
+  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);});
+  stream.on('end',finish);stream.on('error',finish);
+ });
+}
+// The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails.
+export async function runEditContextHook(stream=process.stdin,options={}){
+ try{const {output}=editContext(JSON.parse(await readStdin(stream)),options);if(output)process.stdout.write(output+'\n');}
+ catch{/* no guidance: the tool is never blocked */}
+}
