@@ -1,4 +1,4 @@
-<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧）。採否・評価・試作・製品変更なし -->
+<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧、候補と既存の決裁の照合）。採否・評価・試作・製品変更なし -->
 # #1991 現状整理：外部26 SkillとASCの照合（0 USD）
 
 #1987の判断確定前にIssueが許す範囲だけを行った資料整理。範囲の確認：[#1987のコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1987#issuecomment-7397709286)の「#1991」節（外部repoの対象commit・licenseの固定と、26 SkillとASCの照合表）。有料評価・試作・製品変更・採否判断・既存Issue本文の変更はしていない。
@@ -37,6 +37,7 @@
 - [mapping.md](mapping.md)：26 SkillとASC実在ファイルの照合表（概念的類似・実ファイル対応・仕様書雛形を区別）、被覆の集計、Anthropic 5 repoの扱い。
 - [gaps.md](gaps.md)：不足の候補一覧（採否未決定）。
 - [source-pin.json](source-pin.json)：対象版・license・digest・26 SkillのSKILL.md digest。
+- [decision-check.md](decision-check.md)：G01〜G21と既存の決裁の照合（#1987後、0 USD）。既決7・既存Issue3・残る候補11、関門1に記録のある候補はG02・G06の2件。
 
 ## 限界・未実施
 
@@ -45,6 +46,6 @@
 - 外部Skillの本文の読み込みは節見出しとdescription中心で、全文の逐語照合ではない。
 - 初回の照合で`v05/templates/specs/details/`などを漏らし、独立レビューで是正した。その後の再確認も語句検索と通読の範囲で、全fileの全行は読んでいない。「未検出」は不足の断定ではない。
 - Anthropic公式5 repoは取得・照合していない（Issueコメントの固定版を入力として記録しただけ）。
-- 既存Issue・PR・決裁・Evidenceの照合は名前の一致による。各結論・再開条件は再確認していない。
+- 既存Issue・PR・決裁・Evidenceの照合は名前の一致による。各結論・再開条件は再確認していない（#1987後の照合は[decision-check.md](decision-check.md)を参照）。
 - 被覆の分類は筆者の判断で、独立レビューと#1987後の再確認の対象。
 - このdirectoryは開発時の資料で配布対象に含めない。
