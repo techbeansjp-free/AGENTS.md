@@ -228,5 +228,8 @@ test('subagent role: "review" in the description counts as a review only when th
   assert.equal(roleOf('review of #1', [bash('git diff > /w/out.txt')]), 'subagent-work');
   assert.equal(roleOf('review of #1', [bash('node t.mjs | tee /w/log')]), 'subagent-work');
   assert.equal(roleOf('review of #1', [bash('gh pr create -t x')]), 'subagent-work');
+  for (const c of ['sed -i s/a/b/ x.md', 'rm /w/x', 'cp a b', 'mv a b', 'gh issue comment 1 -b x', 'git stash', 'git apply x.patch']) assert.equal(roleOf('review of #1', [bash(c)]), 'subagent-work', c);
+  for (const c of ['git diff $(git merge-base origin/main HEAD)', 'git merge-tree a b c', 'git stash list', 'git apply --check x.patch', 'node t.mjs 2>&1 | head']) assert.equal(roleOf('review of #1', [bash(c)]), 'subagent-review', c);
+  for (const w of ['Write', 'MultiEdit']) assert.equal(roleOf('review of #1', [{name: w, input: {file_path: 'a'}}]), 'subagent-work', w);
   assert.equal(roleOf('review of #1', [bash("rg 'git push' skills/ && grep -n \"gh pr comment\" a.md 2>&1 | head > /dev/null")]), 'subagent-review');
 });

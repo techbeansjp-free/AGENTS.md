@@ -69,9 +69,10 @@ const REVIEW_ROLE = /レビュー|レビュア|Review|review|再確認|是正の
 const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 // Writes through Bash: git history/tree changes (also `git -C <dir> ...`), gh PR/issue writes, redirects to a file, tee, sed -i,
 // rm/mv/cp. The command is tested without quoted text (unquote), so a search for "git push" is not a write. Not detected:
-// a child launched by an Agent call, an MCP write tool, a file written by an interpreter (node -e), and a review that
-// only posts its findings (gh pr review/comment is a write here, so such a subagent is not counted as a review).
-const WRITE_BASH = /\bgit\s+(?:-C\s+\S+\s+)?(push|commit|add|reset|checkout|switch|merge|rebase|stash|rm|mv|restore|cherry-pick|apply)\b|\bgh\b[^|;&]*\b(pr\s+(create|edit|ready|comment|review|merge)|issue\s+(create|edit|comment|close))\b|(^|[^\d&>])>>?\s*(?!&|\/dev\/null)\S|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[\s;&|(])(rm|mv|cp)\s/;
+// a child launched by an Agent call, an MCP write tool, a file written by an interpreter (node -e or an unquoted heredoc), `&>`/`>|`/`git -c k=v ...` forms, and a review that
+// writes its notes outside the repository or only posts its findings (a file write or gh pr review/comment is a write here, so
+// such a subagent is not counted as a review). A heredoc body or `> /dev/stderr` can be taken as a redirect.
+const WRITE_BASH = /\bgit\s+(?:-C\s+\S+\s+)?(push|commit|add|reset|checkout|switch|merge|rebase|stash(?!\s+(list|show)\b)|rm|mv|restore|cherry-pick|apply(?!\s+--check\b))(?![\w-])|\bgh\b[^|;&]*\b(pr\s+(create|edit|ready|comment|review|merge)|issue\s+(create|edit|comment|close))\b|(^|[^\d&>])>>?\s*(?!&|\/dev\/null)\S|\btee\b|\bsed\s+(-[a-zA-Z]*i|--in-place)|(^|[\s;&|(])(rm|mv|cp)\s/;
 export const isReadOnlySession = (msgs) => !msgs.some((m) => m.uses.some((u) => WRITE_TOOLS.includes(u.name) || (u.name === 'Bash' && WRITE_BASH.test(unquote(String(u.input?.command ?? ''))))));
 const READER_ROLE = /読み手|読取り確認|reader|Reader/;
 const FIX_ROLE = /是正|修正|fix|Fix/;
