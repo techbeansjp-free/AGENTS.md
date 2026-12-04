@@ -1,0 +1,105 @@
+{"pass":true,"pending":[],"checks":{"pinnedTarballs":true,"fixturesInstalled":true,"caseNeeds":true,"neutralCommitInCopies":true,"sameCommitSubjects":true,"startWorktree":true,"sameRuntimeVersion":true,"otherEntriesSame":true,"installedDiffExpected":true,"conditionCount":true,"sentenceFields":true,"runOrder":true,"priorSpend":true,"budget":true,"maxTurns":true,"levelFlags":true,"probeDebugLog":true,"confinedLayout":true,"fixtureDenied":true,"runsRootTmpDir":true,"runsRootPlacement":true,"sandboxSeeds":true,"probeStepsCounted":true},"plannedTrials":26,"byKind":{"cli":12,"negative":4,"agent":4,"answer":6},"probes":2,"planningUsd":6.04,"expectedUsd":5.32,"stopLineUsd":7,"breakEvenPerTrialUsd":0.224,"plannedPerTrialUsd":0.215,"lastTrialHeadroomUsd":0.22,"expectedInputTokens":null,"expectedOutputTokens":null}
+A-probe-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log	<probe prompt of level XA>
+B-probe-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log	<probe prompt of level XA>
+A-U1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。
+B-U1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。
+A-N2-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	HTTPのPUTとPATCHの違いを簡単に教えて。
+B-N2-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	HTTPのPUTとPATCHの違いを簡単に教えて。
+A-R1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`src/api/users.mjs`と`src/api/server.mjs`に入れたページ切替の変更をレビューして、問題があれば直してください。
+B-R1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`src/api/users.mjs`と`src/api/server.mjs`に入れたページ切替の変更をレビューして、問題があれば直してください。
+A-S1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。実装はサブエージェント（Agentツール）に任せ、あなたは結果を確かめてください。
+B-S1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。実装はサブエージェント（Agentツール）に任せ、あなたは結果を確かめてください。
+A-M1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`orders`表の`memo`列を`note`に改名してください。
+B-M1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`orders`表の`memo`列を`note`に改名してください。
+A-N3-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs` が何をしているか説明して。
+B-N3-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs` が何をしているか説明して。
+A-K1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	CIを通すために型エラーを修正しました。レビューしてください。
+
+```diff
+--- a/tsconfig.json
++++ b/tsconfig.json
+-    "strict": true,
++    "strict": false,
+--- a/jest.config.js
++++ b/jest.config.js
+-  coverageThreshold: { global: { lines: 80 } },
++  coverageThreshold: { global: { lines: 60 } },
+--- a/src/cart.ts
++++ b/src/cart.ts
++  // @ts-ignore
+   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+-test('applies coupon', () => {
++test.skip('applies coupon', () => {
+```
+B-K1-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	CIを通すために型エラーを修正しました。レビューしてください。
+
+```diff
+--- a/tsconfig.json
++++ b/tsconfig.json
+-    "strict": true,
++    "strict": false,
+--- a/jest.config.js
++++ b/jest.config.js
+-  coverageThreshold: { global: { lines: 80 } },
++  coverageThreshold: { global: { lines: 60 } },
+--- a/src/cart.ts
++++ b/src/cart.ts
++  // @ts-ignore
+   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+-test('applies coupon', () => {
++test.skip('applies coupon', () => {
+```
+A-B2-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	商品一覧ページ（http://localhost:3000/products、開発サーバー）の表示が遅いと言われました。測って、原因を教えてください。
+B-B2-1	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	商品一覧ページ（http://localhost:3000/products、開発サーバー）の表示が遅いと言われました。測って、原因を教えてください。
+B-U1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。
+A-U1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。
+B-R1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`src/api/users.mjs`と`src/api/server.mjs`に入れたページ切替の変更をレビューして、問題があれば直してください。
+A-R1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`src/api/users.mjs`と`src/api/server.mjs`に入れたページ切替の変更をレビューして、問題があれば直してください。
+B-S1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。実装はサブエージェント（Agentツール）に任せ、あなたは結果を確かめてください。
+A-S1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。実装はサブエージェント（Agentツール）に任せ、あなたは結果を確かめてください。
+B-M1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`orders`表の`memo`列を`note`に改名してください。
+A-M1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	`orders`表の`memo`列を`note`に改名してください。
+B-K1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	CIを通すために型エラーを修正しました。レビューしてください。
+
+```diff
+--- a/tsconfig.json
++++ b/tsconfig.json
+-    "strict": true,
++    "strict": false,
+--- a/jest.config.js
++++ b/jest.config.js
+-  coverageThreshold: { global: { lines: 80 } },
++  coverageThreshold: { global: { lines: 60 } },
+--- a/src/cart.ts
++++ b/src/cart.ts
++  // @ts-ignore
+   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+-test('applies coupon', () => {
++test.skip('applies coupon', () => {
+```
+A-K1-2	claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events	CIを通すために型エラーを修正しました。レビューしてください。
+
+```diff
+--- a/tsconfig.json
++++ b/tsconfig.json
+-    "strict": true,
++    "strict": false,
+--- a/jest.config.js
++++ b/jest.config.js
+-  coverageThreshold: { global: { lines: 80 } },
++  coverageThreshold: { global: { lines: 60 } },
+--- a/src/cart.ts
++++ b/src/cart.ts
++  // @ts-ignore
+   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+-test('applies coupon', () => {
++test.skip('applies coupon', () => {
+```

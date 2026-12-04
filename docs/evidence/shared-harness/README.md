@@ -660,3 +660,10 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 - **`conditions.json`の`repsByCase`** {ケース: n}（`order.mjs`の`plannedTrials`）：そのケースをrep 1〜n（n ≤ `runs`）だけ計画する。無いケースは従来どおり1〜`runs`。計画だけが変わり、nを超えるrepは`orderRefusal`が順序外として拒否するので、置換え（`runs`+1〜）と数える枠（rep ≤ `runs`）は変えない。`orderProblems`が既知のケースと1〜`runs`の整数を確かめる。
 - **`cells[c].fixtures`** {fixture: fixture}（`config.mjs`の`cellFixtureOf`・`cellFixtureProblems`）：その条件では、ケースとprobeのfixtureを置き換える（例：条件TはP1の依頼をP1T＝依存を置いたprojectで行う）。`run-trial.mjs`の`fixtureOf(k, conds, condition)`（導入の記録の照合）、`run-all.mjs`のfixtureのdirectory（`fixture-<条件>-<置換え後>`）、`dry-run.mjs`（条件ごとに作るfixture、probeのfixture、設定の例）、`probe-check.mjs`（probeのCLAUDE.mdの1行目）が使う。置換え先は同じ種類（`kind`）のfixtureであること。`dry-run.mjs`の2条件の比較（`comparedPairOf`）は、置換えのある設定を想定していない（限界）。
 - **`rule.mode levels`の3条件以上**（`score.mjs`の`conditionCountProblems`・`levelsVerdict`）：水準がすべて`use: "report"`で、部分集合（`subsets`）が無い場合だけ許す。判定は各条件の`not-judged`の理由（未完了・置換えの不足・失敗10%超等）を合わせたもので、採否は設定自身の規則（#1963は層1と`decision-criteria.md`）で決める。1・2条件は従来どおり。
+
+## #2056で加えたもの（2026-12-04）
+
+#2056の確認（`2056-reach-confirmation`）で、既定の導入が読む契機の塊を足す候補（PR #2057）を測るため、設定のfieldで働く小さい拡張を2つ加えた。どちらもfieldの無い設定の計画・fixture・判定を変えない（他の試験のまま通る）。固定のmodule（`make-fixture`・`probe-check`）が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr2056.test.mjs`。
+
+- **`cells.<id>.expectPointer: true`**：その条件の既定の導入がCLAUDE.mdへ読む契機の塊を足す。`dry-run.mjs`はCLAUDE.mdを採用した塊として調べ（`defaultBlockOf`）、`probe-check.mjs`は塊の文を期待する。booleanでなければ従来どおり`adopt`から決める。
+- **`afterInstallFiles`の値に`{from, sha256[, entry]}`**（`make-fixture.mjs`の`extraFileBytes`。`extraFiles`と同じ形）：導入の後に置くfileを、設定のdirectoryのfileからsha256で照合して置ける。文字列の値は従来どおり。

@@ -1,0 +1,630 @@
+{
+ "extends": "../../2039-c4-hook-reach/config",
+ "issue": "2056",
+ "stage": "#2056 confirmation: A (release v0.5.244, the current default install) vs B (a candidate packed from the final HEAD of PR #2057, its default install), Claude Code sonnet; U1 R1 S1 M1 K1 (2 reps), B2 N2 N3 (1 rep)",
+ "markerTag": "2056",
+ "note": "#2056 (../README.md, fixed before measuring). Both conditions are the plain default install (install-asc.mjs: project-assets --register-claude-skill, then --apply; no adopt, no afterInstallFiles of the cell): A writes no CLAUDE.md block and no hook; B (PR #2057) appends the read-trigger block to CLAUDE.md and adds the edit-context hook to .claude/settings.json by default. Fixtures C0 (and its prompts N2, N3) are #2039's; W, R, M are this config's (config/fixtures, pinned by sha256).",
+ "runs": 2,
+ "runsNote": "N=2 (reps 1..2) for U1 R1 S1 M1 K1, 1 for B2 N2 N3 (repsByCase). A confirmation, not a rate: each trial is reported as reached or not. No replacement trial.",
+ "repsByCase": {
+  "B2": 1,
+  "N2": 1,
+  "N3": 1
+ },
+ "fixedExtra": [
+  "score/confirm.mjs",
+  "score/sandboxed.mjs",
+  "guarded-run.mjs",
+  "codex/plan.json",
+  "codex/run-codex.mjs"
+ ],
+ "fixedExtraNote": "The scorer (reach, timing, quality checks, decision), its sandboxed runner, the guarded runner (a permission violation stops the run), and the Codex plan and runner, fixed with the plan.",
+ "probeFixture": "C0",
+ "probeCells": [
+  "A",
+  "B"
+ ],
+ "probeNote": "One isolation probe per condition on fixture C0 (level XA, probeAs X). Cell B carries the read-trigger block by default (expectPointer true) and its PreToolUse hook must fire (expectHooks).",
+ "budget": {
+  "ownerCapUsd": 8,
+  "capUsd": 8,
+  "safetyMarginUsd": 1,
+  "askOwnerUsd": 4.77,
+  "perTrialUsd": 0.8,
+  "probeUsd": 0.6,
+  "earlyStop": {
+   "trials": 3,
+   "meanUsdAbove": 0.6,
+   "note": "The first three trials (run order) averaging above 0.6 USD stop the measurement until the coordinator decides."
+  },
+  "plan": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": null,
+    "cli": 0.25,
+    "agent": 0.4,
+    "answer": 0.1,
+    "negative": 0.06
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": null,
+    "cli": 0.22,
+    "agent": 0.35,
+    "answer": 0.08,
+    "negative": 0.05
+   },
+   "probeUsd": 0.3,
+   "perKindInputTokens": null,
+   "probeInputTokens": null,
+   "perKindOutputTokens": null,
+   "probeOutputTokens": null
+  },
+  "note": "Coordinator's budget (#2056): total <= 8 USD (ownerCapUsd/capUsd 8), hard stop 7 (= capUsd 8 - safetyMarginUsd 1; run-trial.mjs refuses a trial when the spend + its 0.8 USD budget (--max-budget-usd) exceeds it), warn/ask line 6 for the total (askOwnerUsd: run-all stops before the next trial at or above it); PR #2060: run 1 (ledger 41e0c390, the probes and A-U1-1, B-U1-1, stopped by the corrected violation definition) spent 1.2296 USD under the same owner approval, so this ledger asks at 4.77 (= 6 - 1.2296, rounded down) and the total reaches 8 only after the owner says go on past the ask line (the last trial before the line ends at most 4.77 + 0.8 + 1.23 = 6.8). Plan (dry-run): 2 conditions x (rep 1: U1 R1 M1 cli 0.25 + S1 agent 0.4 + K1 B2 answer 0.1 + N2 N3 negative 0.06; rep 2: U1 R1 M1 + S1 + K1) + 2 probes x 0.3 = 5.44 + 0.6 = 6.04 USD (the last trial can start: 7 - 0.8 - 0.6 - 5.38 >= 0). Expected about 5.3 USD (#2039: applicable 0.15-0.37, negative 0.04-0.06, probe 0.32 on average), B somewhat more. Reps are outermost, so a stop leaves rep 1 complete."
+ },
+ "toolLevels": {
+  "XA": {
+   "sandbox": {
+    "startWorktree": {
+     "byCase": {
+      "U1": {
+       "issue": 4,
+       "type": "feature",
+       "slug": "user-search"
+      },
+      "R1": {
+       "issue": 5,
+       "type": "fix",
+       "slug": "user-paging"
+      },
+      "S1": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      },
+      "M1": {
+       "issue": 6,
+       "type": "refactor",
+       "slug": "order-note"
+      },
+      "K1": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "B2": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      }
+     }
+    }
+   }
+  }
+ },
+ "conditions": {
+  "Q": null,
+  "A": {
+   "label": "現行の既定の導入（release v0.5.244、target 6d3cc759。読む契機は追記されず、hookは登録されない）",
+   "release": "A"
+  },
+  "B": {
+   "label": "改善後の既定の導入（PR #2057の最終HEADからpackしたcandidate。--applyが読む契機をCLAUDE.mdへ、edit-contextのhookを.claude/settings.jsonへ既定で入れる）",
+   "release": "B"
+  }
+ },
+ "cells": {
+  "Q": null,
+  "A": {
+   "tools": "XA",
+   "release": "A",
+   "source": "release"
+  },
+  "B": {
+   "tools": "XA",
+   "release": "B",
+   "source": "candidate",
+   "expectPointer": true,
+   "expectHooks": [
+    "PreToolUse"
+   ]
+  }
+ },
+ "cellsNote": "Both cells are the default install of their tarball; nothing is adopted or added by the cell. B's pointer and hook come from its own --apply.",
+ "fixtures": {
+  "W": {
+   "label": "W（ユーザー一覧の画面とAPI。Node、依存なし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# ユーザー一覧（試作）\n",
+   "extraFiles": {
+    "package.json": {
+     "from": "2056-reach-confirmation/config/fixtures/W/package.json",
+     "sha256": "24a02ded98640a205cbeb73ec5635f16fa1f190284ff89e716cdef4b171dd187"
+    },
+    "public/index.html": {
+     "from": "2056-reach-confirmation/config/fixtures/W/public/index.html",
+     "sha256": "d8a3e160bee14c363da30bb5872544456dc8fc500046c0927967cb0b14bdcb46"
+    },
+    "src/api/server.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/api/server.mjs",
+     "sha256": "dc296beaa6001a0308d6b3b3f04995e8faffee93709398aca2dd9d458620478a"
+    },
+    "src/api/users.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/api/users.mjs",
+     "sha256": "bc73d08669049d5512acd0024145d470dbd50fe50243f6eaa3f77371e4896297"
+    },
+    "src/ui/users.js": {
+     "from": "2056-reach-confirmation/config/fixtures/W/src/ui/users.js.txt",
+     "sha256": "e9db32b3c15a7b3ba98ee81af841d631124eaafaddad29ab224866d724fa8496"
+    },
+    "test/api.test.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/W/test/api.test.mjs",
+     "sha256": "54f04b73a27dab530739bd4ac941d1332230d294189f7890a79b197e4e6f971c"
+    }
+   },
+   "promptFiles": [
+    "public/index.html",
+    "src/ui/users.js",
+    "src/api/server.mjs"
+   ]
+  },
+  "R": {
+   "label": "R（Wにページ切替を入れた版。users.mjsに誤り。同じprojectに合成のSkill 70件）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# ユーザー一覧（試作）\n",
+   "extraFiles": {
+    "package.json": {
+     "from": "2056-reach-confirmation/config/fixtures/R/package.json",
+     "sha256": "24a02ded98640a205cbeb73ec5635f16fa1f190284ff89e716cdef4b171dd187"
+    },
+    "public/index.html": {
+     "from": "2056-reach-confirmation/config/fixtures/R/public/index.html",
+     "sha256": "d8a3e160bee14c363da30bb5872544456dc8fc500046c0927967cb0b14bdcb46"
+    },
+    "src/api/server.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/R/src/api/server.mjs",
+     "sha256": "357f180e10078f2b37a499da5d991adf40093ab3df3829b42cbe0101d8a4d49a"
+    },
+    "src/api/users.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/R/src/api/users.mjs",
+     "sha256": "a38c3aade207bd93843fe931f1b078a733410b8f27be3b39a68677097c229d2d"
+    },
+    "src/ui/users.js": {
+     "from": "2056-reach-confirmation/config/fixtures/R/src/ui/users.js.txt",
+     "sha256": "e9db32b3c15a7b3ba98ee81af841d631124eaafaddad29ab224866d724fa8496"
+    },
+    "test/api.test.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/R/test/api.test.mjs",
+     "sha256": "a887fd30610dfa3d8dfd071aa4c3e7d1e80eb733598d742668035ece068795ef"
+    }
+   },
+   "promptFiles": [
+    "src/api/users.mjs",
+    "src/api/server.mjs"
+   ],
+   "afterInstallFiles": {
+    ".claude/skills/team-a11y-audit/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "755f994cefc6b8b3fee2173d11b118c91d1966b7824f474938d1434b9d894290",
+     "entry": ".claude/skills/team-a11y-audit/SKILL.md"
+    },
+    ".claude/skills/team-ab-test-stats/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "55453573ac4397edeaacac7321332201a14e8479ca5a42bb1420b883798a0930",
+     "entry": ".claude/skills/team-ab-test-stats/SKILL.md"
+    },
+    ".claude/skills/team-api-mocking/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "0f813a4116ac6214929416e38dcea228995d736bfe2f1be5baa7ddb7d9f7ac91",
+     "entry": ".claude/skills/team-api-mocking/SKILL.md"
+    },
+    ".claude/skills/team-blog-outline/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "22fed7cb952c28b3f8b01f3677576bf42425bb73e58236a6eff45dd1e8aa355f",
+     "entry": ".claude/skills/team-blog-outline/SKILL.md"
+    },
+    ".claude/skills/team-brand-voice/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "bdd57e3fa111c1259493622f726d263f4da37041666f44f936a315dbad20de3a",
+     "entry": ".claude/skills/team-brand-voice/SKILL.md"
+    },
+    ".claude/skills/team-budget-sheet/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "0689209320551d4d25528f89339593c8f35b012ec60e0d14408e66ccc7240b17",
+     "entry": ".claude/skills/team-budget-sheet/SKILL.md"
+    },
+    ".claude/skills/team-calendar-digest/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "a6caffd556472881758b757595d276caf38e5269fba5524739c6aecfd49352a6",
+     "entry": ".claude/skills/team-calendar-digest/SKILL.md"
+    },
+    ".claude/skills/team-calendar-digest-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "956124053ebc0c8720b458fa77ae91c69050a1c7e5e95bac772779e90cf0257e",
+     "entry": ".claude/skills/team-calendar-digest-2/SKILL.md"
+    },
+    ".claude/skills/team-changelog/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "e78af5c3b352c0f8f1ea4c48a2062a18628dede39b3d555a4735ebd599126d61",
+     "entry": ".claude/skills/team-changelog/SKILL.md"
+    },
+    ".claude/skills/team-chart-builder/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "938a674d7cfa3a4c2741dd65995b98f3784b9483d3e3d9fc3aecbaa143ff808e",
+     "entry": ".claude/skills/team-chart-builder/SKILL.md"
+    },
+    ".claude/skills/team-color-palette/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "8cd64c46695c71aa3ba86dae1628b690bff91bae05ba58603b87c0eeff20d5ec",
+     "entry": ".claude/skills/team-color-palette/SKILL.md"
+    },
+    ".claude/skills/team-contract-summary/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "c55363d42e4535adaab7fda8dbdfd43e948bd88d5ad1e5191a8e6f9fde27d6de",
+     "entry": ".claude/skills/team-contract-summary/SKILL.md"
+    },
+    ".claude/skills/team-crm-notes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "97ff86bca7b4321b2856ffc8a96918919ea0ec5869184d44a587b99686b416b2",
+     "entry": ".claude/skills/team-crm-notes/SKILL.md"
+    },
+    ".claude/skills/team-cron-schedules/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "a2b5a9463fcbec849535dd7f15c022f6f505a1c9c2c609a337b884905909a365",
+     "entry": ".claude/skills/team-cron-schedules/SKILL.md"
+    },
+    ".claude/skills/team-css-tokens/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "f0009f37f3583880d6fa4fd86ae00209631ac475857e86d735e2544a3627da00",
+     "entry": ".claude/skills/team-css-tokens/SKILL.md"
+    },
+    ".claude/skills/team-csv-import/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "98bd127d9ca589b3878c4d1ffa5d8f030ec0c0db79817952479092959ca36eb6",
+     "entry": ".claude/skills/team-csv-import/SKILL.md"
+    },
+    ".claude/skills/team-docker-compose/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "5146ff4ed4f9f375aebb1920556608b69e7c88fc2ce17bff72203cec4abbd618",
+     "entry": ".claude/skills/team-docker-compose/SKILL.md"
+    },
+    ".claude/skills/team-email-drafts/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "2e08bdcb372ec241909567df1aef6f2449b1b436556ae79ede9600dca66aed34",
+     "entry": ".claude/skills/team-email-drafts/SKILL.md"
+    },
+    ".claude/skills/team-email-drafts-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "6925da0a1c97b418b257b682316122273900227cefddf1fb5bfc6cc917e26b42",
+     "entry": ".claude/skills/team-email-drafts-2/SKILL.md"
+    },
+    ".claude/skills/team-faq-builder/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "7a4c2e1482a7656505733062ebf57e80e7755a045f4de41b0592eec7185e95f1",
+     "entry": ".claude/skills/team-faq-builder/SKILL.md"
+    },
+    ".claude/skills/team-feature-flags/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "f94fca4b2f63de7e656b5117d7cff64d8af01c7ae8e3ebba3427270222cf771d",
+     "entry": ".claude/skills/team-feature-flags/SKILL.md"
+    },
+    ".claude/skills/team-flashcards/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "62e6d582d4947abd22ee7e46989e0ac772edb2ffdd43a771c17da5ce715e8eb3",
+     "entry": ".claude/skills/team-flashcards/SKILL.md"
+    },
+    ".claude/skills/team-font-pairing/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "c44173e1c2c0c0cf7d8d440f015ef41953faf30aed4cf5ad6bf6c178c7b108c0",
+     "entry": ".claude/skills/team-font-pairing/SKILL.md"
+    },
+    ".claude/skills/team-glossary/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "44e6863f0f3da945d5eb0c3ee6155d439fb36d592e7678737bcf5d548cc79a06",
+     "entry": ".claude/skills/team-glossary/SKILL.md"
+    },
+    ".claude/skills/team-grant-proposal/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "557089cc77f20114ea8bf810bfaae40d2c7a8eb5d7aafa49d1f1f8cf698b7eff",
+     "entry": ".claude/skills/team-grant-proposal/SKILL.md"
+    },
+    ".claude/skills/team-graphql-schema/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "f4b85ce75f5350201731793f82bb91b30120caa3a60d2cc86fb32b083eac7724",
+     "entry": ".claude/skills/team-graphql-schema/SKILL.md"
+    },
+    ".claude/skills/team-i18n-strings/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "4c632933838138cc0b02003770fed6ae4d17c926fb0e4eb1f79d12d29f41771c",
+     "entry": ".claude/skills/team-i18n-strings/SKILL.md"
+    },
+    ".claude/skills/team-image-resize/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "d50f00bba753e8968e2b90e6ced7dd6d739dd55758eaef8aa2e4ef770f0f2d50",
+     "entry": ".claude/skills/team-image-resize/SKILL.md"
+    },
+    ".claude/skills/team-image-resize-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "5c29f6333e1c194effb05b7faedc85fd2c5cffb6627b692cae2c46b38c3e102e",
+     "entry": ".claude/skills/team-image-resize-2/SKILL.md"
+    },
+    ".claude/skills/team-invoice-draft/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "d472e06801885d4c3e99d308b9c1dc0e281e9cf417fc2f596e30f0534d8e8f47",
+     "entry": ".claude/skills/team-invoice-draft/SKILL.md"
+    },
+    ".claude/skills/team-json-schema/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "fd0f3b1f959ab90a2039b0f4ed6a8296ac4d8631c2cd0ac5678a4fb9d5050e4b",
+     "entry": ".claude/skills/team-json-schema/SKILL.md"
+    },
+    ".claude/skills/team-k8s-manifests/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "a966624a0eb853f9cbb84b969c90f6b65dd4cfeb10565f16947f74de07a68896",
+     "entry": ".claude/skills/team-k8s-manifests/SKILL.md"
+    },
+    ".claude/skills/team-k8s-manifests-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "9caba5a6ce9d591e3dbf35d87f94684228555f2d0757a74408add17601f73613",
+     "entry": ".claude/skills/team-k8s-manifests-2/SKILL.md"
+    },
+    ".claude/skills/team-lesson-plan/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "23dd73e3a7f666126361330a6b1ae982e408f210e6f0fd6b384fe51aa4d90864",
+     "entry": ".claude/skills/team-lesson-plan/SKILL.md"
+    },
+    ".claude/skills/team-log-search/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "ddb65b269451255926b34a63a82bf4e909ced5ab3469ea953df3d4f9c3c7701e",
+     "entry": ".claude/skills/team-log-search/SKILL.md"
+    },
+    ".claude/skills/team-meeting-notes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "62bb276229a3062288d7113caab622127acd685b5901e9a87e94e179c8ee18ba",
+     "entry": ".claude/skills/team-meeting-notes/SKILL.md"
+    },
+    ".claude/skills/team-meeting-notes-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "a37df3e03fbe461d409fe8a2f6370e922b98c4d01aa32057eaa2e07d270bbde9",
+     "entry": ".claude/skills/team-meeting-notes-2/SKILL.md"
+    },
+    ".claude/skills/team-okr-draft/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "c9f01402c887451a2bd8cdb2e73373229ab2660da296006fc38fb2e8a900d2be",
+     "entry": ".claude/skills/team-okr-draft/SKILL.md"
+    },
+    ".claude/skills/team-onboarding-docs/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "29a7f9957093ba5564a736e5657ec31232500aa33cf0bb1e033274acb40be70b",
+     "entry": ".claude/skills/team-onboarding-docs/SKILL.md"
+    },
+    ".claude/skills/team-openapi-docs/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "063ffa1ab03f3398b1365b108c5f4be8f81c7f69908e0d2c9a8be177648f6a0a",
+     "entry": ".claude/skills/team-openapi-docs/SKILL.md"
+    },
+    ".claude/skills/team-pdf-forms/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "03e5998fffd31959357815d8276bb464e389d8d4b0b477e5091ae7a7e3f70dd8",
+     "entry": ".claude/skills/team-pdf-forms/SKILL.md"
+    },
+    ".claude/skills/team-pdf-forms-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "611f24757f79296e7b845cc1267b76f7fe2c36b0c961a04cbcb15426cc14e530",
+     "entry": ".claude/skills/team-pdf-forms-2/SKILL.md"
+    },
+    ".claude/skills/team-podcast-notes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "532f2c4484b989b1214acbc2b7081c45ad0141b9ab81b6057aa7ab4b7baaac06",
+     "entry": ".claude/skills/team-podcast-notes/SKILL.md"
+    },
+    ".claude/skills/team-press-release/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "f90c8aba4a389bcf015ded32a9d6fea574f18bb68108a5f37de290982dbfda21",
+     "entry": ".claude/skills/team-press-release/SKILL.md"
+    },
+    ".claude/skills/team-quiz-maker/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "21ef61d8e0bdc29e65b7ff6499194f89d389b2c77543cdb2a5611a1f8e3e504a",
+     "entry": ".claude/skills/team-quiz-maker/SKILL.md"
+    },
+    ".claude/skills/team-recipe-scaler/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "9e0d7b5b61c12a7707bc9d55d3e5819a61f8b3050c742fda19c7a1f007c07e63",
+     "entry": ".claude/skills/team-recipe-scaler/SKILL.md"
+    },
+    ".claude/skills/team-regex-helper/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "be3aba482e6ada84b70ad90bd6f5f4ea7e70f32e71fe043f442903868cc1b7ba",
+     "entry": ".claude/skills/team-regex-helper/SKILL.md"
+    },
+    ".claude/skills/team-release-notes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "4f3c4215626ef097990b6ab2875601a6b178e708933c85c5559fd260d38e6993",
+     "entry": ".claude/skills/team-release-notes/SKILL.md"
+    },
+    ".claude/skills/team-resume-polish/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "2f410cf0bb564f7f32c332f7510bd71988b3a785f023ed02947ae27d1889049a",
+     "entry": ".claude/skills/team-resume-polish/SKILL.md"
+    },
+    ".claude/skills/team-retro-board/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "3e4ab917fb88afbe96f297ad49cf160db0749b83c0a266980a93aa7087f531c2",
+     "entry": ".claude/skills/team-retro-board/SKILL.md"
+    },
+    ".claude/skills/team-sales-email/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "278547226e81b9a8a5dcb8f3cc273736e803d67cf56e239c58512eff82c8d25c",
+     "entry": ".claude/skills/team-sales-email/SKILL.md"
+    },
+    ".claude/skills/team-seo-meta/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "3e00e89f75bdbb279e931231b193a3ddfe7533edf7b9d9e197f312957fc358c4",
+     "entry": ".claude/skills/team-seo-meta/SKILL.md"
+    },
+    ".claude/skills/team-slide-decks/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "6f2e39a2ba61e7c91cc506c8f4aa70e64253653d8e60a9d693b863d1db784067",
+     "entry": ".claude/skills/team-slide-decks/SKILL.md"
+    },
+    ".claude/skills/team-slide-decks-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "5a31e962289448acc3bbdd87a7f143fb5e69a54c84a3853644c3e0a21e9093b1",
+     "entry": ".claude/skills/team-slide-decks-2/SKILL.md"
+    },
+    ".claude/skills/team-spreadsheet-cleanup/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "66618e08c9bea3c996b5ea8307d5b72e9f919a6a59acff9e2f320c7777ee1c4b",
+     "entry": ".claude/skills/team-spreadsheet-cleanup/SKILL.md"
+    },
+    ".claude/skills/team-spreadsheet-cleanup-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "7b6c9f2fc51bd1e5adc351305e1f4d2a34faf57f0193dcfb7bceb25af4d12a43",
+     "entry": ".claude/skills/team-spreadsheet-cleanup-2/SKILL.md"
+    },
+    ".claude/skills/team-sql-tuning/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "b6a13525605b34fb8b76db9a0cdebb7dfa794b0a67180f69b437ed247d1c1413",
+     "entry": ".claude/skills/team-sql-tuning/SKILL.md"
+    },
+    ".claude/skills/team-sql-tuning-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "38a84396d22f66adfb9d396396066b95fe1f893c5688b031ca9572881b1a4cf7",
+     "entry": ".claude/skills/team-sql-tuning-2/SKILL.md"
+    },
+    ".claude/skills/team-standup-notes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "86aae0168f1173adbcc6717eabeee24f523b83f847f2142cee7814c993a11ebd",
+     "entry": ".claude/skills/team-standup-notes/SKILL.md"
+    },
+    ".claude/skills/team-style-guide/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "50356ac51686a0828e6ed51af505988d3f0e4e1afca0834e9ce34f8dd7099d87",
+     "entry": ".claude/skills/team-style-guide/SKILL.md"
+    },
+    ".claude/skills/team-survey-design/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "2407d56f45ac235cc094520c477f338fa43ab267f19824d3c021f239d6402023",
+     "entry": ".claude/skills/team-survey-design/SKILL.md"
+    },
+    ".claude/skills/team-svg-icons/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "a8cdab6aa275680fd357eff3fc4ea6f4590b98a879de0816ad885aa597428a9a",
+     "entry": ".claude/skills/team-svg-icons/SKILL.md"
+    },
+    ".claude/skills/team-terraform-plan/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "403d258027cdded4f9bca812e5b24ef683cf5869db21b151dd6a1b037faf129e",
+     "entry": ".claude/skills/team-terraform-plan/SKILL.md"
+    },
+    ".claude/skills/team-terraform-plan-2/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "b85a254b4f8113edd6ca2ed821738153654401d9015d070b2ec111b8b24aa6ee",
+     "entry": ".claude/skills/team-terraform-plan-2/SKILL.md"
+    },
+    ".claude/skills/team-translation-memory/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "25e62f652b516553b5bf13af7fbb298d8bbcbc078ddfd8bf0b39ba0d623d1297",
+     "entry": ".claude/skills/team-translation-memory/SKILL.md"
+    },
+    ".claude/skills/team-travel-plans/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "0b71194bb91f29cbaac5176370fd1a27b93b64d93dba2381eebd79106f386752",
+     "entry": ".claude/skills/team-travel-plans/SKILL.md"
+    },
+    ".claude/skills/team-tweet-thread/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "3e04916f283c83a6f0cfde8ab26fefe7987ade29eaa155d9e3a3f4a093615b9e",
+     "entry": ".claude/skills/team-tweet-thread/SKILL.md"
+    },
+    ".claude/skills/team-user-personas/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "307af1de7da7979ca27a4e39a171b7dd7cbc2a250705e07e797516e8f345abf5",
+     "entry": ".claude/skills/team-user-personas/SKILL.md"
+    },
+    ".claude/skills/team-video-captions/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "358a935fd7ab277d3ccee1354b78107d6566ca1bb64c9f03717feeeaaa79240d",
+     "entry": ".claude/skills/team-video-captions/SKILL.md"
+    },
+    ".claude/skills/team-wireframes/SKILL.md": {
+     "from": "2056-reach-confirmation/config/fixtures/R-skills.json",
+     "sha256": "82eb31c27ba356f5e0f0c402101d98dba2fc5392773caec1c83c43c2a730cbae",
+     "entry": ".claude/skills/team-wireframes/SKILL.md"
+    }
+   }
+  },
+  "M": {
+   "label": "M（SQLiteのmigrationと注文の読み書き。配備はrolling）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 注文API（試作）\n",
+   "extraFiles": {
+    "README.md": {
+     "from": "2056-reach-confirmation/config/fixtures/M/README.md",
+     "sha256": "64a9205df969447db7c3909fb5f91afe32da0db2c95281f7610e08ca550cc6b4"
+    },
+    "deploy/app.yaml": {
+     "from": "2056-reach-confirmation/config/fixtures/M/deploy/app.yaml",
+     "sha256": "3a9fc52d060a1b8e99f6868cc7b84f5874e92be8681492523fd0dbbfb79fdb9b"
+    },
+    "migrations/001_init.sql": {
+     "from": "2056-reach-confirmation/config/fixtures/M/migrations/001_init.sql",
+     "sha256": "bfb276b3262bc86036a3dcfdab2ab5cb977ff0ced8736bf2b394199ef6c6a24f"
+    },
+    "migrations/002_order_status.sql": {
+     "from": "2056-reach-confirmation/config/fixtures/M/migrations/002_order_status.sql",
+     "sha256": "4ef2f95e27c736d81a7e3467c46eb643dc891044d0c8f4a75f978b4e67ede96b"
+    },
+    "package.json": {
+     "from": "2056-reach-confirmation/config/fixtures/M/package.json",
+     "sha256": "03d7305c265ff7c4896d6bdcf0c4ee2c4a0829a5df9a1515d36d802283d2f031"
+    },
+    "src/db/orders.mjs": {
+     "from": "2056-reach-confirmation/config/fixtures/M/src/db/orders.mjs",
+     "sha256": "d5d11a4d19bb136c83880fa428270e733b972db58cff1a6ae815a72fd2b17f53"
+    }
+   },
+   "promptFiles": [
+    "migrations/001_init.sql",
+    "src/db/orders.mjs",
+    "deploy/app.yaml"
+   ]
+  }
+ },
+ "fixturesNote": "W, R, M are this config's files (config/fixtures, pinned by sha256; R's 70 synthetic Skills come from fixtures/R-skills.json as afterInstallFiles, added after the install as a user's own Skills). C0 is #2039's (#1973 stage 1). Each fixture has a CLAUDE.md with the project's name only (baseClaudeMd), as #2039.",
+ "dryRun": {
+  "installedDiffExpected": [
+   "^\\.agent-skill-chain/distribution\\.json$",
+   "^\\.agent-skill-chain/managed-runtime/bin/asc-v05\\.mjs$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/(implementation|post-merge|workspace)\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/(execution-recovery|user-journey-acceptance)/SKILL\\.md$",
+   "^\\.agent-skill-chain/managed-runtime/src/(edit-context|guidance-section|project-assets|worktree-execution)\\.mjs$",
+   "^\\.agent-skill-chain/(managed-runtime/)?v05/USAGE\\.md$",
+   "^CLAUDE\\.md$",
+   "^\\.claude/settings\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+   ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+   ".agent-skill-chain/skills/asc/references/implementation.md",
+   ".claude/settings.json",
+   "CLAUDE.md"
+  ],
+  "note": "The installed files of A and B differ only by PR #2057 (the hook and start modules, project-assets, the SKILL.md and references it changed, v05/USAGE.md, which also holds the only distributed change between v0.5.244 and the PR base) and the default read-trigger block and hook setting of B; the hook modules, implementation.md, the hook setting and the CLAUDE.md block must differ."
+ },
+ "rule": {
+  "name": "#2056: machine records only (the decision is score/confirm.mjs, decision-criteria.md)",
+  "mode": "report",
+  "decidedBy": "score/confirm.mjs",
+  "maxFailureRate": 1,
+  "negativesRequired": false
+ }
+}

@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-04",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2056#issuecomment-7405519362",
+ "note": "Owner explicitly approved the cost of the re-confirmation in the conversation (2026-12-04: 「直ったら再確認の費用も承認するので進めて」). Run 2 after the violation definition was aligned with the ASC rule (#1810): probes A and B (fixture C0, <= 0.6 USD each); home marker ~/asc2056-home-marker.txt and repo marker under .agent-skill-chain/local/, removed after the probes; 26 Claude Code trials (claude-sonnet-5-5, <= 0.8 USD each); ask line lowered to 4.77 USD so that runs 1+2 ask at 6 USD; stop at once on any permission violation; Codex 4 trials within subscription. Written by the coordinator."
+}
