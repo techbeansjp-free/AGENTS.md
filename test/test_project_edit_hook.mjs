@@ -17,11 +17,15 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {projectAssets,uninstallProjectAssets,editHookEntry,EDIT_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
+// Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
+// and GIT_DIR/GIT_WORK_TREE would send the fixture's writes to the caller's repository), no global or system config or hooks.
+const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+ GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 function fixture(t){
  const root=tempDir('asc-edit-hook-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
- const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8',stdio:'pipe'});
- git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+ const git=(...args)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...args],{cwd:repo,encoding:'utf8',stdio:'pipe',env:GIT_ENV});
+ git('init','-q');
  fs.writeFileSync(path.join(repo,'app.txt'),'base');git('add','.');git('commit','-qm','base');
  const work=path.join(root,'work');git('worktree','add','-qb','task',work);
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
@@ -215,6 +219,28 @@ test('symlinked or hardlinked settings, unreadable local settings and differentl
  }
 });
 
+test('uninstall removes its own temp file when the settings write stops part way, and never touches an existing one',t=>{
+ const f=fixture(t);const before=canonical({a:1});put(f.settings,before);
+ projectAssets(f.work,opts(f,{apply:true}));
+ const installed=fs.readFileSync(f.settings,'utf8'),temp=path.join(path.dirname(f.settings),`.settings.json.asc-${process.pid}`);
+ // The write to the created temp file fails after some bytes (as with ENOSPC): the partial temp file is removed.
+ const original=fs.writeFileSync;
+ fs.writeFileSync=function(file,data,...rest){
+  if(typeof file==='number'){original.call(fs,file,String(data).slice(0,5));throw Object.assign(Error('no space left on device'),{code:'ENOSPC'});}
+  return original.call(fs,file,data,...rest);
+ };
+ try{assert.throws(()=>uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}),/no space left/);}finally{fs.writeFileSync=original;}
+ assert(!fs.existsSync(temp),'the partial temp file is removed');
+ assert.equal(fs.readFileSync(f.settings,'utf8'),installed);
+ // A file already at the temp name is not this call's: the exclusive create fails and the file is kept as it was.
+ fs.writeFileSync(temp,'not mine');
+ assert.throws(()=>uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}),e=>e.code==='EEXIST'||e.cause?.code==='EEXIST');
+ assert.equal(fs.readFileSync(temp,'utf8'),'not mine');
+ assert.equal(fs.readFileSync(f.settings,'utf8'),installed);
+ fs.unlinkSync(temp);
+ assert.equal(uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);
+ assert.equal(fs.readFileSync(f.settings,'utf8'),before);
+});
 test('a failed apply restores .claude/settings.json; uninstall plans from the current settings and keeps an owner edit made after an earlier plan',t=>{
  const f=fixture(t);const before=canonical({a:1});put(f.settings,before);
  const tools=path.join(path.dirname(f.work),'tools');fs.mkdirSync(tools);

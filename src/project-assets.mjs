@@ -567,10 +567,14 @@ export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaul
    else{
     // Written whole beside the file and renamed over it: a failed write never leaves half a JSON file.
     const temp=path.join(path.dirname(target),`.settings.json.asc-${process.pid}`);
-    fs.writeFileSync(temp,after,{flag:'wx',mode:current.mode});
-    // The create mode is masked by the umask: restore the original mode before the rename. Only the temp file this
-    // call created is removed on a failure.
-    try{fs.chmodSync(temp,current.mode);unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);}catch(error){fs.rmSync(temp,{force:true});throw error;}
+    // Created exclusively first (an existing file is never taken over or removed); from then on this call owns the
+    // temp file and removes it on any failure, including a write that stops part way (ENOSPC etc.).
+    const fd=fs.openSync(temp,'wx',current.mode);
+    try{
+     try{fs.writeFileSync(fd,after);}finally{fs.closeSync(fd);}
+     // The create mode is masked by the umask: restore the original mode before the rename.
+     fs.chmodSync(temp,current.mode);unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);
+    }catch(error){fs.rmSync(temp,{force:true});throw error;}
    }
    demand(sameBytes(read(repo,EDIT_HOOK_PATH),after),'Edit hook removal verification failed');
   }
