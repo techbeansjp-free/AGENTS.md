@@ -149,3 +149,41 @@ test('an unknown option is refused instead of being read as a directory',()=>{
  const r=spawnSync(process.execPath,[cli,'resume-context','--hooks'],{encoding:'utf8'});
  assert.equal(r.status,1);assert.match(r.stderr,/resume-context \[<directory>\]/);
 });
+
+test('a delegation record on the default branch (refs/remotes/origin/HEAD) adds one line; none, a missing ref, a directory or an error adds nothing',t=>{
+ const {main,work}=repository(t);
+ const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+ const git=(...args)=>execFileSync('git',['-C',main,...args],{encoding:'utf8',env}).trim();
+ const line=/^委任の記録: localのref（refs\/remotes\/origin\/HEAD）では、既定branchに\.agent-skill-chain\/project\/delegation\.mdがある。この行はfetchせずlocalのrefから読んだ。使う前にfetchし、remoteの既定branchの記録を読む。.*「委任の記録」）。$/m;
+ assert.doesNotMatch(resumeContext(work),/委任の記録/,'no origin/HEAD');
+ git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
+ assert.doesNotMatch(resumeContext(work),/委任の記録/,'origin/HEAD without the record');
+ // The record exists only on a commit that origin/HEAD points to, not in either worktree.
+ const blob=execFileSync('git',['-C',main,'hash-object','-w','--stdin'],{input:'# 委任の記録\n',encoding:'utf8',env}).trim();
+ const tree=execFileSync('git',['-C',main,'mktree'],{input:`100644 blob ${blob}\tdelegation.md\n`,encoding:'utf8',env}).trim();
+ const project=execFileSync('git',['-C',main,'mktree'],{input:`040000 tree ${tree}\tproject\n`,encoding:'utf8',env}).trim();
+ const asc=execFileSync('git',['-C',main,'mktree'],{input:`040000 tree ${project}\t.agent-skill-chain\n`,encoding:'utf8',env}).trim();
+ git('update-ref','refs/remotes/origin/main',git('commit-tree',asc,'-p','HEAD','-m','record'));
+ const text=resumeContext(work),lines=text.split('\n');
+ assert.match(text,line);
+ assert.equal(lines.findIndex(l=>line.test(l)),lines.findIndex(l=>l.startsWith('現在の作業場所: '))+1,'right after the current place');
+ assert.match(resumeContext(main),line);
+ const failing=(cwd,args)=>args[0]==='cat-file'?{status:null,stdout:'blob\n',error:Error('spawn failed')}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'}:{status:0,stdout:''};
+ assert.doesNotMatch(resumeContext('/w',{git:failing}),/委任の記録/);
+ const absent=(cwd,args)=>args[0]==='cat-file'?{status:128,stdout:''}:failing(cwd,args);
+ assert.doesNotMatch(resumeContext('/w',{git:absent}),/委任の記録/);
+ // The path is a directory on the default branch: `cat-file -t` answers `tree`, which is not a record.
+ const directory=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:'tree\n'}:failing(cwd,args);
+ assert.doesNotMatch(resumeContext('/w',{git:directory}),/委任の記録/);
+ // The worktree list cannot be read: the line still follows the current place, and the full ref is asked for.
+ const calls=[];
+ const unlisted=(cwd,args)=>{calls.push(args);return args[0]==='cat-file'?{status:0,stdout:'blob\n'}:args[0]==='worktree'?{status:128,stdout:''}:failing(cwd,args);};
+ const partial=resumeContext('/w',{git:unlisted}).split('\n');
+ assert.equal(partial.findIndex(l=>line.test(l)),partial.findIndex(l=>l.startsWith('現在の作業場所: '))+1);
+ assert.ok(partial.some(l=>l.startsWith('worktree一覧を読めない。')));
+ assert.deepEqual(calls.find(a=>a[0]==='cat-file'),['cat-file','-t','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md']);
+ // The record is read after the worktree list and states, so it never takes their share of the deadline.
+ const order=[];
+ resumeContext('/w',{git:(cwd,args)=>{order.push(args[0]);return failing(cwd,args);}});
+ assert.deepEqual(order,['rev-parse','worktree','status','cat-file']);
+});

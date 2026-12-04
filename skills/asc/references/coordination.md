@@ -19,7 +19,7 @@ CLIの進行役sessionを終わらせて新しいsessionに任せる方式は採
 
 1. **状態の正本をrepositoryに置く**：決定・残件・次の手順・回答待ちの質問を、決まった時点でIssueかPRに残す。成果は許可の範囲でcommit・pushし、許可のない成果は未commitのままworktreeに残す。compactionの時機はHostが決めるため、区切りまで記録を溜めない。Issue・PRへ書く許可がない作業やGit未管理の作業では、残すべき内容を利用者への報告に含める。
 2. **更新の後は現在地を確かめてから動く**：compactionの後と新しいContextの開始時は、要約・記憶・引継ぎ文を手掛かりにとどめ、`git worktree list`、対象worktreeの`git status`とHEAD、Issue・PRの記録で現在地を確かめてから次の操作をする。食い違えばrepositoryを正とする。報告・質問の言語は、要約・tool出力・規則の文書の言語に合わせず、利用者がその会話で書いている言語を保つ。要約や引継ぎ文を許可や独立レビューとして扱わない。merge等の許可と取消しは[許可されたmerge](../SKILL.md#許可されたmerge)に従って照合し、compactionで利用者の発言の原文がContextから消えて確かめられない許可は、既定の段階として扱って必要な許可を報告に添える（記録がある「常に許可」とその取消しの扱いを含め、[許可されたmerge](../SKILL.md#許可されたmerge)に従う）。起動済みのプロセス・container・子Agentの所有は、観測して確かめる。
-3. **現在地を自動で差し込む（任意）**：利用者がHostの`SessionStart` hookに`resume-context --hook`を登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数とbranch名から推定したIssue番号が差し込まれる。読取りのみで、ネットワーク・Issue・PRは読まない。Codexでは、試験用projectでtrustしたhookが`codex exec`の起動時に発火し、差し込んだ文がAgentに届くことを確認した（2026-11-21、Codex CLI 0.171.0、macOS）。compaction・`/clear`の後の発火（利用手順の設定例のmatcherが対象とする場面）、対話モード、Windows・Linux、他の版は未確認である。登録の手順とHostごとの確認状況は[利用手順](../../../v05/USAGE.md#compaction後に現在地を差し込む)にある。
+3. **現在地を自動で差し込む（任意）**：利用者がHostの`SessionStart` hookに`resume-context --hook`を登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数とbranch名から推定したIssue番号が差し込まれる。localのref（`refs/remotes/origin/HEAD`）の既定branchに委任の記録があれば、その旨とfetchしてから読むことも1行で示す。読取りのみで、ネットワーク・Issue・PRは読まない。Codexでは、試験用projectでtrustしたhookが`codex exec`の起動時に発火し、差し込んだ文がAgentに届くことを確認した（2026-11-21、Codex CLI 0.171.0、macOS）。compaction・`/clear`の後の発火（利用手順の設定例のmatcherが対象とする場面）、対話モード、Windows・Linux、他の版は未確認である。登録の手順とHostごとの確認状況は[利用手順](../../../v05/USAGE.md#compaction後に現在地を差し込む)にある。
 
 Hostの自動compactionの閾値は既定のままにする。利用者が選ぶ場合の設定も利用手順にある。
 
@@ -45,9 +45,11 @@ usage（Contextの量）は、利用者がClaude Codeの`/context`・status line
 
 - merge: このrepositoryで、そのsessionのAgentが提出したPR。必須CIの全成功と独立レビューの合格が条件。
 - マージ後の整理: 上のmergeの後の同期と、merge済みでcleanなworktreeの削除。
-- Issueの起票: 作業中に見つけた不具合と残件。
+- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。
 - PRのReady化: 必須CIが成功し、独立レビューの指摘を是正したPR。
 ```
+
+操作の行に「（聞かずに行う）」と書いたIssueの起票だけは、作業中にその条件が生じたら、依頼が起票に触れていなくても利用者に聞かずに起票し、報告にURLを添える。起票するのは、[独立レビューと是正](review.md#重要度別の是正と再レビュー)の新しいIssueの条件（そのPRで直せない実在の欠陥）を満たすものに限る。記録の行の条件がそれより広くても、残りの記録や後続作業の置き場のためだけに起票しない。本文は[起票の手順](../../tracker-issue-writing/SKILL.md)に従って書く。新しいcontextでの読み手確認を行えない場合も利用者に聞かずに起票し、報告に「読み手確認は未確認」と書く（起票の手順の、送信を止めて確かめる扱いへの例外）。依頼が起票または外部への書込みを禁じた場合、既存のIssueと重複する場合（そのIssueを示す）、脆弱性・秘密を含む場合（公開のIssueにせず利用者に聞く）は起票しない。起票以外の操作の行にある「（聞かずに行う）」は無視し、その行は通常の許可として扱う（依頼の範囲外で自発的に行わない）。この節の他の条件（範囲・付与者・付与の日時、fetchした後の既定branchの内容、branchの保護の確認、Hostの確認・拒否、取消し等）はすべて適用する。利用者に続けるかを聞いて終える前（「必要ならお知らせください」等）と、見つけた不具合・残件を報告して作業を終える前に、既定branchの記録があれば読む。
 
 記録が許可できるのは、会話で与えられる許可と同じ範囲の操作だけである。release・本番反映・取り消せない削除・権限の拡大は、記録に書かれていても許可にならず、そのつど利用者の承認を求める。mergeは記録の範囲を「常に許可」の範囲として扱い（記録の範囲が「常に許可」の範囲より広ければ「常に許可」の範囲に従う）、[許可されたmerge](../SKILL.md#許可されたmerge)の制限（本番反映を起動する構成の扱い、直前確認、`merge-check`の`--grant-at`へ記録の付与の日時を渡す取消しの照合）をすべて適用する。記録にない操作、条件を満たさない操作は、記録があっても既定のとおり止まって許可を求める。
 

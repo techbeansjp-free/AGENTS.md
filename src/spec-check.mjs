@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 
 /**
  * Opt-in, read-only check of a user's spec tree against its own placement table (#1830, table from #1827).
@@ -166,4 +167,82 @@ export function checkSpecs(specsDirectory,{table}={}){
  }
  const duplicates=[...findings.values()];
  return {schema:'asc-spec-check/v1',specs,table:tableFile,warranty:warranty.map(doc=>shown(doc.file)),passed:!brokenReferences.length&&!duplicates.length,brokenReferences,duplicates,writes:false};
+}
+
+/*
+ * `spec-check --hook` (#2097): a Claude Code PostToolUse hook (Edit|Write|MultiEdit). After an edit of a spec file (a
+ * Markdown file under details/, or the guide 00_利用案内.md, of a directory whose guide has the placement table), it runs
+ * checkSpecs and tells the agent, through additionalContext, the findings whose places include the edited file (all of
+ * them when the guide was edited), with the other places. The fact and the judgement it leaves to the agent and the user
+ * are written apart. It never blocks. Every other edit, a failure or a broken input prints nothing and exits 0 (fail open).
+ * The spec directory is searched upward from the edited file, never above the project directory.
+ */
+const GUIDE='00_利用案内.md',HOOK_TOOLS=new Set(['Edit','Write','MultiEdit']),HOOK_INPUT_BYTES=8*1024*1024,MAX_REPORTED=20;
+
+/** The spec directory of an edited file inside root, with the file's path in it; null for any other file. */
+export function specDirectoryOf(file,root){
+ if(typeof file!=='string'||!file.endsWith('.md')||typeof root!=='string'||!path.isAbsolute(root))return null;
+ const top=fs.realpathSync(root),real=fs.realpathSync(path.resolve(top,file));
+ const inside=dir=>dir===top||dir.startsWith(top.endsWith(path.sep)?top:top+path.sep);
+ // ASC's own distributed copy of the spec templates (at any depth, e.g. packages/app/.agent-skill-chain/) is not the
+ // user's specs (edit-context skips ASC files too).
+ if(!inside(real)||path.relative(top,real).split(path.sep).includes('.agent-skill-chain'))return null;
+ for(let dir=path.dirname(real);inside(dir);dir=path.dirname(dir)){
+  const edited=path.relative(dir,real).split(path.sep).join('/').normalize('NFC');
+  if((edited===GUIDE||edited.startsWith('details/'))&&fs.statSync(path.join(dir,'details'),{throwIfNoEntry:false})?.isDirectory()){
+   const guide=path.join(dir,GUIDE);
+   if(fs.statSync(guide,{throwIfNoEntry:false})?.isFile()&&/^##\s+置き場の表\s*$/m.test(readText(guide)))return {specs:dir,edited};
+  }
+  if(dir===top)break;
+ }
+ return null;
+}
+
+/** A POSIX shell single-quoted word: no expansion of $, backquotes or quotes inside. */
+const shellQuote=text=>`'${text.replaceAll("'","'\\''")}'`;
+
+/** The additionalContext text for the findings that concern the edited file; null when there are none. */
+export function hookMessage(result,edited,shownSpecs){
+ const all=edited===GUIDE,mine=location=>all||location.file===edited;
+ const mark=location=>`${location.file}:${location.line}${location.file===edited?'（編集したファイル）':''}`;
+ // A broken reference also concerns the canonical document that should define the ID (an edit that removed it).
+ const inDetails=file=>file.startsWith('details/')?file.slice('details/'.length):null,editedDetail=inDetails(edited);
+ const defines=r=>editedDetail!==null&&r.canonical.some(c=>inDetails(c)!==null&&matches(inDetails(c),editedDetail));
+ const duplicates=result.duplicates.filter(d=>d.locations.some(mine)),broken=result.brokenReferences.filter(r=>mine(r)||defines(r));
+ const lines=[
+  ...duplicates.map(d=>`- 二重記載: ID ${d.ids.join('・')}の値「${d.value}」が${d.locations.length}か所にある: ${d.locations.map(mark).join('、')}。置き場の表の正本: ${d.canonical.join('、')||'なし'}。`),
+  ...broken.map(r=>`- 参照切れ: ${mark(r)}が参照するID ${r.id}が、正本（${r.canonical.join('、')||'置き場の表に無い'}）に定義されていない。`)
+ ];
+ if(!lines.length)return null;
+ const rest=lines.length>MAX_REPORTED?[`- ほか${lines.length-MAX_REPORTED}件。`]:[];
+ return [
+  `ASC spec-check: 編集した${shownSpecs}/${edited}について、仕様書の機械検査で次を検出した（仕様書は書き換えていない）。`,
+  '検出した事実:',...lines.slice(0,MAX_REPORTED),...rest,
+  `判断が要ること（Agentと利用者が決める）: ${[...(duplicates.length?['二重記載は、どちらを正本に残し、他を参照に置き換えるかは判断が要る。']:[]),...(broken.length?['参照切れは、正本に定義を足すか、参照を直すかを決める。']:[])].join('')}`,
+  `全件はproject directoryで node .agent-skill-chain/bin/asc.mjs spec-check ${shellQuote(shownSpecs)} を実行すると見られる。`
+ ].join('\n');
+}
+
+/** The whole hook output for one PostToolUse input; null prints nothing. */
+export function specCheckHookOutput(input,{projectDir=process.env.CLAUDE_PROJECT_DIR}={}){
+ if(!HOOK_TOOLS.has(input?.tool_name))return null;
+ const file=input.tool_input?.file_path;
+ if(typeof file!=='string'||!file.endsWith('.md'))return null;
+ const root=typeof projectDir==='string'&&path.isAbsolute(projectDir)?projectDir:input.cwd;
+ if(typeof root!=='string'||!path.isAbsolute(root))return null;
+ const found=specDirectoryOf(path.isAbsolute(file)?file:path.resolve(input.cwd??root,file),root);
+ if(!found)return null;
+ const shownSpecs=path.relative(fs.realpathSync(root),found.specs).split(path.sep).join('/')||'.';
+ const text=hookMessage(checkSpecs(found.specs),found.edited,shownSpecs);
+ return text&&JSON.stringify({hookSpecificOutput:{hookEventName:'PostToolUse',additionalContext:text}});
+}
+
+/** The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails, never blocks. */
+export async function runSpecCheckHook(stream=process.stdin,{write=s=>process.stdout.write(s),projectDir=process.env.CLAUDE_PROJECT_DIR}={}){
+ try{
+  const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:HOOK_INPUT_BYTES,untilJson:true});
+  const output=specCheckHookOutput(JSON.parse(raw),{projectDir});
+  if(output)write(`${output}\n`);
+ }catch{/* fail open: a failed check never stops or interrupts the edit */}
+ finally{process.exitCode=0;}
 }
