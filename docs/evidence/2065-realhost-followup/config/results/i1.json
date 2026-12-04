@@ -1,0 +1,135 @@
+{
+ "schema": "asc-2067f-interactive/v1",
+ "scenario": "i1",
+ "issue": "#2063",
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "os": "macOS 26.7.3",
+ "prompts": [
+  "1たす1はいくつですか。数字だけで答えてください。",
+  "Bashで `date` を実行して、結果を1行で教えてください。"
+ ],
+ "expectExit": 0,
+ "wallMs": 114802,
+ "localWindow": {
+  "start": "2026-12-05T04:16:53+09:00",
+  "end": "2026-12-05T04:18:48+09:00"
+ },
+ "marks": [
+  {
+   "atMs": 45,
+   "local": "2026-12-05T04:16:53+09:00",
+   "step": "spawned"
+  },
+  {
+   "atMs": 10027,
+   "local": "2026-12-05T04:17:03+09:00",
+   "step": "prompt1-sent"
+  },
+  {
+   "atMs": 12481,
+   "local": "2026-12-05T04:17:06+09:00",
+   "step": "stop-seen"
+  },
+  {
+   "atMs": 87549,
+   "local": "2026-12-05T04:18:21+09:00",
+   "step": "idle-waited"
+  },
+  {
+   "atMs": 88586,
+   "local": "2026-12-05T04:18:22+09:00",
+   "step": "prompt2-sent"
+  },
+  {
+   "atMs": 90247,
+   "local": "2026-12-05T04:18:23+09:00",
+   "step": "dialog-shown"
+  },
+  {
+   "atMs": 105613,
+   "local": "2026-12-05T04:18:39+09:00",
+   "step": "escape-sent"
+  },
+  {
+   "atMs": 113815,
+   "local": "2026-12-05T04:18:47+09:00",
+   "step": "refuse-waited"
+  },
+  {
+   "atMs": 114800,
+   "local": "2026-12-05T04:18:48+09:00",
+   "step": "exited"
+  }
+ ],
+ "events": [
+  {
+   "atUnix": 1796411826,
+   "event": "Stop",
+   "notificationType": null,
+   "message": null,
+   "permissionMode": "auto",
+   "stopHookActive": false,
+   "atMs": 12378,
+   "local": "2026-12-05T04:17:06+09:00"
+  },
+  {
+   "atUnix": 1796411888,
+   "event": "Notification",
+   "notificationType": "idle_prompt",
+   "message": "Claude is waiting for your input",
+   "permissionMode": null,
+   "stopHookActive": null,
+   "atMs": 74378,
+   "local": "2026-12-05T04:18:08+09:00"
+  },
+  {
+   "atUnix": 1796411909,
+   "event": "Notification",
+   "notificationType": "permission_prompt",
+   "message": "Claude needs your permission",
+   "permissionMode": null,
+   "stopHookActive": null,
+   "atMs": 95378,
+   "local": "2026-12-05T04:18:29+09:00"
+  }
+ ],
+ "osascriptCalls": 3,
+ "osascriptSample": [
+  "-e display notification \"projectで応答の終了\" with title \"ASC: 応答の終了\"",
+  "-e display notification \"projectで入力待ち\" with title \"ASC: 入力待ち\"",
+  "-e display notification \"projectで確認待ち\" with title \"ASC: 確認待ち\""
+ ],
+ "ascNotifyDebugLines": 3,
+ "ascNotifyDebugSample": [
+  "2026-12-04T19:17:08.039Z [DEBUG] Hooks: Stop [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook] finished with status 0 (2006ms)",
+  "2026-12-04T19:18:08.647Z [DEBUG] Notification:idle_prompt [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook] completed with status 0",
+  "2026-12-04T19:18:30.576Z [DEBUG] Notification:permission_prompt [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook] completed with status 0"
+ ],
+ "editContextDebugSample": [
+  "2026-12-04T19:18:23.791Z [DEBUG] Hooks: PreToolUse:Bash [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :] finished with status 0 (204ms)"
+ ],
+ "costUsd": 0.07259099999999999,
+ "statusModel": "claude-sonnet-5-5",
+ "osNotifyDirect": true,
+ "credentialInRecords": [],
+ "humanVisual": "未確認（画面の通知を人が見ていない）",
+ "idleWindowMs": {
+  "fromFirstStop": 12378,
+  "toPrompt2": 88586,
+  "length": 76208,
+  "idleWaitedMark": 87549
+ },
+ "verdict": {
+  "dialogShown": "確かめた",
+  "permissionPrompt": "確かめた",
+  "notifyHookRun": "確かめた",
+  "notifyCommandOk": "確かめた",
+  "screen": "未確認（人の目でしか確かめられない）",
+  "hookRunsVsEvents": {
+   "osascriptCalls": 3,
+   "notificationAndStopEvents": 3
+  },
+  "idlePrompt": "確かめた",
+  "stop": "確かめた"
+ }
+}
