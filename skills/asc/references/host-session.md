@@ -70,7 +70,7 @@ Codexの`exec`には命名用フラグを仮定しない。App Serverの命名AP
 
 ## 結果・失敗・復旧
 
-`status.json`にHost、実際の起動先`cwd`、対象`targetDirectory`・`targetHead`、ID、指定モデル、時刻、処理状態と命名状態を保存する。`result.txt`が応答、`events.jsonl`がHostの元出力、`stderr.txt`が診断。Claudeの改名出力は別ファイルで保存する。Claude Codeの`--help`はpipeでは終了時に途中で切れることがあるため、`help.txt`に受けて判定する。これらは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。
+`status.json`にHost、実際の起動先`cwd`、対象`targetDirectory`・`targetHead`、ID、指定モデル、時刻、処理状態と命名状態を保存する。Claude Codeでは、resultの`modelUsage`に現れた実際のmodel ID（`reportedModels`）、終わった理由（`stopReason`・`terminalReason`・`resultSubtype`）、effort（`effort`）も保存する。resultはeffortを返さず、ASCは`--effort`を渡さないため、`effort`は環境変数`CLAUDE_CODE_EFFORT_LEVEL`があればその値、無ければ`{"level":null,"source":"not-reported"}`とする。Claude Codeのresultは、`subtype`が`success`、`stop_reason`が`end_turn`で、`terminal_reason`があれば`completed`の場合だけ完了したレビューとして扱う。拒否（`refusal`）や上限での途中終了（`max_tokens`等）は本文があっても`failed`とし、`error`に理由の値を書く。`stop_reason`を返さない版のClaude Codeは、完了か拒否かを区別できないため`failed`とする。`result.txt`が応答、`events.jsonl`がHostの元出力、`stderr.txt`が診断。Claudeの改名出力は別ファイルで保存する。Claude Codeの`--help`はpipeでは終了時に途中で切れることがあるため、`help.txt`に受けて判定する。これらは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。
 
 応答は改名より先に保存する。改名だけ失敗しても`status: completed`と結果を保持し、`naming: failed`で報告する。終了コードは本体成功0、本体失敗2、引数・出力先・差分等のエラー1。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）・利用者がすること（`action`）・根拠のfileと該当行（秘密らしい文字列を除く）を出し、標準エラーにも1行で示す。Claude Codeは起動前に`--help`で必要なoption（`--restricted`等）の有無を確かめ、無ければモデルを呼ばずに止まる。原因ごとの扱いは[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。成功コードだけで改名成功やレビュー合格と判定せず、状態と本文を確認する。命名失敗時にレビューを再実行しない。保存したID・cwdを使って公式手段で改名を再試行できる。
 

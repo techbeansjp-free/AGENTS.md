@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
@@ -20,6 +20,11 @@ function expectedProfile(executable,targetDirectory,gitCommonDir,profile){
  * regular file and cuts it before --restricted on a pipe, as a real Claude Code can exit before a pipe takes it all (#2029). */
 function claudeHelp(mode){
  return ['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>',...(mode==='old-version'?[]:['--restricted'])].map(line=>'  '+line).join('\n');
+}
+/** How the fake Claude Code's result says the run ended: the fields `claude -p --output-format json` 2.1.336 returned
+ * for a finished reply, or a refusal that still carries review text (#2086). */
+function claudeEnding(mode){
+ return {subtype:'success',stop_reason:mode==='refusal'?'refusal':'end_turn',terminal_reason:'completed'};
 }
 function fixture(t,host,mode='success'){
  const root=tempDir('asc-session-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -35,7 +40,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
  if(args.includes('--resume')){if(${JSON.stringify(mode)}==='rename-mutate')await mutate();console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
- console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${JSON.stringify(mode==='empty'?'':'ORIGINAL REVIEW')}}));
+ console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${JSON.stringify(mode==='empty'?'':'ORIGINAL REVIEW')},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:0});});
  `:`
  import {createInterface} from 'node:readline';
@@ -145,6 +150,42 @@ test('Claude rename model is explicit and does not change review model',async t=
 for(const host of ['claude','codex'])test(`${host}: empty response never marks done`,async t=>{
  const {options}=fixture(t,host,'empty');const result=await runHostSession(options);
  assert.equal(result.status,'failed');assert.notEqual(result.naming,'completed');
+});
+test('claude: a finished review records the answering model IDs, the stop reason and the effort source',async t=>{
+ const {options}=fixture(t,'claude');const result=await runHostSession(options);
+ assert.equal(result.status,'completed');
+ const status=JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8'));
+ assert.deepEqual(status.reportedModels,['resolved-'+options.model]);assert.equal(status.model,options.model,'The requested model stays recorded apart from the answering one');
+ assert.equal(status.stopReason,'end_turn');assert.equal(status.terminalReason,'completed');assert.equal(status.resultSubtype,'success');
+ assert.deepEqual(status.effort,process.env.CLAUDE_CODE_EFFORT_LEVEL?{level:process.env.CLAUDE_CODE_EFFORT_LEVEL,source:'CLAUDE_CODE_EFFORT_LEVEL'}:{level:null,source:'not-reported'});
+});
+test('claude: a refusal that still carries review text is failed with its reason, never completed',async t=>{
+ const {root,options}=fixture(t,'claude','refusal');const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.match(result.error,/stop_reason=refusal/);assert.notEqual(result.naming,'completed');
+ assert(!fs.readFileSync(path.join(root,'calls'),'utf8').includes('済: '),'An unfinished review is never renamed as done');
+ assert.equal(fs.readFileSync(path.join(options.outputDir,'result.txt'),'utf8'),'','The text of an unfinished review is not kept as its result');
+ const status=JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8'));
+ assert.equal(status.status,'failed');assert.equal(status.stopReason,'refusal');assert.deepEqual(status.reportedModels,['resolved-'+options.model],'The answering model is recorded on failure too');
+});
+test('Claude result: only end_turn with a completed or absent terminal_reason is a finished review',()=>{
+ const finished={subtype:'success',stop_reason:'end_turn',terminal_reason:'completed'};
+ assert.equal(claudeUnfinishedReason(finished),null);
+ assert.equal(claudeUnfinishedReason({subtype:'success',stop_reason:'end_turn'}),null,'terminal_reason is optional in the result');
+ for(const [change,reason] of [
+  [{stop_reason:'refusal'},/stop_reason=refusal/],
+  [{stop_reason:'max_tokens'},/stop_reason=max_tokens/],
+  [{stop_reason:'model_context_window_exceeded'},/stop_reason=model_context_window_exceeded/],
+  [{stop_reason:'tool_use'},/stop_reason=tool_use/],
+  [{stop_reason:null},/stop_reason=none/],
+  [{subtype:'error_max_turns',terminal_reason:'max_turns'},/subtype=error_max_turns.*terminal_reason=max_turns/],
+  [{terminal_reason:'aborted_tools'},/terminal_reason=aborted_tools/],
+ ])assert.match(claudeUnfinishedReason({...finished,...change}),reason,JSON.stringify(change));
+ // An older Claude Code whose result has no stop_reason fails closed and says what to use.
+ assert.match(claudeUnfinishedReason({subtype:'success'}),/did not report stop_reason.*use a Claude Code whose result reports stop_reason/);
+});
+test('effort is recorded from CLAUDE_CODE_EFFORT_LEVEL when set, and as not reported otherwise',()=>{
+ assert.deepEqual(claudeResultRecord({},{CLAUDE_CODE_EFFORT_LEVEL:'high'}).effort,{level:'high',source:'CLAUDE_CODE_EFFORT_LEVEL'});
+ assert.deepEqual(claudeResultRecord(null,{}),{reportedModels:[],effort:{level:null,source:'not-reported'},stopReason:null,terminalReason:null,resultSubtype:null});
 });
 test('duplicate timeout option is rejected',()=>{
  assert.throws(()=>sessionOptions(['codex','.','--timeout-ms','100','--timeout-ms','200']),/duplicate/);

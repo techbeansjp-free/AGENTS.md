@@ -269,6 +269,36 @@ export function claudeRenameArguments({sessionId,name,model}){
  return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
 }
 
+/**
+ * Why a Claude review result is not a finished review, or null when it is (#2086). A refusal (`refusal`), an output cut at
+ * its limit (`max_tokens`, `model_context_window_exceeded`) or any reason other than `end_turn` can still carry text, so
+ * a non-empty result alone does not show that the review was done; the subagent route checks the same `end_turn`.
+ * `terminal_reason` (why Claude Code's loop ended) is optional in the result, but when present it must be `completed`.
+ * A Claude Code that reports no `stop_reason` fails closed rather than accepting a review it cannot tell apart.
+ */
+export function claudeUnfinishedReason(response){
+ const reasons=`subtype=${response.subtype??'none'}, stop_reason=${response.stop_reason??'none'}, terminal_reason=${response.terminal_reason??'none'}`;
+ if(!('stop_reason' in response))return `Claude Code did not report stop_reason, so a finished review cannot be told from a refused or cut one; use a Claude Code whose result reports stop_reason (${reasons})`;
+ if(response.subtype!=='success'||response.stop_reason!=='end_turn'||(response.terminal_reason!==undefined&&response.terminal_reason!=='completed'))return `Claude review did not finish normally (${reasons})`;
+ return null;
+}
+
+/**
+ * What the Claude result says about the run, for status.json: the model IDs that answered (`modelUsage` keys, which
+ * resolve an alias such as `opus`) and why it stopped. The result does not report effort; host-session passes none, so
+ * Claude Code resolves it (CLAUDE_CODE_EFFORT_LEVEL, managed settings or the model default) and only the variable is
+ * observable here.
+ */
+export function claudeResultRecord(response,environment=process.env){
+ const usage=response?.modelUsage&&typeof response.modelUsage==='object'?response.modelUsage:{};
+ const level=environment.CLAUDE_CODE_EFFORT_LEVEL;
+ return {
+  reportedModels:Object.keys(usage),
+  effort:level?{level,source:'CLAUDE_CODE_EFFORT_LEVEL'}:{level:null,source:'not-reported'},
+  stopReason:response?.stop_reason??null,terminalReason:response?.terminal_reason??null,resultSubtype:response?.subtype??null,
+ };
+}
+
 /** Strip inherited Git routing/config overrides without changing Host authentication or PATH. */
 function hostEnvironment(){
  return Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
@@ -460,7 +490,9 @@ export async function runHostSession(options){
    state.process=result;
    if(result.error||result.code!==0)throw Error(result.error??`Claude exited ${result.code}`);
    const response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));
+   Object.assign(state,claudeResultRecord(response));save();
    if(response.session_id!==state.sessionId||response.is_error||response.type!=='result'||typeof response.result!=='string'||!response.result.trim())throw Error('Claude did not return a successful session result');
+   const unfinished=claudeUnfinishedReason(response);if(unfinished)throw Error(unfinished);
    write('result.txt',response.result+'\n');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
