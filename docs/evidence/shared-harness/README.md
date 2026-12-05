@@ -667,3 +667,10 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 
 - **`cells.<id>.expectPointer: true`**：その条件の既定の導入がCLAUDE.mdへ読む契機の塊を足す。`dry-run.mjs`はCLAUDE.mdを採用した塊として調べ（`defaultBlockOf`）、`probe-check.mjs`は塊の文を期待する。booleanでなければ従来どおり`adopt`から決める。
 - **`afterInstallFiles`の値に`{from, sha256[, entry]}`**（`make-fixture.mjs`の`extraFileBytes`。`extraFiles`と同じ形）：導入の後に置くfileを、設定のdirectoryのfileからsha256で照合して置ける。文字列の値は従来どおり。
+
+## #2089の再確認で加えたもの（2026-12-05）
+
+#2089の再確認の1回目は、有償のprobeが設定の欠陥2つで落ちた。v0.5.297の既定の導入が登録した`UserPromptSubmit`のhookを`cells.B.expectHooks`・`allowHooks`が挙げていなかった（`noForeignHooks`）。また、`markerTag: "2089r"`がprobeの`worktree-create`のIssue番号として拒否された。#2125でも同じhookの見落としが起きた。そこで、どちらもdry run（0 USD）で見つかるように、`dry-run.mjs`へ検査を2つ足した。`dry-run.mjs`は固定のmoduleではない（各設定の計画の固定が別にsha256を持つ）。そのため、終わった測定の`fixation.mjs check`は変わらない。各設定の計画の固定（`plan-fixation.json`等）が`dry-run.mjs`を含む場合は、その照合が差を示す。試験は`test/pr2089.test.mjs`。
+
+- **`probeHooksDeclared`**（`declaredHookEvents`・`undeclaredHookProblems`）：probeのfixtureの`.claude/settings.json`・`.claude/settings.local.json`が宣言するhookのevent（hookが1つ以上あるevent）が、すべて`cells.<id>.expectHooks`と`allowHooks`の和に入っていること。和の外のeventがあれば不合格にする。JSONでないfileや形の違う`hooks`も不合格にする。`probe-check.mjs`の`hookOwnership`がこの和だけをcellのものとみなすためである。
+- **`probeWorktreeIssue`**（`worktreeIssueProblems`）：probeの手のうち`worktree-create <repo> <issue> …`を実行するものについて、Issueの引数（`markerTag`）が正の整数であること。CLIは正の安全な整数だけを受ける（`src/migration.mjs`の`createWorktree`）。`markerTag`の形（小文字と数字）は`markers.mjs`が従来どおり確かめる。

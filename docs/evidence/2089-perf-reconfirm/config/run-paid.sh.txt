@@ -1,6 +1,8 @@
 #!/bin/sh
 # NOTE: the lines below were written for the first round (probes A, B 0.6 USD each; 10 trials; stop line 4 USD) and are kept for
-# the procedure's shape. This round runs probe B only (0.5 USD), B2 x2 (0.6 USD each reserved), stop line 2.26 USD (conditions.json).
+# the procedure's shape. This round runs probe B only, B2 x2 (0.6 USD each reserved). Attempt 2 (v0.5.299): probe 0.6 USD,
+# stop line 1.97 USD (conditions.json), new state /private/var/tmp/asc-2089s, new runs root /var/tmp/r89s (attempt 1's
+# /private/var/tmp/asc-2089r and /var/tmp/r89z are kept as they are).
 # #2089 re-confirmation (B2 only, release v0.5.297): the run procedure (../README.md). Adapted from the first round's
 # docs/evidence/2089-perf-complaint-realhost/config/run-paid.sh.txt. Run from the repository root of the worktree of this branch.
 # Each step stops the script on failure (set -e).
@@ -19,14 +21,14 @@
 #
 #   ... resume: the same, without the probes (their records must exist), for the trials not yet in the ledger.
 #
-# State lives in $ASC2089_STATE (default /private/var/tmp/asc-2089r): the dry run's fixtures, the ledger, the runs root is
-# /var/tmp/r89z. The credential is only read from the environment by run-trial.mjs; this script never prints it.
+# State lives in $ASC2089_STATE (default /private/var/tmp/asc-2089s): the dry run's fixtures, the ledger, the runs root is
+# /var/tmp/r89s. The credential is only read from the environment by run-trial.mjs; this script never prints it.
 set -eu
 cmd=${1:-}
 cfg=docs/evidence/2089-perf-reconfirm/config
 h=docs/evidence/shared-harness
-state=${ASC2089_STATE:-/private/var/tmp/asc-2089r}
-runs=/var/tmp/r89z
+state=${ASC2089_STATE:-/private/var/tmp/asc-2089s}
+runs=/var/tmp/r89s
 ledger=$state/ledger/ledger-2089.jsonl
 claude_bin=${CLAUDE_BIN:-$(command -v claude)}
 [ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2089 worktree" >&2; exit 2; }
@@ -64,9 +66,9 @@ prepare)
   fetch_release B
   b=$state/release/$(release_field B asset)
   node "$h/dry-run.mjs" "$state/dry" --tarball-B "$b" --runs-root "$runs" --ledger "$ledger" --out "$cfg/results/dry-run.json" --config "$cfg" > "$cfg/results/dry-run.txt"
-  mkdir -p /var/tmp/r89zx
+  mkdir -p /var/tmp/r89sx
   for c in B; do
-    node "$cfg/dev-server-check.mjs" /var/tmp/r89zx/dev$c "$state/dry/fixtures/fixture-$c-P" $c --claude "$claude_bin" --config "$cfg" --out "$cfg/results/dev-server-check-$c.json" > /dev/null
+    node "$cfg/dev-server-check.mjs" /var/tmp/r89sx/dev$c "$state/dry/fixtures/fixture-$c-P" $c --claude "$claude_bin" --config "$cfg" --out "$cfg/results/dev-server-check-$c.json" > /dev/null
   done
   node "$h/fixation.mjs" init "$cfg/results/fixation.json" --ledger "$ledger" --config "$cfg"
   rm -rf "$TMPDIR"

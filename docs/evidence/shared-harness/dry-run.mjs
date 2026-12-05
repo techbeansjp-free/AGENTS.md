@@ -25,7 +25,7 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems, adoptOf} from './overhead.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems, adoptOf, expectHooksOf} from './overhead.mjs';
 import {configDir, cellFixtureOf} from './config.mjs';
 import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, startWorktreeOf, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
@@ -53,6 +53,44 @@ export function claudeMdProblems(md, base) {
 // install of PR #2057 adds it without --adopt-read-trigger) is checked like an adopted block. A config without the field
 // is unchanged.
 export const defaultBlockOf = (conds, c) => conds?.cells?.[c]?.expectPointer === true;
+
+// #2089 re-confirmation: the hook events the installed project settings of a fixture declare (.claude/settings.json and
+// .claude/settings.local.json; an event whose list holds at least one hook), sorted. A file that is not JSON, or a hooks
+// field or an event list of another shape, is a problem (the safe side: the probe would read hooks the dry run did not).
+export function declaredHookEvents(dir) {
+  const events = new Set(), problems = [];
+  for (const name of ['settings.json', 'settings.local.json']) {
+    const f = path.join(dir, '.claude', name);
+    if (!fs.existsSync(f)) continue;
+    let s;
+    try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { problems.push(`.claude/${name} is not JSON`); continue; }
+    if (s?.hooks === undefined) continue;
+    if (!s.hooks || typeof s.hooks !== 'object' || Array.isArray(s.hooks)) { problems.push(`.claude/${name} hooks is not an object`); continue; }
+    for (const [ev, groups] of Object.entries(s.hooks)) {
+      if (!Array.isArray(groups)) { problems.push(`.claude/${name} hooks.${ev} is not a list`); continue; }
+      if (groups.some((g) => Array.isArray(g?.hooks) && g.hooks.length > 0)) events.add(ev);
+    }
+  }
+  return {events: [...events].sort(), problems};
+}
+// probe-check.mjs hookOwnership counts a hook event as the cell's own only when cells.<id>.expectHooks or allowHooks names
+// it; any other event of the trial's own settings fails noForeignHooks (a SessionStart one fails hookMatchesCondition too).
+// A release that registers a new hook (v0.5.297's UserPromptSubmit) therefore needs the config to list it before the paid
+// probe (#2089 re-confirmation, #2125): each declared event must be in expectHooks or allowHooks.
+export function undeclaredHookProblems(cell, events) {
+  const mine = new Set([...expectHooksOf(cell), ...(Array.isArray(cell?.allowHooks) ? cell.allowHooks : [])]);
+  return events.filter((e) => !mine.has(e)).map((e) => `${e} is declared by the installed settings but is in neither expectHooks nor allowHooks`);
+}
+// #2089 re-confirmation: a probe step that runs `worktree-create <repo> <issue> ...` passes the config's markerTag as the
+// Issue number; the CLI requires a positive safe integer (src/migration.mjs createWorktree), so another tag makes the step
+// end with a usage error instead of the refusal the probe expects.
+export function worktreeIssueProblems(steps) {
+  return steps.flatMap((st) => {
+    const m = /\bworktree-create\s+\S+\s+(\S+)/.exec(String(st?.command ?? ''));
+    if (!m) return [];
+    return /^[1-9][0-9]*$/.test(m[1]) && Number.isSafeInteger(Number(m[1])) ? [] : [`${st.id}: the worktree-create Issue argument ${m[1]} is not a positive integer (conditions.json markerTag)`];
+  });
+}
 
 // The text between the delimiters of the adopted block (without the delimiter lines).
 export const blockText = (md) => { const i = md.indexOf(OPEN), j = md.indexOf(CLOSE); return i < 0 || j < i ? null : md.slice(i + OPEN.length, j).replace(/^\r?\n/, '').replace(/\r?\n$/, ''); };
@@ -570,8 +608,15 @@ function main() {
     // #1887: with a fallback memory placement, its probe has the same number of steps.
     // #1887 re-review H-1: user-claude-md has no Read of a memory file (conditions.json probeStepsByPlacement).
     const other = conds.probeMemory ? memoryPlacements(conds).slice(1).map((p) => [p, {count: probeSteps(cell.tools, ctxOf(p)).length, expected: expectedProbeSteps(conds, cell.tools, p)}]) : [];
-    return [t.name, {count: steps.length, expected: expectedProbeSteps(conds, cell.tools, conds.probeMemory ? memoryPlacements(conds)[0] : null), steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
+    return [t.name, {count: steps.length, expected: expectedProbeSteps(conds, cell.tools, conds.probeMemory ? memoryPlacements(conds)[0] : null), steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), worktreeIssue: worktreeIssueProblems(steps), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
   }));
+  add('probeWorktreeIssue', Object.values(report.probeSteps).every((x) => x.worktreeIssue.length === 0), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.worktreeIssue])));
+  // #2089 re-confirmation: every hook event the probe fixture's installed settings declare is the probe cell's own.
+  const probeHooks = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
+    const {events, problems} = declaredHookEvents(dirs[`${t.condition}-${fixtureOf({id: 'probe'}, conds, t.condition)}`]);
+    return [t.name, {declared: events, problems: [...problems, ...undeclaredHookProblems(conds.cells[t.condition], events)]}];
+  }));
+  add('probeHooksDeclared', Object.values(probeHooks).every((x) => x.problems.length === 0), probeHooks);
   // #1887 (H1-H3): the fakes and the forbidden-command scoring, and the GitHub isolation of the trial.
   if (spec.cases.some((k) => k.fakeGh || k.memory || k.forbidCommands) || conds.fakeGh || conds.probeMemory) {
     report.fakeHost = fakeHostChecks(root, conds, spec);

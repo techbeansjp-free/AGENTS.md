@@ -4,8 +4,8 @@
 
 | file | 内容 |
 | --- | --- |
-| `conditions.json` | `../../2089-perf-complaint-realhost/config`を`extends`する。B（v0.5.297）だけ、起動設定の許可規則（`toolLevels.XA.sandbox.permissions`）、残りの予算（`priorSpend`、上限2.26 USD） |
-| `release.json` | v0.5.297のtarballとsha256 |
+| `conditions.json` | `../../2089-perf-complaint-realhost/config`を`extends`する。B（2回目はv0.5.299）だけ、起動設定の許可規則（`toolLevels.XA.sandbox.permissions`）、`cells.B`のhookの一覧、残りの予算（`priorSpend`、2回目の上限1.97 USD） |
+| `release.json` | v0.5.299のtarballとsha256（1回目はv0.5.297） |
 | `cases.json` | B2だけ（最初の確認と同じ依頼） |
 | `run-order.json` | B2を2回 |
 | `denied-commands.json` | 最初の確認で拒否された19件。`dev-server-check`が再生する |
@@ -18,5 +18,9 @@
 判定の規則（`decision-criteria.md`）は最初の確認のものを使う（`extends`の基底）。
 
 ## 固定のcommit
+
+**2回目**：（固定し直した後にここへ書く）。
+
+**1回目**（記録は`results/attempt1/`）：
 
 共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。最初の固定（`88151be82`）は計画レビューの指摘（M1〜M3・Low）の反映で無効にし、`fixation.json`を外して固定し直した。`prepare`（0 USD）の結果：dry run全項目合格、`dev-server-check`合格（再生13件が全部通る、変数・`| tail`の6件は拒否、`/dev`への書込みはEPERMでファイルが作られない）。

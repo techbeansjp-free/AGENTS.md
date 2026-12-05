@@ -1,9 +1,46 @@
-<!-- evidence-summary: #2089 再確認の計画（固定）。v0.5.297の既定の導入でB2を2回。curlの許可規則（`Bash(curl * http://localhost:3000/*)`と`/dev`）を起動設定に足し、拒否された19件をモデルなしで再生して確かめた。上限は残りの2.26 USD -->
+<!-- evidence-summary: #2089 再確認の計画（固定）。2回目：最新のv0.5.299の既定の導入でprobeとB2を2回。1回目（v0.5.297）はprobeが不合格で止めた。coordinatorの決定で、設定の欠陥2つ（markerTag、hookの一覧）を直し、共通の仕組みのdry runにその検査を足して固定し直した。curlの許可規則（`Bash(curl * http://localhost:3000/*)`と`/dev`）は同じ。上限は残りの1.97 USD -->
 # #2089 遅いという苦情を測る節の再確認：計画
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
 
-**状態：計画。有償の実行は固定の後に行う。結果は`RESULTS.md`に書く（実行後）。**
+**状態：2回目の計画。有償の実行は固定の後に行う。結果は`RESULTS.md`に書く（実行後）。1回目の結果は[RESULTS.md](RESULTS.md)の「1回目」にある。**
+
+## 2回目（attempt 2）で変えたこと
+
+この節が、下の各節（1回目の計画）より優先する。1回目はprobe Bが不合格で、規則どおりB2を実施せずに止めた（[RESULTS.md](RESULTS.md)）。
+
+**coordinatorの決定（2026-12-05）**：RESULTS.mdの選択肢2（推奨）で進める。設定の欠陥2つを直し、計画を独立レビューで固定し直し、probeをもう1回行い、合格したらB2を2回行う。これはownerが承認した#2089の上限4 USDの内側である（1回目までの支出2.0261 USD、残り1.9739 USD）。**1回目の計画の「再試行・置換をしない」は、この決定で外す。** 2回目の中では、再試行・置換をしない（最初の失敗で止める規則は同じ）。モデルが手を省く失敗（1回目の原因1）が再び起きたら、その時点で止める。
+
+| 項目 | 1回目 | 2回目 | 理由 |
+| --- | --- | --- | --- |
+| release | v0.5.297 | **v0.5.299**（最新） | 下の「版」 |
+| `markerTag` | `2089r` | **`2089`** | probeの`worktree-create`がIssue番号として使う。CLIは正の整数だけを受ける（`src/migration.mjs`）。最初の確認と同じ値 |
+| `cells.B.expectHooks` | PreToolUse・SessionStart（継承） | 同じ（発火を求める） | |
+| `cells.B.allowHooks` | PostToolUse（継承） | **PostToolUse・UserPromptSubmit・Notification** | 既定の導入が`.claude/settings.json`に登録するhookのeventは5つ（PreToolUse・PostToolUse・SessionStart・UserPromptSubmit・Notification）。1回目はUserPromptSubmitの応答で`noForeignHooks`が落ちた。UserPromptSubmit（secret guard）とNotification（待ちの通知。`-p`では起きない見込み）は発火を求めない |
+| probeの予算 | 0.5 USD | **0.6 USD** | 最初の確認と同じ値に戻す（手の省略の軽減策。効果は未確認） |
+| 上限（`capUsd`） | 2.26 USD | **1.97 USD** | 4 −（最初の確認1.7352765＋1回目0.2908652）＝1.9738583を切り捨て。`priorSpend`に2つのledgerをsha256付きで固定 |
+| 予約 | 0.5＋0.6×2＝1.7 | 0.6＋0.6×2＝**1.8** | 最悪の累計は2.0261＋1.8＝3.83 USD（上限4の内側） |
+| 状態・実行root | `/private/var/tmp/asc-2089r`・`/var/tmp/r89z` | `/private/var/tmp/asc-2089s`・`/var/tmp/r89s` | 1回目のものは消さずに残す |
+| 1回目の記録 | `config/results/` | `config/results/attempt1/`へ移した | 2回目の記録と混ぜない |
+
+**共通の仕組みの修正**（同じ見落としが#2125でも起きたので、設定ごとの直しにしない）：`docs/evidence/shared-harness/dry-run.mjs`に2つの検査を足した（試験は`test/pr2089.test.mjs`）。
+
+- `probeHooksDeclared`：probeのfixtureに導入された`.claude/settings.json`・`.claude/settings.local.json`が宣言するhookのeventが、すべて`cells.<id>.expectHooks`と`allowHooks`の和に入っているか。入っていなければdry runが不合格になる（`probe-check.mjs`の`hookOwnership`はこの和だけをcellのものとみなすので、和の外のeventが発火するとprobeが落ちる）。
+- `probeWorktreeIssue`：probeの手のうち`worktree-create <repo> <issue> …`を実行するものについて、Issueの引数（`markerTag`）が正の整数か。
+
+1回目のdry runにこの2つがあれば、どちらの欠陥も0 USDで見つかっていた。
+
+### 版：v0.5.299（最新）を使う理由と、v0.5.297との違い
+
+利用者が今受け取るのは最新のreleaseなので、最新のv0.5.299（`gh release list`で確かめた。target `5f62a7ce5`、#2132のmerge）を使う。違いは次のとおり。
+
+- **Skill `user-journey-acceptance`は同じ**：`git diff v0.5.297 v0.5.299 -- skills/user-journey-acceptance`は空。測る節の文面（#2128）は1回目と同じである。
+- **増えたもの**：#2132（#2116）が、`gh pr create`の後・`host-session`の起動の後・compactionの後に規則を差し込む仕組みを足した（`src/edit-context.mjs`・`src/resume-context.mjs`・`src/merge-guard.mjs`・`src/bash-writes.mjs`・`src/guidance-section.mjs`、`skills/asc/references/`の3 file）。B2の依頼（遅いページを測る）はこれらの命令を通常は使わないので、B2で差し込みが起きるとは見込まない。起きたかはtraceで確かめて記録する。v0.5.298は配布物の大きさを測るworkflowの修正（#2129）で、導入物は変えていない見込み（確かめたのは`git diff --stat`の範囲）。
+- hookの登録は1回目のv0.5.297と同じ5つのevent（dry runの導入物で確かめる）。
+
+tarballと`SHA256SUMS`は新しい空のdirectory（`/private/var/tmp/asc-2089s/release`）へ`gh release download`し、手元のsha256・`SHA256SUMS`の行・GitHubのasset digestの3つが一致することと、`git merge-base --is-ancestor fcc4a2011 v0.5.299`を確かめた（[config/release.json](config/release.json)）。
+
+以下は1回目の計画（変えた値は上の表が優先する）。
 
 ## 目的
 
@@ -71,7 +108,7 @@ B2だけ、release v0.5.297（target `fcc4a2011`）の既定の導入、2回。t
 
 試行の後、各traceにEADDRINUSE（port 3000が使われていた）が無いことを確かめ、RESULTSに書く（`guarded-run.mjs`が見るのは各試行の前後のport 3000の空きだけで、試行の最中に別のlistenerが現れても検出されないため）。probeは0.5 USD（最初の確認は0.6）で、最初の最大は0.362。v0.5.297で文脈が増えて上限を超えるとprobeは不合格になり、規則どおりそこで止まる。
 
-別のsessionが#2125の有償試行を同時に動かす（設定を読んだ範囲では、#2125はport 3000を使わず、実行rootは`/var/tmp/r2125c1`、状態directoryは`/private/var/tmp/asc-2125-c1`）。この確認は別の実行root（`/var/tmp/r89z`）・marker（`markerTag: 2089r`）・ledger・状態directory（`/private/var/tmp/asc-2089r`）を使う。port 3000は`guarded-run.mjs`が各試行の前に空きを確かめる。
+別のsessionが#2125の有償試行を同時に動かす（設定を読んだ範囲では、#2125はport 3000を使わず、実行rootは`/var/tmp/r2125c1`、状態directoryは`/private/var/tmp/asc-2125-c1`）。この確認は別の実行root（1回目`/var/tmp/r89z`、2回目`/var/tmp/r89s`）・marker（1回目`2089r`、2回目`2089`）・ledger・状態directory（1回目`/private/var/tmp/asc-2089r`、2回目`/private/var/tmp/asc-2089s`）を使う。port 3000は`guarded-run.mjs`が各試行の前に空きを確かめる。
 
 ## 判定
 
