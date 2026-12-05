@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {SETTINGS_HOOKS} from '../src/project-assets.mjs';
+import {SETTINGS_HOOKS,readTriggerText,reviewAgentBytes} from '../src/project-assets.mjs';
 
 // The one-page summary for people (v05/OVERVIEW.md) must follow the defaults `project-assets --apply` adds, stay one
 // page, and stay out of what Agents read at their entry.
@@ -11,14 +11,39 @@ const OVERVIEW='v05/OVERVIEW.md';
 const OVERVIEW_MAX_BYTES=6000;
 const bytes=fs.readFileSync(OVERVIEW),text=bytes.toString('utf8'),plain=text.replaceAll('\\|','|');
 
-test('the overview names every default settings hook with its event, matcher and opt-out flag',()=>{
- const keys=Object.keys(SETTINGS_HOOKS);
- assert.ok(keys.length>=3,keys.join());
- for(const key of keys){
+const hookKeys=Object.keys(SETTINGS_HOOKS);
+const rows=plain.split('\n').filter(line=>line.startsWith('| `'));
+const optional=plain.split('\n').find(line=>line.startsWith('既定で入らないもの'))??'';
+
+test('the overview names every default settings hook with its event, matcher and opt-out flag on its own table row',()=>{
+ assert.ok(hookKeys.length>=1);
+ for(const key of hookKeys){
   const {name,event,flag,entry}=SETTINGS_HOOKS[key];
-  for(const word of [name,event,flag,entry().matcher])assert.ok(plain.includes(`\`${word}\``),`${OVERVIEW} lacks \`${word}\` of ${key}`);
+  const row=rows.filter(line=>line.startsWith(`| \`${name}\` |`));
+  assert.equal(row.length,1,`${OVERVIEW} needs one table row for \`${name}\` (${key})`);
+  for(const word of [event,flag,entry().matcher])assert.ok(row[0].includes(`\`${word}\``),`the \`${name}\` row of ${OVERVIEW} lacks \`${word}\``);
  }
  for(const word of ['--no-read-trigger','uninstall <dir>','--apply'])assert.ok(text.includes(word),word);
+});
+
+test('the overview names exactly the default hooks: their opt-out flags and their count',()=>{
+ const flags=[...new Set([...text.matchAll(/--no-[a-z]+-hook\b/g)].map(m=>m[0]))].sort();
+ assert.deepEqual(flags,hookKeys.map(key=>SETTINGS_HOOKS[key].flag).sort());
+ const counts=[...text.matchAll(/(\d+)つのhook/g)].map(m=>Number(m[1]));
+ assert.ok(counts.length>=1,`${OVERVIEW} states no hook count`);
+ for(const count of counts)assert.equal(count,hookKeys.length,`${OVERVIEW} says ${count} hooks; SETTINGS_HOOKS has ${hookKeys.length}`);
+});
+
+test('what the overview lists as not installed by default is not a default hook',()=>{
+ const words=[...optional.matchAll(/`([a-z][a-z-]*)`/g)].map(m=>m[1]);
+ assert.ok(words.length>=1,`${OVERVIEW} has no list of what is not installed by default`);
+ for(const key of hookKeys){
+  const hook=SETTINGS_HOOKS[key],commands=hook.entry().hooks.map(h=>h.command).join('\n');
+  for(const word of words){
+   const named=hook.name===word||new RegExp(`(?:^|[\\s"'/])${word}(?![\\w-])`).test(commands);
+   assert.ok(!named,`${key} runs \`${word}\` by default, but ${OVERVIEW} lists it as not installed by default; move it to the default table`);
+  }
+ }
 });
 
 test('the overview names only switches the code reads',()=>{
@@ -43,4 +68,17 @@ test('the overview is distributed, reached from README, its links resolve, and n
  const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.posix.join(dir,e.name);if(e.isDirectory())walk(p);else if(p.endsWith('.md'))entries.push(p);}};
  walk('skills');
  for(const file of entries)if(fs.existsSync(file))assert.ok(!fs.readFileSync(file,'utf8').includes('OVERVIEW.md'),file);
+ // Entries the code writes into a project: the generated 00_利用案内.md, the Host Skill entries (entryBytes), the
+ // review agent definition and the CLAUDE.md read-trigger block.
+ const source=fs.readFileSync('src/project-assets.mjs','utf8');
+ const generated={
+  '00_利用案内.md':/assets\.set\(prefix\+'00_利用案内\.md',Buffer\.from\(`([^`]*)`\)\)/.exec(source)?.[1],
+  entryBytes:/\nfunction entryBytes\([\s\S]*?\n}\n/.exec(source)?.[0],
+  reviewAgent:reviewAgentBytes().toString(),
+  readTrigger:readTriggerText(),
+ };
+ for(const [name,body] of Object.entries(generated)){
+  assert.ok(typeof body==='string'&&body.length>40,`cannot find the generated ${name} in src/project-assets.mjs`);
+  assert.ok(!body.includes('OVERVIEW'),name);
+ }
 });
