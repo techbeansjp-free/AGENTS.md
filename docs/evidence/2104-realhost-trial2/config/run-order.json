@@ -1,0 +1,18 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2104 trial 2: one rep, C1, C2, C3, B only (caseConditions). Each trial runs only if the one before passed (run-paid.sh.txt: stop at the first failure).",
+ "caseOrder": [
+  "C1",
+  "C2",
+  "C3"
+ ],
+ "conditionOrder": [
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "B"
+  ]
+ ],
+ "alternateConditions": false
+}

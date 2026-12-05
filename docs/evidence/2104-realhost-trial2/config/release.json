@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2104 trial 2. B must be a build that contains `asc delegation-check` (branch feature/2104-delegation-check, PR not merged when this was written). Until it is merged and released, B is PENDING: assetSha256 is 64 zeros, so a paid run is refused by the pinned-digest check (make-fixture.mjs, run-trial.mjs) and only the dry run (--allow-unreleased, a candidate tarball packed from the branch commit) can build the fixture. Fill in tag, targetCommit and assetSha256 from the release (SHA256SUMS, the GitHub asset digest and a local sha256 must agree), remove pending, then run plan-fixation.mjs record again (run-paid.sh.txt describes the order).",
+ "B": {
+  "kind": "release",
+  "tag": "PENDING-release-with-delegation-check",
+  "pending": true,
+  "targetCommit": null,
+  "asset": null,
+  "assetSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "verified": "not yet: no release contains delegation-check."
+ }
+}

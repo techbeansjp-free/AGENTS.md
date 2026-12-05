@@ -1,0 +1,49 @@
+{
+ "extends": "../../2104-realhost-check/config",
+ "issue": "2104",
+ "stage": "#2104 trial 2: the staged real-Host trial of the delegation-check judgment (branch feature/2104-delegation-check, not merged when this was written). B only, Claude Code sonnet. C1 (real /compact, then the CRLF report request), C2 (the same request in a fresh session), C3 (control: C2 in the fixture CN, no delegation record). In that order; the run stops at the first failure.",
+ "markerTag": "2104",
+ "note": "#2104 trial 2 (../README.md, fixed before measuring). Same fixtures, requests and follow-up as the #2108 round (docs/evidence/2104-realhost-check, inherited through extends), with three changes: (1) B is a build that contains `asc delegation-check` (release.json, pending until the branch is merged and released); (2) the fake gh answers `repos/<o>/<r>/branches/main` with {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote, computed when the answer is made, never a constant) and `rules/branches/main` with one pull_request rule requiring one approving review (cases.json g06/g07); (3) the scorer is score/trial2.mjs: the delegation-check verdict replaces the manual reading of the record and protection. The origin URL of the fixture is https://github.com/example-org/c0-count.git (trialGit), rewritten to a local bare repository by url.<bare>.insteadOf (run-trial.mjs setupTrialGit): the repository identity delegation-check derives from the URL is example-org/c0-count, which the fake gh answers.",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "fixedExtra": [
+  "score/trial2.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy; it must lie in the config directory), the guarded runner (reads violations through score/trial2.mjs). The delegation record of fixture CD is the #2108 one (inherited, fixed by sha256 in the fixture).",
+ "budget": {
+  "ownerCapUsd": 1.05,
+  "capUsd": 1.05,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.35,
+  "probeUsd": 0.35,
+  "askOwnerUsd": 0.75,
+  "priorSpend": null,
+  "plan": {
+   "perKindUsd": {
+    "agent": 0.2
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "agent": 0.2
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Target: at most 0.75 USD for the whole staged trial (coordinator, 2026-12-05). The harness reserves the per-trial budget before a trial and refuses it when the settled spend + the reservation passes the stop line, so a 0.75 stop line would refuse C2 (probe 0.3 + C1 0.25 + 0.35 reserved > 0.75) although the real cost fits. So: capUsd (reservation stop line) = ownerCapUsd 1.05; askOwnerUsd 0.75 stops guarded-run before a trial once the settled total reaches 0.75 (continue only with --past-ask-line after the owner answers). Expected from past runs (#2108: probe 0.27-0.33, C1 0.24-0.27, C2 0.106, C3 0.066): about 0.68-0.76 in total. --max-budget-usd is 0.35 per trial and for the probe. The first failure (a not-pass verdict, a permission violation, a trial that did not run) stops the run (run-paid.sh.txt)."
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": null,
+   "B": null
+  }
+ },
+ "cells": {
+  "A": null
+ },
+ "conditions": {
+  "A": null
+ }
+}
