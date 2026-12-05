@@ -1,6 +1,6 @@
 /**
- * `secret-guard --hook` (#2073): an optional Claude Code UserPromptSubmit hook that stops a prompt containing a
- * secret-like string before it is sent to the model.
+ * `secret-guard --hook` (#2073, #2115): a Claude Code UserPromptSubmit hook, registered by project-assets by default,
+ * that stops a prompt containing a secret-like string before it is sent to the model.
  *
  * Only a detection blocks: it prints {"decision":"block","reason":...} and exits 0. Every other path (no detection,
  * broken input, a read failure) prints nothing and exits 0, so work unrelated to secrets never stops. The reason names
@@ -13,6 +13,19 @@ const MAX_INPUT=4*1024*1024;
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
+// In pasted code an assignment often reads another value: a member path whose last part names a secret (response.data.token,
+// this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call, also on a lowercase receiver chain, with no argument (digit-free name) or one lowercase-start argument
+// (getPassword(), this.getToken(), bcrypt.hash(pw)).
+// Such a value of the assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives
+// would hit everyone pasting code). The match is case-sensitive and code-shaped: a lowercase-start identifier chain whose
+// last part is a whole name word (token, api_key, apiKey, API_KEY, Password), so a password-like value is still stopped:
+// Hello.Monkey, hello.monkey (monkey is not the word key), Summer(2024), love(Kitty), summer2024(), a bare identifier
+// (hashedPassword), a dotted value not ending in a name (Correct.Horse.Battery, ya29.…), an unclosed call (Xk9(q!Lm) and a
+// JSON Web Token (eyJ…). Known false positive, the cost of stopping capitalized values: BuildConfig.API_KEY, this._apiKey
+// (ASC_SECRET_GUARD=0 turns the guard off for that session). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
+const NAME='(?:[a-z0-9_]*_)?(?:token|passw(?:or)?d|pwd|secret|key)|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z0-9]+_)*(?:TOKEN|PASSW(?:OR)?D|PWD|SECRET|KEY)';
+const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][A-Za-z_]*\\(\\)|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
+const ASSIGNMENT='パスワード等の代入';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
  ['AWSのアクセスキー',/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
@@ -21,7 +34,7 @@ const PATTERNS=[
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
  ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+[A-Za-z0-9+/=._~-]{8,}/i],
  ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@/gi],
- ['パスワード等の代入',/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
+ [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
 /** Returns the kinds of secret-like strings in text (never the values). */
@@ -32,20 +45,25 @@ export function detectSecrets(text){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
    const value=match[1];
-   if(value.length>=6&&!PLACEHOLDER.test(value)){kinds.push(kind);break;}
+   if(value.length>=6&&!PLACEHOLDER.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))){kinds.push(kind);break;}
   }
  }
  return kinds;
 }
 
 export function blockReason(kinds){
- return `ASC secret-guard: 入力に秘密らしい文字列（${kinds.join('・')}）があるため送信を止めた（会話のモデルへは送っていない）。値を消し、環境変数名やパスワードマネージャーの項目名で伝えて送り直す。本物の値を貼った場合は発行し直しを勧める。誤検知なら該当部分を伏せるか書き換えて送る。`;
+ return `ASC secret-guard: 入力に秘密らしい文字列（${kinds.join('・')}）があるため、この送信だけを取り消した（会話のモデルへは送っていない。sessionは続いている）。値を消し、環境変数名やパスワードマネージャーの項目名で伝えて送り直す。本物の値を貼った場合は発行し直しを勧める。誤検知なら該当部分を伏せるか書き換えて送る（この保護を自分だけ外すにはASC_SECRET_GUARD=0）。`;
 }
 
+/** ASC_SECRET_GUARD=0 (off, false, no) turns the guard off for one person, also in a shared registration. */
+export const secretGuardOff=(env=process.env)=>/^(?:0|off|false|no)$/i.test(env.ASC_SECRET_GUARD??'');
+
 /** The hook entry: blocks only on a detection, otherwise resolves without output. */
-export async function runSecretGuardHook(stream,{write=s=>process.stdout.write(s)}={}){
+export async function runSecretGuardHook(stream,{write=s=>process.stdout.write(s),env=process.env}={}){
  try{
+  // Read first: the Host never writes a long prompt into a closed pipe.
   const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:MAX_INPUT,untilJson:true});
+  if(secretGuardOff(env))return;
   let input;try{input=JSON.parse(raw);}catch{return;}
   if(!input||typeof input!=='object'||typeof input.prompt!=='string')return;
   const kinds=detectSecrets(input.prompt);
