@@ -7,7 +7,7 @@
 | 項目 | 結果 |
 | --- | --- |
 | Claude Code | 2.1.336。`claude plugin eval --help`・`init --help`が動く |
-| 評価用plugin | `plugin/.claude-plugin/plugin.json`（name: `asc-eval`）。配布物（`skills/`）は変更せず、`build-plugin.sh`で`plugin/skills/`へ**コピー**する（plugin外へのsymlinkは公式が拒否するため）。生成物は`.gitignore` |
+| 評価用plugin | `plugin/.claude-plugin/plugin.json`（name: `asc-eval`）。配布物（`skills/`）は変更せず、`build-plugin.mjs`で`plugin/skills/`へ**コピー**する（plugin外へのsymlinkは公式が拒否するため）。生成物は`.gitignore` |
 | `claude plugin validate plugin/` | 合格（警告1件：iconが無い。評価に無関係） |
 | 17個の配布Skillが`plugin/skills/`に載る | 確認（ファイル配置のみ） |
 | case形式 | `init --bare`で出る`prompt.md`＋`graders/*.md`に従って書き、`validate`は通る。ただし**caseの読込みは`validate`の対象外**で、`eval`を走らせるまで構文誤りは分からない |
@@ -64,7 +64,7 @@ Skillの効果は次の3つで別の指標として扱い、`tool_used`だけで
 `--model sonnet`（被評価）、`--judge-model haiku`（安いjudge）、`--runs 3`、`--max-cost-usd 3`。
 
 ```sh
-cd docs/evidence/2122-plugin-eval && ./build-plugin.sh >/dev/null && cd plugin && \
+cd docs/evidence/2122-plugin-eval && node build-plugin.mjs >/dev/null && cd plugin && \
 claude plugin eval . --trust-plugin --no-publish --model sonnet --judge-model haiku \
   --runs 3 --max-cost-usd <承認額> --json ../results.json --report ../report.html
 ```
