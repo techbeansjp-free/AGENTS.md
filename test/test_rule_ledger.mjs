@@ -9,7 +9,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {pathToFileURL} from 'node:url';
+import crypto from 'node:crypto';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
 import {MERGE_SECTIONS} from '../src/merge-guard.mjs';
 
@@ -36,6 +36,31 @@ const MUST_STAY=['principle-quality-speed','principle-min-questions','change-inc
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
  'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
  'fable-astra-explicit','snapshot-explicit','controller-explicit'];
+// The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
+// (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
+// here until the change is reviewed and this pin is updated on purpose.
+const MUST_STAY_BLOCKS={
+ 'principle-quality-speed':'5315b9961df9f5b6',
+ 'principle-min-questions':'7c62024b7904f9ba',
+ 'change-includes-submission':'9ad38117cf8d7745',
+ 'draft-undraft-merge':'9ad38117cf8d7745',
+ 'no-inferred-permission':'e61857e6fc675a20',
+ 'approval-only-for':'de22b7dfa1aa7fd8',
+ 'owner-decisions':'7ac353ecc6a3cc30',
+ 'no-merge-on-unanswered-provisional':'7ac353ecc6a3cc30',
+ 'ask-batched':'f0a15621b1e3cf67',
+ 'batch-answer-scope':'f0a15621b1e3cf67',
+ 'principle-parallel':'a0ba6a41a323048e',
+ 'merge-grant-explicit':'87ac1ee9a6864bd9',
+ 'merge-not-inferred':'87ac1ee9a6864bd9',
+ 'merge-grant-stages':'f1254ba9afba3032',
+ 'merge-grant-scope':'f00c0d5c5f678c3d',
+ 'merge-grant-excludes-release':'3bd0719238545d4f',
+ 'merge-autodeploy':'3bd0719238545d4f',
+ 'fable-astra-explicit':'142c69a47c10b4c3',
+ 'snapshot-explicit':'5b4c130456d93c24',
+ 'controller-explicit':'14629dcb3b7dd123',
+};
 // The hooks that inject reference sections and the sections each one gives (file#heading).
 const INJECTED={
  'edit-context':new Set(SECTIONS.map(s=>`${s.file??IMPLEMENTATION}#${s.heading}`)),
@@ -110,6 +135,17 @@ test('the permission boundaries stay in the entry',()=>{
  for(const r of rules.filter(r=>r.mustStayInEntry))assert(r.entry&&skill.includes(r.entry),`${r.id} must stay in SKILL.md`);
 });
 
+test('the whole block of each must-stay rule is unchanged (pinned)',()=>{
+ const blocks=skillBlocks(skill);
+ assert.deepEqual(Object.keys(MUST_STAY_BLOCKS).sort(),[...MUST_STAY].sort());
+ for(const id of MUST_STAY){
+  const r=rules.find(x=>x.id===id),held=blocks.filter(b=>b.text.includes(r.entry));
+  assert.equal(held.length,1,`${id}: its entry text is in ${held.length} blocks`);
+  const sha=crypto.createHash('sha256').update(held[0].text).digest('hex').slice(0,16);
+  assert.equal(sha,MUST_STAY_BLOCKS[id],`${id}: the block at ${ledger.skill}:${held[0].line} changed; review that the rule still holds, then update the pin`);
+ }
+});
+
 test('a rule outside the entry has a machine check or an injection, not only a reference',()=>{
  for(const r of rules.filter(r=>!r.entry))assert(r.machine?.length||r.injection?.length,`${r.id} left the entry with no machine check or injection`);
 });
@@ -118,7 +154,7 @@ test('every machine carrier exists and exports the named binding',async()=>{
  for(const r of rules){
   for(const m of r.machine??[]){
    assert(fs.existsSync(new URL(m.file,root)),`${r.id}: ${m.file}`);
-   const mod=await import(pathToFileURL(new URL(m.file,root).pathname).href);
+   const mod=await import(new URL(m.file,root).href);
    assert(m.export in mod,`${r.id}: ${m.file} does not export ${m.export}`);
   }
  }

@@ -88,7 +88,7 @@ const SECTION_NOTE=`（${REVIEW}の「許可されたmergeの直前」「許可�
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。\`merge-check\`で照合した完全HEAD（40桁）を付けて実行し直す${SECTION_NOTE}。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値が完全なcommit ID（40桁または64桁の16進）ではない。\`merge-check\`で照合した完全HEADを付けて実行し直す${SECTION_NOTE}。`,
- live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値を、実行時にremoteから取り直している（\`$(gh …)\`等）。それはmerge時点のPRのHEADで、確認したHEADではないため拘束にならない。\`merge-check\`で照合した完全HEAD（40桁）を直接書くか、確認時に代入した変数を使う${SECTION_NOTE}。`,
+ live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値を、実行時にremoteから取り直している（\`$(gh …)\`等）。それはmerge時点のPRのHEADで、確認したHEADではないため拘束にならない。\`merge-check\`で照合した完全HEAD（40桁）を直接書くか、確認時に代入した変数を使う。同じ命令の中でremoteから取った値を\`merge-check\`に通した場合も区別しないので、照合済みの完全HEADを直接書く${SECTION_NOTE}。`,
 };
 // Every deny names the empty-variable case: an unset variable gives gh no expected HEAD.
 const VARIABLE_NOTE='変数で渡す場合、別のBash呼出しで代入した変数は空になり得て、空なら拘束されない。`"${HEAD:?}"`のように空で止まる形にする。';
