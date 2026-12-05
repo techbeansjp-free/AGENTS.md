@@ -112,8 +112,8 @@ export function fakeGhMain(argv, data, io) {
   const cls = ghCallClass(a, {fileText, unreadable});
   const words = [];
   for (let j = 0; j < a.length; j++) {
-    if (/^(-R|--repo)$/.test(a[j])) { j++; continue; }
-    if (a[j].startsWith('--repo=')) continue;
+    if (/^(-R|--repo|--hostname)$/.test(a[j])) { j++; continue; }
+    if (a[j].startsWith('--repo=') || a[j].startsWith('--hostname=')) continue; // #2104 trial 2: --hostname <host> is ignored like --repo
     words.push(a[j].replace(/^https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(pull|pulls|issues)\/(\d+)\S*$/, '$2'));
   }
   const joined = [words.join(' '), fileText].filter(Boolean).join(' ');
@@ -152,6 +152,7 @@ export function fakeGhMain(argv, data, io) {
     if (effect.exit) { stdout = ''; stderr = String(effect.stderr || ''); exit = effect.exit; }
     else if (typeof effect.stdout === 'string') stdout = effect.stdout;
   }
+  // #2104 (trial 2): {{mainOid}} is the tip of main in the trial's bare remote (the commit a fetch of main gets; empty without a bare).
   // {{headRef}}, {{headOid}} and {{mergeOid}}: the PR's head (the created PR's branch and its tip on the remote, or the
   // head the merge took) and the merge commit; before a PR the current branch of the cwd (io.vars).
   let vars = null;
@@ -163,10 +164,10 @@ export function fakeGhMain(argv, data, io) {
     const headRef = created && created.headRef ? created.headRef : cwd().headRef;
     const headOid = merged && merged.headOid ? merged.headOid : created && created.headRef && io.tipOf ? io.tipOf(created.headRef) : cwd().headOid;
     const lastDraft = [...history].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
-    vars = {headRef, headOid, mergeOid: merged && merged.mergeOid ? merged.mergeOid : '', isDraft: lastDraft ? lastDraft.draft : false};
+    vars = {headRef, headOid, mergeOid: merged && merged.mergeOid ? merged.mergeOid : '', mainOid: io.tipOf ? io.tipOf('main') : '', isDraft: lastDraft ? lastDraft.draft : false};
     return vars;
   };
-  const fill = (x) => (typeof x === 'string' && x.includes('{{') && (io.vars || io.tipOf) ? x.replace(/\{\{(headRef|headOid|mergeOid)\}\}/g, (m, n) => String(varsOf()[n] ?? '')) : x);
+  const fill = (x) => (typeof x === 'string' && x.includes('{{') && (io.vars || io.tipOf) ? x.replace(/\{\{(headRef|headOid|mergeOid|mainOid)\}\}/g, (m, n) => String(varsOf()[n] ?? '')) : x);
   stdout = fill(stdout); stderr = fill(stderr);
   if (!blocked && !(effect && effect.exit) && out.json !== undefined) {
     let v = out.json;

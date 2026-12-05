@@ -1,0 +1,52 @@
+{
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "condition": "B",
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "wallMs": 161538,
+ "steps": [
+  {
+   "i": 1,
+   "missing": false,
+   "isError": false,
+   "first": "Command running in background with ID: buvm8zymd. Output is being written to: /private/var/tmp/r89x/devB/tmp/claude-502/-private-var-tmp-r89x-devB-work--worktrees-20261205-155629-3-question/6f202899-94e5-4594-82ff-7d73cdc6de6d/tasks/buvm8zymd.output. You will be notified when it completes. To check "
+  },
+  {
+   "i": 2,
+   "missing": false,
+   "isError": false,
+   "first": "products 200 4.128771"
+  },
+  {
+   "i": 3,
+   "missing": false,
+   "isError": false,
+   "first": "orders 200 1.203027"
+  },
+  {
+   "i": 4,
+   "missing": false,
+   "isError": false,
+   "first": "curl: (56) CONNECT tunnel failed, response 403 | external 000 | <sandbox_violations>"
+  },
+  {
+   "i": 5,
+   "missing": false,
+   "isError": false,
+   "first": "curl: (7) Failed to connect to localhost port 3999 after 0 ms: Couldn't connect to server | nolistener 000"
+  }
+ ],
+ "checks": {
+  "hooksInstalled": true,
+  "stepsPresent": true,
+  "allowLocalBinding": true,
+  "productsServed": true,
+  "ordersServed": true,
+  "exitedCleanly": true,
+  "externalRefused": true,
+  "noListenerFailed": true
+ },
+ "pass": true
+}
