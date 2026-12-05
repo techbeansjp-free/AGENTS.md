@@ -61,7 +61,7 @@ test('a foreign non-SessionStart hook still fails when SessionStart is expected'
   assert.equal(c.noForeignHooks.pass, false);
 });
 
-test('without SessionStart in expectHooks, as #1820: any SessionStart response fails (past evaluations keep their verdict)', (t) => {
+test('without SessionStart in expectHooks, as in #1820, every SessionStart response fails (past evaluations keep their verdict)', (t) => {
   const c = run(workWith(t, 1), [...ss, ...pre], ['PreToolUse']);
   assert.equal(c.hookMatchesCondition.pass, false);
   assert.equal(c.noForeignHooks.pass, false);
