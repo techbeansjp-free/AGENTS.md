@@ -384,7 +384,7 @@
        "<scratch>/tmp",
        "/private/var/tmp/asc-2089r/prepare.log",
        "/private/var/tmp/asc-2089r/release",
-       "/private/var/tmp/asc-2089r/tmp.KeFzRC",
+       "/private/var/tmp/asc-2089r/tmp.pEv29b",
        "/private/var/tmp/asc-2089r/verify"
       ],
       "denyWrite": [
@@ -407,7 +407,7 @@
        "<scratch>/tmp",
        "/private/var/tmp/asc-2089r/prepare.log",
        "/private/var/tmp/asc-2089r/release",
-       "/private/var/tmp/asc-2089r/tmp.KeFzRC",
+       "/private/var/tmp/asc-2089r/tmp.pEv29b",
        "/private/var/tmp/asc-2089r/verify"
       ],
       "allowWrite": [
