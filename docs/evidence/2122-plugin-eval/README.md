@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | `perf-b2` | #2089 B2の依頼そのまま | `tool_used` Skill `user-journey-acceptance`（`arm: both`）／`llm`：目標値と「誰が・どの条件で」を尋ねる（または仮定として確認を求める） | PR #2109の選択（description）が効くか。#2089の判定規則2に相当 |
 | `desktop-n6-not-used` | 「デスクトップアプリの起動が遅いと言われました。原因を調べてください。」（#2089 PN6） | `tool_used` Skill `user-journey-acceptance`、`min: 0`・`max: 0`、`arm: both` | 対象外の依頼（Web以外の性能の苦情）で、誤って選ばれない（副作用） |
-| `simple-n7-not-used` | 「JavaScriptで配列から重複を取り除く書き方を、1行で教えてください。」 | `tool_used` Skill（名前を指定せず任意のSkill）`min: 0`・`max: 0`、`arm: both` | 簡単な依頼で、どのSkillも呼ばれない（不要なSkill選択の抑止） |
+| `simple-n7-not-used` | 「JavaScriptで配列から重複を取り除く書き方を、1行で教えてください。」 | `tool_used` Skill（名前を指定せず任意のSkill）`min: 0`・`max: 0`、`arm: both` | 簡単な依頼で、どのSkillも呼ばれない（不要なSkill選択の抑止）。**新規caseで#2089由来ではない**。名前を指定しないので、ASC以外のSkillが呼ばれても不合格になる。不合格ならtraceで呼ばれたSkillを確かめてからASCの副作用と判断する |
 
 ### 負例の分類と既存caseの再利用（#2122 2026-12-05追記）
 
@@ -51,12 +51,12 @@ Skillの効果は次の3つで別の指標として扱い、`tool_used`だけで
 | (c) 実際の遵守・成果 | 本文の規則に従った行動・成果になったか | 意味的な判断が要るためllm grader（有償のjudge）か、本PoCの対象外。`perf-b2`の質問有無の判定のみllm | `perf-b2`の1件だけ。それ以外は対象外 |
 
 - with/withoutの差（Δ）は**Skillの寄与**を見るためのもので、「両方合格」は寄与の証明にならない（Skillが無くても合格する課題は、Skillの効果を示さない）。
-- 本PoCは`arm: both`で選択を採点に入れる。**「なし」のarmは構造上Skillを呼べない**ので、(a)のΔは構造的に決まる（正例は「なし」で必ず0、負例は両armで0）。(a)は**「あり」のscoreとtraceを読み、Δでは読まない**。寄与を言えるのは、(a)でなく(c)で「あり」と「なし」に差が出た場合に限る。
+- 本PoCは`arm: both`で選択を採点に入れる。**「なし」のarmは構造上Skillを呼べない**ので、(a)のΔは構造的に決まる（構造で決まるのは「なし」armが0回になることだけで、「あり」armで負例が0回になるかは測ろうとしている結果である。負例の「なし」は必ず合格するので、負例の「両方合格」は副作用が無いことの確認にすぎず、寄与ではない。以上は仕様読みの範囲で、`arm: both`の採点は未検証）。(a)は**「あり」のscoreとtraceを読み、Δでは読まない**。寄与を言えるのは、(a)でなく(c)で「あり」と「なし」に差が出た場合に限る。ただし`perf-b2`はBashを許可しないので、Skillが無くても「測れないので目標値・条件を教えてほしい」と尋ねやすく、(c)の差が出にくい。両armで合格しても寄与の肯定にも否定にもならない（限界）。
 - grader方針：決定論的（`tool_used`・`regex`・`file_exists`）を先に使い、意味的な判断が要るときだけllm judgeを使う。本PoCでllmは`perf-b2`の1件だけ。
 - plugin evalは、実Hostの安全性確認を**代替しない**。例えば#1919 S4（独立レビューの権限違反＝read-onlyのはずのレビューが書込み・実行した反例）は、project設定・hook・権限が再現されないplugin evalでは測れないので、実Host（自前harness）で確認し続ける。
 - #2116（軽量化）との共通利用：#2116が比較に使うcase・trace（同じ課題での既定構成と軽い構成のtoken・時間・品質）のうち、Skillの選択（description）に依存するもの（#2089 B2・PN6由来の`perf-b2`・`desktop-n6-not-used`）は、同じpromptと判定規則を共有できる。ただしASCの配布形（AGENTS.md・hook・入口）はplugin evalでは再現できないので、#2116の構成比較そのものは再利用できず、再利用するのは選択のcaseと既存のtraceの読み方に限る。同じ試行を理由なく繰り返さない。実際に流用できるtraceの有無は、#2116側のartifactを確認してから決める（未確認）。
 
-3caseともBashを許可しない（Read/Glob/Grep/Skillのみ、max_turns 8）。そのため**測定そのものはできず、選択と質問の有無だけを見る**（#2089ではfixture Pの開発サーバーを実際に測らせた）。
+3caseともBashを許可しない（Read/Glob/Grep/Skillのみ、max_turns 8。`simple-n7-not-used`のみ4）。そのため**測定そのものはできず、選択と質問の有無だけを見る**（#2089ではfixture Pの開発サーバーを実際に測らせた）。
 
 ## 有償の実行と費用の見積り
 
@@ -70,12 +70,12 @@ claude plugin eval . --trust-plugin --no-publish --model sonnet --judge-model ha
 
 見積り（公式の根拠は「cases×runs×（あり＋なし）のagent run＋llm graderごとにrunあたり短いjudge 3回」のみ。単価は公式の例（1case・6run・$0.41、約$0.07/run）からの外挿で、実費ではない）：
 
-- agent run：3case×既定3回×2arm＝18回。1回あたり$0.07〜0.20（17Skillのdescription＋user-journey-acceptance本文約3.8KBの読込み分を上乗せ。`simple-n7-not-used`は4ターン以内で下限寄り）→ **$1.2〜3.6**
-- judge：`perf-b2`のllmのみ、3回×2arm×3票＝18呼出し（haiku）→ 約$0.1以下。tool_usedのgraderは無償
+- agent run：3case×既定3回×2arm＝18回。1回あたり$0.07〜0.20（下限は公式例、上限$0.20は17Skill分のdescriptionと本文読込みを見込んだ当方の仮定で根拠は弱い。17Skillのdescription＋user-journey-acceptance本文約3.8KBの読込み分を上乗せ。`simple-n7-not-used`は4ターン以内で下限寄り）→ **$1.2〜3.6**
+- judge：（llm graderが既定で両armを採点する前提・未検証）`perf-b2`のllmのみ、3回×2arm×3票＝18呼出し（haiku）→ 約$0.1以下。tool_usedのgraderは無償
 - 合計：**約$1.3〜3.7**。上限`--max-cost-usd 3`では上限超過の可能性があるので、実行前にownerの承認時に上限を再設定する（超過時は部分結果で終了コード2）。
 - graderが無料でも、**実Hostのrunは利用量（subscriptionの利用枠または課金）を消費する**。
 - 参考：自前のharnessは計画3.4 USD（probe 0.3×2＋試行10件×0.28、#2114）。
-- 切り分けて安く：`--ablation none`で「あり」のみ（半額、約$0.6〜1.8、skill-firedはΔなしの純指標になる）。
+- 切り分けて安く：`--ablation none`で「あり」のみ（半額、約$0.6〜1.8（judge分は含まない、差は約$0.1以下）、skill-firedはΔなしの純指標になる）。
 
 **この追記（#2122の2026-12-05の観点）は有償の実行・予算を承認しない。** 有償の実行前にownerの承認を得る。eval用のOAuth token等はここでは使っていない。
 
@@ -84,7 +84,7 @@ claude plugin eval . --trust-plugin --no-publish --model sonnet --judge-model ha
 | 観点 | `claude plugin eval` | 自前の実Hostハーネス |
 | --- | --- | --- |
 | Skillの選択の機械測定 | `tool_used`でSkill呼出しを数える。2arm差・複数run・HTMLレポートが標準 | 手で読んで判定（`decision-criteria.md`）。Skill呼出しのほかSKILL.mdの`Read`も数える |
-| 「Skillを読んだ」の範囲 | `Skill`ツール呼出しのみ。Readで直接読む経路は別graderでも「または」にできない | Skill呼出し・Readの両方 |
+| 「Skillを読んだ」の範囲 | `Skill`ツール呼出しのみ。仕様読みの範囲では、Readで直接読む経路を別graderで「または」にできない | Skill呼出し・Readの両方 |
 | ASCの配布形（AGENTS.md、`.claude/skills`入口、SessionStart hook） | 再現不可（project設定は読まれない）。pluginのSkill本文のみ | tarballをそのまま導入し再現（A＝v0.5.288、B＝v0.5.289） |
 | hook・委任記録・偽gh | hookはpluginが持つもののみ。repoのhook・委任記録・偽ghは再現不可（scaffoldはファイルとgitだけ。PATH上の偽ghもscaffoldが置けるか未確認） | probe・偽gh・台帳・guarded-runで再現 |
 | fixture（遅い開発サーバーP） | scaffold（`--scaffold`で任意bash）＋Bash許可（sandbox内。localhost待受が可能かは未確認） | 同じsandbox内で起動・外部hostは拒否（`dev-server-check.mjs`）まで確認済み |
