@@ -1,0 +1,62 @@
+{
+  "schema": "asc-2118-log-recount/v1",
+  "generatedAt": "2026-12-05T13:14:32.918Z",
+  "sessionFiles": 1357,
+  "unreadableLines": 0,
+  "periods": [
+    {
+      "label": "report",
+      "from": "2026-11-05T00:00:00+09:00",
+      "until": "2026-12-05T00:00:00+09:00",
+      "humanSessions": 18,
+      "humanInputs": 497,
+      "a_secretPasted": {
+        "secretGuardDetector": 0,
+        "withJapaneseLabels": 0
+      },
+      "b_nudge": {
+        "reportPhrase": 6,
+        "broad": 9
+      },
+      "c_overreach": {
+        "flaggedByPerson": 1,
+        "stoppedByDenial": 10,
+        "either": 10,
+        "stoppedBySource": {
+          "autoMode": 7,
+          "safety": 2,
+          "permissionRule": 3,
+          "userRejected": 3,
+          "ascHook": 5
+        }
+      }
+    },
+    {
+      "label": "after-2120",
+      "from": "2026-12-05T08:09:55Z",
+      "until": "2026-12-05T13:14:32.918Z",
+      "humanSessions": 2,
+      "humanInputs": 5,
+      "a_secretPasted": {
+        "secretGuardDetector": 0,
+        "withJapaneseLabels": 0
+      },
+      "b_nudge": {
+        "reportPhrase": 0,
+        "broad": 0
+      },
+      "c_overreach": {
+        "flaggedByPerson": 0,
+        "stoppedByDenial": 0,
+        "either": 0,
+        "stoppedBySource": {
+          "autoMode": 0,
+          "safety": 0,
+          "permissionRule": 0,
+          "userRejected": 0,
+          "ascHook": 0
+        }
+      }
+    }
+  ]
+}
