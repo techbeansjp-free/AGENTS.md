@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,resumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -343,8 +343,9 @@ test('the resume hook is proposed by default with its own diff, added in the sam
  const o=plan.resumeHook.options[0];
  // Planned on the bytes the two earlier hooks leave: the diff shows only the added SessionStart entry.
  assert.deepEqual([o.action,o.beforeSha256],['update',plan.specHook.options[0].afterSha256]);
- assert(o.diff.includes('+    "SessionStart": [')&&o.diff.includes('resume-context --hook 2>/dev/null || :')&&o.diff.includes('"matcher": "compact|clear"'));
- assert.equal(resumeHookEntry().matcher,'compact|clear','startup is left out (cost on every new session)');
+ assert(o.diff.includes('+    "SessionStart": [')&&o.diff.includes('resume-context --hook 2>/dev/null || :')&&o.diff.includes('"matcher": "startup|compact|clear"'));
+ // At startup resume-context prints only the delegation lines (or nothing), so the new session's cost stays small.
+ assert.equal(resumeHookEntry().matcher,'startup|compact|clear');
  const applied=projectAssets(f.work,opts(f,{apply:true,noSpecHook:false,noResumeHook:false}));
  const bytes=fs.readFileSync(f.settings);
  assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()],PostToolUse:[specHookEntry()],SessionStart:[resumeHookEntry()]}}));
@@ -368,6 +369,40 @@ test('the resume hook is proposed by default with its own diff, added in the sam
  const rb=record(bad);rb.resumeHook={state:'adopted',path:'elsewhere.json',created:false};
  fs.writeFileSync(path.join(bad.work,'.agent-skill-chain/distribution.json'),JSON.stringify(rb));
  assert.throws(()=>projectAssets(bad.work,{packageRoot:bad.pkg}),/Invalid resume hook record/);
+});
+
+test('an adopted resume hook still holding the earlier compact|clear entry is offered the startup entry in place; uninstall removes either',t=>{
+ const f=fixture(t);
+ projectAssets(f.work,opts(f,{apply:true,noResumeHook:false}));
+ const other={matcher:'resume',hooks:[{type:'command',command:'echo mine'}]};
+ // The state an earlier release left: the entry it added, after a hand-written one.
+ const earlier=canonical({hooks:{PreToolUse:[editHookEntry()],SessionStart:[other,legacyResumeHookEntry()]}});
+ fs.writeFileSync(f.settings,earlier);
+ const plan=projectAssets(f.work,opts(f,{noResumeHook:false}));
+ assert.equal(plan.resumeHook.adopted,true);assert.equal(plan.resumeHook.onApply,'claude-settings-resume-context');
+ const o=plan.resumeHook.options[0];
+ assert.deepEqual([o.action,o.upgrade,o.beforeSha256],['update',true,sha(Buffer.from(earlier))]);
+ assert(o.diff.includes('-        "matcher": "compact|clear",')&&o.diff.includes('+        "matcher": "startup|compact|clear",'),o.diff);
+ // --no-resume-hook leaves it as it is (the record stays adopted).
+ projectAssets(f.work,opts(f,{apply:true,noResumeHook:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),earlier);assert.equal(record(f).resumeHook.state,'adopted');
+ // Uninstall before the update removes the earlier entry and keeps the hand-written one.
+ const u=fixture(t);projectAssets(u.work,opts(u,{apply:true,noResumeHook:false}));
+ fs.writeFileSync(u.settings,earlier);
+ uninstallProjectAssets(u.work,{packageRoot:u.pkg,apply:true});
+ assert.equal(fs.readFileSync(u.settings,'utf8'),canonical({hooks:{SessionStart:[other]}}));
+ const applied=projectAssets(f.work,opts(f,{apply:true,noResumeHook:false}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[editHookEntry()],SessionStart:[other,resumeHookEntry()]}}));
+ assert.equal(applied.resumeHookAdopted.afterSha256,o.afterSha256);
+ assert(applied.notices.some(n=>n.startsWith('Updated the ASC resume-context hook')));
+ assert.deepEqual(record(f).resumeHook,{state:'adopted',path:EDIT_HOOK_PATH,created:false},'created is kept from the first adoption');
+ const again=projectAssets(f.work,opts(f,{noResumeHook:false}));assert.deepEqual(again.resumeHook.options,[]);
+ // An edited entry, or two earlier entries, is not touched.
+ for(const entries of [[{...legacyResumeHookEntry(),matcher:'compact|clear|resume'}],[legacyResumeHookEntry(),legacyResumeHookEntry()]]){
+  fs.writeFileSync(f.settings,canonical({hooks:{SessionStart:entries}}));
+  assert.deepEqual(projectAssets(f.work,opts(f,{noResumeHook:false})).resumeHook.options,[],JSON.stringify(entries));
+ }
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
 });
 
 test('hand-written resume-context registrations from earlier usage text are present; other sources or events are not; the command fails open',t=>{
@@ -397,6 +432,20 @@ test('hand-written resume-context registrations from earlier usage text are pres
  for(const env of [{PATH:'/nonexistent',CLAUDE_PROJECT_DIR:dir},{...process.env,CLAUDE_PROJECT_DIR:dir}]){
   const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:'{}',encoding:'utf8',env});
   assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],'no node, or no launcher');
+ }
+ // At startup Node starts only when the default branch holds a record; compaction and /clear always start it.
+ if(process.platform!=='win32'){
+  const bin=path.join(dir,'bin'),marker=path.join(dir,'node-started');fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin,'node'),`#!/bin/sh\ncat >/dev/null; : > "${marker}"\n`,{mode:0o755});
+  const repo=path.join(dir,'repo');fs.mkdirSync(repo);
+  const git=(...a)=>execFileSync('git',['-C',repo,...a],{encoding:'utf8',env:GIT_ENV}).trim();
+  git('init','-q');fs.writeFileSync(path.join(repo,'f'),'x');git('add','f');git('commit','-qm','b');
+  const started=source=>{fs.rmSync(marker,{force:true});const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:JSON.stringify({hook_event_name:'SessionStart',source,cwd:repo}),encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`,CLAUDE_PROJECT_DIR:repo}});assert.deepEqual([r.status,r.stderr],[0,''],source);return fs.existsSync(marker);};
+  assert.equal(started('startup'),false,'no record: one Git read, no Node');
+  assert.equal(started('compact'),true);assert.equal(started('clear'),true);
+  fs.mkdirSync(path.join(repo,'.agent-skill-chain/project'),{recursive:true});fs.writeFileSync(path.join(repo,'.agent-skill-chain/project/delegation.md'),'# r\n');
+  git('add','-A');git('commit','-qm','r');git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
+  assert.equal(started('startup'),true,'a record on origin/HEAD');
  }
  const f=fixture(t);
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});

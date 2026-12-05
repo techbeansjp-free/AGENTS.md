@@ -51,8 +51,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 // #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
-// #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323.
-const maxAssets=323;
+// #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323. #2104 adds src/delegation-check.mjs: 324.
+const maxAssets=324;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
@@ -319,18 +319,25 @@ export const SPEC_HOOK_COMMAND=`i=$(cat); case "$i" in *'/details/'*'.md"'*|*'\\
 export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:SPEC_HOOK_COMMAND,timeout:10}]});
 // "Where am I" after compaction or /clear: the same treatment as the edit-time hook (shown first, --no-resume-hook
 // declines it, recorded once, uninstall removes it), as a SessionStart entry in the same file. Its matcher is the
-// session source, not a tool name. `startup` is left out: every new session (also each `claude -p` run) would pay the
-// git reads and the injected text, while a new session starts from the read trigger and the Skill anyway; the case
-// this hook is for is an Agent whose rules were summarized away. resume-context bounds itself (about 10 seconds) and
-// exits 0; the `2>/dev/null || :` also keeps a missing Node or a broken launcher from showing an error.
-export const RESUME_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :';
-export const resumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
+// session source, not a tool name. On `startup` resume-context prints only the delegation record's marked issue-filing
+// lines (nothing without them) and lists no worktrees, so a new session pays a few Git reads (#2104: a new session did
+// not see the record otherwise). resume-context bounds itself (about 10 seconds) and exits 0; the
+// `2>/dev/null || :` also keeps a missing Node or a broken launcher from showing an error.
+// At startup the shell first asks Git whether the default branch holds a record at all (one `git cat-file -e`), and
+// starts Node only then: most projects have no record and pay that one read. Compaction and /clear always start Node.
+export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+export const resumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
+// The entry earlier releases added. An adopted project that still holds it byte for byte is offered the current entry
+// in its place (diff shown, applied with --apply like an addition); uninstall removes either.
+const LEGACY_RESUME_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :';
+export const legacyResumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'command',command:LEGACY_RESUME_HOOK_COMMAND,timeout:30}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once.
 const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
- resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
+ // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
+ resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
 };
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -368,7 +375,7 @@ function fileDiff(name,before,after){
 // base: the settings bytes another hook of the same apply leaves (null: the file as it is).
 function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  const result={default:hook.id,options:[]};
- if(state)return {result:{...result,[state.state]:true},current:null,after:null};
+ if(state)return (state.state==='adopted'&&hook.legacy&&upgradePlan(repo,hook,base,result))||{result:{...result,[state.state]:true},current:null,after:null};
  const entryText=JSON.stringify({hooks:{[hook.event]:[hook.entry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
  // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
@@ -402,6 +409,21 @@ function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  result.options.push({id:hook.id,path:EDIT_HOOK_PATH,action:bytes===null?'create':'update',shared:'project settings shared with everyone who uses this repository',beforeSha256:bytes===null?'absent':hash(bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,bytes,after)});
  return {result,current,after};
 }
+// An adopted hook whose settings still hold exactly one earlier entry of ASC's, unchanged, and not the current one: the
+// current entry replaces it in place. Anything else (a file not in the exact form, an edited entry) is left as it is.
+function upgradePlan(repo,hook,base,result){
+ let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return null;}
+ const bytes=base??current.bytes;if(bytes===null)return null;
+ const settings=settingsJson(bytes),list=settings?.hooks?.[hook.event];
+ if(!Array.isArray(list))return null;
+ const text=JSON.stringify(hook.entry()),legacy=hook.legacy.map(f=>JSON.stringify(f()));
+ if(list.some(e=>JSON.stringify(e)===text))return null;
+ const found=list.map((e,i)=>legacy.includes(JSON.stringify(e))?i:-1).filter(i=>i>=0);
+ if(found.length!==1)return null;
+ const next=structuredClone(settings);next.hooks[hook.event][found[0]]=hook.entry();
+ const after=Buffer.from(canonicalJson(next));
+ return {result:{...result,adopted:true,options:[{id:hook.id,path:EDIT_HOOK_PATH,action:'update',upgrade:true,shared:'project settings shared with everyone who uses this repository',beforeSha256:hash(bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,bytes,after)}]},current,after};
+}
 // Uninstall: the recorded entries are removed when the file is still in the exact form and holds each exactly once.
 function editHookRemoval(repo,states){
  const adopted=Object.keys(SETTINGS_HOOKS).filter(key=>states[key]?.state==='adopted');
@@ -411,9 +433,10 @@ function editHookRemoval(repo,states){
  if(current.bytes===null)return {retained:null};
  const settings=settingsJson(current.bytes),next=structuredClone(settings);
  for(const key of adopted){
-  const {event,entry}=SETTINGS_HOOKS[key],text=JSON.stringify(entry()),list=settings?.hooks?.[event];
-  if(!Array.isArray(list)||list.filter(e=>JSON.stringify(e)===text).length!==1)return {retained:`the settings file changed shape or holds the entry other than once; remove the ${names} hook entry by hand`};
-  next.hooks[event]=list.filter(e=>JSON.stringify(e)!==text);
+  // The current entry or one an earlier release added (not upgraded yet); exactly one of them.
+  const {event,entry,legacy=[]}=SETTINGS_HOOKS[key],texts=[entry,...legacy].map(f=>JSON.stringify(f())),list=next?.hooks?.[event];
+  if(!Array.isArray(list)||list.filter(e=>texts.includes(JSON.stringify(e))).length!==1)return {retained:`the settings file changed shape or holds the entry other than once; remove the ${names} hook entry by hand`};
+  next.hooks[event]=list.filter(e=>!texts.includes(JSON.stringify(e)));
   if(!next.hooks[event].length)delete next.hooks[event];
  }
  if(!Object.keys(next.hooks).length)delete next.hooks;
@@ -549,7 +572,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  for(const key of Object.keys(SETTINGS_HOOKS)){
   // A decline is recorded whatever the plan was (an option, manual text or a registration already there).
   const add=adds[key],plan=plans[key],state=hookStates[key];
-  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.action==='create'}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
+  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create'}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
   if(next)hookRecords[key]=next;
  }
  const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
@@ -589,7 +612,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   if(hookAfter)demand(read(repo,EDIT_HOOK_PATH)?.equals(hookAfter),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs after compaction and /clear in new Claude Code sessions); remove that SessionStart entry to stop it (it is not added again).`]:[])];
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to also run at session startup (only the delegation record's marked filing lines are shown then); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines); remove that SessionStart entry to stop it (it is not added again).`]:[])];
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:EDIT_HOOK_PATH,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
