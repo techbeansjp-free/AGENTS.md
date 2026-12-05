@@ -10,9 +10,17 @@
  *   not run; its corrected command gets the sections).
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
  * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the merge route. Errors are the caller's: it
- * fails open (src/edit-context.mjs). */
-import {lex} from './bash-writes.mjs';
-import {commands,commandWords,innerCode} from './external-change-guard.mjs';
+ * fails open (src/edit-context.mjs).
+ * The same reading gives two more moments their rules, as additionalContext only (never a refusal). Without a decision,
+ * a PreToolUse hook's context reaches the model with the result of the call, so these serve what follows the call (the
+ * PR body, the review's result and a re-launch), not a check before it:
+ * - writing a PR (`gh pr create|new`, not --dry-run), each time: the record of a submission and the check of the
+ *   completion criteria (closing keywords). `gh pr ready` gets nothing (the record came with create; the rule on
+ *   undrafting stays in the entry). ASC_SUBMIT_GUIDANCE=0 turns it off.
+ * - starting a separate session with the ASC CLI's `host-session`: what a review request holds once per session, and
+ *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off. */
+import {lex,ascCommandAt} from './bash-writes.mjs';
+import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
 import {guidanceOf} from './guidance-section.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
@@ -110,4 +118,65 @@ export function mergeGuidance(input,options={}){
  if(!enabled(input,options)||!mergeCalls(input.tool_input.command).length)return '';
  const given=MERGE_SECTIONS.map(s=>guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))).filter(Boolean);
  return given.map(g=>`ASCの案内（${g.source}。\`gh pr merge\`の直前に毎回示す）\n${g.text}`).join('\n\n');
+}
+
+// --- The moments of a PR submission and of a review launch (guidance only) ---
+export const SKILL='skills/asc/SKILL.md';
+// Each section is given whole (under GUIDANCE_MAX_BYTES, held by a test); a lead names one block of a SKILL.md section.
+// once: given once per session (or subagent; options.once decides), else each time.
+export const SUBMIT_SECTIONS=[
+ {id:'submit-record',heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い',file:SKILL},
+ {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,note:'PR本文の欠けは`gh pr edit`で直す'},
+];
+export const REVIEW_LAUNCH_SECTIONS=[
+ {id:'review-request',heading:'独立レビューと提出',lead:'依頼文には次を含める。',file:SKILL,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
+ {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
+];
+const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
+const HELP=v=>v==='-h'||v==='--help';
+// gh pr create options that take the next word.
+const CREATE_VALUE=/^(?:-B|--base|-H|--head|-T|--template|-a|--assignee|-l|--label|-m|--milestone|-p|--project|-r|--reviewer|-t|--title|--recover)$/;
+/** Whether one command (after wrappers) writes a PR: `gh pr create|new`, not its help or --dry-run (nothing is written). */
+export function submitCall(cw){
+ if(!cw.length||base(cw[0])!=='gh')return false;
+ const pos=[],flags=[];
+ for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])||CREATE_VALUE.test(cw[i])){i++;continue;}(cw[i].startsWith('-')?flags:pos).push(cw[i]);}
+ return pos[0]==='pr'&&['create','new'].includes(pos[1])&&!flags.some(v=>HELP(v)||v==='--dry-run'||/^--dry-run=(?!false$)/.test(v));
+}
+/** Whether one command (after wrappers) starts the ASC CLI's host-session (ascCommandAt of src/bash-writes.mjs), not its help. */
+export function hostSessionCall(cw){
+ const k=ascCommandAt(cw);
+ return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP);
+}
+// Whether pick holds for a simple command of a Bash command (also inside sh -c, eval and substitutions, below depth 3).
+function anyCommand(command,pick,depth=0){
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  const words=cmd.words.map(w=>w.v);
+  const cw=commandWords(words[0]==='do'?words.slice(1):words);
+  if(pick(cw)||innerCode(cmd,cw,depth).some(code=>anyCommand(code,pick,depth+1)))return true;
+ }
+ return false;
+}
+const bash=input=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'?input.tool_input.command:null;
+// The sections as additionalContext text. PreToolUse context reaches the model with the result of the call, so it
+// serves the steps after it (the PR body, the review's result), not a check before the call.
+const give=(sections,moment,options)=>sections.map(s=>({s,g:guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))}))
+ .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id)??true)))
+ .map(({s,g})=>`ASCの案内（${g.source}。${moment}に${s.once?'このsessionで1回だけ':'毎回'}示す${s.note?`。${s.note}`:''}）\n${g.text}`).join('\n\n');
+
+/** The submission sections for a Bash command holding `gh pr create|new`, or ''. options as for mergeGuidance;
+ * ASC_SUBMIT_GUIDANCE=0 (or off, false, no) turns it off. */
+export function submitGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!SUBMIT_HINT.test(command)||switchedOff((options.env??process.env).ASC_SUBMIT_GUIDANCE))return '';
+ return anyCommand(command,submitCall)?give(SUBMIT_SECTIONS,'PRの作成（`gh pr create`）',options):'';
+}
+
+/** The review-launch sections for a Bash command starting `host-session`, or ''. options.once(id): whether a section
+ * given once per session is still to be given (it marks it given; default: always). ASC_REVIEW_GUIDANCE=0 turns it off. */
+export function reviewLaunchGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
+ return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
 }

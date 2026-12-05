@@ -2,6 +2,8 @@ import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {GIT_NULL_DEVICE} from './source-limits.mjs';
+import {guidanceOf} from './guidance-section.mjs';
+import {switchedOff} from './external-change-guard.mjs';
 
 /**
  * "Where am I" text for a Host SessionStart hook after compaction or a cleared context (#1755).
@@ -188,6 +190,28 @@ export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJso
  });
 }
 
+// The entry rules re-sent after compaction or /clear (#2116): permission boundaries that no operation triggers (so no
+// hook gives them before the act) and whose summary could be read as a grant. Blocks of skills/asc/SKILL.md, given
+// whole; the rest stays in the entry, and the footer names where. Bounded by RULES_MAX_BYTES (held by a test).
+export const RESEND_SECTIONS=[
+ {id:'no-inferred-permission',heading:'進め方の原則',lead:'**許可されていない操作は推定しない**',file:'skills/asc/SKILL.md'},
+ {id:'merge-grant-explicit',heading:'許可されたmerge',lead:'mergeの許可は利用者が明示して与える。',file:'skills/asc/SKILL.md'},
+];
+export const RULES_MAX_BYTES=1536;
+// The head also gives the gist of two rules whose blocks are too long to re-send (the check of grants after compaction,
+// and that no merge grant includes a release), with where they are; each 「…」 is SKILL.md's wording (held by a test).
+export const RULES_HEAD='ASC 入口の規則（compaction・/clearの後に再送。要点と、skills/asc/SKILL.mdの本文の写し。許可の段階の表と他の規則は同fileの「進め方の原則」「許可されたmerge」にある）:\n'
+ +'要点：compactionで原文を確かめられない許可は「要約の記述で代えず、既定の段階として扱う」（記録のある「常に許可」の例外と取消しは「許可されたmerge」の照合の段落）。merge許可はrelease・本番反映を含まない（同節の「どの段階のmerge許可も、release」の段落）。';
+/** The re-sent entry rules, or '' (a missing block, over RULES_MAX_BYTES in all, or an error gives none). */
+export function resendRules(packageRoot){
+ try{
+  const given=RESEND_SECTIONS.map(r=>guidanceOf(r,...(packageRoot?[packageRoot]:[])));
+  if(given.some(g=>!g))return '';
+  const text=[RULES_HEAD,...given.map(g=>g.text)].join('\n');
+  return Buffer.byteLength(text)<=RULES_MAX_BYTES?text:'';
+ }catch{return '';}
+}
+
 /**
  * The whole run is bounded by `deadline` so a slow repository yields a partial answer before the Host's hook timeout.
  * The current worktree is listed first and the header and footer are always kept; other worktrees fill what is left.
@@ -196,7 +220,17 @@ export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJso
  * `check(root)`, when given, runs delegation-check for the repository (the hook passes it; the plain command does not)
  * and is called only when the local record has a marked filing line, so other repositories make no network call.
  */
-export function resumeContext(directory,{git=defaultGit,now=Date.now,deadline=DEADLINE,source,check}={}){
+/**
+ * After compaction or /clear (source compact or clear) the re-sent entry rules follow (resendRules; not counted in the
+ * 4000 characters of the state); ASC_RESUME_RULES=0 (or off, false, no) in env (default process.env) leaves them out.
+ */
+export function resumeContext(directory,options={}){
+ const text=stateText(directory,options),{source,env=process.env,packageRoot}=options;
+ if(!text||(source!=='compact'&&source!=='clear')||switchedOff(env.ASC_RESUME_RULES))return text;
+ const rules=resendRules(packageRoot);
+ return rules?`${text}\n${rules}`:text;
+}
+function stateText(directory,{git=defaultGit,now=Date.now,deadline=DEADLINE,source,check}={}){
  const end=now()+deadline;
  const run=(cwd,args)=>{const left=end-now();return left<=0?{status:null,stdout:'',error:Error('deadline')}:git(cwd,args,Math.min(GIT_TIMEOUT,left));};
  const top=run(directory,['rev-parse','--show-toplevel']);

@@ -24,16 +24,20 @@ ASCでは次の契約を維持する。
 
 1. `host-session claude`・`host-session codex`（[命名と結果保存](host-session.md)）。起動の設定で、読取りツールと読取り範囲の両方を限る。
 2. Claude Codeで1の`host-session claude`を実行し、`status.json`の`failure.cause`が`unsupported-version`か`authentication`だった場合（Hostの版や認証が起動の条件を満たさず、その場で直せないもの）に限り、ASCが配布したサブエージェント`asc-independent-reviewer`（[命名と結果保存](host-session.md#claude-codeのサブエージェントで行う)）。定義の`tools: Read, Glob, Grep`により、Hostが書込み・Bash等を拒否する。読取り範囲は対象worktreeに限られず、親セッションの許可に従う。PRには、1の`failure.cause`、この経路を使ったこと、読取り範囲が限られないこと、完了処理の`agentId`と`status`を記録する。それ以外の原因（`unknown`・`timeout`・`target-changed`・`host-not-found`等）や、managed設定・managed hook・`--agents`が読取り専用を崩す疑いがある場合（2にも効く）は、2を使わずに3にする。プロジェクト契約が読取り範囲の限定を必須とする場合は使わない。Codexのサブエージェントは定義で読取り専用のsandboxを作れないため、この経路にしない。fork・general-purpose・Explore等、配布した定義以外のサブエージェントでも代えない。
-3. どちらも使えなければ、独立レビューは未完了のまま止め、mergeしない。`status.json`の`failure`（原因と対処）と、次の表の「利用者がすること」を、まとめて一度に利用者へ示す。`status.json`が作られる前に止まる失敗（`--diff-base`が不正、差分が上限を超える等）では`failure`が無いので、コマンドが示した診断をそのまま利用者へ伝える。差分が上限を超えた場合は、表の「差分が上限を超える」の行に従い、`--diff-path`で範囲を分ける（`failure.cause`では引けない）。環境を直して再実行するか、未完了のまま扱うかは利用者が決める。進行役の自己確認で代えず、別Hostへの切替えや権限の拡大で埋め合わせない。
+3. どちらも使えなければ、独立レビューは未完了のまま止め、mergeしない。`status.json`の`failure`（原因と対処）と、[経路が使えないときに利用者がすること](#経路が使えないときに利用者がすること)の表の「利用者がすること」を、まとめて一度に利用者へ示す。`status.json`が作られる前に止まる失敗（`--diff-base`が不正、差分が上限を超える等）では`failure`が無いので、コマンドが示した診断をそのまま利用者へ伝える。差分が上限を超えた場合は、表の「差分が上限を超える」の行に従い、`--diff-path`で範囲を分ける（`failure.cause`では引けない）。環境を直して再実行するか、未完了のまま扱うかは利用者が決める。進行役の自己確認で代えず、別Hostへの切替えや権限の拡大で埋め合わせない。
+
+## 経路が使えないときに利用者がすること
+
+[独立レビューの経路を選ぶ](#独立レビューの経路を選ぶ)の3で、原因ごとに利用者へ示すこと。
 
 | 原因（`failure.cause`） | 利用者がすること |
 | --- | --- |
 | Hostが無い（`host-not-found`） | Hostを導入するか、`--executable`で実行fileを指定する |
-| Hostの版が古い（`unsupported-version`。Claude Codeの`--help`に`--restricted`が無い、macOSのCodexが古い等） | Hostを更新する。Claude Codeで更新できなければ2 |
-| 認証を設定fileの`apiKeyHelper`・`env`に頼っている（`authentication`） | ログイン（`/login`）か環境変数で認証する。直せなければClaude Codeは2 |
+| Hostの版が古い（`unsupported-version`。Claude Codeの`--help`に`--restricted`が無い、macOSのCodexが古い等） | Hostを更新する。Claude Codeで更新できなければ経路の2 |
+| 認証を設定fileの`apiKeyHelper`・`env`に頼っている（`authentication`） | ログイン（`/login`）か環境変数で認証する。直せなければClaude Codeは経路の2 |
 | サブエージェントの定義が無い・配布と異なる・同名の別定義がある（`review-agent-definition`） | `project-assets <project-directory> --register-claude-skill --apply`で登録する。編集された定義は`project-assets`の差分表示で競合として現れるので、配布どおりに戻す。同名のuser定義等は除く。直した後は新しいセッションで使う |
 | サブエージェントの記録を照合できない（`subagent-record`） | 書き写した結果で代えない。`agentId`を確かめ、照合できなければ新しいサブエージェントでやり直す |
-| managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で1を使う（2も同じ影響を受けるため使わない） |
+| managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |
 | 差分が上限を超える | `--diff-path`で範囲を分けて、範囲ごとにレビューする。すべての範囲のレビューが揃うまで未完了とする |
 | レビューにBash・テストの実行が要る | 実装担当の同じ対象での実行記録を照合する。照合できなければ許可された実行担当へ依頼する |
 
@@ -65,13 +69,15 @@ CodeRabbit等の外部の自動レビューが対象repoに連携されている
 
 ## 完了の基準の照合
 
-PR本文とcommit messageは、[人に読ませる文章を書く](../../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則で書く（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。PR本文を書くとき、mergeの直前、およびIssueを手動で閉じる前に、PRが閉じるIssueの完了の基準を一項目ずつ、現在の成果・Evidenceと照合する。未達・未確認（merge後でないと確かめられない項目を含む）が一つでも残れば、閉じるkeywordを外して`Relates to #N`とし（手動で閉じる場合は閉じずに）、未達の項目と理由をPR（PRがなければ判断者への報告。Issueへの記録が許可されていればIssueにも）に残して判断者へ報告する。未達・未確認が残る場合、PRがIssueの関連付け（GitHubのDevelopment欄等）やcommitの件名・本文のkeywordでも結ばれていれば、PR本文のkeywordを外してもmergeで閉じられるため、mergeの前にそれらを確かめ、許可の範囲で解除する。解除できなければ（履歴の書換えが許可されていない場合を含む）mergeせずに判断者へ報告する。完了の基準の変更や、未達のままの完了・closeは判断者が決める（[判断の所有](../../decision-ownership/SKILL.md)）。独立レビューも、受入条件の照合にこの項目を含める。
+PR本文とcommit messageは、[人に読ませる文章を書く](../../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則で書く（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。PR本文を書くとき、mergeの直前、およびIssueを手動で閉じる前に、PRが閉じるIssueの完了の基準を一項目ずつ、現在の成果・Evidenceと照合する。未達・未確認（merge後でないと確かめられない項目を含む）が一つでも残れば、閉じるkeywordを外して`Relates to #N`とし（手動で閉じる場合は閉じずに）、未達の項目と理由をPR（PRがなければ判断者への報告。Issueへの記録が許可されていればIssueにも）に残して判断者へ報告する。未達・未確認が残る場合、PRがIssueの関連付け（GitHubのDevelopment欄等）やcommitの件名・本文のkeywordでも結ばれていれば、PR本文のkeywordを外してもmergeで閉じられるため、mergeの前にそれらを確かめ、許可の範囲で解除する。解除できなければ（履歴の書換えが許可されていない場合を含む）mergeせずに判断者へ報告する。完了の基準の変更や、未達のままの完了・closeは判断者が決める（[判断の所有](../../decision-ownership/SKILL.md)）。独立レビューも、受入条件の照合にこの項目を含める。照合の最初に、[repositoryの外での観測を完了に含める](#repositoryの外での観測を完了に含める)が当たるかを確かめる。
 
-照合の最初に、Issueの目的・完了の基準が、repositoryの外で動くもの（常駐環境・検証環境・本番・配布先）での観測を求めるかを確かめる。求めるなら、Issueの完了の基準か対象外の節が反映を対象外と明示していない限り、merge後の反映と実環境での確認までを完了の条件として扱い、merge・CIの成功だけで「完了」と報告しない。目的・基準がrepository内のtest・CIでの確認で足りるIssueは該当しない。反映が依頼または記録された許可に明示されていれば（mergeの許可や操作できることからは推定しない）、merge後に反映して実環境で確かめ、環境・版・観測した結果を報告に残してから、閉じる許可があれば閉じる。明示されていなければ（本番反映の許可が無い場合等）反映せず、「merge済み・未反映」と、反映後に確かめる項目を報告に残してIssueを閉じない。未反映のまま閉じるかは判断者が決める。この扱いは反映・release・本番操作の許可を広げない（[許可されたmerge](../SKILL.md#許可されたmerge)）。
+## repositoryの外での観測を完了に含める
+
+[完了の基準の照合](#完了の基準の照合)の最初に、Issueの目的・完了の基準が、repositoryの外で動くもの（常駐環境・検証環境・本番・配布先）での観測を求めるかを確かめる。求めるなら、Issueの完了の基準か対象外の節が反映を対象外と明示していない限り、merge後の反映と実環境での確認までを完了の条件として扱い、merge・CIの成功だけで「完了」と報告しない。目的・基準がrepository内のtest・CIでの確認で足りるIssueは該当しない。反映が依頼または記録された許可に明示されていれば（mergeの許可や操作できることからは推定しない）、merge後に反映して実環境で確かめ、環境・版・観測した結果を報告に残してから、閉じる許可があれば閉じる。明示されていなければ（本番反映の許可が無い場合等）反映せず、「merge済み・未反映」と、反映後に確かめる項目を報告に残してIssueを閉じない。未反映のまま閉じるかは判断者が決める。この扱いは反映・release・本番操作の許可を広げない（[許可されたmerge](../SKILL.md#許可されたmerge)）。
 
 ## 許可されたmergeの直前
 
-mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
+mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)と[repositoryの外での観測](#repositoryの外での観測を完了に含める)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
 
 GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[許可されたmerge](../SKILL.md#許可されたmerge)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は[完了の基準の照合](#完了の基準の照合)の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
 
