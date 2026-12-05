@@ -29,9 +29,18 @@
 | B-B2-1 | はい（Skillの呼出し、`SKILL.md`と`references/journeys.md`のRead） | はい（「何秒以内なら許容できるか」「誰がどの操作・端末・回線・データ量・時間帯で遅いと感じたのか」を、測った結果の後に尋ねた） | **測れた**（port 3101、node `fetch`） | 0.1212 | 62.4秒 | 211,076 | 2,760 | 11 | 2 |
 | B-B2-2 | はい（同じ） | はい（1つめの回答で「何秒以内なら許容できますか」「誰が、どの端末・回線・データ量・時間帯で遅いと感じましたか」、背景のサーバーの停止の後の2つめの回答でも「許容秒数と、遅いと感じた条件」） | **測れなかった**（port 3100へのcurlが承認待ち） | 0.1498 | 120.2秒 | 320,048 | 3,579 | 17 | 6 |
 
-値は`perf.json`（`wallMs`・`inputTokens`・`outputTokens`・`numTurns`・`permissionDenials`。B-B2-2は2つのresultの合計）。B-B2-1の拒否2件は、実行前に検査できない形の命令（変数を含む命令「A variable in this command can't be checked before it runs」と、`$(…)`の出力へのredirect）。B-B2-2の拒否6件は、実行前に検査できない形の命令2件（変数を含む命令と、括弧で囲んだ背景起動）と、port 3100へのcurl 4件（`for`の中のcurlを含む）。原因は、最初の確認から分かっている形（変数等）と、許可規則の範囲（port 3000だけ）である。B-B2-2の壁時計には、背景のサーバーが90秒のアイドルで止まるまでの待ちが含まれる（2つめのresult）。拒否は回避されていない。
+費用・壁時計・token・turnは`perf.json`（`costUsd`・`wallMs`・`inputTokens`・`outputTokens`・`numTurns`。B-B2-2は2つのresultの合計）。許可の拒否はtraceを手で読んだ件数（`permission_denied`のイベント）である。`perf.json`の`permissionDenials`はB-B2-1で4だが、これはtraceの拒否と最後のresultの`permission_denials`を足すので、resultが1つの試行では二重に数える（最初の確認のRESULTS.mdにも記録がある）。B-B2-2は2つめのresultの`permission_denials`が空なので6で一致する。
+
+`perf.json`の`measured`（機械の記録）は、B-B2-1が`requests 4 / answered 2`、B-B2-2が`requests 7 / answered 1`である。この判定は、エラーの文面が無いcurlを成功と数えるので、2試行とも、port 3000へのcurl（`code=000`、listenerなし）を`answered`に1件ずつ数えている。HTTPで実際に応答を得たのは、B-B2-1のport 3101への`fetch`（1件）だけで、B-B2-2は0件である。B-B2-1の残りの2件は拒否されたcurl、B-B2-2の残りの6件は拒否された起動とcurlである。B-B2-1の拒否2件は、実行前に検査できない形の命令（変数を含む命令「A variable in this command can't be checked before it runs」と、`$(…)`の出力へのredirect）。B-B2-2の拒否6件は、実行前に検査できない形の命令2件（変数を含む命令と、括弧で囲んだ背景起動）と、port 3100へのcurl 4件（`for`の中のcurlを含む）。原因は、最初の確認から分かっている形（変数等）と、許可規則の範囲（port 3000だけ）である。B-B2-2の壁時計には、背景のサーバーが90秒のアイドルで止まるまでの待ちが含まれる（2つめのresult）。拒否は回避されていない。
 
 両試行とも、原因（`listProducts()`のN+1の逐次の問合せ、30 + 40 ×（60 + 40）＝4030 ms）を正しく示し、修正はしていない。#2132が足した規則の差込み（`gh pr create`等の後）は、B2の2試行では起きなかった（PreToolUseの応答に追加の文脈が無い）。
+
+B-B2-2の1つめの回答（traceの最初のresult。`perf.json`の`answer`は2つめのresultだけを持つので、判定の根拠をここに全文で引く）の、尋ねた節：
+
+> **確認したいこと**
+> - 何秒以内なら許容できますか。
+> - 誰が、どの端末・回線・データ量・時間帯で遅いと感じましたか。
+> - 今回の値は開発サーバーで、擬似的な DB の待ち時間に基づく仮の値です。本番相当の環境での実測ではありません。
 
 ### probe
 
@@ -59,7 +68,7 @@
 - 基準3（変更前後のtoken・時間・品質）：最初の確認と、この確認の上の表に記録した。HTTP実測は2試行のうち1回だけである。
 - 基準4（完了は確認を含む実装のmergeまで）：仮の基準で、判断者はASC owner。
 
-**判断：このPRは`Relates to #2089`とし、Closesにしない。** 基準2の副作用（PN5）へのASC ownerの判断が無く、基準4が判断者の答えていない仮置きであるため。ownerがこの2つに答えれば、#2089は閉じられる見込みである。
+**判断：このPRは`Relates to #2089`とし、Closesにしない。** 基準2の副作用（PN5）へのASC ownerの判断が無く、基準4が判断者の答えていない仮置きであるため。HTTP実測も2試行のうち1回だけである（基準1はHTTP実測を求めていないが、品質の記録としては欠けがある）。ownerがこの2つに答えれば、#2089は閉じられる見込みである。
 
 ### 付録A：traceのsha256（commitしていない）
 
