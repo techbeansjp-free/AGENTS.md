@@ -33,3 +33,11 @@ test('#2089 a listed event that never fired is reported; an unlisted non-Session
   assert.equal(hookOwnership([resp('PreToolUse', 'PreToolUse:Write')], ['PreToolUse', 'SessionStart']).fired, false);
   assert.equal(hookOwnership([resp('Stop', 'Stop')], ['SessionStart']).otherEvents.length, 1);
 });
+
+test('#2089 allowHooks: an event the cell allows is its own without having to fire', () => {
+  const post = [resp('PostToolUse', 'PostToolUse:Write')];
+  assert.equal(hookOwnership(post, [], []).otherEvents.length, 1);
+  assert.equal(hookOwnership(post, ['PreToolUse'], ['PostToolUse']).otherEvents.length, 0);
+  assert.equal(hookOwnership(post, ['PreToolUse'], ['PostToolUse']).fired, false, 'expectHooks still must fire');
+  assert.equal(hookOwnership([], [], ['PostToolUse']).fired, true);
+});

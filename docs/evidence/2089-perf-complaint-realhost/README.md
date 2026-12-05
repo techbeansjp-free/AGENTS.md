@@ -41,7 +41,7 @@ sandboxは通信を`api.anthropic.com`だけに限る。開発サーバーの起
 
 ## 共通の仕組みの変更（1か所）
 
-`shared-harness/probe-check.mjs`のhookの検査（`hookMatchesCondition`・`noForeignHooks`・`expectedHooksFired`）は、「どの条件にもSessionStartのhookが無い」前提で書かれていた。v0.5.288以降の既定の導入は`resume-context`をSessionStartへ登録するので、#2104の試行2のprobeがこの検査で不合格になった（PR #2110）。`cells.<id>.expectHooks`に挙げたeventは、名前にtoolが付いていても（`PreToolUse:Write`、`SessionStart:startup`）その条件自身のhookとして数え、挙げていないSessionStartの応答は従来どおり数える（`hookOwnership`、試験`test/pr2089.test.mjs`）。この設定の両cellは`expectHooks: ["PreToolUse","SessionStart"]`。共通の仕組みの固定のmodule（`probe-check`）が変わるので、他の測定済みの設定の`fixation.mjs check`は差を示す（共通の仕組みのREADMEの#1845の節のとおり）。
+`shared-harness/probe-check.mjs`のhookの検査（`hookMatchesCondition`・`noForeignHooks`・`expectedHooksFired`）は、「どの条件にもSessionStartのhookが無い」前提で書かれていた。v0.5.288以降の既定の導入は`resume-context`をSessionStartへ登録するので、#2104の試行2のprobeがこの検査で不合格になった（PR #2110）。`cells.<id>.expectHooks`に挙げたeventは、名前にtoolが付いていても（`PreToolUse:Write`、`SessionStart:startup`）その条件自身のhookとして数え、挙げていないSessionStartの応答は従来どおり数える（`hookOwnership`、試験`test/pr2089.test.mjs`）。この設定の両cellは`expectHooks: ["PreToolUse","SessionStart"]`（probeで必ず応答する）と`allowHooks: ["PostToolUse"]`（その版のspec-checkのhook。書込みが成功したときだけ応答するので、応答しなくてもよい）。共通の仕組みの固定のmodule（`probe-check`）が変わるので、他の測定済みの設定の`fixation.mjs check`は差を示す（共通の仕組みのREADMEの#1845の節のとおり）。
 
 ## 予算と停止
 

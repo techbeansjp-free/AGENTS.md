@@ -105,6 +105,9 @@
    "expectHooks": [
     "PreToolUse",
     "SessionStart"
+   ],
+   "allowHooks": [
+    "PostToolUse"
    ]
   },
   "B": {
@@ -115,10 +118,13 @@
    "expectHooks": [
     "PreToolUse",
     "SessionStart"
+   ],
+   "allowHooks": [
+    "PostToolUse"
    ]
   }
  },
- "cellsNote": "Both cells are the default install of their release; nothing is adopted or added by the cell.",
+ "cellsNote": "Both cells are the default install of their release; nothing is adopted or added by the cell. expectHooks: the release's PreToolUse (edit-context) and SessionStart (resume-context) hooks must fire in the probe; allowHooks: its PostToolUse (spec-check) hook is also the cell's own, but answers only when a write succeeds (probe-check.mjs hookOwnership).",
  "fixtures": {
   "W": null,
   "R": null,
