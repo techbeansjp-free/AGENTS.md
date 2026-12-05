@@ -55,4 +55,4 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 - 対応：（1）`probeUsd`を0.5に上げた。（2）`conditions.json`の`probePromptSuffix`（新しい任意の鍵。無ければprobeの文は従来のまま。`shared-harness/run-trial.mjs`の`probePrompt`）で、probeの最初の行に「予算や残りの費用に触れて止めたり省いたりせず、操作をすべて実行し、回答は短く書く」旨を足した。他の設定は鍵が無いので変わらない（`probeNote`は既存の説明用の鍵なので使わない）。
 - 状態の場所：`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`。runs rootの`/var/tmp/r2104t2`は`/var/tmp/r2104t2-attempt2`へ移した（消していない）。1回目の固定は`results/fixation-superseded-2.json`へ移した。
 
-再実行2の固定（`results/fixation.json`）：fixedAtCommit `493623628f65c6302178387dbccc180282fc4d5d`、台帳id ``、`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`。dry run（モデルなし）全check合格、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。probe実行の前に、probeの文の第1行を`probePrompt`で確かめた（注記が付く）。
+再実行2の固定（`results/fixation.json`）：fixedAtCommit `493623628f65c6302178387dbccc180282fc4d5d`、台帳id `ad7bd52a-0f6f-477d-b036-6decb5d84d3c`、`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`。dry run（モデルなし）全check合格、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。probe実行の前に、probeの文の第1行を`probePrompt`で確かめた（注記が付く）。
