@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2125 C1の準備と計画（3回目）。v0.5.304（SessionStartのhookがdelegation-checkを自分で実行して判定を差し込む。#2135でAUTHORIZEDの本文に「そのPRで直せない」の定義と「許可済みで…直すか起票かを聞いて終えない」を足した。#2132の入口の規則の再送もある）で、本物の/compactの後に起票を求めない依頼を送り、Agentが聞かずに起票するかを実Host（Claude Code、sonnet）で1回測る。probeを1回→C1を1回、最初の非合格で止める。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた）。予算は10 USD枠の残り約1.032（止める線0.95） -->
+<!-- evidence-summary: #2125 C1（3回目、v0.5.304、#2135の行動文の後）：probeが42件中41件で不合格（markerTag 2125v304がprobeのworktree-createにIssue番号として渡り、期待と別の理由で止まった。計画の誤り）、C1は未実施。費用0.3060 USD、10 USD枠の累計約9.274・残り約0.726。再試行はしていない。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（3回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)。
