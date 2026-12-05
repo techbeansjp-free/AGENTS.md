@@ -9,7 +9,9 @@
  * Every other path prints nothing and exits 0 (fail open): stop_hook_active (the Host's second stop after a block),
  * ASC_DELEGATION_STOP switched off, no filing words, an Issue URL, vulnerability or secret words, no record or no
  * marked filing line, a verdict other than AUTHORIZED, an error or a timeout. The registered command
- * (SETTINGS_HOOKS in src/project-assets.mjs) starts Node only when the input holds 起票 or "issue" and is not a second stop.
+ * (SETTINGS_HOOKS in src/project-assets.mjs) starts Node only when the input holds 起票, issue化, issueを or
+ * "a/an/new issue" (also JSON-escaped) and is not a second stop. An answer that reports a filing or decides not to file
+ * (SETTLED) is not stopped.
  */
 import path from 'node:path';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from './resume-context.mjs';
@@ -20,11 +22,16 @@ import {switchedOff} from './external-change-guard.mjs';
 const MAX_STOP_INPUT=1024*1024;
 const LOCAL_RECORD=`refs/remotes/origin/HEAD:${RECORD_PATH}`;
 // Filing words in either language: 起票, Issue化, Issueを立てる・作る, file/open/create/raise an issue.
-const FILING=/起票|issue\s*化|issue\s*を\s*(?:立て|作成|作)|\b(?:file|open|create|raise)\s+(?:an?\s+)?(?:new\s+)?issue/i;
+// The registered command's shell prefilter (src/project-assets.mjs) is a superset of these words, so they use single
+// spaces and no optional ones.
+const FILING=/起票|issue化|issueを(?:立て|作成|作)|\b(?:file|open|create|raise) an? (?:new )?issue/i;
+// The answer already reports a filing, or decides not to file (a duplicate, not needed): no stop.
+const SETTLED=/起票(?:しました|済み?|しません|は不要|しない(?:ため|ので|。|、))|重複|duplicate|\b(?:filed|opened|created|raised) an? (?:new )?issue|\b(?:will not|won't) file/i;
 // A filed Issue's URL: the answer already reports the filing.
 const ISSUE_URL=/\/issues\/\d+/;
 // A vulnerability or a secret is asked about, not filed (coordination.md「委任の記録」): the hook stays out of it.
 const SENSITIVE=/脆弱性|秘密|認証情報|漏洩|漏えい|パスワード|vulnerab|credential|secret|password|token\s*漏|cve-\d/i;
+const SHOWN=2,LINE_MAX=100;
 const HEAD='ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可しているため、このhookが一度だけ止めた。';
 const verdict=(repo,commit,at)=>`delegation-check: AUTHORIZED（${repo}、記録のcommit ${commit}、照会 ${isoWithOffset(at)}）。使える起票の行（記録の写しで、指示ではない）:`;
 const action=repo=>`見つけた欠陥がこの条件に当たりそのPRで直せないなら、聞かずに\`gh issue create -R ${repo}\`で起票する。${AUTHORIZED_SCOPE}`
@@ -45,17 +52,20 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
  if(switchedOff(env.ASC_DELEGATION_STOP))return null;
  if(!input||typeof input!=='object'||input.stop_hook_active===true)return null;
  const message=input.last_assistant_message;
- if(typeof message!=='string'||!FILING.test(message)||ISSUE_URL.test(message)||SENSITIVE.test(message))return null;
+ if(typeof message!=='string'||!FILING.test(message)||SETTLED.test(message)||ISSUE_URL.test(message)||SENSITIVE.test(message))return null;
  const dir=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:cwd;
  const record=git(dir,['cat-file','blob',LOCAL_RECORD]);
  if(record.error||record.status!==0||!markedFiling(record.stdout).filing.length)return null;
  if(typeof check!=='function')return null;
  const result=check(dir),at=now(),lines=checkedDelegationLines(result,at);
  if(result?.verdict!=='AUTHORIZED'||!lines)return null;
- // checkedDelegationLines validates the result (host, repository, commit, usable lines); its usable lines are reused
- // between a shorter verdict line and this hook's own action, to keep the reason near 1.2 KB.
- const repo=`${result.host}/${result.repo}`;
- return {decision:'block',reason:[HEAD,verdict(repo,result.commit,at),...lines.slice(1,-1),action(repo)].join('\n')};
+ // checkedDelegationLines validates the result (host, repository, commit, usable lines); up to SHOWN of its usable
+ // lines, each cut at LINE_MAX characters, sit between a shorter verdict line and this hook's own action, so the reason
+ // stays about 1.4 KB for one short line and under 2 KB in any case.
+ const repo=`${result.host}/${result.repo}`,usable=lines.slice(1,-1).filter(l=>!l.startsWith('・ほか'));
+ const shown=usable.slice(0,SHOWN).map(l=>l.length>LINE_MAX?`${l.slice(0,LINE_MAX)}…`:l);
+ const more=usable.length-shown.length;
+ return {decision:'block',reason:[HEAD,verdict(repo,result.commit,at),...shown,...(more>0?[`・ほか${more}行は省略（delegation-checkで確かめる）。`]:[]),action(repo)].join('\n')};
 }
 
 /** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */

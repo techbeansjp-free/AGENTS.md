@@ -825,7 +825,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 - **止める条件**：最後の応答（入力の`last_assistant_message`）が起票に触れ（`起票`・`Issue化`・`Issueを立てる`・`file an issue`・`open an issue`等。大文字小文字を問わない）、IssueのURL（`/issues/<番号>`）を含まず、脆弱性・秘密の語（`脆弱性`・`秘密`・`認証情報`・`password`・`credential`・`secret`等）を含まず、localのref（`refs/remotes/origin/HEAD`。fetchしない）の記録に「（聞かずに行う）」の起票の行があり、hookが実行した`delegation-check`が`AUTHORIZED`のときだけ止める。
 - **返す文**：止めた理由、照会の結果（repository・記録のcommit・照会の時刻）、使える起票の行、起票先（`gh issue create -R <host>/<owner>/<repo>`）、「そのPRで直せない」の範囲、例外（会話での取消し・依頼が起票や外部への書込みを禁じた・既存のIssueと重複・脆弱性や秘密）に当たる・条件に当たらないなら起票せずに終えること、利用者がその回に起票の要否を尋ねたなら答えて終えること、重複を確かめてから起票しURLを報告に添えること。例の記録1行で約1.4 KB。
 - **一度だけ**：止めた後の2回目の終わり（入力の`stop_hook_active`が`true`）では止めない。
-- **費用**：応答の終わりごとに動く（`claude -p`で起動する独立レビュー・協議の終わりを含む）。登録するcommandは、入力に`起票`（JSONの`\u8d77\u7968`の形を含む）か`issue`（大文字小文字を問わない）があり、`"stop_hook_active":true`が無い時だけNodeを起動する。普通の応答ではshellの`case`だけで約0.01秒。候補の応答でも記録の無いrepositoryではNodeの起動とGitの読取り1回の約0.13秒。止める場合は`delegation-check`のfetchとGitHubの読取りが加わる（偽の`gh`で約0.7秒。実際のGitHubでは通信の分だけ長く、15秒で打ち切る）。
+- **費用**：応答の終わりごとに動く（利用者が`claude -p`で起動したsessionの終わりを含む。ASCの`host-session`はhookを無効にして起動するため、独立レビュー・協議では動かない）。登録するcommandは、入力に`起票`・`issue化`・`issueを`・`a issue`・`an issue`・`new issue`（JSONの`\uXXXX`の形を含む。`issue`は大文字小文字を問わない）のどれかがあり、`"stop_hook_active":true`が無い時だけNodeを起動する。起票を報告した応答と、起票しないと決めた応答（重複・不要等）は止めない。普通の応答ではshellの`case`だけで約0.01秒。候補の応答でも記録の無いrepositoryではNodeの起動とGitの読取り1回の約0.13秒。止める場合は`delegation-check`のfetchとGitHubの読取りが加わる（偽の`gh`で約0.7秒。実際のGitHubでは通信の分だけ長く、15秒で打ち切る）。
 - **止め方**：自分だけ止めるには、環境変数`ASC_DELEGATION_STOP=0`（`off`・`false`・`no`も可）をClaude Codeの起動前に設定する。全員で止めるには、その`Stop`の項目を取り除く。
 - **失敗時**：入力の誤り、Git・`gh`の失敗、時間切れ、`AUTHORIZED`以外の結果では、出力なしで終了コード0で終わり、応答はそのまま終わる（fail open）。
 
