@@ -803,8 +803,8 @@ test('every relative link of the installed asc Skill and its managed-runtime cop
  const skill=fs.readFileSync(path.join(f.work,'.agent-skill-chain/skills/asc/SKILL.md'),'utf8');
  assert(skill.includes('](../../templates/specs/00_利用案内.md#書き方)'));assert(!skill.includes('../../v05/templates/specs/'));
 });
-// #2092: the embedded ASC entry. This release proves it and still writes the relay, so the release that writes it can
-// be rolled back to this one by the ordinary procedure.
+// #2092: the embedded ASC entry. Stage 1 (#2095) proved it while writing the relay; stage 2 writes it (the relay stays
+// proven, so an earlier release's relay is updated and this release can be rolled back to stage 1 by the ordinary procedure).
 const ascEntries=['.claude/skills/asc/SKILL.md','.agents/skills/asc/SKILL.md'],ascCopy='.agent-skill-chain/skills/asc/SKILL.md';
 // The relay body of the asc entry written before #2092 stage 2 (still proven as an owned preimage).
 const ASC_RELAY='\n[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)を読み、指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n';
@@ -847,6 +847,16 @@ test('#2092 stage 2: the asc entries carry the body; an unedited relay entry of 
  assert.equal(projectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);
  for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),embedded);
  assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).changes,[]);
+ const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
+ for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
+});
+test('#2092 stage 2: a body the generator refuses keeps the relay; the embedded entry is updated to it, and uninstall removes it',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ fs.appendFileSync(path.join(f.pkg,'skills/asc/SKILL.md'),'\n$ARGUMENTS\n');
+ const update=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(update.applied,true);assert.deepEqual(update.conflicts,[]);
+ const copy=fs.readFileSync(path.join(f.work,ascCopy),'utf8');assert.equal(embeddedAscEntry(Buffer.from(copy)),null);
+ const relay=copy.slice(0,copy.indexOf('\n---\n')+5)+ASC_RELAY;
+ for(const entry of ascEntries)assert.equal(fs.readFileSync(path.join(f.work,entry),'utf8'),relay,entry);
  const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
  for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
 });

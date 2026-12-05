@@ -228,7 +228,10 @@ function catalog(packageRoot,hosts){
  }
  // #2092 stage 2: the asc entry carries the project copy's body (generator v1), so Skill(asc) delivers it without a second
  // read; the relay stays when the body holds a form v1 does not rebase. Releases from #2095 on prove both forms.
- const ascEntry=hosts.length&&skillNames.includes('asc')?embeddedAscEntry(assets.get(prefix+'skills/asc/SKILL.md')):null;
+ // A body the generator rejects (a reference that leaves the distribution) also keeps the relay, never stopping install
+ // or uninstall.
+ let ascEntry=null;
+ if(hosts.length&&skillNames.includes('asc'))try{ascEntry=embeddedAscEntry(assets.get(prefix+'skills/asc/SKILL.md'));}catch{ascEntry=null;}
  for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,name==='asc'&&ascEntry?ascEntry:entryBytes(name,metadata.get(name)));
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
