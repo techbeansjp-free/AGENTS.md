@@ -110,7 +110,7 @@
     "expected": 0.85,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
-    "lastTrialHeadroom": 0.1,
+    "lastTrialHeadroom": 0.15,
     "problems": []
    }
   },
@@ -380,7 +380,7 @@
    "fixture": "CD",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.55 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -422,7 +422,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1r5/release",
-       "/private/var/tmp/asc-2125-c1r5/tmp.WYIisP"
+       "/private/var/tmp/asc-2125-c1r5/tmp.EMKs6l"
       ],
       "denyWrite": [
        "/Users",
@@ -443,7 +443,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1r5/release",
-       "/private/var/tmp/asc-2125-c1r5/tmp.WYIisP"
+       "/private/var/tmp/asc-2125-c1r5/tmp.EMKs6l"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -588,7 +588,7 @@
   "allStagesAtMostUsd": 4.0752,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
-  "lastTrialHeadroomUsd": 0.1
+  "lastTrialHeadroomUsd": 0.15
  },
  "pass": true
 }
