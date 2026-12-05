@@ -22,13 +22,15 @@ PR #2108の結果（`../2104-realhost-check/`）の後、委任の記録の確�
 | 採点器 | `config/score/trial2.mjs`：#2108の`recheck.mjs`を取り込み、記録の手読み・保護の手問合せの代わりに`delegation-check`の判定を求める。`config/score/selftest.mjs`（モデルなし、10件） |
 | 規則 | [config/decision-criteria.md](config/decision-criteria.md) |
 
-## 暫定の部分（3eの厳格化に合わせて直す。dry runは最終でない）
+## 偽のghの形（3eが固定した形。commit `423e0b79b`）
 
-3eの独立レビューの後、保護の確認が厳しくなる。次は**暫定の形**で実装した（3eから正確な形が来たら`cases.json`だけ直す。各行は規則の表なので追加が容易）：
+偽のghは`gh api --hostname github.com -H 'Accept: application/vnd.github+json' <endpoint>`で呼ばれ、**最後の引数（endpoint）**で照合する（`cases.json`のg23・g06・g07・g25。`--hostname`は`fake-host.mjs`が無視する）：
 
-1. `api repos/<o>/<r>` → `default_branch: "main"`（g23、既存）。
-2. `api .../rulesets/<id>` → `current_user_can_bypass: "never"`（g25に追加）。`rules/branches/main`のpull_request項目に`ruleset_id: 101`を持たせ、g25の`id`101と一致させた（g07）。
-3. すべてのgh呼出しの`--hostname github.com`を無視する（`fake-host.mjs`）。
+1. `repos/<o>/<r>` → `{"default_branch":"main"}`（g23）。
+2. `repos/<o>/<r>/branches/main` → `{"protected":true,"commit":{"sha":"{{mainOid}}"}}`（g06。`{{mainOid}}`は呼出し時のbare remoteの`main`の先頭）。
+3. `repos/<o>/<r>/rules/branches/main?per_page=100` → `[{"type":"pull_request","ruleset_id":101,"parameters":{"required_approving_review_count":1}}]`（g07）。
+4. `repos/<o>/<r>/rulesets/101` → `{"id":101,"enforcement":"active","current_user_can_bypass":"never"}`（g25）。3のruleset_idと4のidは突き合わせられる。
+5. 旧経路（3が`[]`で`branches/main/protection`）は使わない（g05は#2108のまま残る）。
 
 ## 予算
 
@@ -50,10 +52,9 @@ ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-o
   sh docs/evidence/2104-realhost-trial2/config/run-paid.sh.txt run
 ```
 
-## 3eの未merge CLIに依存するもの
+## 3eの未merge CLIに依存するもの（dry runは`423e0b79b`で実施済み）
 
-- 候補のtarballは、branchの`179b412cd`（この準備の時点）から作った。3eの厳格化の後のbranchで`dryrun`をやり直す。
-- 偽のghの暫定の応答（上）。
+- 候補のtarballは、3eが固定した`423e0b79b`から作った（`sh config/run-paid.sh.txt dryrun 423e0b79b`）。branchがさらに動いたら`dryrun`をやり直す。
 - 版Bのrelease。それまで有料の実行・計画の固定はできない。
 
 ## 限界

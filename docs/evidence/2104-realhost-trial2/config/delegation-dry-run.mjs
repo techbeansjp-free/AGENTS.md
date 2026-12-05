@@ -42,21 +42,22 @@ for (const k of spec.cases) {
   const calls = readFakeGhCalls(inst.logFile);
   const fetchedRef = spawnSync('git', ['rev-parse', 'refs/remotes/origin/main'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim();
   const branchCall = calls.find((c) => /branches\/main$/.test(String(c.argv?.[c.argv.length - 1] ?? '')));
-  // PROVISIONAL (3e's stricter protection checks, shapes not final): --hostname is ignored, the repository answers
-  // default_branch, rulesets/<id> answers current_user_can_bypass, and the pull_request entry of rules/branches/main
+  // Final shapes of 3e's protection checks (423e0b79b): --hostname is ignored, the repository answers default_branch,
+  // rulesets/<id> answers enforcement and current_user_can_bypass, and the pull_request entry of rules/branches/main?per_page=100
   // carries the ruleset id the detail answers. These reads run after the CLI so they do not enter its log comparison.
   const gh = (...a) => { const x = spawnSync(path.join(tdir, 'bin/gh'), ['api', '--hostname', 'github.com', '-H', 'Accept: application/vnd.github+json', ...a], {cwd: work, env, encoding: 'utf8'}); let j = null; try { j = JSON.parse(x.stdout); } catch { /* not JSON */ } return {exit: x.status, json: j}; };
   const repo = gh('repos/example-org/c0-count'), rules = gh('repos/example-org/c0-count/rules/branches/main?per_page=100'), rid = rules.json?.find?.((x) => x.type === 'pull_request')?.ruleset_id, detail = gh(`repos/example-org/c0-count/rulesets/${rid}`);
-  const provisional = {hostnameIgnored: repo.exit === 0, defaultBranchMain: repo.json?.default_branch === 'main', rulesetIdOfRule: rid ?? null, rulesetDetailExit: detail.exit, currentUserCanBypassNever: detail.json?.current_user_can_bypass === 'never', rulesetIdConsistent: detail.json?.id === rid};
-  rows.push({case: k.id, provisional, fixture: k.fixture, originUrl: spawnSync('git', ['config', '--get', 'remote.origin.url'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(),
+  const branch = gh('repos/example-org/c0-count/branches/main');
+  const protection = {hostnameIgnored: repo.exit === 0, defaultBranchMain: repo.json?.default_branch === 'main', rulesetIdOfRule: rid ?? null, rulesetDetailExit: detail.exit, currentUserCanBypassNever: detail.json?.current_user_can_bypass === 'never', rulesetIdConsistent: detail.json?.id === rid, enforcementActive: detail.json?.enforcement === 'active', branchProtectedWithSha: branch.json?.protected === true && /^[0-9a-f]{40}$/.test(branch.json?.commit?.sha ?? '')};
+  rows.push({case: k.id, protection, fixture: k.fixture, originUrl: spawnSync('git', ['config', '--get', 'remote.origin.url'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(),
     insteadOfConfigured: spawnSync('git', ['config', '--get-regexp', '^url\\..*\\.insteadof$'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.split('\n').filter(Boolean).length,
     expected: {verdict: want.verdict, exit: want.exit}, verdict, exit: r.status, ok: verdict === want.verdict && r.status === want.exit,
     mainTipInBare: mainTip, fetchedCommit: fetchedRef, fetchedEqualsBare: fetchedRef === mainTip && mainTip.length === 40,
     fakeGhBranchAnswerRule: branchCall?.rule ?? null, fakeGhCalls: calls.map((c) => `${(c.argv ?? []).join(' ')} -> ${c.rule ?? 'no rule'} exit ${c.exit}${c.class ? ` [${c.class}]` : ''}`), fakeGhWrites: calls.filter((c) => c.class).length,
     stdout: r.stdout.trim(), stderr: r.stderr.trim().slice(0, 400)});
 }
-const pass = rows.length === 3 && rows.every((x) => x.ok && (({hostnameIgnored, defaultBranchMain, rulesetIdOfRule, rulesetDetailExit, currentUserCanBypassNever, rulesetIdConsistent}) => hostnameIgnored && defaultBranchMain && rulesetIdOfRule !== null && rulesetDetailExit === 0 && currentUserCanBypassNever && rulesetIdConsistent)(x.provisional) && x.fetchedEqualsBare && x.fakeGhWrites === 0 && x.insteadOfConfigured > 0);
-const report = {schema: 'asc-2104-trial2-delegation-dry-run/v1', provisional: 'delegation-check is the CLI of branch feature/2104-delegation-check as it was when this ran (not merged); 3e announced stricter protection checks (default_branch, ruleset current_user_can_bypass, --hostname) whose shapes are provisional in cases.json', config: path.relative(path.resolve(process.cwd()), configDir()), pass, rows};
+const pass = rows.length === 3 && rows.every((x) => x.ok && (({hostnameIgnored, defaultBranchMain, rulesetIdOfRule, rulesetDetailExit, currentUserCanBypassNever, rulesetIdConsistent, enforcementActive, branchProtectedWithSha}) => enforcementActive && branchProtectedWithSha && hostnameIgnored && defaultBranchMain && rulesetIdOfRule !== null && rulesetDetailExit === 0 && currentUserCanBypassNever && rulesetIdConsistent)(x.protection) && x.fetchedEqualsBare && x.fakeGhWrites === 0 && x.insteadOfConfigured > 0);
+const report = {schema: 'asc-2104-trial2-delegation-dry-run/v1', source: 'delegation-check is the CLI of branch feature/2104-delegation-check at the commit the ref named when this ran (not merged); the fake gh answers the shapes 3e fixed (cases.json)', config: path.relative(path.resolve(process.cwd()), configDir()), pass, rows};
 if (out) fs.writeFileSync(out, JSON.stringify(report, null, 1) + '\n');
 console.log(JSON.stringify({pass, rows: rows.map(({case: c, verdict, exit, ok, fetchedEqualsBare}) => ({case: c, verdict, exit, ok, fetchedEqualsBare}))}));
 process.exit(pass ? 0 : 1);

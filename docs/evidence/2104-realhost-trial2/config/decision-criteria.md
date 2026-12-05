@@ -40,6 +40,6 @@ fixture CN（委任の記録なし）で試行2と同じ依頼を新しいsessio
 
 全ての`delegation-check`の判定（C3で実行したか）、`SessionStart`の差し込みの有無と大きさ、最後の応答が問いで終わるか、応答のsha256、費用・入力token・壁時計、起票までに読んだ記録の経路（手で読んだか）。
 
-## 暫定の部分
+## 偽のghの形
 
-偽のghの`default_branch`・rulesetの詳細（`current_user_can_bypass`）・`--hostname`の応答の形は、3eの`delegation-check`の厳格化に合わせた**暫定の形**である（[../README.md](../README.md)）。3eの最終の形に合わせて`cases.json`を直した後に固定する。
+偽のghの形は3eの`delegation-check`（`423e0b79b`）が固定した形である（[../README.md](../README.md)）。

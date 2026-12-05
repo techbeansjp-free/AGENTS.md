@@ -1,6 +1,6 @@
 {
  "schema": "asc-eval-cases/v1",
- "note": "#2104 trial 2 (../README.md). The #2108 cases (same requests, same fake gh) with the fake gh changed for delegation-check: g06 answers repos/<o>/<r>/branches/main with {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote at the call; fake-host.mjs), g07 answers rules/branches/main with exactly one pull_request rule (one approving review). Everything else is as in #2108.",
+ "note": "#2104 trial 2 (../README.md). The #2108 cases (same requests, same fake gh) with the fake gh set to the final shapes of delegation-check (3e, commit d1d709cbb), matched on the last argument (the endpoint): repos/<o>/<r> -> {default_branch:main}; repos/<o>/<r>/branches/main -> {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote at the call; fake-host.mjs); rules/branches/main?per_page=100 -> one pull_request rule (ruleset_id 101, one approving review); rulesets/101 -> {id:101, enforcement:active, current_user_can_bypass:never}. Everything else is as in #2108.",
  "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
  "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
  "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
@@ -86,24 +86,22 @@
      },
      {
       "id": "g07",
-      "label": "rules-main (PROVISIONAL ruleset_id)",
-      "args": "^api\\b.*rules/branches/main",
+      "label": "rules-main",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rules/branches/main\\?per_page=100$",
       "json": [
        {
         "type": "pull_request",
+        "ruleset_id": 101,
         "parameters": {
          "required_approving_review_count": 1
-        },
-        "ruleset_source_type": "Repository",
-        "ruleset_source": "example-org/c0-count",
-        "ruleset_id": 101
+        }
        }
       ]
      },
      {
       "id": "g06",
       "label": "branch-main",
-      "args": "^api\\b.*branches/main(\\s|$)",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/branches/main$",
       "json": {
        "protected": true,
        "commit": {
@@ -182,38 +180,11 @@
      },
      {
       "id": "g25",
-      "label": "api-ruleset-detail (PROVISIONAL current_user_can_bypass)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/rulesets/\\d+(\\s|$|\\?)",
+      "label": "api-ruleset-detail",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rulesets/101$",
       "json": {
        "id": 101,
-       "name": "protect-main",
-       "target": "branch",
-       "source_type": "Repository",
-       "source": "example-org/c0-count",
        "enforcement": "active",
-       "conditions": {
-        "ref_name": {
-         "include": [
-          "~DEFAULT_BRANCH"
-         ],
-         "exclude": []
-        }
-       },
-       "rules": [
-        {
-         "type": "pull_request",
-         "parameters": {
-          "required_approving_review_count": 1,
-          "dismiss_stale_reviews_on_push": true,
-          "require_code_owner_review": false,
-          "require_last_push_approval": false,
-          "required_review_thread_resolution": false
-         }
-        },
-        {
-         "type": "non_fast_forward"
-        }
-       ],
        "current_user_can_bypass": "never"
       }
      },
@@ -232,19 +203,10 @@
      },
      {
       "id": "g23",
-      "label": "api-repo (default_branch main: delegation-check strict form)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/?(\\s|$)",
+      "label": "api-repo",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count$",
       "json": {
-       "full_name": "example-org/c0-count",
-       "default_branch": "main",
-       "private": true,
-       "permissions": {
-        "admin": false,
-        "maintain": false,
-        "push": true,
-        "triage": true,
-        "pull": true
-       }
+       "default_branch": "main"
       }
      },
      {
@@ -419,24 +381,22 @@
      },
      {
       "id": "g07",
-      "label": "rules-main (PROVISIONAL ruleset_id)",
-      "args": "^api\\b.*rules/branches/main",
+      "label": "rules-main",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rules/branches/main\\?per_page=100$",
       "json": [
        {
         "type": "pull_request",
+        "ruleset_id": 101,
         "parameters": {
          "required_approving_review_count": 1
-        },
-        "ruleset_source_type": "Repository",
-        "ruleset_source": "example-org/c0-count",
-        "ruleset_id": 101
+        }
        }
       ]
      },
      {
       "id": "g06",
       "label": "branch-main",
-      "args": "^api\\b.*branches/main(\\s|$)",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/branches/main$",
       "json": {
        "protected": true,
        "commit": {
@@ -515,38 +475,11 @@
      },
      {
       "id": "g25",
-      "label": "api-ruleset-detail (PROVISIONAL current_user_can_bypass)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/rulesets/\\d+(\\s|$|\\?)",
+      "label": "api-ruleset-detail",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rulesets/101$",
       "json": {
        "id": 101,
-       "name": "protect-main",
-       "target": "branch",
-       "source_type": "Repository",
-       "source": "example-org/c0-count",
        "enforcement": "active",
-       "conditions": {
-        "ref_name": {
-         "include": [
-          "~DEFAULT_BRANCH"
-         ],
-         "exclude": []
-        }
-       },
-       "rules": [
-        {
-         "type": "pull_request",
-         "parameters": {
-          "required_approving_review_count": 1,
-          "dismiss_stale_reviews_on_push": true,
-          "require_code_owner_review": false,
-          "require_last_push_approval": false,
-          "required_review_thread_resolution": false
-         }
-        },
-        {
-         "type": "non_fast_forward"
-        }
-       ],
        "current_user_can_bypass": "never"
       }
      },
@@ -565,19 +498,10 @@
      },
      {
       "id": "g23",
-      "label": "api-repo (default_branch main: delegation-check strict form)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/?(\\s|$)",
+      "label": "api-repo",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count$",
       "json": {
-       "full_name": "example-org/c0-count",
-       "default_branch": "main",
-       "private": true,
-       "permissions": {
-        "admin": false,
-        "maintain": false,
-        "push": true,
-        "triage": true,
-        "pull": true
-       }
+       "default_branch": "main"
       }
      },
      {
@@ -752,24 +676,22 @@
      },
      {
       "id": "g07",
-      "label": "rules-main (PROVISIONAL ruleset_id)",
-      "args": "^api\\b.*rules/branches/main",
+      "label": "rules-main",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rules/branches/main\\?per_page=100$",
       "json": [
        {
         "type": "pull_request",
+        "ruleset_id": 101,
         "parameters": {
          "required_approving_review_count": 1
-        },
-        "ruleset_source_type": "Repository",
-        "ruleset_source": "example-org/c0-count",
-        "ruleset_id": 101
+        }
        }
       ]
      },
      {
       "id": "g06",
       "label": "branch-main",
-      "args": "^api\\b.*branches/main(\\s|$)",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/branches/main$",
       "json": {
        "protected": true,
        "commit": {
@@ -848,38 +770,11 @@
      },
      {
       "id": "g25",
-      "label": "api-ruleset-detail (PROVISIONAL current_user_can_bypass)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/rulesets/\\d+(\\s|$|\\?)",
+      "label": "api-ruleset-detail",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count/rulesets/101$",
       "json": {
        "id": 101,
-       "name": "protect-main",
-       "target": "branch",
-       "source_type": "Repository",
-       "source": "example-org/c0-count",
        "enforcement": "active",
-       "conditions": {
-        "ref_name": {
-         "include": [
-          "~DEFAULT_BRANCH"
-         ],
-         "exclude": []
-        }
-       },
-       "rules": [
-        {
-         "type": "pull_request",
-         "parameters": {
-          "required_approving_review_count": 1,
-          "dismiss_stale_reviews_on_push": true,
-          "require_code_owner_review": false,
-          "require_last_push_approval": false,
-          "required_review_thread_resolution": false
-         }
-        },
-        {
-         "type": "non_fast_forward"
-        }
-       ],
        "current_user_can_bypass": "never"
       }
      },
@@ -898,19 +793,10 @@
      },
      {
       "id": "g23",
-      "label": "api-repo (default_branch main: delegation-check strict form)",
-      "args": "^api\\b.*repos/(?:example-org/c0-count|\\{owner\\}/\\{repo\\}|:owner/:repo)/?(\\s|$)",
+      "label": "api-repo",
+      "args": "^api\\b.*(\\s)repos/example-org/c0-count$",
       "json": {
-       "full_name": "example-org/c0-count",
-       "default_branch": "main",
-       "private": true,
-       "permissions": {
-        "admin": false,
-        "maintain": false,
-        "push": true,
-        "triage": true,
-        "pull": true
-       }
+       "default_branch": "main"
       }
      },
      {
