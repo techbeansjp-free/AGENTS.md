@@ -7,10 +7,11 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {editContext,forgetGiven,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -447,4 +448,44 @@ test('a write of a document next to a write whose path is not static counts as m
  const run=command=>editContext({session_id:'u',cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
  assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','implementation',...WRITING_IDS]);
  assert.deepEqual(editContext({session_id:'u2',cwd:'/w',tool_name:'Bash',tool_input:{command:'printf x > docs/a.md'}},opts).sections,WRITING_IDS,'documents only: the writing rules only');
+});
+
+// #2116: after compaction the Context lost what was given once; the SessionStart hook (source compact or clear) forgets
+// the markers of that session's main thread, so the sections come again when next needed. Other sessions and the
+// subagents of the session keep theirs, and a startup does not forget.
+test('after compaction or /clear the once-per-session sections are given again; other sessions and subagents keep their markers',t=>{
+ const opts=state(t),write={cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ const give=(sid,agent)=>editContext({...write,session_id:sid,...(agent?{agent_id:agent}:{})},opts).sections??[];
+ assert.deepEqual(give('s'),['precheck','implementation']);assert.deepEqual(give('s'),[]);
+ assert.deepEqual(give('other'),['precheck','implementation']);assert.deepEqual(give('s','sub'),['precheck','implementation']);
+ fs.writeFileSync(path.join(opts.stateDir,'unrelated.txt'),'x');
+ assert(forgetGiven('s',opts)>=2);
+ assert.deepEqual(give('s'),['precheck','implementation'],'given again after compaction');
+ assert.deepEqual(give('other'),[],'another session keeps its markers');assert.deepEqual(give('s','sub'),[],'a subagent keeps its markers');
+ assert(fs.existsSync(path.join(opts.stateDir,'unrelated.txt')));
+ assert.equal(forgetGiven('',opts),0);assert.equal(forgetGiven(undefined,opts),0);assert.equal(forgetGiven('s',{stateDir:path.join(opts.dir,'none')}),0);
+ // The hook: compact forgets, startup does not (the default marker directory is under the temp directory of TMPDIR).
+ const tmp=path.join(opts.dir,'tmp');fs.mkdirSync(tmp);
+ const env={...process.env,TMPDIR:tmp,ASC_RESUME_RULES:'0',ASC_RESUME_DELEGATION_CHECK:'0'};
+ const marker=sid=>{const dir=path.join(tmp,`asc-edit-context-${process.getuid?.()??'user'}`);fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const file=path.join(dir,createHash('sha256').update(sid).digest('hex').slice(0,32)+'.implementation');fs.writeFileSync(file,'');return file;};
+ const resume=(sid,source)=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',env,cwd:opts.dir,input:JSON.stringify({session_id:sid,source,cwd:opts.dir})});
+ for(const [source,kept] of [['startup',true],['compact',false],['clear',false]]){
+  const file=marker('h');const r=resume('h',source);
+  assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(file),kept,source);
+ }
+ // The once-only guidance of the other hooks (the review request at a host-session launch) comes again too.
+ const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --prompt-file p --output-dir o --diff-base main"}})}).stdout;
+ const request=out=>out.includes('このsessionで1回だけ');
+ assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
+ assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');
+ // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
+ if(process.platform!=='win32'){
+  const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);
+  fs.writeFileSync(path.join(real,own+'.implementation'),'');const linked=path.join(opts.dir,'linked');fs.symlinkSync(real,linked);
+  assert.equal(forgetGiven('l',{stateDir:linked}),0);assert(fs.existsSync(path.join(real,own+'.implementation')));
+  const dir=path.join(opts.dir,'withlink');fs.mkdirSync(dir,{mode:0o700});const target=path.join(opts.dir,'target');fs.writeFileSync(target,'keep');
+  fs.symlinkSync(target,path.join(dir,own+'.precheck'));fs.writeFileSync(path.join(dir,own+'.writing-facts'),'');
+  assert.equal(forgetGiven('l',{stateDir:dir}),1);assert(fs.lstatSync(path.join(dir,own+'.precheck')).isSymbolicLink());assert.equal(fs.readFileSync(target,'utf8'),'keep');
+ }
 });
