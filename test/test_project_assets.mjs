@@ -851,14 +851,17 @@ test('#2092 stage 2: the asc entries carry the body; an unedited relay entry of 
  for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
 });
 test('#2092 stage 2: a body the generator refuses keeps the relay; the embedded entry is updated to it, and uninstall removes it',t=>{
+ // null (invocation-time syntax) and an exception (a reference that leaves the distribution) both keep the relay.
+ for(const added of ['$ARGUMENTS','[e](../../../../outside.md)']){
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
- fs.appendFileSync(path.join(f.pkg,'skills/asc/SKILL.md'),'\n$ARGUMENTS\n');
+ fs.appendFileSync(path.join(f.pkg,'skills/asc/SKILL.md'),`\n${added}\n`);
  const update=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(update.applied,true);assert.deepEqual(update.conflicts,[]);
- const copy=fs.readFileSync(path.join(f.work,ascCopy),'utf8');assert.equal(embeddedAscEntry(Buffer.from(copy)),null);
+ const copy=fs.readFileSync(path.join(f.work,ascCopy),'utf8');let generated;try{generated=embeddedAscEntry(Buffer.from(copy));}catch{generated=null;}assert.equal(generated,null,added);
  const relay=copy.slice(0,copy.indexOf('\n---\n')+5)+ASC_RELAY;
  for(const entry of ascEntries)assert.equal(fs.readFileSync(path.join(f.work,entry),'utf8'),relay,entry);
  const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
  for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
+ }
 });
 test('an embedded ASC entry is proven from the runtime copy when the project copy is edited, and not without a recorded copy',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
