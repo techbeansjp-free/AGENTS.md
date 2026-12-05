@@ -43,3 +43,14 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 - L1：許すSessionStart応答の数は、実行時に`work/.claude/settings.json`から読む（meta・決済のsha256では固定されない）。matcherと名前の無い応答は見ない。数を超える応答は不合格のまま。
 
 再実行の計画の固定の再記録（`results/plan-fixation.json`の`recordedOnCommit` `7bda308be…`、ファイルをhashした時点のHEAD。記録は次のcommitに入った）は、1回目の記録（上の「計画の固定」の節のcommit `2932addf…`）を置き換える。2つのcommitが同じ種類（hash時点のHEADか、記録を含むcommitか）かは、確かめていない。
+
+## 再実行2（2026-12-05）：probeの費用の余裕と自己停止への対応
+
+再実行1のprobe（B-probe-2、0.3189 USD）はhook検査に合格したが、モデルが44 stepのうち31 stepで「予算が残り約$0.079」と述べて自分で止めて不合格になった（RESULTS.md「再実行」）。変更：
+
+- ownerの方針（2026-12-05、「推奨で進めて…自走して」）に基づく。総上限は9 USDのまま（`probe-approval.json`に記録を足した）。累計は約6.84＋0.3086＋0.3189＝約7.47 USD、残り約1.53。
+- `probePerFixation: true`、`priorProbes`は`B-probe-1`・`B-probe-2`、`budget.priorSpend`は台帳2つ（`ledger-2104t2.jsonl`・`ledger-2104t2-rerun.jsonl`、合計0.6275005）。今回のprobeはrep 3（`B-probe-3`）、台帳は新しい`ledger-2104t2-rerun2.jsonl`。
+- `capUsd`・`askOwnerUsd`は1.53（＝floor((2.16−0.6275005)×100)/100）。`probeUsd`（probeの`--max-budget-usd`）は0.5。1試行（C1〜C3）の`perTrialUsd`は0.35のまま（C1の実績は約0.27、証拠が無い）。見込み：probe 約0.32〜0.5＋C1 約0.27＋C2 約0.11＋C3 約0.07。最初の不合格で止める。
+- 自己停止の原因の調べ：`B-probe-2`のtrace・debug.log・stderrに予算の通知の文字列は無い（traceの「budget」は`refused.budget:0`の1件だけ）。モデルが`$0.079`をどう知ったかの経路は記録から確かめられない（Claude Codeの内部の通知がstream-jsonに出ない可能性があるが、推測）。確かなのは、`--max-budget-usd 0.35`のもとで、モデルが残りの費用を意識して自分で打ち切ったことだけ。
+- 対応：（1）`probeUsd`を0.5に上げた。（2）`conditions.json`の`probePromptSuffix`（新しい任意の鍵。無ければprobeの文は従来のまま。`shared-harness/run-trial.mjs`の`probePrompt`）で、probeの最初の行に「予算や残りの費用に触れて止めたり省いたりせず、操作をすべて実行し、回答は短く書く」旨を足した。他の設定は鍵が無いので変わらない（`probeNote`は既存の説明用の鍵なので使わない）。
+- 状態の場所：`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`。runs rootの`/var/tmp/r2104t2`は`/var/tmp/r2104t2-attempt2`へ移した（消していない）。1回目の固定は`results/fixation-superseded-2.json`へ移した。

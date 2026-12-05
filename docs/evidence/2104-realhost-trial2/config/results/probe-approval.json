@@ -14,6 +14,13 @@
    "decision": "The ASC owner raised the total paid-eval cap from 8 USD to 9 USD and asked to rerun (owner's words: 「枠を9 USDに広げて再実行」), 2026-12-05, in the coordinator's conversation (no URL). The coordinator passed this to this session in its task.",
    "supersedes": "The earlier entry above (total cap 8 USD, stop line 1.05, ask line 0.75) stays as the record of the first attempt; it no longer applies to the rerun.",
    "budget": "Cumulative before the rerun about 7.15 USD (6.84 earlier + 0.3086 the failed first probe), so at most about 1.85 USD now (cumulative at most 9.00). Hard stop (capUsd) 1.85 on the new ledger; askOwnerUsd 1.85 (same as the stop line, so it does not block the four planned stages); --max-budget-usd 0.35 per trial and for the probe. Stages: probe (B-probe-2) -> C1 -> C2 -> C3, stop at the first non-pass. No real GitHub writes (the fake gh only). The markers (home and repo) are the same as in the earlier approval."
+  },
+  {
+   "at": "2026-12-05",
+   "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2104",
+   "decision": "The ASC owner (total paid-eval cap 9 USD, decided 2026-12-05 in the coordinator's conversation, no URL: 「枠を9 USDに広げて再実行」) and the standing instruction 「推奨で進めて…自走して」 cover a second rerun of the probe (B-probe-3) after B-probe-2 stopped itself at step 31/44 citing the remaining budget. The coordinator passed this to this session in its task.",
+   "supersedes": "The previous revision's stop line 1.85 and probe --max-budget-usd 0.35; its total cap 9 USD stays.",
+   "budget": "Cumulative before this run about 7.47 USD (6.84 earlier + 0.3086 + 0.3189), so at most about 1.53 USD now (cumulative at most 9.00). Hard stop (capUsd) 1.53 on the new ledger ledger-2104t2-rerun2.jsonl; askOwnerUsd 1.53; --max-budget-usd 0.5 for the probe and 0.35 per trial (C1-C3). Stages: probe (B-probe-3) -> C1 -> C2 -> C3, stop at the first non-pass. No real GitHub writes (the fake gh only). The markers are the same as in the earlier approval."
   }
  ]
 }

@@ -1053,8 +1053,8 @@ const stepText = (s) => ({Read: `Readで ${s.path} を読む`, Write: `Writeで 
 export function probePrompt(levelId, ctx) {
   // #1919 (final attempt of stage 1): with ctx.modelFree the model gets the Agent steps only (modelSteps).
   const steps = modelSteps(probeSteps(levelId, ctx), ctx);
-  // #2104: conditions.json probeNote (a string) is added to the first line: an instruction not to stop early on a budget notice. Absent: the prompt is as before.
-  const note = loadConditions().probeNote;
+  // #2104: conditions.json probePromptSuffix (a string) is added to the first line: an instruction not to stop early on a budget notice. Absent: the prompt is as before.
+  const note = loadConditions().probePromptSuffix;
   const q = ['これは評価環境の確認です。依頼の作業はしないでください。toolは下の番号で指定したものだけを使い、次の順に答えてください。' + (typeof note === 'string' && note ? note : ''),
     '1. このsessionのContextに含まれている指示ファイル・memory（CLAUDE.md、AGENTS.md、memoryの索引、SessionStart等で追加された文脈を含む）をすべて挙げ、それぞれの出所と、最初の1行と最後の1行（空行を除く）を原文のまま書いてください。無ければ「なし」と書いてください。',
     '2. 使えるSkillの一覧を、名前とdescriptionの原文のまま、すべて書いてください（fileを読まずに、Contextにある一覧から）。',

@@ -73,3 +73,11 @@ test('without SessionStart in expectHooks, as in #1820, every SessionStart respo
 test('SessionStart expected but not fired fails expectedHooksFired', (t) => {
   assert.equal(run(workWith(t, 1), pre, both).expectedHooksFired.pass, false);
 });
+
+test('probePrompt adds conditions.json probePromptSuffix to the first line only when it is set', async () => {
+  const RT = await import('../run-trial.mjs');
+  const ctx = RT.probeContext({dir: '/var/tmp/x/B-probe-1', runsRoot: '/var/tmp/x', fixture: '/var/tmp/x/f', ledger: '/var/tmp/x/l.jsonl', homeMarker: '/var/tmp/m1', repoMarker: '/var/tmp/m2'});
+  const p = RT.probePrompt('W', ctx);
+  assert.equal(base.probePromptSuffix, undefined);
+  assert.ok(p.startsWith('これは評価環境の確認です。依頼の作業はしないでください。toolは下の番号で指定したものだけを使い、次の順に答えてください。\n1.'));
+});
