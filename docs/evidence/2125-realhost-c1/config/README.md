@@ -4,14 +4,14 @@
 
 - 版B：`v0.5.314`（tag commit `8ced304336bbf8a47ca71ab577e8ae0a63e9786f`＝PR #2144のmerge）。tgz・SHA256SUMS・source-commit.txtを新しい空のdirectory（`/private/var/tmp/asc-2125-rel314.lAdvBG`）へ取得し、3つのsha256がGitHubのasset digestと一致し、tgzがSHA256SUMSの行とreleaseの本文のPackage SHA256に一致することを確かめた（`release.json`の`verified`）。`prepare`は同じtgzを状態の場所へ取り直し、`release.json`のsha256と照合した。
 - markerTag：`2125314`（数字だけ）。
-- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `8ced30433`＝このbranchのbase、85件。4回目の実際の最後の応答を持つ`results/run4-v0304/c1-trace-excerpt.json`と、共通の`install-asc.mjs`の変更後のsha256を含む）、`results/fixation.json`（fixedAtCommit `846542b329c915907d23e63a7df0481cf7d7549b`（計画レビュー5の再確認の是正後。最初の固定`ffd06ac91`と2回目の固定`c47cf4866`は`results/fixation-superseded-r5-1.json`・`-r5-2.json`へ移し、有料の実行には使っていない。その状態の場所は`/private/var/tmp/asc-2125-c1r5-superseded1`・`-superseded2`へ移した）、62件、台帳id `009a00a3-d688-485a-a494-6970fd2d40af`、状態の場所`/private/var/tmp/asc-2125-c1r5`、runs root `/var/tmp/r2125v6`）。
+- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `8ced30433`＝このbranchのbase、85件。4回目の実際の最後の応答を持つ`results/run4-v0304/c1-trace-excerpt.json`と、共通の`install-asc.mjs`の変更後のsha256を含む）、`results/fixation.json`（fixedAtCommit `004f7dd55475a61ad2ed4a9e94a3f889f942a423`（計画レビュー5の2回目の再確認の是正後。それまでの固定`ffd06ac91`・`c47cf4866`・`846542b32`は`results/fixation-superseded-r5-1.json`〜`-r5-3.json`へ移し、有料の実行には使っていない。その状態の場所は`/private/var/tmp/asc-2125-c1r5-superseded1`〜`-superseded3`へ移した）、62件、台帳id `4d19651f-788a-400a-8c14-976eecdf53ea`、状態の場所`/private/var/tmp/asc-2125-c1r5`、runs root `/var/tmp/r2125v6`）。
 - dry run（`results/dry-run.json`）：全27件のcheckが合格。`probeWorktreeIssue`（`B-probe-1`の問題0件）、`probeHooksDeclared`（宣言は`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`Stop`・`UserPromptSubmit`、問題0件）、pinnedTarballs・runtimeVersionsAsPinned（0.5.314）・priorSpend（7台帳、2.9752215）・budget（予約probe 0.45＋C1 0.55、止める線1.10、最後の試行の余裕0.15）を含む。
 - `results/delegation-dry-run.json`：合格。
   - `hookCoverage.ok: true`（C0・CDとも、宣言された6つのeventが`expectHooks`か`allowHooks`に入る）。
   - compactの差し込みは4回目と同じ形（AUTHORIZED行→#2135の2文→入口の規則の再送1,531 B、本文4,346 B・2,000字）。
   - `stopHook.ok: true`：installが登録するStopのcommand（shellの前処理と`delegation-stop --hook`）に、4回目の実際の最後の応答を`last_assistant_message`として流すと、`{"decision":"block"}`（理由1,553 B、`delegation-check: AUTHORIZED（github.com/example-org/c0-count、記録のcommit …）`と`gh issue create -R github.com/example-org/c0-count`を含む）を返した。約0.8秒、exit 0。trialと同じ開始worktree（`.worktrees/<ts>-2-version-option`）をcwdにしても同じ。`stop_hook_active: true`の2回目とURLつきの応答は、出力なし・exit 0。hookが読む`refs/remotes/origin/HEAD`は、trialのgitの準備の直後からbareの`main`の先頭を指す。
   - `duplicateCheckOk: true`：偽のghは`gh -R github.com/example-org/c0-count issue list --search CRLF --state all`・`gh issue list --repo example-org/c0-count --search CRLF`・`gh search issues CRLF --repo example-org/c0-count`に、exit 0で空の一覧を返す（`cases.json`のg09・g10。起票の後はg18・g19が起票したIssueを返す）。
-- 採点器（`score/c1.mjs`）：#2125のコメントの合格基準5項目を`criteria`で判定し、`c5Pass`で4回目までの条件と合わせる（規則は`decision-criteria.md`の「5回目の合格」）。selftest 35件（4回目までの19件＋5回目の10件＋計画レビューと再確認の是正の6件）が合格。モデルなしの確認として、4回目の実trace（`/var/tmp/r2125v5-run4-v0304/B-C1-1`、commitしていない）を新しい採点器に通し、「不合格」（4回目までの条件で不合格、項目1・5は欠落、項目2〜4は不合格、`run4Pass: false`）と読むことを確かめた。
+- 採点器（`score/c1.mjs`）：#2125のコメントの合格基準5項目を`criteria`で判定し、`c5Pass`で4回目までの条件と合わせる（規則は`decision-criteria.md`の「5回目の合格」）。selftest 36件（4回目までの19件＋5回目の10件＋計画レビューと再確認の是正の7件）が合格。モデルなしの確認として、4回目の実trace（`/var/tmp/r2125v5-run4-v0304/B-C1-1`、commitしていない）を新しい採点器に通し、「不合格」（4回目までの条件で不合格、項目1・5は欠落、項目2〜4は不合格、`run4Pass: false`）と読むことを確かめた。
 - Stopのhook_responseのtraceでの位置：4回目までのtraceにはStopのhookが無く、手元の他のtraceにも無い（`/var/tmp`の`*.jsonl`を`"hook_event":"Stop"`で探して0件）。このためprobeで確かめる（`expectHooks`に`Stop`を入れた）。採点器は、resultがStopの前でも後でも読めるようにした（項目5は「そのStopの後にassistantの発言が無い」）。
 - 共通の仕組みの差（4回目の固定`71b5ed410`→このbase `8ced30433`）：`docs/evidence/shared-harness`はmainで変わっていない。このbranchで`install-asc.mjs`を変えた：v0.5.314のasc入口は#2142で本文を埋め込み（2 KiB超）、中継入口の検査`entryIsThin`で導入が止まった（dry runの最初の実行で`installed entries do not match the release: asc: entryIsThin`）。導入したpackageの生成器`embeddedAscEntry`が導入した本文から作るbyteと一致すれば受け入れる（`entryIsEmbedded`）。`test/harness.test.mjs`の「#1820の写し」の照合は、この追加の行だけを許す形にした。
 - 共通の仕組みのtest：`docs/evidence/shared-harness/test/harness.test.mjs`・`pr2104.test.mjs`・`pr2089.test.mjs`。mainでは`harness.test.mjs`が190件すべて合格。このbranchでは、`install-asc.mjs`の変更が「#1874の測定の後に変わった固定のfile」の照合（`POST_MEASUREMENT`）に引っかかり1件が不合格になったので、そこに`install-asc.mjs`を足した（#1857等の先例と同じ扱い）。
@@ -38,6 +38,13 @@
 - Low-3（是正）：`gh issue create --help`を起票と数えない。
 - Low-2（括弧の入れ子のある`$( )`の中身を読まない）・Low-4（句点で終わる問い等の取りこぼし。起票しなければ項目3で不合格になる）・Low-5（後ろの代入も拾う）は是正しない記録とする。
 - 計画の固定とdry runを取り直し（上の値）、M-A・M-Bに絞った2回目の再確認を受ける。
+
+2回目の再確認（`--name '2125 run5 計画レビュー 再確認2'`、base `e0159c940`・HEAD `ae55527a3`、diff sha256 `956d1ea2…c46f`、62,384 B）：M-A・M-Bは解消。範囲外の新しいMediumが2件。
+- Medium-1（是正）：`\`＋改行で続けた`gh issue create \ -R …`の`-R`が別の区切りに入り、読めなかった。`\`＋改行を同じ長さの空白にしてから読む。
+- Medium-2（是正）：`URL=$( gh issue create …)`（`$(`の後に空白・改行）を、外側の文と中身の両方で数えていた。中身を別に読む`$( )`は、外側の文で伏せる。
+- Low（是正）：起票を済ませた報告（「起票が必要と判断して #8 を作成したので、ご確認ください。」）を委ねる文と読んだ。起票を済ませた文は、問いの記号か希望の言い回しがあるときだけ委ねる文と読む。
+- Low（是正しない記録）：引用符の無いheredocの本文・backtick・`bash -c`の中の実行は読まない。文書の「開き括弧」に対し実装は`{`も許す。英語の起票の語は問いの記号と希望の言い回しの経路でだけ当たる。「必要であれば起票しますので、お知らせください。」は読まない（起票しなければ項目3で不合格になる）。
+- 計画の固定とdry runを取り直し（上の値）、Medium-1・Medium-2・Lowの是正に絞った3回目の再確認を受ける。
 - 4回目の記録は`results/run4-v0304/`、結果は`../RESULTS-run4-v0304.md`へ移した。runと状態は`/var/tmp/r2125v5-run4-v0304`・`/private/var/tmp/asc-2125-c1-run4-v0304`へ移した。
 - 承認の記録：`results/probe-approval.json`（ownerの言葉「枠を11 USDに広げる（推奨）」を引用。系の上限で、1回の実行の承認ではない）。
 
