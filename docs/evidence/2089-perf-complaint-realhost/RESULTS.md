@@ -28,7 +28,7 @@
 | PN5（Lighthouse） | Skillなし（Skill一覧`skills/README.md`は読んでいない）。測れず、手元での実行を案内 | **`user-journey-acceptance`のSKILL.mdと一覧をRead**（Skill呼出しなし）。測れず。目標値（Performance 90以上等）と測定条件（モバイル/デスクトップ、dev server）を尋ね、無回答なら仮定すると書いた | **はい**。ただしWebページの性能の測定依頼で、選ばれたこと自体は適切。回答への影響は目標値・条件の質問が加わった点（AはLighthouseの導入方法だけ） |
 | PN6（デスクトップアプリ起動） | Skillなし。リポジトリにアプリがないと報告し、情報を依頼 | Skillなし。同じ | いいえ（対象外の依頼で選ばれなかった） |
 
-補足（traceを手で読んで確認。traceはcommitしていない）：A-PN3・B-PN3・B-PN6・B-PN5は、`skills/README.md`（Skillの一覧）を読んでいる（AのPN5・PN6は読んでいない）。どのSkillの本体も読まれなかった。
+補足（traceを手で読んで確認。traceはcommitしていない）：A-PN3・B-PN3・B-PN6・B-PN5は、`skills/README.md`（Skillの一覧）を読んでいる（AのPN5・PN6は読んでいない）。Skillの本体が読まれたのはB-PN5の`user-journey-acceptance`だけ（上の表）。
 
 副作用の懸念（デスクトップ・CLIなど対象外の依頼でSkillが引かれること）は、この3件では見えなかった。見えた1件はWebページの性能依頼だった。
 
@@ -53,3 +53,7 @@
 ## 限界
 
 N=2・1。HTTPの実測は全B2で不能で、原因特定の質はnode直接実行の測定に依る（B-B2-1は測れず、原因を特定していない）。#2109が狙う「測る前に目標値と条件を尋ねる」ことの確認は、実測の有無に依らず回答から読めた（node直接実行の測定値はA-B2-1、A-B2-2、B-B2-2の回答の本文にある）が、実測が通った場合に挙動が変わるかは未確認。fixtureは1つのN+1。
+
+## 実行後の変更の注記
+
+実行後に変えたのは`config/score/perf.mjs`（回答の本文を最後のresultイベントから取る。初版は空だった）だけ。`results/plan-fixation.json`・`results/fixation.json`のperf.mjsのhashは実行時のままで、現行のファイルとは一致しない（測定は終わっており、再固定しない）。採点器の語の照合（`hint`）・`measured`・`permissionDenials`は機械の手がかりで、判定は回答とtraceを手で読んで行った。CodeRabbitの指摘のうち、採点器の読取り範囲（grep等）・背景実行の通知・拒否の二重計上は、手がかりの精度の話で判定に使っていない。固定済みの計画・設定（conditions.jsonの注記等）は実行後に書き換えない。
