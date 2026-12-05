@@ -23,9 +23,13 @@ jobs:
         continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # 測るscriptはbaseのものを使う。PRのcodeを実行せず、scriptが無い古いbranchのPRでも測れる。
         run: |
-          if [ -n "$BASE_SHA" ] && git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
-            node scripts/distribution-size.mjs --base "$BASE_SHA" --markdown --notice >> "$GITHUB_STEP_SUMMARY"
-          else
-            node scripts/distribution-size.mjs --markdown >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$BASE_SHA" ] || ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "::notice::PRのbaseを取得できないため、配布物の大きさを表示しない"; exit 0
           fi
+          script="$RUNNER_TEMP/distribution-size.mjs"
+          if ! git show "$BASE_SHA:scripts/distribution-size.mjs" > "$script"; then
+            echo "::notice::baseに配布物の大きさのscriptが無いため、表示しない"; exit 0
+          fi
+          node "$script" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA" --markdown --notice >> "$GITHUB_STEP_SUMMARY"
