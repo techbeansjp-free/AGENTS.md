@@ -13,17 +13,16 @@ const MAX_INPUT=4*1024*1024;
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
-// In pasted code an assignment often reads another value: a member path ending in a secret's name (response.data.token,
-// this.apiKey, config.client.secret) or a call with plain arguments (getPassword(), hash(pw)). Such a value of the
-// assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives would hit everyone
-// pasting code). Anything else still stops: a bare identifier (hashedPassword) cannot be told from a password made of
-// letters, a capitalized or digit-bearing value (Hello.Monkey, Summer(2024), love(Kitty): only a lowercase-start identifier chain counts
-// as code, checked by CAPITAL_START), a dotted value not ending in such a name (Correct.Horse.Battery, ya29.…) or an unclosed call (Xk9(q!Lm) may
-// be a secret, and a JSON Web Token (eyJ…) is one.
-const CODE_VALUE=/^(?!eyJ)[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*(?:\.(?=[a-z_$])[\w$]*(?:token|passw(?:or)?d|pwd|secret|key)|\((?:[A-Za-z_$][\w.$]*)?\))$/i;
-// Code names start with a lowercase letter (a capital after a dot, an underscore or inside the parentheses, or a digit in a
-// call, is a password-like value: Hello.Monkey, love(Kitty), summer2024()).
-const CAPITAL_START=/(?:^|[._$(])[A-Z]|\(.*\d|\d.*\(/;
+// In pasted code an assignment often reads another value: a member path whose last part names a secret (response.data.token,
+// this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call with a plain argument (getPassword(), hash(pw)).
+// Such a value of the assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives
+// would hit everyone pasting code). The match is case-sensitive and code-shaped: a lowercase-start identifier chain whose
+// last part is a whole name word (token, api_key, apiKey, API_KEY, Password), so a password-like value is still stopped:
+// Hello.Monkey, hello.monkey (monkey is not the word key), Summer(2024), love(Kitty), summer2024(), a bare identifier
+// (hashedPassword), a dotted value not ending in a name (Correct.Horse.Battery, ya29.…), an unclosed call (Xk9(q!Lm) and a
+// JSON Web Token (eyJ…). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
+const NAME='(?:[a-z0-9_]*_)?(?:token|passw(?:or)?d|pwd|secret|key)|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z0-9]+_)*(?:TOKEN|PASSW(?:OR)?D|PWD|SECRET|KEY)';
+const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
 const ASSIGNMENT='パスワード等の代入';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
@@ -44,7 +43,7 @@ export function detectSecrets(text){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
    const value=match[1];
-   if(value.length>=6&&!PLACEHOLDER.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value)&&!CAPITAL_START.test(value))){kinds.push(kind);break;}
+   if(value.length>=6&&!PLACEHOLDER.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))){kinds.push(kind);break;}
   }
  }
  return kinds;
