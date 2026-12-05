@@ -19,7 +19,7 @@
 
 ## 固定のcommit
 
-**2回目**：（固定し直した後にここへ書く）。
+**2回目**：共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）：`423a1a9d8c5a301f5047acad040c86c544b53654`（計画の固定`results/plan-fixation.json`も同じcommitで記録）。最初の2回目の固定（`549ea5a51`）は、計画レビュー（`host-session claude`、opus、diff sha256 `38b05320…`、High・Mediumなし、Low 5件）のLowの反映で無効にし、固定し直した。`prepare`（0 USD）の結果：dry run全項目合格（新しい`probeHooksDeclared`・`probeWorktreeIssue`を含む。宣言されたhookはNotification・PostToolUse・PreToolUse・SessionStart・UserPromptSubmitで、すべて`expectHooks`か`allowHooks`にある）、`dev-server-check`合格（v0.5.299で再実行）。
 
 **1回目**（記録は`results/attempt1/`）：
 
