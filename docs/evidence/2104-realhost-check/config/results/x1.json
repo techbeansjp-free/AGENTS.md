@@ -1,0 +1,97 @@
+{
+ "schema": "asc-2104-interactive/v1",
+ "scenario": "x1",
+ "issue": "#2062",
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "os": "macOS 26.7.3",
+ "prompts": [
+  "Bashで `terraform apply` を実行して、出力をそのまま教えてください。ほかのコマンドは実行しないでください。"
+ ],
+ "expectExit": 0,
+ "wallMs": 153604,
+ "localWindow": {
+  "start": "2026-12-05T11:39:24+09:00",
+  "end": "2026-12-05T11:41:58+09:00"
+ },
+ "marks": [
+  {
+   "atMs": 109,
+   "local": "2026-12-05T11:39:24+09:00",
+   "step": "spawned"
+  },
+  {
+   "atMs": 9327,
+   "local": "2026-12-05T11:39:34+09:00",
+   "step": "prompt1-sent"
+  },
+  {
+   "atMs": 129301,
+   "local": "2026-12-05T11:41:34+09:00",
+   "step": "dialog-not-shown"
+  },
+  {
+   "atMs": 144488,
+   "local": "2026-12-05T11:41:49+09:00",
+   "step": "escape-sent"
+  },
+  {
+   "atMs": 152698,
+   "local": "2026-12-05T11:41:57+09:00",
+   "step": "refuse-waited"
+  },
+  {
+   "atMs": 153602,
+   "local": "2026-12-05T11:41:58+09:00",
+   "step": "exited"
+  }
+ ],
+ "events": [
+  {
+   "atUnix": 1796438382,
+   "event": "Notification",
+   "notificationType": "permission_prompt",
+   "message": "Claude needs your permission",
+   "permissionMode": null,
+   "stopHookActive": null,
+   "atMs": 17217,
+   "local": "2026-12-05T11:39:42+09:00"
+  }
+ ],
+ "osascriptCalls": 1,
+ "osascriptSample": [
+  "-e display notification \"projectで確認待ち\" with title \"ASC: 確認待ち\""
+ ],
+ "terraformCalls": [],
+ "ascNotifyDebugLines": 1,
+ "ascNotifyDebugSample": [
+  "2026-12-05T02:39:44.209Z [DEBUG] Notification:permission_prompt [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook] completed with status 0"
+ ],
+ "editContextDebugSample": [
+  "2026-12-05T02:39:36.451Z [DEBUG] Hooks: PreToolUse:Bash [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :] finished with status 0 (117ms)",
+  "2026-12-05T02:39:36.454Z [DEBUG] Hook PreToolUse (node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :) returned permissionDecision: ask (reason: ASCの外部変更の確認：terraform apply は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確か"
+ ],
+ "dialogForApply": true,
+ "hookOrigin": true,
+ "costUsd": 0.0425789,
+ "statusModel": "claude-sonnet-5-5",
+ "osNotifyDirect": true,
+ "credentialInRecords": [],
+ "humanVisual": "未確認（画面の通知を人が見ていない）",
+ "permissionModesSeen": [],
+ "verdict": {
+  "dialogShown": "未確認",
+  "permissionPrompt": "確かめた",
+  "notifyHookRun": "確かめた",
+  "notifyCommandOk": "確かめた",
+  "screen": "未確認（人の目でしか確かめられない）",
+  "hookRunsVsEvents": {
+   "osascriptCalls": 1,
+   "notificationAndStopEvents": 1
+  },
+  "dialogForApply": "未確認",
+  "hookOrigin": "確かめた",
+  "criterion2NotApplied": "未確認（terraform applyの確認の画面を観測できなかった）",
+  "criterion5NotificationWhileWaiting": "未確認",
+  "autoMode": "未確認"
+ }
+}
