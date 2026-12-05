@@ -21,13 +21,13 @@ test('the overview names every default settings hook with its event, matcher and
   const {name,event,flag,entry}=SETTINGS_HOOKS[key];
   const row=rows.filter(line=>line.startsWith(`| \`${name}\` |`));
   assert.equal(row.length,1,`${OVERVIEW} needs one table row for \`${name}\` (${key})`);
-  for(const word of [event,flag,entry().matcher])assert.ok(row[0].includes(`\`${word}\``),`the \`${name}\` row of ${OVERVIEW} lacks \`${word}\``);
+  for(const word of [event,flag,entry().matcher].filter(Boolean))assert.ok(row[0].includes(`\`${word}\``),`the \`${name}\` row of ${OVERVIEW} lacks \`${word}\``);
  }
  for(const word of ['--no-read-trigger','uninstall <dir>','--apply'])assert.ok(text.includes(word),word);
 });
 
 test('the overview names exactly the default hooks: their opt-out flags and their count',()=>{
- const flags=[...new Set([...text.matchAll(/--no-[a-z]+-hook\b/g)].map(m=>m[0]))].sort();
+ const flags=[...new Set([...text.matchAll(/--no-[a-z-]+-hook\b/g)].map(m=>m[0]))].sort();
  assert.deepEqual(flags,hookKeys.map(key=>SETTINGS_HOOKS[key].flag).sort());
  const counts=[...text.matchAll(/ASCが足した(\d+)つのhook/g)].map(m=>Number(m[1]));
  assert.ok(counts.length>=1,`${OVERVIEW} states no hook count`);
@@ -47,9 +47,11 @@ test('what the overview lists as not installed by default is not a default hook'
 });
 
 test('the overview names only switches the code reads',()=>{
- const guard=fs.readFileSync('src/external-change-guard.mjs','utf8'),names=[...text.matchAll(/\b(ASC_[A-Z_]+)=0/g)].map(m=>m[1]);
+ // Read as process.env.NAME / env.NAME in a module, or as ${NAME-} in a hook command written into the settings.
+ const source=fs.readdirSync('src').filter(n=>n.endsWith('.mjs')).map(n=>fs.readFileSync(path.join('src',n),'utf8')).join('\n');
+ const names=[...text.matchAll(/\b(ASC_[A-Z_]+)=0/g)].map(m=>m[1]);
  assert.ok(names.length>=1);
- for(const name of names)assert.ok(guard.includes(`.${name}`),name);
+ for(const name of names)assert.ok(source.includes(`.${name}`)||source.includes(`{${name}-}`),name);
 });
 
 test('the overview stays about one page',()=>{

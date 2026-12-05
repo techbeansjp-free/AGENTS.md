@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {Readable,PassThrough} from 'node:stream';
 import {setTimeout} from 'node:timers';
-import {detectSecrets,runSecretGuardHook} from '../src/secret-guard.mjs';
+import {detectSecrets,runSecretGuardHook,blockReason} from '../src/secret-guard.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // Test values are assembled at run time so the repository holds no secret-shaped literal.
@@ -61,4 +61,17 @@ test('a prompt the Host writes late (after the old 2 s wait) is still checked',a
  setTimeout(()=>{late.end(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:`x ${aws}`}));},2200);
  await runSecretGuardHook(late,{write:s=>{out+=s;}});
  assert.match(out,/"decision":"block"/);
+});
+
+test('pasted code reading another value (a member path or a call) is not an assignment of a secret; a capitalized, token-shaped or bare value still is',()=>{
+ for(const text of ['token=response.data.token','api_key = this.apiKey','password: "getPassword()"','password=hash(pw)','secret=config.client.secret','api_key=settings.OPENAI_API_KEY','password=self.DB_PASSWORD','password=user.Password','token=md5(pw)','token=this.getToken()','password=getpass.getpass()','password=bcrypt.hash(pw)','token=auth.currentUser.getIdToken()','token=session.access_token'])assert.deepEqual(detectSecrets(text),[],text);
+ const jwt=['ey','JhbGciOiJIUzI1NiJ9','.ey','JzdWIiOiIxMjM0In0','.SflKxwRJSMeKKF2QT4fwpM'].join('');
+ for(const text of [`token=${jwt}`,'password = hashedPassword',`DB_PASSWORD=${pass}`,'password=Summer.2024','password=Hello.Monkey','password=Hello.getKey()','password=sea.Summer(2024)','password=hello.monkey','password=sea.monkey','password=pa$$word()','password=pa$$.monkey','password=Hello.Monkey.key','password=hello.World.token','password=love(Kitty)','password=f(Hunter2)','password=summer2024()','password=_Summer(abc)','password=Summer(2024)','password=Xk9(q!Lm#2','password=Correct.Horse.Battery','password=Pa$$.word','token=ya29.a0AfH6SMBxyz'])assert.deepEqual(detectSecrets(text),['パスワード等の代入'],text);
+ // The member-path exception is the assignment kind's only: a URL password with a dot is still found.
+ assert.deepEqual(detectSecrets(`https://admin:pass.word@db.example.test/`),['URL内の認証情報']);
+});
+
+test('the block reason says only this send was cancelled, the session goes on, and how to turn the guard off for oneself',()=>{
+ const reason=blockReason(['パスワード等の代入']);
+ assert.match(reason,/この送信だけを取り消した/);assert.match(reason,/sessionは続いている/);assert.match(reason,/ASC_SECRET_GUARD=0/);
 });
