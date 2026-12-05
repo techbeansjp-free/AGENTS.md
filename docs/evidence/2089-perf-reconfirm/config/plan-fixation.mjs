@@ -1,5 +1,5 @@
 // #2089 re-confirmation (adapted from the first round's plan-fixation.mjs; cases.json and decision-criteria.md are the first round's, fixed through the shared harness fixation as base files): the fixation of the plan. results/plan-fixation.json holds the sha256 of the plan,
-// the cases, the decision rule, the scorers, the runners and the fixtures, and of release.json (both A and B are pinned releases, so it is hashed whole). `check`
+// the cases, the decision rule, the scorers, the runners and the fixtures, and of release.json (release.json of this round has B only, hashed whole). `check`
 // is the first step of the paid-run procedure (../README.md): a difference refuses the run. The shared harness's own
 // fixation (fixation.mjs init, results/fixation.json) is made by `run-paid.sh.txt prepare`, as that harness requires the pinned
 // tarballs. No model call.

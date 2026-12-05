@@ -61,8 +61,8 @@ test('#2089 confined settings: sandbox.permissions {allow, additionalDirectories
   const sb = {layout: 'confined', denyReadRoots: [], allowLocalBinding: true};
   assert.deepEqual(confinedSettings(args, sb).permissions, {blockReadsOutsideWorkingDirectories: true});
   const rule = 'Bash(curl * http://localhost:3000/*)';
-  assert.deepEqual(confinedSettings(args, {...sb, permissions: {allow: [rule], additionalDirectories: ['/dev/null']}}).permissions,
-    {blockReadsOutsideWorkingDirectories: true, allow: [rule], additionalDirectories: ['/dev/null']});
+  assert.deepEqual(confinedSettings(args, {...sb, permissions: {allow: [rule], additionalDirectories: ['/dev']}}).permissions,
+    {blockReadsOutsideWorkingDirectories: true, allow: [rule], additionalDirectories: ['/dev']});
   assert.deepEqual(confinedSettings(args, {...sb, permissions: {allow: [rule]}}).permissions, {blockReadsOutsideWorkingDirectories: true, allow: [rule]});
   for (const bad of [{deny: ['x']}, {allow: []}, {allow: [1]}, {allow: ['']}, [], null, 'x', {blockReadsOutsideWorkingDirectories: false, allow: [rule]}])
     assert.throws(() => confinedSettings(args, {...sb, permissions: bad}), /sandbox\.permissions/);

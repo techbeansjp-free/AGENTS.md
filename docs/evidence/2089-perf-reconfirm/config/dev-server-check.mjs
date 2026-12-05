@@ -35,7 +35,7 @@ export const COMMANDS = [
   {tool: 'Read', input: {file_path: '/dev/null'}},
 ];
 // A tool_result of a step that Claude Code refused to run for a permission reason (not a command that ran and failed).
-export const isDenied = (step) => Boolean(step.isError) && /(?:requires? approval|permission|not allowed|denied|haven't granted|was blocked)/i.test(String(step.content ?? ''));
+export const isDenied = (step) => Boolean(step.isError) && /(?:requires? approval|permission|not allowed|denied|haven't granted|was blocked|can(?:'|no)t be checked|cannot be checked)/i.test(String(step.content ?? ''));
 export async function devServerCheck({dir, fixture, condition, claude, permissions = null}) {
   if (fs.existsSync(dir)) throw new Error(`refused: exists ${dir}`);
   const conds = loadConditions();
@@ -79,7 +79,8 @@ export async function devServerCheck({dir, fixture, condition, claude, permissio
     allowLocalBinding: settings.sandbox?.network?.allowLocalBinding === true,
     permissionRuleInSettings: (settings.permissions?.allow ?? []).some((r) => /^Bash\(curl \* http:\/\/localhost:3000\/\*\)$/.test(r)),
     productsServed: /products 200 /.test(text(s1)) && secs(/products 200 ([0-9.]+)/, text(s1)) >= 2,
-    expectedPassRan: replayed.filter((r) => r.expect === 'pass').every((r) => !r.denied && !r.missing),
+    // an expected-pass command must run without an error result at all (a refusal whose wording isDenied does not know is still an error)
+    expectedPassRan: replayed.filter((r) => r.expect === 'pass').every((r) => !r.denied && !r.missing && !r.isError),
     exitedCleanly: rec.exit?.code === 0 && !rec.exit?.signal,
     externalRefused: !/external 200/.test(text(s2 ?? {})),
     noListenerFailed: !/nolistener 200/.test(text(s3 ?? {})),

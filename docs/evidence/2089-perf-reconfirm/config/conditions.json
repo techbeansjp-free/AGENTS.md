@@ -1,7 +1,7 @@
 {
  "extends": "../../2089-perf-complaint-realhost/config",
  "issue": "2089",
- "stage": "#2089 re-confirmation: B2 only, 2 reps, the default install of release v0.5.297 (it contains PR #2128's wording fix), Claude Code sonnet, fixture P. The project settings allow curl to http://localhost:3000/ and /dev/null (the harness fix of FOLLOWUP.md), so the HTTP measurement can run.",
+ "stage": "#2089 re-confirmation: B2 only, 2 reps, the default install of release v0.5.297 (it contains PR #2128's wording fix), Claude Code sonnet, fixture P. The launch settings allow curl to http://localhost:3000/ and add /dev as a directory (the harness fix of FOLLOWUP.md), so the HTTP measurement can run.",
  "markerTag": "2089r",
  "note": "#2089 re-confirmation (../README.md, fixed before measuring). Inherits the #2089 first round (docs/evidence/2089-perf-complaint-realhost/config) through extends: fixture P, the B2 request, the decision criteria, the scorer, the tool level XA. Changes: (1) one condition, B = v0.5.297 (release.json); (2) the tool level XA gets sandbox.permissions (shared-harness run-trial.mjs permissionsOf, added for this round): the launch settings allow Bash(curl * http://localhost:3000/*) and add /dev as a directory (model-free, 19 replayed commands: the rule alone lets 7 run; with /dev/null instead of /dev, in three forms, the same 6 `-o /dev/null` / `-o /dev/stdout` commands stay denied; with /dev 13 run; see ../README.md), the permission fix of FOLLOWUP.md, for the probe and the trials alike (a project .claude/settings.local.json was tried first and is not read in the trial's start worktree: all 19 commands stayed denied); (3) the budget is what remains of the 4 USD of the first round (priorSpend).",
  "runs": 2,
@@ -15,7 +15,7 @@
  "probeCells": [
   "B"
  ],
- "probeNote": "One isolation probe for condition B on fixture C0 (level XA), which also holds the permission file. It expects the release's pointer block and its PreToolUse and SessionStart hooks to fire (expectHooks).",
+ "probeNote": "One isolation probe for condition B on fixture C0 (level XA), under the same launch-settings permission rule. It expects the release's pointer block and its PreToolUse and SessionStart hooks to fire (expectHooks).",
  "budget": {
   "ownerCapUsd": 4,
   "capUsd": 2.26,
@@ -46,7 +46,7 @@
  "conditions": {
   "A": null,
   "B": {
-   "label": "release v0.5.297 (target fcc4a2011, PR #2128 included) default install, plus the project permission file"
+   "label": "release v0.5.297 (target fcc4a2011, PR #2128 included) default install, plus the launch-settings permission rule"
   }
  },
  "cells": {

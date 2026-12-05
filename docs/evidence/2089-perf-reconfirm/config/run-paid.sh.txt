@@ -1,4 +1,6 @@
 #!/bin/sh
+# NOTE: the lines below were written for the first round (probes A, B 0.6 USD each; 10 trials; stop line 4 USD) and are kept for
+# the procedure's shape. This round runs probe B only (0.5 USD), B2 x2 (0.6 USD each reserved), stop line 2.26 USD (conditions.json).
 # #2089 re-confirmation (B2 only, release v0.5.297): the run procedure (../README.md). Adapted from the first round's
 # docs/evidence/2089-perf-complaint-realhost/config/run-paid.sh.txt. Run from the repository root of the worktree of this branch.
 # Each step stops the script on failure (set -e).

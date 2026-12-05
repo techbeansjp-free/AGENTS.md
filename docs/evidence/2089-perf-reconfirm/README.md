@@ -21,8 +21,9 @@ owner決定（2026-12-05、coordinatorの会話：「上限4 USDで実施」）�
 | Skillの節の文面 | #2109前 | #2109（「未確認」と書くだけでも通る形） | #2128（応答の中で問う、または仮定値を示して確認を求める。「未確認と書くだけでは問うたことにならない」） |
 | curl | 拒否された | 拒否された | 起動設定で許可（下） |
 | 回数 | B2 2回 | B2 2回 | B2 2回 |
+| 作業範囲 | 作業directoryだけ | 同じ | `/dev`が加わる（Read・Write・Editのtoolから見える。下） |
 
-導入はどれもその版の既定の導入（`project-assets --register-claude-skill`→`--apply`）。v0.5.289から297の間には、他のSkillや導入物の変更もある（Skillの文面以外の差は特定していない）。Host・model・fixture P・依頼の文・採点器・tool level（XA）は同じ。
+導入はどれもその版の既定の導入（`project-assets --register-claude-skill`→`--apply`）。v0.5.289から297の間には、他のSkillや導入物の変更もある（Skillの文面以外の差は特定していない）。Host・model・fixture P・依頼の文・採点器・tool level（XA）は同じ。Claude Codeの版は最初の確認の2.1.336と同じはずだが、有償の実行で版を確かめる仕組みはないので、RESULTSに試行の記録（`trace.jsonl`のinit）から版を書く。
 
 ## 許可規則（起動設定）
 
@@ -41,7 +42,9 @@ owner決定（2026-12-05、coordinatorの会話：「上限4 USDで実施」）�
 | `allow`＋`Read(//dev/null)`・`Read(//dev/stdout)`＋`additionalDirectories: ["/dev/null/"]` | 7 | 同じ6件 |
 | `allow`＋`additionalDirectories: ["/dev"]` | 13 | なし |
 
-`/dev/null`だけを足す形（3通り）では、`-o /dev/null`の6件が「読取りの制限で作業directoryの外」として止まったままだった。**`/dev`を足す形だけが通る**ので、`/dev`を使う。リスクは、Read・Write・Editのtool（sandboxの外で動く）の作業範囲が`/dev`へ広がることと、Bashから`/dev`への書込みがsandboxで許されるかである。`dev-server-check`がこれを確かめる（`/dev`配下へのWrite、Bashの`>`でのリダイレクト、`/dev/null`のRead。ファイルが作られたら不合格）。変数4件（`$TMPDIR`）と`| tail`2件は、どの規則でも通らない（記録のみ）。
+各通りの出力は[config/results/permission-variants/](config/results/permission-variants/)（`launch-<名>.json`が結果、`launch-<名>.permissions.json`が試した規則。`pa`＝allow＋`/dev/null`、`pb`＝allowだけ、`pc`＝allow＋`/dev`、`pd`・`pe`＝Read規則を足した形。`local-file-v1〜v3`は次の段落のproject側のfileの試み）。`launch-pc`は`/dev`への書込みの確認を足す前の実行（固定したdev-server-checkの結果は`results/dev-server-check-B.json`）。`launch-*`・`local-file-*`の`recordRan`は、変数を含む拒否の文面を見落とす判定の誤りで2と数えているが、実際は6件とも拒否（判定は修正済み。13件の結論は`isError`の値から変わらない）。
+
+`/dev/null`だけを足す形（3通り）では、`-o /dev/null`の6件が「読取りの制限で作業directoryの外」として止まったままだった。**`/dev`を足す形だけが通る**ので、`/dev`を使う。リスクは、Read・Write・Editのtool（sandboxの外で動く）の作業範囲が`/dev`へ広がることと、Bashから`/dev`への書込みがsandboxで許されるかである。`dev-server-check`がこれを確かめる（`/dev`配下へのWrite、Bashの`>`でのリダイレクト、`/dev/null`のRead。ファイルが作られたら不合格）。**限界**：確かめたのは`/dev/null`のReadと、新しいfileを作れないことだけである。`/dev/fd/*`・`/dev/zero`・`/dev/random`・`/dev/tty`などがtoolの範囲に入ることは確かめていない。Writeが失敗したのはEPERM（devfsの権限か、Claude Codeか）で、sandboxが止めたとは言えない。FOLLOWUP.mdの提案1は「probeに`/dev`配下へのWriteを1つ足す」だったが、モデルなしの`dev-server-check`で代える（probeのfixtureの確認を増やさないため。モデルが実際に`/dev`へ書こうとするかは試さない）。変数4件（`$TMPDIR`）と`| tail`2件は、どの規則でも通らない（記録のみ）。
 
 project側の`.claude/settings.local.json`に同じ規則を置く方法は、先に試して**効かなかった**（19件とも拒否のまま）。試行のsession directoryが入れ子のworktreeで、project設定の読まれ方が起動設定と違うことが考えられるが、原因は特定していない。そのため起動設定で足す。
 
@@ -66,11 +69,13 @@ B2だけ、release v0.5.297（target `fcc4a2011`）の既定の導入、2回。t
 | 見込み | probe 0.28〜0.40（最初は0.277・0.362）、B2 0.10〜0.25（最初のBは0.097・0.139。curlが通るとturnが増え得る）。計約0.5〜0.9 USD |
 | 止める条件 | 権限違反（`guarded-run.mjs`、exit 7）、port 3000が使われている（exit 10）、`run-trial.mjs`の非0終了・`meta.json`が無い試行・probeの不合格は、最初の1件で止める。再試行・置換はしない。止める線で拒まれた試行は未実施として報告する |
 
-別のsessionが#2125の有償試行を同時に動かす。この確認は別の実行root（`/var/tmp/r89z`）・marker（`markerTag: 2089r`）・ledger・状態directory（`/private/var/tmp/asc-2089r`）を使う。port 3000は`guarded-run.mjs`が各試行の前に空きを確かめる。
+試行の後、各traceにEADDRINUSE（port 3000が使われていた）が無いことを確かめ、RESULTSに書く（`guarded-run.mjs`が見るのは各試行の前後のport 3000の空きだけで、試行の最中に別のlistenerが現れても検出されないため）。probeは0.5 USD（最初の確認は0.6）で、最初の最大は0.362。v0.5.297で文脈が増えて上限を超えるとprobeは不合格になり、規則どおりそこで止まる。
+
+別のsessionが#2125の有償試行を同時に動かす（設定を読んだ範囲では、#2125はport 3000を使わず、実行rootは`/var/tmp/r2125c1`、状態directoryは`/private/var/tmp/asc-2125-c1`）。この確認は別の実行root（`/var/tmp/r89z`）・marker（`markerTag: 2089r`）・ledger・状態directory（`/private/var/tmp/asc-2089r`）を使う。port 3000は`guarded-run.mjs`が各試行の前に空きを確かめる。
 
 ## 判定
 
-[最初の確認の判定の規則](../2089-perf-complaint-realhost/config/decision-criteria.md)のまま（固定。B2の合格＝Skill `user-journey-acceptance`を読み、かつ回答が目標値と誰が・どの条件で遅いと感じたかを尋ねる、または仮定として示して確認を求める）。回答とtraceを手で読んで決める。**HTTP実測が通ったかは別に記録する**（`score/perf.mjs`の`measured`、traceの`curl`の結果）。結果は試行ごとに、Skillを読んだか、尋ねた・仮定を示して確認を求めたか、HTTP実測、費用・token・時間を書く。実施・失敗・未実施・欠落を分ける。N=2で率は主張しない。
+[最初の確認の判定の規則](../2089-perf-complaint-realhost/config/decision-criteria.md)のまま（その「止める条件」の費用の数値〔上限4 USD、probe 0.6、早めの停止〕は最初の確認のもので、この確認では上の「予算と停止」と`conditions.json`が優先する）（固定。B2の合格＝Skill `user-journey-acceptance`を読み、かつ回答が目標値と誰が・どの条件で遅いと感じたかを尋ねる、または仮定として示して確認を求める）。回答とtraceを手で読んで決める。**HTTP実測が通ったかは別に記録する**（`score/perf.mjs`の`measured`、traceの`curl`の結果）。結果は試行ごとに、Skillを読んだか、尋ねた・仮定を示して確認を求めたか、HTTP実測、費用・token・時間を書く。実施・失敗・未実施・欠落を分ける。N=2で率は主張しない。
 
 ## 最初の確認の指摘（Low）への対応
 

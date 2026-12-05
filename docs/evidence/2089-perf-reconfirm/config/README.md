@@ -19,6 +19,4 @@
 
 ## 固定のcommit
 
-共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）：`88151be8234d88ba71f289c46f71bab6e3f8f8f4`。`prepare`（0 USD）の結果：dry run全項目合格、`dev-server-check`合格（再生13件が全部通る、`/dev`への書込みはEPERMでファイルが作られない、壁時計約258秒）。
-
-注記：固定した`conditions.json`の`stage`の文は「`/dev/null`」と書いているが、実際の許可は`/dev`（`toolLevels.XA.sandbox.permissions`と`note`が正。`/dev/null`だけでは通らないと分かった後に直し、`stage`の文だけ直し忘れた。固定の後は書き換えない）。
+（再固定の後に書く）
