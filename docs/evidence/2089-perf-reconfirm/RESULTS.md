@@ -69,6 +69,8 @@ B-B2-2の1つめの回答（traceの最初のresult。`perf.json`の`answer`は2
 - 基準4（完了は確認を含む実装のmergeまで）：ASC ownerの判断（2026-12-06、AskUserQuestionでの明示回答）：「それでよい（推奨）」。PR #2131のmergeで#2089を完了とする。port 3000でcurlが通るかは未確認として記録する。**充足（mergeをもって）。**
 - 基準1：上のとおり2/2で充足（N=2）。
 
+（ownerの判断は計画のREADME.mdには書かない。READMEは有償の実行の前に`plan-fixation`で固定されており、実行後に書き足すと固定との照合が不合格になるため。記録の置き場はこのRESULTS.mdである。）
+
 **判断：このPRは`Closes #2089`とする。** 基準1・3は上の測定で、基準2・4はASC ownerの明示回答で満たされる。未確認はport 3000のcurlが通るかどうか（HTTP実測は1回）で、完了の基準1はHTTP実測を求めていないため完了を妨げないとownerが判断した。
 
 ### 付録A：traceのsha256（commitしていない）
