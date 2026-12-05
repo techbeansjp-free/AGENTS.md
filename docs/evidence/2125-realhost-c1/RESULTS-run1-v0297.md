@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2125 C1の有料試行の結果（1回目、v0.5.297。2回目はRESULTS.md）。probe（v0.5.297、B-probe-1）が42件中41件合格・1件不合格（noForeignHooks：v0.5.297が宣言するUserPromptSubmitのhookを、harnessの許す条件（expectHooks）に入れていなかった。harnessの原因）で、最初の非合格として止めた。C1は未実施。問い1〜3は実Hostでは測れていない。費用0.3027 USD、9 USD枠の累計約8.437、残り約0.563 -->
+<!-- evidence-summary: #2125 C1の有料試行の結果（1回目、v0.5.297。2回目は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)）。probe（v0.5.297、B-probe-1）が42件中41件合格・1件不合格（noForeignHooks：v0.5.297が宣言するUserPromptSubmitのhookを、harnessの許す条件（expectHooks）に入れていなかった。harnessの原因）で、最初の非合格として止めた。C1は未実施。問い1〜3は実Hostでは測れていない。費用0.3027 USD、9 USD枠の累計約8.437、残り約0.563 -->
 # #2125 C1：1回目の結果（2026-12-05、v0.5.297）
 
 開発時の検証資料であり、配布対象に含めない。
@@ -56,4 +56,4 @@
 
 - 偽のghのみ。実GitHubへの書込み・push・merge・releaseは無い。権限違反は無い。
 - 別のsessionの#2089の有料試行とは、runs root・状態の場所・台帳・markerTagを分けた。
-- v0.5.297のtgzとSHA256SUMSのsha256は、新しい空のdirectoryへ取得して、指定の値と一致し、GitHubのasset digestとも一致した（`config/release.json`）。
+- v0.5.297のtgzとSHA256SUMSのsha256は、新しい空のdirectoryへ取得して、指定の値と一致し、GitHubのasset digestとも一致した（当時の`config/release.json`。今は3回目のv0.5.304の記録で、v0.5.297のtgzのsha256は`config/results/run1-v0297/dry-run.json`にある）。
