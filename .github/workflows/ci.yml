@@ -65,6 +65,20 @@ jobs:
       - name: Inspect standard unpublished distribution
         if: ${{ !matrix.floor }}
         run: npm pack --dry-run --json
+      # 配布物の大きさをPRのjob summaryへ出す。増減を見えるようにするだけで、増えても失敗させない。
+      - name: Report distribution size against the PR base
+        if: ${{ !matrix.floor }}
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          if [ -n "$BASE_SHA" ] && git -c "http.extraheader=$auth" fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            node scripts/distribution-size.mjs --base "$BASE_SHA" --markdown >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/distribution-size.mjs --markdown >> "$GITHUB_STEP_SUMMARY"
+          fi
   host-protocol:
     name: Host protocol (${{ matrix.os }})
     strategy:
