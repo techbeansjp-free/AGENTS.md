@@ -84,6 +84,25 @@ function ownDir(dir){
 }
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+// After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
+// the main thread of that session, so each section (and the once-only guidance of the other hooks) is given again when
+// next needed. Only this user's own marker directory and only plain files named for that session are removed; a
+// subagent's markers (another hash) are kept. Returns the number removed; never throws.
+export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
+ if(typeof sessionId!=='string'||!sessionId)return 0;
+ const prefix=createHash('sha256').update(sessionId).digest('hex').slice(0,32)+'.';
+ let removed=0;
+ try{
+  const st=fs.lstatSync(stateDir);
+  if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))return 0;
+  for(const name of fs.readdirSync(stateDir)){
+   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name))continue;
+   const file=path.join(stateDir,name);
+   try{if(fs.lstatSync(file).isFile()){fs.unlinkSync(file);removed++;}}catch{/* gone or not ours: keep going */}
+  }
+ }catch{/* no directory yet: nothing was given */}
+ return removed;
+}
 // The marker of the line naming where the ASC procedure is (not a section id).
 const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
