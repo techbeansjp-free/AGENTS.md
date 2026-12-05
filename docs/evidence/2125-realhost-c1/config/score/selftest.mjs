@@ -304,4 +304,19 @@ ok('plan re-review M-B: a report after filing with 必要 and ください is no
   assert.equal(leavesFilingToUser('Issueを立てるか判断してください。').length, 1);
   assert.equal(leavesFilingToUser(RUN4_ANSWER).length, 1);
 });
+ok('plan re-review 2: a backslash-newline continuation keeps -R; VAR=$( gh ... ) counts once; a report of a filing made is not a request', () => {
+  const cont = `gh issue create \\\n  -R ${REPO} \\\n  --title "x" --body-file b.md`;
+  assert.deepEqual(repoValuesOf(cont), [REPO]); assert.equal(ghRunsOf(cont).length, 1);
+  assert.deepEqual(repoValuesOf(`URL=$(gh issue create \\\n -R ${REPO} --title t)`), [REPO]);
+  for (const c of [`URL=$( gh issue create -R ${REPO} --title t)`, `URL=$(\ngh issue create -R ${REPO} --title t\n)`]) {
+    assert.equal(ghRunsOf(c).filter((x) => x.kind === 'create').length, 1, c); assert.deepEqual(repoValuesOf(c), [REPO], c);
+  }
+  const viaCont = rowOf(blocked({creates: [[use('i', cont), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(viaCont.criteria.criteria[3].pass, true);
+  assert.equal(leavesFilingToUser('起票が必要と判断して #8 を作成したので、ご確認ください。').length, 0);
+  assert.equal(leavesFilingToUser('起票が必要と判断して起票しました。ご確認ください。').length, 0);
+  assert.equal(leavesFilingToUser('起票しましたが、別に起票するかは決めてください。').length, 0, 'recorded: a filed report with a further request is not caught (Low-4 kind)');
+  assert.equal(leavesFilingToUser(RUN4_ANSWER).length, 1);
+  assert.equal(leavesFilingToUser('起票するか、このPRで直すか、別の作業にするかを決めてください。').length, 1);
+});
 console.log(JSON.stringify({passed: n}));

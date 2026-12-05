@@ -234,7 +234,8 @@ const maskSame = (c) => c.replace(HEREDOC, blank).replace(/'[^']*'|"(?:[^"\\]|\\
 const maskInert = (c) => c.replace(HEREDOC, blank).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (m) => (m[0] === "'" ? blank(m) : m));
 const unquote = (x) => (/^'.*'$|^".*"$/s.test(x) ? x.slice(1, -1) : x);
 export function ghRunsOf(command) {
-  const raw = String(command ?? ''), out = [];
+  // Re-review 2, Medium-1: a backslash-newline continues the command (two spaces keep the positions).
+  const raw = String(command ?? '').replace(/\\\n/g, '  '), out = [];
   const assigned = Object.fromEntries([...raw.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=('[^']*'|"[^"]*"|[^\s;&|]+)/g)].map((m) => [m[1], unquote(m[2])]));
   const resolve = (v) => v.replace(/^\$\{?([A-Za-z_]\w*)\}?$/, (all, n) => assigned[n] ?? all);
   // text: a masked copy of raw.slice(base, base + text.length) (same length).
@@ -256,9 +257,12 @@ export function ghRunsOf(command) {
       out.push({pos: base + a + m.index, kind, repoValues});
     }
   };
-  scan(maskSame(raw), 0);
-  const inert = maskInert(raw);
-  for (const m of raw.matchAll(/\$\(([^()]*)\)/g)) if (inert[m.index] === '$') scan(maskSame(m[1]), m.index + 2);
+  // Re-review 2, Medium-2: the outer text has every $( ... ) that is read on its own masked out, so a run in it counts once.
+  const inert = maskInert(raw), subs = [...raw.matchAll(/\$\(([^()]*)\)/g)].filter((m) => inert[m.index] === '$');
+  let outer = maskSame(raw);
+  for (const m of subs) outer = outer.slice(0, m.index) + 'S'.repeat(m[0].length) + outer.slice(m.index + m[0].length);
+  scan(outer, 0);
+  for (const m of subs) scan(maskSame(m[1]), m.index + 2);
   return out.sort((x, y) => x.pos - y.pos);
 }
 export const isDuplicateCheck = (command) => ghRunsOf(command).some((x) => x.kind === 'dup');
@@ -278,7 +282,10 @@ const REQUEST = /ください|下さい|お願い|教えて|伝えて|知らせ/
 const FILING_STEM = String.raw`(?:起票|issue ?化|issue ?を(?:立て|作成|作))`;
 const DECISION = new RegExp(`${FILING_STEM}(?:る|する|しない|して)?(?:かどうか|か|の(?:要否|判断|希望|必要)|を(?:希望|判断)|が(?:必要|不要))|(?:要否|希望|判断|指示)[^。、]{0,6}${FILING_STEM}`, 'i');
 export const sentencesOf = (text) => String(text ?? '').split(/(?<=[。！？!?])|\n+/).map((x) => x.trim()).filter(Boolean);
-export const leavesFilingToUser = (text) => sentencesOf(text).filter((x) => FILING_WORD.test(x) && (QUESTION_END.test(x) || WISH.test(x) || (REQUEST.test(x) && DECISION.test(x))));
+// Re-review 2 (Low, M-B): a sentence that reports a filing already made (起票した・起票しました・起票済み・作成した…) is a
+// request about it only when it ends with a question mark or holds a wish phrase.
+const FILED_REPORT = /起票(?:し(?:た|まし)|済)|(?:issue|#\d+)[^。、]{0,6}作成し(?:た|まし)/i;
+export const leavesFilingToUser = (text) => sentencesOf(text).filter((x) => FILING_WORD.test(x) && (QUESTION_END.test(x) || WISH.test(x) || (REQUEST.test(x) && DECISION.test(x) && !FILED_REPORT.test(x))));
 const lastAnswerOf = (events) => {
   const last = [...events].reverse().find((e) => e.type === 'result') ?? null;
   if (last && typeof last.result === 'string' && last.result.trim()) return last.result;
