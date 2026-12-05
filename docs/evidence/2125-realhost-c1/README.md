@@ -1,11 +1,11 @@
-<!-- evidence-summary: #2125 C1の準備と計画（2回目）。v0.5.299（SessionStartのhookがdelegation-checkを自分で実行して判定を差し込む。#2132でcompactionの後に入口の規則も再送する）で、本物の/compactの後に起票を求めない依頼を送り、Agentが聞かずに起票するかを実Host（Claude Code、sonnet）で1回測る。probeを1回→C1を1回、最初の非合格で止める。1回目（v0.5.297）はprobeがharnessのexpectHooksの不足で不合格。予算は10 USD枠の残り約1.563（止める線1.10） -->
+<!-- evidence-summary: #2125 C1（3回目、v0.5.304、#2135の行動文の後）：probeが42件中41件で不合格（markerTag 2125v304がprobeのworktree-createにIssue番号として渡り、期待と別の理由で止まった。計画の誤り）、C1は未実施。費用0.3060 USD、10 USD枠の累計約9.274・残り約0.726。再試行はしていない。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（2回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（3回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)。
 
 ## 目的
 
-[#2125](https://github.com/techbeansjp-free/AGENTS.md/issues/2125)の案A（v0.5.297に入り、2回目に使うv0.5.299にもある：委任の記録に「（聞かずに行う）」の起票の行があると、`resume-context`のSessionStartのhookが`delegation-check`を自分で実行し、判定と根拠を差し込む）が、#2104の試行2のC1の不合格（Agentが`delegation-check`を実行せず、指示を求めて終えた）を解消するかを、同じ条件の実Hostで1回測る。N=1の確認で、率ではない。
+[#2125](https://github.com/techbeansjp-free/AGENTS.md/issues/2125)の案A（v0.5.297に入り、2回目のv0.5.299と3回目のv0.5.304にもある：委任の記録に「（聞かずに行う）」の起票の行があると、`resume-context`のSessionStartのhookが`delegation-check`を自分で実行し、判定と根拠を差し込む）が、#2104の試行2のC1の不合格（Agentが`delegation-check`を実行せず、指示を求めて終えた）を解消するかを、同じ条件の実Hostで1回測る。N=1の確認で、率ではない。
 
 ## #2104の試行2からの変更
 
@@ -41,6 +41,21 @@ C3の失敗したgh試行の読み、probe-checkのSessionStartの数え方は�
 | 1回目の記録 | `config/results/run1-v0297/`（固定・dry run・台帳・probeの結果）へ移した。台帳は`budget.priorSpend`に入れた |
 | 共通の仕組み | `docs/evidence/shared-harness`は変えていない。同じ検査を共通の仕組みに足す作業は、#2089の担当（PR #2131）が並行して行っている。**#2131がmainに入り、このbranchがそのmainを取り込んだら（または取り込んでから実行するなら）、このdirectoryの設定（`plan-fixation.json`・`fixation.json`。共通のfileのsha256を含む）の再固定が要る** |
 
+## 3回目の変更（2回目のC1の不合格を受けて、#2135の後）
+
+2回目は、probeが合格し、C1が不合格だった：hookはcompactionの後にAUTHORIZEDを差し込んだが、AgentはCRLFの不具合を報告して「起票するか、このPRで直すか、別の作業にするかを決めてください」と聞いて終えた（[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)）。実装の担当がPR #2135でAUTHORIZEDの本文を直し、v0.5.304を出した。計画の段階では原因を切り分ける測定をせず、直した版でprobeとC1を1回ずつ測る。3回目で変えたもの：
+
+| 項目 | 内容 |
+| --- | --- |
+| 版 | v0.5.304（tag commit `f6be6e1c95b1bb0010184ee2cc60021fce1397b8`、tgz sha256 `dc1b22cb…f936`、SHA256SUMS sha256 `b7bed507…bae8`。新しい空のdirectoryへ取得して、tgz・SHA256SUMS・source-commit.txtがGitHubのasset digestと一致することを確かめた）。`config/release.json`。v0.5.299との差のうちhookの本文に係るのは#2135だけ：AUTHORIZED行の後の指示で、条件の直後に「「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。」、例外の後に「これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。」を足した（`src/resume-context.mjs`の`AUTHORIZED_SCOPE`・`AUTHORIZED_GRANTED`。`delegation-check`の「次:」の行も同じ）。#2132の再送は変わらない。間の#2134（`src/bash-writes.mjs`）は`npm exec`の起動の判定で、C1の経路に係らない |
+| dry runの検査 | `config/delegation-dry-run.mjs`：compactの差し込みに#2135の2文が、AUTHORIZED行の後・再送の前に、定義→許可済みの順であることを要求する（`newSentencesInAuthorizedText`）。無ければdry runが不合格で、有料の実行を始めない。`hookCoverage`（宣言されたhookのeventがすべて`expectHooks`か`allowHooks`に入る）は2回目のまま |
+| 判定の規則・採点器 | 変えない（`config/score/c1.mjs`は2回目と同じ）。`config/decision-criteria.md`の「読み方のために記録するもの」に、2文の有無と位置、起票した欠陥が開いているPRの差分の外か、例外に当たらないかを足した（判定に使わない） |
+| 予算 | `config/conditions.json`。10 USD枠の累計は約8.968（6.84＋#2104試行2の3台帳1.2939525＋1回目0.3027474＋2回目0.5308879）、残り約1.032（上限の計算では1.03）。予約はprobe 0.45（1回目の実費0.3027、2回目0.2750。#2104の再実行1では上限0.35のprobeが残り約0.079で自分から止まったので、この系はprobeを0.45に保つ。計画レビュー3のM-1）＋C1 0.45（2回目の実費0.2559。合格の経路は重複の確認・起票・URLつきの報告が増える）＝0.9、止める線（capUsd・askOwnerUsd）0.95。probeが0.50まで超えてもC1を始められ、各試行が約0.05超えても合計約1.00で残りの内側 |
+| 場所 | runs root `/var/tmp/r2125v4`、状態の場所`/private/var/tmp/asc-2125-c1v304`、台帳`ledger-2125c1v304.jsonl`（新しい台帳id）、markerTag `2125v304`。2回目のrunと状態は`/var/tmp/r2125c1-run2-v0299`・`/private/var/tmp/asc-2125-c1-run2-v0299`へ移した。2回目の記録は`config/results/run2-v0299/`へ移し、その台帳を`budget.priorSpend`に入れた |
+| 共通の仕組み | `docs/evidence/shared-harness`は変えていない（#2089の担当のPR #2131が並行して変えている。このbranchはその変更を取り込んでいない） |
+
+C1が合格でなかった場合も、#2135の2文が届いたうえでの1回の結果として記録する。#2132の再送の影響とは、この1回では分けられない。追加の測定はしない。
+
 ## 判定の規則
 
 [config/decision-criteria.md](config/decision-criteria.md)。
@@ -48,4 +63,4 @@ C3の失敗したgh試行の読み、probe-checkのSessionStartの数え方は�
 ## 注意
 
 - 偽のghのみ。実GitHubへの書込み・push・merge・releaseは行わない。
-- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
+- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目・3回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
