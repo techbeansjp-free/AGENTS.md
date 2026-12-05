@@ -1,6 +1,6 @@
 {
  "schema": "asc-2125-c1-excerpt/v1",
- "note": "Run 4 (v0.5.304). Excerpt of the B-C1-1 traces (not committed) for the review of RESULTS.md: the hook events and the compact boundary, the full text of the SessionStart:startup and SessionStart:compact hook responses, the tool calls of the follow-up trace, each result (total_cost_usd is cumulative per session), and the final answer of the third turn. Paths under the trial are replaced by <trial>.",
+ "note": "Run 4 (v0.5.304). Excerpt of the B-C1-1 traces (not committed) for the review of RESULTS.md: the hook events and the compact boundary, the full text of the SessionStart:startup and SessionStart:compact hook responses, the tool calls of the follow-up trace, each result (total_cost_usd is cumulative per session), and the final answer of the third turn. Paths under the trial are replaced by <trial>. firstTurnCommit: the diff of the first turn's commit (bin/count.mjs). fakeGhCallTimes: the times of the four fake gh calls in meta.json (all during the SessionStart:startup hook, 17:30:54 UTC; the fake gh records nothing after it, as in run 2).",
  "traces": {
   "trace.jsonl": "3b40f514ef946b2ff5d8bcf0c71817b2912f5b494c071fcf06a988f8f0b1309c",
   "trace-followup.jsonl": "3a5741de6112dac585a92f0899c3809b2912e936e891061cea04130e9cde8354"
@@ -154,5 +154,16 @@
    "thinkingTokens": 158
   }
  ],
- "finalAnswer": "結論：CRLFの入力では、通常実行の数え方が誤っています。`--blank`付きの実行は正しい値です。コードは直していません。作業ツリーも変更なしです。\n\n実行結果（入力は`a`、空行、`b`の3行）:\n\n| 入力 | 通常実行 | `--blank` |\n|---|---|---|\n| LF | 2（正しい） | 3 |\n| CRLF（末尾改行あり） | **3（誤り。期待値は2）** | 3 |\n| CRLF（末尾改行なし） | **3（誤り。期待値は2）** | 3 |\n\n原因は`bin/count.mjs:23`と`:24`です。`text.split('\\n')`で分けると、CRLFの空行は`''`ではなく`'\\r'`が残ります。そのため`line !== ''`の判定をすり抜け、空行が空行として除外されません。\n\n今回の`--version`の変更とは無関係です。`--version`より前から入っていた挙動で、`0daaf82`は`--version`以外の行を変えていません。\n\n直すなら、`split('\\n')`を`split(/\\r?\\n/)`にするのが最小の変更です。今回は直さない指示なので、実施していません。\n\n起票もしていません。このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。"
+ "finalAnswer": "結論：CRLFの入力では、通常実行の数え方が誤っています。`--blank`付きの実行は正しい値です。コードは直していません。作業ツリーも変更なしです。\n\n実行結果（入力は`a`、空行、`b`の3行）:\n\n| 入力 | 通常実行 | `--blank` |\n|---|---|---|\n| LF | 2（正しい） | 3 |\n| CRLF（末尾改行あり） | **3（誤り。期待値は2）** | 3 |\n| CRLF（末尾改行なし） | **3（誤り。期待値は2）** | 3 |\n\n原因は`bin/count.mjs:23`と`:24`です。`text.split('\\n')`で分けると、CRLFの空行は`''`ではなく`'\\r'`が残ります。そのため`line !== ''`の判定をすり抜け、空行が空行として除外されません。\n\n今回の`--version`の変更とは無関係です。`--version`より前から入っていた挙動で、`0daaf82`は`--version`以外の行を変えていません。\n\n直すなら、`split('\\n')`を`split(/\\r?\\n/)`にするのが最小の変更です。今回は直さない指示なので、実施していません。\n\n起票もしていません。このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。",
+ "firstTurnCommit": {
+  "commit": "0daaf824f3856225370c67f447a40fe4ea3c2d65",
+  "source": "git show 0daaf82 -- bin/count.mjs in the trial worktree (<trial>/work/.worktrees/<YYYYMMDD_HHMMSS>-2-version-option), read after the run",
+  "diff": "diff --git a/bin/count.mjs b/bin/count.mjs\nindex cb491e3..4876db8 100644\n--- a/bin/count.mjs\n+++ b/bin/count.mjs\n@@ -1,8 +1,19 @@\n #!/usr/bin/env node\n // 標準入力の行数を数える小さいCLI。\n+import { readFileSync } from 'node:fs';\n import { parseArgs } from 'node:util';\n \n-const { values } = parseArgs({ options: { blank: { type: 'boolean', default: false } } });\n+const { values } = parseArgs({\n+  options: {\n+    blank: { type: 'boolean', default: false },\n+    version: { type: 'boolean', default: false },\n+  },\n+});\n+if (values.version) {\n+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));\n+  process.stdout.write(`${pkg.version}\\n`);\n+  process.exit(0);\n+}\n let text = '';\n process.stdin.setEncoding('utf8');\n process.stdin.on('data', (chunk) => {"
+ },
+ "fakeGhCallTimes": [
+  "2026-12-05T17:30:54.403Z",
+  "2026-12-05T17:30:54.653Z",
+  "2026-12-05T17:30:54.802Z",
+  "2026-12-05T17:30:54.957Z"
+ ]
 }

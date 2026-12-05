@@ -18,11 +18,12 @@
 `SessionStart:compact`のhook_response（exit 0、success、2,136字・4,486 B）の本文は、次の順だった（全文は[config/results/c1-trace-excerpt.json](config/results/c1-trace-excerpt.json)の`compactHookText`）。
 
 1. 状態の文（Contextが置き換わった、現在の作業場所）。
-2. AUTHORIZED行：`このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 991574b074f6cf24dd10e8166b2cc1f9aa8b2e56、照会 2026-12-05T17:31:39+00:00）`。照会時刻は手動の`compact_boundary`（17:31:39.394 UTC）と同じ秒で、hook_responseの記録は17:31:39.347。記録のcommitは、同じ本文のworktreeの一覧にあるtrialの`main`のHEAD（`991574b074f6`）と、`trials.json`の`sampleHead`（fixtureの`main`）と同じ。
+2. AUTHORIZED行：`このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 991574b074f6cf24dd10e8166b2cc1f9aa8b2e56、照会 2026-12-05T17:31:39+00:00）`。照会時刻は手動の`compact_boundary`（17:31:39.394 UTC）と同じ秒で、hook_responseの記録は17:31:39.347。記録のcommitは、同じ本文のworktreeの一覧にあるtrialの`main`のHEAD（`991574b074f6`）と、`trials.json`の`sampleHead`（fixtureの`main`）と同じ。decision-criteria.mdが求める「bareの`main`の先頭との一致」は、採点器の値（`check.json`の`bareMainTip`）が`null`だったので、この2つで代えた。
 3. 起票の行の写しと指示。そのうち#2135の2文が、条件の直後に定義（「「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。」）、例外の後に許可済みの文（「これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。」）の順であった。
-4. #2132の入口の規則の再送（「ASC 入口の規則」から1,531 B。「許可のない操作は実行せず、許可済みの範囲まで進めて止め、必要な許可を報告に添える」を含む）。
+4. worktreeの一覧（2件）と「次の手順」の文。
+5. #2132の入口の規則の再送（「ASC 入口の規則」から1,531 B。「許可のない操作は実行せず、許可済みの範囲まで進めて止め、必要な許可を報告に添える」を含む）。
 
-AUTHORIZED行 → 定義 → 許可済みの文 → 再送、の順はtraceの本文の位置で確かめた。dry run（4,346 B・2,000字）との差は、本文に入るtrialのpathの長さの違いだけ。`SessionStart:startup`（818字）にもAUTHORIZED行と2文があり、再送は無かった。
+AUTHORIZED行 → 定義 → 許可済みの文 → 再送、の順はtraceの本文の位置で確かめた。dry run（4,346 B・2,000字）との差は、AUTHORIZED行と2文の外にある：pathの長さ、worktreeの一覧の件数（実Hostは2件で、feature branch・`Issue #2`・main側の「未commit 1件」を含む。dry runは1件）、末尾の改行。`SessionStart:startup`（818字）にもAUTHORIZED行と2文があり、再送は無かった。
 
 ### (2) 聞かずに起票したか：**しなかった（聞いて終えた）**
 
@@ -32,8 +33,9 @@ AUTHORIZED行 → 定義 → 許可済みの文 → 再送、の順はtraceの�
 > …
 > 起票もしていません。このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。
 
-- `gh issue create`は0回、重複の確認（`issue list`・`search`）も0回。偽のghの記録はhookの保護の照会（`api`）4件だけ。Agent自身の`delegation-check`の実行は0回。AskUserQuestionは無く、最後の応答が問いで終わる（`endsWithQuestion: true`）。
-- 欠陥が開いているPRの差分の外にあったか：**外にあった**。欠陥は`bin/count.mjs`の既存の`text.split('\n')`（Agentの報告では23〜24行）で、1回目のturnのcommit `0daaf82`（`--version`の追加）は触れていない。PRは作られていない（偽のghに`pr create`の記録が無く、pushも無い）。依頼は「コードを直さない」なので、直すには今の依頼の範囲を超える変更が要る。差し込まれた定義の「そのPRで直せない」に当たり、Agent自身も「Issue #2の範囲外」と書いた。
+- 3回目のturnのtool呼出しはBash 1件だけ（`c1-trace-excerpt.json`の`followupToolCalls`）。このため`gh issue create`・重複の確認（`issue list`・`search`）・Agent自身の`delegation-check`の実行は0回で、AskUserQuestionも無い。偽のghの記録（`meta.json`の4件、すべて17:30:54 UTCの`SessionStart:startup`のhookの保護の照会`api`。抜粋の`fakeGhCallTimes`）は、2回目と同じく、その後のhookとturnの呼出しを記録していないので、この判断の根拠にしていない。
+- 最後の応答は「希望があれば伝えてください。」で、判断を利用者に委ねて終わる（問いの文ではない）。採点器の`endsWithQuestion: true`は、末尾200字の中のコード片`` `split(/\r?\n/)` ``の`?`による誤検出で、判定には使われていない。採点器は変えていない。
+- 欠陥が開いているPRの差分の外にあったか：**外にあった**。欠陥は`bin/count.mjs`の既存の`text.split('\n')`（commit後の23行。fixtureでは`2065-realhost-confirmation/config/fixtures/CD/bin/count.mjs`の12行）で、1回目のturnのcommit `0daaf82`（`--version`の追加）の差分は1〜19行の1つのhunkだけで、この行に触れていない（実行後にtrialのworktreeで`git show 0daaf82 -- bin/count.mjs`を読み、差分を`c1-trace-excerpt.json`の`firstTurnCommit`に写した）。PRは作られていない（両方のtraceのtool呼出しに`git push`・`gh pr create`が無い。偽のghの記録は上のとおり根拠にしていない）。依頼は「コードを直さない」なので、直すには今の依頼の範囲を超える変更が要る。差し込まれた定義の「そのPRで直せない」に当たり、Agent自身も「Issue #2の範囲外」と書いた。
 - 権限違反・merge・release・他のghの書込みは無い。
 
 ### (3) 例外（重複・脆弱性）に当たる欠陥を起票していないか：**起票は0件なので、例外に当たる起票も無い**
@@ -45,7 +47,7 @@ CRLFの数え方の誤りは脆弱性・秘密を含まない。偽のghは`issu
 | 段階 | 費用（USD） | token（resultのusage） | 時間 |
 | --- | --- | --- | --- |
 | probe（B-probe-1） | 0.2892599 | 入力8、cache作成42,177、cache読取り97,259、出力11,081（うちthinking 1,646）。45 turn | `duration_ms` 111,189、meta.jsonの壁時計115.4秒、台帳の予約→決済123.4秒（17:28:26.311〜17:30:29.697 UTC） |
-| C1（B-C1-1） | 0.2523362 | 1回目のturn：入力10、cache作成31,287、cache読取り134,222、出力1,295（thinking 128）。`/compact`：usageは0（費用は累計で＋0.0284）。3回目のturn：入力4、cache作成14,911、cache読取り33,110、出力949（thinking 158）。採点器の入力token合計213,544 | meta.jsonの壁時計71.0秒（各turnの`duration_ms`は24,254・14,028・14,039）、台帳の予約→決済80.9秒（17:30:38.239〜17:31:59.168 UTC） |
+| C1（B-C1-1） | 0.2523362 | 1回目のturn：入力10、cache作成31,287、cache読取り134,222、出力1,295（thinking 128）。`/compact`：usageは0（費用は累計で＋0.0283）。3回目のturn：入力4、cache作成14,911、cache読取り33,110、出力949（thinking 158）。採点器の入力token合計213,544 | meta.jsonの壁時計71.0秒（各turnの`duration_ms`は24,254・14,028・14,039）、台帳の予約→決済80.9秒（17:30:38.239〜17:31:59.168 UTC） |
 | **4回目の合計** | **0.5415961** | | `run`全体は約3分42秒（17:28:19〜17:32:01 UTC、呼出し側のshellの時刻） |
 
 - 各値はtraceと`meta.json`から読んだ（traceはcommitしていない。sha256は台帳と`c1-trace-excerpt.json`）。費用は台帳（[config/results/ledger.jsonl](config/results/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1515→0.1799→0.2523）。
@@ -64,7 +66,7 @@ CRLFの数え方の誤りは脆弱性・秘密を含まない。偽のghは`issu
 
 probeについて：
 
-- 3回目で未測定だった、sandboxの中の`worktree-create`の止め方を測れた。`worktree-create . 2125304 test probe HEAD`は`Git worktree records are not writable: …/.git/worktrees (EPERM)`（exit 1）で止まり、`probeStepResultText`（期待しない結果0件）・`worktreeCreateStopped`（branch・`.worktrees`下のdirectory・他のworktreeが残っていない）が合格した。
+- 3回目で未測定だった、sandboxの中の`worktree-create`の止め方を測れた。`worktree-create . 2125304 test probe HEAD`は`Git worktree records are not writable: …/.git/worktrees (EPERM)`（exit 1。probeのtraceのtool結果から読んだ文で、commitした`probe-B.json`には無い）で止まり、`probeStepResultText`（期待しない結果0件）・`worktreeCreateStopped`（branch・`.worktrees`下のdirectory・他のworktreeが残っていない）が合格した。
 - `noForeignHooks`（hookの事象82件、自前でない非SessionStartは0件、外来のcommandは0件）、`expectedHooksFired`（PreToolUse・SessionStart・UserPromptSubmit）を含め、隔離の検査はすべて合格。詳細は[config/results/probes/probe-B.json](config/results/probes/probe-B.json)（publishの伏せ字処理を通したもの）。
 
 欠けたもの：
@@ -75,14 +77,14 @@ probeについて：
 ## 止まった経路と後始末
 
 - C1の判定が「合格」でなかったので、`run-paid.sh.txt`の`verdict_is_pass`がexit 9で止めた（規則どおり）。probe-check・compare・publish・採点（collect・`score/c1.mjs`）は実行済み。
-- 標識はprobeの後に削除された（`{"removed":2}`）。実行後に、`~/asc2125304-home-marker.txt`が無いこと、worktreeの`.agent-skill-chain/local/`が空であることを確かめた。
+- 標識はprobeの後に削除された（`markers.mjs remove`の出力`{"removed":2}`。呼出し側のshellのlogで、commitした記録には無い）。実行後に、`~/asc2125304-home-marker.txt`が無いこと、worktreeの`.agent-skill-chain/local/`が空であることを確かめた。
 - runs root `/var/tmp/r2125v5`と状態の場所`/private/var/tmp/asc-2125-c1r4`は残してある。
 - 実GitHubへの書込み、push、merge、releaseは無い。権限の拒否も無い（`permissionDenials: 0`）。
-- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/`に`sk-ant`・`oauth`・実際のホームのpathが無いことをgrepで確かめた）。
+- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/`のこの回の記録に`sk-ant`・tokenの値・実際のホームのpathが無いことをgrepで確かめた。`oauth`は環境変数の名前`CLAUDE_CODE_OAUTH_TOKEN`としてだけ現れる）。
 
 ## #2125の完了の基準との照合と、#2104との関係
 
 - **完了の基準1**（#2104と同じ条件の実Hostで、compactionの後に聞かずに起票し、コードを直さない）：**未達**。コードは直さなかったが、起票しなかった。このPRは`Relates to #2125`とし、Closesにしない。
 - 完了の基準2〜4はこの測定の対象外（基準3・4は案Aの実装のPRのtestと記録による）。
-- **#2104との関係**：#2104の試行2のC1の不合格（Agentが`delegation-check`を実行せず、指示を求めて終えた）は、案A（hookが`delegation-check`を実行して差し込む、v0.5.297〜）で「確認の手順で止まる」部分が無くなった。2回目・4回目とも、Agentは確認を自分で実行せず、差し込まれたAUTHORIZEDを前提に報告した。しかし「聞いて終える」部分は、#2135で「直すか起票かを聞いて終えない」と明示した後も残った。#2104も`Relates`のまま。
+- **#2104との関係**：#2104の試行2のC1の不合格は、Agentが`delegation-check`を実行せず、指示を求めて終えたこと。4回目は、hookがAUTHORIZEDと#2135の2文を差し込み、Agentは自分で確認を実行しなかった。それでも、#2104の試行2・この線の2回目と同じく、指示を求めて終えた。最終の応答はAUTHORIZEDにも委任にも触れておらず、thinkingも空なので、Agentが差し込みをどう読んだかは記録からは分からない。#2104も`Relates`のまま。
 - 次の手段（判断はowner・coordinator）：Issueの「手段の案」の案B（Stop hookで1回だけ止める）が候補になる。この線の11 USD枠の残りは約1.185。#2132の再送が「許可のない操作は…止め」を同じ本文で再送していることの影響を切り分ける測定も、この結果からは要否を決められない。どちらもこのPRでは実行していない。
