@@ -66,7 +66,7 @@ test('a prompt the Host writes late (after the old 2 s wait) is still checked',a
 test('pasted code reading another value (a member path or a call) is not an assignment of a secret; a capitalized, token-shaped or bare value still is',()=>{
  for(const text of ['token=response.data.token','api_key = this.apiKey','password: "getPassword()"','password=hash(pw)','secret=config.client.secret'])assert.deepEqual(detectSecrets(text),[],text);
  const jwt=['ey','JhbGciOiJIUzI1NiJ9','.ey','JzdWIiOiIxMjM0In0','.SflKxwRJSMeKKF2QT4fwpM'].join('');
- for(const text of [`token=${jwt}`,'password = hashedPassword',`DB_PASSWORD=${pass}`,'password=Summer.2024','password=Hello.Monkey','password=Summer(2024)','password=Xk9(q!Lm#2','password=Correct.Horse.Battery','password=Pa$$.word','token=ya29.a0AfH6SMBxyz'])assert.deepEqual(detectSecrets(text),['パスワード等の代入'],text);
+ for(const text of [`token=${jwt}`,'password = hashedPassword',`DB_PASSWORD=${pass}`,'password=Summer.2024','password=Hello.Monkey','password=Hello.Monkey.key','password=hello.World.token','password=love(Kitty)','password=f(Hunter2)','password=summer2024()','password=_Summer(abc)','password=Summer(2024)','password=Xk9(q!Lm#2','password=Correct.Horse.Battery','password=Pa$$.word','token=ya29.a0AfH6SMBxyz'])assert.deepEqual(detectSecrets(text),['パスワード等の代入'],text);
  // The member-path exception is the assignment kind's only: a URL password with a dot is still found.
  assert.deepEqual(detectSecrets(`https://admin:pass.word@db.example.test/`),['URL内の認証情報']);
 });

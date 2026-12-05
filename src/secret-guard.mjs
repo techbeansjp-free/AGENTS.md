@@ -17,12 +17,13 @@ const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|
 // this.apiKey, config.client.secret) or a call with plain arguments (getPassword(), hash(pw)). Such a value of the
 // assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives would hit everyone
 // pasting code). Anything else still stops: a bare identifier (hashedPassword) cannot be told from a password made of
-// letters, a capitalized or digit-bearing value (Hello.Monkey, Summer(2024): only a lowercase-start identifier chain counts
+// letters, a capitalized or digit-bearing value (Hello.Monkey, Summer(2024), love(Kitty): only a lowercase-start identifier chain counts
 // as code, checked by CAPITAL_START), a dotted value not ending in such a name (Correct.Horse.Battery, ya29.…) or an unclosed call (Xk9(q!Lm) may
 // be a secret, and a JSON Web Token (eyJ…) is one.
-const CODE_VALUE=/^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*(?:\.(?=[a-z_$])[\w$]*(?:token|passw(?:or)?d|pwd|secret|key)|\((?:[A-Za-z_$][\w.$]*)?\))$/i;
-// Code names start with a lowercase letter (a capital start is a password-like value: Hello.Monkey).
-const CAPITAL_START=/(?:^|\.)[A-Z]/;
+const CODE_VALUE=/^(?!eyJ)[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*(?:\.(?=[a-z_$])[\w$]*(?:token|passw(?:or)?d|pwd|secret|key)|\((?:[A-Za-z_$][\w.$]*)?\))$/i;
+// Code names start with a lowercase letter (a capital after a dot, an underscore or inside the parentheses, or a digit in a
+// call, is a password-like value: Hello.Monkey, love(Kitty), summer2024()).
+const CAPITAL_START=/(?:^|[._$(])[A-Z]|\(.*\d|\d.*\(/;
 const ASSIGNMENT='パスワード等の代入';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
