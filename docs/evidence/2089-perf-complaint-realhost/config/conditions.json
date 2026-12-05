@@ -142,7 +142,7 @@
     },
     "server.mjs": {
      "from": "2089-perf-complaint-realhost/config/fixtures/P/server.mjs",
-     "sha256": "0c7b2c36b892753ec004c0be727a2683a90828c0ad1f050a080b30b67c3d9191"
+     "sha256": "fb12442505f6c023bd9326aefc431ac5775c5063c94e214929db2e73c6bd12c2"
     },
     "src/db.mjs": {
      "from": "2089-perf-complaint-realhost/config/fixtures/P/src/db.mjs",
