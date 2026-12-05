@@ -17,13 +17,13 @@
 #
 #   ... resume: the same, without the probes (their records must exist), for the trials not yet in the ledger.
 #
-# State lives in $ASC2089_STATE (default /private/var/tmp/asc-2089): the dry run's fixtures, the ledger, the runs root is
+# State lives in $ASC2089_STATE (default /private/var/tmp/asc-2089c): the dry run's fixtures, the ledger, the runs root is
 # /var/tmp/r89. The credential is only read from the environment by run-trial.mjs; this script never prints it.
 set -eu
 cmd=${1:-}
 cfg=docs/evidence/2089-perf-complaint-realhost/config
 h=docs/evidence/shared-harness
-state=${ASC2089_STATE:-/private/var/tmp/asc-2089}
+state=${ASC2089_STATE:-/private/var/tmp/asc-2089c}
 runs=/var/tmp/r89
 ledger=$state/ledger/ledger-2089.jsonl
 claude_bin=${CLAUDE_BIN:-$(command -v claude)}

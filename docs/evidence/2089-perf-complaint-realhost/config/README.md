@@ -18,7 +18,7 @@
 
 ## 固定のcommit
 
-計画の固定（`results/plan-fixation.json`）のcommit：`422d59058955137a609affd8544051a8769e9489`。共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）も同じcommit。`prepare`（0 USD）の結果：dry run全項目合格（`results/dry-run.json`）、`dev-server-check`はA・Bとも合格（`results/dev-server-check-{A,B}.json`）。
+（古い・無効）最初の計画の固定のcommit：`422d59058955137a609affd8544051a8769e9489`。共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）も同じcommit。`prepare`（0 USD）の結果：dry run全項目合格（`results/dry-run.json`）、`dev-server-check`はA・Bとも合格（`results/dev-server-check-{A,B}.json`）。
 
 ## 再固定の手順（計画レビューの指摘の反映後）
 
