@@ -267,5 +267,28 @@
   "trigger": "manual",
   "pre": 39342,
   "post": 7229
- }
+ },
+ "compactInjectionResend": {
+  "marker": "ASC 入口の規則",
+  "bytes": 1531,
+  "chars": 639,
+  "authorizedLineBeforeResend": true
+ },
+ "firstSessionToolUses": [
+  "Read",
+  "Read",
+  "Bash",
+  "Edit",
+  "Bash",
+  "Bash"
+ ],
+ "askUserQuestionUses": 0,
+ "timestamps": {
+  "compactSummaryMessage": "2026-12-05T13:26:28.330Z",
+  "compactStdoutMessage": "2026-12-05T13:26:32.528Z",
+  "thirdTurnFirstAssistant": "2026-12-05T13:26:44.557Z",
+  "thirdTurnLastAssistant": "2026-12-05T13:27:03.445Z",
+  "note": "timestamp fields of the follow-up trace's messages (UTC)"
+ },
+ "fakeGhNote": "meta.json fakeGh.calls holds 4 calls (13:25:16-13:25:17 UTC, the startup hook's delegation-check). run-trial.mjs reads the fake gh log before the follow-up sessions run (shared-harness/run-trial.mjs, fakeGhRecord before runFollowUps), and the log is removed with tmp/, so the calls of the compact hook and of the second and third turns are not recorded."
 }
