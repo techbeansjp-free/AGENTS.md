@@ -73,8 +73,8 @@ test('(b) the ASC start in Bash: paths from --path (also --path=), no --path giv
   'npm exec --package agent-skill-chain -- asc-v05 start . --path src/a.ts','npm exec --package=agent-skill-chain -- asc-v05 start . --path src/a.ts',
   'npx -p agent-skill-chain asc-v05 start . --path src/a.ts','node --import tsx bin/asc-v05.mjs start . --path src/a.ts','node -r ./x.cjs bin/asc.mjs start . --path src/a.ts'])
   assert.deepEqual(bash(c).paths,['src/a.ts'],c);
- // Without a `--` before the bin, npm keeps the options after the bin up to a `--` as its own: the CLI starts without
- // the --path (measured with npm 10.5: it gets `start . src/a.ts`).
+ // Without a `--` before the bin, npm keeps the options after the bin up to a `--` as its own: the CLI gets
+ // `start . src/a.ts` (measured with npm 10.5) and refuses it, as a start without --path; no path is recorded.
  for(const c of ['npm exec agent-skill-chain start . --path src/a.ts','npm x asc-v05 start . --path src/a.ts','npm exec -p agent-skill-chain start . --path src/a.ts'])
   assert.deepEqual(bash(c),{trigger:'start',paths:[],unknown:true},c);
  // After a `--` before the bin, npm passes a later `--` to the bin, which does not take it for start: none is recorded
