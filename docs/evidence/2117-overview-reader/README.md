@@ -48,3 +48,6 @@
 - 撤去の条件：「足した項目が欠けていれば、どれも取り除かない」を足した。
 - mergeの扱い：mergeがreleaseを起動するか確かめられない場合も、起動する構成として扱うと足した。
 - 文の短縮：大きさの上限に収めるため、意味を変えずに文を短くした。
+- 既定のhookの追従（fc3f33511以降）：mainで既定のhookが5件（`edit-context`・`spec-check`・`resume-context`・`secret-guard`・`notify`）になったため、表に`secret-guard`・`notify`の行を足し、撤去で取り除くhookの数を5にし、`ASC_SECRET_GUARD=0`・`ASC_NOTIFY=0`を足した。既定で入らないものは、Slackへの送信とHostの許可設定だけになった。
+- その後の独立レビューの指摘への対応：`secret-guard`が完全ではないこと（sessionの名前の生成への送信等。本物の値は発行し直す）、外部変更の確認の例（`terraform apply`）とリンク、Slackの有効化（環境変数`ASC_NOTIFY_SLACK_WEBHOOK`。URLは秘密で共有のsettingsに書かない）、共有と個人の設定fileの対、「別セッションの起動の拒否」「専用branchへのpush」を書き戻した。大きさの上限に収めるため、他の文を短くした。
+- この版では読み手確認をしていない。問い3（既定のhook）・問い6（既定で入らないもの）・問い7（丸ごと外す。取り除くhookの数）は、上の採点の正答が現行の本文では正答でなくなっている。

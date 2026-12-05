@@ -22,6 +22,11 @@ test('the overview names every default settings hook with its event, matcher and
   const row=rows.filter(line=>line.startsWith(`| \`${name}\` |`));
   assert.equal(row.length,1,`${OVERVIEW} needs one table row for \`${name}\` (${key})`);
   for(const word of [event,flag,entry().matcher].filter(Boolean))assert.ok(row[0].includes(`\`${word}\``),`the \`${name}\` row of ${OVERVIEW} lacks \`${word}\``);
+  // No other hook's event or matcher on the row, so a hook without a matcher cannot show a wrong one.
+  for(const other of hookKeys.filter(k=>k!==key)){
+   const o=SETTINGS_HOOKS[other];
+   for(const word of [o.event,o.entry().matcher].filter(w=>w&&w!==event&&w!==entry().matcher))assert.ok(!row[0].includes(`\`${word}\``),`the \`${name}\` row of ${OVERVIEW} shows \`${word}\` of ${o.name}`);
+  }
  }
  for(const word of ['--no-read-trigger','uninstall <dir>','--apply'])assert.ok(text.includes(word),word);
 });
@@ -34,6 +39,8 @@ test('the overview names exactly the default hooks: their opt-out flags and thei
  for(const count of counts)assert.equal(count,hookKeys.length,`${OVERVIEW} says ${count} hooks; SETTINGS_HOOKS has ${hookKeys.length}`);
 });
 
+// Words for what each default hook does. The not-installed line must not use them, even in prose without backticks.
+const HOOK_WORDS={'edit-context':['案内','再帰削除','外部','別セッション'],'spec-check':['仕様'],'resume-context':['現在地','compaction'],'secret-guard':['秘密'],notify:['通知','確認待ち','入力待ち']};
 test('what the overview lists as not installed by default is not a default hook',()=>{
  const words=[...optional.matchAll(/`([a-z][a-z-]*)`/g)].map(m=>m[1]);
  assert.ok(words.length>=1,`${OVERVIEW} has no list of what is not installed by default`);
@@ -43,6 +50,9 @@ test('what the overview lists as not installed by default is not a default hook'
    const named=hook.name===word||new RegExp(`(?:^|[\\s"'/])${word}(?![\\w-])`).test(commands);
    assert.ok(!named,`${key} runs \`${word}\` by default, but ${OVERVIEW} lists it as not installed by default; move it to the default table`);
   }
+  const described=HOOK_WORDS[hook.name];
+  assert.ok(described,`HOOK_WORDS lacks the default hook ${hook.name}`);
+  for(const word of [hook.name,hook.event,hook.flag,...described])assert.ok(!optional.includes(word),`${OVERVIEW} lists "${word}" (${hook.name}, installed by default) as not installed by default`);
  }
 });
 
@@ -51,7 +61,7 @@ test('the overview names only switches the code reads',()=>{
  const source=fs.readdirSync('src').filter(n=>n.endsWith('.mjs')).map(n=>fs.readFileSync(path.join('src',n),'utf8')).join('\n');
  const names=[...text.matchAll(/\b(ASC_[A-Z_]+)=0/g)].map(m=>m[1]);
  assert.ok(names.length>=1);
- for(const name of names)assert.ok(source.includes(`.${name}`)||source.includes(`{${name}-}`),name);
+ for(const name of names)assert.ok(new RegExp(`\\.${name}(?![A-Z0-9_])`).test(source)||source.includes(`{${name}-}`),name);
 });
 
 test('the overview stays about one page',()=>{
