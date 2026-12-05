@@ -67,6 +67,10 @@ test('(b) the ASC start in Bash: paths from --path (also --path=), no --path giv
  assert.deepEqual(bash('cd sub && node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" start "$PWD" --path=web/A.tsx --path docs/x.md').paths,['web/A.tsx','docs/x.md']);
  assert.deepEqual(bash('node .agent-skill-chain/bin/asc.mjs start .'),{trigger:'start',paths:[],unknown:true});
  assert.equal(bash('npx agent-skill-chain start . --path src/a.ts').trigger,'start');
+ // npm exec|x reaches the same bin (the reading is shared with the host-session launch, src/bash-writes.mjs ascCommandAt).
+ for(const c of ['npm exec agent-skill-chain start . --path src/a.ts','npm exec --yes -- agent-skill-chain -- start . --path src/a.ts','npm x asc-v05 start . --path src/a.ts'])
+  assert.deepEqual(bash(c).paths,['src/a.ts'],c);
+ for(const c of ['npm install agent-skill-chain start','npm exec other start . --path a'])assert.equal(bash(c).trigger,null,c);
  assert.equal(bash('asc-v05 start /w/.worktrees/x --path src/a.ts').trigger,'start');
  for(const c of ['node .agent-skill-chain/bin/asc.mjs --help','node .agent-skill-chain/bin/asc.mjs resume-context .','echo start','node other.mjs start . --path a'])
   assert.equal(bash(c).trigger,null,c);

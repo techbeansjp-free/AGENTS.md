@@ -10,6 +10,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
 import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
 import {RESEND_SECTIONS} from '../src/resume-context.mjs';
@@ -190,6 +191,45 @@ test('an injected block of SKILL.md holds the entry text of the rule it carries'
    const g=guidanceOf({file,heading,lead:i.lead});
    assert(g?.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
   }
+ }
+});
+
+// The sentence of SKILL.md that holds the entry text (a 。 inside （…） does not end it), or null.
+function entrySentence(entry){
+ const line=skill.split('\n').find(l=>l.includes(entry));
+ if(!line)return null;
+ const sentences=[];let from=0,depth=0;
+ for(let i=0;i<line.length;i++){
+  if(line[i]==='（')depth++;else if(line[i]==='）')depth=Math.max(0,depth-1);
+  else if(line[i]==='。'&&!depth){sentences.push([from,i+1]);from=i+1;}
+ }
+ sentences.push([from,line.length]);
+ const at=line.indexOf(entry),[a]=sentences.find(([,e])=>e>at);
+ const [,b]=sentences.find(([,e])=>e>=at+entry.length);
+ return line.slice(a,b);
+}
+// The files (from the repository root) that a SKILL.md sentence links to.
+const linkedFiles=sentence=>[...sentence.matchAll(/\]\(([^)\s#]*)(?:#[^)\s]*)?\)/g)].map(m=>m[1]&&path.posix.normalize(path.posix.join(path.posix.dirname(ledger.skill),m[1])));
+// How a whole-section injection (no lead) carries its rule: the section holds the entry text; or the entry's sentence
+// tells to read that file (a link to it), so giving the section is the rule; or the section holds every word of holds
+// (the rule's own words, where the entry is a pointer elsewhere). Else it carries nothing, and the claim is false.
+function carries(r,i){
+ const [file,heading]=i.section.split('#');
+ const text=guidanceOf({file,heading})?.text;
+ if(!text)return false;
+ if(text.includes(r.entry))return true;
+ if(i.holds?.length)return i.holds.every(w=>text.includes(w));
+ const sentence=entrySentence(r.entry);
+ return Boolean(sentence)&&linkedFiles(sentence).includes(file);
+}
+test('a whole-section injection holds the rule it carries: its entry text, a link to it from the entry, or its words',()=>{
+ for(const r of rules){
+  for(const i of (r.injection??[]).filter(i=>!i.lead))assert(carries(r,i),`${r.id}: ${i.section} does not hold the rule (no entry text, no link from the entry's sentence, no holds)`);
+ }
+ // A claim without any of them fails (the claims the review found false: the route section holds neither rule).
+ for(const id of ['review-new-context','review-tool-restriction']){
+  const r=rules.find(x=>x.id===id);
+  assert.equal(carries(r,{section:'skills/asc/references/review.md#独立レビューの経路を選ぶ'}),false,id);
  }
 });
 

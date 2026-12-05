@@ -91,22 +91,34 @@ export function sectionText(markdown,heading){
  let end=lines.findIndex((l,i)=>i>start&&/^## /.test(l));if(end<0)end=lines.length;
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
-const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /;
-// The paragraph or list item of a section's text that begins with lead (after its list marker), as written; a paragraph
-// directly followed by a list (after one blank line) is given with that list ("依頼文には次を含める。" and its items). A
-// lead that begins no block, or begins more than one, gives null: the rule's text is given whole or not at all.
+const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /,FENCE=/^\s*(?:```|~~~)/;
+const indentOf=l=>l.length-l.trimStart().length;
+// The paragraph or list item of a section's text that begins with lead (after its list marker), as written, with what
+// belongs to it: a list item with the items, code and paragraphs indented below it; a paragraph with the lists and code
+// blocks right after it (after blank lines: "依頼文には次を含める。" and its items). Code blocks are kept whole (blank
+// lines and list-like lines inside a fence are code) and are never a lead. A lead that begins no block, or more than
+// one, or text that ends inside an open fence, gives null: the rule's text is given whole or not at all.
 export function blockText(text,lead){
- const blocks=[];let cur=null;
+ const blocks=[];let cur=null,fence=false;
  for(const line of text.split('\n')){
+  if(fence){cur.lines.push(line);if(FENCE.test(line)){fence=false;cur=null;}continue;}
   if(!line.trim()){cur=null;continue;}
-  if(LIST_ITEM.test(line)||!cur){cur={list:LIST_ITEM.test(line),lines:[line]};blocks.push(cur);continue;}
-  cur.lines.push(line);
+  const indent=indentOf(line);
+  if(FENCE.test(line)){fence=true;cur={kind:'code',indent,lines:[line]};blocks.push(cur);continue;}
+  if(LIST_ITEM.test(line)){cur={kind:'item',indent,lines:[line]};blocks.push(cur);continue;}
+  if(cur){cur.lines.push(line);continue;}
+  // Indented text after a blank line continues the item above it (or is an indented code block).
+  cur={kind:indent>0?'more':'para',indent,lines:[line]};blocks.push(cur);
  }
- const at=blocks.map((b,i)=>b.lines[0].replace(LIST_ITEM,'').trimStart().startsWith(lead)?i:-1).filter(i=>i>=0);
+ if(fence)return null;
+ const at=blocks.map((b,i)=>b.kind!=='code'&&b.lines[0].replace(LIST_ITEM,'').trimStart().startsWith(lead)?i:-1).filter(i=>i>=0);
  if(at.length!==1)return null;
- const out=[blocks[at[0]]];
- if(!out[0].list)for(let i=at[0]+1;blocks[i]?.list;i++)out.push(blocks[i]);
- return out.map(b=>b.lines.join('\n')).join('\n').replace(/^\s+/,'');
+ const first=blocks[at[0]],d=first.indent,out=[first];
+ const belongs=b=>b.indent>d||first.kind==='para'&&(b.kind==='item'||b.kind==='code');
+ for(let i=at[0]+1;blocks[i]&&belongs(blocks[i]);i++)out.push(blocks[i]);
+ // Joined without the blank lines between blocks (an indented paragraph keeps one, so it stays a paragraph); dedented
+ // by the first block's indent.
+ return out.map((b,i)=>(i&&b.kind==='more'?'\n':'')+b.lines.map(l=>l.slice(Math.min(d,indentOf(l)))).join('\n')).join('\n');
 }
 export const defaultPackageRoot=()=>fileURLToPath(new URL('..',import.meta.url));
 // A packaged Skill file: in a project the shared copy (.agent-skill-chain/<relative>) when the package is that project's

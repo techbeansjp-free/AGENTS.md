@@ -167,15 +167,26 @@ function commandWords(words){
   return words.slice(k);
  }
 }
-// The ASC start command: node .../asc.mjs|asc-v05.mjs start, or the installed asc-v05 / agent-skill-chain bin.
+// The ASC CLI's bin names, and the scripts of the package and of a project's managed runtime.
+const ASC_BIN=/^(?:agent-skill-chain|asc-v05)$/,ASC_SCRIPT=/^(?:asc|asc-v05)\.mjs$/;
+/** The index of the ASC CLI's subcommand in a command's words (strings, after wrappers), or -1 when it does not run the
+ * ASC CLI: node …/asc.mjs|asc-v05.mjs <sub>, the installed bin (asc-v05, agent-skill-chain), also through npx,
+ * pnpm/yarn [exec|dlx] and npm exec|x (options and `--` before the bin are skipped). Shared by the start reading here
+ * and the host-session reading of src/merge-guard.mjs. */
+export function ascCommandAt(v){
+ const n=v.length?v[0].split('/').at(-1):'';let k=1;
+ if(langOf(n)==='node'){while(v[k]?.startsWith('-'))k++;return v[k]&&ASC_SCRIPT.test(v[k].split('/').at(-1))?k+1:-1;}
+ if(n==='npm'){if(v[k]!=='exec'&&v[k]!=='x')return -1;k++;}
+ else if(n==='npx'||n==='pnpm'||n==='yarn'){if(v[k]==='exec'||v[k]==='dlx')k++;}
+ else return ASC_BIN.test(n)?1:-1;
+ while(v[k]?.startsWith('-'))k++;
+ if(!ASC_BIN.test(v[k]??''))return -1;
+ return v[k+1]==='--'?k+2:k+1;
+}
+// The ASC start command (ascCommandAt): {dir, paths of --path}, or null.
 function ascStart(cw){
- let k;
- const n=base(cw[0]);
- if(langOf(n)==='node'){k=1;while(cw[k]?.v.startsWith('-'))k++;if(!cw[k]||!/^(?:asc|asc-v05)\.mjs$/.test(base(cw[k])))return null;k++;}
- else if(n==='npx'||n==='pnpm'||n==='yarn'){k=1;if(cw[k]?.v==='exec'||cw[k]?.v==='dlx')k++;while(cw[k]?.v.startsWith('-'))k++;if(!/^(?:agent-skill-chain|asc-v05)$/.test(cw[k]?.v??''))return null;k++;}
- else if(/^(?:asc-v05|agent-skill-chain)$/.test(n))k=1;
- else return null;
- if(cw[k]?.v!=='start')return null;
+ const k=ascCommandAt(cw.map(w=>w.v));
+ if(k<0||cw[k]?.v!=='start')return null;
  const rest=cw.slice(k+1),paths=[];let dir=null;
  for(let j=0;j<rest.length;j++){
   const a=rest[j];

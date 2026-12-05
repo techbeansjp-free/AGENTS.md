@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES} from '../src/resume-context.mjs';
+import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
@@ -45,7 +45,12 @@ test('hook mode takes cwd from the Host input JSON and never fails the hook',t=>
  for(const source of ['compact','clear']){
   const r=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}));
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/docs\/42-sample/);
+  // Through the bin (no packageRoot, process.env) the entry rules follow the state; ASC_RESUME_RULES=0 leaves them out.
+  assert(r.stdout.trimEnd().endsWith(resendRules()),source);
  }
+ const off=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'0'},
+  input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source:'compact',cwd:work})});
+ assert.equal(off.status,0,off.stderr);assert.match(off.stdout,/docs\/42-sample/);assert.doesNotMatch(off.stdout,/ASC 入口の規則/);
  // A new session without a delegation record gets no output at all.
  const startup=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:work}));
  assert.equal(startup.status,0,startup.stderr);assert.equal(startup.stdout,'');
@@ -60,6 +65,12 @@ test('after compaction or /clear the entry rules follow the state, whole and wit
  assert(rules.startsWith('ASC 入口の規則'),rules);
  assert(Buffer.byteLength(rules)<=RULES_MAX_BYTES&&RULES_MAX_BYTES<=1536,`${Buffer.byteLength(rules)} B`);
  for(const s of RESEND_SECTIONS)assert(rules.includes(guidanceOf(s).text),s.id);
+ // The head's gist restates rules too long to re-send: each 「…」 in it is SKILL.md's wording, so a change of the rule
+ // there fails here until the gist is checked again.
+ const skill=fs.readFileSync(new URL('../skills/asc/SKILL.md',import.meta.url),'utf8');
+ const quoted=[...RULES_HEAD.matchAll(/「([^」]+)」/g)].map(m=>m[1]);
+ for(const q of ['要約の記述で代えず、既定の段階として扱う','どの段階のmerge許可も、release','常に許可'])assert(quoted.includes(q),q);
+ for(const q of quoted)assert(skill.includes(q),`「${q}」 is not in skills/asc/SKILL.md`);
  for(const source of ['compact','clear']){const text=resumeContext('/w',{git,source,env:{}});assert(text.endsWith(`\n${rules}`),source);assert.match(text,/次の手順: /);}
  // Outside Git the state is one line, and the rules still follow.
  assert(resumeContext('/w',{git:()=>({status:128,stdout:''}),source:'compact',env:{}}).endsWith(rules));
