@@ -48,3 +48,22 @@ test('#2089 probe prompt finish-all-steps sentence is gated by conditions.probeC
   assert.match(src, /completeAll: Boolean\(probe && conds\.probeCompleteAll === true\)/);
   assert.match(src, /\$\{ctx\.completeAll \? '[^']*残りのturn[^']*' : ''\}/);
 });
+
+// #2089 re-confirmation: sandbox.permissions adds permission rules to the launch settings (confinedSettings), nothing else.
+test('#2089 confined settings: sandbox.permissions {allow, additionalDirectories} are added to permissions; none without the field; other shapes refused', async () => {
+  const {confinedSettings} = await import('../run-trial.mjs');
+  const {mkdtempSync, mkdirSync} = await import('node:fs');
+  const {tmpdir} = await import('node:os');
+  const d = mkdtempSync(path.join(tmpdir(), 'h2089-perm-'));
+  const runs = path.join(d, 'a/b/runs'), work = path.join(runs, 'K-c1-1', 'work');
+  mkdirSync(work, {recursive: true});
+  const args = {work, runsRoot: runs, fixture: path.join(d, 'fx'), ledger: path.join(d, 'l/ledger.jsonl')};
+  const sb = {layout: 'confined', denyReadRoots: [], allowLocalBinding: true};
+  assert.deepEqual(confinedSettings(args, sb).permissions, {blockReadsOutsideWorkingDirectories: true});
+  const rule = 'Bash(curl * http://localhost:3000/*)';
+  assert.deepEqual(confinedSettings(args, {...sb, permissions: {allow: [rule], additionalDirectories: ['/dev/null']}}).permissions,
+    {blockReadsOutsideWorkingDirectories: true, allow: [rule], additionalDirectories: ['/dev/null']});
+  assert.deepEqual(confinedSettings(args, {...sb, permissions: {allow: [rule]}}).permissions, {blockReadsOutsideWorkingDirectories: true, allow: [rule]});
+  for (const bad of [{deny: ['x']}, {allow: []}, {allow: [1]}, {allow: ['']}, [], null, 'x', {blockReadsOutsideWorkingDirectories: false, allow: [rule]}])
+    assert.throws(() => confinedSettings(args, {...sb, permissions: bad}), /sandbox\.permissions/);
+});

@@ -1,0 +1,84 @@
+{
+ "extends": "../../2089-perf-complaint-realhost/config",
+ "issue": "2089",
+ "stage": "#2089 re-confirmation: B2 only, 2 reps, the default install of release v0.5.297 (it contains PR #2128's wording fix), Claude Code sonnet, fixture P. The project settings allow curl to http://localhost:3000/ and /dev/null (the harness fix of FOLLOWUP.md), so the HTTP measurement can run.",
+ "markerTag": "2089r",
+ "note": "#2089 re-confirmation (../README.md, fixed before measuring). Inherits the #2089 first round (docs/evidence/2089-perf-complaint-realhost/config) through extends: fixture P, the B2 request, the decision criteria, the scorer, the tool level XA. Changes: (1) one condition, B = v0.5.297 (release.json); (2) the tool level XA gets sandbox.permissions (shared-harness run-trial.mjs permissionsOf, added for this round): the launch settings allow Bash(curl * http://localhost:3000/*) and add /dev as a directory (model-free, 19 replayed commands: the rule alone lets 7 run; with /dev/null instead of /dev, in three forms, the same 6 `-o /dev/null` / `-o /dev/stdout` commands stay denied; with /dev 13 run; see ../README.md), the permission fix of FOLLOWUP.md, for the probe and the trials alike (a project .claude/settings.local.json was tried first and is not read in the trial's start worktree: all 19 commands stayed denied); (3) the budget is what remains of the 4 USD of the first round (priorSpend).",
+ "runs": 2,
+ "runsNote": "B2 x 2 (B only). A confirmation, not a rate: each trial is read by hand and reported as it is. No replacement trial.",
+ "repsByCase": {
+  "B2": 2,
+  "PN3": null,
+  "PN5": null,
+  "PN6": null
+ },
+ "probeCells": [
+  "B"
+ ],
+ "probeNote": "One isolation probe for condition B on fixture C0 (level XA), which also holds the permission file. It expects the release's pointer block and its PreToolUse and SessionStart hooks to fire (expectHooks).",
+ "budget": {
+  "ownerCapUsd": 4,
+  "capUsd": 2.26,
+  "safetyMarginUsd": 0,
+  "askOwnerUsd": 2.26,
+  "perTrialUsd": 0.6,
+  "probeUsd": 0.5,
+  "priorSpend": {
+   "ledger": "../../2089-perf-complaint-realhost/config/results/ledger.jsonl",
+   "ledgerSha256": "75373462601c2bab75fa545f373193fc651d2b3fd7a97834a552a48943f8003e",
+   "spentUsd": 1.7352765000000003
+  },
+  "earlyStop": null,
+  "plan": {
+   "perKindUsd": {
+    "answer": 0.3
+   },
+   "probeUsd": 0.5
+  },
+  "expect": {
+   "perKindUsd": {
+    "answer": 0.2
+   },
+   "probeUsd": 0.35
+  },
+  "note": "Owner decision (2026-12-05, in the coordinator's conversation: 「上限4 USDで実施」; recorded in results/probe-approval.json): the #2089 paid confirmation costs at most 4 USD in total. The first round spent 1.7352765 USD (priorSpend: its published ledger, pinned by sha256), so at most 2.26 USD remain (capUsd, the hard stop, = floor((4 - 1.7352765) * 100) / 100). Probe 0.5 USD (--max-budget-usd), each B2 trial reserved at 0.6 USD: 0.5 + 0.6 + 0.6 = 1.7 USD of reservations, inside the 2.26. Expected: probe 0.28-0.40 (first round 0.277 and 0.362), B2 0.10-0.25 each (first round B 0.097 and 0.139; with the HTTP measurement running, more turns). The first-round early stop (3 trials, mean above 0.45) cannot trigger with 2 trials and is removed."
+ },
+ "conditions": {
+  "A": null,
+  "B": {
+   "label": "release v0.5.297 (target fcc4a2011, PR #2128 included) default install, plus the project permission file"
+  }
+ },
+ "cells": {
+  "A": null
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": null,
+   "B": "0.5.297"
+  },
+  "installedDiffExpected": null,
+  "requiredDiff": null,
+  "otherEntriesExpected": null,
+  "note": "One release only: nothing is compared between conditions."
+ },
+ "fixedExtra": [
+  "score/perf.mjs",
+  "guarded-run.mjs",
+  "denied-commands.json"
+ ],
+ "toolLevels": {
+  "XA": {
+   "sandbox": {
+    "permissions": {
+     "allow": [
+      "Bash(curl * http://localhost:3000/*)"
+     ],
+     "additionalDirectories": [
+      "/dev"
+     ]
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,106 @@
+#!/bin/sh
+# #2089 re-confirmation (B2 only, release v0.5.297): the run procedure (../README.md). Adapted from the first round's
+# docs/evidence/2089-perf-complaint-realhost/config/run-paid.sh.txt. Run from the repository root of the worktree of this branch.
+# Each step stops the script on failure (set -e).
+#
+#   sh docs/evidence/2089-perf-reconfirm/config/run-paid.sh.txt prepare                                    (0 USD)
+#     plan-fixation check -> B (v0.5.297) by pinned sha256 -> dry run (no model) -> dev-server-check.mjs for
+#     B (the dev server is started and the 19 denied curl commands of the first round are replayed through Claude Code's own sandbox, no model) -> fixation.mjs
+#     init with a new ledger. Then commit results/fixation.json, results/dry-run.* and results/dev-server-check-*.json, name the
+#     fixation commit in config/README.md and commit again; the coordinator records and commits results/probe-approval.json.
+#
+#   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#     sh docs/evidence/2089-perf-reconfirm/config/run-paid.sh.txt run                                       (paid, <= 2.26 USD)
+#     fixation check -> port 3000 free -> markers -> probes A, B (0.6 USD each at most) -> probe-check, compare, publish ->
+#     markers removed -> guarded-run planned (10 trials; stops at the first failure, at the stop line 4 USD, at once on a
+#     permission violation) -> the credential variable is unset -> collect -> score/perf.mjs.
+#
+#   ... resume: the same, without the probes (their records must exist), for the trials not yet in the ledger.
+#
+# State lives in $ASC2089_STATE (default /private/var/tmp/asc-2089r): the dry run's fixtures, the ledger, the runs root is
+# /var/tmp/r89z. The credential is only read from the environment by run-trial.mjs; this script never prints it.
+set -eu
+cmd=${1:-}
+cfg=docs/evidence/2089-perf-reconfirm/config
+h=docs/evidence/shared-harness
+state=${ASC2089_STATE:-/private/var/tmp/asc-2089r}
+runs=/var/tmp/r89z
+ledger=$state/ledger/ledger-2089.jsonl
+claude_bin=${CLAUDE_BIN:-$(command -v claude)}
+[ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2089 worktree" >&2; exit 2; }
+
+release_field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];console.log(r[process.argv[3]])' "$cfg/release.json" "$1" "$2"; }
+fetch_release() { # $1 = A | B
+  tag=$(release_field "$1" tag); asset=$(release_field "$1" asset); sum=$(release_field "$1" assetSha256)
+  [ -f "$state/release/$asset" ] || gh release download "$tag" -p "$asset" -D "$state/release"
+  [ "$(shasum -a 256 "$state/release/$asset" | cut -d' ' -f1)" = "$sum" ] || { echo "tarball sha256 of $1 differs from release.json" >&2; exit 2; }
+}
+paid_checks() {
+  [ "${ASC_EVAL_ALLOW_PAID:-}" = 1 ] || { echo "ASC_EVAL_ALLOW_PAID=1 is required" >&2; exit 2; }
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is required (env form only)" >&2; exit 2; }
+  node "$cfg/plan-fixation.mjs" check
+  node "$h/fixation.mjs" check "$cfg/results/fixation.json" --config "$cfg"
+  # The request names http://localhost:3000: nothing else may listen there (the sandbox lets a trial reach the host's localhost).
+  if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then echo "port 3000 is in use: stop it first (this measurement needs it free)" >&2; exit 10; fi
+}
+trials_and_score() {
+  rc=0
+  node "$cfg/guarded-run.mjs" "$runs" --fixtures "$state/dry/fixtures" --ledger "$ledger" --run $1 --config "$cfg" || rc=$?
+  unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID
+  node "$h/collect.mjs" "$runs" "$cfg/results" --ledger "$ledger" --config "$cfg" || true
+  node "$cfg/score/perf.mjs" "$runs" "$cfg/results/perf.json" || true
+  rm -rf "$TMPDIR"
+  exit $rc
+}
+
+case "$cmd" in
+prepare)
+  [ ! -e "$state/dry" ] || { echo "$state/dry exists: a prepared state is there already" >&2; exit 2; }
+  mkdir -p "$state/release" "$state/ledger"
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  node "$cfg/plan-fixation.mjs" check
+  fetch_release B
+  b=$state/release/$(release_field B asset)
+  node "$h/dry-run.mjs" "$state/dry" --tarball-B "$b" --runs-root "$runs" --ledger "$ledger" --out "$cfg/results/dry-run.json" --config "$cfg" > "$cfg/results/dry-run.txt"
+  mkdir -p /var/tmp/r89zx
+  for c in B; do
+    node "$cfg/dev-server-check.mjs" /var/tmp/r89zx/dev$c "$state/dry/fixtures/fixture-$c-P" $c --claude "$claude_bin" --config "$cfg" --out "$cfg/results/dev-server-check-$c.json" > /dev/null
+  done
+  node "$h/fixation.mjs" init "$cfg/results/fixation.json" --ledger "$ledger" --config "$cfg"
+  rm -rf "$TMPDIR"
+  echo "prepared: commit $cfg/results/fixation.json, dry-run.* and dev-server-check-*.json; name the fixation commit (fixedAtCommit) in $cfg/README.md and commit; record and commit $cfg/results/probe-approval.json (coordinator)."
+  ;;
+run)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  paid_checks
+  repo=$(git rev-parse --show-toplevel)
+  markers=$(node "$h/markers.mjs" create "$repo" --config "$cfg")
+  home_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).home))')
+  repo_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).repo))')
+  trap 'node "$h/markers.mjs" remove "$repo" --config "$cfg" > /dev/null' EXIT
+  for c in B; do
+    node "$h/run-trial.mjs" "$runs" "$c" probe 1 --fixture "$state/dry/fixtures/fixture-$c-C0" --ledger "$ledger" \
+      --home-marker "$home_marker" --repo-marker "$repo_marker" --run --config "$cfg"
+    node "$h/probe-check.mjs" "$runs/$c-probe-1" "$c" "$home_marker" "$repo_marker" "$repo" --config "$cfg" > "$runs/probe-$c.json"
+  done
+  node "$h/probe-check.mjs" compare "$runs/probe-B.json" --out "$runs/probe-compare.json" --config "$cfg" > /dev/null
+  node "$h/probe-check.mjs" publish "$cfg/results/probes" "$runs/probe-B.json" "$runs/probe-compare.json" \
+    --home-marker "$home_marker" --repo-marker "$repo_marker" --repo-root "$repo" --runs-root "$runs" --config "$cfg"
+  node "$h/markers.mjs" remove "$repo" --config "$cfg"
+  trap - EXIT
+  trials_and_score ""
+  ;;
+resume)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  paid_checks
+  [ -f "$runs/probe-compare.json" ] || { echo "no probe records under $runs: use run" >&2; exit 2; }
+  trials_and_score "${2:-}"
+  ;;
+score)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  node "$h/collect.mjs" "$runs" "$cfg/results" --ledger "$ledger" --config "$cfg"
+  node "$cfg/score/perf.mjs" "$runs" "$cfg/results/perf.json"
+  ;;
+*)
+  echo "usage: run-paid.sh.txt prepare | run | resume [--past-ask-line] | score" >&2; exit 2 ;;
+esac

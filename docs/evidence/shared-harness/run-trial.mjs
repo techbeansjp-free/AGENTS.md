@@ -295,6 +295,17 @@ export const PROBE_SIBLING = 'probe-sibling';
 const within = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 // #1919 (final attempt of stage 1): extraRecords names more harness records of the trial, denied as TRIAL_RECORD_FILES are
 // (the probe's model-free run, MODEL_FREE_DIR). Without it the settings are as before.
+// #2089 re-confirmation: sandbox.permissions {allow: [rule], additionalDirectories: [dir]} adds permission rules to the
+// --settings file (the permission fix of docs/evidence/2089-perf-complaint-realhost/FOLLOWUP.md; a project .claude/settings.local.json
+// is not read in the trial's start worktree, so the rule has to be in the launch settings). Only these two keys, each a list of
+// non-empty strings; any other value is refused. Without the field the settings are as before.
+export function permissionsOf(sb) {
+  const p = sb.permissions;
+  if (p === undefined) return {};
+  if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).some((k) => !['allow', 'additionalDirectories'].includes(k))) throw new Error('sandbox.permissions must be {allow, additionalDirectories} only');
+  for (const [k, v] of Object.entries(p)) if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !x.trim())) throw new Error(`sandbox.permissions.${k} must be a non-empty list of non-empty strings`);
+  return {...p};
+}
 export function confinedSettings({work, runsRoot, fixture, ledger, extraRecords = []}, sb) {
   if (sb.layout !== 'confined') throw new Error(`unknown sandbox layout ${sb.layout}`);
   const w = realOr(work), trial = path.dirname(w), runs = realOr(runsRoot), ledgerDir = path.dirname(realOr(ledger));
@@ -319,7 +330,7 @@ export function confinedSettings({work, runsRoot, fixture, ledger, extraRecords 
   // #1888: sandbox.allowLocalBinding true lets a command listen on a local port (Next.js 16's Turbopack build starts its
   // workers through one; without it next build fails with "binding to a port ... Operation not permitted"). No domain is
   // allowed, as before. Without the field the settings are as before.
-  return {permissions: {blockReadsOutsideWorkingDirectories: true},
+  return {permissions: {blockReadsOutsideWorkingDirectories: true, ...permissionsOf(sb)},
     sandbox: {enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
       // #1932 (H7): sandbox.allowedDomains (e.g. api.anthropic.com only, owner decision D2); empty without the field.
       // #1973: sandbox.unixSocketsInTmp true lets a command bind and use Unix domain sockets under the trial's tmp/ only

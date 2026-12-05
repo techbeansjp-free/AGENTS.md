@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2089 re-confirmation. B is v0.5.297, the release that contains PR #2128 (the skill wording fix of the slowness-complaint section; merge commit fcc4a2011). Only B is run. tag target, asset sha256 and SHA256SUMS verified locally in a new empty directory (shasum -a 256 of the downloaded tgz and SHA256SUMS equal the values below and the GitHub asset digests; git merge-base --is-ancestor fcc4a2011 v0.5.297).",
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.297",
+  "targetCommit": "fcc4a2011597546c4bf58ec378f9417b37f00bb2",
+  "asset": "agent-skill-chain-0.5.297.tgz",
+  "assetSha256": "a9dc1eedb2c8f8e07ca322d8c5f0e5ed58e211f399f6aad9ef47980022978389",
+  "sha256sums": "215d019cbc59d7cdf2ed3a8e1ccc95366603afe491b226c34e61baa395fb1e9a",
+  "verified": "2026-12-05: gh release download in a new empty directory; local sha256 of the tgz equals the SHA256SUMS line and the GitHub asset digest; source-commit.txt names fcc4a2011."
+ }
+}
