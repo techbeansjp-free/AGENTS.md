@@ -29,7 +29,7 @@ test('the overview names every default settings hook with its event, matcher and
 test('the overview names exactly the default hooks: their opt-out flags and their count',()=>{
  const flags=[...new Set([...text.matchAll(/--no-[a-z]+-hook\b/g)].map(m=>m[0]))].sort();
  assert.deepEqual(flags,hookKeys.map(key=>SETTINGS_HOOKS[key].flag).sort());
- const counts=[...text.matchAll(/(\d+)つのhook/g)].map(m=>Number(m[1]));
+ const counts=[...text.matchAll(/ASCが足した(\d+)つのhook/g)].map(m=>Number(m[1]));
  assert.ok(counts.length>=1,`${OVERVIEW} states no hook count`);
  for(const count of counts)assert.equal(count,hookKeys.length,`${OVERVIEW} says ${count} hooks; SETTINGS_HOOKS has ${hookKeys.length}`);
 });

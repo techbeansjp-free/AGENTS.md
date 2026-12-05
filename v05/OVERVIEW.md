@@ -23,13 +23,13 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 
 一部だけ止めるには、Hostの設定の`env`（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）に置く。`ASC_EXTERNAL_CHANGE_ASK=0`は外部を変える操作の確認を、`ASC_SESSION_NAMING_DENY=0`は別セッションの拒否を外す。案内と再帰削除の判定は残る。
 
-採用した後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体の撤去は`uninstall <dir>`で確かめ、`--apply`で行う。管理資産・Host入口と、ASCが足した3つのhookの項目を取り除く。fileの形が変わっていれば取り除かず一覧に示す。利用者のfile、`CLAUDE.md`の塊、`.claude/settings.local.json`に手で書いた項目は残す。
+採用した後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体の撤去は`uninstall <dir>`で確かめ、`--apply`で行う。管理資産・Host入口と、ASCが足した3つのhookの項目を取り除く。fileの形が変わったか、足した項目が欠けていれば、どれも取り除かず一覧に示す。利用者のfile、`CLAUDE.md`の塊、`.claude/settings.local.json`に手で書いた項目は残す。
 
-既定で入らないもの：止まったことの通知（`notify`）、秘密の値を送る前に止める`secret-guard`、Hostの許可設定。使うなら利用者が登録する。CodexにはASCはhookを登録しない。
+既定で入らないもの：止まったことの通知（`notify`）、秘密の値を送る前に止める`secret-guard`、Hostの許可設定。利用者が登録する。CodexにはASCはhookを登録しない。
 
 ## 利用者が決めること
 
-- merge：既定はPRの提出まで（専用branchへのpush、PR、CI・レビュー対応）。mergeは利用者が「このIssueはmergeまで」「常に許可」と明示したときだけ行う。PRの作成・CIの成功・レビューの合格から推定しない。「常に許可」はHostの永続指示（userの指示ファイル・memory等）に記録される（しないよう指示できる）。mergeがrelease・本番反映を自動で起動する構成では、mergeを本番の変更として扱い、それを含めた許可でだけ行う。
+- merge：既定はPRの提出まで（push・PR・CI・レビュー対応）。mergeは利用者が「このIssueはmergeまで」「常に許可」と明示したときだけ行う。PR・CI・レビューの結果から推定しない。「常に許可」はHostの永続指示（userの指示ファイル・memory等）に記録される（しないよう指示できる）。mergeがrelease・本番反映を自動で起動する（確かめられない場合を含む）構成では、mergeを本番の変更として扱い、それを含めた許可でだけ行う。
 - release：mergeの許可に含まれない。別に許可する。
 - 新たに承認を求める操作：取り消せない削除、本番環境の変更、依頼に含まれない外部への公開・送信（委任の記録で「（聞かずに行う）」とした起票を除く）、権限の拡大、計画外の大きな費用。
 - 委任の記録：会話をまたいで任せる操作は、既定branchの`.agent-skill-chain/project/delegation.md`に範囲・条件・付与者・日時とともに書く。`delegation-check`が判定するのは「（聞かずに行う）」の起票の行だけで、merge等の委任は操作の直前に規則と照合する。許可設定への写し方は実行手順にある。
