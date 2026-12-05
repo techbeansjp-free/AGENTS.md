@@ -822,7 +822,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
 | Claude Code 2.1.336（macOS、対話モード、1回。実Hostでの確認） | 確認つきの操作で確認の画面が出ると、`Notification`（`permission_prompt`）が発火し、`notify --hook`が起動した。しかし通知の命令は呼ばれなかった。同じ入力をshellから渡すと呼ばれた。shellから入力を起動の3秒後に渡す模擬で、当時の版は2秒で読むのをやめ、何もせず終わることを確かめた（0 USD。実Hostで入力が遅れたことは観測していない。原因は推定）。そこで`notify --hook`と`secret-guard --hook`は、入力を最大5秒待ち、JSONが揃った時点で読み終えるようにした（Slackへの送信の上限も3秒にし、登録のtimeout 10秒の内側に収める）。Escで拒否した後は、75秒待っても`Stop`・`idle_prompt`が発火しなかった（Claude Codeの説明では、`Stop`は利用者の中断では動かず、`idle_prompt`は応答を終えてから約60秒後に出る） | 延ばした後の対話モードでの通知の呼出し、画面に通知が出ること（人の目で確かめる）、Hostが入力を遅らせた直接の観測 |
-| Claude Code 2.1.336（macOS、対話モード、既定のpermission mode、各1回。実Hostでの確認） | 入力の待ちを5秒に延ばした後の版で、応答の終了の`Stop`、その約60秒後の`idle_prompt`、確認つきの操作の`permission_prompt`が発火し、`notify --hook`が通知の命令を3回呼んだ。外部を変える操作（偽の`terraform apply`）の確認待ちでも1回呼んだ。4件とも画面（通知センターの履歴）に出たことを人が確かめた | auto modeの対話での確認待ちの通知、Windows・Linux |
+| Claude Code 2.1.336（macOS、対話モード、既定のpermission mode。実Hostでの確認） | 入力の待ちを5秒に延ばした後の版で、応答の終了の`Stop`、その約60秒後の`idle_prompt`、確認つきの操作の`permission_prompt`、外部を変える操作（偽の`terraform apply`）の確認待ちの`permission_prompt`が各1回発火し、`notify --hook`が通知の命令を合計4回呼んだ。4件とも画面（通知センターの履歴）に出て、送り主が「スクリプトエディタ」だったことを人が確かめた。上の2行の未確認のうち、対話モードでの発火と画面の表示はこの行で確かめた | auto modeの対話での確認待ちの通知、Windows・Linux |
 
 Codexには対応しない。
 
