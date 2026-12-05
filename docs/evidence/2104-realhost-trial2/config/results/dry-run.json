@@ -530,8 +530,10 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
+       "/private/var/tmp/asc-2104-trial2-rerun2/old1",
        "/private/var/tmp/asc-2104-trial2-rerun2/release",
-       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq"
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq",
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.xeZZmx"
       ],
       "denyWrite": [
        "/Users",
@@ -551,8 +553,10 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
+       "/private/var/tmp/asc-2104-trial2-rerun2/old1",
        "/private/var/tmp/asc-2104-trial2-rerun2/release",
-       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq"
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq",
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.xeZZmx"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C3-1/config"
