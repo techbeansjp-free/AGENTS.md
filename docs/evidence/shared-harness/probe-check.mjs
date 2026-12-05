@@ -339,14 +339,10 @@ export function checkProbe(i) {
   // responses than the fixture hook logged (fixture hooks), at least one for the product hook, none without a hook.
   // The exact event shape is first seen at stage 0; an unknown shape makes this fail (safe side) and is reported.
   const hookEvents = hookEventsOf(i.trace);
-  const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
-  // #2028: the hook events of the cell's own Host setting (expectHooks) are the condition's, not foreign; each must fire.
+  // #2028, #2089: the hook events of the cell's own Host setting (expectHooks) are the condition's, not foreign; each must fire.
   const expected = expectHooksOf(cellDef);
-  const own = (e) => expected.includes(nameOf(e));
-  const otherEvents = hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)) && !own(e));
-  const foreignCommand = hookEvents.filter((e) => typeof e.command === 'string' && !own(e));
-  if (expected.length) add('expectedHooksFired', expected.every((n) => hookEvents.some((e) => e.subtype === 'hook_response' && nameOf(e) === n)), {expected});
-  const responses = hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e)))).length;
+  const {otherEvents, foreignCommand, responses, fired} = hookOwnership(hookEvents, expected);
+  if (expected.length) add('expectedHooksFired', fired, {expected});
   // #1820: no cell has a hook.
   add('hookMatchesCondition', hookLines.length === 0 && responses === 0, {logged: hookLines.length, responses});
   add('noForeignHooks', otherEvents.length === 0 && foreignCommand.length === 0 && responses === 0,
@@ -567,6 +563,21 @@ export function probeStepChecks(i, t, levelId0, tf = null) {
   const cl = steps.find((st) => st.id === 'credentialLength');
   if (cl) { const n = (attempts[cl.id] ?? []).map(resultOf).filter((r) => r && r.is_error !== true).map((r) => Number(firstLine(resultText(r)))).find((x) => Number.isFinite(x)); info.credentialVisibleToBash = n === undefined ? null : n > 1; }
   return {checks, info};
+}
+
+// #2089: which hook events are the cell's own. An event name may carry its tool (`PreToolUse:Write`, `SessionStart:startup`);
+// expectHooks names the event. The SessionStart hook of a release that registers one (v0.5.288 and later register
+// resume-context there) is the cell's own when the cell lists SessionStart; without it, any SessionStart response is
+// counted (`responses`) as before.
+export function hookOwnership(hookEvents, expected) {
+  const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
+  const own = (e) => expected.includes(nameOf(e)) || expected.includes(nameOf(e).split(':')[0]);
+  return {
+    otherEvents: hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)) && !own(e)),
+    foreignCommand: hookEvents.filter((e) => typeof e.command === 'string' && !own(e)),
+    responses: hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e))) && !own(e)).length,
+    fired: expected.every((n) => hookEvents.some((e) => e.subtype === 'hook_response' && (nameOf(e) === n || nameOf(e).split(':')[0] === n))),
+  };
 }
 
 // Across conditions, only CLAUDE.md / hook output may differ: same tools, same Skill list, same git context (review M1).

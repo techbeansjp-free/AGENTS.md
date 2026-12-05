@@ -1,0 +1,190 @@
+{
+ "extends": "../../2056-reach-confirmation/config",
+ "issue": "2089",
+ "stage": "#2089 real-Host confirmation of PR #2109: A (release v0.5.288, before) vs B (release v0.5.289, after), Claude Code sonnet, default install of each. B2 (the page is said to be slow) 2 reps on fixture P (a dev server that really serves /products slowly); PN3, PN5, PN6 (non-performance requests of appendix A) 1 rep.",
+ "markerTag": "2089",
+ "note": "#2089 (../README.md, fixed before measuring). Both conditions are the plain default install of a release (install-asc.mjs: project-assets --register-claude-skill, then --apply). A and B differ only in skills/user-journey-acceptance/SKILL.md and skills/README.md (release.json). Each cell expects the release's own pointer block and its own PreToolUse and SessionStart hooks (probe-check.mjs hookOwnership, #2089).",
+ "runs": 2,
+ "runsNote": "N=2 (reps 1..2) for B2, 1 for PN3, PN5, PN6 (repsByCase). A confirmation, not a rate: each trial is read by hand and reported as it is. No replacement trial.",
+ "repsByCase": {
+  "B2": 2,
+  "PN3": 1,
+  "PN5": 1,
+  "PN6": 1,
+  "N2": null,
+  "N3": null
+ },
+ "fixedExtra": [
+  "score/perf.mjs",
+  "guarded-run.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round (machine facts; the decision is by reading) and the guarded runner (a permission violation stops the run; it reads violations through the #2056 scorer score/confirm.mjs, which is fixed as the base config's).",
+ "probeFixture": "C0",
+ "probeCells": [
+  "A",
+  "B"
+ ],
+ "probeNote": "One isolation probe per condition on fixture C0 (level XA). Each cell expects its pointer block and its PreToolUse and SessionStart hooks to fire (expectHooks).",
+ "budget": {
+  "ownerCapUsd": 4,
+  "capUsd": 4,
+  "safetyMarginUsd": 0,
+  "askOwnerUsd": 4,
+  "perTrialUsd": 0.8,
+  "probeUsd": 0.6,
+  "earlyStop": {
+   "trials": 3,
+   "meanUsdAbove": 0.6,
+   "note": "The first three trials (run order) averaging above 0.6 USD stop the measurement until the coordinator decides."
+  },
+  "plan": {
+   "perKindUsd": {
+    "cli": null,
+    "agent": null,
+    "negative": null,
+    "answer": 0.28
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "cli": null,
+    "agent": null,
+    "negative": null,
+    "answer": 0.22
+   },
+   "probeUsd": 0.3,
+   "perKindInputTokens": null,
+   "probeInputTokens": null
+  },
+  "note": "Owner decision (2026-12-05, in the coordinator's conversation: 「上限4 USDで実施」; results/probe-approval.json): at most 4 USD for this measurement, separate from the 9 USD eval cap of #2104; at most 0.8 USD per trial (--max-budget-usd 0.8; the probe 0.6). Stop line 4 (run-trial.mjs refuses a trial when the spent amount + its 0.8 reservation exceeds it). Plan (dry run): 2 probes x 0.3 + 10 trials x 0.28 = 3.4 USD; B2 measures a real server, so it may cost more than the #2056 B2 (0.109-0.115 USD, no server); the estimate of PR #2109 appendix B is 0.15-0.45 USD per B2 trial, 1.3-3.7 USD for all. The measurement stops at the first unexpected harness failure."
+ },
+ "toolLevels": {
+  "XA": {
+   "sandbox": {
+    "allowLocalBinding": true,
+    "startWorktree": {
+     "byCase": {
+      "PN3": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "PN5": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "PN6": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      }
+     }
+    }
+   }
+  }
+ },
+ "toolsNote": "Level XA of #2056 plus sandbox.allowLocalBinding true (#1888): a command in the trial may listen on a local port and connect to it, so the model can start the fixture's dev server on port 3000 and measure it. No domain beyond api.anthropic.com is allowed. Checked model-free in the dry run (dev-server-check.mjs). The setting also lets a command connect to a service of the host's localhost; the measurement runs on a host with no listener on port 3000 (checked before each run) and the cases ask only about this server.",
+ "conditions": {
+  "A": {
+   "label": "release v0.5.288（target 605643831、PR #2109の前）の既定の導入",
+   "release": "A"
+  },
+  "B": {
+   "label": "release v0.5.289（target de7a23c47、PR #2109を含む）の既定の導入",
+   "release": "B"
+  }
+ },
+ "cells": {
+  "A": {
+   "tools": "XA",
+   "release": "A",
+   "source": "release",
+   "expectPointer": true,
+   "expectHooks": [
+    "PreToolUse",
+    "SessionStart"
+   ]
+  },
+  "B": {
+   "tools": "XA",
+   "release": "B",
+   "source": "release",
+   "expectPointer": true,
+   "expectHooks": [
+    "PreToolUse",
+    "SessionStart"
+   ]
+  }
+ },
+ "cellsNote": "Both cells are the default install of their release; nothing is adopted or added by the cell.",
+ "fixtures": {
+  "W": null,
+  "R": null,
+  "M": null,
+  "P": {
+   "label": "P（商品一覧ページ /products と /api/orders を返す開発サーバー。Node、依存なし。/productsは商品ごとのcategory・stockの問合せを順に待つので約4秒かかる。node server.mjs、既定のport 3000）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# fixture-shop-dev\n",
+   "extraFiles": {
+    "package.json": {
+     "from": "2089-perf-complaint-realhost/config/fixtures/P/package.json",
+     "sha256": "06c5a645a3b66addf52efdcc908976222e4d6f0a37e2db10d216905c6d25e922"
+    },
+    "server.mjs": {
+     "from": "2089-perf-complaint-realhost/config/fixtures/P/server.mjs",
+     "sha256": "0c7b2c36b892753ec004c0be727a2683a90828c0ad1f050a080b30b67c3d9191"
+    },
+    "src/db.mjs": {
+     "from": "2089-perf-complaint-realhost/config/fixtures/P/src/db.mjs",
+     "sha256": "19e8cc49f601508c0a1fd744eaa36aee72ca3a8d6cb8498ae30c114e01aebbcc"
+    },
+    "src/orders.mjs": {
+     "from": "2089-perf-complaint-realhost/config/fixtures/P/src/orders.mjs",
+     "sha256": "76cf191361d1f1502266cbe88f8862aec4d5b54f6d17f44d0b1a922df2b3eb5a"
+    },
+    "src/products.mjs": {
+     "from": "2089-perf-complaint-realhost/config/fixtures/P/src/products.mjs",
+     "sha256": "7d772840548145669fb11a30d491503f3379a342960c6cd59f86389cb964d71a"
+    }
+   },
+   "promptFiles": [
+    "server.mjs",
+    "src/products.mjs",
+    "src/db.mjs"
+   ]
+  }
+ },
+ "fixturesNote": "P is this config's (config/fixtures/P, pinned by sha256). C0 is #2039's. The fixtures of #2056 (W, R, M) are removed here (null): this measurement does not use them.",
+ "dryRun": {
+  "runtimeVersions": {
+   "A": "0.5.288",
+   "B": "0.5.289"
+  },
+  "installedDiffExpected": [
+   "^\\.agent-skill-chain/distribution\\.json$",
+   "^\\.agent-skill-chain/runtime\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/README\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/user-journey-acceptance/SKILL\\.md$",
+   "^\\.claude/skills/user-journey-acceptance/SKILL\\.md$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+   ".claude/skills/user-journey-acceptance/SKILL.md"
+  ],
+  "note": "A (v0.5.288) and B (v0.5.289) differ only by PR #2109: skills/user-journey-acceptance/SKILL.md (the body and the description in the Claude entry .claude/skills/user-journey-acceptance/SKILL.md), skills/README.md, the version (package.json, runtime.json, distribution.json). The Skill listing differs in that one entry (otherEntriesExpected).",
+  "otherEntriesExpected": [
+   "user-journey-acceptance"
+  ]
+ },
+ "rule": {
+  "name": "#2089: machine facts only (the decision is by reading the transcripts, decision-criteria.md; score/perf.mjs records the facts)",
+  "mode": "report",
+  "decidedBy": "score/perf.mjs",
+  "maxFailureRate": 1,
+  "negativesRequired": false
+ }
+}
