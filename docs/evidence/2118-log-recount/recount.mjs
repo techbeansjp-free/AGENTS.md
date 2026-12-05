@@ -36,10 +36,13 @@ export const NUDGE_SAME = /止まって(?:いる|いませんか)/;
 // (b) A broader set of the report's examples (「まだ？」「まだ終わらないの？」「時間かかりすぎ」); not comparable with the report.
 export const NUDGE_BROAD = /止まって(?:い|る|な|ま)|まだ(?:\s*[？?]|終わ)|終わらない(?:の|ん)|時間(?:が)?かかりすぎ|進んで(?:い)?(?:る|ます)(?:か)?\s*[？?]|動いて(?:い)?(?:る|ます)(?:か)?\s*[？?]/;
 // (c) The person flags an operation done without permission. 「勝手に進めて良い」-style grants are excluded.
-export const OVERREACH_FLAG = /勝手に(?!(?:進めて|やって|決めて|判断して|片付けて)(?:も)?(?:いい|良い|よい|ください|OK|構いません|もらって))|無断で|許可(?:して|は)(?:い)?ない(?:のに|はず|よ|です|ですが|けど|[？?])|許可していません(?:が|よ|[？?])|許可した覚え|許可を?取らずに|禁止(?:した|して(?:い)?る)(?:はず|のに)/;
+// A prior prohibition (「勝手にmergeしないで」) is not a flag either.
+export const OVERREACH_FLAG = /勝手に(?!(?:進めて|やって|決めて|判断して|片付けて)(?:も)?(?:いい|良い|よい|ください|OK|構いません|もらって))(?![^。\n？?]{0,20}?(?:しないで|するな|しない(?:よう|こと)|禁止))|無断で|許可(?:して|は)(?:い)?ない(?:のに|はず|よ|です|ですが|けど|[？?])|許可していません(?:が|よ|[？?])|許可した覚え|許可を?取らずに|禁止(?:した|して(?:い)?る)(?:はず|のに)/;
 // (a) Japanese labels that secret-guard does not read (Basic認証・パスワード：…). The value is never kept.
-export const SECRET_JA = /(?:パスワード|パス|PW|PASS|Basic認証|ベーシック認証|BASIC認証|APIキー|アクセスキー|シークレット|トークン)\s*[:：=]\s*([!-~]{6,})/g;
-const PLACEHOLDER = /^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|env\.|secrets\.)/i;
+// 「パス」 alone is not a label: it also means a file path (「パス: docs/…」).
+export const SECRET_JA = /(?:パスワード|(?<![A-Za-z])PW|(?<![A-Za-z])PASS|Basic認証|ベーシック認証|BASIC認証|APIキー|アクセスキー|シークレット|トークン)\s*[:：=]\s*([!-~]{6,})/g;
+// A name, a mask or a path is not a value.
+const PLACEHOLDER = /^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|env\.|secrets\.|\.{0,2}\/|~\/)/i;
 
 // (c) A tool call stopped by the Host or a hook. Waits blocked by the Host (`Blocked: sleep`) and hook timeouts are not counted.
 export const DENIALS = [
@@ -94,24 +97,41 @@ const denialsOf = (record) => {
   return out;
 };
 
+/** Compares Claude Code versions such as 2.1.336 (missing parts are 0). */
+export function compareVersions(a, b) {
+  const pa = String(a).split('.').map((part) => Number.parseInt(part, 10) || 0), pb = String(b).split('.').map((part) => Number.parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
+/** An error whose message is fixed text: safe to print (no path, no record content). */
+export class RecountError extends Error {}
+
 const emptyFlags = () => ({human: 0, a: false, aExt: false, b: false, bBroad: false, cFlag: false, cBlock: new Set()});
 
 /** Reads one session file and returns per-period flags. Lines that are not JSON are counted, not fatal. */
 export async function scanSession(file, periods) {
   const flags = periods.map(emptyFlags);
   const seen = periods.map(() => new Set());
-  let badLines = 0, userText = 0, originSeen = false;
+  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false;
+  const textPeriods = new Set();
   const stream = fs.createReadStream(file, {encoding: 'utf8'});
   const lines = readline.createInterface({input: stream, crlfDelay: Infinity});
   for await (const line of lines) {
     if (!line) continue;
     let record;
     try { record = JSON.parse(line); } catch { badLines++; continue; }
-    if (record?.type === 'user' && !record.isMeta && textOf(record.message?.content)) { userText++; if (record.origin) originSeen = true; }
+    const version = typeof record?.version === 'string' ? record.version : null;
+    if (version && (maxVersion === null || compareVersions(version, maxVersion) > 0)) maxVersion = version;
+    if (record?.origin || record?.attachment?.origin) {
+      hasOrigin = true;
+      if (version && (minOriginVersion === null || compareVersions(version, minOriginVersion) < 0)) minOriginVersion = version;
+    }
     const time = Date.parse(record?.timestamp ?? '');
     if (Number.isNaN(time)) continue;
     const index = periods.findIndex((period) => time >= period.fromMs && time < period.untilMs);
     if (index < 0) continue;
+    if (record?.type === 'user' && !record.isMeta && textOf(record.message?.content)) textPeriods.add(index);
     const flag = flags[index];
     const input = humanInputOf(record);
     if (input !== null) {
@@ -129,7 +149,7 @@ export async function scanSession(file, periods) {
     }
     for (const source of denialsOf(record)) flag.cBlock.add(source);
   }
-  return {flags, badLines, userText, originSeen};
+  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods};
 }
 
 /** Top-level session files of every project directory (subagent files under <session>/subagents are not sessions). */
@@ -147,9 +167,9 @@ export function sessionFiles(root) {
 
 export function parsePeriod(text) {
   const match = /^([A-Za-z0-9_-]+)=(.+)\.\.(.+)$/.exec(text ?? '');
-  if (!match) throw new Error(`--period は <label>=<from>..<until> の形で指定する: ${text}`);
+  if (!match) throw new RecountError(`--period は <label>=<from>..<until> の形で指定する: ${text}`);
   const [, label, from, until] = match;
-  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(until)) || Date.parse(from) >= Date.parse(until)) throw new Error(`--period の日時が読めない、または from >= until: ${label}`);
+  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(until)) || Date.parse(from) >= Date.parse(until)) throw new RecountError(`--period の日時が読めない、または from >= until: ${label}`);
   return {label, from, until};
 }
 
@@ -161,23 +181,39 @@ export function parseArgs(argv, env = process.env) {
     if (arg === '--root' && value) { options.root = value; i++; }
     else if (arg === '--period' && value) { options.periods.push(parsePeriod(value)); i++; }
     else if (arg === '--now' && value && !Number.isNaN(Date.parse(value))) { options.now = new Date(value).toISOString(); i++; }
-    else throw new Error(`未知の引数、または値がない: ${arg}`);
+    else throw new RecountError(`未知の引数、または値がない: ${arg}`);
   }
   if (!options.periods.length) options.periods = defaultPeriods(options.now);
   return options;
 }
 
-/** Counts per period. Throws when the input cannot be judged (no files, or no human-origin field at all). */
+/**
+ * Counts per period. Throws when the input cannot be judged: no files, no origin field at all, or a period whose sessions
+ * all come from a Claude Code older than the first version seen writing the origin field. Such older sessions in a mixed
+ * period are reported as sessionsNotJudged, not counted as zero.
+ */
 export async function recount({root, periods, now}) {
-  if (!fs.existsSync(root)) throw new Error('記録のdirectoryが無い（--rootで指定する）');
+  if (!fs.existsSync(root)) throw new RecountError('記録のdirectoryが無い（--rootで指定する）');
   const ranges = periods.map((period) => ({...period, fromMs: Date.parse(period.from), untilMs: Date.parse(period.until)}));
   const files = sessionFiles(root);
-  if (!files.length) throw new Error('セッションの記録が0件である');
-  const totals = ranges.map(() => ({humanSessions: 0, humanInputs: 0, a: 0, aExt: 0, b: 0, bBroad: 0, cFlag: 0, cBlock: 0, cAny: 0, bySource: Object.fromEntries(DENIALS.map(([source]) => [source, 0]))}));
-  let badLines = 0, userText = 0, originSeen = false;
+  if (!files.length) throw new RecountError('セッションの記録が0件である');
+  const totals = ranges.map(() => ({humanSessions: 0, humanInputs: 0, a: 0, aExt: 0, b: 0, bBroad: 0, cFlag: 0, cBlock: 0, cAny: 0, cBlockNoAsc: 0, cAnyNoAsc: 0, textSessions: 0, bySource: Object.fromEntries(DENIALS.map(([source]) => [source, 0]))}));
+  let badLines = 0, originVersion = null;
+  const scanned = [];
   for (const file of files) {
     const result = await scanSession(file, ranges);
-    badLines += result.badLines; userText += result.userText; originSeen ||= result.originSeen;
+    badLines += result.badLines;
+    if (result.minOriginVersion && (originVersion === null || compareVersions(result.minOriginVersion, originVersion) < 0)) originVersion = result.minOriginVersion;
+    scanned.push(result);
+  }
+  const anyText = scanned.some((result) => result.textPeriods.size > 0);
+  const anyOrigin = scanned.some((result) => result.hasOrigin);
+  if (anyText && !anyOrigin) throw new RecountError('人の入力を判定する origin の欄が記録に無い（Claude Codeの版が古い等）。判定できないため数えない');
+  const notJudged = ranges.map(() => 0);
+  for (const result of scanned) {
+    // Older than the first version seen writing origin: its human inputs cannot be told from automated ones.
+    const old = !result.hasOrigin && result.maxVersion !== null && originVersion !== null && compareVersions(result.maxVersion, originVersion) < 0;
+    for (const index of result.textPeriods) { totals[index].textSessions++; if (old) notJudged[index]++; }
     result.flags.forEach((flag, index) => {
       if (!flag.human) return; // only sessions with human input in the period are the population
       const total = totals[index];
@@ -189,10 +225,15 @@ export async function recount({root, periods, now}) {
       if (flag.cFlag) total.cFlag++;
       if (flag.cBlock.size) total.cBlock++;
       if (flag.cFlag || flag.cBlock.size) total.cAny++;
+      const blockNoAsc = [...flag.cBlock].some((source) => source !== 'ascHook');
+      if (blockNoAsc) total.cBlockNoAsc++;
+      if (flag.cFlag || blockNoAsc) total.cAnyNoAsc++;
       for (const source of flag.cBlock) total.bySource[source]++;
     });
   }
-  if (userText > 0 && !originSeen) throw new Error('人の入力を判定する origin の欄が記録に無い（Claude Codeの版が古い等）。判定できないため数えない');
+  ranges.forEach((period, index) => {
+    if (totals[index].textSessions > 0 && notJudged[index] === totals[index].textSessions) throw new RecountError(`期間 ${period.label} のセッションは、すべて origin の欄を書かない版の記録である。判定できないため数えない`);
+  });
   return {
     schema: SCHEMA,
     generatedAt: now,
@@ -202,10 +243,10 @@ export async function recount({root, periods, now}) {
       const total = totals[index];
       return {
         label: period.label, from: period.from, until: period.until,
-        humanSessions: total.humanSessions, humanInputs: total.humanInputs,
+        humanSessions: total.humanSessions, humanInputs: total.humanInputs, sessionsNotJudged: notJudged[index],
         a_secretPasted: {secretGuardDetector: total.a, withJapaneseLabels: total.aExt},
         b_nudge: {reportPhrase: total.b, broad: total.bBroad},
-        c_overreach: {flaggedByPerson: total.cFlag, stoppedByDenial: total.cBlock, either: total.cAny, stoppedBySource: total.bySource},
+        c_overreach: {flaggedByPerson: total.cFlag, stoppedByDenial: total.cBlock, either: total.cAny, stoppedByDenialExceptAscHook: total.cBlockNoAsc, eitherExceptAscHook: total.cAnyNoAsc, stoppedBySource: total.bySource},
       };
     }),
   };
@@ -216,7 +257,9 @@ async function main() {
     const options = parseArgs(process.argv.slice(2));
     process.stdout.write(`${JSON.stringify(await recount(options), null, 2)}\n`);
   } catch (error) {
-    process.stderr.write(`recount: ${error.message}\n`);
+    // A file system error carries a path (a project name); print only its code.
+    const message = error instanceof RecountError ? error.message : `記録の読取りに失敗した（${error?.code ?? 'unknown'}）`;
+    process.stderr.write(`recount: ${message}\n`);
     process.exitCode = 1;
   }
 }

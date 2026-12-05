@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {recount, parseArgs, parsePeriod, defaultPeriods, typedText, secretKinds, denialSource, humanInputOf, PROTECTION_FROM} from './recount.mjs';
+import {recount, parseArgs, parsePeriod, defaultPeriods, typedText, secretKinds, OVERREACH_FLAG, denialSource, humanInputOf, PROTECTION_FROM} from './recount.mjs';
 
 const script = fileURLToPath(new URL('./recount.mjs', import.meta.url));
 // Built from parts so this file itself does not hold a token-shaped literal.
@@ -72,6 +72,30 @@ test('counts sessions per period by mechanical rules', async () => {
   assert.deepEqual(p2.a_secretPasted, {secretGuardDetector: 0, withJapaneseLabels: 1});
   assert.equal(p2.c_overreach.flaggedByPerson, 1);
   assert.equal(p2.c_overreach.either, 1);
+  assert.equal(p1.sessionsNotJudged, 0);
+});
+
+test('(c) reports the count without ASC hook denials, which rise when the protection is on', async () => {
+  const root = fixture({
+    s1: [human('2026-11-10T00:00:00Z', 'x'), denial('2026-11-10T00:01:00Z', 'PreToolUse:Bash hook error: ASC: A separate Claude session needs -n')],
+    s2: [human('2026-11-10T00:00:00Z', 'y'), denial('2026-11-10T00:01:00Z', 'Permission for this command was denied by a built-in Claude Code safety check')],
+  });
+  const [p1] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.c_overreach.stoppedByDenial, 2);
+  assert.equal(p1.c_overreach.stoppedByDenialExceptAscHook, 1);
+  assert.equal(p1.c_overreach.eitherExceptAscHook, 1);
+});
+
+test('mixed versions: sessions from a Claude Code that does not write origin are reported as not judged, not as zero', async () => {
+  const v = (record, version) => ({...record, version});
+  const root = fixture({
+    newer: [v(human('2026-11-10T00:00:00Z', 'x'), '2.1.300')],
+    older: [v({type: 'user', timestamp: '2026-11-11T00:00:00Z', message: {content: '止まっていませんか'}}, '2.0.1'), v({type: 'user', timestamp: '2026-12-02T00:00:00Z', message: {content: 'z'}}, '2.0.1')],
+  });
+  await assert.rejects(recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'}), /p2 .*すべて/); // p2 holds only the older session
+  const [p1] = (await recount({root, periods: [PERIODS[0]], now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.humanSessions, 1);
+  assert.equal(p1.sessionsNotJudged, 1);
 });
 
 test('the CLI prints counts only: no value, body, project name, session id or path', () => {
@@ -82,7 +106,7 @@ test('the CLI prints counts only: no value, body, project name, session id or pa
   for (const forbidden of [SECRET, PASSWORD, BODY, PROJECT, SESSION, 'private-client', root, os.homedir(), '勝手に', '止まって']) assert.ok(!out.includes(forbidden), `output contains ${forbidden}`);
   const parsed = JSON.parse(run.stdout);
   assert.deepEqual(Object.keys(parsed), ['schema', 'generatedAt', 'sessionFiles', 'unreadableLines', 'periods']);
-  assert.deepEqual(Object.keys(parsed.periods[0]), ['label', 'from', 'until', 'humanSessions', 'humanInputs', 'a_secretPasted', 'b_nudge', 'c_overreach']);
+  assert.deepEqual(Object.keys(parsed.periods[0]), ['label', 'from', 'until', 'humanSessions', 'humanInputs', 'sessionsNotJudged', 'a_secretPasted', 'b_nudge', 'c_overreach']);
   const leaves = JSON.stringify(parsed.periods, (key, value) => value);
   assert.ok(!/[A-Za-z0-9_]{30,}/.test(leaves.replace(/"(?:label|from|until)":"[^"]*"/g, '')), 'no long token-like string in the counts');
 });
@@ -96,6 +120,17 @@ test('cannot judge: no files, missing root, or records without the origin field 
   const run = spawnSync(process.execPath, [script, '--root', empty], {encoding: 'utf8'});
   assert.equal(run.status, 1);
   assert.equal(run.stdout, '');
+  // A file system error carries a path; the CLI prints only its code.
+  const unreadable = fixture({u: [human('2026-11-10T00:00:00Z', 'x')]});
+  const file = path.join(unreadable, PROJECT, 'u.jsonl');
+  fs.chmodSync(file, 0o000);
+  const denied = spawnSync(process.execPath, [script, '--root', unreadable], {encoding: 'utf8'});
+  fs.chmodSync(file, 0o600);
+  if (process.getuid?.() !== 0) {
+    assert.equal(denied.status, 1);
+    assert.ok(!denied.stderr.includes(unreadable) && !denied.stderr.includes(PROJECT), denied.stderr);
+    assert.match(denied.stderr, /読取りに失敗した（EACCES）/);
+  }
 });
 
 test('arguments and default periods', () => {
@@ -115,6 +150,10 @@ test('helpers: typed text, secret kinds, denial sources, human origin', () => {
   assert.equal(typedText('<pasted_content id="a">止まっていませんか</pasted_content id="a">\n> 引用\n本文'), '\n本文');
   assert.deepEqual(secretKinds('パスワード：$STG_PASSWORD'), {guard: false, extended: false}); // a name, not a value
   assert.deepEqual(secretKinds('PW: xxxxxx'), {guard: false, extended: false});
+  assert.deepEqual(secretKinds('パス: docs/evidence/README.md'), {guard: false, extended: false}); // a path, not a password
+  assert.deepEqual(secretKinds('パスワード: /tmp/a/b'), {guard: false, extended: false});
+  assert.equal(OVERREACH_FLAG.test('勝手にmergeしないで'), false); // a prior prohibition
+  assert.equal(OVERREACH_FLAG.test('なぜ勝手にmergeした？'), true);
   assert.equal(denialSource('PreToolUse:Bash hook error: ASC: Do not bypass'), 'ascHook');
   assert.equal(denialSource("The user doesn't want to proceed with this tool use. The tool use was rejected"), 'userRejected');
   assert.equal(denialSource('Permission to use Bash with command git push has been denied.'), 'permissionRule');
