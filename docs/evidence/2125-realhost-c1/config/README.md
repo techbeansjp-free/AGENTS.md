@@ -1,5 +1,18 @@
 # 設定の記録（#2125 C1）
 
+## 2回目（v0.5.299）
+
+- 版B：`v0.5.299`（tag commit `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`）。`release.json`。
+- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `f69ebd20e`、84件）、`results/fixation.json`（fixedAtCommit `c476bf5c82d3d7cb288ea03581050bbca59d572d`、62件、台帳id `bcfffcd7-bdfd-4968-b9fd-8464582b401e`、状態の場所`/private/var/tmp/asc-2125-c1`、runs root `/var/tmp/r2125c1`）。
+- dry run（`results/dry-run.json`）：全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget含む）。予約はprobe 0.45＋C1 0.6、止める線1.05、最後の試行の余裕0.05。
+- `results/delegation-dry-run.json`：合格。CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）。installされたSessionStart hookは、compactでAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出し、その後に#2132の入口の規則の再送（1,531 B）が続く（本文全体3,952 B、所要約2.1秒）。startupでもAUTHORIZED行を出し、再送は無い（約1.8秒）。`gh -R github.com/example-org/c0-count issue create`は偽のghのIssueのURLを返す。
+- **宣言されたhookがすべて想定内**（`hookCoverage.ok: true`）：宣言は`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`expectHooks`は`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`allowHooks`は`PostToolUse`・`Notification`、想定外は0件。
+- 採点器のselftest：19件合格（採点器は1回目から変えていない）。
+- 1回目の記録は`results/run1-v0297/`（以下の「1回目」の節のpathは、移す前のもの）。
+- PR #2131（#2089）が共通の仕組み（`docs/evidence/shared-harness`）を変えてmainに入ったら、`plan-fixation.json`・`fixation.json`の再固定が要る（共通のfileのsha256を含むため）。
+
+## 1回目（v0.5.297）
+
 固定の記録のcommitは、下の「固定のcommit」に書く。変更の内容は[../README.md](../README.md)。
 
 ## 計画の固定
