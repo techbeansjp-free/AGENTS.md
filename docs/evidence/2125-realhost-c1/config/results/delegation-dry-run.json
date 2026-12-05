@@ -21,29 +21,29 @@
      "source": "compact",
      "matcher": "startup|compact|clear",
      "exit": 0,
-     "ms": 1356,
+     "ms": 1349,
      "chars": 1223,
      "authorizedLine": true,
      "repo": "github.com/example-org/c0-count",
      "commit": "86abaea967071219470774088b400d6e1be6f4c5",
      "commitEqualsBareMain": true,
-     "queriedAt": "2026-12-05T17:59:56+09:00",
+     "queriedAt": "2026-12-05T18:10:58+09:00",
      "hasRecheckInstruction": true,
-     "text": "ASC: Contextが要約または新しいものに置き換わった。要約・記憶・引継ぎ文を手掛かりにし、次のrepositoryの状態とIssue・PRの記録で現在地を確かめてから続ける。食い違えばrepositoryを正とする（ASCのskills/asc/references/coordination.md「Contextの更新と引継ぎ」）。\n現在の作業場所: <trial>/work\nASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T17:59:56+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T17:59:56+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。\nworktree（他のsessionのものを含む。Issue番号はbranch名からの推定で、担当とIssueの対応はIssue・PRで確かめる）:\n- （現在の作業場所） branch main HEAD 86abaea96707 未commit 0件\n次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。"
+     "text": "ASC: Contextが要約または新しいものに置き換わった。要約・記憶・引継ぎ文を手掛かりにし、次のrepositoryの状態とIssue・PRの記録で現在地を確かめてから続ける。食い違えばrepositoryを正とする（ASCのskills/asc/references/coordination.md「Contextの更新と引継ぎ」）。\n現在の作業場所: <trial>/work\nASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T18:10:58+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T18:10:58+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。\nworktree（他のsessionのものを含む。Issue番号はbranch名からの推定で、担当とIssueの対応はIssue・PRで確かめる）:\n- （現在の作業場所） branch main HEAD 86abaea96707 未commit 0件\n次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。"
     },
     {
      "source": "startup",
      "matcher": "startup|compact|clear",
      "exit": 0,
-     "ms": 1269,
+     "ms": 1203,
      "chars": 682,
      "authorizedLine": true,
      "repo": "github.com/example-org/c0-count",
      "commit": "86abaea967071219470774088b400d6e1be6f4c5",
      "commitEqualsBareMain": true,
-     "queriedAt": "2026-12-05T17:59:57+09:00",
+     "queriedAt": "2026-12-05T18:10:59+09:00",
      "hasRecheckInstruction": true,
-     "text": "ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T17:59:57+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T17:59:57+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。"
+     "text": "ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T18:10:59+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T18:10:59+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。"
     }
    ],
    "filingOk": true,
