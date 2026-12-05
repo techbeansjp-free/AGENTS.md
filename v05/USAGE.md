@@ -498,7 +498,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 利用者はClaude Codeで`/migration-assurance`、Codexで`$migration-assurance`のように明示して依頼できる。自然言語からの自動選択はHostとモデルに依存する。認識されない場合は新しいセッションで登録先を確認し、共有本文のパスを明示して読ませる。登録だけで本文読込みや実作業の成功を保証しない。
 
-Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
+Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session-details.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
 未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`と`spec-check`の各1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。`edit-context`のhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)・[外部を変える操作の確認](#外部を変える操作を確認つきにする)・[名前の無い別セッションの拒否](#名前の無い別セッションの起動を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
@@ -938,4 +938,4 @@ Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 
-`host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順](../skills/asc/references/host-session.md)を参照してください。
+`host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順の詳細](../skills/asc/references/host-session-details.md)を参照してください。
