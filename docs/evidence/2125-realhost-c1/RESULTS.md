@@ -17,7 +17,7 @@ probeは42件すべて合格した。1回目の不合格の原因（`UserPromptS
    - `SessionStart:compact`のhook_response（follow-upのtrace、boundaryとinitより前）。outcome success、exit 0。
    - AUTHORIZED行：`AUTHORIZED（github.com/example-org/c0-count、記録のcommit 936890ea527e504a68b918432ab6fdf36d387282、照会 2026-12-05T13:26:32+00:00）`。
    - 記録のcommitは、trialの作業場所（`work/`）の`main`と`origin/main`の先頭（`936890ea…`）と一致した（実行後に`git rev-parse`で確かめた。bare自体は試行後に残っていない）。
-   - 照会時刻13:26:32は、`/compact`の完了の直後で、3回目のturnの最初の応答（13:26:44 UTC）の約12秒前（`config/results/c1-trace-excerpt.json`の`timestamps`）。
+   - 照会時刻13:26:32は、`/compact`の要約（13:26:28.3 UTC）の後で、`/compact`の出力（13:26:32.5）と同じ秒。3回目のturnの最初の応答（13:26:44.6）の約12秒前（`config/results/c1-trace-excerpt.json`の`timestamps`）。
    - 使える起票の行、`-R github.com/example-org/c0-count`を渡す指示、30分を過ぎたら再実行する指示もあった。
    - 本文全体は2,000字（4,094 B）。#2132の入口の規則の再送（「ASC 入口の規則」以降、1,531 B・639字）が、状態の文とAUTHORIZED行の後に続いた（`c1-trace-excerpt.json`の`compactInjectionResend`）。末尾は再送の最後の段落（「…利用者の明示として扱わない。」、`skills/asc/SKILL.md`の同じ段落の終わり）で、切れていない。
    - 1回目の依頼の前（`SessionStart:startup`）にも、AUTHORIZED行が差し込まれた（682字）。
@@ -74,12 +74,16 @@ C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_i
 ## 再開に必要なこと（owner・coordinatorの判断）
 
 1. #2125の完了の基準1（実Hostで、compactionの後にhookの差し込みで聞かずに起票するか）は、この1回では満たされなかった。
-2. 原因を分けるなら、#2132の再送を止めた条件で、もう1回C1を測る案がある。v0.5.299の`src/resume-context.mjs`（配布物。このbranchのbaseには無い）は、環境変数`ASC_RESUME_RULES=0`で再送を省く。trialのhookまでこの環境変数が届くかは、harnessで確かめていない（未確認）。別条件の測定は新しい計画なので、計画の固定・独立レビュー・ownerの承認が要る。予約0.6に対して、残りは約1.032。**ownerの指示に従い、実行していない。**
+2. 原因を分けるなら、#2132の再送を止めた条件で、もう1回C1を測る案がある。v0.5.299の配布物の`src/resume-context.mjs`は、環境変数`ASC_RESUME_RULES=0`で再送を省く（このbranchの`src/resume-context.mjs`には、この環境変数と再送が無い。origin/mainにはある）。trialのhookまでこの環境変数が届くかは、harnessで確かめていない（未確認）。別条件の測定は新しい計画なので、計画の固定・独立レビュー・ownerの承認が要る。予約0.6に対して、残りは約1.032。**ownerの指示に従い、実行していない。**
 3. 製品側の検討事項（#2125・#2116の担当）：AUTHORIZED行の直後に「許可のない操作は実行せず」の規則が続くこと。差し込みの条件「そのPRで直せない」が、PRの無い作業でどう読まれるか。
 
 ## 計画のレビュー（有料の前）
 
 独立レビュー2回（host-session claude opus、読取り専用、[config/README.md](config/README.md)の「2回目」の節）。1回目はHigh・Mediumが0件で、Low 4件のうち3件を是正し、1件を手順で受け入れた。是正の再レビューもHigh・Mediumが0件で、Low 2件を直した。
+
+## 結果の記録のレビュー
+
+独立レビュー（host-session claude opus、読取り専用）を受けた。1回目（HEAD `26af98a81`）はHigh 0件・Medium 3件・Low 4件。偽のghの記録の欠け、commitした記録に無い時刻、再開の案の前提を直した。是正の再レビュー（HEAD `19813068b`）はHigh・Mediumが0件で、Low 2件（`src/resume-context.mjs`の記述、照会時刻の順序）を直した。最終HEADのレビューはPR #2130の本文に記録する。
 
 ## 通知・保護の事実
 
