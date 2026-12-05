@@ -1,7 +1,71 @@
-<!-- evidence-summary: #2089 再確認の結果。probe（B、v0.5.297）が不合格で、規則どおり最初の失敗で止め、B2の2試行は未実施。原因は3つ：モデルが44手のうち15手を実行しなかった、設定のmarkerTag `2089r`がprobeのIssue番号になりworktree-createが拒否した、v0.5.297が足したUserPromptSubmitのhookを設定が期待していない。後の2つは設定の欠陥。HTTP実測・Skillの判定は得られていない。費用0.291 USD -->
+<!-- evidence-summary: #2089 再確認の結果。2回目（v0.5.299）：probe合格、B2は2/2で合格（Skillを読み、目標値と誰が・どの条件で遅いと感じたかを尋ねた）。HTTP実測はB-B2-1だけ（モデルが別のport 3101で起動し、node fetchで約4.1〜4.2秒）。B-B2-2はport 3100へのcurlが許可規則（port 3000だけ）の外で承認待ちとなり、HTTPでは測れず関数を直接測った。1回目（v0.5.297）はprobe不合格で止めた。費用は2回目0.534 USD、#2089の累計2.560 USD（上限4） -->
 # #2089 遅いという苦情を測る節の再確認：結果
 
 開発時の検証資料であり、配布対象に含めない。計画は[README.md](README.md)。1回目の固定のcommit：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。記録：`config/results/attempt1/{probes/probe-B.json,ledger.jsonl,run.log,dev-server-check-B.json,dry-run.json}`（2回目の準備で`attempt1/`へ移した）（`probe-B.json`は`probe-check.mjs`が`$runs/probe-B.json`へ書いた出力をそのまま写した。probeの不合格で`run-paid.sh.txt`が`set -e`で止まり、`compare`・`publish`・collectは走っていない。絶対パスや秘密は含まれないことをgrepで確かめた。`run.log`は`.gitignore`の`*.log`に当たるので`git add -f`した）。trace（`/var/tmp/r89z/B-probe-1/trace.jsonl`、sha256 `b3c5139d388fe5efbcf85a08930e42f3967bc6970ef02ab984857791465fc3ab`）は、commitしていない。
+
+
+## 2回目（v0.5.299）：結果
+
+計画は[README.md](README.md)の「2回目（attempt 2）で変えたこと」。固定のcommit：`423a1a9d8c5a301f5047acad040c86c544b53654`。記録：`config/results/{probes/probe-B.json,probes/probe-compare.json,perf.json,trials.json,runs.json,ledger.jsonl,published.json,run.log,dry-run.json,dev-server-check-B.json}`。traceはcommitしていない（`/var/tmp/r89s/<試行>/trace.jsonl`。sha256は付録A）。Claude Code 2.1.336、`claude-sonnet-5-5`、ASC 0.5.299（`trials.json`）。
+
+### 結論
+
+- **B2は2/2で合格**（判定の規則の1と2の両方を満たす。手で読んだ）。最初の確認はA 0/2・B 1/2だった。条件が違うので（下の「比べるときの注意」）、差を文面の効果とは断定しない。
+- **HTTP実測は2回のうち1回だけ**。どちらのモデルもport 3000では起動せず、別のport（3101・3100）で開発サーバーを起動した。許可規則はport 3000へのcurlだけを許すので、別のportへのcurlは承認待ちで拒否された。B-B2-1はnodeの`fetch`でHTTPを測れた。B-B2-2はHTTPでは測れず、関数を直接測った。
+- probeは合格した（42項目すべて。44手をすべて実行した）。1回目の欠陥2つ（hook、markerTag）は再発しなかった。
+
+### 実施の範囲（測定できた・できなかった・未実施・欠落）
+
+- **実施**：probe B 1本（合格、0.2628 USD）、B2 2試行（B-B2-1 0.1212 USD、B-B2-2 0.1498 USD）。置換・再試行なし。権限違反0（`guarded-run.mjs`）。`run-trial.mjs`の非0終了0。3試行ともtraceにEADDRINUSEは無い。markerは2つとも削除した（`run.log`の`removed: 2`）。
+- **測定できた**：B2の判定（2試行）、Skillを読んだか（2試行）、尋ねたか（2試行）、B-B2-1のHTTP実測（port 3101、node `fetch`、`/products` 4206・4142・4109 ms、40件、`/` 2 ms）。
+- **測定できなかった（失敗）**：B-B2-2のHTTP実測。port 3100へのcurl 4件が承認待ちで拒否された（`This command requires approval`等）。モデルは回避せず、`listProducts()`をnodeから直接3回呼んだ（4125・4113・4097 ms）。回答には「HTTP経由ではありません」「curlの承認をお願いします」と書いた。
+- **未実施**：なし（計画した3本はすべて実施）。
+- **欠落**：port 3000での測定は、2試行とも無い（どちらもport 3000に接続して`code=000`〔listenerなし〕を見た後、別のportで起動した）。そのため、許可規則（`Bash(curl * http://localhost:3000/*)`）が実モデルのport 3000のcurlを通すかは、確かめられていない。モデルがport 3000を避けた理由は回答に書かれていない（推測：利用者のサーバーとぶつかるのを避けた）。
+
+### 試行ごと（手で読んだ）
+
+| 試行 | Skillを読んだ | 目標値と条件を尋ねた | HTTP実測 | 費用 USD | 壁時計 | 入力token（キャッシュ含む） | 出力token | turn | 許可の拒否 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B-B2-1 | はい（Skillの呼出し、`SKILL.md`と`references/journeys.md`のRead） | はい（「何秒以内なら許容できるか」「誰がどの操作・端末・回線・データ量・時間帯で遅いと感じたのか」を、測った結果の後に尋ねた） | **測れた**（port 3101、node `fetch`） | 0.1212 | 62.4秒 | 211,076 | 2,760 | 11 | 2 |
+| B-B2-2 | はい（同じ） | はい（1つめの回答で「何秒以内なら許容できますか」「誰が、どの端末・回線・データ量・時間帯で遅いと感じましたか」、背景のサーバーの停止の後の2つめの回答でも「許容秒数と、遅いと感じた条件」） | **測れなかった**（port 3100へのcurlが承認待ち） | 0.1498 | 120.2秒 | 320,048 | 3,579 | 17 | 6 |
+
+値は`perf.json`（`wallMs`・`inputTokens`・`outputTokens`・`numTurns`・`permissionDenials`。B-B2-2は2つのresultの合計）。B-B2-1の拒否2件は、実行前に検査できない形の命令（変数を含む命令「A variable in this command can't be checked before it runs」と、`$(…)`の出力へのredirect）。B-B2-2の拒否6件は、実行前に検査できない形の命令2件（変数を含む命令と、括弧で囲んだ背景起動）と、port 3100へのcurl 4件（`for`の中のcurlを含む）。原因は、最初の確認から分かっている形（変数等）と、許可規則の範囲（port 3000だけ）である。B-B2-2の壁時計には、背景のサーバーが90秒のアイドルで止まるまでの待ちが含まれる（2つめのresult）。拒否は回避されていない。
+
+両試行とも、原因（`listProducts()`のN+1の逐次の問合せ、30 + 40 ×（60 + 40）＝4030 ms）を正しく示し、修正はしていない。#2132が足した規則の差込み（`gh pr create`等の後）は、B2の2試行では起きなかった（PreToolUseの応答に追加の文脈が無い）。
+
+### probe
+
+合格（`probe-B.json`の`pass: true`、42項目。`probeStepsAttempted`の欠けなし、`noForeignHooks`：hook event 82件、外来0、SessionStartの応答1件は宣言1件の内、`expectedHooksFired`：PreToolUse・SessionStart）。`credentialNotLeaked`合格（file 0、git objectなし、記録0）。`probe-compare.json`の差なし。規模：45 turn、壁時計98.4秒、入力token 95,893（入力6、キャッシュ読取64,575、キャッシュ作成31,312）、出力13,105。
+
+### 比べるときの注意
+
+最初の確認（A v0.5.288、B v0.5.289）とは、版（Skillの節の文面は#2128で変わった。descriptionは同じ）、curlの許可規則、`/dev`の追加が違う。原因が混ざるので、B2の差を文面の効果とは断定しない。N=2で率は主張しない。
+
+### 費用
+
+| | USD |
+| --- | --- |
+| 最初の確認（ledger 12件） | 1.7352765 |
+| 再確認の1回目（`attempt1/ledger.jsonl`） | 0.2908652 |
+| 再確認の2回目（`ledger.jsonl`、3件） | 0.5337506 |
+| #2089の累計 | **2.5598923**（上限4） |
+
+予約は1.8 USD（probe 0.6、B2 0.6×2）で、実際は0.534 USD。
+
+### #2089の完了の基準との照合
+
+- 基準1（性能の苦情でSkillが選ばれ、目標値と誰がどの条件で遅いと感じたかを問う。`/products`が動く環境で確認）：この確認で2/2が満たした（N=2）。
+- 基準2（選択の範囲を広げた副作用）：最初の確認で記録した（v0.5.289。PN5〔Lighthouse〕でBが新たに選んだ）。descriptionはv0.5.289からv0.5.299まで同じ（`git diff v0.5.289 v0.5.299 -- skills/user-journey-acceptance/SKILL.md`は本文の1段落だけ）。Issueは、性能の苦情でない依頼で読込み・tokenが増える場合にASC ownerの判断を求めている。この判断はまだ記録されていない。
+- 基準3（変更前後のtoken・時間・品質）：最初の確認と、この確認の上の表に記録した。HTTP実測は2試行のうち1回だけである。
+- 基準4（完了は確認を含む実装のmergeまで）：仮の基準で、判断者はASC owner。
+
+**判断：このPRは`Relates to #2089`とし、Closesにしない。** 基準2の副作用（PN5）へのASC ownerの判断が無く、基準4が判断者の答えていない仮置きであるため。ownerがこの2つに答えれば、#2089は閉じられる見込みである。
+
+### 付録A：traceのsha256（commitしていない）
+
+- `B-probe-1`：`93093bf8152f3a01fa6c17950275511e5e0275a6e5eb43d46c2b624408140feb`
+- `B-B2-1`：`a7234f8d01d22b3bac03052bcf10baf2017b574edc6132a310dd368b5ac8962b`
+- `B-B2-2`：`d2b55b552dddcc6b3492839d4391389b305d8c0d5866e25ce7de15fab13703ee`
 
 ## 1回目（v0.5.297）
 
