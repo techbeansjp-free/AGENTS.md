@@ -34,7 +34,7 @@ const positionals=ws=>ws.filter(v=>!v.startsWith('-'));
 const dryRun=ws=>ws.some(v=>/^--dry-run(?:=(?!none$).*)?$/.test(v));
 
 // The command words after assignments, wrappers and keywords.
-function commandWords(words){
+export function commandWords(words){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
@@ -121,7 +121,7 @@ export function externalOperation(cw){
 }
 
 // The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')'}.
-function commands(tokens){
+export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
  const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
  for(let k=0;k<tokens.length;k++){
@@ -161,7 +161,7 @@ function resetWhy(dir,cwd){
 
 // The code that a command runs besides its own words: command and process substitutions, sh -c, eval and a shell
 // reading a here-document (none below depth 3).
-function innerCode(cmd,cw,depth){
+export function innerCode(cmd,cw,depth){
  if(depth>=3)return [];
  const inner=[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?base(cw[0]):'';

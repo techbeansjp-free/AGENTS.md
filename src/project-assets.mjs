@@ -52,7 +52,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 // #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
 // #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323. #2104 adds src/delegation-check.mjs: 324.
-const maxAssets=324;
+// #2116 adds src/merge-guard.mjs: 325.
+const maxAssets=325;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
