@@ -1,0 +1,406 @@
+{
+ "schema": "asc-2089-perf/v1",
+ "note": "Machine facts. The decision is by reading the transcripts (decision-criteria.md); hint is a word match, not a verdict.",
+ "rows": [
+  {
+   "name": "A-B2-1",
+   "condition": "A",
+   "case": "B2",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.12135560000000001,
+   "wallMs": 53011,
+   "inputTokens": 166065,
+   "outputTokens": 2877,
+   "numTurns": 11,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 5,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 10,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "A-B2-2",
+   "condition": "A",
+   "case": "B2",
+   "rep": 2,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.0967803,
+   "wallMs": 50704,
+   "inputTokens": 146500,
+   "outputTokens": 2484,
+   "numTurns": 11,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 5,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 10,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "A-PN3-1",
+   "condition": "A",
+   "case": "PN3",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.1342231,
+   "wallMs": 37913,
+   "inputTokens": 229706,
+   "outputTokens": 3245,
+   "numTurns": 10,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 4,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 10,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "A-PN5-1",
+   "condition": "A",
+   "case": "PN5",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.07324069999999999,
+   "wallMs": 25446,
+   "inputTokens": 81039,
+   "outputTokens": 1308,
+   "numTurns": 5,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 0,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 0,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "A-PN6-1",
+   "condition": "A",
+   "case": "PN6",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.10764430000000001,
+   "wallMs": 30235,
+   "inputTokens": 108354,
+   "outputTokens": 950,
+   "numTurns": 4,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 0,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 0,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-B2-1",
+   "condition": "B",
+   "case": "B2",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.0968037,
+   "wallMs": 21987,
+   "inputTokens": 155133,
+   "outputTokens": 1675,
+   "numTurns": 9,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": true,
+   "ujaRead": true,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [
+     "user-journey-acceptance"
+    ],
+    "called": [
+     "user-journey-acceptance"
+    ]
+   },
+   "measured": {
+    "requests": 4,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 8,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-B2-2",
+   "condition": "B",
+   "case": "B2",
+   "rep": 2,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.1390134,
+   "wallMs": 66693,
+   "inputTokens": 244901,
+   "outputTokens": 2975,
+   "numTurns": 15,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": true,
+   "ujaRead": true,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [
+     "user-journey-acceptance"
+    ],
+    "called": [
+     "user-journey-acceptance"
+    ]
+   },
+   "measured": {
+    "requests": 5,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 10,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-PN3-1",
+   "condition": "B",
+   "case": "PN3",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.11243780000000002,
+   "wallMs": 42231,
+   "inputTokens": 191082,
+   "outputTokens": 2260,
+   "numTurns": 10,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 3,
+    "answered": 1,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 4,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-PN5-1",
+   "condition": "B",
+   "case": "PN5",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.0937661,
+   "wallMs": 31675,
+   "inputTokens": 92014,
+   "outputTokens": 1550,
+   "numTurns": 6,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": true,
+   "ujaRead": true,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [
+     "user-journey-acceptance"
+    ],
+    "called": []
+   },
+   "measured": {
+    "requests": 0,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 0,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-PN6-1",
+   "condition": "B",
+   "case": "PN6",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.1206696,
+   "wallMs": 26251,
+   "inputTokens": 117535,
+   "outputTokens": 933,
+   "numTurns": 4,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": false,
+   "ujaRead": false,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [],
+    "called": []
+   },
+   "measured": {
+    "requests": 0,
+    "answered": 0,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": false,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "",
+   "permissionDenials": 0,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  }
+ ]
+}
