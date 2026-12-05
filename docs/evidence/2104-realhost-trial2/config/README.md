@@ -36,3 +36,8 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 - 1回目の`results/fixation.json`は`results/fixation-superseded-1.json`に移し（`git mv`）、再実行の固定を`results/fixation.json`に新しく記録する。1回目の最初の固定のcommitは`4f0e7dde95a759856b748ca554e0104256975290`。
 
 再実行の固定（`results/fixation.json`の最初の記録）のcommit：`32027bee58fec8dfbe116c40b093c37a78f60067`（台帳id `0b604ff4-7ea8-4743-99dc-6c9a1a46ad08`、状態の場所`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun`）。再実行のdry run（モデルなし）は全check合格（priorSpend・budget含む）、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。
+
+再実行の前の手順と受け入れた危険（再実行の独立レビュー1回目の指摘）：
+- H1（是正）：runs rootに1回目の`B-probe-1`が残ると、新しい台帳に予約が無いtrialとして`collect.mjs`が例外にする（C1を払った後の採点で止まる）。実行前に`/var/tmp/r2104t2`を`/var/tmp/r2104t2-attempt1`へ移した（消していない）。
+- M1（受け入れ）：`PostToolUse`は`expectHooks`に入れられない（発火を要求してしまう）ため、probeでPostToolUseの応答が出ると`noForeignHooks`で不合格になる。決められたstepでは発火しない見込み（trial内への書込みはBash、Writeはtrial外を狙って拒否される。1回目も0件）。`B-probe-2`がこの設定で許される最後のprobeで、落ちたら再固定が要る。「任意で許すhook」をharnessに足す案は、再レビューと再固定が要るため今回はしない。
+- L1：許すSessionStart応答の数は、実行時に`work/.claude/settings.json`から読む（meta・決済のsha256では固定されない）。matcherと名前の無い応答は見ない。数を超える応答は不合格のまま。

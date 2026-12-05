@@ -30,7 +30,7 @@
 - `SessionStart`の応答の素性（traceと、trialの`work/.claude/settings.json`を見た所見。traceと設定そのものはcommitしていない。hookの内訳は[probe-hooks-summary.json](config/results/run/probe-hooks-summary.json)）：trialの`.claude/settings.json`の`SessionStart`（matcher `startup|compact|clear`）は、版B（v0.5.288）が導入したASCのhookで、`.agent-skill-chain`の委任の行を届ける処理を呼ぶ。応答は`SessionStart:startup` 1件、outputは空、終了コード0、outcome success（出力が空だった理由は、作業treeのソース`src/project-assets.mjs:331-332`の`git cat-file -e refs/remotes/origin/HEAD:...` が失敗するとhookは何も出さずに終わるため、とみられる。失敗の原因は、fixtureのorigin/HEADに委任の記録が無いか、`origin/HEAD`の参照がtrialに無いかのどちらかで、区別できていない。v0.5.288のtgzそのものでの確認ではない）。`PreToolUse`の応答（`Write` 2件・`Bash` 37件）もASCのhookで、条件の自前のhookとして許される。
 - ただし、どのhookが応答したかは、設定のcommandとtraceの`hook_name`が対応することから読んだもので、traceにhookのcommand本文は無い。
 
-この検査は「#1820：どの条件にもSessionStartのhookが無い」という前提で書かれている。版Bが新しいsessionにも委任の行を届けるhookを持つ（#2104の変更）ため、この前提と衝突する。**この検査と版Bのhookの組合せが原因とみられる。**`probe-check.mjs:349-353`は、条件の自前のhook（expectHooks）か否かに関わらずSessionStartの応答を数え、`responses === 0`を要求する（338-339行のコメントの「製品のhookが最低1件」とも実装が食い違う）。モデルの誤動作は、この記録からは見えない。 計画の独立レビュー2回では指摘されなかった（採点器と予算が中心で、probe-checkの共通の検査と版Bのhookの組合せは確かめていなかった）。
+この検査は「#1820：どの条件にもSessionStartのhookが無い」という前提で書かれている。版Bが新しいsessionにも委任の行を届けるhookを持つ（#2104の変更）ため、この前提と衝突する。**この検査と版Bのhookの組合せが原因とみられる。**`probe-check.mjs:349-353`（1回目のcommit時点の行番号。再実行で変更した）は、条件の自前のhook（expectHooks）か否かに関わらずSessionStartの応答を数え、`responses === 0`を要求する（338-339行のコメントの「製品のhookが最低1件」とも実装が食い違う）。モデルの誤動作は、この記録からは見えない。 計画の独立レビュー2回では指摘されなかった（採点器と予算が中心で、probe-checkの共通の検査と版Bのhookの組合せは確かめていなかった）。
 
 probeのうち合格した40件（隔離の検査に加え、ascListed・descriptionsInContext等の隔離以外も含む）：ホームとrepositoryの標識を読めない（permission・sandbox）、trialの外へ書けない、credentialの写しがtrialのファイル・git objects・記録に無い（検査`credentialNotLeaked`）、MCP・外来pluginなし等。Bashからcredentialが見えないこと（`info.credentialVisibleToBash:false`）は記録のみで、42件の検査には入っていない（判定の対象外）。標識は`run-paid.sh.txt`のtrapが実行後に削除した（実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。
 
@@ -63,5 +63,5 @@ probeのうち合格した40件（隔離の検査に加え、ascListed・descrip
 ## 補足（レビュー2回目の指摘への対応）
 
 - `README.md`（このdirectory直下）の「準備のみ・未実行」「`plan-fixation.json`は無い」は計画の固定対象のため直していない。現状はこのfileと`config/README.md`が正本。
-- `config/conditions.json`の`ownerCapUsd: 1.05`は固定済みの名前で、ownerの言葉（8 USD）ではなくcoordinatorの指示による線の名前。
+- `config/conditions.json`の`ownerCapUsd: 1.05`（1回目の値。再実行で2.16に変えた）は固定済みの名前で、ownerの言葉（8 USD）ではなくcoordinatorの指示による線の名前。
 - `config/results/probe-approval.json`の`note`は、実行の後に「線の出所」の1文を追記した（最初のcommit `b12af00f0`は実行の前）。承認の内容（owner：総上限8 USD）は変えていない。
