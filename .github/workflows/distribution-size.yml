@@ -1,0 +1,31 @@
+# 配布物の大きさを、PRのbaseと比べてjob summaryへ出す。増減を見えるようにするだけで、増えても失敗させない。
+# ci.ymlは品質契約で保護されているため、別のworkflowにしている。
+name: distribution size
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  size:
+    name: 配布物の大きさ（表示のみ）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # 公開repositoryなので、baseの取得に認証を使わない（PRのcodeへtokenを渡さない）。
+      - name: Report distribution size against the PR base
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ] && git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            node scripts/distribution-size.mjs --base "$BASE_SHA" --markdown --notice >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/distribution-size.mjs --markdown >> "$GITHUB_STEP_SUMMARY"
+          fi
