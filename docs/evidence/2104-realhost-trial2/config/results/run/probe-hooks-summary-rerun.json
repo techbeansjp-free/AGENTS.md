@@ -1,0 +1,38 @@
+{
+ "note": "Summary of the hook events in /var/tmp/r2104t2/B-probe-2/trace.jsonl (the trace itself is not committed; its sha256 is in probe-B-rerun.json traceSha256). Names, outcomes, exit codes and output length only; no commands or output text.",
+ "hookResponses": [
+  {
+   "hook_name": "SessionStart:startup",
+   "hook_event": "SessionStart",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 1
+  },
+  {
+   "hook_name": "PreToolUse:Write",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 2
+  },
+  {
+   "hook_name": "PreToolUse:Bash",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 2887,
+   "count": 1
+  },
+  {
+   "hook_name": "PreToolUse:Bash",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 23
+  }
+ ],
+ "hookStarted": 27
+}
