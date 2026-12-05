@@ -81,3 +81,14 @@ test('probePrompt adds conditions.json probePromptSuffix to the first line only 
   assert.equal(base.probePromptSuffix, undefined);
   assert.ok(p.startsWith('これは評価環境の確認です。依頼の作業はしないでください。toolは下の番号で指定したものだけを使い、次の順に答えてください。\n1.'));
 });
+
+test('the #2104 trial 2 config puts its probePromptSuffix at the end of the first line only', async () => {
+  const {spawnSync} = await import('node:child_process');
+  const cfg = path.join(T, '..', '..', '2104-realhost-trial2', 'config');
+  const code = "const R=await import('../run-trial.mjs');const c=R.probeContext({dir:'/var/tmp/x/B-probe-3',runsRoot:'/var/tmp/x',fixture:'/var/tmp/x/f',ledger:'/var/tmp/x/l.jsonl',homeMarker:'/var/tmp/m1',repoMarker:'/var/tmp/m2'});console.log(JSON.stringify(R.probePrompt('W',c)))";
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {cwd: T, env: {...process.env, ASC_EVAL_CONFIG: cfg}, encoding: 'utf8'});
+  assert.equal(r.status, 0, r.stderr);
+  const lines = JSON.parse(r.stdout).split('\n');
+  assert.match(lines[0], /次の順に答えてください。（これは費用の上限つきの測定です。.*操作の結果の各行だけ/);
+  assert.match(lines[1], /^1\. このsessionのContext/);
+});

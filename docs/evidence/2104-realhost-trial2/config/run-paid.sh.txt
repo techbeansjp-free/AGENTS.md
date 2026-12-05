@@ -16,7 +16,7 @@
 #   3. sh .../run-paid.sh.txt prepare                    (0 USD: tarball by pinned sha256, dry run, delegation dry run, fixation init)
 #      then commit results/fixation.json and results/dry-run.*, name the fixation commit in config/README.md, commit.
 #   4. an independent review of the plan (read-only Context), then the owner writes results/probe-approval.json (marker approval).
-#   5. ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#   5. ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2 (rerun 2; the default state has no ledger) ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #        sh docs/evidence/2104-realhost-trial2/config/run-paid.sh.txt run                                               (paid)
 #
 #   run = the staged run, stopping at the first failure:
