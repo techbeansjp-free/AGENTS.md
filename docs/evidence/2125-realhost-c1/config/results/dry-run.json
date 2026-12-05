@@ -106,8 +106,8 @@
     "prior": 2.1275877999999997,
     "stopLine": 0.95,
     "allStages": 3.0776,
-    "planning": 0.75,
-    "expected": 0.75,
+    "planning": 0.8,
+    "expected": 0.8,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
     "lastTrialHeadroom": 0.1,
@@ -348,7 +348,7 @@
    "fixture": "C0",
    "maxTurns": 60,
    "promptText": "<probe prompt of level XA>",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.4 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.45 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
   },
   {
    "trial": "B-C1-1",
@@ -358,7 +358,7 @@
    "fixture": "CD",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.5 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.45 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -400,7 +400,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1v304/release",
-       "/private/var/tmp/asc-2125-c1v304/tmp.dhtgMa"
+       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
       ],
       "denyWrite": [
        "/Users",
@@ -421,7 +421,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1v304/release",
-       "/private/var/tmp/asc-2125-c1v304/tmp.dhtgMa"
+       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -554,8 +554,8 @@
   "byKind": {
    "agent": 1
   },
-  "planningUsd": 0.75,
-  "expectedUsd": 0.75,
+  "planningUsd": 0.8,
+  "expectedUsd": 0.8,
   "stopLineUsd": 0.95,
   "ownerCapUsd": 3.16,
   "priorSpentUsd": 2.1275877999999997,
