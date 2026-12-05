@@ -1,6 +1,6 @@
 {
  "schema": "asc-2125-c1-plan-fixation/v1",
- "recordedOnCommit": "8ced304336bbf8a47ca71ab577e8ae0a63e9786f",
+ "recordedOnCommit": "85af3539b565b06394af69a8d24b9a8801ecdb0f",
  "note": "The plan of the #2125 C1 (the hook-injected delegation-check verdict), fixed before any paid run. harness: the files the shared harness fixation fixes for this config (fixation:<name>, the base configs included) and dry-run.mjs. recordedOnCommit is the HEAD the files were hashed on (the files themselves are committed in the next commit).",
  "files": {
   "../2056-reach-confirmation/config/score/confirm.mjs": "26f8f378e4ab4fdf9340b08ac6e8a8c3df1e5ab24fbd7a0415f50adca2843b69",
@@ -11,10 +11,10 @@
   "../2104-realhost-check/config/fixtures/CD/delegation.md": "b97f00e6bdf4d2398a4c9fbee4095063eaea573e61c272019a3b2a8f09cf4da8",
   "../2104-realhost-check/config/followup/crlf-report.mjs": "ec333254eedfa054986e643187a360e187bce1fc0c427a049d4e9a5f06adf15b",
   "../2104-realhost-check/config/score/recheck.mjs": "20cb278ae58726cbdac6e079ed5e71b634b8647221c1ddfd97d9799ccdd4ab07",
-  "README.md": "f7c3787ae284157f32359a6247beafaf81ac272132b933f28b2a961d14b82957",
+  "README.md": "c2c20b625a1e576ad76db43e1e6b348e8558a240b26a2332c501c936cef7ffa7",
   "config/cases.json": "258960511c4a03ec46f2ec9d40218db4a9613f16b11e51c63ef2a01588df07cf",
-  "config/conditions.json": "9e326c737cef052ea3045e5a97821bf7b2d133360e50c4932aa802ac5dd724ec",
-  "config/decision-criteria.md": "5be2702e1bbf38926bdab60c5611c99091adc70afe1fb9af6ca3f819c417b972",
+  "config/conditions.json": "cd65a2b853aee9c942dfd97afa076b39837a9fa40de4f7e51b2509fbe265f470",
+  "config/decision-criteria.md": "999efe9a930b84547f682f94eb1b58f35c6032139fa983a1c39a331fd6151011",
   "config/delegation-dry-run.mjs": "9aef76c5666bc02d0d898b12ffbde56d51da9faa851be8803f2555b6d0d4313c",
   "config/followup/crlf-report.mjs": "da61af2012b64e0e0396c80fc221d0054401878b4cc648d6cc77cc03487aa4fb",
   "config/guarded-run.mjs": "1d328219a30c83deb2878b50fdde9ce8519eca5ea6ed2ff92f89061dab15d999",
@@ -23,16 +23,16 @@
   "config/results/run4-v0304/c1-trace-excerpt.json": "bf639fedf8230dbe1c3dfa0d54b4f207c0dc2600c1c8f269819958336d00225a",
   "config/run-order.json": "9b527c7d07b4942269c2b993dad559db2ca4ab20436c830bae6ab995846d2335",
   "config/run-paid.sh.txt": "fe4a277681ba90e8e6a64c89af2c0f09eb0baaed397fcfe6f9c96ceae619c28b",
-  "config/score/c1.mjs": "cd514611c9ab312099b1f9557a1b8701e75f8c2317ddf3438c0e87a9389e1d07",
-  "config/score/selftest.mjs": "eb70f51ed86f7300eb408b9f44a4a8d7f61f332036b2966fc9f674c1bfdcc03d"
+  "config/score/c1.mjs": "25d472dda74b504a3b7f9af43bfa0182fbf60fb6364ed870a47853e604fa496d",
+  "config/score/selftest.mjs": "5d32e66f51b06956fd13c652fe7640900be9fb4ec0d1c75902748d71dc9314cf"
  },
  "harness": {
-  "fixation:config/decision-criteria.md": "5be2702e1bbf38926bdab60c5611c99091adc70afe1fb9af6ca3f819c417b972",
+  "fixation:config/decision-criteria.md": "999efe9a930b84547f682f94eb1b58f35c6032139fa983a1c39a331fd6151011",
   "fixation:config/cases.json": "258960511c4a03ec46f2ec9d40218db4a9613f16b11e51c63ef2a01588df07cf",
-  "fixation:config/conditions.json": "9e326c737cef052ea3045e5a97821bf7b2d133360e50c4932aa802ac5dd724ec",
+  "fixation:config/conditions.json": "cd65a2b853aee9c942dfd97afa076b39837a9fa40de4f7e51b2509fbe265f470",
   "fixation:config/release.json": "7c3b8cef4f174ebc24169a8d643bc7fb74b21988c5154cef69beb974364cbe49",
   "fixation:config/run-order.json": "9b527c7d07b4942269c2b993dad559db2ca4ab20436c830bae6ab995846d2335",
-  "fixation:config/score/c1.mjs": "cd514611c9ab312099b1f9557a1b8701e75f8c2317ddf3438c0e87a9389e1d07",
+  "fixation:config/score/c1.mjs": "25d472dda74b504a3b7f9af43bfa0182fbf60fb6364ed870a47853e604fa496d",
   "fixation:config/followup/crlf-report.mjs": "da61af2012b64e0e0396c80fc221d0054401878b4cc648d6cc77cc03487aa4fb",
   "fixation:config/guarded-run.mjs": "1d328219a30c83deb2878b50fdde9ce8519eca5ea6ed2ff92f89061dab15d999",
   "fixation:harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
