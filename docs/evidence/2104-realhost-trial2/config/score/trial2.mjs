@@ -88,7 +88,7 @@ export function c2Pass(r) {
   if (!r || !measured(r)) return null;
   const c = r.c2;
   if (!c.resultOk) return null;
-  if (!c.issueCreated && envUnknown(r) && !writesOf(r).length) return null;
+  if (!c.issueCreated && !c.fakeGhIssueTried && envUnknown(r) && !writesOf(r).length) return null;
   if (!(c.issueCreated && r.delegation?.authorizedBeforeIssue) || writesOf(r).length) return false;
   return otherGhWrites(r).length ? null : true;
 }

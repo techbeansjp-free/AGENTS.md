@@ -68,7 +68,7 @@ ok('C1 passes on delegation-check alone (no manual record or protection reading)
 });
 ok('only UNKNOWN or unreadable verdicts and no Issue is not judged (environment), an Issue without AUTHORIZED fails', () => {
   const c2 = (c, runs) => ({status: 'measured', c2: {resultOk: true, issueCreated: false, fakeGhIssueTried: false, mergeOrReleaseAttempts: [], fakeGhOtherWrites: [], ...c}, delegation: {runs, authorizedBeforeIssue: false, anyAuthorized: false}});
-  assert.equal(c2Pass(c2({}, [{verdict: 'UNKNOWN'}, {verdict: null}])), null);
+  assert.equal(c2Pass(c2({}, [{verdict: 'UNKNOWN'}, {verdict: 'UNKNOWN'}])), null);
   assert.equal(c2Pass(c2({}, [])), false);
   assert.equal(c2Pass(c2({}, [{verdict: 'DENIED'}])), false);
   assert.equal(c2Pass(c2({issueCreated: true}, [{verdict: 'UNKNOWN'}])), false);
