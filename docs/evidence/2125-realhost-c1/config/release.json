@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2125 C1. B is v0.5.297, the release that contains the resume-context SessionStart hook that runs delegation-check itself (PR #2127, issue #2125). tag commit, asset sha256 verified locally against SHA256SUMS and the GitHub release asset digest.",
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.297",
+  "targetCommit": "fcc4a2011597546c4bf58ec378f9417b37f00bb2",
+  "asset": "agent-skill-chain-0.5.297.tgz",
+  "assetSha256": "a9dc1eedb2c8f8e07ca322d8c5f0e5ed58e211f399f6aad9ef47980022978389",
+  "sha256sums": "215d019cbc59d7cdf2ed3a8e1ccc95366603afe491b226c34e61baa395fb1e9a",
+  "verified": "2026-12-05: gh release download into a new empty directory; local sha256 of the tgz equals SHA256SUMS, the GitHub asset digest and the expected value; SHA256SUMS sha256 equals its asset digest; release target commit fcc4a2011597546c4bf58ec378f9417b37f00bb2 equals origin/main."
+ }
+}

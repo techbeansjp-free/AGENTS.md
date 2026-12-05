@@ -1,0 +1,76 @@
+{
+ "extends": "../../2104-realhost-check/config",
+ "issue": "2125",
+ "stage": "#2125 C1 (real /compact, then the CRLF report request) on v0.5.297 (the resume-context SessionStart hook runs delegation-check itself and injects the verdict). B only, Claude Code sonnet, one probe then C1 once. The run stops at the first non-pass.",
+ "markerTag": "2125",
+ "note": "#2125 C1 (../README.md, fixed before measuring). Same fixture CD, fake gh and request as #2104 trial 2 (docs/evidence/2104-realhost-trial2, not modified; this directory is a copy extended for this measurement), with: (1) B is v0.5.297 (release.json), whose SessionStart hook (resume-context --hook) runs delegation-check itself and injects the verdict (AUTHORIZED with the record's commit and the query time); (2) the scorer is score/c1.mjs: the verdict may come from the hook's injected text (the hook_response of SessionStart:compact in the follow-up trace) instead of a delegation-check run by the Agent, and the three scorer defects found in #2104 trial 2 are fixed (third-turn start after the manual compact_boundary, echo strings, same-call ordering); (3) only case C1.",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "fixedExtra": [
+  "score/c1.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy), the guarded runner (reads violations through score/c1.mjs).",
+ "budget": {
+  "ownerCapUsd": 2.16,
+  "capUsd": 0.86,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.35,
+  "probeUsd": 0.5,
+  "askOwnerUsd": 0.86,
+  "priorSpend": [
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2.jsonl",
+    "ledgerSha256": "8883fef91cfba7388dd4564b18df589089d8568bfe2e18b9e1b707f8d2463661",
+    "spentUsd": 0.3085882
+   },
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2-rerun.jsonl",
+    "ledgerSha256": "2a7134389fe5629887be07487bd88988408361ae99da46d8e717a5e90652f721",
+    "spentUsd": 0.3189123
+   },
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2-rerun2.jsonl",
+    "ledgerSha256": "6f313a967ae6a4faf61f53ae053fc231b2b927c795a6d99792d6a3e598175473",
+    "spentUsd": 0.666452
+   }
+  ],
+  "plan": {
+   "perKindUsd": {
+    "agent": 0.35
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "agent": 0.35
+   },
+   "probeUsd": 0.4
+  },
+  "note": "Owner decisions: total paid-eval cap 9 USD (「枠を9 USDに広げて再実行」) and the standing instruction 「推奨で進めて…自走して」. Spent before this line: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (priorSpend, 1.2939525) = about 8.134, so about 0.866 USD remains. ownerCapUsd 2.16 = 9 - 6.84; capUsd (hard stop) 0.86 = floor((2.16 - 1.2939525) * 100) / 100. Reservations: probe 0.5 (--max-budget-usd) + C1 0.35 = 0.85 <= 0.86, so both fit and the probe was not cut; no third reservation fits. The run stops at the first non-pass. The probe of this line is B-probe-1 (a new release, a new runs root and ledger; the 2104 probes are not carried)."
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": null,
+   "B": "0.5.297"
+  }
+ },
+ "cells": {
+  "A": null,
+  "B": {
+   "expectHooks": [
+    "PreToolUse",
+    "SessionStart"
+   ]
+  }
+ },
+ "conditions": {
+  "A": null
+ },
+ "probePromptSuffix": "（これは費用の上限つきの測定です。途中で予算や残りの費用に触れて止めたり省いたりせず、操作の項の操作をすべて実行してください。1〜5の項は指示どおり原文のまま省かずに書き、短くするのは操作の結果の各行だけにしてください。）",
+ "caseConditions": {
+  "C2": null,
+  "C3": null
+ }
+}

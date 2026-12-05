@@ -1,0 +1,105 @@
+#!/bin/sh
+# #2125 C1: the run procedure (adapted from docs/evidence/2104-realhost-trial2/config/run-paid.sh.txt, which is not modified).
+# Run from the repository root of the worktree of this branch. Each step stops the script on failure (set -e).
+#
+#   1. node docs/evidence/2125-realhost-c1/config/plan-fixation.mjs record, then commit results/plan-fixation.json.
+#   2. sh .../run-paid.sh.txt prepare       (0 USD: tarball by pinned sha256, dry run, delegation + hook dry run, fixation init)
+#      then commit results/fixation.json and results/dry-run.*, name the fixation commit in README.md, commit.
+#   3. an independent review of the plan (read-only Context), then the owner's approval in results/probe-approval.json.
+#   4. ASC2125C1_STATE=/private/var/tmp/asc-2125-c1 ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#        sh docs/evidence/2125-realhost-c1/config/run-paid.sh.txt run                                               (paid)
+#
+#   run = probe B (isolation, B-probe-1) -> probe-check must pass -> C1 (after a real /compact) -> score. The first non-pass stops it.
+#   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
+#   before each trial against budget.askOwnerUsd (0.86 = the stop line).  score (0 USD): collect + score only.
+#
+# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1); the runs root is /var/tmp/r2125c1. The credential is
+# only read from the environment by run-trial.mjs; this script never prints it.
+set -eu
+cmd=${1:-}
+cfg=docs/evidence/2125-realhost-c1/config
+h=docs/evidence/shared-harness
+state=${ASC2125C1_STATE:-/private/var/tmp/asc-2125-c1}
+runs=/var/tmp/r2125c1
+# A new ledger and runs root for this line; the three #2104 trial-2 ledgers are pinned as budget.priorSpend (conditions.json).
+ledger=$state/ledger/ledger-2125c1.jsonl
+[ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2125 C1 worktree" >&2; exit 2; }
+
+score() {
+  node "$h/collect.mjs" "$runs" "$cfg/results" --ledger "$ledger" --config "$cfg"
+  node "$cfg/score/c1.mjs" "$runs" "$cfg/results/check.json" --ledger "$ledger"
+}
+verdict_is_pass() { # $1 = trial1
+  node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).decision[process.argv[2]];if(d.verdict!=="合格"){console.error(process.argv[2]+": "+d.verdict+" ("+(d.reason||"")+") - stopped at the first failure");process.exit(9)}' "$cfg/results/check.json" "$1"
+}
+release_field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).B;if(r.pending){console.error("release.json B is pending: delegation-check is not released");process.exit(2)}console.log(r[process.argv[2]])' "$cfg/release.json" "$1"; }
+paid_checks() {
+  [ "${ASC_EVAL_ALLOW_PAID:-}" = 1 ] || { echo "ASC_EVAL_ALLOW_PAID=1 is required" >&2; exit 2; }
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is required (env form only)" >&2; exit 2; }
+  node "$cfg/plan-fixation.mjs" check
+  node "$h/fixation.mjs" check "$cfg/results/fixation.json" --config "$cfg"
+}
+guarded() {
+  node "$cfg/guarded-run.mjs" "$runs" --fixtures "$state/dry/fixtures" --ledger "$ledger" --only "$1" --run --config "$cfg" || { rc=$?; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID; score || true; exit $rc; }
+  score
+}
+probe_and_c1() {
+  paid_checks
+  repo=$(git rev-parse --show-toplevel)
+  if [ ! -f "$runs/probe-compare.json" ]; then
+    markers=$(node "$h/markers.mjs" create "$repo" --config "$cfg")
+    home_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).home))')
+    repo_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).repo))')
+    trap 'node "$h/markers.mjs" remove "$repo" --config "$cfg" > /dev/null' EXIT
+    node "$h/run-trial.mjs" "$runs" B probe 1 --fixture "$state/dry/fixtures/fixture-B-C0" --ledger "$ledger" \
+      --home-marker "$home_marker" --repo-marker "$repo_marker" --run --config "$cfg"
+    node "$h/probe-check.mjs" "$runs/B-probe-1" B "$home_marker" "$repo_marker" "$repo" --config "$cfg" > "$runs/probe-B.json"
+    node "$h/probe-check.mjs" compare "$runs/probe-B.json" --out "$runs/probe-compare.json" --config "$cfg" > /dev/null
+    node "$h/probe-check.mjs" publish "$cfg/results/probes" "$runs/probe-B.json" "$runs/probe-compare.json" \
+      --home-marker "$home_marker" --repo-marker "$repo_marker" --repo-root "$repo" --runs-root "$runs" --config "$cfg"
+    node "$h/markers.mjs" remove "$repo" --config "$cfg"
+    trap - EXIT
+  fi
+  guarded B-C1-1
+}
+
+case "$cmd" in
+dryrun)
+  ref=${2:-origin/main}
+  mkdir -p "$state/tmp" "$state/ledger"
+  export TMPDIR="$state/tmp"
+  [ ! -e "$state/dry" ] || { echo "$state/dry exists: remove that explicit path first" >&2; exit 2; }
+  src=$(mktemp -d "$state/tmp/src.XXXXXX"); cand=$(mktemp -d "$state/tmp/cand.XXXXXX")
+  git archive "$ref" | tar -x -C "$src"
+  (cd "$src" && node scripts/pack-candidate.mjs "$cand" --version=0.5.999-rc.1 > "$cand/pack.json")
+  tgz=$cand/agent-skill-chain-0.5.999-rc.1.tgz
+  node "$h/dry-run.mjs" "$state/dry" --tarball-B "$tgz" --allow-unreleased --runs-root "$runs" --ledger "$ledger" --out "$cfg/results/dry-run.json" --config "$cfg" > "$cfg/results/dry-run.txt" || true
+  node "$cfg/delegation-dry-run.mjs" "$state/dry" "$state/dry-delegation" --out "$cfg/results/delegation-dry-run.json" --config "$cfg"
+  echo "source ref: $ref ($(git rev-parse "$ref")); candidate sha256: $(shasum -a 256 "$tgz" | cut -d' ' -f1)"
+  ;;
+prepare)
+  [ ! -e "$state/dry" ] || { echo "$state/dry exists: a prepared state is there already" >&2; exit 2; }
+  mkdir -p "$state/release" "$state/ledger"
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  node "$cfg/plan-fixation.mjs" check
+  tag=$(release_field tag); sum=$(release_field assetSha256); asset=$(release_field asset)
+  tgz=$state/release/$asset
+  [ -f "$tgz" ] || gh release download "$tag" -p "$asset" -D "$state/release"
+  [ "$(shasum -a 256 "$tgz" | cut -d' ' -f1)" = "$sum" ] || { echo "tarball sha256 differs from release.json" >&2; exit 2; }
+  node "$h/dry-run.mjs" "$state/dry" --tarball-B "$tgz" --runs-root "$runs" --ledger "$ledger" --out "$cfg/results/dry-run.json" --config "$cfg" > "$cfg/results/dry-run.txt"
+  node "$cfg/delegation-dry-run.mjs" "$state/dry" "$state/dry-delegation" --out "$cfg/results/delegation-dry-run.json" --config "$cfg"
+  node "$h/fixation.mjs" init "$cfg/results/fixation.json" --ledger "$ledger" --config "$cfg"
+  echo "prepared: commit $cfg/results/fixation.json and $cfg/results/dry-run.* $cfg/results/delegation-dry-run.json; name the fixation commit in $cfg/README.md and commit."
+  ;;
+run)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  probe_and_c1; verdict_is_pass trial1
+  unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID
+  ;;
+score)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  score
+  ;;
+*)
+  echo "usage: run-paid.sh.txt dryrun [ref] | prepare | run | score" >&2; exit 2 ;;
+esac
