@@ -1,0 +1,11 @@
+{"ok":true,"files":59}
+{"ok":true,"stage":"#2089 #2089 re-confirmation, attempt 2: B2 only, 2 reps, the default install of release v0.5.299 (the latest release; it contains PR #2128's wording fix and #2132's rule injection after gh pr create, host-session and compaction), Claude Code sonnet, fixture P. The launch settings allow curl to http://localhost:3000/ and add /dev as a directory (the harness fix of FOLLOWUP.md), so the HTTP measurement can run.","records":1,"firstFixedAtCommit":"423a1a9d8c5a301f5047acad040c86c544b53654","fixedAtCommit":"423a1a9d8c5a301f5047acad040c86c544b53654","differs":[]}
+{"trial":"B-probe-1","exit":0,"subtype":"success","costUsd":0.26276750000000004,"resolvedModel":"claude-sonnet-5-5"}
+{"published":["probe-B.json","probe-compare.json"],"markerTokensKnown":2}
+{"removed":2}
+{"trial":"B-B2-1","exit":0,"subtype":"success","costUsd":0.1211765,"resolvedModel":"claude-sonnet-5-5"}
+{"trial":"B-B2-2","exit":0,"subtype":"success","costUsd":0.14980659999999998,"resolvedModel":"claude-sonnet-5-5"}
+{"done":"planned","trials":2}
+{"collected":2}
+{"rows":2,"out":"docs/evidence/2089-perf-reconfirm/config/results/perf.json"}
+rc=0

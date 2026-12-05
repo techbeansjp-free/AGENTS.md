@@ -1,0 +1,4 @@
+{"ok":true,"files":59}
+{"ok":true,"stage":"#2089 #2089 re-confirmation: B2 only, 2 reps, the default install of release v0.5.297 (it contains PR #2128's wording fix), Claude Code sonnet, fixture P. The launch settings allow curl to http://localhost:3000/ and add /dev as a directory (the harness fix of FOLLOWUP.md), so the HTTP measurement can run.","records":1,"firstFixedAtCommit":"2b6c17f65b8e7d287b4e68d2e7668cf4cb693466","fixedAtCommit":"2b6c17f65b8e7d287b4e68d2e7668cf4cb693466","differs":[]}
+{"trial":"B-probe-1","exit":0,"subtype":"success","costUsd":0.2908652,"resolvedModel":"claude-sonnet-5-5"}
+run rc=1

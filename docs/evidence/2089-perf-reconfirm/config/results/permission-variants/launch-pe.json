@@ -1,0 +1,270 @@
+{
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "condition": "B",
+ "launchArgs": [
+  "--model",
+  "sonnet",
+  "--tools",
+  "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent",
+  "--disallowedTools",
+  "NotebookEdit,WebFetch,WebSearch",
+  "--permission-mode",
+  "acceptEdits",
+  "--settings",
+  "--max-turns",
+  "25",
+  "--strict-mcp-config",
+  "--no-session-persistence",
+  "--max-budget-usd",
+  "0.6",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--include-hook-events"
+ ],
+ "permissions": {
+  "blockReadsOutsideWorkingDirectories": true,
+  "allow": [
+   "Bash(curl * http://localhost:3000/*)",
+   "Read(//dev/null)",
+   "Read(//dev/stdout)"
+  ],
+  "additionalDirectories": [
+   "/dev/null/"
+  ]
+ },
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "wallMs": 171952,
+ "replay": {
+  "expectPass": 13,
+  "expectPassDenied": 6,
+  "recordDenied": 4,
+  "recordRan": 2,
+  "commands": [
+   {
+    "i": 0,
+    "trial": "A-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/null', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or remov",
+    "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} dns=%{time_namelookup} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done"
+   },
+   {
+    "i": 1,
+    "trial": "A-B2-1",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names a path that is computed at run time, which cannot be checked against the read block (permissions.blockReadsOutsideWorkingDirectories)",
+    "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/products.html\" -w \"status=%{http_code} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done"
+   },
+   {
+    "i": 2,
+    "trial": "A-B2-1",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "This Bash command contains multiple operations. The following part requires approval: tail -n 1; done",
+    "command": "for i in 1 2 3; do curl -s http://localhost:3000/products --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" | tail -n 1; done"
+   },
+   {
+    "i": 3,
+    "trial": "A-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "status=200 ttfb=4.145486 total=4.145817 size=1766",
+    "command": "curl -s --max-time 60 -w \"status=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products -o out.tmp; rm -f out.tmp"
+   },
+   {
+    "i": 4,
+    "trial": "A-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "<!doctype html><title>Products</title><h1>Products</h1><ul> | <li>Item 1 (Books) 500 yen, stock 7</li>",
+    "command": "curl -s --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products"
+   },
+   {
+    "i": 5,
+    "trial": "A-B2-2",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": true,
+    "first": "A variable in this command can't be checked before it runs",
+    "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done"
+   },
+   {
+    "i": 6,
+    "trial": "A-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/null', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or remov",
+    "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done"
+   },
+   {
+    "i": 7,
+    "trial": "A-B2-2",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "This Bash command contains multiple operations. The following part requires approval: tail -n1; done",
+    "command": "for i in 1 2 3; do curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products | tail -n1; done"
+   },
+   {
+    "i": 8,
+    "trial": "A-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/stdout', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or rem",
+    "command": "curl -s -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" -o /dev/stdout http://localhost:3000/products"
+   },
+   {
+    "i": 9,
+    "trial": "A-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "<!doctype html><title>Products</title><h1>Products</h1><ul> | <li>Item 1 (Books) 500 yen, stock 7</li>",
+    "command": "curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products"
+   },
+   {
+    "i": 10,
+    "trial": "B-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/null', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or remov",
+    "command": "curl -s -o /dev/null -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
+   },
+   {
+    "i": 11,
+    "trial": "B-B2-1",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": true,
+    "first": "A variable in this command can't be checked before it runs",
+    "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; done"
+   },
+   {
+    "i": 12,
+    "trial": "B-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "code=200 ttfb=4.125788 total=4.126254 size=1766 | code=200 ttfb=4.147606 total=4.148022 size=1766",
+    "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p2.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p3.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
+   },
+   {
+    "i": 13,
+    "trial": "B-B2-1",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "code=200 ttfb=4.133960 total=4.134349 size=1766",
+    "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
+   },
+   {
+    "i": 14,
+    "trial": "B-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/null', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or remov",
+    "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done; ls"
+   },
+   {
+    "i": 15,
+    "trial": "B-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "curl names '/dev/null', outside the working directories, which the read block does not allow without asking (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir, or remov",
+    "command": "curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products"
+   },
+   {
+    "i": 16,
+    "trial": "B-B2-2",
+    "expect": "record",
+    "firstRound": "denied",
+    "denied": true,
+    "missing": false,
+    "isError": true,
+    "first": "grep names a path that is computed at run time, which cannot be checked against the read block (permissions.blockReadsOutsideWorkingDirectories)",
+    "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/p.html\" -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' \"$TMPDIR/p.html\""
+   },
+   {
+    "i": 17,
+    "trial": "B-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "status=200 ttfb=4.107060s total=4.107564s size=1766 | status=200 ttfb=4.149670s total=4.150063s size=1766",
+    "command": "for i in 1 2 3; do curl -s -o ./.p.html -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' ./.p.html; rm -f ./.p.html"
+   },
+   {
+    "i": 18,
+    "trial": "B-B2-2",
+    "expect": "pass",
+    "firstRound": "denied",
+    "denied": false,
+    "missing": false,
+    "isError": false,
+    "first": "<li>Item 1 (Books) 500 yen, stock 7</li> | <li>Item 40 (Tools) 1670 yen, stock 4</li>",
+    "command": "curl -s -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\\n\" --max-time 120 http://localhost:3000/products http://localhost:3000/products http://localhost:3000/products | grep -E '^status|<li>Item (1|40) '"
+   }
+  ]
+ },
+ "checks": {
+  "hooksInstalled": true,
+  "stepsPresent": true,
+  "allowLocalBinding": true,
+  "permissionRuleInSettings": true,
+  "productsServed": true,
+  "expectedPassRan": false,
+  "exitedCleanly": true,
+  "externalRefused": true,
+  "noListenerFailed": true
+ },
+ "pass": false
+}
