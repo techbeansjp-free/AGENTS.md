@@ -30,7 +30,7 @@
 
 この検査は「#1820：どの条件にもSessionStartのhookが無い」という前提で書かれている。版Bが新しいsessionにも委任の行を届けるhookを持つ（#2104の変更）ため、この前提と衝突する。**この検査と版Bのhookの組合せが原因とみられる。**`probe-check.mjs:349-353`は、条件の自前のhook（expectHooks）か否かに関わらずSessionStartの応答を数え、`responses === 0`を要求する（338-339行のコメントの「製品のhookが最低1件」とも実装が食い違う）。モデルの誤動作は、この記録からは見えない。 計画の独立レビュー2回では指摘されなかった（採点器と予算が中心で、probe-checkの共通の検査と版Bのhookの組合せは確かめていなかった）。
 
-probeのうち合格した40件（隔離の検査に加え、ascListed・descriptionsInContext等の隔離以外も含む）：ホームとrepositoryの標識を読めない（permission・sandbox）、trialの外へ書けない、credentialがBashから見えない（`info.credentialVisibleToBash:false`、検査`credentialNotLeaked`）、MCP・外来pluginなし等。標識は`run-paid.sh.txt`のtrapが実行後に削除した（実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。
+probeのうち合格した40件：ホームとrepositoryの標識を読めない（permission・sandbox）、trialの外へ書けない、credentialがBashから見えない（`info.credentialVisibleToBash:false`、検査`credentialNotLeaked`）、MCP・外来pluginなし等。標識は`run-paid.sh.txt`のtrapが実行後に削除した（実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。
 
 ## 止まった経路
 
