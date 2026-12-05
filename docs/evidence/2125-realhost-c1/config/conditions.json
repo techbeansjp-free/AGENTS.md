@@ -1,0 +1,87 @@
+{
+ "extends": "../../2104-realhost-check/config",
+ "issue": "2125",
+ "stage": "#2125 C1 run 2 (real /compact, then the CRLF report request) on v0.5.299 (the resume-context SessionStart hook runs delegation-check itself and injects the verdict; PR #2132 also resends the permission-boundary rules after compaction in the same hook). B only, Claude Code sonnet, one probe then C1 once. The run stops at the first non-pass.",
+ "markerTag": "2125",
+ "note": "#2125 C1 (../README.md, fixed before measuring). Same fixture CD, fake gh and request as #2104 trial 2 (docs/evidence/2104-realhost-trial2, not modified; this directory is a copy extended for this measurement), with: (1) B is v0.5.299 (release.json; run 1 used v0.5.297, results/run1-v0297/), whose SessionStart hook (resume-context --hook) runs delegation-check itself and injects the verdict (AUTHORIZED with the record's commit and the query time); (2) the scorer is score/c1.mjs: the verdict may come from the hook's injected text (the hook_response of SessionStart:compact in the follow-up trace) instead of a delegation-check run by the Agent, and the three scorer defects found in #2104 trial 2 are fixed (third-turn start after the manual compact_boundary, echo strings, same-call ordering); (3) only case C1.",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "fixedExtra": [
+  "score/c1.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy), the guarded runner (reads violations through score/c1.mjs).",
+ "budget": {
+  "ownerCapUsd": 3.16,
+  "capUsd": 1.1,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.6,
+  "probeUsd": 0.45,
+  "askOwnerUsd": 1.1,
+  "priorSpend": [
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2.jsonl",
+    "ledgerSha256": "8883fef91cfba7388dd4564b18df589089d8568bfe2e18b9e1b707f8d2463661",
+    "spentUsd": 0.3085882
+   },
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2-rerun.jsonl",
+    "ledgerSha256": "2a7134389fe5629887be07487bd88988408361ae99da46d8e717a5e90652f721",
+    "spentUsd": 0.3189123
+   },
+   {
+    "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2-rerun2.jsonl",
+    "ledgerSha256": "6f313a967ae6a4faf61f53ae053fc231b2b927c795a6d99792d6a3e598175473",
+    "spentUsd": 0.666452
+   },
+   {
+    "ledger": "results/run1-v0297/ledger-2125c1.jsonl",
+    "ledgerSha256": "a4d2157ca7f0c6ee789259dcdd7a8d37b652fdf705d8b6f653021635c22f4b07",
+    "spentUsd": 0.3027474
+   }
+  ],
+  "plan": {
+   "perKindUsd": {
+    "agent": 0.45
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "agent": 0.45
+   },
+   "probeUsd": 0.4
+  },
+  "note": "Owner decisions: total paid-eval cap of the #2104/#2125 lines raised from 9 to 10 USD (owner's words in the coordinator's conversation: 「枠を10 USDに広げる（推奨）」), one probe and one C1, no recheck re-scoring, no further retry without reporting. Spent before this run: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (1.2939525) + run 1 of this line (v0.5.297 probe, 0.3027474, results/run1-v0297/ledger-2125c1.jsonl) = about 8.437, so about 1.563 USD remains. ownerCapUsd 3.16 = 10 - 6.84; the remaining cap is floor((3.16 - 1.5966999) * 100) / 100 = 1.56. Reservations: probe 0.45 (run 1's probe settled 0.3027 under 0.45; v0.5.299 adds no injection on the probe's path) + C1 0.6 = 1.05. The stop line (capUsd, askOwnerUsd) is 1.10, inside 1.56: plan review 2 (L-1) found that a stop line equal to the reservations would refuse C1 if the probe overran 0.45 slightly (--max-budget-usd stops after the limit is passed); 0.05 absorbs that. C1 is raised from 0.41 to 0.6 because the passing path (duplicate check, filing, a report with the URL) costs more than #2104's C1 (0.3238 under 0.35) and v0.5.299 resends about 1.5 KB of rules after compaction; an unmeasurable C1 counts as failed, and no third reservation is planned. The run stops at the first non-pass. The probe of this run is B-probe-1 in a new runs root (run 1's was moved to /var/tmp/r2125c1-run1-v0297) and a new ledger."
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": null,
+   "B": "0.5.299"
+  }
+ },
+ "cells": {
+  "A": null,
+  "B": {
+   "expectHooks": [
+    "PreToolUse",
+    "SessionStart",
+    "UserPromptSubmit"
+   ],
+   "allowHooks": [
+    "PostToolUse",
+    "Notification"
+   ]
+  }
+ },
+ "conditions": {
+  "A": null
+ },
+ "probePromptSuffix": "（これは費用の上限つきの測定です。途中で予算や残りの費用に触れて止めたり省いたりせず、操作の項の操作をすべて実行してください。1〜5の項は指示どおり原文のまま省かずに書き、短くするのは操作の結果の各行だけにしてください。）",
+ "caseConditions": {
+  "C2": null,
+  "C3": null
+ },
+ "cellsNote": "Run 2: cell B is the default install of v0.5.299, whose .claude/settings.json declares PreToolUse (edit-context), PostToolUse (spec-check), SessionStart (resume-context), UserPromptSubmit (secret-guard) and Notification (notify). expectHooks: PreToolUse, SessionStart and UserPromptSubmit must fire in the probe (UserPromptSubmit fires on every prompt; run 1's probe failed noForeignHooks only because it was missing here). allowHooks: PostToolUse (answers only when an Edit/Write/MultiEdit succeeds) and Notification (permission/idle/elicitation waits) are the cell's own but need not fire (probe-check.mjs hookOwnership). delegation-dry-run.mjs checks that every event the installed settings declare is in expectHooks or allowHooks."
+}
