@@ -319,7 +319,7 @@ else process.exit(1);`);
  };
  return {root,work,head,hook,calls,nogh,git};
 }
-const AUTH=/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（example-org\/sample、記録のcommit ([0-9a-f]{40})、照会 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})）。/m;
+const AUTH=/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github\.com\/example-org\/sample、記録のcommit ([0-9a-f]{40})、照会 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})）。/m;
 const FALLBACK=/^作業中に、そのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を実行する。/m;
 const measured=[];
 const note=(name,r)=>measured.push(`${name}: ${r.ms} ms, ${Buffer.byteLength(r.stdout)} B`);
@@ -333,14 +333,14 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   const m=AUTH.exec(r.stdout);assert.ok(m,r.stdout);assert.equal(m[1],head);
   assert.ok(Math.abs(Date.parse(m[2])-Date.now())<60000,'the query time is now, with its offset');
   assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-  assert.match(r.stdout,/聞かずにexample-org\/sampleへ起票し（ghに`-R example-org\/sample`を渡す）、報告にURLを添える。会話で利用者が取り消していれば使わない。/);
-  assert.match(r.stdout,/この結果はこのsessionの開始時のもので、merge等を許可しない。sessionが長く続いた後や記録が変わった後に起票するなら、先に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を再実行する。$/m);
+  assert.match(r.stdout,/聞かずにgithub\.com\/example-org\/sampleへ起票し（ghに`-R github\.com\/example-org\/sample`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。/);
+  assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
   if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
-  assert.ok(r.ms<15000,`${r.ms} ms`);
+  assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
  }
  const block=hook('startup').stdout;
- assert.ok(Buffer.byteLength(block)<1300,`the startup block is short (${Buffer.byteLength(block)} B)`);
+ assert.ok(Buffer.byteLength(block)<1400,`the startup block is short (${Buffer.byteLength(block)} B)`);
  assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
@@ -355,7 +355,7 @@ test('DENIED says in one line that the record does not authorize filing; ASC_RES
   assert.match(lines[0],/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はDENIED（既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない。既定branchが保護されていない。照会 \d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}）。委任の記録は起票を許可しない。起票は既定どおり利用者に聞く。$/);
   assert.doesNotMatch(r.stdout,/AUTHORIZED|・Issueの起票/);
  }
- const before=calls().length,off=hook('compact',{extra:{ASC_RESUME_DELEGATION_CHECK:'0'}});note('switched off compact',off);
+ const before=calls().length,off=hook('compact',{extra:{ASC_RESUME_DELEGATION_CHECK:'Off'}});note('switched off compact',off);
  assert.equal(off.status,0);assert.match(off.stdout,FALLBACK);assert.doesNotMatch(off.stdout,/委任の確認/);
  assert.equal(calls().length,before,'no GitHub read when switched off');
 });
@@ -367,7 +367,7 @@ test('UNKNOWN, gh missing or not logged in fall back to the instruction to run d
    const r=hook(source,options);note(`${name} ${source}`,r);
    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.doesNotMatch(r.stdout,/委任の確認/);
    assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-   assert.ok(r.ms<10000,`${name} ${source}: ${r.ms} ms`);
+   assert.ok(r.ms<14000,`${name} ${source}: ${r.ms} ms, under the 15 s check limit (not cut by it)`);
   }
  }
  // A malformed record line (no grantor) is DENIED by the check; a scope a machine cannot read is UNKNOWN: the fallback.
@@ -379,7 +379,7 @@ test('a gh that never answers is cut at the hook budget and falls back, well ins
  const {hook}=delegated(t);
  const r=hook('compact',{mode:'slow'});note('slow gh compact',r);
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.match(r.stdout,/現在の作業場所/);
- assert.ok(r.ms>=14000&&r.ms<20000,`${r.ms} ms: the 15 s budget, not the Host's 30 s timeout`);
+ assert.ok(r.ms>=14000&&r.ms<25000,`${r.ms} ms: cut at the 15 s check limit, inside the 25 s hook budget and the Host's 30 s timeout`);
 });
 
 test('without a marked filing line (or without a record) the hook makes no network call and its output is unchanged',{skip:process.platform==='win32'},t=>{
@@ -397,15 +397,26 @@ test('without a marked filing line (or without a record) the hook makes no netwo
 test('the verdict lines take only what a delegation-check result proves; anything else keeps the instruction',()=>{
  const record='- Issueの起票（聞かずに行う）: 実在の不具合\n';
  const git=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':record}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'};
- const sha='a'.repeat(40),ok={verdict:'AUTHORIZED',repo:'o/r',commit:sha,lines:[{text:'Issueの起票: 「実在の不具合」',problems:[]},{text:'起票: 「別」',problems:['付与者が無い']}],reasons:[],protection:[]};
+ const sha='a'.repeat(40),ok={verdict:'AUTHORIZED',host:'github.com',repo:'o/r',commit:sha,lines:[{text:'Issueの起票: 「実在の不具合」',problems:[]},{text:'起票: 「別」',problems:['付与者が無い']}],reasons:[],protection:[]};
  const text=resumeContext('/w',{git,source:'startup',check:()=>ok,now:()=>Date.parse('2026-12-05T07:30:00Z')});
  assert.match(text,new RegExp(`記録のcommit ${sha}、照会 \\d{4}-\\d{2}-\\d{2}T`));
  assert.match(text,/^・Issueの起票: 「実在の不具合」$/m);assert.doesNotMatch(text,/「別」/,'a line with problems is not offered');
  const fallback=resumeContext('/w',{git,source:'startup'});
- for(const result of [{...ok,verdict:'UNKNOWN'},{...ok,repo:'o/r;rm'},{...ok,commit:'HEAD'},{...ok,lines:[]},null,'AUTHORIZED']){
+ for(const result of [{...ok,verdict:'UNKNOWN'},{...ok,repo:'o/r;rm'},{...ok,host:undefined},{...ok,host:'evil.com/x'},{...ok,commit:'HEAD'},{...ok,lines:[]},null,'AUTHORIZED']){
   assert.equal(resumeContext('/w',{git,source:'startup',check:()=>result}),fallback,JSON.stringify(result));
  }
  assert.equal(resumeContext('/w',{git,source:'startup',check:()=>{throw Error('boom');}}),fallback,'a thrown error is the fallback');
+ // The host goes into -R: on GitHub Enterprise, -R owner/repo alone would file on gh's default host.
+ const ghe=resumeContext('/w',{git,source:'startup',check:()=>({...ok,host:'ghe.example.com'})});
+ assert.match(ghe,/AUTHORIZED（ghe\.example\.com\/o\/r、/);assert.match(ghe,/聞かずにghe\.example\.com\/o\/rへ起票し（ghに`-R ghe\.example\.com\/o\/r`を渡す）/);
+ // More than five usable lines: five are shown and the rest counted.
+ const many=resumeContext('/w',{git,source:'startup',check:()=>({...ok,lines:Array.from({length:7},(_,i)=>({text:`起票: 「条件${i}」`,problems:[]}))})});
+ assert.deepEqual(many.split('\n').filter(l=>l.startsWith('・')),['・起票: 「条件0」','・起票: 「条件1」','・起票: 「条件2」','・起票: 「条件3」','・起票: 「条件4」','・ほか2行は省略。']);
+ // DENIED gives the reasons and the protection, without the note about marks on other operations.
+ const denied=resumeContext('/w',{git,source:'startup',check:()=>({verdict:'DENIED',reasons:['起票以外の1行の「（聞かずに行う）」は規則で無視する','既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない'],protection:['既定branchが保護されていない',7]})});
+ assert.match(denied,/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はDENIED（既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない。既定branchが保護されていない。照会 /);
+ assert.doesNotMatch(denied,/起票以外/);
+ assert.match(resumeContext('/w',{git,source:'startup',check:()=>({verdict:'DENIED',reasons:['起票以外の1行の「（聞かずに行う）」は規則で無視する']})}),/結果はDENIED（理由不明。照会 /,'only the filtered note leaves no reason');
  // A record without a marked filing line never calls the check.
  let called=0;resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:'- merge: 条件\n'}:git(cwd,args),check:()=>{called++;return ok;}});
  assert.equal(called,0);
