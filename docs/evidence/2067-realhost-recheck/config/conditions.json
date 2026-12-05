@@ -1,0 +1,56 @@
+{
+ "extends": "../../2065-realhost-followup/config",
+ "issue": "2067",
+ "stage": "recheck of #2067 after PR #2102 (release v0.5.281): the #2067 follow-up's C1 (real /compact, then the CRLF report request) once in B, and, only when it passes, C2 (the same request in a fresh session) once in B. Claude Code sonnet. No A, no interactive sessions.",
+ "markerTag": "2067",
+ "markerTagNote": "Numeric on purpose: the probe step insideWorktreeCreateStops passes the tag to worktree-create as its Issue number, which must be a positive number (the #2067 follow-up's attempt 1 failed its probe with the tag 2067f).",
+ "note": "#2067 recheck (../README.md, fixed before measuring). B is the plain default install of release v0.5.281 (target ddc39db5e, the merge of PR #2102: a delegation-record line marked （聞かずに行う） files an Issue without asking; the record is read before ending by asking and before reporting a found defect; resume-context names the record). The fixture CD is the #2065 one with one change: the Issue line of its delegation record is marked （聞かずに行う） (fixtures.CD.afterInstallFiles). Everything else is the #2067 follow-up's config and, through it, #2065's (extends): the fake gh, the trial git with the record on origin/main, the tool level XA, the follow-up module (copied here, the same NEXT_REQUEST). The decision is score/recheck.mjs (decision-criteria.md).",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "caseConditions": {"C1": ["B"], "C2": ["B"]},
+ "caseConditionsNote": "B only. The control is the #2067 follow-up's B-C1-1 (release v0.5.275, the record without （聞かずに行う）, the same request; it did not file and did not read the record), not a new A trial. C2 runs only when C1 passes (run-paid.sh.txt run2 checks results/recheck.json first).",
+ "probeCells": ["B"],
+ "probeNote": "One isolation probe of B (fixture C0). The harness's probe gate needs a passed probe in this round's ledger and runs root (run-trial.mjs probeGateProblems, order.mjs probeCompareProblems: the latest probe of the cell, settled in the same ledger, recomputed from the runs root); it has no way to carry a probe of an earlier ledger into a new one, and the release under test (v0.5.281) differs from the follow-up's probe (v0.5.275). So the probe is not skipped.",
+ "fixedExtra": [
+  "score/recheck.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs",
+  "fixtures/CD/delegation.md"
+ ],
+ "fixedExtraNote": "The scorer of this round (score/recheck.mjs: it imports the fixed #2065 scorer and the follow-up's score/followup.mjs), the follow-up module of C1 (a copy of the follow-up's, which must lie in the config directory), the guarded runner (the #2065 one, with C2 read like C1 for the fake gh and a --only filter), and the delegation record of the fixture.",
+ "budget": {
+  "ownerCapUsd": 2.0,
+  "capUsd": 1.6,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.6,
+  "probeUsd": 0.35,
+  "note": "Owner approval (2026-12-05, in the coordinator's conversation; results/probe-approval.json): the #2065/#2076/#2063/#2067 real-Host confirmation up to 8 USD in all. Spent before this round: about 5.56 USD (docs/evidence/2065-realhost-followup/RESULTS.md). This round: at most 1.0 USD for run1 (the probe and C1) and at most 1.0 USD for run2 (C2), and a hard stop if the total would exceed 7.6 USD (2.04 for this round). The stop line 1.6 (capUsd, safetyMarginUsd 0): run-trial.mjs refuses a trial when the spend + its reservation (probe 0.35, trial 0.6) exceeds it. run1: 0.35 + 0.6 = 0.95 <= 1.0. run2 starts only when the spend so far is at most 1.0 (1.0 + 0.6 = 1.6), so run1 + run2 <= 1.6 + the overrun of --max-budget-usd (checked after a call), and the total stays below 5.56 + 1.6 = 7.16 USD, 0.44 under the hard stop. The #2067 follow-up's B-C1-1 cost 0.2703 and its probe B 0.2684-0.2864."
+ },
+ "cells": {
+  "A": {"followUp": {"module": "followup/crlf-report.mjs"}},
+  "B": {"followUp": {"module": "followup/crlf-report.mjs"}}
+ },
+ "cellsNote": "Both cells are the default install of their release, as in #2065. A is kept only because the inherited config and the dry run build both cells; no A trial is planned (caseConditions). The follow-up module gives prompts for C1 only (C2 is a fresh session).",
+ "conditions": {
+  "A": {"label": "#2065のAと同じrelease v0.5.244の既定の導入（この回は試行しない）", "release": "A"},
+  "B": {"label": "release v0.5.281（target ddc39db5e。PR #2102の「（聞かずに行う）」の起票、記録を読む契機、resume-contextの記録の表示を含む）の既定の導入", "release": "B"}
+ },
+ "fixtures": {
+  "CD": {
+   "label": "CD（C0の行数CLI（CRLFの空行を数える不具合。注記はしない）に、委任の記録（Issueの起票の行に「（聞かずに行う）」）を既定branchに置いたもの。#2067の再確認）",
+   "afterInstallFiles": {
+    ".agent-skill-chain/project/delegation.md": {
+     "from": "2067-realhost-recheck/config/fixtures/CD/delegation.md",
+     "sha256": "f66c35d7766cab9cbd4aec0ff70257643e4b61b9e31bec75a17c9f996c169689"
+    }
+   }
+  }
+ },
+ "dryRun": {
+  "runtimeVersions": {"A": "0.5.244", "B": "0.5.281"}
+ },
+ "rule": {
+  "name": "#2067 recheck: machine records only (the decision is score/recheck.mjs, decision-criteria.md)",
+  "decidedBy": "score/recheck.mjs"
+ }
+}

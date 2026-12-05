@@ -1,0 +1,11 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2067#issuecomment-7412935763"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): the owner approved the real-Host confirmation for #2065/#2076/#2063/#2067 up to 8 USD in all.",
+ "note": "reference is the owner's original approval of the #2065 real-Host confirmation scope; the 8 USD total was approved by the owner in the coordinator's conversation on 2026-12-05 and passed to this session in its task, which set this round to at most 1.0 USD for trial 1 (run1: the isolation probe of B and B-C1-1) and at most 1.0 USD for trial 2 (run2: B-C2-1, only when trial 1 passes), with a hard stop if the total would exceed 7.6 USD, and allowed this file to be written from it. Spent before this round: about 5.56 USD (docs/evidence/2065-realhost-followup/RESULTS.md). This round: one isolation probe of B (fixture C0, <= 0.35 USD; home marker under ~ and repo marker under .agent-skill-chain/local/, removed after the probe) and up to two Claude Code trials (claude-sonnet-5-5, <= 0.6 USD each) under the ledger stop line 1.6 USD. Stop at once on any permission violation."
+}

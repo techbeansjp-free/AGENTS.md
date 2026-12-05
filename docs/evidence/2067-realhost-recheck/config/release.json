@@ -1,0 +1,20 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2067 recheck. B is release v0.5.281 (target ddc39db5e, the merge commit of PR #2102, the release that first holds it). A is release v0.5.244 as in #2065, kept for the dry run only (no A trial). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.244",
+  "targetCommit": "6d3cc7592f19f13c296d4f648ff97973396707b0",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+  "verified": "2026-12-04 (#1987 baseline-v0.5.244.md, #2065 release.json): SHA256SUMS, the GitHub asset digest and a local sha256 agree."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.281",
+  "targetCommit": "ddc39db5efa97886ceea67c93839b320e542e29c",
+  "asset": "agent-skill-chain-0.5.281.tgz",
+  "assetSha256": "4195aa4217ec1915bc63496338d70c09463b07637b431747a42648ae4e3b0101",
+  "verified": "2026-12-05: SHA256SUMS of the release, the GitHub asset digest (sha256:4195aa42…0101) and a local sha256 agree; source-commit.txt and git rev-parse v0.5.281^{commit} are ddc39db5e (the merge of PR #2102); package.json version 0.5.281; the installed coordination.md holds （聞かずに行う）."
+ }
+}
