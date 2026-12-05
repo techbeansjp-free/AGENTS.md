@@ -807,6 +807,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 - 既定では外へ何も送らない。Slackにも送りたい場合は、設定できる人が環境変数`ASC_NOTIFY_SLACK_WEBHOOK`にSlackのincoming webhookのURL（`https://hooks.slack.com/`で始まるもの）を設定する。URLは秘密として扱い、repositoryや設定fileに書かない。
 - sessionを止めない。入力の誤り、通知の仕組みが無い、network失敗のどれでも、出力なしで終了コード0で終わる（`Stop` hookが2で終わるとモデルが止まらなくなるため）。
 - 費用：1回の起動で約0.6秒（`bin/asc-v05.mjs`経由、macOS、5回）。`Stop`は応答の終わりごとに動く。
+- macOSの通知の送り主は「スクリプトエディタ」と表示される（`osascript`で出すため）。通知が出ない場合は、システム設定の通知で「スクリプトエディタ」が許可されているかを確かめる。
 - 確認待ちで止まらない設定（`permissions.allow`・auto mode）が多いほど確認待ちの通知は減る。確認つきにした操作（`permissions.ask`）で止まったときに知らせるのが主な用途である。
 
 Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
@@ -821,6 +822,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
 | Claude Code 2.1.336（macOS、対話モード、1回。実Hostでの確認） | 確認つきの操作で確認の画面が出ると、`Notification`（`permission_prompt`）が発火し、`notify --hook`が起動した。しかし通知の命令は呼ばれなかった。同じ入力をshellから渡すと呼ばれた。shellから入力を起動の3秒後に渡す模擬で、当時の版は2秒で読むのをやめ、何もせず終わることを確かめた（0 USD。実Hostで入力が遅れたことは観測していない。原因は推定）。そこで`notify --hook`と`secret-guard --hook`は、入力を最大5秒待ち、JSONが揃った時点で読み終えるようにした（Slackへの送信の上限も3秒にし、登録のtimeout 10秒の内側に収める）。Escで拒否した後は、75秒待っても`Stop`・`idle_prompt`が発火しなかった（Claude Codeの説明では、`Stop`は利用者の中断では動かず、`idle_prompt`は応答を終えてから約60秒後に出る） | 延ばした後の対話モードでの通知の呼出し、画面に通知が出ること（人の目で確かめる）、Hostが入力を遅らせた直接の観測 |
+| Claude Code 2.1.336（macOS、対話モード、既定のpermission mode、各1回。実Hostでの確認） | 入力の待ちを5秒に延ばした後の版で、応答の終了の`Stop`、その約60秒後の`idle_prompt`、確認つきの操作の`permission_prompt`が発火し、`notify --hook`が通知の命令を3回呼んだ。外部を変える操作（偽の`terraform apply`）の確認待ちでも1回呼んだ。4件とも画面（通知センターの履歴）に出たことを人が確かめた | auto modeの対話での確認待ちの通知、Windows・Linux |
 
 Codexには対応しない。
 
