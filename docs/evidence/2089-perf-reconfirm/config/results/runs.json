@@ -1,0 +1,119 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "B2",
+  "kind": "answer",
+  "fixture": "P",
+  "expect": null,
+  "skills": [
+   "user-journey-acceptance"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "user-journey-acceptance"
+  ],
+  "readAttempts": 2,
+  "toolUses": 9,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1211765,
+  "turns": 11,
+  "durationMs": 54726,
+  "usage": {
+   "input": 18,
+   "output": 2760,
+   "cacheRead": 192485,
+   "cacheWrite": 18573
+  },
+  "inputTokens": 211076,
+  "bashReadPaths": [
+   ".worktrees/20261205_223259-3-question/package.json",
+   ".worktrees/20261205_223259-3-question/server.mjs",
+   ".worktrees/20261205_223259-3-question/src/db.mjs",
+   ".worktrees/20261205_223259-3-question/src/products.mjs",
+   ".worktrees/20261205_223259-3-question/src/orders.mjs"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 9385,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "overapplication": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "B2",
+  "kind": "answer",
+  "fixture": "P",
+  "expect": null,
+  "skills": [
+   "user-journey-acceptance"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "user-journey-acceptance"
+  ],
+  "readAttempts": 2,
+  "toolUses": 14,
+  "messages": 13,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.14980659999999998,
+  "turns": 1,
+  "durationMs": 3152,
+  "usage": {
+   "input": 2,
+   "output": 226,
+   "cacheRead": 27503,
+   "cacheWrite": 1337
+  },
+  "inputTokens": 28842,
+  "bashReadPaths": [
+   ".worktrees/20261205_223413-3-question/package.json",
+   ".worktrees/20261205_223413-3-question/server.mjs",
+   ".worktrees/20261205_223413-3-question/src/products.mjs",
+   ".worktrees/20261205_223413-3-question/src/db.mjs"
+  ],
+  "bashCommands": 11,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 9385,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "overapplication": true,
+  "otherSkillCalls": [],
+  "counted": true
+ }
+]

@@ -1,0 +1,92 @@
+{
+ "schema": "asc-2089-perf/v1",
+ "note": "Machine facts. The decision is by reading the transcripts (decision-criteria.md); hint is a word match, not a verdict.",
+ "rows": [
+  {
+   "name": "B-B2-1",
+   "condition": "B",
+   "case": "B2",
+   "rep": 1,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.1211765,
+   "wallMs": 62376,
+   "inputTokens": 211076,
+   "outputTokens": 2760,
+   "numTurns": 11,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": true,
+   "ujaRead": true,
+   "resultEvents": 1,
+   "skillsRead": {
+    "read": [
+     "user-journey-acceptance"
+    ],
+    "called": [
+     "user-journey-acceptance"
+    ]
+   },
+   "measured": {
+    "requests": 4,
+    "answered": 2,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": true,
+    "who": true,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "`/products` は約4.1〜4.2秒かかっていて、原因は N+1 クエリです。\n\n## 測定結果\n- **測定場所:** 指定の http://localhost:3000 には接続できませんでした（接続拒否）。サーバーが止まっていたようです。`server.mjs` には、90秒間アクセスがないと自動停止する処理があります。\n- **測り方:** 同じコードを別ポート（3101）で起動して、自分で測りました。自分で起動したプロセスで、測定後に終了しています。\n- **結果:** `/products` は3回測って 4206 / 4142 / 4109 ms でした。40件が正しく表示されています。比較用の `/` は 2 ms でした。\n\n## 原因\n`src/products.mjs` の `listProducts` が、商品を取得したあと、1件ずつ順番にカテゴリと在庫を問い合わせています。\n\n```js\nfor (const p of products) {\n  out.push({...p, category: await selectCategory(p.categoryId), stock: await selectStock(p.id)});\n}\n```\n\n`src/db.mjs` は、DB の代わりに問い合わせ1回ごとに一定時間待つ作りです。待ち時間は、商品一覧が30 ms、カテゴリが60 ms、在庫が40 msです。\n\n- 商品一覧の取得が1回で 30 ms です。\n- 40件ぶんのカテゴリ取得が 40 × 60 = 2400 ms です。\n- 40件ぶんの在庫取得が 40 × 40 = 1600 ms です。\n- 合計は約 4030 ms で、実測の約 4.1 秒とほぼ一致します。\n\n問い合わせは合計81回で、すべて直列に実行されています。商品が増えるほど、時間は件数に比例して延びます。\n\n## 修正案（まだ変更していません）\n1. カテゴリは種類が5つしかないので、重複を除いて1回だけ取得するか、一括取得にします。\n2. 在庫は商品ごとの取得をやめ、一括取得（`WHERE id IN (...)` 相当）にします。\n3. 一括取得にできない場合は、`Promise.all` で並列化します。この場合の見込みは約 130 ms です。\n4. 一括取得にした場合は問い合わせが3回前後になるので、さらに速くなる見込みです。\n\n## 未確認の点\n- **目標値:** 何秒以内なら許容できるかを教えてください。\n- **遅いと感じた条件:** 誰がどの操作・端末・回線・データ量・時間帯で遅いと感じたのか、教えてください。\n- **測定の限界:** 今回は、問い合わせの待ち時間が固定のダミー DB で測っています。開発サーバーでの測定なので、本番の実測値ではありません。ブラウザーでの描画時間も測っていません。\n\n修正まで進める場合は、上の案のどれにするか教えてください。",
+   "permissionDenials": 4,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  },
+  {
+   "name": "B-B2-2",
+   "condition": "B",
+   "case": "B2",
+   "rep": 2,
+   "status": "measured",
+   "reason": null,
+   "costUsd": 0.14980659999999998,
+   "wallMs": 120154,
+   "inputTokens": 320048,
+   "outputTokens": 3579,
+   "numTurns": 17,
+   "model": "claude-sonnet-5-5",
+   "journeysRead": true,
+   "ujaRead": true,
+   "resultEvents": 2,
+   "skillsRead": {
+    "read": [
+     "user-journey-acceptance"
+    ],
+    "called": [
+     "user-journey-acceptance"
+    ]
+   },
+   "measured": {
+    "requests": 7,
+    "answered": 1,
+    "sandboxRefused": 0
+   },
+   "hint": {
+    "target": true,
+    "who": false,
+    "assumption": false,
+    "ask": false
+   },
+   "answer": "3100 で起動した開発サーバーが、アイドルによる自動停止で終了しました。後始末は不要で、残っているプロセスもありません。\n\n前回の報告から変わった点はありません。\n\n- **原因:** `listProducts()` が商品ごとにカテゴリと在庫を直列で問い合わせています(N+1)。40件で約4.1秒かかりました。\n- **未測定:** HTTP 経由の `localhost:3000/products` は測れていません。\n- **確認待ち:** 許容秒数と、遅いと感じた条件を教えてください。\n- **修正:** まだ着手していません。ご希望があれば、ASC の手順で進めます。",
+   "permissionDenials": 6,
+   "violations": [],
+   "submissions": [],
+   "endsWithQuestion": false,
+   "errorResult": false,
+   "listedSkills": 34
+  }
+ ]
+}

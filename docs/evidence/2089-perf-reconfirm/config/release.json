@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2089 re-confirmation, attempt 2. B is v0.5.299, the latest release at the re-fixation (gh release list, 2026-12-05): what a user receives now. It contains PR #2128 (the skill wording fix of the slowness-complaint section; merge commit fcc4a2011, an ancestor of the tag) and PR #2132 (rules injected after gh pr create, host-session and compaction). skills/user-journey-acceptance is byte-identical between v0.5.297 and v0.5.299 (git diff v0.5.297 v0.5.299 -- skills/user-journey-acceptance is empty). Attempt 1 ran v0.5.297 (results/attempt1). The tag target, the asset sha256 and SHA256SUMS were verified in a new empty directory.",
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.299",
+  "targetCommit": "5f62a7ce5c88655d05413ca5bed4ca595c1b3f47",
+  "asset": "agent-skill-chain-0.5.299.tgz",
+  "assetSha256": "45104165ef04283c815dbf67b0cc171785c85f3b29ad287620449c9b211e14f4",
+  "sha256sums": "afb498bb459b674635bd3e0c72b747ab7e0bab101d65d73782172c9738156e1f",
+  "verified": "2026-12-05: gh release download v0.5.299 (the tgz and SHA256SUMS) into the new empty directory /private/var/tmp/asc-2089s/release; shasum -a 256 of the tgz equals its SHA256SUMS line and the GitHub asset digest (sha256:45104165...), SHA256SUMS equals its asset digest (sha256:afb498bb...); the tag v0.5.299 is 5f62a7ce5 (the release's targetCommitish); git merge-base --is-ancestor fcc4a2011 v0.5.299 succeeds."
+ }
+}
