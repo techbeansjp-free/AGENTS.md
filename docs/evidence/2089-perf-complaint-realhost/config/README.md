@@ -24,4 +24,4 @@
 
 計画レビュー（H1・H2・M1〜M4）の反映で計画と共通の仕組みが変わったので、古い`results/fixation.json`・`dry-run.*`・`dev-server-check-*.json`を外し、新しい状態（`ASC2089_STATE=/private/var/tmp/asc-2089b`、新しいledger）で`plan-fixation.mjs record`→`run-paid.sh.txt prepare`をやり直した。前のcommitの記録は履歴に残る。`results/probe-approval.json`（owner決定の記録）は実行の前にcommitする。
 
-再固定後の固定（`results/fixation.json`の`fixedAtCommit`）：`8bf76bc4062a28b7bec5d17998e47abe706ee523`。状態：`ASC2089_STATE=/private/var/tmp/asc-2089b`。`prepare`（0 USD）の結果：dry run全項目合格、`dev-server-check`はA・Bとも合格（exitは0、壁時計約110〜120秒＝背景のserverの無操作90秒の待ちを含む、hooksInstalled）。
+再固定（第2回）後の固定（`results/fixation.json`の`fixedAtCommit`）：`undefined`。状態：`/private/var/tmp/asc-2089c`（run-paid.sh.txtの既定）。以前の2回の固定（`422d59058`、`8bf76bc40`）は無効。`prepare`（0 USD）の結果：dry run全項目合格、`dev-server-check`はA・Bとも合格（exit 0、hooksInstalled、壁時計約110〜120秒＝背景のserverの無操作90秒の待ちを含む）。
