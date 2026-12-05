@@ -346,6 +346,8 @@ test('the resume hook is proposed by default with its own diff, added in the sam
  assert(o.diff.includes('+    "SessionStart": [')&&o.diff.includes('resume-context --hook 2>/dev/null || :')&&o.diff.includes('"matcher": "startup|compact|clear"'));
  // At startup resume-context prints only the delegation lines (or nothing), so the new session's cost stays small.
  assert.equal(resumeHookEntry().matcher,'startup|compact|clear');
+ // The usage text shows the entry project-assets adds, byte for byte, for those who register it by hand.
+ assert(fs.readFileSync(path.resolve('v05/USAGE.md'),'utf8').includes(JSON.stringify({hooks:{SessionStart:[resumeHookEntry()]}})));
  const applied=projectAssets(f.work,opts(f,{apply:true,noSpecHook:false,noResumeHook:false}));
  const bytes=fs.readFileSync(f.settings);
  assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()],PostToolUse:[specHookEntry()],SessionStart:[resumeHookEntry()]}}));
@@ -369,6 +371,10 @@ test('the resume hook is proposed by default with its own diff, added in the sam
  const rb=record(bad);rb.resumeHook={state:'adopted',path:'elsewhere.json',created:false};
  fs.writeFileSync(path.join(bad.work,'.agent-skill-chain/distribution.json'),JSON.stringify(rb));
  assert.throws(()=>projectAssets(bad.work,{packageRoot:bad.pkg}),/Invalid resume hook record/);
+ for(const value of [{state:'declined',upgradeDeclined:true},{state:'adopted',path:EDIT_HOOK_PATH,created:false,upgradeDeclined:false}]){
+  rb.resumeHook=value;fs.writeFileSync(path.join(bad.work,'.agent-skill-chain/distribution.json'),JSON.stringify(rb));
+  assert.throws(()=>projectAssets(bad.work,{packageRoot:bad.pkg}),/Invalid resume hook record/,JSON.stringify(value));
+ }
 });
 
 test('an adopted resume hook still holding the earlier compact|clear entry is offered the startup entry in place; uninstall removes either',t=>{
@@ -383,9 +389,20 @@ test('an adopted resume hook still holding the earlier compact|clear entry is of
  const o=plan.resumeHook.options[0];
  assert.deepEqual([o.action,o.upgrade,o.beforeSha256],['update',true,sha(Buffer.from(earlier))]);
  assert(o.diff.includes('-        "matcher": "compact|clear",')&&o.diff.includes('+        "matcher": "startup|compact|clear",'),o.diff);
- // --no-resume-hook leaves it as it is (the record stays adopted).
- projectAssets(f.work,opts(f,{apply:true,noResumeHook:true}));
- assert.equal(fs.readFileSync(f.settings,'utf8'),earlier);assert.equal(record(f).resumeHook.state,'adopted');
+ // --no-resume-hook leaves it as it is, keeps the adoption and records the decline: later ordinary applies do not
+ // replace it, and uninstall still removes it.
+ {
+  const d=fixture(t);projectAssets(d.work,opts(d,{apply:true,noResumeHook:false}));fs.writeFileSync(d.settings,earlier);
+  projectAssets(d.work,opts(d,{apply:true,noResumeHook:true}));
+  assert.equal(fs.readFileSync(d.settings,'utf8'),earlier);
+  assert.deepEqual(record(d).resumeHook,{state:'adopted',path:EDIT_HOOK_PATH,created:false,upgradeDeclined:true});
+  const later=projectAssets(d.work,opts(d,{noResumeHook:false}));
+  assert.deepEqual([later.resumeHook.options,later.resumeHook.onApply,later.resumeHook.upgradeDeclined],[[],null,true]);
+  projectAssets(d.work,opts(d,{apply:true,noResumeHook:false}));
+  assert.equal(fs.readFileSync(d.settings,'utf8'),earlier,'not re-proposed');assert.equal(record(d).resumeHook.upgradeDeclined,true);
+  uninstallProjectAssets(d.work,{packageRoot:d.pkg,apply:true});
+  assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{SessionStart:[other]}}));
+ }
  // Uninstall before the update removes the earlier entry and keeps the hand-written one.
  const u=fixture(t);projectAssets(u.work,opts(u,{apply:true,noResumeHook:false}));
  fs.writeFileSync(u.settings,earlier);
@@ -442,6 +459,10 @@ test('hand-written resume-context registrations from earlier usage text are pres
   git('init','-q');fs.writeFileSync(path.join(repo,'f'),'x');git('add','f');git('commit','-qm','b');
   const started=source=>{fs.rmSync(marker,{force:true});const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:JSON.stringify({hook_event_name:'SessionStart',source,cwd:repo}),encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`,CLAUDE_PROJECT_DIR:repo}});assert.deepEqual([r.status,r.stderr],[0,''],source);return fs.existsSync(marker);};
   assert.equal(started('startup'),false,'no record: one Git read, no Node');
+  // "startup" elsewhere in the input (a path, a prompt) is not the source: compaction still starts Node.
+  {fs.rmSync(marker,{force:true});spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:JSON.stringify({hook_event_name:'SessionStart',source:'compact',cwd:repo,note:'startup'}),encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`,CLAUDE_PROJECT_DIR:repo}});assert.equal(fs.existsSync(marker),true,'compaction with "startup" in another value');}
+  // The member with a space after the colon is matched too.
+  {fs.rmSync(marker,{force:true});spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:'{"source": "startup"}',encoding:'utf8',env:{...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`,CLAUDE_PROJECT_DIR:repo}});assert.equal(fs.existsSync(marker),false,'spaced member');}
   assert.equal(started('compact'),true);assert.equal(started('clear'),true);
   fs.mkdirSync(path.join(repo,'.agent-skill-chain/project'),{recursive:true});fs.writeFileSync(path.join(repo,'.agent-skill-chain/project/delegation.md'),'# r\n');
   git('add','-A');git('commit','-qm','r');git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');

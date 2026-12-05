@@ -325,7 +325,10 @@ export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'co
 // `2>/dev/null || :` also keeps a missing Node or a broken launcher from showing an error.
 // At startup the shell first asks Git whether the default branch holds a record at all (one `git cat-file -e`), and
 // starts Node only then: most projects have no record and pay that one read. Compaction and /clear always start Node.
-export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+// The source is matched as the JSON member ("source":"startup", with or without a space), not any "startup" in the input;
+// a miss only starts Node, which reads the source itself. `cat` relies on the Host closing stdin after writing the
+// input, as Claude Code does; a Host that kept it open would end the hook at its timeout (30 seconds) with no text.
+export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
 export const resumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
 // The entry earlier releases added. An adopted project that still holds it byte for byte is offered the current entry
 // in its place (diff shown, applied with --apply like an addition); uninstall removes either.
@@ -375,7 +378,8 @@ function fileDiff(name,before,after){
 // base: the settings bytes another hook of the same apply leaves (null: the file as it is).
 function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  const result={default:hook.id,options:[]};
- if(state)return (state.state==='adopted'&&hook.legacy&&upgradePlan(repo,hook,base,result))||{result:{...result,[state.state]:true},current:null,after:null};
+ // An upgrade declined once (--no-resume-hook while adopted) is not proposed again.
+ if(state)return (state.state==='adopted'&&hook.legacy&&!state.upgradeDeclined&&upgradePlan(repo,hook,base,result))||{result:{...result,[state.state]:true,...(state.upgradeDeclined?{upgradeDeclined:true}:{})},current:null,after:null};
  const entryText=JSON.stringify({hooks:{[hook.event]:[hook.entry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
  // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
@@ -494,8 +498,8 @@ function distributionState(repo){
  for(const key of Object.keys(SETTINGS_HOOKS)){
   if(!parsed||!(key in parsed))continue;
   const h=parsed[key];
-  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean')),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
-  hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created}:{})};
+  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean'))&&(!('upgradeDeclined' in h)||(h.state==='adopted'&&h.upgradeDeclined===true)),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
+  hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created,...(h.upgradeDeclined?{upgradeDeclined:true}:{})}:{})};
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates};
 }
@@ -572,7 +576,10 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  for(const key of Object.keys(SETTINGS_HOOKS)){
   // A decline is recorded whatever the plan was (an option, manual text or a registration already there).
   const add=adds[key],plan=plans[key],state=hookStates[key];
-  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create'}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
+  // Declining the upgrade of an adopted entry keeps the adoption (uninstall still removes the entry) and records the
+  // decline, so a later ordinary --apply does not replace the entry.
+  const upgradeDeclined=declined[key]&&state?.state==='adopted'&&plan?.result.options[0]?.upgrade===true;
+  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create'}:upgradeDeclined?{...state,upgradeDeclined:true}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
   if(next)hookRecords[key]=next;
  }
  const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};

@@ -153,7 +153,7 @@ test('an unknown option is refused instead of being read as a directory',()=>{
  assert.equal(r.status,1);assert.match(r.stderr,/resume-context \[<directory>\]/);
 });
 
-test('a record on the default branch (refs/remotes/origin/HEAD) with a marked filing line adds the delegation lines; none, a missing ref, a directory or an error adds nothing',t=>{
+test('a record on the default branch (refs/remotes/origin/HEAD) with a marked filing line adds the delegation lines; without one, only that it exists; a missing ref, a directory or an error adds nothing',t=>{
  const {main,work}=repository(t);
  const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
  const git=(...args)=>execFileSync('git',['-C',main,...args],{encoding:'utf8',env}).trim();
@@ -170,7 +170,7 @@ test('a record on the default branch (refs/remotes/origin/HEAD) with a marked fi
   git('update-ref','refs/remotes/origin/main',git('commit-tree',asc,'-p','HEAD','-m','record'));
  };
  record('# 委任の記録\n- merge: 条件\n');
- assert.doesNotMatch(resumeContext(work),/委任の記録/,'a record without a marked filing line says nothing');
+ {const text=resumeContext(work);assert.match(text,/^ASC 委任の記録: 既定branchに委任の記録がある（/m,'a record without a marked filing line: one line that it exists');assert.doesNotMatch(text,line);}
  record('# 委任の記録\n- Issueの起票（聞かずに行う）: 実在の不具合\n');
  const text=resumeContext(work),lines=text.split('\n');
  assert.match(text,line);
@@ -213,17 +213,23 @@ test('the marked filing lines are summarized as data with one action: run delega
  assert.equal(lines[at+1],'・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」');
  assert.match(lines[at+3],/^作業中に、そのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を実行する。AUTHORIZEDなら、記録の条件に従い聞かずに起票し、報告にURLを添える。/);
  assert.match(lines[at+3],/脆弱性・秘密を含む場合（聞く）は起票しない。AUTHORIZED以外なら既定どおり聞く。$/);
+ // Where to file and that a revocation in the conversation wins are part of the one action.
+ assert.match(lines[at+3],/報告にURLを添える。起票先はdelegation-checkが示すrepositoryだけ。会話で利用者が取り消していれば使わない。/);
  // With the one line of the documented example, the block is far shorter than the earlier 2.6 KB.
  const single=resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:'- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。\n'}:git(cwd,args),source:'startup'});
  assert.ok(Buffer.byteLength(single)<1100,`${Buffer.byteLength(single)} B`);
- // At most five lines are shown; a record without marked filing lines adds nothing.
+ // At most five lines are shown; a record without marked filing lines (or one that cannot be read) adds one line that
+ // it exists, so the rules' "read the record before asking" keeps its cue after compaction.
  const many=Array.from({length:7},(_,i)=>`- Issueの起票（聞かずに行う）: 条件${i}`).join('\n');
  const manyText=resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:many}:git(cwd,args)});
  assert.equal((manyText.match(/^・Issueの起票: 「条件/gm)??[]).length,5);assert.match(manyText,/^・ほか2行は省略。$/m);
  for(const body of [{status:0,stdout:'- Issueの起票: 条件\n'},{status:128,stdout:''},{status:null,stdout:'',error:Error('deadline')}]){
   const text=resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?body:git(cwd,args)});
-  assert.doesNotMatch(text,/委任の記録|delegation-check/);
+  assert.match(text,/^ASC 委任の記録: 既定branchに委任の記録がある（localのrefの写し。「（聞かずに行う）」の起票の行は無い）。利用者に聞く前・記録の操作を使う前に、ASCのskills\/asc\/references\/coordination\.md「委任の記録」に従って読む。$/m);
+  assert.doesNotMatch(text,/delegation-check/);
+  assert.equal(resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?body:git(cwd,args),source:'startup'}),'','a new session gets nothing without a marked filing line');
  }
+ assert.doesNotMatch(resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'?{status:128,stdout:''}:git(cwd,args)}),/委任の記録/,'no record: no line');
 });
 
 test('at startup only the delegation lines are returned, from three Git reads and no worktree listing; nothing without them',()=>{
@@ -245,7 +251,8 @@ test('only an operation that is issue filing itself is summarized; other operati
  assert.deepEqual(summary,{filing:['Issueの起票: 「実在の不具合」','起票: 「ゼロ幅の文字を含む」'],others:6});
  const git=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':'- Issueの起票とPRのmerge（聞かずに行う）: 必須CIが成功したとき\n'}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'}:{status:0,stdout:''};
  const text=resumeContext('/w',{git});
- assert.doesNotMatch(text,/PRのmerge|委任の記録|delegation-check/);
+ assert.doesNotMatch(text,/PRのmerge|delegation-check|起票の行がある/);
+ assert.match(text,/^ASC 委任の記録: 既定branchに委任の記録がある（/m,'only that the record exists');
 });
 
 test('the condition is quoted as data without control or format characters and cut by code points',()=>{

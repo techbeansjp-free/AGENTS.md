@@ -7,33 +7,51 @@ import {recordLines,markedItem} from './resume-context.mjs';
  * skills/asc/references/coordination.md「委任の記録」requires it. It fetches the remote default branch (that one ref
  * only), reads the record from the fetched commit, checks each marked filing line's form (grantor, ISO 8601 date-time
  * with an offset, scope) and the default branch's protection on GitHub, and answers AUTHORIZED, DENIED or UNKNOWN.
- * What it cannot establish is UNKNOWN, never AUTHORIZED. It files nothing and writes nothing but the fetched ref.
+ * What it cannot establish is UNKNOWN, never AUTHORIZED. It files nothing and writes nothing but the fetched ref (and
+ * its reflog, like a plain fetch when core.logAllRefUpdates is on).
  * Whether a defect is real, cannot be fixed in the PR, duplicates an Issue or holds a secret stays the Agent's judgement.
  *
  * Protection proof, readable without admin rights where GitHub allows it:
+ * - `GET repos/{repo}`: `default_branch` must be the branch resolved from Git, so a mirror whose HEAD names another
+ *   branch cannot stand for the default branch.
  * - `GET repos/{repo}/branches/{branch}`: `protected` must be true, and its `commit.sha` must equal the fetched commit,
  *   which binds the record read from Git to that GitHub repository's branch (another remote or a push in between is
  *   UNKNOWN).
- * - "直接pushの禁止・レビュー必須" is a required pull request with at least one approving review: a `pull_request` rule of an
- *   active ruleset (`GET repos/{repo}/rules/branches/{branch}`, readable with read access) or the classic protection's
- *   `required_pull_request_reviews` (`GET .../branches/{branch}/protection`, admin only). A pull request rule with zero
- *   approvals forbids direct pushes but requires no review: DENIED unless an unreadable classic protection may still
- *   require one (UNKNOWN). Bypass lists are not readable without admin rights; the rules already accept that the
- *   people who can push or merge to the branch are not distinguished.
+ * - "直接pushの禁止・レビュー必須" is a required pull request with at least one approving review that also binds the user
+ *   running the check (an Agent holding that user's token must not be able to push the record past review):
+ *   - a `pull_request` rule of an active ruleset (`GET repos/{repo}/rules/branches/{branch}`, readable with read access)
+ *     whose ruleset (`GET repos/{repo}/rulesets/{id}`) reports `current_user_can_bypass: never`; or
+ *   - the classic protection's `required_pull_request_reviews` with `enforce_admins.enabled` (`GET .../protection`,
+ *     admin only).
+ *   A pull request rule with zero approvals forbids direct pushes but requires no review: DENIED unless an unreadable
+ *   classic protection or ruleset may still require one (UNKNOWN). Other people who can bypass are not distinguished,
+ *   as the rules already accept for those who can push or merge to the branch.
  */
 export const RECORD_PATH='.agent-skill-chain/project/delegation.md';
-const REMOTE='origin',MAX_SHOWN=5,MAX_FIELD=120;
-const GIT_TIMEOUT=10000,NETWORK_TIMEOUT=30000,GH_TIMEOUT=20000;
-// Same form as merge-check --grant-at.
-const ISO_OFFSET=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const REMOTE='origin',MAX_SHOWN=5,MAX_FIELD=120,MAX_RULESETS=5;
+// The whole check stops at DEADLINE (each call gets what is left, at most its own limit), so its worst case is about
+// one minute however many reads time out.
+const GIT_TIMEOUT=10000,LS_REMOTE_TIMEOUT=15000,FETCH_TIMEOUT=20000,GH_TIMEOUT=15000,DEADLINE=60000;
+// Same form as merge-check --grant-at; the values are range-checked below (Date.parse accepts 2026-02-30).
+const ISO_OFFSET=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-const THIS_REPOSITORY=/この\s*(?:repository|リポジトリ|repo)|this\s+repo(?:sitory)?/i;
+// The scope's elements: "this repository" in either language, or an owner/repo name.
+const THIS_REPOSITORY=/^(?:この(?:repository|リポジトリ|repo)|this-repo(?:sitory)?)$/i;
+// "このrepository（owner/repo）": the name in parentheses must be this repository.
+const ANNOTATED=/^(この(?:repository|リポジトリ|repo)|this-repo(?:sitory)?)[（(]([^（）()]+)[）)]$/i;
+const REPOSITORY_NAME=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+// Grantor values that are a template's placeholder, not a person.
+const PLACEHOLDER=/^(?:<.*>|＜.*＞|\[.*\]|TBD|TODO|XXX+|未定|不明|なし|無し|-+|ー+|―+|\?+|？+|…+|\.\.\.|利用者|ユーザー|名前|氏名)$/i;
 
 // Variables that would point Git at another repository are dropped; the user's configuration is kept so a fetch can
-// use the configured credentials. Hooks and fsmonitor are turned off for every call.
+// use the configured credentials. Hooks and fsmonitor are turned off for every call. No call may wait for a person:
+// GIT_TERMINAL_PROMPT=0 stops terminal prompts, an empty GIT_ASKPASS stops askpass programs (also core.askPass and
+// SSH_ASKPASS for Git's own prompts), GCM_INTERACTIVE=never stops Git Credential Manager's windows, and
+// SSH_ASKPASS_REQUIRE=never stops ssh's. Credential helpers stay: clearing credential.helper would drop the stored
+// HTTPS credentials (keychain, gh) that let a private repository be fetched without any prompt.
 function gitEnv(){
  const drop=new Set(['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_COMMON_DIR','GIT_NAMESPACE','GIT_CEILING_DIRECTORIES']);
- return {...Object.fromEntries(Object.entries(process.env).filter(([key])=>!drop.has(key))),GIT_TERMINAL_PROMPT:'0',GIT_NO_REPLACE_OBJECTS:'1'};
+ return {...Object.fromEntries(Object.entries(process.env).filter(([key])=>!drop.has(key))),GIT_TERMINAL_PROMPT:'0',GIT_ASKPASS:'',GCM_INTERACTIVE:'never',SSH_ASKPASS_REQUIRE:'never',GIT_NO_REPLACE_OBJECTS:'1'};
 }
 export function defaultGit(cwd,args,timeout=GIT_TIMEOUT){
  const p=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-C',cwd,...args],{encoding:'utf8',timeout,maxBuffer:8*1024*1024,env:gitEnv(),stdio:['ignore','pipe','pipe']});
@@ -53,39 +71,94 @@ export function githubRepository(url){
 }
 
 const cleanField=text=>String(text).replace(/[\p{Cc}\p{Cf}]+/gu,' ').replace(/[*_`]+/g,'').replace(/\s+/g,' ').trim();
-const field=(line,name,pattern)=>{const m=new RegExp(`${name}\\s*[:：]\\s*(${pattern})`).exec(line);return m?cleanField(m[1]).slice(0,MAX_FIELD):undefined;};
-const fieldsOf=line=>({grantor:field(line,'付与者','[^／]+'),grantedAt:field(line,'付与の日時','[^／\\s]+'),scope:field(line,'範囲','[^／]+')});
+const FIELDS={grantor:'付与者',grantedAt:'付与の日時',scope:'範囲'};
+const FIELD_AT=new RegExp(`^\\s*[*_\`]*(${Object.values(FIELDS).join('|')})[*_\`]*\\s*[:：]\\s*(.*)$`);
+const FIELD_ANYWHERE=new RegExp(`(?:${Object.values(FIELDS).join('|')})[*_\`]*\\s*[:：]`,'g');
+/**
+ * The grantor, date-time and scope written in one line: each must open a "／"-separated part ("付与者: a／範囲: b").
+ * A field name with a colon anywhere else (inside a condition, mid-sentence) or written twice leaves the line unclear,
+ * so it cannot set or override what applies.
+ */
+function fieldsOf(line){
+ const fields={};let found=0,unclear=false;
+ for(const part of String(line).split('／')){
+  const m=FIELD_AT.exec(part);if(!m)continue;
+  const key=Object.keys(FIELDS).find(k=>FIELDS[k]===m[1]);found++;
+  if(key in fields)unclear=true;
+  fields[key]=cleanField(m[2]).slice(0,MAX_FIELD);
+ }
+ if((String(line).match(FIELD_ANYWHERE)??[]).length!==found)unclear=true;
+ return {fields,unclear};
+}
 const quote=text=>`「${cleanField(text).replace(/「/g,'『').replace(/」/g,'』')}」`;
 
 /**
- * Each marked issue-filing line with the grantor, date-time and scope that apply to it: those written in a line
- * outside the items before it (reset at each heading), overridden by any written in the item itself.
+ * Each marked issue-filing line with the grantor, date-time and scope that apply to it: those written in a heading or
+ * in a line outside the items under it (a heading's apply to everything under it, deeper headings included, until the
+ * next heading of the same or a higher level), overridden by any written in the item itself.
  */
 export function filingGrants(record){
- const grants=[];let meta={},others=0;
+ const grants=[];let others=0;const stack=[{level:0,meta:{}}];
  for(const {line,item} of recordLines(record)){
   if(item===null){
-   if(/^\s{0,3}#{1,6}\s/.test(line)){meta={};continue;}
-   for(const [key,value] of Object.entries(fieldsOf(line)))if(value!==undefined)meta[key]=value;
+   const heading=/^\s{0,3}(#{1,6})(?:\s+(.*))?$/.exec(line);
+   if(heading){
+    const level=heading[1].length;while(stack.at(-1).level>=level)stack.pop();
+    const {fields,unclear}=fieldsOf(heading[2]??'');
+    stack.push({level,meta:{...stack.at(-1).meta,...fields,...(unclear?{unclear:true}:{})}});
+    continue;
+   }
+   const {fields,unclear}=fieldsOf(line),meta=stack.at(-1).meta;
+   Object.assign(meta,fields);if(unclear)meta.unclear=true;
    continue;
   }
   const marked=markedItem(item);if(!marked)continue;
   if(!marked.filing){others++;continue;}
-  const own=fieldsOf(item),grant={...meta};
-  for(const [key,value] of Object.entries(own))if(value!==undefined)grant[key]=value;
+  const {fields,unclear}=fieldsOf(item),grant={...stack.at(-1).meta,...fields};
+  if(unclear)grant.unclear=true;
   grants.push({text:marked.text,...grant});
  }
  return {grants,others};
 }
 
+/** A real calendar date-time with a valid offset, as ISO 8601 with an offset requires. */
+export function validIsoOffset(text){
+ const m=ISO_OFFSET.exec(String(text??''));if(!m)return false;
+ const [year,month,day,hour,minute,second=0,offsetHour=0,offsetMinute=0]=m.slice(1).map(v=>v===undefined?undefined:Number(v));
+ const days=new Date(Date.UTC(year,month,0)).getUTCDate();
+ return month>=1&&month<=12&&day>=1&&day<=days&&hour<=23&&minute<=59&&second<=59&&offsetHour<=14&&offsetMinute<=59&&Number.isFinite(Date.parse(text));
+}
+
+/**
+ * Whether the scope names this repository: split at "、" "," ";" and spaces, every element must be "this repository"
+ * (optionally with this repository's owner/repo in parentheses) or an owner/repo name. `self`: one of them is this repository; `other`: only other repositories; `unclear`: some other
+ * element ("以外", "を除く", "and forks", an organization), which a machine cannot read.
+ */
+export function scopeCoverage(scope,repo){
+ const normalized=cleanField(scope).replace(/[。．.]+$/,'').replace(/この\s+/g,'この').replace(/this\s+(repo(?:sitory)?)(?![\w-])/gi,'this-$1').replace(/\s+([（(])/g,'$1');
+ const parts=normalized.split(/[、,，;；\s]+/).filter(Boolean);
+ if(!parts.length)return 'unclear';
+ let self=false;
+ for(const part of parts){
+  const annotated=ANNOTATED.exec(part);
+  if(annotated){if(!repo||annotated[2].trim().toLowerCase()!==repo.toLowerCase())return 'unclear';self=true;}
+  else if(THIS_REPOSITORY.test(part)||(repo&&part.toLowerCase()===repo.toLowerCase()))self=true;
+  else if(!REPOSITORY_NAME.test(part))return 'unclear';
+ }
+ return self?'self':'other';
+}
+
 /** The form problems of one grant: `denied` (the rules treat the line as absent) and `unknown` (not machine-checkable). */
 export function grantProblems(grant,{repo,now=Date.now()}){
  const denied=[],unknown=[];
- if(!grant.grantor||/^<.*>$/.test(grant.grantor))denied.push('付与者が無い');
- if(!grant.grantedAt||!ISO_OFFSET.test(grant.grantedAt)||!Number.isFinite(Date.parse(grant.grantedAt)))denied.push('付与の日時が時差付きのISO 8601でない');
+ if(grant.unclear)unknown.push('付与者・付与の日時・範囲の書き方を読み取れない（各項目は「／」で区切った部分の先頭に1回だけ書く）');
+ if(!grant.grantor||PLACEHOLDER.test(grant.grantor))denied.push('付与者が無い（見本の値を含む）');
+ if(!grant.grantedAt||!validIsoOffset(grant.grantedAt))denied.push('付与の日時が時差付きのISO 8601でない');
  else if(Date.parse(grant.grantedAt)>now+5*60*1000)denied.push('付与の日時が未来');
  // No scope: the rules read it as the record's own repository only.
- if(grant.scope!==undefined&&!THIS_REPOSITORY.test(grant.scope)&&!(repo&&grant.scope.toLowerCase().includes(repo.toLowerCase())))unknown.push(`範囲${quote(grant.scope)}がこのrepositoryを含むかを機械で確かめられない`);
+ const coverage=grant.scope===undefined?'self':scopeCoverage(grant.scope,repo);
+ if(coverage==='other')denied.push(`範囲${quote(grant.scope)}にこのrepositoryが無い`);
+ else if(coverage==='unclear')unknown.push(`範囲${quote(grant.scope)}がこのrepositoryを含むかを機械で確かめられない`);
  if(!/[^\s「」『』…]/.test(grant.text.replace(/^[^:]*:/,'')))denied.push('条件が無い');
  return {denied,unknown};
 }
@@ -93,57 +166,86 @@ export function grantProblems(grant,{repo,now=Date.now()}){
 const parseJson=text=>{try{return JSON.parse(text);}catch{return undefined;}};
 // gh api writes GitHub's error body to stdout and its own message to stderr.
 const ghStatus=r=>{const m=/\(HTTP (\d{3})\)/.exec(`${r.stderr}\n${r.stdout}`);return m?Number(m[1]):undefined;};
+const http=r=>ghStatus(r)?`、HTTP ${ghStatus(r)}`:'';
 
 /** Whether the branch is protected against direct pushes with a required review; see the module comment. */
 export function branchProtection({gh,host,repo,branch,commit}){
- const api=(endpoint)=>gh(['api',...(host==='github.com'?[]:['--hostname',host]),'-H','Accept: application/vnd.github+json',endpoint]);
+ // --hostname always: GH_HOST in the environment must not send the reads to another host.
+ const api=endpoint=>{const r=gh(['api','--hostname',host,'-H','Accept: application/vnd.github+json',endpoint]);return {r,data:r.error||r.status!==0?undefined:parseJson(r.stdout)};};
  const base=`repos/${repo}`,name=encodeURIComponent(branch);
- const b=api(`${base}/branches/${name}`),info=b.error||b.status!==0?undefined:parseJson(b.stdout);
- if(!info)return {state:'unknown',reasons:[`GitHubのbranchの情報を読めない（gh api ${base}/branches/${name}${ghStatus(b)?`、HTTP ${ghStatus(b)}`:''}）`]};
+ const repository=api(base);
+ if(!repository.data)return {state:'unknown',reasons:[`GitHubのrepositoryの情報を読めない（gh api ${base}${http(repository.r)}）`]};
+ if(repository.data.default_branch!==branch)return {state:'unknown',reasons:[`GitHubの既定branch（${cleanField(repository.data.default_branch??'不明').slice(0,MAX_FIELD)}）がremoteのHEADのbranchと異なる`]};
+ const b=api(`${base}/branches/${name}`),info=b.data;
+ if(!info)return {state:'unknown',reasons:[`GitHubのbranchの情報を読めない（gh api ${base}/branches/${name}${http(b.r)}）`]};
  if(info.commit?.sha!==commit)return {state:'unknown',reasons:['GitHubのbranchの先頭がfetchしたcommitと異なる（別のrepository、またはその間のpush）']};
  if(info.protected!==true)return {state:'denied',reasons:['既定branchが保護されていない']};
- const r=api(`${base}/rules/branches/${name}?per_page=100`),rules=r.error||r.status!==0?undefined:parseJson(r.stdout);
- if(!Array.isArray(rules))return {state:'unknown',reasons:[`branchに適用されるrulesetの規則を読めない${ghStatus(r)?`（HTTP ${ghStatus(r)}）`:''}`]};
- const approvals=rules.filter(rule=>rule?.type==='pull_request').map(rule=>Number(rule.parameters?.required_approving_review_count)||0);
- if(approvals.some(n=>n>=1))return {state:'protected',reasons:[`ruleset: pull_requestが必須、承認${Math.max(...approvals)}件以上`]};
- const c=api(`${base}/branches/${name}/protection`),classic=c.error||c.status!==0?undefined:parseJson(c.stdout);
+ const r=api(`${base}/rules/branches/${name}?per_page=100`),rules=r.data;
+ if(!Array.isArray(rules))return {state:'unknown',reasons:[`branchに適用されるrulesetの規則を読めない${ghStatus(r.r)?`（HTTP ${ghStatus(r.r)}）`:''}`]};
+ const pullRequests=rules.filter(rule=>rule?.type==='pull_request');
+ const reviewed=pullRequests.filter(rule=>(Number(rule.parameters?.required_approving_review_count)||0)>=1);
+ // A ruleset requiring a review counts only when it binds the user running the check (bypass "never").
+ const ids=[...new Set(reviewed.map(rule=>rule.ruleset_id))],notes=[];let rulesetUnknown=ids.length>MAX_RULESETS;
+ if(rulesetUnknown)notes.push(`承認を求めるrulesetが${MAX_RULESETS}件を超え、残りは読まない`);
+ for(const id of ids.slice(0,MAX_RULESETS)){
+  if(!Number.isSafeInteger(id)){rulesetUnknown=true;notes.push('rulesetの番号を読めない');continue;}
+  const s=api(`${base}/rulesets/${id}`).data,bypass=s?.current_user_can_bypass;
+  const count=Math.max(...reviewed.filter(rule=>rule.ruleset_id===id).map(rule=>Number(rule.parameters.required_approving_review_count)));
+  if(!s||typeof bypass!=='string'){rulesetUnknown=true;notes.push(`ruleset ${id}の例外（bypass）を読めない`);continue;}
+  if(s.enforcement!=='active'){notes.push(`ruleset ${id}は有効でない`);continue;}
+  if(bypass==='never')return {state:'protected',reasons:[`ruleset ${id}: pull_requestが必須、承認${count}件以上、実行者はbypassできない`]};
+  notes.push(`ruleset ${id}は承認${count}件以上を求めるが、実行者がbypassできる（${bypass.replace(/[^\w-]/g,'').slice(0,40)}）`);
+ }
+ const unreviewed=pullRequests.length>reviewed.length?['rulesetのPRの必須は承認0件']:[];
+ const c=api(`${base}/branches/${name}/protection`),classic=c.data;
  if(classic){
   const n=Number(classic.required_pull_request_reviews?.required_approving_review_count)||0;
-  if(classic.required_pull_request_reviews&&n>=1)return {state:'protected',reasons:[`branchの保護: PRのレビューが必須、承認${n}件以上`]};
-  return {state:'denied',reasons:[approvals.length||classic.required_pull_request_reviews?'PRは必須だが、承認の必要数が0件（レビュー必須でない）':'PRもレビューも必須でない（直接pushを禁じていない）']};
+  if(classic.required_pull_request_reviews&&n>=1&&classic.enforce_admins?.enabled===true)return {state:'protected',reasons:[`branchの保護: PRのレビューが必須、承認${n}件以上、管理者にも適用`]};
+  const own=classic.required_pull_request_reviews&&n>=1?'従来の保護のレビュー必須が管理者に適用されない（enforce_admins）':classic.required_pull_request_reviews?'PRは必須だが、承認の必要数が0件（レビュー必須でない）':'従来の保護はPRもレビューも必須にしない（直接pushを禁じていない）';
+  return {state:rulesetUnknown?'unknown':'denied',reasons:[...notes,...unreviewed,own]};
  }
  // 404 "Branch not protected": no classic protection, so the rulesets above are all there is.
- if(ghStatus(c)===404&&/Branch not protected/i.test(`${c.stdout}\n${c.stderr}`))return {state:'denied',reasons:[approvals.length?'PRは必須だが、承認の必要数が0件（レビュー必須でない）':'PRもレビューも必須でない（直接pushを禁じていない）']};
- return {state:'unknown',reasons:[`${approvals.length?'rulesetのPRは承認0件で、':'rulesetにPRの必須が無く、'}従来のbranchの保護を読めない（管理者の権限が要る${ghStatus(c)?`、HTTP ${ghStatus(c)}`:''}）`]};
+ if(ghStatus(c.r)===404&&/Branch not protected/i.test(`${c.r.stdout}\n${c.r.stderr}`)){
+  const none=notes.length||unreviewed.length?[]:['PRもレビューも必須でない（直接pushを禁じていない）'];
+  return {state:rulesetUnknown?'unknown':'denied',reasons:[...notes,...(unreviewed.length?['PRは必須だが、承認の必要数が0件（レビュー必須でない）']:[]),...none]};
+ }
+ return {state:'unknown',reasons:[...notes,`${reviewed.length?'':pullRequests.length?'rulesetのPRは承認0件で、':'rulesetにPRの必須が無く、'}従来のbranchの保護を読めない（管理者の権限が要る${http(c.r)}）`]};
 }
 
 /**
- * Run the check for the repository at `directory`. `git(cwd,args,timeout)` and `gh(args)` return
- * {status, stdout, stderr, error}; tests pass fakes.
+ * Run the check for the repository at `directory`. `git(cwd,args,timeout)` and `gh(args,timeout)` return
+ * {status, stdout, stderr, error}; tests pass fakes. The run stops at `deadline` milliseconds.
  */
-export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now}={}){
+export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now,deadline=DEADLINE}={}){
+ const end=Date.now()+deadline,timedOut={status:null,stdout:'',stderr:'',error:Object.assign(Error('deadline'),{code:'ETIMEDOUT'})};
+ const runGit=(cwd,args,limit=GIT_TIMEOUT)=>{const left=end-Date.now();return left<=0?timedOut:git(cwd,args,Math.min(limit,left));};
+ const runGh=args=>{const left=end-Date.now();return left<=0?timedOut:gh(args,Math.min(GH_TIMEOUT,left));};
  const result={verdict:'UNKNOWN',ref:null,commit:null,branch:null,repo:null,record:RECORD_PATH,lines:[],reasons:[],protection:[]};
  const stop=(verdict,...reasons)=>({...result,verdict,reasons:[...result.reasons,...reasons]});
- const top=git(directory,['rev-parse','--show-toplevel']);
+ const top=runGit(directory,['rev-parse','--show-toplevel']);
  if(top.error||top.status!==0)return stop('UNKNOWN','Gitのrepositoryを読めない');
  const root=top.stdout.trim();
- const url=git(root,['config','--get',`remote.${REMOTE}.url`]),target=githubRepository(url.status===0?url.stdout:'');
+ const url=runGit(root,['config','--get',`remote.${REMOTE}.url`]),target=githubRepository(url.status===0?url.stdout:'');
  if(!target)return stop('UNKNOWN',`${REMOTE}のURLからGitHubのrepositoryを特定できない`);
  result.repo=target.repo;
- const head=git(root,['ls-remote','--symref',REMOTE,'HEAD'],NETWORK_TIMEOUT);
+ // ssh must not ask for a passphrase or a host key: BatchMode fails instead. A configured core.sshCommand, or
+ // GIT_SSH_COMMAND / GIT_SSH in the environment, is the user's own choice and is kept.
+ const sshConfigured=runGit(root,['config','--get','core.sshCommand']).status===0||!!process.env.GIT_SSH_COMMAND||!!process.env.GIT_SSH;
+ const network=sshConfigured?[]:['-c','core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=10'];
+ const head=runGit(root,[...network,'ls-remote','--symref',REMOTE,'HEAD'],LS_REMOTE_TIMEOUT);
  const branch=head.status===0?/^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head.stdout)?.[1]:undefined;
  if(!branch)return stop('UNKNOWN',`remoteの既定branchを解決できない（git ls-remote --symref ${REMOTE} HEAD${head.error?.code==='ETIMEDOUT'?'、時間切れ':''}）`);
  result.branch=branch;
  const ref=`refs/remotes/${REMOTE}/${branch}`;
- const fetched=git(root,['-c','fetch.writeCommitGraph=false','-c','maintenance.auto=false','-c','gc.auto=0','fetch','--quiet','--no-tags','--no-recurse-submodules','--no-write-fetch-head','--no-auto-maintenance',REMOTE,`+refs/heads/${branch}:${ref}`],NETWORK_TIMEOUT);
+ const fetched=runGit(root,[...network,'-c','fetch.writeCommitGraph=false','-c','maintenance.auto=false','-c','gc.auto=0','fetch','--quiet','--no-tags','--no-recurse-submodules','--no-write-fetch-head','--no-auto-maintenance',REMOTE,`+refs/heads/${branch}:${ref}`],FETCH_TIMEOUT);
  if(fetched.error||fetched.status!==0)return stop('UNKNOWN',`既定branchをfetchできない${fetched.error?.code==='ETIMEDOUT'?'（時間切れ）':''}`);
- const commit=git(root,['rev-parse','--verify','--quiet',`${ref}^{commit}`]).stdout.trim();
+ const commit=runGit(root,['rev-parse','--verify','--quiet',`${ref}^{commit}`]).stdout.trim();
  if(!SHA.test(commit))return stop('UNKNOWN','fetchしたrefを読めない');
  Object.assign(result,{ref,commit});
- const type=git(root,['cat-file','-t',`${commit}:${RECORD_PATH}`]);
+ const type=runGit(root,['cat-file','-t',`${commit}:${RECORD_PATH}`]);
  if(type.error)return stop('UNKNOWN','記録を読めない');
  if(type.status!==0||type.stdout.trim()!=='blob')return stop('DENIED','既定branchに委任の記録が無い');
- const body=git(root,['cat-file','blob',`${commit}:${RECORD_PATH}`]);
+ const body=runGit(root,['cat-file','blob',`${commit}:${RECORD_PATH}`]);
  if(body.error||body.status!==0)return stop('UNKNOWN','記録を読めない');
  const {grants,others}=filingGrants(body.stdout);
  if(others)result.reasons.push(`起票以外の${others}行の「（聞かずに行う）」は規則で無視する`);
@@ -151,13 +253,14 @@ export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.
  let usable=0,unclear=0;
  for(const grant of grants){
   const {denied,unknown}=grantProblems(grant,{repo:target.repo,now:now()});
-  const meta=`付与者: ${grant.grantor??'無し'}／付与の日時: ${grant.grantedAt??'無し'}／範囲: ${grant.scope??'無し（このrepository）'}`;
+  const shown=value=>value===undefined?'無し':quote(value);
+  const meta=`付与者: ${shown(grant.grantor)}／付与の日時: ${shown(grant.grantedAt)}／範囲: ${grant.scope===undefined?'無し（このrepository）':quote(grant.scope)}`;
   const problems=[...denied,...unknown];
   result.lines.push({text:grant.text,meta,problems});
   if(!denied.length&&!unknown.length)usable++;else if(!denied.length)unclear++;
  }
  if(!usable)return stop(unclear?'UNKNOWN':'DENIED','形式を満たす起票の行が無い');
- const protection=branchProtection({gh,host:target.host,repo:target.repo,branch,commit});
+ const protection=branchProtection({gh:runGh,host:target.host,repo:target.repo,branch,commit});
  result.protection=protection.reasons;
  if(protection.state!=='protected')return stop(protection.state==='denied'?'DENIED':'UNKNOWN','既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない');
  return {...result,verdict:'AUTHORIZED'};
@@ -176,7 +279,7 @@ export function formatDelegationCheck(r){
  if(r.protection.length)lines.push(`保護: ${r.protection.join('、')}`);
  if(r.reasons.length)lines.push(`理由: ${r.reasons.join('。')}。`);
  lines.push(r.verdict==='AUTHORIZED'
-  ?'次: 不可の無い行の条件に当たる、そのPRで直せない実在の欠陥だけを、聞かずに起票し報告にURLを添える。依頼が起票・外部への書込みを禁じた、既存のIssueと重複する（それを示す）、脆弱性・秘密を含む（聞く）場合は起票しない。この結果はmerge・release等を許可しない。'
+  ?`次: 不可の無い行の条件に当たる、そのPRで直せない実在の欠陥だけを、聞かずに起票し報告にURLを添える。起票先は${r.repo}だけ（ghに\`-R ${r.repo}\`を渡す）。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた、既存のIssueと重複する（それを示す）、脆弱性・秘密を含む（聞く）場合は起票しない。この結果はmerge・release等を許可しない。`
   :'次: 記録による許可は無い。起票は既定どおり利用者に聞く。');
  return lines.join('\n');
 }
