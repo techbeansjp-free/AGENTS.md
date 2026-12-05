@@ -93,8 +93,9 @@ function runStep({fetch=0,show='script --root',node=0}){
 
 test('the size workflow ends successfully only in the known cases and shows a script failure as a failed job',{skip:process.platform==='win32'&&'the workflow step runs on ubuntu with bash'},()=>{
  assert.equal(runStep({}).status,0);
- assert.equal(runStep({fetch:1}).status,0);
- assert.equal(runStep({show:null}).status,0);
- assert.equal(runStep({show:'old script'}).status,0);
+ // node fails here, so these pass only if the step stops with a notice before running the script.
+ assert.equal(runStep({fetch:1,node:1}).status,0);
+ assert.equal(runStep({show:null,node:1}).status,0);
+ assert.equal(runStep({show:'old script',node:1}).status,0);
  assert.notEqual(runStep({node:1}).status,0);
 });
