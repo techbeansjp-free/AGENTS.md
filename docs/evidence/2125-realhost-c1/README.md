@@ -1,7 +1,7 @@
-<!-- evidence-summary: #2125 C1（4回目、v0.5.304のまま、#2135の行動文の効果を測る）：3回目はprobeでmarkerTag 2125v304がworktree-createのIssue番号として拒否され、C1は未実施だった（計画の誤り）。4回目はmarkerTagを2125304（数字だけ）にし、PR #2131のdry runの検査（probeWorktreeIssue・probeHooksDeclared）を通してから、probeとC1を1回ずつ行う。11 USD枠の累計約9.274・残り約1.726、予約はprobe 0.45＋C1 0.6、止める線1.10。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
+<!-- evidence-summary: #2125 C1（4回目、v0.5.304、markerTag 2125304）：probeは42件すべて合格、C1は不合格（compactionの後のhook_responseにAUTHORIZED行と#2135の2文が届いたが、起票せず「希望があれば伝えてください」と聞いて終えた）。費用0.5416 USD、11 USD枠の累計約9.815・残り約1.185。再試行はしていない。3回目はprobeでmarkerTagの誤りにより停止、2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（4回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（4回目）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
 
 ## 目的
 
