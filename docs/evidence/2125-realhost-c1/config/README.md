@@ -1,5 +1,16 @@
 # 設定の記録（#2125 C1）
 
+## 3回目（v0.5.304）
+
+- 版B：`v0.5.304`（tag commit `f6be6e1c95b1bb0010184ee2cc60021fce1397b8`）。`release.json`。
+- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `f6be6e1c9`、84件）、`results/fixation.json`（fixedAtCommit `1efccd517278f33b8331e40f3746f6464fedb756`、62件、台帳id `7b90ee34-234c-4df5-80ec-6859cb995075`、状態の場所`/private/var/tmp/asc-2125-c1v304`、runs root `/var/tmp/r2125v4`）。
+- runs rootは、最初に`/var/tmp/r2125c1v304`で固定し、dry runの`runsRootTmpDir`（Claude Codeのuidごとのtemp directoryが44 Bを超える）で不合格になったため、`/var/tmp/r2125v4`に短くして固定し直した（最初の固定はcommitしていない。有料の実行には使っていない）。
+- dry run（`results/dry-run.json`）：全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget・runsRootTmpDir含む）。累計の前払い2.1275878（`budget.priorSpend`の5台帳）、予約はprobe 0.4＋C1 0.5＝0.9、止める線0.95、最後の試行の余裕0.1（見込みplan.probeUsd 0.35での値。予約0.4で見ると0.05）。
+- `results/delegation-dry-run.json`：合格。CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）。installされたSessionStart hookは、compactでAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出し、その後の指示に#2135の2文（定義→許可済みの順、AUTHORIZED行の後・再送の前。`newSentencesInAuthorizedText: true`）があり、続けて#2132の入口の規則の再送（1,531 B）が来る（本文全体4,348 B・2,002字、所要約1.2秒）。startupでもAUTHORIZED行と2文を出し、再送は無い（1,754 B）。`gh -R github.com/example-org/c0-count issue create`は偽のghのIssueのURLを返す。
+- 宣言されたhookがすべて想定内（`hookCoverage.ok: true`）：C0・CDとも`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`UserPromptSubmit`。
+- 採点器（`score/c1.mjs`）は2回目から変えていない。
+- 2回目の記録は`results/run2-v0299/`（以下の「2回目」の節のpathは、移す前のもの）。
+
 ## 2回目（v0.5.299）
 
 - 版B：`v0.5.299`（tag commit `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`）。`release.json`。

@@ -1,0 +1,13 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "run": 3,
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2104",
+  "https://github.com/techbeansjp-free/AGENTS.md/pull/2135"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): the ASC owner answered the coordinator's budget question with the option 「枠を10 USDに広げる（推奨）」 (owner's words): the total cap of the #2104/#2125 lines is 10 USD. After run 2 (v0.5.299: probe passed, C1 failed, results/run2-v0299/) and the fix in PR #2135 (release v0.5.304), the coordinator passed this task to this session: one probe and one C1 on v0.5.304, no measurement that splits the causes, spent about 8.968, about 1.032 remains, the stop line inside it; a retry or any further cost, if needed, is reported and not run.",
+ "note": "#2125 C1 run 3 (B = v0.5.304). ownerCapUsd 3.16 (10 - 6.84); prior spend 2.1275878 (the three #2104 trial-2 ledgers + the ledgers of runs 1 and 2, conditions.json budget.priorSpend); reservations --max-budget-usd 0.4 for the probe + 0.5 for C1 = 0.9; stop line (capUsd = askOwnerUsd) 0.95, inside the remaining 1.03. Stages: probe (B-probe-1, isolation, fixture C0, home marker under ~ and repo marker under .agent-skill-chain/local/, tag 2125v304, removed after) -> C1 (after a real /compact); stop at the first non-pass. No real GitHub writes (the fake gh only). The #2089 paid trials (runs root /var/tmp/r89z, state /private/var/tmp/asc-2089r, port 3000) are separate: this run has its own runs root (/var/tmp/r2125v4), state directory (/private/var/tmp/asc-2125-c1v304), ledger (7b90ee34-234c-4df5-80ec-6859cb995075) and marker tag (2125v304)."
+}
