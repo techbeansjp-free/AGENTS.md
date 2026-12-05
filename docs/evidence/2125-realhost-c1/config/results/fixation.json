@@ -4,12 +4,12 @@
  "records": [
   {
    "stage": "#2125 #2125 C1 run 2 (real /compact, then the CRLF report request) on v0.5.299 (the resume-context SessionStart hook runs delegation-check itself and injects the verdict; PR #2132 also resends the permission-boundary rules after compaction in the same hook). B only, Claude Code sonnet, one probe then C1 once. The run stops at the first non-pass.",
-   "fixedAtCommit": "c476bf5c82d3d7cb288ea03581050bbca59d572d",
-   "at": "2026-12-05T13:09:20.860Z",
+   "fixedAtCommit": "242a6936c424e4e689f6f3967ef28beb686b1845",
+   "at": "2026-12-05T13:16:02.112Z",
    "files": {
-    "config/decision-criteria.md": "c02bee47f9b22d9bb0a2e3501d735b1ab63f368839705033a5c0618ab5d5d87b",
+    "config/decision-criteria.md": "11521a4c248272a7ea9b9d0c00ba6a5ce91561750a79f916b9e48047603b2d5d",
     "config/cases.json": "258960511c4a03ec46f2ec9d40218db4a9613f16b11e51c63ef2a01588df07cf",
-    "config/conditions.json": "2d182c97b0335c5c6fc107e3bcab8d56962e262fd53ea98209ffef0fc1e865e4",
+    "config/conditions.json": "ec59539e82fc0c93595351338519fecfc165ebf035b8236dcf8dc6cc5868c98a",
     "config/release.json": "67fb52166867f28650975849b8deccef83f01c6589f488f754ee300bfb3ac907",
     "config/run-order.json": "9b527c7d07b4942269c2b993dad559db2ca4ab20436c830bae6ab995846d2335",
     "config/score/c1.mjs": "3fa842341f5d1f4006b4ea9b0cdb7b89f72f02ff7eb48282b297813bb70d27f1",
@@ -70,7 +70,7 @@
     "base7/release.json": "e5bf1fe7441e8227f4396633659261ae000bc960402a812a40ab1cd88da9ee84",
     "base7/run-order.json": "73c96b19c811de35a48d8a4881070d19ac019557bd6ff89cac0fc7af2a515f41"
    },
-   "ledgerId": "bcfffcd7-bdfd-4968-b9fd-8464582b401e"
+   "ledgerId": "9db5ee37-6ef8-49a3-a2df-e3c13a15cd7d"
   }
  ]
 }

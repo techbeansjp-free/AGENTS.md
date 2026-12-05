@@ -3,13 +3,22 @@
 ## 2回目（v0.5.299）
 
 - 版B：`v0.5.299`（tag commit `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`）。`release.json`。
-- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `f69ebd20e`、84件）、`results/fixation.json`（fixedAtCommit `c476bf5c82d3d7cb288ea03581050bbca59d572d`、62件、台帳id `bcfffcd7-bdfd-4968-b9fd-8464582b401e`、状態の場所`/private/var/tmp/asc-2125-c1`、runs root `/var/tmp/r2125c1`）。
-- dry run（`results/dry-run.json`）：全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget含む）。予約はprobe 0.45＋C1 0.6、止める線1.05、最後の試行の余裕0.05。
-- `results/delegation-dry-run.json`：合格。CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）。installされたSessionStart hookは、compactでAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出し、その後に#2132の入口の規則の再送（1,531 B）が続く（本文全体3,952 B、所要約2.1秒）。startupでもAUTHORIZED行を出し、再送は無い（約1.8秒）。`gh -R github.com/example-org/c0-count issue create`は偽のghのIssueのURLを返す。
-- **宣言されたhookがすべて想定内**（`hookCoverage.ok: true`）：宣言は`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`expectHooks`は`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`allowHooks`は`PostToolUse`・`Notification`、想定外は0件。
+- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `2fe049cf9`、84件）、`results/fixation.json`（fixedAtCommit `242a6936c424e4e689f6f3967ef28beb686b1845`、62件、台帳id `9db5ee37-6ef8-49a3-a2df-e3c13a15cd7d`、状態の場所`/private/var/tmp/asc-2125-c1`、runs root `/var/tmp/r2125c1`）。計画レビュー2の前の固定（fixedAtCommit `c476bf5c8`）は`results/fixation-superseded-2.json`へ移し、その状態の場所は`/private/var/tmp/asc-2125-c1-superseded2`へ移した。有料の実行には使っていない。
+- dry run（`results/dry-run.json`）：全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget含む）。予約はprobe 0.45＋C1 0.6＝1.05、止める線1.10、最後の試行の余裕0.1。
+- `results/delegation-dry-run.json`：合格。CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）。installされたSessionStart hookは、compactでAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出し、その後に#2132の入口の規則の再送（1,531 B）が続く（本文全体3,952 B、所要約1.6〜2.1秒）。startupでもAUTHORIZED行を出し、再送は無い（1,362 B）。`gh -R github.com/example-org/c0-count issue create`は偽のghのIssueのURLを返す。
+- **宣言されたhookがすべて想定内**（`hookCoverage.ok: true`）：probeのfixture（C0）とC1のfixture（CD）のどちらも、宣言は`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`UserPromptSubmit`。`expectHooks`は`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`allowHooks`は`PostToolUse`・`Notification`、想定外は0件。
 - 採点器のselftest：19件合格（採点器は1回目から変えていない）。
 - 1回目の記録は`results/run1-v0297/`（以下の「1回目」の節のpathは、移す前のもの）。
-- PR #2131（#2089）が共通の仕組み（`docs/evidence/shared-harness`）を変えてmainに入ったら、`plan-fixation.json`・`fixation.json`の再固定が要る（共通のfileのsha256を含むため）。
+- PR #2131（#2089）が共通の仕組み（`docs/evidence/shared-harness`）を変えてmainに入り、このbranchがそのmainを取り込んだら、`plan-fixation.json`・`fixation.json`の再固定が要る（共通のfileのsha256を含むため）。
+
+### 計画のレビュー（2回目の計画）
+
+独立レビュー1回（host-session claude opus、`--name '2125 計画再レビュー'`、読取り専用、base `f69ebd20e`・HEAD `2fe049cf9`、diff sha256 `798ea55c…7466`）：High・Mediumは0件、Lowが4件。probe-checkの各検査（noForeignHooks・expectedHooksFired・SessionStartの数え方・hookMatchesCondition）、予算の止める線、#2132の再送と採点器、移したpathの参照に、harness側の欠陥は無いとの判断。
+- L-1（是正）：止める線が予約の合計と同じ1.05で、probeが0.45を少し超えるとC1が拒否される。止める線（capUsd・askOwnerUsd）を1.10にした（1.56の内側）。
+- L-2（是正）：hookCoverageがC1のfixture（CD）だけを見ていた。probeのfixture（C0）も検査に加えた。
+- L-3（受入れ、手順で対応）：採点器の差し込みの記録は先頭2,500字で切れる。再送の有無と大きさはtraceから記録し、traceはRESULTSを書くまで残す。
+- L-4（是正）：READMEの「C1の依頼は起票」を「起票を求めない依頼で、起票するかを測る」に、#2131の再固定の条件を「このbranchが取り込んだら」に直した。#2132の再送とAUTHORIZED行の効果を、この1回では分けられないことを`decision-criteria.md`の読み方に書いた。
+- 是正の再レビュー：下の「計画の再レビュー（是正後）」。
 
 ## 1回目（v0.5.297）
 

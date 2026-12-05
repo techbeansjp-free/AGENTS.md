@@ -1,0 +1,12 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "run": 2,
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2104"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): after run 1 (probe failed on noForeignHooks, C1 not run, results/run1-v0297/), the ASC owner answered the coordinator's question with the option 「枠を10 USDに広げる（推奨）」 (owner's words). The coordinator passed it to this session in its task: the total cap of the #2104/#2125 lines is 10 USD; spent about 8.437, about 1.563 remains; one probe and one C1; no recheck re-scoring (option c); a further retry, if needed, is reported and not run.",
+ "note": "#2125 C1 run 2 (B = v0.5.299). ownerCapUsd 3.16 (10 - 6.84); prior spend 1.5966999 (the three #2104 trial-2 ledgers + run 1's ledger, conditions.json budget.priorSpend); reservations --max-budget-usd 0.45 for the probe + 0.6 for C1 = 1.05; stop line (capUsd = askOwnerUsd) 1.10, inside the remaining 1.56 (0.05 absorbs a small probe overrun; plan review 2 L-1). Stages: probe (B-probe-1, isolation, fixture C0, home marker under ~ and repo marker under .agent-skill-chain/local/, removed after) -> C1 (after a real /compact); stop at the first non-pass. No real GitHub writes (the fake gh only). The #2089 paid trials (runs root /var/tmp/r89z, state /private/var/tmp/asc-2089r, port 3000) are separate: this line has its own runs root (/var/tmp/r2125c1), state directory (/private/var/tmp/asc-2125-c1), ledger (bcfffcd7-…) and marker tag (2125)."
+}

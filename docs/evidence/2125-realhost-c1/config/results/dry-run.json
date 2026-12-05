@@ -104,13 +104,13 @@
    "pass": true,
    "detail": {
     "prior": 1.5966999,
-    "stopLine": 1.05,
-    "allStages": 2.6467,
+    "stopLine": 1.1,
+    "allStages": 2.6967,
     "planning": 0.85,
     "expected": 0.85,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
-    "lastTrialHeadroom": 0.05,
+    "lastTrialHeadroom": 0.1,
     "problems": []
    }
   },
@@ -400,7 +400,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1/release",
-       "/private/var/tmp/asc-2125-c1/tmp.OAmAqJ"
+       "/private/var/tmp/asc-2125-c1/tmp.oD91Vs"
       ],
       "denyWrite": [
        "/Users",
@@ -421,7 +421,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1/release",
-       "/private/var/tmp/asc-2125-c1/tmp.OAmAqJ"
+       "/private/var/tmp/asc-2125-c1/tmp.oD91Vs"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -556,16 +556,16 @@
   },
   "planningUsd": 0.85,
   "expectedUsd": 0.85,
-  "stopLineUsd": 1.05,
+  "stopLineUsd": 1.1,
   "ownerCapUsd": 3.16,
   "priorSpentUsd": 1.5966999,
-  "askOwnerUsd": 1.05,
+  "askOwnerUsd": 1.1,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 2.6467,
+  "allStagesAtMostUsd": 2.6967,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
-  "lastTrialHeadroomUsd": 0.05
+  "lastTrialHeadroomUsd": 0.1
  },
  "pass": true
 }
