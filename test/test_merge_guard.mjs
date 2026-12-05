@@ -26,16 +26,33 @@ const DENY=[
  `gh pr merge 1 --match-head-commit ${H} && gh pr merge 2 --merge`,
 ];
 const INVALID=['gh pr merge 12 --match-head-commit abc123','gh pr merge 12 --match-head-commit=HEAD',`gh pr merge 12 --match-head-commit ${H.slice(0,39)}`];
+// #2116 review M1: a value that reads the PR's HEAD at run time binds nothing (also through a variable of the same command).
+const LIVE=[
+ 'gh pr merge 12 --merge --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"',
+ 'gh pr merge 12 --match-head-commit=`gh api repos/o/r/pulls/12 -q .head.sha`',
+ 'gh pr merge 12 --match-head-commit $(git ls-remote origin refs/pull/12/head | cut -f1)',
+ 'H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "$H"',
+ 'export H="$(gh pr view 1 --json headRefOid -q .headRefOid)"; gh pr merge 1 --match-head-commit "${H:?}"',
+];
 const PASS=[
  `gh pr merge 12 --merge --match-head-commit ${H}`,`gh pr merge 12 --merge --match-head-commit=${H}`,
- 'gh pr merge 12 --merge --match-head-commit "$HEAD"','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
+ 'gh pr merge 12 --merge --match-head-commit "$HEAD"','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
+ // a variable reassigned from a checked value after a live lookup is the checked value
+ `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "$H"`,
+ // M2: --disable-auto only turns auto-merge off
+ 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
  `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,`gh pr merge 12 --match-head-commit ${'a'.repeat(64)}`,
 ];
-const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','git merge origin/main','echo "gh pr merge 12"','gh pr merge --help','gh pr create --title merge'];
+const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','git merge origin/main','echo "gh pr merge 12"','gh pr merge --help','gh pr create --title merge','gh pr merge 12 --disable-auto'];
 
 test('denies a merge without a full --match-head-commit, through chains, wrappers and shell code',()=>{
  for(const c of DENY){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);}
  for(const c of INVALID){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/完全なcommit ID/,c);}
+ for(const c of LIVE){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/remoteから取り直/,c);}
+ // Every reason says that an empty variable binds nothing.
+ for(const c of [DENY[0],INVALID[0],LIVE[0]])assert.match(decide(c).reason,/\$\{HEAD:\?\}/,c);
+ // L2: the value of a value-taking option is not help (`-t -h` is a subject; gh merges).
+ for(const c of ['gh pr merge 12 -t -h','gh pr merge 12 --subject --help --merge'])assert.equal(decide(c)?.decision,'deny',c);
 });
 
 test('a bound merge passes; --admin asks; other gh commands and quoted text give nothing',()=>{
@@ -44,6 +61,9 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  const asked=decide(`gh pr merge 12 --admin --merge --match-head-commit ${H}`);
  assert.equal(asked?.decision,'ask');assert.match(asked.reason,/--admin/);
  assert.equal(decide(`gh pr merge 12 --admin=false --match-head-commit ${H}`),null);
+ // L1: the asks of one call are combined (the merge ask does not hide the external-change ask).
+ const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{}});
+ assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
  // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
 });

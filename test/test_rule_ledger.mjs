@@ -3,7 +3,8 @@
  * entry itself, a machine check (CLI/hook export), an injection (a hook that gives a reference section before the
  * operation) or a reference section. Shortening the entry is safe only while every claim holds, so this test fails when
  * a heading is missing from the ledger, a claimed carrier does not exist, an injected section is over the size cap, a
- * rule that must stay in the entry (the permission boundaries) left it, or a rule left the entry with only a reference.
+ * rule that must stay in the entry (the permission boundaries) left it, a rule left the entry with only a reference, the
+ * rule ids or the must-stay ids differ from the pinned sets, or a paragraph or list item of SKILL.md holds no rule.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,9 +18,24 @@ const read=p=>fs.readFileSync(new URL(p,root),'utf8');
 const ledger=JSON.parse(read('docs/asc-rule-ledger.json'));
 const skill=read(ledger.skill);
 const rules=ledger.sections.flatMap(s=>s.rules.map(r=>({...r,heading:s.heading})));
-// The permission boundaries without an operation that could trigger an injection (the decided plan): they stay in the
-// entry. Listed here, not only in the ledger, so dropping one from the ledger fails too.
-const MUST_STAY=['merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-excludes-release','merge-autodeploy','batch-answer-scope','no-merge-on-unanswered-provisional','no-inferred-permission','draft-undraft-merge'];
+// Snapshots (#2116 review M3): the rule ids and the ids that must stay in the entry are pinned here, not only in the
+// ledger, so removing a rule from SKILL.md and the ledger together, or flipping mustStayInEntry to false, fails until
+// this test is changed on purpose (adding a rule changes it too: the ledger is reviewed with the test).
+const RULE_IDS=['host-own-features','relative-links','packaged-launcher','workspace-before-change','worktree-naming','start-before-implementation',
+ 'principles-canonical','principle-quality-speed','principle-min-questions','no-requestion-granted','change-includes-submission','draft-undraft-merge',
+ 'no-inferred-permission','approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope',
+ 'principle-parallel','coordination-read','coordinator-split','implementation-sections','secrets-by-name','writing-rules','asc-update',
+ 'review-new-context','session-naming','review-tool-restriction','review-request-contents','review-request-procedure','review-request-requirement',
+ 'review-request-target','review-request-independent','review-no-dedicated-worktree','remediation','submission-record','closing-keyword',
+ 'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
+ 'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
+ 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','post-merge','model-selection','fable-astra-explicit',
+ 'snapshot-explicit','controller-explicit'];
+// The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
+const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
+ 'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
+ 'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
+ 'fable-astra-explicit','snapshot-explicit','controller-explicit'];
 // The hooks that inject reference sections and the sections each one gives (file#heading).
 const INJECTED={
  'edit-context':new Set(SECTIONS.map(s=>`${s.file??IMPLEMENTATION}#${s.heading}`)),
@@ -50,6 +66,34 @@ test('rule ids are unique and every rule has a carrier',()=>{
   assert.match(r.id,/^[a-z0-9-]+$/,r.id);
   assert(r.entry||r.machine?.length||r.injection?.length||r.reference?.length,`${r.id} has no carrier`);
  }
+});
+
+test('the rule ids and the ids that must stay in the entry are the pinned sets',()=>{
+ const sorted=a=>[...a].sort();
+ assert.deepEqual(sorted(rules.map(r=>r.id)),sorted(RULE_IDS));
+ assert.deepEqual(sorted(rules.filter(r=>r.mustStayInEntry).map(r=>r.id)),sorted(MUST_STAY));
+});
+
+// The paragraphs and list items of SKILL.md (outside the front matter, code fences and headings; a table is one block).
+function skillBlocks(markdown){
+ const lines=markdown.split('\n'),out=[];let fence=false,cur=null,i=0;
+ if(lines[0]==='---')i=lines.indexOf('---',1)+1;
+ for(;i<lines.length;i++){
+  const line=lines[i];
+  if(/^\s*(?:```|~~~)/.test(line)){fence=!fence;cur=null;continue;}
+  if(fence)continue;
+  if(!line.trim()||/^#{1,6} /.test(line)){cur=null;continue;}
+  if(/^\s*(?:[-*+]|\d+\.) /.test(line)||!cur){cur={line:i+1,text:line};out.push(cur);continue;}
+  cur.text+='\n'+line;
+ }
+ return out;
+}
+
+test('every paragraph and list item of SKILL.md holds the entry text of a rule',()=>{
+ const entries=rules.map(r=>r.entry).filter(Boolean);
+ const blocks=skillBlocks(skill);
+ assert(blocks.length>=40,`only ${blocks.length} blocks read`);
+ for(const b of blocks)assert(entries.some(e=>b.text.includes(e)),`${ledger.skill}:${b.line} has no rule in the ledger: ${b.text.slice(0,80)}`);
 });
 
 test('the entry text of a rule is in its SKILL.md section',()=>{

@@ -2,6 +2,8 @@
  * (src/bash-writes.mjs lexing; `&&` chains, wrappers such as env and sudo, sh -c and eval are read): no Git, no network.
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
+ * - A value that reads the remote at run time (`$(gh pr view … headRefOid)`) is refused like a missing one; a plain
+ *   variable is accepted (an empty one binds nothing, which the reason says). `--disable-auto` is not a merge.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/review.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
@@ -26,35 +28,56 @@ const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands.
 const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
 const base=v=>v.split('/').at(-1);
+const ASSIGNERS=new Set(['export','declare','local','readonly','typeset']);
 
-// {admin, head: 'missing'|'invalid'|'ok'} of one command's words (after wrappers), or null when it is not gh pr merge.
-export function mergeCall(cw,tokens){
+// A command substitution in the value that reads the remote (gh, git ls-remote, curl, wget): it gives the PR's HEAD at
+// merge time, not the HEAD that was checked, so it binds nothing (#2116 review M1).
+const LIVE=/(?:^|[\s;&|(`])(?:gh|curl|wget)(?=\s|$)|\bls-remote\b/;
+const liveToken=t=>(t?.subs??[]).some(c=>LIVE.test(c));
+// The variable a value reads ($NAME or ${NAME…}), or null.
+const VAR=/^\$\{?([A-Za-z_]\w*)/;
+const headOf=(value,token,live)=>{
+ if(value===undefined||value==='')return 'missing';
+ if(token?.expand)return liveToken(token)||live.has(VAR.exec(value)?.[1])?'live':'ok';
+ return FULL_ID.test(value)?'ok':'invalid';
+};
+
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} of one command's words (after wrappers), or null when it is not a
+// merge: not gh pr merge, its help, or `--disable-auto` (it only turns auto-merge off).
+// live: the names assigned from such a substitution earlier in the same command (`H=$(gh pr view …) && gh pr merge …
+// --match-head-commit "$H"`).
+export function mergeCall(cw,tokens,live=new Set()){
  if(!cw.length||base(cw[0])!=='gh')return null;
- const pos=[];
- for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ const pos=[],flags=[];
+ // The value of a value-taking option is skipped, so `-t -h` is a subject, not help.
+ for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}(cw[i].startsWith('-')?flags:pos).push(cw[i]);}
  if(pos[0]!=='pr'||pos[1]!=='merge')return null;
- if(cw.some(v=>v==='-h'||v==='--help'))return null;
+ if(flags.some(v=>v==='-h'||v==='--help'||v==='--disable-auto'||/^--disable-auto=(?!false$)/.test(v)))return null;
  let head='missing';
  for(let i=1;i<cw.length;i++){
   const eq=/^--match-head-commit=(.*)$/.exec(cw[i]);
-  if(cw[i]!=='--match-head-commit'&&!eq)continue;
-  const value=eq?eq[1]:cw[i+1],token=eq?tokens[i]:tokens[i+1];
-  // A value from a variable or a substitution is the Agent's checked HEAD: it cannot be read here.
-  head=value===undefined||value===''?'missing':token?.expand||FULL_ID.test(value)?'ok':'invalid';
+  if(cw[i]!=='--match-head-commit'&&!eq){if(VALUE_OPTION.test(cw[i]))i++;continue;}
+  // A plain variable is the Agent's checked HEAD (it cannot be read here; an empty one binds nothing: see the reason).
+  head=eq?headOf(eq[1],tokens[i],live):headOf(cw[i+1],tokens[i+1],live);
+  if(!eq)i++;
  }
- return {admin:cw.some(v=>v==='--admin'||/^--admin=(?!false$)/.test(v)),head};
+ return {admin:flags.some(v=>v==='--admin'||/^--admin=(?!false$)/.test(v)),head};
 }
 
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
 export function mergeCalls(command,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return [];
- const out=[];
+ const out=[],live=new Set();
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;
   const words=cmd.words.map(w=>w.v);
   const cw=commandWords(words[0]==='do'?words.slice(1):words);
   for(const code of innerCode(cmd,cw,depth))out.push(...mergeCalls(code,depth+1));
-  const call=mergeCall(cw,cmd.words.slice(words.length-cw.length));
+  // Assignments: before the command, or the arguments of export and the like.
+  const assigns=cmd.words.slice(0,words.length-cw.length);
+  if(cw.length&&ASSIGNERS.has(cw[0]))assigns.push(...cmd.words.slice(words.length-cw.length+1));
+  for(const t of assigns){const name=/^([A-Za-z_]\w*)=/.exec(t.v)?.[1];if(name){if(liveToken(t))live.add(name);else live.delete(name);}}
+  const call=mergeCall(cw,cmd.words.slice(words.length-cw.length),live);
   if(call)out.push(call);
  }
  return out;
@@ -65,7 +88,10 @@ const SECTION_NOTE=`（${REVIEW}の「許可されたmergeの直前」「許可�
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。\`merge-check\`で照合した完全HEAD（40桁）を付けて実行し直す${SECTION_NOTE}。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値が完全なcommit ID（40桁または64桁の16進）ではない。\`merge-check\`で照合した完全HEADを付けて実行し直す${SECTION_NOTE}。`,
+ live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値を、実行時にremoteから取り直している（\`$(gh …)\`等）。それはmerge時点のPRのHEADで、確認したHEADではないため拘束にならない。\`merge-check\`で照合した完全HEAD（40桁）を直接書くか、確認時に代入した変数を使う${SECTION_NOTE}。`,
 };
+// Every deny names the empty-variable case: an unset variable gives gh no expected HEAD.
+const VARIABLE_NOTE='変数で渡す場合、別のBash呼出しで代入した変数は空になり得て、空なら拘束されない。`"${HEAD:?}"`のように空で止まる形にする。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
@@ -74,7 +100,7 @@ export function mergeDecision(input,options={}){
  if(!enabled(input,options))return null;
  const calls=mergeCalls(input.tool_input.command);
  const unbound=calls.find(c=>c.head!=='ok');
- if(unbound)return {decision:'deny',reason:DENY_REASON[unbound.head]};
+ if(unbound)return {decision:'deny',reason:`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`};
  return calls.some(c=>c.admin)?{decision:'ask',reason:ADMIN_REASON}:null;
 }
 

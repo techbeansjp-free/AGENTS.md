@@ -140,15 +140,17 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
-// The permission decisions of the hook, in order; the first decision wins: the refusal of a recursive deletion (#2075),
+// The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
+// reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
- for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
- return null;
+ const asks=[];
+ for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
+ return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }
 // The merge sections for a `gh pr merge` (src/merge-guard.mjs), or '' (fail-open: an error gives none).
 function mergeText(input,options){try{return mergeGuidance(input,{env:options.decision?.env,packageRoot:options.packageRoot});}catch{return '';}}

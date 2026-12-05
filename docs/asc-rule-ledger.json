@@ -1,13 +1,14 @@
 {
   "schema": "asc-rule-ledger/v1",
   "skill": "skills/asc/SKILL.md",
-  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の直前に差し込むhook（hook名と file#見出し）。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。test/test_rule_ledger.mjsが照合する。",
+  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の直前に差し込むhook（hook名と file#見出し）。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
   "sections": [
     {
       "heading": "ASCの実行入口",
       "level": 1,
       "rules": [
         {"id": "host-own-features", "summary": "現在のHostの機能を使い、別Hostを必須にしない", "entry": "利用者の明示選択なしに別Hostを必須にしない"},
+        {"id": "relative-links", "summary": "相対リンクはSKILL.mdのディレクトリ基準で解決する", "entry": "相対リンクはこの`SKILL.md`のディレクトリ基準で解決する"},
         {"id": "packaged-launcher", "summary": "配布パッケージのCLIを使い、PATH上の別版へ切り替えない", "entry": "PATH上の別版へ切り替えない"},
         {"id": "workspace-before-change", "summary": "変更を伴う依頼では、読む前・変える前に作業場所を決める", "entry": "コードを詳しく読む前・変更する前に、この節に従って作業場所を決める",
           "machine": [{"file": "src/worktree-execution.mjs", "export": "startWorktree", "does": "startが作業場所と規約参照を返す"}],
@@ -23,6 +24,7 @@
       "heading": "進め方の原則",
       "level": 2,
       "rules": [
+        {"id": "principles-canonical", "summary": "3原則のこの節を正本とし、他の手順は参照にとどめる", "entry": "この節を正本とし、他の手順は参照にとどめる"},
         {"id": "principle-quality-speed", "summary": "品質と速度の両立。機械で決まる判定は機械で決める", "entry": "1. **品質と速度の両立を最重要とする**", "mustStayInEntry": true,
           "reference": ["skills/asc/references/implementation.md#機械で決める判定"]},
         {"id": "principle-min-questions", "summary": "技術的な判断は協議して決め、利用者への質問を最小にする", "entry": "2. **利用者への質問を最小にする**", "mustStayInEntry": true,
@@ -88,6 +90,10 @@
           "machine": [{"file": "src/host-session.mjs", "export": "claudeReviewArguments", "does": "読取りツールへの限定を付けて起動する"}],
           "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ"]},
         {"id": "review-request-contents", "summary": "依頼文に含める手順・要求・対象・独立確認", "entry": "依頼文には次を含める"},
+        {"id": "review-request-procedure", "summary": "依頼文の手順：references/review.mdの所在と、読んでレビューする指示", "entry": "- **手順**：このSkill基準の`references/review.md`の所在"},
+        {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文の所在。食い違えば原文に従う", "entry": "- **要求**：元要求・受入条件・変更範囲"},
+        {"id": "review-request-target", "summary": "依頼文の対象：worktree・base/完全HEAD・実差分・検証結果", "entry": "- **対象**：確認済みworktree、base/完全HEAD"},
+        {"id": "review-request-independent", "summary": "依頼文の独立確認：実体・関連経路・不足シナリオとreview-methodの設計観点", "entry": "- **独立確認**：対象の実体・関連経路・不足シナリオ"},
         {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "entry": "独立性はContextで確保し"},
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "entry": "指摘の是正と再レビューの要否は",
           "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー"]},
@@ -143,6 +149,7 @@
         {"id": "merge-grant-explicit", "summary": "mergeの許可は利用者が明示して与える", "entry": "mergeの許可は利用者が明示して与える。", "mustStayInEntry": true},
         {"id": "merge-not-inferred", "summary": "PR作成・CI成功・レビュー合格等からmerge許可を推定しない", "entry": "PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可からmerge許可を推定しない", "mustStayInEntry": true},
         {"id": "merge-grant-stages", "summary": "mergeの許可の3段階（既定・Issueごと・常に許可）", "entry": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。", "mustStayInEntry": true},
+        {"id": "merge-grant-scope", "summary": "「Issueごと」「常に許可」はその範囲のcommit・push・PR提出・Draftの解除・mergeを含み、releaseは含まない", "entry": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む", "mustStayInEntry": true},
         {"id": "merge-grant-excludes-release", "summary": "どの段階のmerge許可もrelease・本番反映・取り消せない削除・権限の拡大を含まない", "entry": "どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。", "mustStayInEntry": true},
         {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "entry": "mergeが本番反映やreleaseを自動で起動する構成", "mustStayInEntry": true},
         {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "entry": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。",
@@ -151,9 +158,10 @@
         {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り",
           "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}]},
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。",
+          "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（入口を変えない段階1では残す。段階3で入口を直すときにlink先を見直す）。",
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
-            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無いgh pr mergeを拒否し、--adminを確認にする"}
+            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
           ],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの直前"},
