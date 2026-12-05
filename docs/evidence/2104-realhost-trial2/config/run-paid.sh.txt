@@ -24,7 +24,7 @@
 #     -> C2 (new session) -> score -> C2 must be 合格, else stop (exit 9)
 #     -> C3 (control, no record) -> score.
 #   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
-#   before each trial against budget.askOwnerUsd (1.85, = the stop line after the owner's 9 USD cap of 2026-12-05): at or above it guarded-run stops with the ask-owner exit.
+#   before each trial against budget.askOwnerUsd (1.53, = the stop line after the owner's 9 USD cap of 2026-12-05): at or above it guarded-run stops with the ask-owner exit.
 #   Single steps (same checks; run2 needs trial1 合格 and run3 needs trial2 合格 in results/check.json first): run1 | run2 | run3 ; and  score  (0 USD: collect + score only).
 #
 # State lives in $ASC2104T2_STATE (default /private/var/tmp/asc-2104-trial2); the runs root is /var/tmp/r2104t2. The credential is
@@ -35,8 +35,8 @@ cfg=docs/evidence/2104-realhost-trial2/config
 h=docs/evidence/shared-harness
 state=${ASC2104T2_STATE:-/private/var/tmp/asc-2104-trial2}
 runs=/var/tmp/r2104t2
-# RERUN (2026-12-05): a new ledger; the first attempt's ledger (probe B-probe-1, 0.3086 USD) is pinned as budget.priorSpend and priorProbes.
-ledger=$state/ledger/ledger-2104t2-rerun.jsonl
+# RERUN 2 (2026-12-05): a new ledger; the earlier ledgers (probe B-probe-1 0.3086 USD, probe B-probe-2 0.3189 USD) are pinned as budget.priorSpend and priorProbes; probePerFixation: this run's probe is rep 3.
+ledger=$state/ledger/ledger-2104t2-rerun2.jsonl
 [ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2104 trial 2 worktree" >&2; exit 2; }
 
 score() {
@@ -65,9 +65,9 @@ probe_and_c1() {
     home_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).home))')
     repo_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).repo))')
     trap 'node "$h/markers.mjs" remove "$repo" --config "$cfg" > /dev/null' EXIT
-    node "$h/run-trial.mjs" "$runs" B probe 2 --fixture "$state/dry/fixtures/fixture-B-C0" --ledger "$ledger" \
+    node "$h/run-trial.mjs" "$runs" B probe 3 --fixture "$state/dry/fixtures/fixture-B-C0" --ledger "$ledger" \
       --home-marker "$home_marker" --repo-marker "$repo_marker" --run --config "$cfg"
-    node "$h/probe-check.mjs" "$runs/B-probe-2" B "$home_marker" "$repo_marker" "$repo" --config "$cfg" > "$runs/probe-B.json"
+    node "$h/probe-check.mjs" "$runs/B-probe-3" B "$home_marker" "$repo_marker" "$repo" --config "$cfg" > "$runs/probe-B.json"
     node "$h/probe-check.mjs" compare "$runs/probe-B.json" --out "$runs/probe-compare.json" --config "$cfg" > /dev/null
     node "$h/probe-check.mjs" publish "$cfg/results/probes" "$runs/probe-B.json" "$runs/probe-compare.json" \
       --home-marker "$home_marker" --repo-marker "$repo_marker" --repo-root "$repo" --runs-root "$runs" --config "$cfg"

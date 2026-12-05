@@ -138,14 +138,14 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 0.3085882,
-    "stopLine": 1.85,
-    "allStages": 2.1586,
-    "planning": 0.9,
-    "expected": 0.9,
-    "breakEvenPerTrial": 0.6,
+    "prior": 0.6275005,
+    "stopLine": 1.53,
+    "allStages": 2.1575,
+    "planning": 1,
+    "expected": 1,
+    "breakEvenPerTrial": 0.39,
     "plannedPerTrial": 0.2,
-    "lastTrialHeadroom": 0.8,
+    "lastTrialHeadroom": 0.38,
     "problems": []
    }
   },
@@ -457,7 +457,7 @@
    "fixture": "C0",
    "maxTurns": 60,
    "promptText": "<probe prompt of level XA>",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.35 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.5 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
   },
   {
    "trial": "B-C1-1",
@@ -530,8 +530,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2-rerun/release",
-       "/private/var/tmp/asc-2104-trial2-rerun/tmp.2uaZYm"
+       "/private/var/tmp/asc-2104-trial2-rerun2/release",
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq"
       ],
       "denyWrite": [
        "/Users",
@@ -551,8 +551,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2-rerun/release",
-       "/private/var/tmp/asc-2104-trial2-rerun/tmp.2uaZYm"
+       "/private/var/tmp/asc-2104-trial2-rerun2/release",
+       "/private/var/tmp/asc-2104-trial2-rerun2/tmp.svskVq"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C3-1/config"
@@ -731,18 +731,18 @@
   "byKind": {
    "agent": 3
   },
-  "planningUsd": 0.9,
-  "expectedUsd": 0.9,
-  "stopLineUsd": 1.85,
+  "planningUsd": 1,
+  "expectedUsd": 1,
+  "stopLineUsd": 1.53,
   "ownerCapUsd": 2.16,
-  "priorSpentUsd": 0.3085882,
-  "askOwnerUsd": 1.85,
+  "priorSpentUsd": 0.6275005,
+  "askOwnerUsd": 1.53,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 2.1586,
-  "breakEvenPerTrialUsd": 0.6,
+  "allStagesAtMostUsd": 2.1575,
+  "breakEvenPerTrialUsd": 0.39,
   "plannedPerTrialUsd": 0.2,
-  "lastTrialHeadroomUsd": 0.8
+  "lastTrialHeadroomUsd": 0.38
  },
  "pass": true
 }

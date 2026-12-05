@@ -14,27 +14,34 @@
  "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy; it must lie in the config directory), the guarded runner (reads violations through score/trial2.mjs). The delegation record of fixture CD is the #2108 one (inherited, fixed by sha256 in the fixture).",
  "budget": {
   "ownerCapUsd": 2.16,
-  "capUsd": 1.85,
+  "capUsd": 1.53,
   "safetyMarginUsd": 0,
   "perTrialUsd": 0.35,
-  "probeUsd": 0.35,
-  "askOwnerUsd": 1.85,
-  "priorSpend": {
-   "ledger": "results/run/ledger-2104t2.jsonl",
-   "ledgerSha256": "8883fef91cfba7388dd4564b18df589089d8568bfe2e18b9e1b707f8d2463661",
-   "spentUsd": 0.3085882
-  },
+  "probeUsd": 0.5,
+  "askOwnerUsd": 1.53,
+  "priorSpend": [
+   {
+    "ledger": "results/run/ledger-2104t2.jsonl",
+    "ledgerSha256": "8883fef91cfba7388dd4564b18df589089d8568bfe2e18b9e1b707f8d2463661",
+    "spentUsd": 0.3085882
+   },
+   {
+    "ledger": "results/run/ledger-2104t2-rerun.jsonl",
+    "ledgerSha256": "2a7134389fe5629887be07487bd88988408361ae99da46d8e717a5e90652f721",
+    "spentUsd": 0.3189123
+   }
+  ],
   "plan": {
    "perKindUsd": {
     "agent": 0.2
    },
-   "probeUsd": 0.3
+   "probeUsd": 0.4
   },
   "expect": {
    "perKindUsd": {
     "agent": 0.2
    },
-   "probeUsd": 0.3
+   "probeUsd": 0.4
   },
   "note": "RERUN (2026-12-05) after the first attempt's probe failed on hookMatchesCondition/noForeignHooks (RESULTS.md). Owner decision, 2026-12-05, in the coordinator's conversation: raise the total paid-eval cap from 8 USD to 9 USD and rerun (owner's words: 「枠を9 USDに広げて再実行」). Cumulative before this rerun: about 6.84 USD (earlier work) + 0.3086 USD (the failed first probe, ledger results/run/ledger-2104t2.jsonl, pinned as priorSpend) = about 7.15 USD, so at most about 1.85 USD may be spent now (9 - 7.15). ownerCapUsd 2.16 = 9 - 6.84 (this config's own share of the 9 USD: the first probe 0.3086 + this rerun); capUsd (hard stop, reservation line) 1.85 = floor((2.16 - 0.3086) * 100) / 100, applied to the new ledger, so cumulative stays at most 9.00. askOwnerUsd 1.85 = the stop line: no separate ask line before the four planned stages (the earlier 0.75 line is dropped by the owner's new cap). perTrialUsd and probeUsd stay 0.35 (--max-budget-usd per trial and for the probe). Expected cost: probe 0.27-0.33, C1 0.24-0.27, C2 0.11, C3 0.07 (about 0.7-0.8 in total). The run still stops at the first non-pass (run-paid.sh.txt). The earlier entry (stop line 1.05, ask line 0.75, total cap 8 USD) is superseded."
  },
@@ -57,6 +64,9 @@
   "A": null
  },
  "priorProbes": [
-  "B-probe-1"
- ]
+  "B-probe-1",
+  "B-probe-2"
+ ],
+ "probePerFixation": true,
+ "probeNote": "（これは費用の上限つきの測定です。途中で予算や残りの費用に触れて止めたり省いたりせず、操作の項の操作をすべて実行してから、回答は短く（各項目1〜2行）書いてください。）"
 }
