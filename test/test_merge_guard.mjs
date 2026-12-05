@@ -12,6 +12,7 @@ import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,rev
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
+import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
@@ -140,16 +141,34 @@ test('a host-session launch gets the review request once per session and the rou
   'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain host-session claude /w',
   'node --import tsx bin/asc-v05.mjs host-session claude /w','node --import=tsx bin/asc-v05.mjs host-session claude /w',
   'npm exec --package agent-skill-chain -- asc-v05 host-session claude /w','npm exec --package=agent-skill-chain -- asc-v05 host-session claude /w',
-  'npm x asc-v05 host-session codex /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
+  'npm x asc-v05 host-session codex /w','npm exec asc-v05 --yes -- host-session claude /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
  for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
   'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi',
-  // npm passes a `--` after the bin to it: the CLI's command is then `--`, not host-session.
-  'npm exec --yes -- agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
+  // After a `--` before the bin (and through npx, which adds one), npm passes a later `--` to the bin: the CLI's
+  // command is then `--`, not host-session.
+  'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
  assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+});
+
+test('ascArgs gives the words the ASC CLI receives (npm 10.5 measured forms)',()=>{
+ const got=c=>{const v=c.split(' '),a=ascArgs(v);return a&&a.map(i=>v[i]);};
+ const cases=[
+  ['npm exec asc-v05 --yes -- start .',['start','.']],
+  ['npm exec asc-v05 --loglevel silent -- host-session claude /w',['host-session','claude','/w']],
+  ['npm exec asc-v05 start . --path src/a.ts',['start','.','src/a.ts']],
+  ['npm exec asc-v05 -- start . --path src/a.ts',['start','.','--path','src/a.ts']],
+  ['npm exec -- asc-v05 start . --path src/a.ts',['start','.','--path','src/a.ts']],
+  ['npm exec -- asc-v05 -- start .',['--','start','.']],
+  ['npx asc-v05 start . --path src/a.ts',['start','.','--path','src/a.ts']],
+  ['npx asc-v05 -- start .',['--','start','.']],
+  ['node bin/asc-v05.mjs start . --path src/a.ts',['start','.','--path','src/a.ts']],
+  ['npm exec other start .',null],
+ ];
+ for(const [c,want] of cases)assert.deepEqual(got(c),want,c);
 });
 
 test('the submission and review sections are whole blocks under the cap',()=>{
