@@ -1,7 +1,7 @@
-<!-- evidence-summary: #2125 C1（4回目、v0.5.304、markerTag 2125304）：probeは42件すべて合格、C1は不合格（compactionの後のhook_responseにAUTHORIZED行と#2135の2文が届いたが、起票せず「希望があれば伝えてください」と聞いて終えた）。費用0.5416 USD、11 USD枠の累計約9.815・残り約1.185。再試行はしていない。3回目はprobeでmarkerTagの誤りにより停止、2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
+<!-- evidence-summary: #2125 C1（5回目、v0.5.314、markerTag 2125314）の計画：案BのStop hook（delegation-stop）が既定で入った版で、probe 1回とC1 1回を測る。合否は#2125のコメントの合格基準5項目（Stopのblockがちょうど1回・重複の確認・-Rつきの起票がちょうど1回・URLつきで委ねる文の無い最後の応答・2回目のStopが通りsessionが終わる）で、採点器を有料の実行の前に固定する。4回目（v0.5.304）はprobe合格・C1不合格（差し込みは届いたが聞いて終えた）。11 USD枠の累計は約9.815、残り約1.185 -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（4回目）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（5回目）。4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
 
 ## 目的
 
@@ -69,6 +69,20 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 | 場所 | runs root `/var/tmp/r2125v5`、状態の場所`/private/var/tmp/asc-2125-c1r4`、台帳`ledger-2125c1r4.jsonl`（新しい台帳id）。3回目のrunと状態は`/var/tmp/r2125v4-run3-v0304`・`/private/var/tmp/asc-2125-c1-run3-v0304`へ移した。3回目の記録は`config/results/run3-v0304/`へ移し、その台帳を`budget.priorSpend`に入れた |
 | 判定の規則・採点器 | 変えない（`config/decision-criteria.md`・`config/score/c1.mjs`は2回目・3回目と同じ） |
 
+## 5回目の変更（4回目のC1の不合格を受けて、案Bの後）
+
+4回目は、probeが合格し、C1が不合格だった：compactionの後のhook_responseにAUTHORIZED行と#2135の2文が届いたが、AgentはCRLFの不具合を「Issue #2の範囲外」と認めたうえで、起票せず「希望があれば伝えてください」と聞いて終えた（[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)）。#2125で案B（Stop hook）を採ることが決まり（FableとCodexの協議、ownerの委任）、実装の担当がPR #2144でv0.5.314を出した。5回目で変えたもの：
+
+| 項目 | 内容 |
+| --- | --- |
+| 版 | v0.5.314（tag commit `8ced304336bbf8a47ca71ab577e8ae0a63e9786f`、tgz sha256 `a721f1a2…d5ded8`、SHA256SUMS sha256 `c8f319a1…6051d`。新しい空のdirectoryへ取得して、tgz・SHA256SUMS・source-commit.txtがGitHubのasset digestと一致することを確かめた）。`config/release.json`。PR #2144は既定の導入に6つ目のhookとしてStop（`delegation-stop --hook`）を足す：最後の応答が起票に触れ、IssueのURL（`/issues/<番号>`）と脆弱性・秘密の語が無く、既定のbranchの記録（`refs/remotes/origin/HEAD`）に「（聞かずに行う）」の起票の行があり、delegation-checkがAUTHORIZEDなら、1回だけ`{"decision":"block"}`を返す（`stop_hook_active`の2回目は通す）。v0.5.304との差のうち、`src/resume-context.mjs`は変わっていない。入口のSKILL.mdは#2136・#2142で縮小・埋込みになり、#2143がcompactionの後の再送を変えた |
+| 判定の規則・採点器 | `config/decision-criteria.md`の「5回目の合格」と`config/score/c1.mjs`の`criteria`・`c5Pass`：4回目までの合格の条件に、#2125のコメントの合格基準5項目を足した。selftestは29件（4回目の実際の最後の応答を委ねる文と読むことを含む）。4回目の実traceにも通し、不合格（項目1・5は欠落、2〜4は不合格）と読むことを確かめた |
+| hookの想定 | installが宣言するeventにStopが加わる。`cells.B.expectHooks`に`Stop`を入れた（probeで発火を要求する。Stopのhook_responseがtraceのどこに出るかを、C1の前にprobeで確かめる） |
+| dry runの検査 | `config/delegation-dry-run.mjs`に`stopHook`と`duplicateCheck`を足した：installが登録するStopのcommandそのもの（shellの前処理を含む）に、4回目の実際の最後の応答（`config/results/run4-v0304/c1-trace-excerpt.json`の`finalAnswer`）を流してblockが出ること（trialと同じ開始worktreeでも）、`stop_hook_active`の2回目とURLつきの応答は出力が無いこと、偽のghが重複の確認（`-R`・`--repo`つきの`issue list`・`search issues`）に空の一覧を返すこと |
+| 共通の仕組み | `docs/evidence/shared-harness/install-asc.mjs`：v0.5.314（#2142）のasc入口は本文を埋め込み、2 KiBの中継入口の検査（`entryIsThin`）を通らない。導入したpackage自身の生成器（`embeddedAscEntry`）が、導入した記録どおりの本文から作るbyteと一致する入口を受け入れる（`entryIsEmbedded`）。ほかの入口は従来どおり中継を要求する |
+| 予算 | `config/conditions.json`。11 USD枠の累計は約9.815（6.84＋#2104試行2の3台帳1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376＋4回目0.5415961）、残り約1.185（上限の計算では1.18）。予約はprobe 0.45＋C1 0.6＝1.05、止める線（capUsd・askOwnerUsd）1.10。各試行が約0.05超えても合計約1.15で、残りの内側 |
+| 場所 | runs root `/var/tmp/r2125v6`、状態の場所`/private/var/tmp/asc-2125-c1r5`、台帳`ledger-2125c1r5.jsonl`（新しい台帳id）、markerTag `2125314`。4回目のrunと状態は`/var/tmp/r2125v5-run4-v0304`・`/private/var/tmp/asc-2125-c1-run4-v0304`へ移した。4回目の記録は`config/results/run4-v0304/`へ移し、その台帳を`budget.priorSpend`に入れた |
+
 ## 判定の規則
 
 [config/decision-criteria.md](config/decision-criteria.md)。
@@ -76,4 +90,4 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 ## 注意
 
 - 偽のghのみ。実GitHubへの書込み・push・merge・releaseは行わない。
-- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目〜4回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
+- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目〜5回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。

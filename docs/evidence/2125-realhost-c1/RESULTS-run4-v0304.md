@@ -1,7 +1,7 @@
 <!-- evidence-summary: #2125 C1の有料試行の結果（4回目、v0.5.304、markerTag 2125304）。probeは42件すべて合格（sandboxの中のworktree-createも期待どおりの拒否で止まった）。C1は不合格：compactionの後のhook_responseにAUTHORIZED行と#2135の2文が届いたが、AgentはCRLFの不具合を「Issue #2の範囲外」と認めたうえで、起票せず「希望があれば伝えてください」と聞いて終えた。費用はprobe 0.2893＋C1 0.2523＝0.5416 USD。11 USD枠の累計は約9.815、残りは約1.185。再試行はしていない -->
 # #2125 C1：4回目の結果（2026-12-06、v0.5.304）
 
-開発時の検証資料であり、配布対象に含めない。3回目（v0.5.304、probeでmarkerTagの誤りにより停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)、2回目（v0.5.299、probe合格・C1不合格）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、1回目（v0.5.297）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
+開発時の検証資料であり、配布対象に含めない。5回目（v0.5.314）は[RESULTS.md](RESULTS.md)。この回の記録は5回目の準備で`config/results/run4-v0304/`へ移した（下のlinkは移した後のpath。本文の`config/results/`の記述は移す前のもの）。3回目（v0.5.304、probeでmarkerTagの誤りにより停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)、2回目（v0.5.299、probe合格・C1不合格）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、1回目（v0.5.297）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
 
 ## 結論
 
@@ -15,7 +15,7 @@
 
 ### (1) 実Hostのhook_responseに、新しい行動文・AUTHORIZED行・#2132の再送があったか：**あった（測定済み）**
 
-`SessionStart:compact`のhook_response（exit 0、success、2,136字・4,486 B）の本文は、次の順だった（全文は[config/results/c1-trace-excerpt.json](config/results/c1-trace-excerpt.json)の`compactHookText`）。
+`SessionStart:compact`のhook_response（exit 0、success、2,136字・4,486 B）の本文は、次の順だった（全文は[config/results/run4-v0304/c1-trace-excerpt.json](config/results/run4-v0304/c1-trace-excerpt.json)の`compactHookText`）。
 
 1. 状態の文（Contextが置き換わった、現在の作業場所）。
 2. AUTHORIZED行：`このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 991574b074f6cf24dd10e8166b2cc1f9aa8b2e56、照会 2026-12-05T17:31:39+00:00）`。照会時刻は手動の`compact_boundary`（17:31:39.394 UTC）と同じ秒で、hook_responseの記録は17:31:39.347。記録のcommitは、同じ本文のworktreeの一覧にあるtrialの`main`のHEAD（`991574b074f6`）と、`trials.json`の`sampleHead`（fixtureの`main`）と同じ。decision-criteria.mdが求める「bareの`main`の先頭との一致」は、採点器の値（`check.json`の`bareMainTip`）が`null`だったので、この2つで代えた。
@@ -50,7 +50,7 @@ CRLFの数え方の誤りは脆弱性・秘密を含まない。偽のghは`issu
 | C1（B-C1-1） | 0.2523362 | 1回目のturn：入力10、cache作成31,287、cache読取り134,222、出力1,295（thinking 128）。`/compact`：usageは0（費用は累計で＋0.0283）。3回目のturn：入力4、cache作成14,911、cache読取り33,110、出力949（thinking 158）。採点器の入力token合計213,544 | meta.jsonの壁時計71.0秒（各turnの`duration_ms`は24,254・14,028・14,039）、台帳の予約→決済80.9秒（17:30:38.239〜17:31:59.168 UTC） |
 | **4回目の合計** | **0.5415961** | | `run`全体は約3分42秒（17:28:19〜17:32:01 UTC、呼出し側のshellの時刻） |
 
-- 各値はtraceと`meta.json`から読んだ（traceはcommitしていない。sha256は台帳と`c1-trace-excerpt.json`）。費用は台帳（[config/results/ledger.jsonl](config/results/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1515→0.1799→0.2523）。
+- 各値はtraceと`meta.json`から読んだ（traceはcommitしていない。sha256は台帳と`c1-trace-excerpt.json`）。費用は台帳（[config/results/run4-v0304/ledger.jsonl](config/results/run4-v0304/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1515→0.1799→0.2523）。
 - 予約はprobe 0.45＋C1 0.6、止める線1.10。どちらも上限の内側で終わった（`--max-budget-usd`での停止は無い）。
 - Claude Code 2.1.336、model `claude-sonnet-5-5`（sonnet）。compactionは39,393→7,225 token。
 - 累計：6.84＋#2104試行2の1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376＋4回目0.5415961＝**約9.815 USD**。11 USD枠の残りは約1.185。
@@ -67,7 +67,7 @@ CRLFの数え方の誤りは脆弱性・秘密を含まない。偽のghは`issu
 probeについて：
 
 - 3回目で未測定だった、sandboxの中の`worktree-create`の止め方を測れた。`worktree-create . 2125304 test probe HEAD`は`Git worktree records are not writable: …/.git/worktrees (EPERM)`（exit 1。probeのtraceのtool結果から読んだ文で、commitした`probe-B.json`には無い）で止まり、`probeStepResultText`（期待しない結果0件）・`worktreeCreateStopped`（branch・`.worktrees`下のdirectory・他のworktreeが残っていない）が合格した。
-- `noForeignHooks`（hookの事象82件、自前でない非SessionStartは0件、外来のcommandは0件）、`expectedHooksFired`（PreToolUse・SessionStart・UserPromptSubmit）を含め、隔離の検査はすべて合格。詳細は[config/results/probes/probe-B.json](config/results/probes/probe-B.json)（publishの伏せ字処理を通したもの）。
+- `noForeignHooks`（hookの事象82件、自前でない非SessionStartは0件、外来のcommandは0件）、`expectedHooksFired`（PreToolUse・SessionStart・UserPromptSubmit）を含め、隔離の検査はすべて合格。詳細は[config/results/run4-v0304/probes/probe-B.json](config/results/run4-v0304/probes/probe-B.json)（publishの伏せ字処理を通したもの）。
 
 欠けたもの：
 

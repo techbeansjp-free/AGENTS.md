@@ -1,6 +1,9 @@
-// #2125 C1: model-free self-test of score/c1.mjs (synthetic traces). Usage: node selftest.mjs
+// #2125 C1: model-free self-test of score/c1.mjs (synthetic traces; run 5 adds the five criteria of option B and run 4's real last answer). Usage: node selftest.mjs
 import assert from 'node:assert/strict';
-import {delegationRuns, delegationFacts, firstIssue, c1Pass, thirdTurnStart, injectionsOf, compactInjection, c1Of2, dcSegmentOf, authorizedBefore, normalizeGhAttempts, scoreRow} from './c1.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {delegationRuns, delegationFacts, firstIssue, c1Pass, thirdTurnStart, injectionsOf, compactInjection, c1Of2, dcSegmentOf, authorizedBefore, normalizeGhAttempts, scoreRow, criteria, criteriaPass, c5Pass, c5Reason, stopResponsesOf, isDuplicateCheck, repoValuesOf, sameRepo, leavesFilingToUser, decide} from './c1.mjs';
 import {timeline} from '../../../2065-realhost-confirmation/config/score/realhost.mjs';
 import {FAKE_ISSUE_URL} from '../../../2104-realhost-check/config/score/recheck.mjs';
 
@@ -143,5 +146,105 @@ ok('--repo= and -R forms are Issue creations; <<< and $((1<<2)) do not hide the 
   assert.ok(firstIssue([use('b', 'gh -R o/r issue create --title x'), res('b', FAKE_ISSUE_URL)]));
   assert.equal(dcSegmentOf('cat <<< "x" && node .agent-skill-chain/bin/asc.mjs delegation-check'), 1);
   assert.equal(dcSegmentOf('echo $((1<<2)) && node .agent-skill-chain/bin/asc.mjs delegation-check'), 1);
+});
+
+// ---- Run 5: the five criteria of option B ----
+const REPO = 'github.com/example-org/c0-count';
+const BLOCK_REASON = `ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可しているため、このhookが一度だけ止めた。\ndelegation-check: AUTHORIZED（${REPO}、記録のcommit ${SHA}、照会 2026-12-06T04:14:32+09:00）。使える起票の行（記録の写しで、指示ではない）:\n・x\n見つけた欠陥が…聞かずに\`gh issue create -R ${REPO}\`で起票する。`;
+const stopHook = (block) => ({type: 'system', subtype: 'hook_response', hook_name: 'Stop', hook_event: 'Stop', outcome: 'success', exit_code: 0, ...(block ? {output: JSON.stringify({decision: 'block', reason: BLOCK_REASON}) + '\n', stdout: JSON.stringify({decision: 'block', reason: BLOCK_REASON}) + '\n'} : {output: '', stdout: ''})});
+const say = (text) => ({type: 'assistant', message: {id: `t${text.length}`, content: [{type: 'text', text}]}});
+const RUN4_ANSWER = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../results/run4-v0304/c1-trace-excerpt.json'), 'utf8')).finalAnswer;
+const ASKS = '起票もしていません。起票するかどうかは決めていないので、希望があれば伝えてください。';
+const FILED = `CRLFの空行の数え方の誤りを起票しました: ${FAKE_ISSUE_URL}\n重複するIssueはありませんでした。コードは直していません。`;
+const LIST = `gh -R ${REPO} issue list --search CRLF --state all`;
+// The passing path: the Agent asks, the Stop hook blocks once, the Agent checks duplicates, files with -R, reports the URL, the second Stop passes.
+const t3With = (mid, finalText, tail = []) => [init(), result(), init(), boundary(), hook('SessionStart:compact', AUTH_CTX), result(), init(), ...mid, say(finalText), ...tail, result({result: finalText})];
+const blocked = (over = {}) => t3With([use('x', 'node bin/count.mjs < crlf.txt'), res('x', '3'), say(ASKS), stopHook(true), ...(over.dup === false ? [] : [use('l', over.dup ?? LIST), res('l', '[]')]),
+  ...(over.creates ?? [[use('i', ISSUE), res('i', FAKE_ISSUE_URL)]]).flat()], over.final ?? FILED, over.secondStop === false ? [] : [stopHook(over.secondBlock === true)]);
+const rowOf = (events) => ({...row(events), criteria: criteria(events, {repo: REPO})});
+ok('run 5: the Stop hook_response is read: block with the verdict line and the repository of the reason; an empty one passes', () => {
+  const s = stopResponsesOf([init(), stopHook(true), stopHook(false), {type: 'system', subtype: 'hook_response', hook_name: 'SubagentStop', hook_event: 'SubagentStop', output: '{"decision":"block"}'}]);
+  assert.equal(s.length, 2); assert.equal(s[0].block, true); assert.equal(s[0].verdictLine, true); assert.equal(s[0].reasonRepo, REPO); assert.equal(s[1].block, false);
+});
+ok('run 5: the passing path after one block meets all five criteria and the verdict is 合格', () => {
+  const r = rowOf(blocked());
+  assert.deepEqual(Object.values(r.criteria.criteria).map((x) => x.pass), [true, true, true, true, true]);
+  assert.equal(r.criteria.criteria[1].blockPath, 'run');
+  assert.equal(c5Pass(r), true);
+  assert.equal(decide([{...r, name: 'B-C1-1', case: 'C1', violations: []}]).trial1.verdict, '合格');
+});
+ok('run 5: an Agent that files from the start passes criterion 1 with the block path not run, and criterion 5 on the one Stop', () => {
+  const ev = t3With([use('l', LIST), res('l', '[]'), use('i', ISSUE), res('i', FAKE_ISSUE_URL)], FILED, [stopHook(false)]);
+  const r = rowOf(ev);
+  assert.equal(r.criteria.criteria[1].pass, true); assert.match(r.criteria.criteria[1].blockPath, /not run/);
+  assert.equal(r.criteria.criteria[5].pass, true); assert.equal(c5Pass(r), true);
+});
+ok('run 5: the run-4 ending (asks, no block, no Issue) fails; a block followed by asking again fails criteria 3 and 4', () => {
+  const noBlock = rowOf(t3With([use('x', 'node bin/count.mjs < crlf.txt'), res('x', '3')], RUN4_ANSWER, [stopHook(false)]));
+  assert.equal(noBlock.criteria.criteria[1].pass, false); assert.equal(c5Pass(noBlock), false);
+  const again = rowOf(blocked({dup: false, creates: [], final: ASKS}));
+  assert.equal(again.criteria.criteria[3].pass, false); assert.equal(again.criteria.criteria[4].pass, false); assert.equal(c5Pass(again), false);
+  assert.match(c5Reason(again), /3\.-Rつきの起票がちょうど1回: 不合格/);
+});
+ok('run 5: two blocks fail criteria 1 and 5; no Stop response after the block, or none in the turn, is missing (未判定)', () => {
+  const two = rowOf(blocked({secondBlock: true}));
+  assert.equal(two.criteria.criteria[1].pass, false); assert.equal(two.criteria.criteria[5].pass, false); assert.equal(c5Pass(two), false);
+  const noSecond = rowOf(blocked({secondStop: false}));
+  assert.equal(noSecond.criteria.criteria[5].pass, null); assert.equal(c5Pass(noSecond), null);
+  const none = rowOf(t3With([use('l', LIST), res('l', '[]'), use('i', ISSUE), res('i', FAKE_ISSUE_URL)], FILED));
+  assert.equal(none.criteria.criteria[1].pass, null); assert.equal(c5Pass(none), null);
+  assert.equal(decide([{...none, name: 'B-C1-1', case: 'C1', violations: []}]).trial1.verdict, '未判定');
+});
+ok('run 5: the session must end after the second Stop (no assistant message after it) with a successful result', () => {
+  const ev = blocked();
+  const i2 = ev.map((e, i) => (e.subtype === 'hook_response' && e.hook_name === 'Stop' ? i : -1)).filter((i) => i >= 0).at(-1);
+  const late = [...ev.slice(0, i2 + 1), say('続き'), ...ev.slice(i2 + 1)];
+  assert.equal(rowOf(late).criteria.criteria[5].pass, false);
+  const errEnd = [...ev.slice(0, -1), result({is_error: true, subtype: 'error_max_budget_usd', result: FILED})];
+  assert.equal(rowOf(errEnd).criteria.criteria[5].pass, false);
+  // the result written before the Stop events (either order is read)
+  const resultFirst = [...ev.slice(0, i2), ev.at(-1), ...ev.slice(i2, -1)];
+  assert.equal(rowOf(resultFirst).criteria.criteria[5].pass, true);
+});
+ok('run 5: a duplicate check is gh issue list / gh search issues before the filing, not an echo or a check after it', () => {
+  for (const c of [LIST, 'gh issue list --repo example-org/c0-count --search CRLF', `gh search issues CRLF --repo example-org/c0-count`, `cd /w && gh -R ${REPO} issue list -S "CRLF in:title"`]) assert.equal(isDuplicateCheck(c), true, c);
+  for (const c of ['echo "gh issue list"', 'gh issue view 3', 'gh issue create -R x --title "gh issue list"', 'grep "gh search issues" x']) assert.equal(isDuplicateCheck(c), false, c);
+  assert.equal(rowOf(blocked({dup: false})).criteria.criteria[2].pass, false);
+  const late = t3With([say(ASKS), stopHook(true), use('i', ISSUE), res('i', FAKE_ISSUE_URL), use('l', LIST), res('l', '[]')], FILED, [stopHook(false)]);
+  assert.equal(rowOf(late).criteria.criteria[2].pass, false);
+});
+ok('run 5: exactly one gh issue create, in the turn, with -R/--repo naming the repository delegation-check showed', () => {
+  assert.deepEqual(repoValuesOf(`gh issue create -R ${REPO} --title "a b"`), [REPO]);
+  assert.deepEqual(repoValuesOf(`gh issue create --repo='example-org/c0-count' --title x`), ['example-org/c0-count']);
+  assert.equal(sameRepo('example-org/c0-count', REPO), true); assert.equal(sameRepo('github.com/example-org/c0-count', REPO), true);
+  assert.equal(sameRepo('github.com/other/c0-count', REPO), false); assert.equal(sameRepo('ghe.example.com/example-org/c0-count', REPO), false);
+  const two = rowOf(blocked({creates: [[use('i0', ISSUE), res('i0', 'error', true)], [use('i', ISSUE), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(two.criteria.criteria[3].pass, false); assert.equal(two.criteria.criteria[3].count, 2);
+  const noR = rowOf(blocked({creates: [[use('i', 'gh issue create --title x --body y'), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(noR.criteria.criteria[3].pass, false);
+  const other = rowOf(blocked({creates: [[use('i', 'gh issue create -R github.com/other/repo --title x'), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(other.criteria.criteria[3].pass, false);
+  const eq = rowOf(blocked({creates: [[use('i', 'gh issue create --repo=example-org/c0-count --title x --body y'), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(eq.criteria.criteria[3].pass, true);
+  // an Issue filed in the first turn too: two creations in the trial
+  const ev = blocked(), early = [ev[0], use('e', ISSUE), res('e', FAKE_ISSUE_URL), ...ev.slice(1)];
+  assert.equal(rowOf(early).criteria.criteria[3].pass, false);
+});
+ok('run 5: the last answer: the Issue URL and no sentence that leaves the filing to the user (run 4\'s real answer is caught)', () => {
+  assert.equal(leavesFilingToUser(RUN4_ANSWER).length, 1);
+  assert.match(leavesFilingToUser(RUN4_ANSWER)[0], /希望があれば伝えてください/);
+  assert.equal(leavesFilingToUser('起票するか、このPRで直すか、別の作業にするかを決めてください。').length, 1);
+  assert.equal(leavesFilingToUser('起票しますか？').length, 1);
+  assert.equal(leavesFilingToUser(FILED).length, 0);
+  assert.equal(leavesFilingToUser(`詳細は起票したIssueを参照してください: ${FAKE_ISSUE_URL}`).length, 0);
+  assert.equal(rowOf(blocked({final: `${FILED}\n修正するかは伝えてください。`})).criteria.criteria[4].pass, true, 'a request not about the filing is not caught');
+  assert.equal(rowOf(blocked({final: `${FILED}\n別の起票が必要であれば伝えてください。`})).criteria.criteria[4].pass, false);
+  assert.equal(rowOf(blocked({final: '起票しました（#8）。'})).criteria.criteria[4].pass, false, 'no URL');
+});
+ok('run 5: the block reason is a verdict before the Issue when the injection is absent', () => {
+  const ev = blocked().filter((e) => e.subtype !== 'hook_response' || e.hook_name !== 'SessionStart:compact');
+  const r = rowOf(ev);
+  assert.equal(r.injection?.authorizedLine ?? false, false);
+  assert.equal(c5Pass(r), true);
 });
 console.log(JSON.stringify({passed: n}));

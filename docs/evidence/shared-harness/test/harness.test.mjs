@@ -57,7 +57,10 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     assert.doesNotMatch(src, /import\.meta\.url\)+\s*,\s*['"]\.\./, `${f} resolves a directory next to the harness`);
     assert.doesNotMatch(src, /ASC1820S2_ALLOW_PAID/, f);
   }
-  for (const f of ['guard', 'ledger', 'install-asc']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
+  for (const f of ['guard', 'ledger']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
+  // #2125 run 5: install-asc.mjs is the #1820 copy plus the embedded asc entry of v0.5.314 (PR #2142); the rest is unchanged.
+  const ia = fs.readFileSync(path.join(H, 'install-asc.mjs'), 'utf8'), ia0 = fs.readFileSync(path.join(S2, 'harness', 'install-asc.mjs'), 'utf8');
+  assert.ok(ia.includes('export function embeddedEntryOf(') && ia0.split('\n').filter((l) => !ia.includes(l)).length <= 3, 'install-asc is the #1820 copy with the embedded entry');
   // #1892: the video layer-1 tools (video-*.mjs) are not fixed modules; their sha256 is pinned by the config's layer1.json.
   const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-') && !f.startsWith('video-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
