@@ -16,7 +16,8 @@ test('non-Git project assets install and update idempotently without creating re
  fs.mkdirSync(path.join(project,'.agent-skill-chain/project'),{recursive:true});fs.writeFileSync(path.join(project,'.agent-skill-chain/project/rules.md'),'owner');
  const options={packageRoot:pkg,apply:true,registerSkill:true};assert.equal(projectAssets(project,options).applied,true);assert(!fs.existsSync(path.join(project,'.git')));
  assert.equal(projectAssets(project,options).changes.length,0);
- fs.appendFileSync(path.join(pkg,'skills/asc/SKILL.md'),'\nUpdated\n');assert.equal(projectAssets(project,options).changes.length,2);
+ // #2092 stage 2: the registered asc entry carries the body, so it changes with the two copies.
+ fs.appendFileSync(path.join(pkg,'skills/asc/SKILL.md'),'\nUpdated\n');assert.equal(projectAssets(project,options).changes.length,3);
  const asset=path.join(project,'.agent-skill-chain/skills/asc/SKILL.md');fs.appendFileSync(asset,'\nOwner edit\n');fs.appendFileSync(path.join(pkg,'skills/asc/SKILL.md'),'\nAnother update\n');assert.equal(projectAssets(project,options).applied,false);
  assert.equal(fs.readFileSync(path.join(project,'.agent-skill-chain/project/rules.md'),'utf8'),'owner');assert(!fs.existsSync(path.join(project,'.git')));
 });
