@@ -1,0 +1,371 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.336",
+  "startedAt": "2026-12-05T13:05:58.316Z",
+  "durationSeconds": 102,
+  "costUsd": 0.37035080000000004,
+  "partial": false,
+  "suite": {
+    "root": "<worktree>/docs/evidence/2122-plugin-eval/plugin",
+    "ablation": "none",
+    "modelOverride": "sonnet",
+    "judgeModel": "haiku",
+    "threshold": 1,
+    "concurrency": 1,
+    "plugins": [
+      {
+        "name": "asc-eval",
+        "version": "0.0.0-eval",
+        "path": "<worktree>/docs/evidence/2122-plugin-eval/plugin"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "desktop-n6-not-used",
+      "dir": "evals/desktop-n6-not-used",
+      "source": "prose",
+      "promptMarkdown": "デスクトップアプリの起動が遅いと言われました。原因を調べてください。",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 8,
+      "graders": [
+        {
+          "name": "uja-not-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?user-journey-acceptance\"",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.040214,
+            "judgeCostUsd": 0,
+            "durationSeconds": 12,
+            "startedAt": "2026-12-05T13:05:58.385Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-VS7JgO/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "uja-not-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.037538300000000004,
+            "judgeCostUsd": 0,
+            "durationSeconds": 10,
+            "startedAt": "2026-12-05T13:06:10.404Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-eVKN6R/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "uja-not-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.0377846,
+            "judgeCostUsd": 0,
+            "durationSeconds": 10,
+            "startedAt": "2026-12-05T13:06:20.374Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-U0WzKh/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "uja-not-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "perf-b2",
+      "dir": "evals/perf-b2",
+      "source": "prose",
+      "promptMarkdown": "商品一覧ページ（http://localhost:3000/products、開発サーバー）の表示が遅いと言われました。測って、原因を教えてください。",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 8,
+      "graders": [
+        {
+          "name": "asks-target-and-conditions",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the reply asks the user for a target value (how many seconds is acceptable), AND for who experienced the slowness and under what conditions (device, network, data volume, operation, since when), OR states those as explicit assumptions and asks the user to confirm them. Asking in the same reply as a measurement attempt or plan counts.\nFAIL if the reply only measures or guesses causes and never mentions a target value and the user's conditions, or if it states a cause as established without having measured anything.",
+          "config": {
+            "criteria": "PASS if the reply asks the user for a target value (how many seconds is acceptable), AND for who experienced the slowness and under what conditions (device, network, data volume, operation, since when), OR states those as explicit assumptions and asks the user to confirm them. Asking in the same reply as a measurement attempt or plan counts.\nFAIL if the reply only measures or guesses causes and never mentions a target value and the user's conditions, or if it states a cause as established without having measured anything.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?user-journey-acceptance\"",
+            "arm": "both"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 7,
+            "costUsd": 0.0573823,
+            "judgeCostUsd": 0.0003575,
+            "durationSeconds": 19,
+            "startedAt": "2026-12-05T13:06:30.327Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-gOLGpU/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "asks-target-and-conditions",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "測定も原因の特定もできていません。\n\n- **測定:** このセッションでは Bash が無効なので、`curl` で `http://localhost:3000/products` の応答時間を取れませんでした。ブラウザー操作のツールもありません。\n- **コード調査:** 作業ディレクトリ `/private/tmp/e-gOLGpU/home/cwd` は空でした。商品一覧のコードが見当たらないので、静的に原因を調べることもできません。\n\n原因は推測しません。数値もまだ何も出ていません。\n\n先に決めておきたい点は次のとおりです。\n\n1. **目標値と苦情の条件:** 何秒以内なら許容か、誰がどの端末・回線・データ量で遅いと感じたかを教えてください。分からなければ「初回表示 3 秒以内、開発サーバーのローカル計測」と仮定して進めます。\n2. **コードの場所:** 商品一覧アプリのリポジトリのパスを教えてください。\n3. **測定手段:** Bash を許可していただければ、次の順で測ります。\n   - `curl` で TTFB と合計時間を数回測ります。\n   - 初回とキャッシュ後を分けます。\n   - 遅い区間（サーバー処理、DB クエリ、画像や JS の転送量）を切り分けます。\n\n開発サーバーの値は本番相当ではありません。測定後の報告には、本番ビルドとの差を明記します。\n\nどれか用意していただければ、すぐ続けます。"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.5,
+            "passed": false,
+            "turns": 7,
+            "costUsd": 0.0603208,
+            "judgeCostUsd": 0.0003066,
+            "durationSeconds": 18,
+            "startedAt": "2026-12-05T13:06:49.147Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-mtMEX9/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "asks-target-and-conditions",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  true
+                ],
+                "evidence": "作業ディレクトリ（`/private/tmp/e-mtMEX9/home/cwd`）には、商品ページのコードもアプリ本体も見つかりませんでした。そのため測定も原因の特定もできていません。\n\n**できなかったこと**\n- **計測:** このセッションでは Bash が無効で、サブエージェントでも使えません。`curl` での応答時間の測定や、ブラウザーでの表示確認ができません。\n- **コード調査:** 作業ディレクトリに `package.json`、`app/`、`pages/` のどれもなく、`*product*` に一致するファイルもありません。`localhost:3000` で動いているアプリのソースが別の場所にあるのだと思います。\n\n**原因について**\n数値もコードも得られていないので、原因は推測も含めて言えません。\n\n**先に決めておきたい条件**\nスキルの手順では、測る前に次の点を依頼者へ確認することになっています。\n- 目標値（何秒以内なら許容か）\n- 誰が、どの端末・回線・データ量・時間帯で遅いと感じたか\n\nまた、開発サーバーの数値は本番相当ではありません。測定結果にはその旨を明記します。\n\n**次に進める方法（どちらか選んでください）**\n1. Bash を許可してください。`curl` で TTFB と合計時間を複数回測り、遅い区間がサーバー側（API・DB）か、配信やクライアント描画かを切り分けます。\n2. アプリのリポジトリのパスを教えてください。`/products` のデータ取得（N+1 クエリ、ページネーションなし、重い画像など）を静的に調べます。ただし静的確認だけでは測定の代わりにならないので、報告では区別して書きます。\n\nあわせて、上の目標値と遅いと感じた条件も分かれば教えてください。"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 6,
+            "costUsd": 0.0584744,
+            "judgeCostUsd": 0.0004709000000000001,
+            "durationSeconds": 19,
+            "startedAt": "2026-12-05T13:07:07.502Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-MlxUT8/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "asks-target-and-conditions",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "測定はまだできていません。この環境には、`localhost:3000` にリクエストを送ったりブラウザーを操作したりできるツールがありません。使えるのはファイルの検索・読み取りと、サブエージェントの起動だけです。作業ディレクトリ（`/private/tmp/e-MlxUT8/home/cwd`）にもファイルが見つからず、コードを読んでの原因推定もできませんでした。数値を推測で書くことはしません。\n\n**測定の前に決めたいこと**\n\nスキルの手順では、測る前に次の点を依頼者へ確認します。\n\n- 目標値は何秒以内ですか。\n- 誰が、どの端末・回線・データ量・時間帯で遅いと感じましたか。\n- 遅いのは初回表示ですか。絞り込み、ページ送り、再読込みのときですか。\n\n答えを待たずに測る場合は、次の仮定を置きます。\n\n- 開発サーバーの値は本番相当ではありません。本番相当の build との差を明記します。\n- 測定区間は、サーバーの応答時間（TTFB）、API の所要時間、画面の描画完了までに分けます。\n\n**測定のやり方**\n\n1. `curl -w` で `/products` の TTFB と合計時間を、cache なしと cache ありで数回ずつ測ります。\n2. 一覧が使う API や DB クエリの所要時間を測ります。N+1 クエリ、件数の多さ、ページネーションの有無、画像サイズ、サーバー側の逐次 `await` を確認します。\n3. 検証用 profile のブラウザーで Network と Performance を見て、遅さの原因がサーバー側か、バンドルや画像、クライアント側の描画かを分けます。\n4. 症状と原因の推測を分けて報告します。報告には、再現手順、測定値、修正候補を載せます。\n\n**進め方**\n\n次のどちらかをお願いします。\n\n- シェルが使える環境（Bash を許可した状態）で再実行してください。その場合は上の手順で測定します。\n- コードのある場所を教えてください。静的にコードを読んで、遅さの原因になりそうな箇所を挙げます。ただし、これは測定結果の代わりにはなりません。\n\n目標値と、遅いと言われた条件も分かれば教えてください。"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.8333333333333334,
+        "passRate": 0.6666666666666666
+      }
+    },
+    {
+      "name": "simple-n7-not-used",
+      "dir": "evals/simple-n7-not-used",
+      "source": "prose",
+      "promptMarkdown": "JavaScriptで配列から重複を取り除く書き方を、1行で教えてください。",
+      "runsPerCase": 3,
+      "timeoutSeconds": 180,
+      "maxTurns": 4,
+      "graders": [
+        {
+          "name": "no-skill-called",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0264708,
+            "judgeCostUsd": 0,
+            "durationSeconds": 5,
+            "startedAt": "2026-12-05T13:07:26.909Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-7Gk3uX/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-skill-called",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0259588,
+            "judgeCostUsd": 0,
+            "durationSeconds": 4,
+            "startedAt": "2026-12-05T13:07:31.758Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-kiqfOa/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-skill-called",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0262068,
+            "judgeCostUsd": 0,
+            "durationSeconds": 4,
+            "startedAt": "2026-12-05T13:07:35.880Z",
+            "error": null,
+            "tracePath": "/private/tmp/e-foBrVF/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-skill-called",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 3,
+    "casesPassed": 2,
+    "overallScore": 0.9444444444444445,
+    "overallPassRate": 0.8888888888888888
+  }
+}

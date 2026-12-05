@@ -67,6 +67,20 @@ test('(b) the ASC start in Bash: paths from --path (also --path=), no --path giv
  assert.deepEqual(bash('cd sub && node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" start "$PWD" --path=web/A.tsx --path docs/x.md').paths,['web/A.tsx','docs/x.md']);
  assert.deepEqual(bash('node .agent-skill-chain/bin/asc.mjs start .'),{trigger:'start',paths:[],unknown:true});
  assert.equal(bash('npx agent-skill-chain start . --path src/a.ts').trigger,'start');
+ // npm exec|x reaches the same bin (the reading is shared with the host-session launch, src/bash-writes.mjs ascCommandAt).
+ // Launcher options that take a value as the next word skip it (--package x, --import x), like their --opt=x form.
+ for(const c of ['npm exec --yes -- agent-skill-chain start . --path src/a.ts','npm exec agent-skill-chain --yes -- start . --path src/a.ts','npm x asc-v05 -- start . --path src/a.ts','npm exec agent-skill-chain -- start . --path src/a.ts','npm exec -p agent-skill-chain -- start . --path src/a.ts',
+  'npm exec --package agent-skill-chain -- asc-v05 start . --path src/a.ts','npm exec --package=agent-skill-chain -- asc-v05 start . --path src/a.ts',
+  'npx -p agent-skill-chain asc-v05 start . --path src/a.ts','node --import tsx bin/asc-v05.mjs start . --path src/a.ts','node -r ./x.cjs bin/asc.mjs start . --path src/a.ts'])
+  assert.deepEqual(bash(c).paths,['src/a.ts'],c);
+ // Without a `--` before the bin, npm keeps the options after the bin up to a `--` as its own: the CLI gets
+ // `start . src/a.ts` (measured with npm 10.5) and refuses it, as a start without --path; no path is recorded.
+ for(const c of ['npm exec agent-skill-chain start . --path src/a.ts','npm x asc-v05 start . --path src/a.ts','npm exec -p agent-skill-chain start . --path src/a.ts'])
+  assert.deepEqual(bash(c),{trigger:'start',paths:[],unknown:true},c);
+ // After a `--` before the bin, npm passes a later `--` to the bin, which does not take it for start: none is recorded
+ // (without a `--` before the bin, npm takes the one after it as the end of its own options: start, above).
+ for(const c of ['npm install agent-skill-chain start','npm exec other start . --path a','npm exec --yes -- agent-skill-chain -- start . --path src/a.ts',
+  'npm exec --package agent-skill-chain other start . --path a','npx agent-skill-chain -- start . --path src/a.ts'])assert.equal(bash(c).trigger,null,c);
  assert.equal(bash('asc-v05 start /w/.worktrees/x --path src/a.ts').trigger,'start');
  for(const c of ['node .agent-skill-chain/bin/asc.mjs --help','node .agent-skill-chain/bin/asc.mjs resume-context .','echo start','node other.mjs start . --path a'])
   assert.equal(bash(c).trigger,null,c);
