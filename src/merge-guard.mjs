@@ -5,7 +5,7 @@
  * - A value that reads the remote at run time (`$(gh pr view … headRefOid)`) is refused like a missing one; a plain
  *   variable is accepted (an empty one binds nothing, which the reason says). `--disable-auto` is not a merge.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
- * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/review.md as
+ * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
  *   not run; its corrected command gets the sections).
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
@@ -24,10 +24,11 @@ import {commands,commandWords,innerCode,switchedOff} from './external-change-gua
 import {guidanceOf} from './guidance-section.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
+export const GRANT='skills/asc/references/merge-grant.md';
 // Both sections are given whole (each under GUIDANCE_MAX_BYTES, held by a test).
 export const MERGE_SECTIONS=[
- {id:'merge-precheck',heading:'許可されたmergeの直前',file:REVIEW},
- {id:'merge-run',heading:'許可されたmergeの実行',file:REVIEW},
+ {id:'merge-precheck',heading:'許可されたmergeの直前',file:GRANT},
+ {id:'merge-run',heading:'許可されたmergeの実行',file:GRANT},
 ];
 // A Bash command without both words cannot hold `gh pr merge` (checked before lexing).
 const HINT=/\bgh\b[\s\S]*\bmerge\b/;
@@ -92,7 +93,7 @@ export function mergeCalls(command,depth=0){
 }
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
-const SECTION_NOTE=`（${REVIEW}の「許可されたmergeの直前」「許可されたmergeの実行」）`;
+const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可されたmergeの実行」）`;
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。\`merge-check\`で照合した完全HEAD（40桁）を付けて実行し直す${SECTION_NOTE}。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値が完全なcommit ID（40桁または64桁の16進）ではない。\`merge-check\`で照合した完全HEADを付けて実行し直す${SECTION_NOTE}。`,

@@ -2,7 +2,7 @@
 
 この手順は、許可された提出PRのmerge完了後に毎回行う。開発途中のローカル統合やPR作成までの依頼には適用しない。実際のマージ先を確認し、未完了の別Issue・未保存成果を保護する。
 
-許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して（GitHubでは`merge-check --after-merge`。[mergeの実行](review.md#許可されたmergeの実行)）同期と整理まで行う。`main`やdefault branchに固定しない。`develop`等へのPRならそのbranchが対象。PR作成までの依頼ではmergeせず、この処理はmerge確認後に限る。開発途中のローカルmerge・cherry-pickは提出PRのmergeではなく、この同期・整理の契機にしない。複数の作業branchをまとめた統合branchの提出PRなら、そのmergeを、含まれる作業branchと前の統合branchのworktreeを整理する契機にする。Git未管理の作業には適用しない。
+許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して（GitHubでは`merge-check --after-merge`。[mergeの実行](merge-grant.md#許可されたmergeの実行)）同期と整理まで行う。`main`やdefault branchに固定しない。`develop`等へのPRならそのbranchが対象。PR作成までの依頼ではmergeせず、この処理はmerge確認後に限る。開発途中のローカルmerge・cherry-pickは提出PRのmergeではなく、この同期・整理の契機にしない。複数の作業branchをまとめた統合branchの提出PRなら、そのmergeを、含まれる作業branchと前の統合branchのworktreeを整理する契機にする。Git未管理の作業には適用しない。
 
 mergeが本番への反映を起動した場合は、反映の状態・ログ・metric等の読取りで分かる範囲で、反映された版と新しい異常を確かめて報告する。本番への書込み・操作はしない。反映が終わっていなければ待たずに、未確認として確かめ方を報告に添える。
 

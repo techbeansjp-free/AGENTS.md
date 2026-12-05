@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 
 /**
- * Read-only merge check (#2003 K1; skills/asc/references/review.md「許可されたmergeの直前」, post-merge.md).
+ * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
  * It reads GitHub through `gh api` GET routes and read-only GraphQL queries only, never merges, updates a branch or
  * reruns CI, and is not a merge permission: the grant in the conversation stays the Agent's judgement (SKILL.md).
  * Every item that cannot be read, is pending or is missing fails; nothing unreadable is reported as absent.

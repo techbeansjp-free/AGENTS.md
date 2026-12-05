@@ -172,6 +172,7 @@
   "src/host-session.mjs",
   "src/session-rpc.mjs",
   "skills/asc/references/host-session.md",
+  "skills/asc/references/host-session-details.md",
   "skills/asc/references/review-request.md",
   "skills/asc/references/merge-grant.md",
   "skills/asc/references/project-rules.md",

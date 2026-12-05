@@ -255,7 +255,7 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
 // to the CLI, keep its fail-closed rule, and name only flags the CLI accepts.
 test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
  const read=p=>fs.readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
- const skill=read('skills/asc/SKILL.md'),grant=read('skills/asc/references/merge-grant.md'),review=read('skills/asc/references/review.md'),post=read('skills/asc/references/post-merge.md');
+ const skill=read('skills/asc/SKILL.md'),grant=read('skills/asc/references/merge-grant.md'),review=grant,post=read('skills/asc/references/post-merge.md');
  const help=spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout;
  for(const text of [skill,grant,review,post]){
   assert.doesNotMatch(text,/gh search issues|gh api graphql/);

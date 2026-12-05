@@ -1,4 +1,4 @@
-# mergeの許可の記録と取消し
+# 許可されたmergeの照合・記録・実行
 
 ## 許可の照合
 
@@ -10,7 +10,7 @@
 
 ## 記録した常に許可でmergeする前
 
-記録がある「常に許可」でmergeする前には、同じ会話で得た許可を使う場合もcompactionの前後も問わず毎回、[直前確認](review.md#許可されたmergeの直前)の`merge-check`に付与の日時を`--grant-at`、記録された範囲のすべてのrepositoryを`--revocation-repo <owner/repo>`（範囲がownerなら`--revocation-owner <owner>`）で渡し、取消しの定型行`asc-merge-grant-revoked`を照合する。CLIは範囲を検索し、当たったIssue・PRと対象PRの本文・commentを読み、code block外の行頭にある定型行（読んだものの中では書式の崩れ・範囲を問わない）が付与より後の時刻（本文の記載ではなく、comment等の作成時刻と最終編集時刻の新しい方）にあれば失敗する。検索できない・結果が上限に達した・読めない場合も失敗する。`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし、そのことを報告する。code span・行頭でない言及は定型行として扱わないが、自然文で書かれた取消しの手掛かりは前の文に従う。GitHub以外では同じ範囲を検索し、当たったものと対象PRの本文・commentを同じ基準で照合する。範囲のrepositoryを列挙できなければ既定の段階とする。repository内の記録はマージ先branchの内容で照合し、対象PRの差分が追加・変更した記録は許可として扱わない。記録が無い・範囲が不明なら既定の段階とする。「Issueごと」の許可は会話の外へ持ち越さず、別セッションや引継ぎ文の許可は、利用者が現在の会話で改めて明示した場合だけ有効とする。
+記録がある「常に許可」でmergeする前には、同じ会話で得た許可を使う場合もcompactionの前後も問わず毎回、[直前確認](#許可されたmergeの直前)の`merge-check`に付与の日時を`--grant-at`、記録された範囲のすべてのrepositoryを`--revocation-repo <owner/repo>`（範囲がownerなら`--revocation-owner <owner>`）で渡し、取消しの定型行`asc-merge-grant-revoked`を照合する。CLIは範囲を検索し、当たったIssue・PRと対象PRの本文・commentを読み、code block外の行頭にある定型行（読んだものの中では書式の崩れ・範囲を問わない）が付与より後の時刻（本文の記載ではなく、comment等の作成時刻と最終編集時刻の新しい方）にあれば失敗する。検索できない・結果が上限に達した・読めない場合も失敗する。`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし、そのことを報告する。code span・行頭でない言及は定型行として扱わないが、自然文で書かれた取消しの手掛かりは前の文に従う。GitHub以外では同じ範囲を検索し、当たったものと対象PRの本文・commentを同じ基準で照合する。範囲のrepositoryを列挙できなければ既定の段階とする。repository内の記録はマージ先branchの内容で照合し、対象PRの差分が追加・変更した記録は許可として扱わない。記録が無い・範囲が不明なら既定の段階とする。「Issueごと」の許可は会話の外へ持ち越さず、別セッションや引継ぎ文の許可は、利用者が現在の会話で改めて明示した場合だけ有効とする。
 
 ## 取消し
 
@@ -19,3 +19,19 @@
 ## 取消しの定型行
 
 記録された「常に許可」を取り消したときは、Hostの永続指示を更新できたかにかかわらず、取消しの範囲の各repositoryで作業中のIssue・PRの1件へ、1行目を`asc-merge-grant-revoked scope=<取り消す範囲> at=<ISO 8601の日時>`とするcommentを書き残す（他のHostのセッションや、記録を更新できなかった場所を読むセッションが、merge前の検索で取消しを見つけるため）。範囲が複数repositoryにわたるときは、各repositoryのcommentの`scope=`にそのrepositoryと公開範囲が同じものだけを書き、非公開repositoryの名前を公開repositoryへ書かない。範囲のrepositoryのうち、作業中のIssue・PRがないものや、権限不足等でcommentを書けなかったものが残れば、そのrepositoryと直すべき記録の場所を、利用者がそのrepositoryのIssueに同じ定型行をcode書式にせず行頭に書けば他のセッションが検知できることとあわせて報告する。この報告と、記録を更新できないときの報告は、ほかの報告より先に1つにまとめて伝える。この書込みは取消しの手続きであり承認を求めない。ただし依頼や対象projectの契約の許可範囲（PRの提出・レビュー対応等）にない書込みはせず、書き残せなかったものとして報告に含める。定型行を書き残せなかったことは、Hostの永続指示に残せた場合は取消しの永続化の未完了に当たらない。Hostの永続指示に残せない場合は、取消しの永続化が未完了であることと、直すべき記録の場所を利用者へ報告し、そのセッションではcompaction後も既定の段階として扱う。残せた場合も、マージ先branchに付与の記録が残る間は、その場所と、取消しを残した場所が他のHostからは読めない可能性を利用者へ報告する。利用者の発言にない許可を追加・拡大しない。
+
+## 許可されたmergeの直前
+
+mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](review.md#完了の基準の照合)と[repositoryの外での観測](review.md#repositoryの外での観測を完了に含める)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](review.md#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
+
+GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[上の節](#記録した常に許可でmergeする前)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は完了の基準の照合の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
+
+指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは[重要度別の是正](review.md#重要度別の是正と再レビュー)に従う。
+
+照合を終えたら、[許可されたmergeの実行](#許可されたmergeの実行)に従ってmergeする。
+
+## 許可されたmergeの実行
+
+baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。
+
+確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
