@@ -17,7 +17,7 @@ function fixture(t,selection={registerSkill:true,registerClaudeSkill:true}){
  const write=(name,bytes)=>{const file=path.join(work,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);};
  // The owner files the Claude Code install adds by default (read trigger, edit-time hook, spec hook) have their own uninstall tests
  // (test_project_read_trigger.mjs, test_project_edit_hook.mjs); these tests cover the managed assets.
- const options={packageRoot:pkg};assert.equal(projectAssets(work,{...options,...selection,noReadTrigger:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,apply:true}).applied,true);
+ const options={packageRoot:pkg};assert.equal(projectAssets(work,{...options,...selection,noReadTrigger:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,apply:true}).applied,true);
  const manifest=()=>JSON.parse(fs.readFileSync(path.join(work,record)));
  return {root,work,pkg,write,options,manifest};
 }

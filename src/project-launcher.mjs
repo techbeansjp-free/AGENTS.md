@@ -13,6 +13,8 @@ const notifyHook=process.argv.length===4&&process.argv[2]==='notify'&&process.ar
 const secretGuardHook=process.argv.length===4&&process.argv[2]==='secret-guard'&&process.argv[3]==='--hook';
 // The PostToolUse spec check (#2097) never blocks an edit: same in-process path, exit 0 on any error.
 const specCheckHook=process.argv.length===4&&process.argv[2]==='spec-check'&&process.argv[3]==='--hook';
+// The Stop hook (#2125) blocks only once on an AUTHORIZED filing left to the user; any error lets the stop happen.
+const delegationStopHook=process.argv.length===4&&process.argv[2]==='delegation-stop'&&process.argv[3]==='--hook';
 try {
  const location=fileURLToPath(import.meta.url);
  const pin=JSON.parse(fs.readFileSync(new URL('../runtime.json',import.meta.url),'utf8'));
@@ -36,10 +38,11 @@ try {
  if(editHook){const {runEditContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/edit-context.mjs')).href);await runEditContextHook(process.stdin);}
  else if(notifyHook){const {runNotifyHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/notify.mjs')).href);await runNotifyHook(process.stdin);}
  else if(specCheckHook){const {runSpecCheckHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/spec-check.mjs')).href);await runSpecCheckHook(process.stdin);}
+ else if(delegationStopHook){const {runDelegationStopHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/delegation-stop.mjs')).href);await runDelegationStopHook(process.stdin);}
  else if(secretGuardHook){const {runSecretGuardHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/secret-guard.mjs')).href);await runSecretGuardHook(process.stdin);}
  else{
  const result=spawnSync(process.execPath,[cli,...process.argv.slice(2)],{stdio:'inherit',env:process.env});
  if(result.error)throw result.error;
  process.exitCode=result.status ?? 1;
  }
-}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}
+}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}

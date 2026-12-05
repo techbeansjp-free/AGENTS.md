@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、確認待ち・入力待ちをOSの通知で知らせるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、確認待ち・入力待ちをOSの通知で知らせるhookと、委任の記録が許可した起票を利用者に委ねて終える応答を一度だけ止めるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[委任された起票を聞いて終える応答の停止](#委任された起票を聞いて終える応答を止める)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -433,7 +433,7 @@ hookの無いHost（Codex等）では、Agentが仕様書を書き換えた後�
 
 `project/`、利用者作成の仕様書、カスタム雛形、アプリコード、他worktree、Git indexは変更しない。新しい配布版からなくなった本体・本文・資料は自動削除せず`retained`に表示し、元の配布時hashを保持する。例外は、登録Hostの管理入口と、配布から外したと配布パッケージが列挙する旧ファイルで、どちらも配布からなくなり、記録した配布時hashから未変更の場合だけ自動削除する（差分表示にも`action: "delete"`で出る。編集済みなら競合として停止し削除しない）。同居する利用者ファイルやディレクトリを再帰削除しない。入口の削除で空になったディレクトリはGitの適用で取り除かれる場合がある。`retained`の資産が不要なら実ファイルの差分を確認して別途削除する。適用はcommit・pushを行わない。Git管理下ではGit差分でレビューし、必要ならその変更だけを戻せる。非Gitでは実ファイルの変更内容を確認し、復元が必要な場合は利用者が保持したバックアップを使用する。
 
-通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`・`spec-check`・`resume-context`・`secret-guard`・`notify`の各1項目を足す（CLAUDE.mdの読む契機の塊も同じ。どれも差分表示に出て、`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-read-trigger`で辞退できる。ある項目を辞退していても、別の項目は辞退とみなさない）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
+通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`・`spec-check`・`resume-context`・`secret-guard`・`notify`・`delegation-stop`の各1項目を足す（CLAUDE.mdの読む契機の塊も同じ。どれも差分表示に出て、`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`・`--no-read-trigger`で辞退できる。ある項目を辞退していても、別の項目は辞退とみなさない）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
 
 
 配布資産も前の候補へ戻す場合は、保持した旧tarballを新しい専用一時prefixへ導入してから、そのCLIで`project-assets <project-directory>`の差分を確認し、`--apply`する。利用者が編集した資産は差し戻し時も競合として停止する。本体・本文・資料のうち旧版にない資産は、旧版の配布から外したと列挙された旧ファイルを除き自動削除しない。このHost同期に対応したCLIなら、その版にない未編集の管理入口は差し戻しでも削除する。旧CLIの登録・削除挙動はその版のhelpと手順で確認する。CLIの再インストールだけでプロジェクト内の資産が戻ったとは扱わない。
@@ -816,6 +816,20 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
 merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。以前の版の`merge-guard --hook`は現在提供していないため、登録済みなら利用者の`.claude/settings.json`から手で外す。
+
+## 委任された起票を聞いて終える応答を止める
+
+委任の記録に「（聞かずに行う）」の起票の行があり、[`delegation-check`](#委任の記録を使えるか確かめるdelegation-check)が`AUTHORIZED`と答えても、Agentが「起票するかどうかは決めていないので、希望があれば伝えてください」のように、起票を利用者に委ねて応答を終えることがある。`delegation-stop --hook`は、そのような応答の終わり（Claude Codeの`Stop`）を一度だけ止め、照会の結果と行動をAgentへ返す。自分では起票しない。
+
+- **既定の登録**：Claude Codeを登録した利用先では、`project-assets --apply`が`.claude/settings.json`の`Stop`へ1項目を足す（差分表示に先に出る。`--no-delegation-stop-hook`で辞退でき、辞退・採用は記録して再提案しない。`uninstall`は未編集の項目を取り除く）。
+- **止める条件**：最後の応答（入力の`last_assistant_message`）が起票に触れ（`起票`・`Issue化`・`Issueを立てる`・`file an issue`・`open an issue`等。大文字小文字を問わない）、IssueのURL（`/issues/<番号>`）を含まず、脆弱性・秘密の語（`脆弱性`・`秘密`・`認証情報`・`password`・`credential`・`secret`等）を含まず、localのref（`refs/remotes/origin/HEAD`。fetchしない）の記録に「（聞かずに行う）」の起票の行があり、hookが実行した`delegation-check`が`AUTHORIZED`のときだけ止める。
+- **返す文**：止めた理由、照会の結果（repository・記録のcommit・照会の時刻）、使える起票の行（2行まで、各100字まで。省略したときは、起票の前に`delegation-check`で全文を読むこと）、起票先（`gh issue create -R <host>/<owner>/<repo>`）、「そのPRで直せない」の範囲、例外（会話での取消し・依頼が起票や外部への書込みを禁じた・既存のIssueと重複・脆弱性や秘密）に当たる・条件に当たらないなら起票せずに終えること、既に起票したならURLを添えて終えること、利用者がその回に起票の要否を尋ねたなら答えて終えること、重複を確かめてから起票しURLを報告に添えること。例の記録1行で約1.4 KB。
+- **一度だけ**：止めた後の2回目の終わり（入力の`stop_hook_active`が`true`）では止めない。
+- **費用**：応答の終わりごとに動く（利用者が`claude -p`で起動したsessionの終わりを含む。ASCの`host-session`はhookを無効にして起動するため、独立レビュー・協議では動かない）。登録するcommandは、入力に`起票`・`issue化`・`issueを`・`a issue`・`an issue`・`new issue`（JSONの`\uXXXX`の形を含む。`issue`は大文字小文字を問わない）のどれかがあり、`"stop_hook_active":true`が無い時だけNodeを起動する。起票を報告した応答・起票しないと決めた応答も、語では見分けずに一度止める（理由の文が、その場合はそのまま終えるよう示す）。`issue`と`化`・`を`の間の空白1つは認める。普通の応答ではshellの`case`だけで約0.01秒。候補の応答でも記録の無いrepositoryではNodeの起動とGitの読取り1回の約0.13秒。止める場合は`delegation-check`のfetchとGitHubの読取りが加わる（偽の`gh`で約0.7秒。実際のGitHubでは通信の分だけ長く、15秒で打ち切る）。
+- **止め方**：自分だけ止めるには、環境変数`ASC_DELEGATION_STOP=0`（`off`・`false`・`no`も可）をClaude Codeの起動前に設定する。全員で止めるには、その`Stop`の項目を取り除く。
+- **失敗時**：入力の誤り、Git・`gh`の失敗、時間切れ、`AUTHORIZED`以外の結果では、出力なしで終了コード0で終わり、応答はそのまま終わる（fail open）。
+
+Codexには対応しない。
 
 ## 取り消せない操作を確認つきにする
 

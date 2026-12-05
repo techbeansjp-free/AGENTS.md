@@ -33,7 +33,7 @@ function fixture(t){
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
 // The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -181,7 +181,7 @@ test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger ex
  const f=fixture(t);
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
  assert.notEqual(run('--register-claude-skill','--no-edit-hook','--no-edit-hook').status,0);
- const none=['--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-secret-guard-hook','--no-notify-hook','--no-read-trigger'];
+ const none=['--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-secret-guard-hook','--no-notify-hook','--no-delegation-stop-hook','--no-read-trigger'];
  assert.notEqual(run('--register-claude-skill','--apply','--no-read-trigger','--adopt-read-trigger',`claude-md@absent:${'0'.repeat(64)}`).status,0);
  const plan=JSON.parse(run('--register-claude-skill',...none).stdout);
  assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
