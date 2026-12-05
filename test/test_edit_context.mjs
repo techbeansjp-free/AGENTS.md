@@ -469,9 +469,23 @@ test('after compaction or /clear the once-per-session sections are given again; 
  const env={...process.env,TMPDIR:tmp,ASC_RESUME_RULES:'0',ASC_RESUME_DELEGATION_CHECK:'0'};
  const marker=sid=>{const dir=path.join(tmp,`asc-edit-context-${process.getuid?.()??'user'}`);fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const file=path.join(dir,createHash('sha256').update(sid).digest('hex').slice(0,32)+'.implementation');fs.writeFileSync(file,'');return file;};
+ const resume=(sid,source)=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',env,cwd:opts.dir,input:JSON.stringify({session_id:sid,source,cwd:opts.dir})});
  for(const [source,kept] of [['startup',true],['compact',false],['clear',false]]){
-  const file=marker('h');
-  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',env,cwd:opts.dir,input:JSON.stringify({session_id:'h',source,cwd:opts.dir})});
+  const file=marker('h');const r=resume('h',source);
   assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(file),kept,source);
+ }
+ // The once-only guidance of the other hooks (the review request at a host-session launch) comes again too.
+ const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --prompt-file p --output-dir o --diff-base main"}})}).stdout;
+ const request=out=>out.includes('このsessionで1回だけ');
+ assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
+ assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');
+ // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
+ if(process.platform!=='win32'){
+  const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);
+  fs.writeFileSync(path.join(real,own+'.implementation'),'');const linked=path.join(opts.dir,'linked');fs.symlinkSync(real,linked);
+  assert.equal(forgetGiven('l',{stateDir:linked}),0);assert(fs.existsSync(path.join(real,own+'.implementation')));
+  const dir=path.join(opts.dir,'withlink');fs.mkdirSync(dir,{mode:0o700});const target=path.join(opts.dir,'target');fs.writeFileSync(target,'keep');
+  fs.symlinkSync(target,path.join(dir,own+'.precheck'));fs.writeFileSync(path.join(dir,own+'.writing-facts'),'');
+  assert.equal(forgetGiven('l',{stateDir:dir}),1);assert(fs.lstatSync(path.join(dir,own+'.precheck')).isSymbolicLink());assert.equal(fs.readFileSync(target,'utf8'),'keep');
  }
 });

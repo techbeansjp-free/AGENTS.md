@@ -124,7 +124,7 @@ export function mergeGuidance(input,options={}){
 // --- The moments of a PR submission and of a review launch (guidance only) ---
 export const REQUEST='skills/asc/references/review-request.md';
 // Each section is given whole (under GUIDANCE_MAX_BYTES, held by a test); a lead names one block of a section.
-// once: given once per session (or subagent; options.once decides), else each time.
+// once: given once per session (or subagent; options.once decides; again after compaction or /clear), else each time.
 export const SUBMIT_SECTIONS=[
  {id:'submit-record',heading:'依頼文と提出',lead:'許可されたDraft PR提出とCI確認を行い',file:REQUEST},
  {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,note:'PR本文の欠けは`gh pr edit`で直す'},
