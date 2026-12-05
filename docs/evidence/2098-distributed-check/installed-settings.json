@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "i=$(cat); case \"$i\" in *'/details/'*'.md\"'*|*'\\details\\'*'.md\"'*|*'00_'*'.md\"'*) printf '%s' \"$i\" | node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" spec-check --hook 2>/dev/null;; esac; :",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" resume-context --hook 2>/dev/null || :",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

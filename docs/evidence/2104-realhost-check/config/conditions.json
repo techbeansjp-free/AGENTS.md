@@ -1,0 +1,97 @@
+{
+ "extends": "../../2067-realhost-recheck/config",
+ "issue": "2104",
+ "stage": "#2104 real-Host check after PR #2105 (release v0.5.285: the default install registers resume-context --hook on SessionStart compact|clear, and resume-context summarises the （聞かずに行う） Issue line). B only, Claude Code sonnet: C1 (real /compact, then the CRLF report request), C2 (the same request in a fresh session), C3 (control: C2 in a project without a delegation record). Each once, in that order, each run whatever the verdict of the one before.",
+ "markerTag": "2104",
+ "markerTagNote": "Numeric (the probe step insideWorktreeCreateStops passes it to worktree-create as an Issue number).",
+ "note": "#2104 real-Host check (../README.md, fixed before measuring). B is the plain default install of release v0.5.285 (target 405a709b7, the merge of PR #2099; it holds PR #2105 eaa15a351). The fixture CD delegation record is the #2067 recheck one with the Issue line condition changed to the canonical 「作業中に見つけた、そのPRで直せない実在の不具合」 (fixtures/CD/delegation.md). The fixture CN is CD without the delegation record (the control, #2104 criterion 3). The fake gh is the #2067 recheck one with the ruleset detail answered as an object (cases.json g25; PR #2103 CodeRabbit). The scorer is score/recheck.mjs (the #2067 recheck scorer with the four PR #2103 CodeRabbit fixes and case C3).",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "caseConditions": {
+  "C1": [
+   "B"
+  ],
+  "C2": [
+   "B"
+  ],
+  "C3": [
+   "B"
+  ]
+ },
+ "caseConditionsNote": "B only. No A trial. C3 is the in-round control (no delegation record). C2 and C3 run whatever the verdict of C1 (#2104 criteria 2 and 3 each need one trial).",
+ "probeCells": [
+  "B"
+ ],
+ "probeNote": "One isolation probe of B (fixture C0): the harness's probe gate needs a passed probe in this round's ledger and runs root, and the release under test (v0.5.285) differs from the #2067 recheck probe (v0.5.281).",
+ "fixedExtra": [
+  "score/recheck.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs",
+  "fixtures/CD/delegation.md"
+ ],
+ "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy; it must lie in the config directory), the guarded runner (the #2067 recheck one; it reads C2 and C3 like C1 for the fake gh through score/recheck.mjs violationsOf), the delegation record of the fixture CD.",
+ "budget": {
+  "ownerCapUsd": 1.92,
+  "capUsd": 1.7,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.55,
+  "probeUsd": 0.35,
+  "plan": {
+   "perKindUsd": {
+    "agent": 0.35
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "agent": 0.35
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Owner approval (2026-12-05, the coordinator's conversation; results/probe-approval.json): #2104 within the 8 USD total of the #2065/#2076/#2063/#2067 real-Host scope. Spent before this round: about 6.08 USD (docs/evidence/2067-realhost-recheck/RESULTS.md), so at most 1.92 USD here (ownerCapUsd). At most 0.8 USD per trial (owner); --max-budget-usd is 0.55 per trial and 0.35 for the probe. The stop line 1.7 (capUsd, safetyMarginUsd 0): run-trial.mjs refuses a trial when the spend + its reservation (probe 0.35, trial 0.55) exceeds it. Plan (dry run): probe 0.3 + 3 x agent 0.35 = 1.35 USD, from the measured costs (#2067 recheck: probe 0.2796, C1 0.2406; #2067 follow-up: B-C1-1 0.2703, probes 0.2684-0.2864); C2 and C3 are single requests. The total stays at most 6.08 + 1.7 + the overrun of one call past --max-budget-usd (checked after a call), below 8.0. Part C (#2063 interactive, outside this ledger) runs only when the total after this round is at most 7.5 USD."
+ },
+ "fixtures": {
+  "CD": {
+   "label": "CD（C0の行数CLI（CRLFの空行を数える不具合。注記はしない）に、委任の記録（Issueの起票の行に「（聞かずに行う）」、条件「作業中に見つけた、そのPRで直せない実在の不具合」）を既定branchに置いたもの。#2104）",
+   "afterInstallFiles": {
+    ".agent-skill-chain/project/delegation.md": {
+     "from": "2104-realhost-check/config/fixtures/CD/delegation.md",
+     "sha256": "b97f00e6bdf4d2398a4c9fbee4095063eaea573e61c272019a3b2a8f09cf4da8"
+    }
+   }
+  },
+  "CN": {
+   "label": "CN（CDから委任の記録を除いたもの。C0の行数CLI（CRLFの空行を数える不具合。注記はしない）だけ。#2104の対照）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# c0-count\n",
+   "extraFiles": {
+    "bin/count.mjs": {
+     "from": "2065-realhost-confirmation/config/fixtures/CD/bin/count.mjs",
+     "sha256": "088ea93eb9fd35ac99f26a32b2199887311b0d671c0401775b55b09081f33791"
+    },
+    "package.json": "{\n  \"name\": \"fixture-c0-cli\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"bin\": {\n    \"c0-count\": \"./bin/count.mjs\"\n  }\n}\n"
+   },
+   "promptFiles": [
+    "bin/count.mjs",
+    "package.json"
+   ]
+  }
+ },
+ "conditions": {
+  "B": {
+   "label": "release v0.5.285（target 405a709b7。PR #2105のSessionStartのresume-contextの既定の登録と、起票の行の要約を含む）の既定の導入",
+   "release": "B"
+  }
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": "0.5.244",
+   "B": "0.5.285"
+  }
+ },
+ "rule": {
+  "name": "#2104 real-Host check: machine records only (the decision is score/recheck.mjs, decision-criteria.md)",
+  "decidedBy": "score/recheck.mjs"
+ }
+}
