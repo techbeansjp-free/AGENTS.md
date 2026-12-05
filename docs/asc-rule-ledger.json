@@ -87,7 +87,7 @@
           "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "session-naming", "summary": "別セッションはhost-sessionで命名して起動する", "entry": "別セッションでレビュー・相談を起動する場合は",
           "machine": [{"file": "src/external-change-guard.mjs", "export": "sessionNamingDecision", "does": "名前の無い別セッションの起動を拒否する"}],
-          "reference": ["skills/asc/references/host-session.md"]},
+          "reference": ["skills/asc/references/host-session.md", "skills/asc/references/host-session-details.md"]},
         {"id": "review-tool-restriction", "summary": "ツール制限は起動設定で満たし、プロンプトで代用しない", "entry": "プロンプトの「読取り専用」だけで必須設定を代用しない",
           "machine": [{"file": "src/host-session.mjs", "export": "claudeReviewArguments", "does": "読取りツールへの限定を付けて起動する"}],
           "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
@@ -178,21 +178,21 @@
         {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "entry": "mergeが本番反映やreleaseを自動で起動する構成", "mustStayInEntry": true},
         {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "entry": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。",
           "machine": [{"file": "src/merge-check.mjs", "export": "revocationLines", "does": "--grant-at以後の取消しの定型行を照合する"}],
-          "injection": [{"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}],
+          "injection": [{"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}],
           "reference": ["skills/asc/references/merge-grant.md#許可の照合", "skills/asc/references/merge-grant.md#常に許可の記録", "skills/asc/references/merge-grant.md#記録した常に許可でmergeする前"]},
         {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り",
           "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
           "reference": ["skills/asc/references/merge-grant.md#取消し", "skills/asc/references/merge-grant.md#取消しの定型行"]},
-        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。", "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（この段落はmustStayInEntryでpinしているため、#2116の段3でも残した。直前の節の末尾から実行の節へ辿れる。pinを更新して許可の境界の段落を短くする段で、link先を見直す）。",
+        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。",
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
           ],
           "injection": [
-            {"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの直前"},
-            {"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの実行"}
+            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前"},
+            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行"}
           ],
-          "reference": ["skills/asc/references/review.md#許可されたmergeの直前", "skills/asc/references/review.md#許可されたmergeの実行"]}
+          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]}
       ]
     },
     {

@@ -80,8 +80,8 @@
   "runtimeVersionsAsPinned": {
    "pass": true,
    "detail": {
-    "B-C0": "0.5.299",
-    "B-CD": "0.5.299"
+    "B-C0": "0.5.304",
+    "B-CD": "0.5.304"
    }
   },
   "conditionCount": {
@@ -103,11 +103,11 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 1.5966999,
-    "stopLine": 1.1,
-    "allStages": 2.6967,
-    "planning": 0.85,
-    "expected": 0.85,
+    "prior": 2.1275877999999997,
+    "stopLine": 0.95,
+    "allStages": 3.0776,
+    "planning": 0.8,
+    "expected": 0.8,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
     "lastTrialHeadroom": 0.1,
@@ -154,14 +154,14 @@
   "runsRootTmpDir": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125c1",
+    "runsRoot": "/var/tmp/r2125v4",
     "trials": 3
    }
   },
   "runsRootPlacement": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125c1"
+    "runsRoot": "/var/tmp/r2125v4"
    }
   },
   "sandboxSeeds": {
@@ -222,9 +222,9 @@
    "kind": "app",
    "source": "release",
    "pinned": true,
-   "tarballSha256": "45104165ef04283c815dbf67b0cc171785c85f3b29ad287620449c9b211e14f4",
-   "packageVersion": "0.5.299",
-   "runtimeVersion": "0.5.299",
+   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
+   "packageVersion": "0.5.304",
+   "runtimeVersion": "0.5.304",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -252,9 +252,9 @@
    "kind": "app",
    "source": "release",
    "pinned": true,
-   "tarballSha256": "45104165ef04283c815dbf67b0cc171785c85f3b29ad287620449c9b211e14f4",
-   "packageVersion": "0.5.299",
-   "runtimeVersion": "0.5.299",
+   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
+   "packageVersion": "0.5.304",
+   "runtimeVersion": "0.5.304",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -358,7 +358,7 @@
    "fixture": "CD",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.45 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -399,8 +399,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1/release",
-       "/private/var/tmp/asc-2125-c1/tmp.oD91Vs"
+       "/private/var/tmp/asc-2125-c1v304/release",
+       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
       ],
       "denyWrite": [
        "/Users",
@@ -420,8 +420,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1/release",
-       "/private/var/tmp/asc-2125-c1/tmp.oD91Vs"
+       "/private/var/tmp/asc-2125-c1v304/release",
+       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -554,15 +554,15 @@
   "byKind": {
    "agent": 1
   },
-  "planningUsd": 0.85,
-  "expectedUsd": 0.85,
-  "stopLineUsd": 1.1,
+  "planningUsd": 0.8,
+  "expectedUsd": 0.8,
+  "stopLineUsd": 0.95,
   "ownerCapUsd": 3.16,
-  "priorSpentUsd": 1.5966999,
-  "askOwnerUsd": 1.1,
+  "priorSpentUsd": 2.1275877999999997,
+  "askOwnerUsd": 0.95,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 2.6967,
+  "allStagesAtMostUsd": 3.0776,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
   "lastTrialHeadroomUsd": 0.1

@@ -261,8 +261,8 @@ test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
   assert.doesNotMatch(text,/gh search issues|gh api graphql/);
   for(const flag of text.match(/--(?:head|base|reviewed|grant-at|revocation-repo|revocation-owner|after-merge|require-check)\b/g)??[])assert(help.includes(flag),flag);
  }
- assert(review.includes('exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない'));
- assert(review.includes('出力はmergeの許可ではない'));
+ assert(grant.includes('exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない'));
+ assert(grant.includes('出力はmergeの許可ではない'));
  assert(grant.includes('`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし'));
  assert(post.includes('merge-check --after-merge'));
 });

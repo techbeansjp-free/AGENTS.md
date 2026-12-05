@@ -6,23 +6,24 @@
 #   2. sh .../run-paid.sh.txt prepare       (0 USD: tarball by pinned sha256, dry run, delegation + hook dry run, fixation init)
 #      then commit results/fixation.json and results/dry-run.*, name the fixation commit in README.md, commit.
 #   3. an independent review of the plan (read-only Context), then the owner's approval in results/probe-approval.json.
-#   4. ASC2125C1_STATE=/private/var/tmp/asc-2125-c1 ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#   4. ASC2125C1_STATE=/private/var/tmp/asc-2125-c1v304 ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #        sh docs/evidence/2125-realhost-c1/config/run-paid.sh.txt run                                               (paid)
 #
 #   run = probe B (isolation, B-probe-1) -> probe-check must pass -> C1 (after a real /compact) -> score. The first non-pass stops it.
 #   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
-#   before each trial against budget.askOwnerUsd (1.05 = the stop line in run 2; 0.86 in run 1).  score (0 USD): collect + score only.
+#   before each trial against budget.askOwnerUsd (0.95 = the stop line in run 3; 1.10 in run 2; 0.86 in run 1).  score (0 USD): collect + score only.
 #
-# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1); the runs root is /var/tmp/r2125c1 (run 1 moved both to *-run1-v0297). The credential is
+# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1v304); the runs root is /var/tmp/r2125v4 (runs 1 and 2 used
+# /private/var/tmp/asc-2125-c1 and /var/tmp/r2125c1, moved to *-run1-v0297 and *-run2-v0299). The credential is
 # only read from the environment by run-trial.mjs; this script never prints it.
 set -eu
 cmd=${1:-}
 cfg=docs/evidence/2125-realhost-c1/config
 h=docs/evidence/shared-harness
-state=${ASC2125C1_STATE:-/private/var/tmp/asc-2125-c1}
-runs=/var/tmp/r2125c1
-# A new ledger and runs root for this line; the three #2104 trial-2 ledgers are pinned as budget.priorSpend (conditions.json).
-ledger=$state/ledger/ledger-2125c1.jsonl
+state=${ASC2125C1_STATE:-/private/var/tmp/asc-2125-c1v304}
+runs=/var/tmp/r2125v4
+# A new ledger and runs root for run 3; the three #2104 trial-2 ledgers and the ledgers of runs 1 and 2 are pinned as budget.priorSpend (conditions.json).
+ledger=$state/ledger/ledger-2125c1v304.jsonl
 [ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2125 C1 worktree" >&2; exit 2; }
 
 score() {

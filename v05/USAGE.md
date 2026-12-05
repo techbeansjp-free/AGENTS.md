@@ -498,7 +498,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 利用者はClaude Codeで`/migration-assurance`、Codexで`$migration-assurance`のように明示して依頼できる。自然言語からの自動選択はHostとモデルに依存する。認識されない場合は新しいセッションで登録先を確認し、共有本文のパスを明示して読ませる。登録だけで本文読込みや実作業の成功を保証しない。
 
-Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
+Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session-details.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
 未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`と`spec-check`の各1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。`edit-context`のhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)・[外部を変える操作の確認](#外部を変える操作を確認つきにする)・[名前の無い別セッションの拒否](#名前の無い別セッションの起動を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
@@ -749,7 +749,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - `--match-head-commit <完全なcommit ID>`が無い（値が空か、40桁・64桁の16進でない）ものは拒否（`permissionDecision: "deny"`）する。確かめた後に別のpushが入ったHEADをmergeしないためである。理由には、`merge-check`で照合した完全HEADを付けて実行し直す旨が入り、Agentはすぐに書き直して続けられる。値が変数（`"$HEAD"`等）・`$(git rev-parse HEAD)`等のものは、中身を読めないので付いているとみなす。ただし、値を実行時にremoteから取り直すもの（`$(…)`・backquoteの中で`gh`・`git ls-remote`・`curl`・`wget`を呼ぶもの、同じcommandでそれを代入した変数）は、merge時点のPRのHEADで確認したHEADではないので拒否する。変数は、別のBash呼出しで代入したものが引き継がれず空になり得て、空ならghは期待HEADなしでmergeする。hookからは空かを読めないため、`"${HEAD:?}"`のように空で止まる形で渡す（拒否の理由にもこの旨を入れる）。`$(git rev-parse HEAD)`等のlocalの値は受け付ける：手元で確かめたcommitを指し、PRのHEADと違えばghがmergeを拒否するので、拘束は失われない。
 - `--disable-auto`（自動mergeを外すだけでmergeしない）は判定せず、節も差し込まない。`-t`等の値を取るoptionの値は、`-h`・`--help`としては読まない。
 - `--admin`（branch保護・必須checkの迂回）は確認（`ask`）にする。同じcallで外部を変える操作の確認も当たるときは、理由を1つにまとめて示す。ASCの手順はこれを使わないが、利用者が迂回を求める場合があるため、拒否はしない。利用者が確かめられない実行（`claude -p`等）では実行されない。
-- 拒否しなかった`gh pr merge`（確認にしたものを含む）には、そのたびに`skills/asc/references/review.md`の「許可されたmergeの直前」「許可されたmergeの実行」の2節（見出しの行を含めて約4.2 KB。各節3,000 B以内であることを試験で確かめている）を`additionalContext`として差し込む。拒否したcallには理由だけを返し、書き直したcallで差し込む。
+- 拒否しなかった`gh pr merge`（確認にしたものを含む）には、そのたびに`skills/asc/references/merge-grant.md`の「許可されたmergeの直前」「許可されたmergeの実行」の2節（見出しの行を含めて約4.2 KB。各節3,000 B以内であることを試験で確かめている）を`additionalContext`として差し込む。拒否したcallには理由だけを返し、書き直したcallで差し込む。
 
 `&&`等でつないだcommand、`env`・`sudo`等の前置き、`gh -R <owner/repo> pr merge`、`bash -c`・`eval`・`$(…)`の中も読む。`gh pr view`等の別の操作と、引用符の中の文字だけでは判定しない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。mergeの許可そのものは判定しない（許可は利用者の明示による。`skills/asc/SKILL.md`の「許可されたmerge」）。aliasやshellの関数・scriptのfileの中の`gh pr merge`、commandの名前自体を変数や`$(…)`で作るもの、`gh api`でmergeの経路を直接呼ぶもの、Codexを親にしたsessionは対象外で、実機でも確かめていない。外すには、環境変数`ASC_MERGE_GUARD=0`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ。拒否・確認・差込みのすべてを外し、ほかの判定と案内は残る）。
 
@@ -938,4 +938,4 @@ Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 
-`host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順](../skills/asc/references/host-session.md)を参照してください。
+`host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順の詳細](../skills/asc/references/host-session-details.md)を参照してください。
