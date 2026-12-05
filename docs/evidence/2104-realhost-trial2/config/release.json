@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2104 trial 2. B is v0.5.288, the release that contains `asc delegation-check` (PR #2113). tag commit, asset sha256 verified locally against SHA256SUMS and the GitHub release asset.",
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.288",
+  "targetCommit": "605643831e7929f94c25294f5e7a8bab30a3cb39",
+  "asset": "agent-skill-chain-0.5.288.tgz",
+  "assetSha256": "13217b52930499a632a2be5775053b3a458b37914f6fa292654bb9241fe09f2b",
+  "sha256sums": "553d160446b9331223059fab172278bd0472cee05ec441cd5003a21798bcda54",
+  "verified": "2026-12-05: gh release download; local sha256 of the tgz equals SHA256SUMS and the expected value."
+ }
+}
