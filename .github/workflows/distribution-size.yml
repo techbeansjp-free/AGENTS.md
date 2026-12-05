@@ -33,4 +33,7 @@ jobs:
           if ! git show "$BASE_SHA:scripts/distribution-size.mjs" > "$script"; then
             echo "::notice::baseに配布物の大きさのscriptが無いため、表示しない"; exit 0
           fi
+          if ! grep -q -e '--root' "$script"; then
+            echo "::notice::baseのscriptが--rootに対応していないため、表示しない"; exit 0
+          fi
           node "$script" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA" --markdown --notice >> "$GITHUB_STEP_SUMMARY"

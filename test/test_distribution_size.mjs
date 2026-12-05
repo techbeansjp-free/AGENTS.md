@@ -77,10 +77,24 @@ test('--notice annotates growth, a trailing slash in files is normalized, and an
  assert.doesNotMatch(fallback.stdout,/\(base/);
 });
 
-test('the size workflow shows a script failure as a failed job instead of hiding it with continue-on-error',()=>{
+// Run the workflow step's shell with stub git/node to check which outcomes end the job successfully.
+function runStep({fetch=0,show='script --root',node=0}){
  const workflow=fs.readFileSync(fileURLToPath(new URL('../.github/workflows/distribution-size.yml',import.meta.url)),'utf8');
- assert.doesNotMatch(workflow,/continue-on-error/);
- // The known cases where the size cannot be measured still end successfully with a notice.
- assert.match(workflow,/::notice::PRのbaseを取得できない[^\n]*exit 0/);
- assert.match(workflow,/::notice::baseに配布物の大きさのscriptが無い[^\n]*exit 0/);
+ assert.doesNotMatch(workflow.replace(/^\s*#.*$/gm,''),/continue-on-error|\|\|\s*(true|exit 0|:)\s*$|set \+e/m);
+ const body=workflow.match(/\n {8}run: \|\n((?: {10}.*\n?)+)/)[1].replace(/^ {10}/gm,'');
+ const dir=tempDir('size-step-');
+ const bin=path.join(dir,'bin');fs.mkdirSync(bin);
+ const stub=(name,text)=>{fs.writeFileSync(path.join(bin,name),`#!/bin/sh\n${text}\n`);fs.chmodSync(path.join(bin,name),0o755);};
+ stub('git',`case "$1" in fetch) exit ${fetch};; show) ${show===null?'exit 128':`printf '%s\\n' '${show}'`};; esac`);
+ stub('node',`exit ${node}`);
+ fs.writeFileSync(path.join(dir,'step.sh'),body);
+ return spawnSync('bash',['-e',path.join(dir,'step.sh')],{encoding:'utf8',env:{...process.env,PATH:`${bin}:${process.env.PATH}`,BASE_SHA:'abc',RUNNER_TEMP:dir,GITHUB_WORKSPACE:dir,GITHUB_STEP_SUMMARY:path.join(dir,'summary.md')}});
+}
+
+test('the size workflow ends successfully only in the known cases and shows a script failure as a failed job',{skip:process.platform==='win32'&&'the workflow step runs on ubuntu with bash'},()=>{
+ assert.equal(runStep({}).status,0);
+ assert.equal(runStep({fetch:1}).status,0);
+ assert.equal(runStep({show:null}).status,0);
+ assert.equal(runStep({show:'old script'}).status,0);
+ assert.notEqual(runStep({node:1}).status,0);
 });
