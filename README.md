@@ -1,6 +1,6 @@
 # agent-skill-chain v0.5
 
-ASCがすること・既定で入るもの・外し方・利用者が決めることは[1枚の概要](v05/OVERVIEW.md)にまとめています。
+ASCがすること・既定で入るもの・外し方・利用者が決めることは[1枚の概要](https://github.com/techbeansjp-free/AGENTS.md/blob/main/v05/OVERVIEW.md)にまとめています。
 
 配布Skillには`asc`と、開発基盤・規約を整備・点検する[project-foundation](skills/project-foundation/SKILL.md)があります。`project-foundation`はASCの工程から独立して使え、Codex用は`project-assets --register-skill --apply`、Claude Code用は`project-assets --register-claude-skill --apply`で全配布SkillのHost入口を配置できます。Claude Codeでは、差分表示がCLAUDE.mdの末尾へASCを読む契機の文例を追記する案も示し、表示された値で承認（`--adopt-read-trigger <id>@<beforeSha256>:<blockSha256>`）した場合だけ追記します（[v0.5利用手順](v05/USAGE.md)）。検証高速化・移行・実操作受入・監査・技術調査・実行復旧・規約検査・サブエージェントのモデル選択・作業調整・レビュー是正のSkillも選べます（[目的別一覧](skills/README.md)）。
 

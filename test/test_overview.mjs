@@ -56,13 +56,16 @@ test('the overview stays about one page',()=>{
  assert.ok(bytes.length<=OVERVIEW_MAX_BYTES,`${OVERVIEW} is ${bytes.length} bytes (cap ${OVERVIEW_MAX_BYTES})`);
 });
 
-test('the overview is distributed, reached from README, its links resolve, and no Agent entry links it',()=>{
+// The overview lives in the repository, not in the package: package.json `files` is a protected quality contract, and
+// the page is for people deciding on or using ASC, who read it on GitHub. README (distributed) links it by its GitHub URL.
+const OVERVIEW_URL=`https://github.com/techbeansjp-free/AGENTS.md/blob/main/${OVERVIEW}`;
+test('the overview is reached from README by URL, its links resolve, it is not distributed, and no Agent entry links it',()=>{
  const inventory=new Set(JSON.parse(fs.readFileSync('src/runtime-files.json','utf8')));
- assert.ok(inventory.has(OVERVIEW)&&inventory.has('README.md'));
- assert.ok(fs.readFileSync('README.md','utf8').split('\n').slice(0,5).join('\n').includes(`](${OVERVIEW})`));
+ assert.ok(!inventory.has(OVERVIEW)&&inventory.has('README.md'));
+ assert.ok(fs.readFileSync('README.md','utf8').split('\n').slice(0,5).join('\n').includes(`](${OVERVIEW_URL})`));
  for(const [,target] of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)){
   const file=path.posix.normalize(path.posix.join('v05',target));
-  assert.ok(inventory.has(file),`${target} is not distributed`);
+  assert.ok(fs.existsSync(file),`${target} does not exist`);
  }
  const entries=['AGENTS.md','CLAUDE.md'];
  const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.posix.join(dir,e.name);if(e.isDirectory())walk(p);else if(p.endsWith('.md'))entries.push(p);}};

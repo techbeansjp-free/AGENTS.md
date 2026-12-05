@@ -14,7 +14,6 @@
   "files": [
     "package.json",
     "v05/README.md",
-    "v05/OVERVIEW.md",
     "v05/OWNER_APPROVAL.md",
     "v05/USAGE.md",
     "v05/MIGRATION_PLAN.md",
