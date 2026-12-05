@@ -1,6 +1,6 @@
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
- * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/review.md with every other
+ * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/merge-grant.md with every other
  * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0, and
  * fail-open.
  */

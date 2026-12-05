@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 
 /**
- * Read-only merge check (#2003 K1; skills/asc/references/review.md「許可されたmergeの直前」, post-merge.md).
+ * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
  * It reads GitHub through `gh api` GET routes and read-only GraphQL queries only, never merges, updates a branch or
  * reruns CI, and is not a merge permission: the grant in the conversation stays the Agent's judgement (SKILL.md).
  * Every item that cannot be read, is pending or is missing fails; nothing unreadable is reported as absent.
@@ -202,7 +202,7 @@ function checkReviewed(gh,repo,head,reviewed,base){
   if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
- return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (review.md)`,{chain});
+ return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
@@ -333,7 +333,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules)));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
-    return ok?item('upToDate','pass',`${head} contains ${base}`):item('upToDate',rules.strict?'fail':'info',`${head} does not contain ${base} (${c.status})${rules.strict?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (review.md)'}`);}));
+    return ok?item('upToDate','pass',`${head} contains ${base}`):item('upToDate',rules.strict?'fail':'info',`${head} does not contain ${base} (${c.status})${rules.strict?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`);}));
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
