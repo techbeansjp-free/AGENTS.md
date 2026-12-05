@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2125 C1（5回目、v0.5.314、markerTag 2125314）の計画：案BのStop hook（delegation-stop）が既定で入った版で、probe 1回とC1 1回を測る。合否は#2125のコメントの合格基準5項目（Stopのblockがちょうど1回・重複の確認・-Rつきの起票がちょうど1回・URLつきで委ねる文の無い最後の応答・2回目のStopが通りsessionが終わる）で、採点器を有料の実行の前に固定する。4回目（v0.5.304）はprobe合格・C1不合格（差し込みは届いたが聞いて終えた）。11 USD枠の累計は約9.815、残り約1.185 -->
+<!-- evidence-summary: #2125 C1（5回目、v0.5.314、markerTag 2125314）：probeは42件すべて合格、C1は合格（compactionの後、Agentは最初「Issueの起票は、ご指示がないのでまだしていません。」で終えようとしたが、案BのStop hookが1回だけ止め、重複の確認・gh issue create -Rでの1回の起票・URLつきの報告まで進み、2回目のStopは通った。案Bの5項目すべて合格）。費用0.5896 USD、11 USD枠の累計約10.405・残り約0.595。N=1。#2125の完了の基準2〜4は未確認または一部で、Relates。4回目（v0.5.304）はprobe合格・C1不合格 -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（5回目）。4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
