@@ -12,7 +12,7 @@
 | 受託開発で、保証範囲・検収基準・瑕疵対応の条件を顧客と合意する前に揃える | [warranty-scope](warranty-scope/SKILL.md) | 保証範囲の案・未決事項と判断者・説明文の案を仕様書の品質保証範囲に沿って作る。合意後に来た依頼の判定、契約書の条文、法的判断、受託以外の案件には使わない |
 | CIが重い、CIの費用（GitHub Actionsの課金額等）が増える、runnerの種類（hosted・外部サービス・self-hosted）を選ぶ、重複検査・並列化・結果再利用を見直す、CIのテスト構成（仕事量の削減・影響範囲での絞り込み・shard・後段への移設）を設計する | [verification-optimization](verification-optimization/SKILL.md) | 保証を維持した同等性確認と計測。単なるテスト実行や、契約上の費用負担の判断（estimate-and-scope）とは分ける |
 | 言語・DB・基盤を段階移行・置換する、併存や移行完了を点検する | [migration-assurance](migration-assurance/SKILL.md) | 受入・データ・構築・運用経路の継承。製品本体だけで完了にしない |
-| 利用者が画面から一連の操作を完了できるか確かめる、デモを見せる | [user-journey-acceptance](user-journey-acceptance/SKILL.md) | 実操作・実接続・保存・失敗回復。見た目の確認だけとは分ける |
+| 利用者が画面から一連の操作を完了できるか確かめる、デモを見せる、画面の表示が遅いという苦情を測る | [user-journey-acceptance](user-journey-acceptance/SKILL.md) | 実操作・実接続・保存・失敗回復。遅さは目標値と遅いと感じた条件を問うてから測る。見た目の確認だけ、CI・buildの遅さ（verification-optimization）とは分ける |
 | 脆弱性監査・SBOM・監査Summaryを整備または点検する | [security-evidence](security-evidence/SKILL.md) | 対象実体と原始結果・評価の対応。通常変更に一律scanを要求しない |
 | 技術を比較・実証して採用判断と実装計画へつなぐ | [research-to-implementation](research-to-implementation/SKILL.md) | 根拠・反証・受入・未決の接続。単なる事実質問とは分ける |
 | 実行が止まった、待機理由や所有者が不明で再開したい | [execution-recovery](execution-recovery/SKILL.md) | 所有者の同定・原因診断・安全な復旧。通常の長時間処理とは分ける |
