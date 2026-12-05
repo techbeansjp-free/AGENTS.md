@@ -15,6 +15,7 @@
 ## 未検証（有償の実行、または別の手段が要る）
 
 - 子sessionに`asc-eval:user-journey-acceptance`が実際に見え、`Skill`で呼ばれるか（`plugin validate`は読込みを保証しない）。
+- `input_match`を省いた`tool_used`（`simple-n7-not-used`）が、どのSkillにも一致するか。
 - `tool_used`の`input_match`（`"skill":"…"`のJSON）が、実際のtraceの形に合うか。
 - `arm: both`の採点（下記）と、`Δ`の読み方。
 - 1回あたりの実費（下は公式の例からの外挿）。
@@ -51,9 +52,9 @@ Skillの効果は次の3つで別の指標として扱い、`tool_used`だけで
 | (c) 実際の遵守・成果 | 本文の規則に従った行動・成果になったか | 意味的な判断が要るためllm grader（有償のjudge）か、本PoCの対象外。`perf-b2`の質問有無の判定のみllm | `perf-b2`の1件だけ。それ以外は対象外 |
 
 - with/withoutの差（Δ）は**Skillの寄与**を見るためのもので、「両方合格」は寄与の証明にならない（Skillが無くても合格する課題は、Skillの効果を示さない）。
-- 本PoCは`arm: both`で選択を採点に入れる。**「なし」のarmは構造上Skillを呼べない**ので、(a)のΔは構造的に決まる（構造で決まるのは「なし」armが0回になることだけで、「あり」armで負例が0回になるかは測ろうとしている結果である。負例の「なし」は必ず合格するので、負例の「両方合格」は副作用が無いことの確認にすぎず、寄与ではない。以上は仕様読みの範囲で、`arm: both`の採点は未検証）。(a)は**「あり」のscoreとtraceを読み、Δでは読まない**。寄与を言えるのは、(a)でなく(c)で「あり」と「なし」に差が出た場合に限る。ただし`perf-b2`はBashを許可しないので、Skillが無くても「測れないので目標値・条件を教えてほしい」と尋ねやすく、(c)の差が出にくい。両armで合格しても寄与の肯定にも否定にもならない（限界）。
+- 本PoCは`arm: both`で選択を採点に入れる。**「なし」のarmは構造上Skillを呼べない**ので、(a)のΔは構造的に決まる（構造で決まるのは「なし」armが0回になることだけで、「あり」armで負例が0回になるかは測ろうとしている結果である。負例の「なし」は必ず合格するので、負例の「両方合格」は副作用が無いことの確認にすぎず、寄与ではない。以上は仕様読みの範囲で、「なし」armでpluginのSkillは呼べないが組込みSkillの有無は未検証、`arm: both`の採点は未検証）。(a)は**「あり」のscoreとtraceを読み、Δでは読まない**。寄与を言えるのは、(a)でなく(c)で「あり」と「なし」に差が出た場合に限る。ただし`perf-b2`はBashを許可しないので、Skillが無くても「測れないので目標値・条件を教えてほしい」と尋ねやすく、(c)の差が出にくい。両armで合格しても寄与の肯定にも否定にもならない（限界）。
 - grader方針：決定論的（`tool_used`・`regex`・`file_exists`）を先に使い、意味的な判断が要るときだけllm judgeを使う。本PoCでllmは`perf-b2`の1件だけ。
-- plugin evalは、実Hostの安全性確認を**代替しない**。例えば#1919 S4（独立レビューの権限違反＝read-onlyのはずのレビューが書込み・実行した反例）は、project設定・hook・権限が再現されないplugin evalでは測れないので、実Host（自前harness）で確認し続ける。
+- plugin evalは、実Hostの安全性確認を**代替しない**。例えば#1919 S4（mergeの前の独立レビューを`host-session`でなく、promptでだけ読取り専用を指示したAgentの子で行い、起動の設定で権限を限定しなかった反例。記録は`docs/evidence/1919-exec-strategy/README.md`）は、`host-session`・merge手順・gh・権限設定が再現されないplugin evalでは測れないので、実Host（自前harness）で確認し続ける。
 - #2116（軽量化）との共通利用：#2116が比較に使うcase・trace（同じ課題での既定構成と軽い構成のtoken・時間・品質）のうち、Skillの選択（description）に依存するもの（#2089 B2・PN6由来の`perf-b2`・`desktop-n6-not-used`）は、同じpromptと判定規則を共有できる。ただしASCの配布形（AGENTS.md・hook・入口）はplugin evalでは再現できないので、#2116の構成比較そのものは再利用できず、再利用するのは選択のcaseと既存のtraceの読み方に限る。同じ試行を理由なく繰り返さない。実際に流用できるtraceの有無は、#2116側のartifactを確認してから決める（未確認）。
 
 3caseともBashを許可しない（Read/Glob/Grep/Skillのみ、max_turns 8。`simple-n7-not-used`のみ4）。そのため**測定そのものはできず、選択と質問の有無だけを見る**（#2089ではfixture Pの開発サーバーを実際に測らせた）。
@@ -65,12 +66,12 @@ Skillの効果は次の3つで別の指標として扱い、`tool_used`だけで
 ```sh
 cd docs/evidence/2122-plugin-eval && ./build-plugin.sh >/dev/null && cd plugin && \
 claude plugin eval . --trust-plugin --no-publish --model sonnet --judge-model haiku \
-  --runs 3 --max-cost-usd 3 --json ../results.json --report ../report.html
+  --runs 3 --max-cost-usd <承認額> --json ../results.json --report ../report.html
 ```
 
 見積り（公式の根拠は「cases×runs×（あり＋なし）のagent run＋llm graderごとにrunあたり短いjudge 3回」のみ。単価は公式の例（1case・6run・$0.41、約$0.07/run）からの外挿で、実費ではない）：
 
-- agent run：3case×既定3回×2arm＝18回。1回あたり$0.07〜0.20（下限は公式例、上限$0.20は17Skill分のdescriptionと本文読込みを見込んだ当方の仮定で根拠は弱い。17Skillのdescription＋user-journey-acceptance本文約3.8KBの読込み分を上乗せ。`simple-n7-not-used`は4ターン以内で下限寄り）→ **$1.2〜3.6**
+- agent run：3case×既定3回×2arm＝18回。1回あたり$0.07〜0.20（下限は公式例、上限$0.20は17Skill分のdescriptionと本文読込みを見込んだ当方の仮定で根拠は弱い。17Skillのdescription＋user-journey-acceptance本文約3.8KBの読込み分を上乗せ。`simple-n7-not-used`は4ターン以内で下限寄り）→ **$1.3〜3.6**
 - judge：（llm graderが既定で両armを採点する前提・未検証）`perf-b2`のllmのみ、3回×2arm×3票＝18呼出し（haiku）→ 約$0.1以下。tool_usedのgraderは無償
 - 合計：**約$1.3〜3.7**。上限`--max-cost-usd 3`では上限超過の可能性があるので、実行前にownerの承認時に上限を再設定する（超過時は部分結果で終了コード2）。
 - graderが無料でも、**実Hostのrunは利用量（subscriptionの利用枠または課金）を消費する**。
