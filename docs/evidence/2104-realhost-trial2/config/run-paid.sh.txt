@@ -25,7 +25,7 @@
 #     -> C3 (control, no record) -> score.
 #   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
 #   before each trial against budget.askOwnerUsd (0.75): at or above it guarded-run stops with the ask-owner exit.
-#   Single steps (same checks): run1 | run2 | run3 ; and  score  (0 USD: collect + score only).
+#   Single steps (same checks; run2 needs trial1 合格 and run3 needs trial2 合格 in results/check.json first): run1 | run2 | run3 ; and  score  (0 USD: collect + score only).
 #
 # State lives in $ASC2104T2_STATE (default /private/var/tmp/asc-2104-trial2); the runs root is /var/tmp/r2104t2. The credential is
 # only read from the environment by run-trial.mjs; this script never prints it.
@@ -112,8 +112,8 @@ run)
   unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID
   ;;
 run1) export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"; probe_and_c1; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID ;;
-run2) export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"; paid_checks; guarded B-C2-1; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID ;;
-run3) export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"; paid_checks; guarded B-C3-1; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID ;;
+run2) export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"; verdict_is_pass trial1; paid_checks; guarded B-C2-1; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID ;;
+run3) export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"; verdict_is_pass trial2; paid_checks; guarded B-C3-1; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID ;;
 score)
   export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
   score
