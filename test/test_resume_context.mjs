@@ -280,3 +280,133 @@ test('fences by marker and length, indented code and HTML comments are not items
  assert.equal(markedFiling(['<!-- note -->',`${item}<!-- hidden -->`].join('\r\n')).filing[0],'Issueの起票: 「例」');
  assert.equal(markedFiling(['   ```',item].join('\n')).filing.length,0,'up to three spaces still open a fence');
 });
+
+// The hook runs delegation-check itself when the record has a marked filing line. The clone's origin is configured as a
+// GitHub URL and rewritten (insteadOf, local config) to a local bare repository, and a fake gh on PATH answers the reads.
+const RECORD_PATH='.agent-skill-chain/project/delegation.md';
+const DELEGATED=['# 委任の記録','','付与者: owner／付与の日時: 2026-12-04T10:00:00+09:00／範囲: このrepository','',
+ '- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。'].join('\n');
+const gitEnv={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+function delegated(t,record=DELEGATED){
+ const root=fs.realpathSync(tempDir('asc-resume-delegation-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(cwd,...args)=>execFileSync('git',['-C',cwd,...args],{encoding:'utf8',env:gitEnv}).trim();
+ const seed=path.join(root,'seed'),bare=path.join(root,'remote.git'),work=path.join(root,'work'),url='https://github.com/example-org/sample.git';
+ fs.mkdirSync(seed);git(seed,'init','-q','-b','main');
+ if(record!==null){fs.mkdirSync(path.join(seed,path.dirname(RECORD_PATH)),{recursive:true});fs.writeFileSync(path.join(seed,RECORD_PATH),record);}
+ fs.writeFileSync(path.join(seed,'file'),'x');git(seed,'add','-A');git(seed,'commit','-qm','base');
+ execFileSync('git',['clone','-q','--bare',seed,bare],{env:gitEnv});
+ fs.mkdirSync(work);git(work,'init','-q','-b','topic');git(work,'remote','add','origin',url);git(work,'config',`url.${bare}.insteadOf`,url);
+ git(work,'fetch','-q','origin');git(work,'symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
+ const head=git(seed,'rev-parse','HEAD'),bin=path.join(root,'bin');fs.mkdirSync(bin);
+ // FAKE_GH: ok (protected by a ruleset), unprotected, slow (never answers), auth (not logged in). Each call is logged.
+ const log=path.join(root,'gh.log');
+ fs.writeFileSync(path.join(bin,'gh.mjs'),`import fs from 'node:fs';const a=process.argv.at(-1),mode=process.env.FAKE_GH;fs.appendFileSync(${JSON.stringify(log)},a+'\\n');
+if(mode==='slow')setInterval(()=>{},1000);
+else if(mode==='auth'){console.error('To get started with GitHub CLI, please run:  gh auth login');process.exit(4);}
+else if(a==='repos/example-org/sample')console.log(JSON.stringify({default_branch:'main'}));
+else if(a.endsWith('/branches/main'))console.log(JSON.stringify({protected:mode!=='unprotected',commit:{sha:${JSON.stringify(head)}}}));
+else if(a.includes('/rules/branches/main'))console.log(JSON.stringify([{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:1}}]));
+else if(a.endsWith('/rulesets/7'))console.log(JSON.stringify({id:7,enforcement:'active',current_user_can_bypass:'never'}));
+else process.exit(1);`);
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nexec "${process.execPath}" "${path.join(bin,'gh.mjs')}" "$@"\n`,{mode:0o755});
+ // A PATH with git and no gh, for "gh is not installed".
+ const nogh=path.join(root,'nogh');fs.mkdirSync(nogh);fs.symlinkSync(execFileSync('sh',['-c','command -v git'],{encoding:'utf8'}).trim(),path.join(nogh,'git'));
+ const calls=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean):[];
+ const hook=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
+  const started=Date.now();
+  const r=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}),cwd:path.dirname(cli),env:{...gitEnv,PATH:searchPath,FAKE_GH:mode,...extra},timeout:40000});
+  return {...r,ms:Date.now()-started};
+ };
+ return {root,work,head,hook,calls,nogh,git};
+}
+const AUTH=/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（example-org\/sample、記録のcommit ([0-9a-f]{40})、照会 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})）。/m;
+const FALLBACK=/^作業中に、そのPRで直せない実在の欠陥を見つけたら、聞いて終える前・報告して終える前に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を実行する。/m;
+const measured=[];
+const note=(name,r)=>measured.push(`${name}: ${r.ms} ms, ${Buffer.byteLength(r.stdout)} B`);
+test.after(()=>{if(measured.length)console.log(`resume-context hook (wall time, injected bytes):\n${measured.join('\n')}`);});
+
+test('with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear',{skip:process.platform==='win32'},t=>{
+ const {work,head,hook,calls,git}=delegated(t);
+ for(const source of ['startup','compact','clear']){
+  const r=hook(source);note(`AUTHORIZED ${source}`,r);
+  assert.equal(r.status,0,r.stderr);
+  const m=AUTH.exec(r.stdout);assert.ok(m,r.stdout);assert.equal(m[1],head);
+  assert.ok(Math.abs(Date.parse(m[2])-Date.now())<60000,'the query time is now, with its offset');
+  assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
+  assert.match(r.stdout,/聞かずにexample-org\/sampleへ起票し（ghに`-R example-org\/sample`を渡す）、報告にURLを添える。会話で利用者が取り消していれば使わない。/);
+  assert.match(r.stdout,/この結果はこのsessionの開始時のもので、merge等を許可しない。sessionが長く続いた後や記録が変わった後に起票するなら、先に`node \.agent-skill-chain\/bin\/asc\.mjs delegation-check`を再実行する。$/m);
+  assert.doesNotMatch(r.stdout,FALLBACK);
+  if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
+  assert.ok(r.ms<15000,`${r.ms} ms`);
+ }
+ const block=hook('startup').stdout;
+ assert.ok(Buffer.byteLength(block)<1300,`the startup block is short (${Buffer.byteLength(block)} B)`);
+ assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
+ assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
+});
+
+test('DENIED says in one line that the record does not authorize filing; ASC_RESUME_DELEGATION_CHECK=0 keeps the instruction without network',{skip:process.platform==='win32'},t=>{
+ const {hook,calls}=delegated(t);
+ for(const source of ['startup','compact','clear']){
+  const r=hook(source,{mode:'unprotected'});note(`DENIED ${source}`,r);
+  assert.equal(r.status,0,r.stderr);
+  const lines=r.stdout.split('\n').filter(l=>l.includes('委任'));
+  assert.equal(lines.length,1,r.stdout);
+  assert.match(lines[0],/^ASC 委任の確認: このhookがdelegation-checkを実行した結果はDENIED（既定branchの保護（直接pushの禁止・レビュー必須）を確かめられない。既定branchが保護されていない。照会 \d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}）。委任の記録は起票を許可しない。起票は既定どおり利用者に聞く。$/);
+  assert.doesNotMatch(r.stdout,/AUTHORIZED|・Issueの起票/);
+ }
+ const before=calls().length,off=hook('compact',{extra:{ASC_RESUME_DELEGATION_CHECK:'0'}});note('switched off compact',off);
+ assert.equal(off.status,0);assert.match(off.stdout,FALLBACK);assert.doesNotMatch(off.stdout,/委任の確認/);
+ assert.equal(calls().length,before,'no GitHub read when switched off');
+});
+
+test('UNKNOWN, gh missing or not logged in fall back to the instruction to run delegation-check, quickly and with exit 0',{skip:process.platform==='win32'},t=>{
+ const {hook,nogh}=delegated(t);
+ for(const [name,options] of [['gh not logged in',{mode:'auth'}],['gh missing',{path:nogh}]]){
+  for(const source of ['startup','compact','clear']){
+   const r=hook(source,options);note(`${name} ${source}`,r);
+   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.doesNotMatch(r.stdout,/委任の確認/);
+   assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
+   assert.ok(r.ms<10000,`${name} ${source}: ${r.ms} ms`);
+  }
+ }
+ // A malformed record line (no grantor) is DENIED by the check; a scope a machine cannot read is UNKNOWN: the fallback.
+ const unclear=delegated(t,DELEGATED.replace('範囲: このrepository','範囲: このrepository以外も'));
+ const u=unclear.hook('compact');note('UNKNOWN compact',u);assert.equal(u.status,0);assert.match(u.stdout,FALLBACK);
+});
+
+test('a gh that never answers is cut at the hook budget and falls back, well inside the Host hook timeout',{skip:process.platform==='win32'},t=>{
+ const {hook}=delegated(t);
+ const r=hook('compact',{mode:'slow'});note('slow gh compact',r);
+ assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.match(r.stdout,/現在の作業場所/);
+ assert.ok(r.ms>=14000&&r.ms<20000,`${r.ms} ms: the 15 s budget, not the Host's 30 s timeout`);
+});
+
+test('without a marked filing line (or without a record) the hook makes no network call and its output is unchanged',{skip:process.platform==='win32'},t=>{
+ for(const record of [null,'# 委任の記録\n- merge: 必須CIの全成功が条件。\n']){
+  const {hook,calls}=delegated(t,record);
+  for(const source of ['startup','compact','clear']){
+   const r=hook(source),off=hook(source,{extra:{ASC_RESUME_DELEGATION_CHECK:'0'}});note(`${record?'record without filing line':'no record'} ${source}`,r);
+   assert.equal(r.status,0);assert.equal(r.stdout,off.stdout,'same as without the check');
+   if(source==='startup')assert.equal(r.stdout,'');
+  }
+  assert.deepEqual(calls(),[],'gh is never called');
+ }
+});
+
+test('the verdict lines take only what a delegation-check result proves; anything else keeps the instruction',()=>{
+ const record='- Issueの起票（聞かずに行う）: 実在の不具合\n';
+ const git=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':record}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'};
+ const sha='a'.repeat(40),ok={verdict:'AUTHORIZED',repo:'o/r',commit:sha,lines:[{text:'Issueの起票: 「実在の不具合」',problems:[]},{text:'起票: 「別」',problems:['付与者が無い']}],reasons:[],protection:[]};
+ const text=resumeContext('/w',{git,source:'startup',check:()=>ok,now:()=>Date.parse('2026-12-05T07:30:00Z')});
+ assert.match(text,new RegExp(`記録のcommit ${sha}、照会 \\d{4}-\\d{2}-\\d{2}T`));
+ assert.match(text,/^・Issueの起票: 「実在の不具合」$/m);assert.doesNotMatch(text,/「別」/,'a line with problems is not offered');
+ const fallback=resumeContext('/w',{git,source:'startup'});
+ for(const result of [{...ok,verdict:'UNKNOWN'},{...ok,repo:'o/r;rm'},{...ok,commit:'HEAD'},{...ok,lines:[]},null,'AUTHORIZED']){
+  assert.equal(resumeContext('/w',{git,source:'startup',check:()=>result}),fallback,JSON.stringify(result));
+ }
+ assert.equal(resumeContext('/w',{git,source:'startup',check:()=>{throw Error('boom');}}),fallback,'a thrown error is the fallback');
+ // A record without a marked filing line never calls the check.
+ let called=0;resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:'- merge: 条件\n'}:git(cwd,args),check:()=>{called++;return ok;}});
+ assert.equal(called,0);
+});
