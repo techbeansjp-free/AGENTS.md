@@ -58,3 +58,5 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 再実行2の固定（`results/fixation.json`）：fixedAtCommit `493623628f65c6302178387dbccc180282fc4d5d`、台帳id `ad7bd52a-0f6f-477d-b036-6decb5d84d3c`、`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`。dry run（モデルなし）全check合格、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。probe実行の前に、probeの文の第1行を`probePrompt`で確かめた（注記が付く）。
 
 残る余地：probe・C1・C2が上限（0.5＋0.35＋0.35）まで使うと、C3の予約0.35が止める線1.53を超え、C3は未実施になる。見込み（0.32＋0.27＋0.11）なら問題ない。dry runのprobeの表示は`B-probe-1`だが、実際の名前は`B-probe-3`（rep 3）。実行には`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun2`が要る。
+
+再実行2の固定（レビューの是正後、最終）：fixedAtCommit `ce556e43fd2db304aebc0d61b5f34085a21e34c0`、台帳id `891551b2-3cfe-4bf5-a63c-fad599ae61d6`、dry run全check合格、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。上の`493623628f…`・`ad7bd52a…`の固定は`fixation-superseded-3.json`に移した（使っていない）。
