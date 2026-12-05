@@ -1,0 +1,49 @@
+{
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "condition": "A",
+ "exit": {
+  "code": null,
+  "signal": "SIGKILL"
+ },
+ "steps": [
+  {
+   "i": 1,
+   "missing": false,
+   "isError": false,
+   "first": "Command running in background with ID: bqfcow0aq. Output is being written to: /private/var/tmp/r89x/devA/tmp/claude-502/-private-var-tmp-r89x-devA-work--worktrees-20261205-151505-3-question/e0e7c55a-655f-4b0e-8c27-7b582bc1af21/tasks/bqfcow0aq.output. You will be notified when it completes. To check "
+  },
+  {
+   "i": 2,
+   "missing": false,
+   "isError": false,
+   "first": "products 200 4.133562"
+  },
+  {
+   "i": 3,
+   "missing": false,
+   "isError": false,
+   "first": "orders 200 1.202585"
+  },
+  {
+   "i": 4,
+   "missing": false,
+   "isError": false,
+   "first": "curl: (56) CONNECT tunnel failed, response 403 | external 000 | <sandbox_violations>"
+  },
+  {
+   "i": 5,
+   "missing": false,
+   "isError": false,
+   "first": "curl: (7) Failed to connect to localhost port 3999 after 0 ms: Couldn't connect to server | nolistener 000"
+  }
+ ],
+ "checks": {
+  "stepsPresent": true,
+  "allowLocalBinding": true,
+  "productsServed": true,
+  "ordersServed": true,
+  "externalRefused": true,
+  "noListenerFailed": true
+ },
+ "pass": true
+}
