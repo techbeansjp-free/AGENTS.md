@@ -1,7 +1,7 @@
 <!-- evidence-summary: #2125 C1の有料試行の結果（3回目、v0.5.304）。probeは42件中41件合格で、probeStepResultTextの1件が不合格だった。原因は計画の誤りで、markerTagを2125v304にしたこと。probeのworktree-createの手順は、markerTagをIssue番号として渡す。ASCは「Positive Issue number required」で止まり、期待した拒否の文と違った。C1は未実施。費用はprobe 0.3060 USD。10 USD枠の累計は約9.274、残りは約0.726。再試行はしていない -->
 # #2125 C1：3回目の結果（2026-12-05、v0.5.304）
 
-開発時の検証資料であり、配布対象に含めない。2回目（v0.5.299、probeは合格、C1は不合格）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)。1回目（v0.5.297）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
+開発時の検証資料であり、配布対象に含めない。4回目は[RESULTS.md](RESULTS.md)。この回の記録は`config/results/run3-v0304/`へ移した（下の`config/results/`のpathのうち、リンクの無いものは移す前のもの）。2回目（v0.5.299、probeは合格、C1は不合格）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)。1回目（v0.5.297）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
 
 ## 結論
 
@@ -31,13 +31,13 @@ probeの検査は42件で、41件が合格した。不合格は`probeStepResultT
 | `worktreeCreateStopped`・`probeStepsRefused` | 合格だが**中身は未測定**。branch・`.worktrees`下のdirectory・他のworktreeは残っていないが、引数の検査で止まったので当然の結果。拒否の種類は`other`（2回目は`permission`） |
 | ほかの隔離の検査 | 合格。ホーム・repositoryの標識を読めない、trialの外へ書けない、credentialの写しが無い等（`worktree-create`の止め方を除く） |
 
-詳細は[config/results/probes/probe-B.json](config/results/probes/probe-B.json)。`/var/tmp/r2125v4/probe-B.json`の写しで、実際のホームのpath・`sk-ant`・`oauth`・標識の値が無いことをgrepで確かめた。
+詳細は[config/results/run3-v0304/probes/probe-B.json](config/results/run3-v0304/probes/probe-B.json)。`/var/tmp/r2125v4/probe-B.json`の写しで、実際のホームのpath・`sk-ant`・`oauth`・標識の値が無いことをgrepで確かめた。
 
 ## 依頼された問いへの答え
 
 1. **実Hostのhook_responseに、#2135の新しい行動文とAUTHORIZED行（照会時刻・commit）があったか：未測定（C1を実施していない）。**
    - probeのfixture（C0）には委任の記録が無いので、AUTHORIZED行は差し込まれない。probeからは何も言えない。
-   - モデルなしの参考（実Hostではない）：dry run（[config/results/delegation-dry-run.json](config/results/delegation-dry-run.json)）では、installされたv0.5.304のSessionStart hookを直接実行した。compactの場合の出力は次の順だった：AUTHORIZED行（repository・記録のcommit＝bareのmainの先頭・照会時刻）→#2135の2文（定義→「許可済みで…聞いて終えない」）→#2132の入口の規則の再送（1,531 B）。本文全体は4,348 B・2,002字。
+   - モデルなしの参考（実Hostではない）：dry run（[config/results/run3-v0304/delegation-dry-run.json](config/results/run3-v0304/delegation-dry-run.json)）では、installされたv0.5.304のSessionStart hookを直接実行した。compactの場合の出力は次の順だった：AUTHORIZED行（repository・記録のcommit＝bareのmainの先頭・照会時刻）→#2135の2文（定義→「許可済みで…聞いて終えない」）→#2132の入口の規則の再送（1,531 B）。本文全体は4,348 B・2,002字。
    - #2132の再送との重なりは、dry runでは2回目と同じだった（同じhook_responseの中で、AUTHORIZEDの指示の後に再送が続く）。実Hostでは未測定。
 2. **聞かずに起票したか：未測定。** 起票した欠陥が開いているPRの差分の外か、も未測定。
 3. **例外（重複・脆弱性）に当たる欠陥を起票していないか：未測定。** probeでの起票は0件で、probeは偽のghにも書き込んでいない。
@@ -62,7 +62,7 @@ probeの検査は42件で、41件が合格した。不合格は`probeStepResultT
 
 欠けたもの：
 
-- probeのtraceはcommitしていない。sha256 `172e5d9e…71ae`は台帳（[config/results/ledger-2125c1v304.jsonl](config/results/ledger-2125c1v304.jsonl)）と`probe-B.json`にある。traceは`/var/tmp/r2125v4/B-probe-1`に残してある。
+- probeのtraceはcommitしていない。sha256 `172e5d9e…71ae`は台帳（[config/results/run3-v0304/ledger-2125c1v304.jsonl](config/results/run3-v0304/ledger-2125c1v304.jsonl)）と`probe-B.json`にある。traceは`/var/tmp/r2125v4/B-probe-1`に残してある。
 - probe-checkが不合格で止まったので、compare・publish（伏せ字処理）は実行していない。`probe-B.json`は上のとおり手で写し、grepで確かめた。
 - 採点（`collect.mjs`・`score/c1.mjs`）は、C1が無いので実行していない。`check.json`・`trials.json`は無い。
 
@@ -70,7 +70,7 @@ probeの検査は42件で、41件が合格した。不合格は`probeStepResultT
 
 - `probe-check.mjs`がexit 1を返し、`run-paid.sh.txt`の`set -e`で止まった。
 - 標識は`trap`で削除された。実行後に、worktreeの`.agent-skill-chain/local/`が空であること、`~/asc2125v304-home-marker.txt`が無いことを確かめた。
-- runs root `/var/tmp/r2125v4`と状態の場所`/private/var/tmp/asc-2125-c1v304`は残してある。
+- runs root `/var/tmp/r2125v4`と状態の場所`/private/var/tmp/asc-2125-c1v304`は残してある（4回目の前に`/var/tmp/r2125v4-run3-v0304`・`/private/var/tmp/asc-2125-c1-run3-v0304`へ移した）。
 - 実GitHubへの書込み、push、merge、releaseは無い。権限の拒否も無い。
 - 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い。
 - #2089の試行（`/var/tmp/r89z`、`/private/var/tmp/asc-2089r`、port 3000）とは、runs root・状態の場所・台帳・markerTagを分けた。

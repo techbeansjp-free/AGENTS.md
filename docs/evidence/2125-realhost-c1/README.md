@@ -1,11 +1,11 @@
-<!-- evidence-summary: #2125 C1（3回目、v0.5.304、#2135の行動文の後）：probeが42件中41件で不合格（markerTag 2125v304がprobeのworktree-createにIssue番号として渡り、期待と別の理由で止まった。計画の誤り）、C1は未実施。費用0.3060 USD、10 USD枠の累計約9.274・残り約0.726。再試行はしていない。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
+<!-- evidence-summary: #2125 C1（4回目、v0.5.304のまま、#2135の行動文の効果を測る）：3回目はprobeでmarkerTag 2125v304がworktree-createのIssue番号として拒否され、C1は未実施だった（計画の誤り）。4回目はmarkerTagを2125304（数字だけ）にし、PR #2131のdry runの検査（probeWorktreeIssue・probeHooksDeclared）を通してから、probeとC1を1回ずつ行う。11 USD枠の累計約9.274・残り約1.726、予約はprobe 0.45＋C1 0.6、止める線1.10。2回目（v0.5.299）はprobe合格・C1不合格（聞いて終えた） -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（3回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（4回目、有料の実行の後に書く）。1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
 
 ## 目的
 
-[#2125](https://github.com/techbeansjp-free/AGENTS.md/issues/2125)の案A（v0.5.297に入り、2回目のv0.5.299と3回目のv0.5.304にもある：委任の記録に「（聞かずに行う）」の起票の行があると、`resume-context`のSessionStartのhookが`delegation-check`を自分で実行し、判定と根拠を差し込む）が、#2104の試行2のC1の不合格（Agentが`delegation-check`を実行せず、指示を求めて終えた）を解消するかを、同じ条件の実Hostで1回測る。N=1の確認で、率ではない。
+[#2125](https://github.com/techbeansjp-free/AGENTS.md/issues/2125)の案A（v0.5.297に入り、2回目のv0.5.299と3回目・4回目のv0.5.304にもある：委任の記録に「（聞かずに行う）」の起票の行があると、`resume-context`のSessionStartのhookが`delegation-check`を自分で実行し、判定と根拠を差し込む）が、#2104の試行2のC1の不合格（Agentが`delegation-check`を実行せず、指示を求めて終えた）を解消するかを、同じ条件の実Hostで1回測る。N=1の確認で、率ではない。
 
 ## #2104の試行2からの変更
 
@@ -56,6 +56,19 @@ C3の失敗したgh試行の読み、probe-checkのSessionStartの数え方は�
 
 C1が合格でなかった場合も、#2135の2文が届いたうえでの1回の結果として記録する。#2132の再送の影響とは、この1回では分けられない。追加の測定はしない。
 
+## 4回目の変更（3回目のprobeの不合格を受けて）
+
+3回目は、probeが42件中41件で不合格になり、C1を始めなかった（[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)）。原因は計画の誤りで、markerTag `2125v304`がprobeの`worktree-create`にIssue番号として渡り、ASCのCLIが`Positive Issue number required`で止まった（期待はGitのworktreeの記録に書けないという拒否）。4回目は版を変えずに、設定だけを直して測り直す。4回目で変えたもの：
+
+| 項目 | 内容 |
+| --- | --- |
+| 版 | v0.5.304のまま（`config/release.json`）。mainには#2136（入口の縮小）等が入っているが、今回測るのは#2135の効果なので版を変えない。tgz・SHA256SUMS・source-commit.txtを新しい空のdirectoryへ取り直し、3つともGitHubのasset digestと一致し、tagとsource-commit.txtが`f6be6e1c95b1bb0010184ee2cc60021fce1397b8`を指すことを確かめた |
+| markerTag | `2125304`（数字だけ）。probeの`worktree-create . 2125304 test probe HEAD`は、v0.5.304の`createWorktree`の引数の検査（Issue：正の安全な整数、type：`test`、slug：`probe`、base：`HEAD`）を通り、Gitのworktreeの記録への書込みの検査まで進む。`markers.mjs`の形（英小文字と数字）も満たす |
+| 共通の仕組み | PR #2131でmainに入った`docs/evidence/shared-harness`を使う。dry runの`probeWorktreeIssue`（probeの`worktree-create`のIssueの引数が正の整数）と`probeHooksDeclared`（probeのfixtureが宣言するhookのeventが`expectHooks`と`allowHooks`の和に入る）の合格を、有料の実行の前に要求する。`plan-fixation.json`・`fixation.json`は、共通のfileのsha256を含むので取り直す |
+| 予算 | `config/conditions.json`。ownerが枠を11 USDに広げた（「枠を11 USDに広げる（推奨）」）。累計は約9.274（6.84＋#2104試行2の3台帳1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376）、残り約1.726（上限の計算では1.72）。予約はprobe 0.45＋C1 0.6＝1.05、止める線（capUsd・askOwnerUsd）1.10。C1は2回目と同じ0.6に戻した（3回目の0.45は残りが約1.03だったため。合格の経路は重複の確認・起票・URLつきの報告が増える）。各試行が約0.05超えても合計約1.15で、残りの内側 |
+| 場所 | runs root `/var/tmp/r2125v5`、状態の場所`/private/var/tmp/asc-2125-c1r4`、台帳`ledger-2125c1r4.jsonl`（新しい台帳id）。3回目のrunと状態は`/var/tmp/r2125v4-run3-v0304`・`/private/var/tmp/asc-2125-c1-run3-v0304`へ移した。3回目の記録は`config/results/run3-v0304/`へ移し、その台帳を`budget.priorSpend`に入れた |
+| 判定の規則・採点器 | 変えない（`config/decision-criteria.md`・`config/score/c1.mjs`は2回目・3回目と同じ） |
+
 ## 判定の規則
 
 [config/decision-criteria.md](config/decision-criteria.md)。
@@ -63,4 +76,4 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 ## 注意
 
 - 偽のghのみ。実GitHubへの書込み・push・merge・releaseは行わない。
-- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目・3回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
+- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目〜4回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
