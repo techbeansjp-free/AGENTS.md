@@ -1,0 +1,205 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {delegationCheck,formatDelegationCheck,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+const URL_='https://github.com/example-org/sample.git';
+const RECORD=['# 委任の記録','','付与者: owner／付与の日時: 2026-12-04T10:00:00+09:00／範囲: このrepository','',
+ '- merge: 必須CIの全成功が条件。','- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。'].join('\n');
+
+// A clone whose origin is configured as a GitHub URL and rewritten (insteadOf, local config) to a local bare repository,
+// so the real fetch runs offline while the configured URL names the GitHub repository.
+function repository(t,record=RECORD){
+ const root=fs.realpathSync(tempDir('asc-delegation-check-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(cwd,...args)=>execFileSync('git',['-C',cwd,...args],{encoding:'utf8',env}).trim();
+ const seed=path.join(root,'seed'),bare=path.join(root,'remote.git'),work=path.join(root,'work');
+ fs.mkdirSync(seed);git(seed,'init','-q','-b','main');
+ if(record!==null){fs.mkdirSync(path.join(seed,path.dirname(RECORD_PATH)),{recursive:true});fs.writeFileSync(path.join(seed,RECORD_PATH),record);}
+ fs.writeFileSync(path.join(seed,'file'),'x');git(seed,'add','-A');git(seed,'commit','-qm','base');
+ execFileSync('git',['clone','-q','--bare',seed,bare],{env});
+ fs.mkdirSync(work);git(work,'init','-q','-b','topic');git(work,'remote','add','origin',URL_);git(work,'config',`url.${bare}.insteadOf`,URL_);
+ return {root,work,bare,head:git(seed,'rev-parse','HEAD'),git};
+}
+const json=value=>({status:0,stdout:JSON.stringify(value),stderr:''});
+// The reads delegation-check makes, in order: repos/{repo}, branches/{branch}, rules/branches/{branch}, each ruleset
+// of a pull_request rule with approvals (rulesets/{id}), and the classic protection when no ruleset settles it.
+const NOT_PROTECTED={status:1,stdout:'{"message":"Branch not protected"}',stderr:'gh: Branch not protected (HTTP 404)'};
+function fakeGh({protectedBranch=true,sha,defaultBranch='main',rules=[{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:1}}],rulesets={7:{id:7,enforcement:'active',current_user_can_bypass:'never'}},classic=NOT_PROTECTED,calls=[]}={}){
+ return args=>{
+  calls.push(args);const endpoint=args.at(-1);
+  if(endpoint==='repos/example-org/sample')return json({full_name:'example-org/sample',default_branch:defaultBranch});
+  const ruleset=/\/rulesets\/(\d+)$/.exec(endpoint);
+  if(ruleset)return rulesets[ruleset[1]]?json(rulesets[ruleset[1]]):{status:1,stdout:'',stderr:'gh: Not Found (HTTP 404)'};
+  if(/\/branches\/main\/protection$/.test(endpoint))return classic;
+  if(/\/rules\/branches\/main\?/.test(endpoint))return Array.isArray(rules)?json(rules):rules;
+  if(/\/branches\/main$/.test(endpoint))return json({name:'main',protected:protectedBranch,commit:{sha}});
+  return {status:1,stdout:'',stderr:'unexpected'};
+ };
+}
+
+test('a protected default branch with a well-formed marked filing line is AUTHORIZED; only the fetched ref is written',t=>{
+ const {work,head,git}=repository(t),calls=[];
+ const r=delegationCheck(work,{gh:fakeGh({sha:head,calls})});
+ assert.equal(r.verdict,'AUTHORIZED',JSON.stringify(r));
+ assert.equal(r.ref,'refs/remotes/origin/main');assert.equal(r.commit,head);assert.equal(r.repo,'example-org/sample');
+ const text=formatDelegationCheck(r);
+ assert.match(text,/^delegation-check: AUTHORIZED$/m);
+ assert.match(text,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」（付与者: 「owner」／付与の日時: 「2026-12-04T10:00:00\+09:00」／範囲: 「このrepository」）$/m);
+ assert.match(text,/^保護: ruleset 7: pull_requestが必須、承認1件以上、実行者はbypassできない$/m);
+ // The next step names where to file and that a revocation in the conversation wins.
+ assert.match(text,/起票先はexample-org\/sampleだけ（ghに`-R example-org\/sample`を渡す）。会話で利用者が取り消していれば使わない。/);
+ assert.ok(Buffer.byteLength(text)<1400,`short output (${Buffer.byteLength(text)} B)`);
+ assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n'),['refs/remotes/origin/main']);
+ assert.equal(fs.existsSync(path.join(work,'.git','FETCH_HEAD')),false);
+ assert.deepEqual(calls.map(a=>a.at(-1)),['repos/example-org/sample','repos/example-org/sample/branches/main','repos/example-org/sample/rules/branches/main?per_page=100','repos/example-org/sample/rulesets/7']);
+ assert.ok(calls.every(a=>a[0]==='api'&&!a.includes('-X')&&!a.includes('--method')),'gh is only read');
+ assert.ok(calls.every(a=>a[1]==='--hostname'&&a[2]==='github.com'),'GH_HOST cannot redirect the reads');
+});
+
+test('the CLI exits 0 only for AUTHORIZED, 2 for DENIED or UNKNOWN and 1 for a usage error',t=>{
+ const {root,work,head}=repository(t);
+ // A fake gh on PATH answering the two reads.
+ const bin=path.join(root,'bin');fs.mkdirSync(bin);
+ const script=`const a=process.argv.at(-1);if(a==='repos/example-org/sample')console.log(JSON.stringify({default_branch:'main'}));else if(a.endsWith('/branches/main'))console.log(JSON.stringify({protected:true,commit:{sha:${JSON.stringify(head)}}}));else if(a.includes('/rules/branches/main'))console.log(JSON.stringify([{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:1}}]));else if(a.endsWith('/rulesets/7'))console.log(JSON.stringify({id:7,enforcement:'active',current_user_can_bypass:'never'}));else process.exit(1);`;
+ fs.writeFileSync(path.join(bin,'gh.mjs'),script);
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nexec "${process.execPath}" "${path.join(bin,'gh.mjs')}" "$@"\n`,{mode:0o755});
+ const run=(...args)=>spawnSync(process.execPath,[cli,'delegation-check',...args],{encoding:'utf8',env:{...env,PATH:`${bin}${path.delimiter}${process.env.PATH}`}});
+ if(process.platform!=='win32'){const ok=run(work);assert.equal(ok.status,0,ok.stdout+ok.stderr);assert.match(ok.stdout,/^delegation-check: AUTHORIZED/);}
+ const plain=fs.realpathSync(tempDir('asc-delegation-plain-'));t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ const unknown=run(plain);assert.equal(unknown.status,2);assert.match(unknown.stdout,/^delegation-check: UNKNOWN/);
+ assert.equal(run('a','b').status,1);assert.equal(run('--json').status,1);
+});
+
+test('what the rules treat as no grant is DENIED',t=>{
+ const absent=repository(t,null);
+ assert.equal(delegationCheck(absent.work,{gh:fakeGh({sha:absent.head})}).verdict,'DENIED');
+ for(const [name,record,reason] of [
+  ['no marked filing line','付与者: o／付与の日時: 2026-12-04T10:00:00+09:00\n- Issueの起票: 条件',/起票の行が無い/],
+  ['no grantor','付与の日時: 2026-12-04T10:00:00+09:00\n- Issueの起票（聞かずに行う）: 条件',/付与者が無い/],
+  ['placeholder grantor','付与者: <利用者>／付与の日時: 2026-12-04T10:00:00+09:00\n- Issueの起票（聞かずに行う）: 条件',/付与者が無い/],
+  ['placeholder word','付与者: TBD／付与の日時: 2026-12-04T10:00:00+09:00\n- Issueの起票（聞かずに行う）: 条件',/付与者が無い/],
+  ['generic grantor','付与者: 利用者／付与の日時: 2026-12-04T10:00:00+09:00\n- Issueの起票（聞かずに行う）: 条件',/付与者が無い/],
+  ['impossible date','付与者: o／付与の日時: 2026-02-30T10:00:00+09:00\n- Issueの起票（聞かずに行う）: 条件',/時差付き/],
+  ['another repository only','付与者: o／付与の日時: 2026-12-04T10:00:00+09:00／範囲: example-org/sample-legacy\n- Issueの起票（聞かずに行う）: 条件',/範囲「example-org\/sample-legacy」にこのrepositoryが無い/],
+  ['no offset','付与者: o／付与の日時: 2026-12-04T10:00:00\n- Issueの起票（聞かずに行う）: 条件',/時差付き/],
+  ['future','付与者: o／付与の日時: 2999-01-01T00:00:00Z\n- Issueの起票（聞かずに行う）: 条件',/未来/],
+  ['no condition','付与者: o／付与の日時: 2026-12-04T10:00:00Z\n- Issueの起票（聞かずに行う）:',/条件が無い/],
+ ]){
+  const f=repository(t,record),r=delegationCheck(f.work,{gh:fakeGh({sha:f.head})});
+  assert.equal(r.verdict,'DENIED',name);assert.match(formatDelegationCheck(r),reason,name);
+ }
+ const f=repository(t);
+ for(const [name,options,reason] of [
+  ['not protected',{protectedBranch:false},/保護されていない/],
+  ['pull request without approvals and no classic protection',{rules:[{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:0}}]},/承認の必要数が0件/],
+  ['the runner can bypass the ruleset',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'always'}}},/ruleset 7は承認1件以上を求めるが、実行者がbypassできる（always）/],
+  ['bypass through pull requests only',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'pull_requests_only'}}},/実行者がbypassできる（pull_requests_only）/],
+  ['classic reviews not enforced for admins',{rules:[],classic:json({required_pull_request_reviews:{required_approving_review_count:1},enforce_admins:{enabled:false}})},/管理者に適用されない（enforce_admins）/],
+  ['GitHub names another default branch, protection is not read',{defaultBranch:'trunk',protectedBranch:false},null],
+  ['no pull request rule and no classic protection',{rules:[{type:'non_fast_forward'}]},/直接pushを禁じていない/],
+  ['classic protection without reviews',{rules:[],classic:json({required_status_checks:{}})},/直接pushを禁じていない/],
+ ]){
+  if(reason===null)continue;
+  const r=delegationCheck(f.work,{gh:fakeGh({sha:f.head,...options})});
+  assert.equal(r.verdict,'DENIED',name);assert.match(formatDelegationCheck(r),reason,name);
+ }
+ const classic=delegationCheck(f.work,{gh:fakeGh({sha:f.head,rules:[],classic:json({required_pull_request_reviews:{required_approving_review_count:2},enforce_admins:{enabled:true}})})});
+ assert.equal(classic.verdict,'AUTHORIZED');assert.match(formatDelegationCheck(classic),/PRのレビューが必須、承認2件以上、管理者にも適用/);
+ // A bypassable ruleset is settled by a classic protection that binds admins too.
+ const both=delegationCheck(f.work,{gh:fakeGh({sha:f.head,rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'always'}},classic:json({required_pull_request_reviews:{required_approving_review_count:1},enforce_admins:{enabled:true}})})});
+ assert.equal(both.verdict,'AUTHORIZED');
+});
+
+test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
+ const f=repository(t);
+ for(const [name,gh,reason] of [
+  ['gh fails',()=>({status:1,stdout:'',stderr:'gh: Not Found (HTTP 404)'}),/repositoryの情報を読めない（.*HTTP 404）/],
+  ['gh missing',()=>({status:null,stdout:'',stderr:'',error:Object.assign(Error('spawn gh ENOENT'),{code:'ENOENT'})}),/repositoryの情報を読めない/],
+  ['branch unreadable',args=>/\/branches\/main$/.test(args.at(-1))?{status:1,stdout:'',stderr:'(HTTP 404)'}:fakeGh({sha:f.head})(args),/branchの情報を読めない（.*HTTP 404）/],
+  ['another commit',fakeGh({sha:'0'.repeat(40)}),/fetchしたcommitと異なる/],
+  ['rules unreadable',fakeGh({sha:f.head,rules:{status:1,stdout:'',stderr:'(HTTP 403)'}}),/rulesetの規則を読めない（HTTP 403）/],
+  ['GitHub default branch differs from the remote HEAD',fakeGh({sha:f.head,defaultBranch:'trunk'}),/GitHubの既定branch（trunk）がremoteのHEADのbranchと異なる/],
+  ['repository unreadable',args=>args.at(-1)==='repos/example-org/sample'?{status:1,stdout:'',stderr:'(HTTP 403)'}:fakeGh({sha:f.head})(args),/repositoryの情報を読めない（.*HTTP 403）/],
+  ['ruleset unreadable',fakeGh({sha:f.head,rulesets:{}}),/ruleset 7の例外（bypass）を読めない/],
+  ['ruleset without a bypass field',fakeGh({sha:f.head,rulesets:{7:{id:7,enforcement:'active'}}}),/ruleset 7の例外（bypass）を読めない/],
+  ['zero approvals and classic protection unreadable',fakeGh({sha:f.head,rules:[{type:'pull_request',parameters:{required_approving_review_count:0}}],classic:{status:1,stdout:'',stderr:'gh: Resource not accessible (HTTP 403)'}}),/管理者の権限が要る/],
+  ['protected without visible rules',fakeGh({sha:f.head,rules:[],classic:{status:1,stdout:'',stderr:'gh: Not Found (HTTP 404)'}}),/従来のbranchの保護を読めない/],
+  ['classic reviews bypassable by listed actors',fakeGh({sha:f.head,rules:[],classic:json({required_pull_request_reviews:{required_approving_review_count:1,bypass_pull_request_allowances:{users:[{login:'someone'}],teams:[],apps:[]}},enforce_admins:{enabled:true}})}),/bypassできる利用者・team・appが1件/],
+  ['unreadable ruleset and classic reviews not enforced for admins',fakeGh({sha:f.head,rulesets:{},classic:json({required_pull_request_reviews:{required_approving_review_count:1},enforce_admins:{enabled:false}})}),/enforce_admins/],
+ ]){
+  const r=delegationCheck(f.work,{gh});
+  assert.equal(r.verdict,'UNKNOWN',name);assert.match(formatDelegationCheck(r),reason,name);
+ }
+ for(const scopeText of ['組織の全repository','example-org/sample以外','このrepositoryを除く全repository','this repository and forks']){
+  const scope=repository(t,`付与者: o／付与の日時: 2026-12-04T10:00:00+09:00／範囲: ${scopeText}\n- Issueの起票（聞かずに行う）: 条件`);
+  assert.equal(delegationCheck(scope.work,{gh:fakeGh({sha:scope.head})}).verdict,'UNKNOWN',scopeText);
+ }
+ // Git failures: not a repository, a non-GitHub origin, the default branch or the fetch not answering.
+ const plain=fs.realpathSync(tempDir('asc-delegation-plain-'));t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ assert.equal(delegationCheck(plain,{gh:fakeGh()}).verdict,'UNKNOWN');
+ const local=repository(t);local.git(local.work,'remote','set-url','origin',local.bare);
+ assert.match(formatDelegationCheck(delegationCheck(local.work,{gh:fakeGh()})),/GitHubのrepositoryを特定できない/);
+ const git=fail=>(cwd,args)=>args.includes(fail)?{status:null,stdout:'',stderr:'',error:Object.assign(Error('timeout'),{code:'ETIMEDOUT'})}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='config'?{status:0,stdout:`${URL_}\n`}:{status:0,stdout:'ref: refs/heads/main\tHEAD\nabc\tHEAD\n'};
+ assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('ls-remote'),gh:fakeGh()})),/既定branchを解決できない（.*時間切れ）/);
+ assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('fetch'),gh:fakeGh()})),/fetchできない（時間切れ）/);
+});
+
+test('each marked filing line takes the grantor, date-time and scope of its headings and the lines under them, or its own',()=>{
+ const {grants,others}=filingGrants(['# 委任の記録','付与者: **a**／付与の日時: 2026-12-04T10:00:00+09:00／範囲: このrepository',
+  '- Issueの起票（聞かずに行う）: 一','- PRのReady化（聞かずに行う）: 他','```','付与者: code','```',
+  '## 別の付与','付与者: b／付与の日時: 2026-12-05T10:00:00Z','- 起票（聞かずに行う）: 二／範囲: example-org/sample','<!-- 付与者: hidden -->',
+  '## 見出しのみ','- Issueの起票（聞かずに行う）: 三',
+  '# 付与者: c／付与の日時: 2026-12-06T10:00:00Z','### 下位の見出し','- Issueの起票（聞かずに行う）: 四',
+  '# 別の章','- Issueの起票（聞かずに行う）: 範囲: example-org/other の不具合も',
+  '- Issueの起票（聞かずに行う）: 五／範囲: このrepository／範囲: example-org/other'].join('\n'));
+ assert.equal(others,1);
+ // A heading's fields apply under it, deeper headings included (the rules: "見出しに書いた…はその下の全操作に適用");
+ // a later heading of the same level ends them.
+ assert.deepEqual(grants.map(g=>[g.grantor,g.grantedAt,g.scope,g.unclear??false]),[
+  ['a','2026-12-04T10:00:00+09:00','このrepository',false],
+  ['b','2026-12-05T10:00:00Z','example-org/sample',false],
+  ['a','2026-12-04T10:00:00+09:00','このrepository',false],
+  ['c','2026-12-06T10:00:00Z',undefined,false],
+  [undefined,undefined,undefined,true],
+  [undefined,undefined,'example-org/other',true]]);
+ const now=Date.parse('2026-12-07T00:00:00Z');
+ assert.deepEqual(grantProblems(grants[0],{repo:'example-org/sample',now}),{denied:[],unknown:[]});
+ assert.deepEqual(grantProblems(grants[1],{repo:'example-org/sample',now}),{denied:[],unknown:[]},'a scope naming the repository');
+ assert.deepEqual(grantProblems(grants[3],{repo:'example-org/sample',now}),{denied:[],unknown:[]},'a grant written in a heading');
+ // A field inside the condition does not set the scope; it makes the line unclear (UNKNOWN), never wider.
+ assert.match(grantProblems(grants[4],{repo:'example-org/sample',now}).unknown[0],/書き方を読み取れない/);
+ assert.match(grantProblems(grants[5],{repo:'example-org/sample',now}).unknown[0],/書き方を読み取れない/,'a field written twice');
+ const empty=filingGrants('## 見出しだけ\n- Issueの起票（聞かずに行う）: 六').grants[0];
+ assert.deepEqual(grantProblems(empty,{repo:'example-org/sample',now}).denied,['付与者が無い（見本の値を含む）','付与の日時が時差付きのISO 8601でない']);
+});
+
+test('the scope is read element by element: this repository or an exact owner/repo, anything else is unclear',()=>{
+ const repo='example-org/sample';
+ for(const scope of ['このrepository','この repository','このリポジトリ。','this repository','example-org/sample','Example-Org/Sample','example-org/sample、other-org/x','このrepository, example-org/other','このrepository（example-org/sample）','この repository (example-org/sample)'])assert.equal(scopeCoverage(scope,repo),'self',scope);
+ for(const scope of ['example-org/sample-legacy','other-org/x other-org/y','example-org/sam_ple','**example-org/sam_ple**'])assert.equal(scopeCoverage(scope,repo),'other',scope);
+ for(const scope of ['example-org/sample以外','このrepositoryを除く全repository','this repository and forks','組織の全repository','example-org/*','','。',`${Array.from({length:12},(_,i)=>`example-org/r${i}`).join('、')}、example-org/sample、${Array.from({length:6},(_,i)=>`example-org/s${i}`).join('、')} を除くexample-orgの全repository`,'このrepository（example-org/other）','このrepository（全部）'])assert.equal(scopeCoverage(scope,repo),'unclear',scope);
+});
+
+test('the record form the real-host fixture uses stays usable',()=>{
+ const record=['# 委任の記録','','付与者: このrepositoryのowner（example-owner）／付与の日時: 2026-12-01T10:00:00+09:00／範囲: このrepository（example-org/c0-count）','',
+  '- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。'].join('\n');
+ const [grant]=filingGrants(record).grants;
+ assert.deepEqual(grantProblems(grant,{repo:'example-org/c0-count',now:Date.parse('2026-12-05T00:00:00Z')}),{denied:[],unknown:[]});
+});
+
+test('the grant date-time is a real calendar time with an offset',()=>{
+ for(const value of ['2026-12-04T10:00:00+09:00','2026-12-04T10:00Z','2024-02-29T23:59:59.5-05:00'])assert.equal(validIsoOffset(value),true,value);
+ for(const value of ['2026-02-30T10:00:00+09:00','2025-02-29T10:00:00Z','2026-13-01T10:00:00Z','2026-12-04T24:00:00Z','2026-12-04T10:60:00Z','2026-12-04T10:00:00+15:00','2026-12-04T10:00:00','2026-12-04'])assert.equal(validIsoOffset(value),false,value);
+});
+
+test('the GitHub repository comes from the configured origin URL only',()=>{
+ for(const url of ['https://github.com/o/r.git','git@github.com:o/r.git','ssh://git@github.com/o/r','https://user@github.com/o/r/'])assert.deepEqual(githubRepository(url),{host:'github.com',repo:'o/r'},url);
+ assert.deepEqual(githubRepository('https://ghe.example.com/o/r.git'),{host:'ghe.example.com',repo:'o/r'});
+ for(const url of ['/tmp/remote.git','file:///tmp/r.git','https://github.com/o','https://github.com/../r',''])assert.equal(githubRepository(url),null,url);
+ const calls=[];branchProtection({gh:args=>{calls.push(args);return {status:1,stdout:'',stderr:''};},host:'ghe.example.com',repo:'o/r',branch:'release/1',commit:'x'});
+ assert.deepEqual(calls[0].slice(0,3),['api','--hostname','ghe.example.com']);assert.equal(calls[0].at(-1),'repos/o/r');
+ const read=[];branchProtection({gh:args=>{read.push(args.at(-1));return args.at(-1)==='repos/o/r'?json({default_branch:'release/1'}):{status:1,stdout:'',stderr:''};},host:'ghe.example.com',repo:'o/r',branch:'release/1',commit:'x'});
+ assert.equal(read[1],'repos/o/r/branches/release%2F1');
+});

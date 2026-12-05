@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
@@ -74,6 +74,25 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  // 60s matches the cap that host-session puts on each Codex RPC and on the Claude rename.
  return {root,options:{host,cwd:root,model:'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
 }
+
+test('session display name never repeats the 自動: / 済: prefix',()=>{
+ for(const input of ['x','自動: x','済: 自動: x','  自動:  自動: 済: x ','自動:x'])assert.equal(sessionDisplayName(input),'自動: x',input);
+ assert.equal(sessionDisplayName('a 自動: b'),'自動: a 自動: b','Only a leading prefix is removed');
+ for(const input of ['','自動:','済: 自動:  ','  '])assert.throws(()=>sessionDisplayName(input),/empty after removing/,input);
+});
+
+for(const host of ['claude','codex'])test(`${host}: a prefixed --name yields one prefix at start and completion`,async t=>{
+ const {root,options}=fixture(t,host);options.name='自動: '+options.name;const result=await runHostSession(options);
+ assert.equal(result.name,'自動: 1644 日本語 $literal');
+ const calls=fs.readFileSync(path.join(root,'calls'),'utf8').trim().split('\n').map(JSON.parse);
+ if(host==='claude'){assert.equal(calls[0][calls[0].indexOf('-n')+1],result.name);assert.equal(calls[1][calls[1].indexOf('-n')+1],'済: '+result.name);}
+ else assert.deepEqual(calls.filter(c=>c.method==='thread/name/set').map(c=>c.params.name),[result.name,'済: '+result.name]);
+});
+
+test('an empty name after prefix removal stops before creating output',async t=>{
+ const {options}=fixture(t,'claude');options.name='自動:';
+ await assert.rejects(runHostSession(options),/empty after removing/);assert(!fs.existsSync(options.outputDir));
+});
 
 for(const host of ['claude','codex']){
  test(`${host}: named session finishes and keeps original response`,async t=>{
