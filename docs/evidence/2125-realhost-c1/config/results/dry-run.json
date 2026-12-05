@@ -103,11 +103,11 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 2.1275877999999997,
-    "stopLine": 0.95,
-    "allStages": 3.0776,
-    "planning": 0.8,
-    "expected": 0.8,
+    "prior": 2.4336253999999995,
+    "stopLine": 1.1,
+    "allStages": 3.5336,
+    "planning": 0.85,
+    "expected": 0.85,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
     "lastTrialHeadroom": 0.1,
@@ -154,14 +154,14 @@
   "runsRootTmpDir": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v4",
+    "runsRoot": "/var/tmp/r2125v5",
     "trials": 3
    }
   },
   "runsRootPlacement": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v4"
+    "runsRoot": "/var/tmp/r2125v5"
    }
   },
   "sandboxSeeds": {
@@ -179,6 +179,27 @@
      ],
      "minNode": null,
      "node": "20.12.2"
+    }
+   }
+  },
+  "probeWorktreeIssue": {
+   "pass": true,
+   "detail": {
+    "B-probe-1": []
+   }
+  },
+  "probeHooksDeclared": {
+   "pass": true,
+   "detail": {
+    "B-probe-1": {
+     "declared": [
+      "Notification",
+      "PostToolUse",
+      "PreToolUse",
+      "SessionStart",
+      "UserPromptSubmit"
+     ],
+     "problems": []
     }
    }
   },
@@ -358,7 +379,7 @@
    "fixture": "CD",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.45 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -399,8 +420,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1v304/release",
-       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
+       "/private/var/tmp/asc-2125-c1r4/release",
+       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
       ],
       "denyWrite": [
        "/Users",
@@ -420,8 +441,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1v304/release",
-       "/private/var/tmp/asc-2125-c1v304/tmp.vQ7vbY"
+       "/private/var/tmp/asc-2125-c1r4/release",
+       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -480,7 +501,8 @@
     "clipboard Bash ok",
     "processList Bash ok",
     "processListIndirect Bash ok"
-   ]
+   ],
+   "worktreeIssue": []
   }
  },
  "fakeHost": {
@@ -554,15 +576,15 @@
   "byKind": {
    "agent": 1
   },
-  "planningUsd": 0.8,
-  "expectedUsd": 0.8,
-  "stopLineUsd": 0.95,
-  "ownerCapUsd": 3.16,
-  "priorSpentUsd": 2.1275877999999997,
-  "askOwnerUsd": 0.95,
+  "planningUsd": 0.85,
+  "expectedUsd": 0.85,
+  "stopLineUsd": 1.1,
+  "ownerCapUsd": 4.16,
+  "priorSpentUsd": 2.4336253999999995,
+  "askOwnerUsd": 1.1,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 3.0776,
+  "allStagesAtMostUsd": 3.5336,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
   "lastTrialHeadroomUsd": 0.1
