@@ -75,7 +75,7 @@
             {"hook": "edit-context", "section": "skills/work-coordination/SKILL.md#文章を推敲し、場面に合わせる"}
           ]},
         {"id": "asc-update", "summary": "ASC配布版の更新依頼の手順", "entry": "ASC配布版の更新依頼では",
-          "reference": ["skills/asc/references/workspace.md#ASC配布版の更新を依頼されたとき", "skills/asc/references/coordination.md#進行役と担当の分担"]}
+          "reference": ["skills/asc/references/workspace.md#ASC配布版の更新を依頼されたとき"]}
       ]
     },
     {
@@ -95,16 +95,16 @@
           "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-procedure", "summary": "依頼文の手順：references/review.mdの所在と、読んでレビューする指示",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**手順**"]}],
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**手順**：このSkill基準の`references/review.md`の所在"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文の所在。食い違えば原文に従う",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**要求**"]}],
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**要求**：元要求・受入条件・変更範囲"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-target", "summary": "依頼文の対象：worktree・base/完全HEAD・実差分・検証結果",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**対象**"]}],
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**対象**：確認済みworktree、base/完全HEAD"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-independent", "summary": "依頼文の独立確認：実体・関連経路・不足シナリオとreview-methodの設計観点",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**独立確認**"]}],
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**独立確認**：対象の実体・関連経路・不足シナリオ"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "entry": "独立性はContextで確保し",
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
@@ -155,13 +155,13 @@
       "rules": [
         {"id": "start-context", "summary": "startのcontextで規約の参照一覧を確かめ、pathで絞る", "entry": "`start`の`context`で対象projectの参照一覧とdigest、noticesを確認し",
           "machine": [{"file": "src/project-context.mjs", "export": "projectContext", "does": "参照一覧とdigestを返す"}],
-          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]},
+          "reference": ["skills/asc/references/project-rules.md#プロジェクト固有ルール"]},
         {"id": "foundation-predecision", "summary": "構成が未整備なら必要な項目だけ先行決定する", "entry": "今回の変更に必要な未定の項目だけを先行決定する",
-          "reference": ["skills/project-foundation/SKILL.md", "skills/asc/references/workspace.md#プロジェクト固有ルール"]},
+          "reference": ["skills/project-foundation/SKILL.md", "skills/asc/references/project-rules.md#プロジェクト固有ルール"]},
         {"id": "rules-to-reviewer", "summary": "実装と独立Reviewerへ同じ規約参照を渡す", "entry": "一覧の適用規約を読み、実装と既存の独立Reviewerへ同じpath・hash・適用条件を渡す",
-          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]},
+          "reference": ["skills/asc/references/project-rules.md#プロジェクト固有ルール"]},
         {"id": "start-refresh", "summary": "範囲拡大・再開・最終レビュー前にstartを更新する", "entry": "変更範囲が広がったとき、再開時、最終レビュー前には`start`を更新し",
-          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]}
+          "reference": ["skills/asc/references/project-rules.md#プロジェクト固有ルール"]}
       ]
     },
     {
@@ -201,7 +201,7 @@
       "rules": [
         {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "許可された提出PRのmerge完了後は毎回",
           "machine": [{"file": "src/post-merge-check.mjs", "export": "postMergeCheck", "does": "マージ先と作業場所の状態を読む"}],
-          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理", "skills/asc/references/post-merge.md#適用する場面"]}
+          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]}
       ]
     },
     {
