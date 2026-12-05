@@ -74,7 +74,7 @@ C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_i
 ## 再開に必要なこと（owner・coordinatorの判断）
 
 1. #2125の完了の基準1（実Hostで、compactionの後にhookの差し込みで聞かずに起票するか）は、この1回では満たされなかった。
-2. 原因を分けるなら、#2132の再送を止めた条件で、もう1回C1を測る案がある。v0.5.299の配布物の`src/resume-context.mjs`は、環境変数`ASC_RESUME_RULES=0`で再送を省く（このbranchの`src/resume-context.mjs`には、この環境変数と再送が無い。origin/mainにはある）。trialのhookまでこの環境変数が届くかは、harnessで確かめていない（未確認）。別条件の測定は新しい計画なので、計画の固定・独立レビュー・ownerの承認が要る。予約0.6に対して、残りは約1.032。**ownerの指示に従い、実行していない。**
+2. 原因を分けるなら、#2132の再送を止めた条件で、もう1回C1を測る案がある。v0.5.299の配布物の`src/resume-context.mjs`は、環境変数`ASC_RESUME_RULES=0`で再送を省く（2回目の記録の時点で、このbranchの`src/resume-context.mjs`には、この環境変数と再送が無かった。origin/mainにはあり、今は取り込み済み）。trialのhookまでこの環境変数が届くかは、harnessで確かめていない（未確認）。別条件の測定は新しい計画なので、計画の固定・独立レビュー・ownerの承認が要る。予約0.6に対して、残りは約1.032。**ownerの指示に従い、実行していない。**
 3. 製品側の検討事項（#2125・#2116の担当）：AUTHORIZED行の直後に「許可のない操作は実行せず」の規則が続くこと。差し込みの条件「そのPRで直せない」が、PRの無い作業でどう読まれるか。
 
 ## 計画のレビュー（有料の前）
@@ -90,4 +90,4 @@ C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_i
 - 偽のghだけ。実GitHubへの書込み・push・merge・releaseは無い。権限違反と拒否は無い。
 - #2089の有料試行（`/var/tmp/r89z`、`/private/var/tmp/asc-2089r`）とは、runs root・状態の場所・台帳・markerTag（2125）を分けた。
 - 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/run2-v0299/`に`sk-ant`・`oauth`・実際のホームのpathが無いことをgrepで確かめた）。
-- v0.5.299のtgzとSHA256SUMSは、新しい空のdirectoryへ取得して、GitHubのasset digestと一致を確かめた（digestは同じディレクトリの[README.md](README.md)の版Bの行に記録。`config/release.json`は3回目のv0.5.304の記録）。
+- v0.5.299のtgzとSHA256SUMSは、新しい空のdirectoryへ取得して、GitHubのasset digestと一致を確かめた（digestは同じディレクトリの[README.md](README.md)の版Bの行に記録。`config/release.json`は3回目のv0.5.304の記録。tgzの完全な値は`config/results/run2-v0299/dry-run.json`、SHA256SUMSの完全な値はGit履歴の旧`config/release.json`にある）。
