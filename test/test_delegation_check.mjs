@@ -3,6 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {AUTHORIZED_SCOPE} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 const URL_='https://github.com/example-org/sample.git';
@@ -50,8 +51,9 @@ test('a protected default branch with a well-formed marked filing line is AUTHOR
  assert.match(text,/^保護: ruleset 7: pull_requestが必須、承認1件以上、実行者はbypassできない$/m);
  // The next step names where to file and that a revocation in the conversation wins.
  assert.match(text,/^repository: github\.com\/example-org\/sample（既定branch main）$/m);
- assert.match(text,/起票先はgithub\.com\/example-org\/sampleだけ（ghに`-R github\.com\/example-org\/sample`を渡す）。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。/);
- assert.ok(Buffer.byteLength(text)<1400,`short output (${Buffer.byteLength(text)} B)`);
+ // It also says what the filing covers and that it is granted, so the Agent files instead of asking (a real-Host trial).
+ assert.ok(text.includes(`起票先はgithub.com/example-org/sampleだけ（ghに\`-R github.com/example-org/sample\`を渡す）。${AUTHORIZED_SCOPE}Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。`));
+ assert.ok(Buffer.byteLength(text)<1600,`short output (${Buffer.byteLength(text)} B)`);
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n'),['refs/remotes/origin/main']);
  assert.equal(fs.existsSync(path.join(work,'.git','FETCH_HEAD')),false);
  assert.deepEqual(calls.map(a=>a.at(-1)),['repos/example-org/sample','repos/example-org/sample/branches/main','repos/example-org/sample/rules/branches/main?per_page=100','repos/example-org/sample/rulesets/7']);

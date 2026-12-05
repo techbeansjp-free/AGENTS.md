@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD} from '../src/resume-context.mjs';
+import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE} from '../src/resume-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
@@ -361,14 +361,14 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   const m=AUTH.exec(r.stdout);assert.ok(m,r.stdout);assert.equal(m[1],head);
   assert.ok(Math.abs(Date.parse(m[2])-Date.now())<60000,'the query time is now, with its offset');
   assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-  assert.match(r.stdout,/聞かずにgithub\.com\/example-org\/sampleへ起票し（ghに`-R github\.com\/example-org\/sample`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。/);
+  assert.ok(r.stdout.includes(`聞かずにgithub.com/example-org/sampleへ起票し（ghに\`-R github.com/example-org/sample\`を渡す）、報告にURLを添える。${AUTHORIZED_SCOPE}Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。`));
   assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
   if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
   assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
  }
  const block=hook('startup').stdout;
- assert.ok(Buffer.byteLength(block)<1400,`the startup block is short (${Buffer.byteLength(block)} B)`);
+ assert.ok(Buffer.byteLength(block)<1650,`the startup block is short (${Buffer.byteLength(block)} B)`);
  assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
