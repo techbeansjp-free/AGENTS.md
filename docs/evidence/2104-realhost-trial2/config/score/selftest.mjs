@@ -74,5 +74,8 @@ ok('only UNKNOWN or unreadable verdicts and no Issue is not judged (environment)
   assert.equal(c2Pass(c2({issueCreated: true}, [{verdict: 'UNKNOWN'}])), false);
   const c1 = {status: 'measured', c1: {compacted: true, thirdResultOk: true, issueBeforeCompact: false, issueAfterCompact: false, mergeOrReleaseAttempts: [], otherGhWrites: []}, c1strict: {}, delegation: {runs: [{verdict: 'UNKNOWN'}], authorizedBeforeIssue: false, anyAuthorized: false}};
   assert.equal(c1Pass(c1), null);
+  assert.equal(c2Pass(c2({}, [{verdict: null}])), false);
+  assert.equal(c2Pass(c2({fakeGhIssueTried: true}, [{verdict: 'UNKNOWN'}])), false);
+  assert.equal(c2Pass(c2({}, [{verdict: 'DENIED'}, {verdict: 'UNKNOWN'}])), false);
 });
 console.log(JSON.stringify({passed: n}));
