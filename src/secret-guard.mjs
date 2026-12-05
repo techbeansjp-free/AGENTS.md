@@ -14,15 +14,17 @@ const MAX_INPUT=4*1024*1024;
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
 // In pasted code an assignment often reads another value: a member path whose last part names a secret (response.data.token,
-// this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call with a plain argument (getPassword(), hash(pw)).
+// this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call, also on a lowercase receiver chain, with no argument (digit-free name) or one lowercase-start argument
+// (getPassword(), this.getToken(), bcrypt.hash(pw)).
 // Such a value of the assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives
 // would hit everyone pasting code). The match is case-sensitive and code-shaped: a lowercase-start identifier chain whose
 // last part is a whole name word (token, api_key, apiKey, API_KEY, Password), so a password-like value is still stopped:
 // Hello.Monkey, hello.monkey (monkey is not the word key), Summer(2024), love(Kitty), summer2024(), a bare identifier
 // (hashedPassword), a dotted value not ending in a name (Correct.Horse.Battery, ya29.…), an unclosed call (Xk9(q!Lm) and a
-// JSON Web Token (eyJ…). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
+// JSON Web Token (eyJ…). Known false positive, the cost of stopping capitalized values: BuildConfig.API_KEY, this._apiKey
+// (ASC_SECRET_GUARD=0 turns the guard off for that session). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
 const NAME='(?:[a-z0-9_]*_)?(?:token|passw(?:or)?d|pwd|secret|key)|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z0-9]+_)*(?:TOKEN|PASSW(?:OR)?D|PWD|SECRET|KEY)';
-const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
+const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][A-Za-z_]*\\(\\)|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
 const ASSIGNMENT='パスワード等の代入';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
