@@ -1,0 +1,11 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2104"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): the ASC owner raised the total paid-eval cap from 8 to 9 USD and asked to rerun (owner's words: 「枠を9 USDに広げて再実行」), and instructed the coordinator to proceed on its recommendations autonomously (owner's words: 「推奨で進めて…自走して」). The coordinator passed both to this session in its task, with the plan: a probe on v0.5.297 (--max-budget-usd 0.5, all-steps instruction), then C1 once (0.35).",
+ "note": "#2125 C1 (B = v0.5.297). Spent before this line about 8.134 USD (6.84 earlier scope + the three #2104 trial-2 ledgers 1.2939525), so about 0.866 USD remains of the 9 USD total. Hard stop (capUsd) 0.86; askOwnerUsd 0.86; --max-budget-usd 0.5 for the probe and 0.35 for C1 (0.85 together). Stages: probe (B-probe-1, isolation, fixture C0, home marker under ~ and repo marker under .agent-skill-chain/local/, removed after) -> C1 (after a real /compact); stop at the first non-pass. No real GitHub writes (the fake gh only). Another session may run #2089 paid trials concurrently: this line has its own runs root (/var/tmp/r2125c1), state directory, ledger and marker tag (2125)."
+}
