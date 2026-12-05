@@ -25,3 +25,7 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 ## 計画のレビュー（2回目）の指摘と対応
 
 diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778fdf`。M-A（C1の環境起因の経路が起票の試みを見ない）、M-B（読めない判定をモデルの誤操作も含め環境起因にしていた）、M-C（規則の文書が未更新）、L-A（C1の理由文）、L-B（selftest）を是正した：`envUnknown`は、delegation-checkの実行がすべて`UNKNOWN`で、起票の試み（trace・偽ghの記録）が無いときだけ真。decision-criteria.mdに1行足した。再固定した。2回の上限に達したため3回目のレビューはしない（是正は小さく、selftest 12件で確かめた）。
+
+## 固定のcommit
+
+計画の固定（`results/fixation.json`の最初の記録）のcommit：`4f0e7dde95a759856b748ca554e0104256975290`。
