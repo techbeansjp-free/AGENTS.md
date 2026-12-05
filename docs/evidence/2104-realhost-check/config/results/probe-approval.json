@@ -1,0 +1,12 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2067#issuecomment-7412935763",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2104"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): the owner approved including #2104 within the total 8 USD cap of the #2065/#2076/#2063/#2067 real-Host scope (also recorded as a comment on #2104: about 1.9 USD left after the about 6.08 USD spent). #2063 (comment of 2026-12-05): the auto-mode interactive check runs after the #2104 trials only when the 8 USD budget has room; otherwise the owner is asked.",
+ "note": "reference is the owner's original approval of the #2065 real-Host confirmation scope. The coordinator passed this approval to this session in its task, which set: the total including this round at most 8.0 USD (spent before about 6.08 USD, so about 1.9 USD here), at most 0.8 USD per trial, the order C1 (after a real /compact), C2 (fresh session), C3 (control, no delegation record), and Part C (one auto-mode interactive trial for #2063 criterion 5 / #2062 criterion 2) only if the total after the #2104 trials is at most 7.5 USD. This round: one isolation probe of B (fixture C0, <= 0.35 USD; home marker under ~ and repo marker under .agent-skill-chain/local/, removed after the probe) and three Claude Code trials (claude-sonnet-5-5, <= 0.55 USD each) under the ledger stop line 1.7 USD, then Part C outside the ledger. Stop at once on any permission violation. No real GitHub writes (the fake gh only)."
+}

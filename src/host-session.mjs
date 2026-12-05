@@ -456,8 +456,16 @@ function subagentRoots(parentCwd,location){
  return {required:[parentRoot],optional:[location.cwd,location.targetDirectory,...between]};
 }
 
+/** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
+export function sessionDisplayName(name){
+ const rest=String(name).replace(/^\s*(?:(?:済|自動):\s*)+/u,'').trim();
+ if(!rest)throw Error('Session name is empty after removing the 自動: / 済: prefix; pass the name without the prefix');
+ return `自動: ${rest}`;
+}
+
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
+ const displayName=sessionDisplayName(options.name);
  const {host,model,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
  const location=sessionLocation(options.cwd),{targetDirectory,targetHead,readHead,gitCommonDir}=location;
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
@@ -479,7 +487,7 @@ export async function runHostSession(options){
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
- const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:`自動: ${options.name}`,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
+ const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
