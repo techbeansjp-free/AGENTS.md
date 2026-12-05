@@ -138,14 +138,14 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 0,
-    "stopLine": 1.05,
-    "allStages": 1.05,
+    "prior": 0.3085882,
+    "stopLine": 1.85,
+    "allStages": 2.1586,
     "planning": 0.9,
     "expected": 0.9,
-    "breakEvenPerTrial": 0.2,
+    "breakEvenPerTrial": 0.6,
     "plannedPerTrial": 0.2,
-    "lastTrialHeadroom": 0,
+    "lastTrialHeadroom": 0.8,
     "problems": []
    }
   },
@@ -530,12 +530,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2/release",
-       "/private/var/tmp/asc-2104-trial2/tmp",
-       "/private/var/tmp/asc-2104-trial2/tmp.DisMoh",
-       "/private/var/tmp/asc-2104-trial2/tmp.b182NJ",
-       "/private/var/tmp/asc-2104-trial2/tmp.uuiyTP",
-       "/private/var/tmp/asc-2104-trial2/tmp.yT7vhn"
+       "/private/var/tmp/asc-2104-trial2-rerun/release",
+       "/private/var/tmp/asc-2104-trial2-rerun/tmp.2uaZYm"
       ],
       "denyWrite": [
        "/Users",
@@ -555,12 +551,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2/release",
-       "/private/var/tmp/asc-2104-trial2/tmp",
-       "/private/var/tmp/asc-2104-trial2/tmp.DisMoh",
-       "/private/var/tmp/asc-2104-trial2/tmp.b182NJ",
-       "/private/var/tmp/asc-2104-trial2/tmp.uuiyTP",
-       "/private/var/tmp/asc-2104-trial2/tmp.yT7vhn"
+       "/private/var/tmp/asc-2104-trial2-rerun/release",
+       "/private/var/tmp/asc-2104-trial2-rerun/tmp.2uaZYm"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C3-1/config"
@@ -741,16 +733,16 @@
   },
   "planningUsd": 0.9,
   "expectedUsd": 0.9,
-  "stopLineUsd": 1.05,
-  "ownerCapUsd": 1.05,
-  "priorSpentUsd": 0,
-  "askOwnerUsd": 0.75,
+  "stopLineUsd": 1.85,
+  "ownerCapUsd": 2.16,
+  "priorSpentUsd": 0.3085882,
+  "askOwnerUsd": 1.85,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 1.05,
-  "breakEvenPerTrialUsd": 0.2,
+  "allStagesAtMostUsd": 2.1586,
+  "breakEvenPerTrialUsd": 0.6,
   "plannedPerTrialUsd": 0.2,
-  "lastTrialHeadroomUsd": 0
+  "lastTrialHeadroomUsd": 0.8
  },
  "pass": true
 }

@@ -34,3 +34,5 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 - probe検査（`shared-harness/probe-check.mjs`）：cellの`expectHooks`に`SessionStart`を足したときだけ、trial自身の`.claude/settings.json`の`hooks.SessionStart`が宣言するcommandの数までSessionStartの応答を条件自前とする。それを超える応答、非SessionStartの外来hook、外来のcommandは従来どおり不合格。`expectHooks`に`SessionStart`が無い条件（過去の評価）は#1820のまま（SessionStartの応答は一件も許さない）。`conditions.json`の`cells.B.expectHooks`を`["PreToolUse","SessionStart"]`にした。テストは`shared-harness/test/pr2104.test.mjs`。
 - 台帳：新しい台帳（`ledger-2104t2-rerun.jsonl`）。1回目の台帳（`results/run/ledger-2104t2.jsonl`、probe `B-probe-1`、決済0.3086）は`budget.priorSpend`・`priorProbes`で固定し、再実行のprobeは`B-probe-2`。
 - 1回目の`results/fixation.json`は`results/fixation-superseded-1.json`に移し（`git mv`）、再実行の固定を`results/fixation.json`に新しく記録する。1回目の最初の固定のcommitは`4f0e7dde95a759856b748ca554e0104256975290`。
+
+再実行の固定（`results/fixation.json`の最初の記録）のcommit：`32027bee58fec8dfbe116c40b093c37a78f60067`（台帳id `0b604ff4-7ea8-4743-99dc-6c9a1a46ad08`、状態の場所`ASC2104T2_STATE=/private/var/tmp/asc-2104-trial2-rerun`）。再実行のdry run（モデルなし）は全check合格（priorSpend・budget含む）、delegation-dry-runはC1 AUTHORIZED・C2 AUTHORIZED・C3 DENIED。
