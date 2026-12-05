@@ -1,0 +1,20 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2104 real-Host check. B is release v0.5.285 (target 405a709b7, the merge commit of PR #2099; it holds PR #2105 eaa15a351). A is release v0.5.244 as in #2065, kept for the dry run only (no A trial). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.244",
+  "targetCommit": "6d3cc7592f19f13c296d4f648ff97973396707b0",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+  "verified": "2026-12-04 (#1987 baseline-v0.5.244.md, #2065 release.json): SHA256SUMS, the GitHub asset digest and a local sha256 agree."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.285",
+  "targetCommit": "405a709b79fba23d6223d4ae90e1ca455a48dc07",
+  "asset": "agent-skill-chain-0.5.285.tgz",
+  "assetSha256": "69984148d7e90c057ef36bdb31a6b6157cb22f3be92e01034091dcfd7e48792b",
+  "verified": "2026-12-05: SHA256SUMS of the release (shasum -a 256 -c: OK), the GitHub asset digest (sha256:69984148…792b) and a local sha256 agree; source-commit.txt is 405a709b7 (the merge of PR #2099); git merge-base --is-ancestor eaa15a351 405a709b7 holds; the default install (project-assets --register-claude-skill --apply) registers resume-context --hook on SessionStart (docs/evidence/2098-distributed-check/)."
+ }
+}

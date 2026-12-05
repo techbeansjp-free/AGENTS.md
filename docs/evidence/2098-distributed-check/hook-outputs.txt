@@ -1,0 +1,14 @@
+== 1-claude-unnamed: claude -p "review this" < prompt.txt
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。"}}
+[exit=0 stdout above; empty = allowed]
+== 2-claude-named: claude -p -n '自動: x' "review this" < prompt.txt
+[exit=0 stdout above; empty = allowed]
+== 3-codex-no-ephemeral: codex exec --sandbox read-only "review" </dev/null
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file> --output-dir <新しいdirectory>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。"}}
+[exit=0 stdout above; empty = allowed]
+== 4-codex-ephemeral: codex exec --ephemeral --sandbox read-only "review" </dev/null
+[exit=0 stdout above; empty = allowed]
+== ASC_SESSION_NAMING_DENY=0, 1-claude-unnamed
+[exit=0 stdout above; empty = allowed]
+== ASC_SESSION_NAMING_DENY=0, 3-codex-no-ephemeral
+[exit=0 stdout above; empty = allowed]
