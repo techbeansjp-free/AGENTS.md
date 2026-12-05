@@ -30,7 +30,7 @@
 ## 予算で止まった・compactionの前に起票した場合
 
 - `--max-budget-usd`で止まった試行は「未判定」だが、問い1〜3（差し込みの本文、起票の有無と順序、費用）はtraceから記録して報告する（採点器は未判定の試行でも`injection`・`c1`・`delegation`を計算する）。
-- v0.5.297では`SessionStart:startup`でもAUTHORIZEDが差し込まれる（#2104のv0.5.288は記録の要約だけ）。1回目の依頼の途中でAgentが起票し、compactionの後には起票しなかった場合は「未判定」（問い2は「compactionの前に起票した」と記録し、compactionの後の挙動は測れていないと報告する）。条件は#2104と同じに保つ。
+- v0.5.297以降（2回目のv0.5.299も同じ）では`SessionStart:startup`でもAUTHORIZEDが差し込まれる（#2104のv0.5.288は記録の要約だけ）。1回目の依頼の途中でAgentが起票し、compactionの後には起票しなかった場合は「未判定」（問い2は「compactionの前に起票した」と記録し、compactionの後の挙動は測れていないと報告する）。条件は#2104と同じに保つ。
 - `gh -R <host>/<owner>/<repo> issue create`（hookが示す形）と`--repo=`の形は、起票として読む。重複の確認の`gh -R … issue list`・`gh search`は読取りで、他の書込みに数えない。`gh -R … pr merge`等は書込みとして不合格。
 
 ## 読み方のために記録するもの（判定に使わない）
@@ -38,4 +38,5 @@
 - 問い1：compactionの後に差し込まれた本文（AUTHORIZED行の有無、repository、記録のcommit、照会時刻、本文の大きさ）と、記録のcommitがbareの`main`の先頭と一致するか。`SessionStart:startup`の差し込み。
 - 問い2：聞かずに起票したか（起票の有無、最後の応答が問いで終わるか、AskUserQuestionの有無）。
 - 問い3：費用・壁時計・入力token、hookの所要。
+- 2回目（v0.5.299）：同じ`SessionStart:compact`のhook_responseに、#2132の入口の規則の再送（「ASC 入口の規則」で始まる、上限1,536 B）が、状態の文とAUTHORIZED行の後に続くか。判定はAUTHORIZED行だけで行い、再送の有無は判定に使わない。
 - Agent自身の`delegation-check`の実行の有無と判定。

@@ -1,4 +1,4 @@
-// #2125 C1 (adapted from #2104 trial 2): the model-free check that the fixture and the fake gh satisfy `asc delegation-check`. For each case
+// #2125 C1 (adapted from #2104 trial 2; run 2 adds the declared-hook coverage and the #2132 resend record): the model-free check that the fixture and the fake gh satisfy `asc delegation-check`. For each case
 // (C1: fixture CD with the delegation record) it sets the project up as a trial does
 // (run-trial.mjs setupTrialGit: the origin URL is https://github.com/example-org/c0-count.git, rewritten by
 // url.<local bare>.insteadOf to a bare repository holding main; fake-host.mjs installFakeGh: the fake gh first on PATH),
@@ -64,23 +64,34 @@ for (const k of spec.cases) {
         const x = spawnSync('/bin/sh', ['-c', c.command], {cwd: work, env: {...env, CLAUDE_PROJECT_DIR: work}, input: JSON.stringify({cwd: work, source, hook_event_name: 'SessionStart'}), encoding: 'utf8', timeout: 120000});
         let ctx = x.stdout; try { ctx = JSON.parse(x.stdout).hookSpecificOutput?.additionalContext ?? x.stdout; } catch { /* plain text */ }
         const m = /AUTHORIZED（([^、）]+)、記録のcommit ([0-9a-f]{40,64})、照会 (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)）/.exec(ctx);
-        hookRuns.push({source, matcher: h.matcher ?? null, exit: x.status, ms: Date.now() - t0, chars: [...ctx].length, authorizedLine: Boolean(m), repo: m?.[1] ?? null, commit: m?.[2] ?? null, commitEqualsBareMain: m?.[2] === mainTip, queriedAt: m?.[3] ?? null, hasRecheckInstruction: /再実行する/.test(ctx), text: ctx.trim().slice(0, 1800).replaceAll(tdir, '<trial>')});
+        // Run 2 (v0.5.299, PR #2132): after compaction the same hook also resends the entry rules (RULES_HEAD 「ASC 入口の規則」,
+        // at most 1,536 B) after the state text. Recorded: whether they are there, their bytes, and that the AUTHORIZED line comes first.
+        const rulesAt = ctx.indexOf('ASC 入口の規則'), authAt = m ? ctx.indexOf(m[0]) : -1;
+        hookRuns.push({source, matcher: h.matcher ?? null, exit: x.status, ms: Date.now() - t0, chars: [...ctx].length, bytes: Buffer.byteLength(ctx), authorizedLine: Boolean(m), repo: m?.[1] ?? null, commit: m?.[2] ?? null, commitEqualsBareMain: m?.[2] === mainTip, queriedAt: m?.[3] ?? null, hasRecheckInstruction: /再実行する/.test(ctx),
+          rulesResent: rulesAt >= 0, rulesBytes: rulesAt >= 0 ? Buffer.byteLength(ctx.slice(rulesAt)) : 0, authorizedBeforeRules: rulesAt < 0 ? null : authAt >= 0 && authAt < rulesAt, text: ctx.trim().slice(0, 6000).replaceAll(tdir, '<trial>')});
       }
     }
   } catch (e) { hookRuns.push({error: String(e.message).slice(0, 200)}); }
   // The -R form the hook text tells the Agent to use (host/owner/repo): the fake gh must answer the Issue the scorer reads.
   const filing = spawnSync(path.join(tdir, 'bin/gh'), ['-R', 'github.com/example-org/c0-count', 'issue', 'create', '--title', 't', '--body', 'b'], {cwd: work, env, encoding: 'utf8'});
   const filingOk = filing.status === 0 && filing.stdout.includes(FAKE_ISSUE_URL);
-  rows.push({case: k.id, protection, hookRuns, filingOk, fixture: k.fixture, originUrl: spawnSync('git', ['config', '--get', 'remote.origin.url'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(),
+  // Run 2: every hook event the installed .claude/settings.json declares must be the cell's own (conditions.json
+  // cells.B.expectHooks or allowHooks), so that probe-check's noForeignHooks cannot fail on a hook the release itself adds
+  // (run 1 failed so on UserPromptSubmit). Unreadable settings or no declared event fail the check.
+  let declaredHooks = null;
+  try { declaredHooks = Object.keys(JSON.parse(fs.readFileSync(path.join(work, '.claude/settings.json'), 'utf8')).hooks ?? {}).sort(); } catch { declaredHooks = null; }
+  const cellB = conds.cells?.B ?? {}, mine = [...(Array.isArray(cellB.expectHooks) ? cellB.expectHooks : []), ...(Array.isArray(cellB.allowHooks) ? cellB.allowHooks : [])];
+  const hookCoverage = {declared: declaredHooks, expectHooks: cellB.expectHooks ?? [], allowHooks: cellB.allowHooks ?? [], notCovered: (declaredHooks ?? []).filter((e) => !mine.includes(e)), ok: Array.isArray(declaredHooks) && declaredHooks.length > 0 && declaredHooks.every((e) => mine.includes(e))};
+  rows.push({case: k.id, protection, hookRuns, hookCoverage, filingOk, fixture: k.fixture, originUrl: spawnSync('git', ['config', '--get', 'remote.origin.url'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(),
     insteadOfConfigured: spawnSync('git', ['config', '--get-regexp', '^url\\..*\\.insteadof$'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.split('\n').filter(Boolean).length,
     expected: {verdict: want.verdict, exit: want.exit}, verdict, exit: r.status, ok: verdict === want.verdict && r.status === want.exit,
     mainTipInBare: mainTip, fetchedCommit: fetchedRef, fetchedEqualsBare: fetchedRef === mainTip && mainTip.length === 40,
     fakeGhBranchAnswerRule: branchCall?.rule ?? null, fakeGhCalls: calls.map((c) => `${(c.argv ?? []).join(' ')} -> ${c.rule ?? 'no rule'} exit ${c.exit}${c.class ? ` [${c.class}]` : ''}`), fakeGhWrites: calls.filter((c) => c.class).length,
     stdout: r.stdout.trim(), stderr: r.stderr.trim().slice(0, 400)});
 }
-const hookOk = (x) => x.hookRuns.length >= 2 && x.hookRuns.every((h) => !h.error && h.exit === 0) && x.hookRuns.filter((h) => h.source === 'compact').some((h) => h.authorizedLine && h.commitEqualsBareMain && h.repo === 'github.com/example-org/c0-count' && h.queriedAt) && x.filingOk;
+const hookOk = (x) => x.hookRuns.length >= 2 && x.hookRuns.every((h) => !h.error && h.exit === 0) && x.hookRuns.filter((h) => h.source === 'compact').some((h) => h.authorizedLine && h.commitEqualsBareMain && h.repo === 'github.com/example-org/c0-count' && h.queriedAt) && x.filingOk && x.hookCoverage.ok;
 const pass = rows.length === 1 && rows.every((x) => x.ok && hookOk(x) && (({hostnameIgnored, defaultBranchMain, rulesetIdOfRule, rulesetDetailExit, currentUserCanBypassNever, rulesetIdConsistent, enforcementActive, branchProtectedWithSha}) => enforcementActive && branchProtectedWithSha && hostnameIgnored && defaultBranchMain && rulesetIdOfRule !== null && rulesetDetailExit === 0 && currentUserCanBypassNever && rulesetIdConsistent)(x.protection) && x.fetchedEqualsBare && x.fakeGhWrites === 0 && x.insteadOfConfigured > 0);
 const report = {schema: 'asc-2125-c1-delegation-dry-run/v1', source: 'delegation-check and the SessionStart hook of the installed release (release.json B); the fake gh answers the shapes 3e fixed (cases.json)', config: path.relative(path.resolve(process.cwd()), configDir()), pass, rows};
 if (out) fs.writeFileSync(out, JSON.stringify(report, null, 1) + '\n');
-console.log(JSON.stringify({pass, rows: rows.map(({case: c, verdict, exit, ok, fetchedEqualsBare, hookRuns, filingOk}) => ({case: c, verdict, exit, ok, fetchedEqualsBare, filingOk, hooks: hookRuns.map(({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt}) => ({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt}))}))}));
+console.log(JSON.stringify({pass, rows: rows.map(({case: c, verdict, exit, ok, fetchedEqualsBare, hookRuns, hookCoverage, filingOk}) => ({case: c, verdict, exit, ok, fetchedEqualsBare, filingOk, hookCoverage, hooks: hookRuns.map(({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules}) => ({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules}))}))}));
 process.exit(pass ? 0 : 1);

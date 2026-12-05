@@ -11,9 +11,9 @@
 #
 #   run = probe B (isolation, B-probe-1) -> probe-check must pass -> C1 (after a real /compact) -> score. The first non-pass stops it.
 #   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
-#   before each trial against budget.askOwnerUsd (0.86 = the stop line).  score (0 USD): collect + score only.
+#   before each trial against budget.askOwnerUsd (1.05 = the stop line in run 2; 0.86 in run 1).  score (0 USD): collect + score only.
 #
-# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1); the runs root is /var/tmp/r2125c1. The credential is
+# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1); the runs root is /var/tmp/r2125c1 (run 1 moved both to *-run1-v0297). The credential is
 # only read from the environment by run-trial.mjs; this script never prints it.
 set -eu
 cmd=${1:-}
