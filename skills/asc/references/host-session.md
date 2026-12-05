@@ -16,6 +16,8 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
   --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
 ```
 
+`--name`には接頭辞を付けない名前を渡す。`自動: `・`済: `はCLIが付ける。先頭に付けて渡しても重複しないよう取り除き、残りが空ならエラーにする。
+
 依頼ファイルに元要求・対象・契約・レビュー手順を含める。出力先の親directoryは事前に用意し、実行ごとに未作成のdirectoryを指定する。既存directoryは上書きしない。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
 
 - Claude Code: `-p -n`で命名、事前に生成したUUIDを`--session-id`で指定。起動時と同じ起動先（対象worktree）・IDを`--resume`して`-n '済: …'`で改名する。改名は`--max-turns 1`、ツール無効で短い応答だけを行う。モデルは本体と同じものを使うが、許可された小さいモデルを`--rename-model haiku`等で明示できる。上限や権限拒否を別モデルで回避しない。モデル呼出しが一度増える。起動先を対象worktreeにし、`--add-dir`は付けない。実行本体は`--restricted --tools Read,Glob,Grep --permission-mode dontAsk --strict-mcp-config`で限定する。`--restricted`はuser・project・localの設定fileを読まず、file toolを起動先に閉じる。このためfile tool（Read・Glob・Grep）では主要checkoutのfile（Git管理外のfileを含む）・他のworktree・対象外を指すsymlinkを読めない（実測）。起動先・祖先directoryの`CLAUDE.md`が自動で読み込まれるかは確定していない。読み込まれ得る前提で扱う。Reviewerは対象側の規約をfile toolで読む。`--allowedTools`は付けない（path指定の無い`Read`等の許可は読取り範囲を限定しない）。対象が主要checkoutそのものなら、読取りは主要checkout全体（`.worktrees/`下の他worktreeを含む）になる。セッションは対象worktreeのprojectに保存され、主要checkoutのprojectの一覧には並ばないが、主要checkoutからも実行IDか表示名で`--resume`でき、worktreeの削除後も再開できる（実測）。設定fileの`env`・`apiKeyHelper`に認証を頼る環境では起動に失敗する。managed設定と`--settings`は`--restricted`でも適用され、読取り範囲を広げうるため、managed設定が範囲を広げない環境で実行する。`--restricted`の無い版では起動に失敗する。本体・改名とも`--settings '{"disableAllHooks":true}'`で通常のhookを無効化する。managed policyのhookはこの設定で無効化できないため、管理hookのない環境または管理側で読取り専用契約を満たすことを確認した環境で実行する。Bashが必要なレビューをこのコマンドだけで完了扱いしない。
