@@ -183,7 +183,7 @@
         {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り",
           "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
           "reference": ["skills/asc/references/merge-grant.md#取消し", "skills/asc/references/merge-grant.md#取消しの定型行"]},
-        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。", "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（入口を変えない段階1では残す。段階3で入口を直すときにlink先を見直す）。",
+        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。", "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（この段落はmustStayInEntryでpinしているため、#2116の段3でも残した。直前の節の末尾から実行の節へ辿れる。pinを更新して許可の境界の段落を短くする段で、link先を見直す）。",
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
