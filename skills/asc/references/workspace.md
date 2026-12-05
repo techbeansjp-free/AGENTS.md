@@ -20,3 +20,13 @@ ASCの設置場所と作業対象は別に扱う。Git未管理の統合ディ�
 取得・照合したtarballを操作ごとの新規専用一時prefixへ導入し、そのCLIで選んだ版のproject-assetsをpreviewする。既存の`.agent-skill-chain/`や共有prefixへnpm install・uninstall・pruneを実行しない。旧bootstrapの所有が不明なら保持する。導入用prefixの後始末と配布資産の撤去は[利用手順](../../../v05/USAGE.md#配布資産を撤去する)で区別する。配布資産の撤去は`uninstall <project-directory>`でpreviewし、許可された`--apply`だけで実行する。編集・欠落・所有不明の競合では全体停止し、記録外資産・利用者設定・共有node_modulesを保持する。競合を確認してから許可範囲でapplyする。Host入口は配布記録に保存されたHostで通常更新にも追従する。previewの`registeredHosts`と`kind: "host-entry"`・`kind: "host-agent"`（Claude Codeの独立レビュー用サブエージェント定義）の追加・更新・削除を確認する。初回やHostを追加するときだけ対応する登録オプションを選び、未登録Hostへの配置を推定しない。旧記録から所有を証明できない入口や編集・削除済み入口は競合として止まり、強制上書きしない。既存AGENTS.md/CLAUDE.md・hook・権限設定はまず読み取り、勝手に変換しない。Claude Codeを登録した利用先では、`--apply`がpreviewの`readTrigger`・`editHook`・`specHook`・`resumeHook`・`secretHook`・`notifyHook`の`onApply`に出たもの（CLAUDE.mdの末尾への読む契機の塊、共有の`.claude/settings.json`へのhookの各1項目）も入れるので、previewでその差分を確かめ、利用者が入れないと言った場合だけ`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`を付ける（hookを入れないと言われたらすべてのhookを辞退する）（確認のために止まらない）。入れたものと外し方は結果の`notices`にあり、報告に含める。CLI・配置・Host設定は別の更新対象である。
 
 適用後は実際のversion・入口・正本への参照・必要な検証を照合し、利用者固有の規約・成果を保持したことを確認する。previewのみ、途中停止、競合を更新済みと報告しない。複数利用先は成功・未更新・競合を個別に報告し、一括トランザクションとして全体成功を推定しない。中断時は変更状態を保ち正本の復元手順へ戻る。他の利用先まで巻き戻さず、再適用前に現在状態を確認する。提出・push・mergeはその許可の範囲で行う。
+
+## プロジェクト固有ルール
+
+`start`の`context`で対象projectの参照一覧とdigest、noticesを確認する。変更pathが分かる場合は`start <project-directory> --path src/example.ts`（複数指定可）で絞る。pathは予定範囲と実差分の両方を含め、仕様だけの変更も対象にする。未確定ならpathを省略してmanifestの全scopeを候補にする。この時点では入れ子のAGENTS.md/CLAUDE.mdは未探索なので、編集対象が決まったら実装前に全対象pathで再実行する。`appliesTo`は所有者が設定したpath prefixであり、リスクや意味的関連性の完全な判定ではない。関連が疑われる規約は追加で確認する。
+
+Agentは`start`の参照一覧、AGENTS.md・README・ADR等の記録、既存のコードを読み、今回変更するpathのディレクトリ構成と依存方向がどれにも定まっていない（未整備の）場合は、実装の前に[project-foundation](../../project-foundation/SKILL.md)で、今回の変更に必要な未定の項目だけを先行決定する（CLIは判定しない）。記録か既存のコードのどちらかで定まっていればそれに従い、今回の変更で未定の項目だけを決める。既存の型に倣える項目はAgentが決め、質問の対象にしない。記録と既存のコードが食い違う点と、残る構成・規約の採否は利用者が決める事項として、[進め方の原則](../SKILL.md#進め方の原則)の2のとおり推奨案を添えて他の問いと同じ回（他に問いがなければPR提出時、PRがなければ完了時の報告）にまとめて聞き、回答を待つ間は推奨案で仮置きして進める。判定の根拠と決めた内容はIssue・PR等に残す。規約が整ったプロジェクトの通常変更や局所修正では先行決定を行わない。
+
+一覧の適用規約を読み、実装と既存の独立Reviewerへ同じpath・hash・適用条件を渡す。本文を毎回丸ごとプロンプトへ複製せず、同じ内容を確認済みなら再読込みを重複させない。親ディレクトリの共通ルールやHostが読み込む指示も維持する。CLIは対象project外を自動探索しない。索引未設定のnoticeを無視せず、設定の参照先と現在適用すべき内容を確認する。
+
+変更範囲が広がったとき、再開時、最終レビュー前には`start`を更新し、規約の追加・削除・hash変更があれば影響する判断とレビューを更新する。設定から権限を拡大しない。矛盾・未知の必須設定を黙って省略しない。新しい専用Agentや規約確認文書は作らない。参照取得は適用の証明ではなく、Reviewerは要求・実装が規約に適合するか確認する。

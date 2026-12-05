@@ -31,10 +31,10 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert(cc.includes('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んでいれば読み直さない）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
  assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath src\/a\.mjs/);
  const fc=ctx(first.output).additionalContext;
- assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\n/,'a document first: the line comes with the writing rules');
+ assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んでいれば読み直さない）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
  const later=editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts);
  assert.deepEqual(later.sections,['precheck','implementation'],'code after a document: the common and the general section');

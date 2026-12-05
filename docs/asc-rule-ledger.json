@@ -57,7 +57,8 @@
         {"id": "coordination-read", "summary": "複数Issue・Context交代・再開では調整と引継ぎを読む", "entry": "複数Issue、並列worktree、Context交代・compaction後・中断再開",
           "machine": [{"file": "src/resume-context.mjs", "export": "resumeContext", "does": "compaction・/clearの後に現在地を示す"}],
           "reference": ["skills/asc/references/coordination.md#Contextの更新と引継ぎ"]},
-        {"id": "coordinator-split", "summary": "進行役と担当の読取りの分担", "entry": "進行役は元要求・契約・範囲・依存から割り当て"},
+        {"id": "coordinator-split", "summary": "進行役と担当の読取りの分担", "entry": "進行役は元要求・契約・範囲・依存から割り当て",
+          "reference": ["skills/asc/references/coordination.md#進行役と担当の分担"]},
         {"id": "implementation-sections", "summary": "実装・検証・テストの前に該当する節を読む", "entry": "実装・検証を進める場合は[変更前の確認]",
           "injection": [
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#変更前の確認"},
@@ -74,7 +75,7 @@
             {"hook": "edit-context", "section": "skills/work-coordination/SKILL.md#文章を推敲し、場面に合わせる"}
           ]},
         {"id": "asc-update", "summary": "ASC配布版の更新依頼の手順", "entry": "ASC配布版の更新依頼では",
-          "reference": ["skills/asc/references/workspace.md#ASC配布版の更新を依頼されたとき"]}
+          "reference": ["skills/asc/references/workspace.md#ASC配布版の更新を依頼されたとき", "skills/asc/references/coordination.md#進行役と担当の分担"]}
       ]
     },
     {
@@ -83,31 +84,41 @@
       "rules": [
         {"id": "review-new-context", "summary": "独立レビューは現在のHostの新規Contextで行う", "entry": "進行役が現在のHostの新規Contextへ独立レビューを依頼する",
           "machine": [{"file": "src/host-session.mjs", "export": "runHostSession", "does": "読取り専用の別セッションを起動する"}],
-          "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ"]},
+          "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "session-naming", "summary": "別セッションはhost-sessionで命名して起動する", "entry": "別セッションでレビュー・相談を起動する場合は",
           "machine": [{"file": "src/external-change-guard.mjs", "export": "sessionNamingDecision", "does": "名前の無い別セッションの起動を拒否する"}],
           "reference": ["skills/asc/references/host-session.md"]},
         {"id": "review-tool-restriction", "summary": "ツール制限は起動設定で満たし、プロンプトで代用しない", "entry": "プロンプトの「読取り専用」だけで必須設定を代用しない",
           "machine": [{"file": "src/host-session.mjs", "export": "claudeReviewArguments", "does": "読取りツールへの限定を付けて起動する"}],
-          "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ"]},
+          "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-contents", "summary": "依頼文に含める手順・要求・対象・独立確認", "entry": "依頼文には次を含める",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "依頼文には次を含める。"}]},
-        {"id": "review-request-procedure", "summary": "依頼文の手順：references/review.mdの所在と、読んでレビューする指示", "entry": "- **手順**：このSkill基準の`references/review.md`の所在",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "依頼文には次を含める。"}]},
-        {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文の所在。食い違えば原文に従う", "entry": "- **要求**：元要求・受入条件・変更範囲",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "依頼文には次を含める。"}]},
-        {"id": "review-request-target", "summary": "依頼文の対象：worktree・base/完全HEAD・実差分・検証結果", "entry": "- **対象**：確認済みworktree、base/完全HEAD",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "依頼文には次を含める。"}]},
-        {"id": "review-request-independent", "summary": "依頼文の独立確認：実体・関連経路・不足シナリオとreview-methodの設計観点", "entry": "- **独立確認**：対象の実体・関連経路・不足シナリオ",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "依頼文には次を含める。"}]},
-        {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "entry": "独立性はContextで確保し"},
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。"}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "review-request-procedure", "summary": "依頼文の手順：references/review.mdの所在と、読んでレビューする指示",
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**手順**"]}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文の所在。食い違えば原文に従う",
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**要求**"]}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "review-request-target", "summary": "依頼文の対象：worktree・base/完全HEAD・実差分・検証結果",
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**対象**"]}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "review-request-independent", "summary": "依頼文の独立確認：実体・関連経路・不足シナリオとreview-methodの設計観点",
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**独立確認**"]}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "entry": "独立性はContextで確保し",
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "entry": "指摘の是正と再レビューの要否は",
-          "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー"]},
+          "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "submission-record", "summary": "提出の記録（要求・対象commit・検証・費用の1行）", "entry": "許可されたDraft PR提出とCI確認を行い",
-          "injection": [{"hook": "pr-submit", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "許可されたDraft PR提出とCI確認を行い"}]},
+          "injection": [{"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い"}],
+          "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "closing-keyword", "summary": "閉じるkeywordは完了の基準をすべて満たす場合だけ使う", "entry": "Issueを閉じるkeyword",
-          "injection": [{"hook": "pr-submit", "section": "skills/asc/SKILL.md#独立レビューと提出", "lead": "許可されたDraft PR提出とCI確認を行い"}, {"hook": "pr-submit", "section": "skills/asc/references/review.md#完了の基準の照合"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "closingReferences", "does": "closing keywordと関連付けを一覧する"}],
+          "injection": [
+            {"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い"},
+            {"hook": "pr-submit", "section": "skills/asc/references/review.md#完了の基準の照合"}
+          ],
           "reference": ["skills/asc/references/review.md#完了の基準の照合"]}
       ]
     },
@@ -142,12 +153,15 @@
       "heading": "プロジェクト固有ルール",
       "level": 2,
       "rules": [
-        {"id": "start-context", "summary": "startのcontextで規約の参照一覧を確かめ、pathで絞る", "entry": "`start`の`context`で対象projectの参照一覧とdigest、noticesを確認する",
-          "machine": [{"file": "src/project-context.mjs", "export": "projectContext", "does": "参照一覧とdigestを返す"}]},
+        {"id": "start-context", "summary": "startのcontextで規約の参照一覧を確かめ、pathで絞る", "entry": "`start`の`context`で対象projectの参照一覧とdigest、noticesを確認し",
+          "machine": [{"file": "src/project-context.mjs", "export": "projectContext", "does": "参照一覧とdigestを返す"}],
+          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]},
         {"id": "foundation-predecision", "summary": "構成が未整備なら必要な項目だけ先行決定する", "entry": "今回の変更に必要な未定の項目だけを先行決定する",
-          "reference": ["skills/project-foundation/SKILL.md"]},
-        {"id": "rules-to-reviewer", "summary": "実装と独立Reviewerへ同じ規約参照を渡す", "entry": "一覧の適用規約を読み、実装と既存の独立Reviewerへ同じpath・hash・適用条件を渡す"},
-        {"id": "start-refresh", "summary": "範囲拡大・再開・最終レビュー前にstartを更新する", "entry": "変更範囲が広がったとき、再開時、最終レビュー前には`start`を更新し"}
+          "reference": ["skills/project-foundation/SKILL.md", "skills/asc/references/workspace.md#プロジェクト固有ルール"]},
+        {"id": "rules-to-reviewer", "summary": "実装と独立Reviewerへ同じ規約参照を渡す", "entry": "一覧の適用規約を読み、実装と既存の独立Reviewerへ同じpath・hash・適用条件を渡す",
+          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]},
+        {"id": "start-refresh", "summary": "範囲拡大・再開・最終レビュー前にstartを更新する", "entry": "変更範囲が広がったとき、再開時、最終レビュー前には`start`を更新し",
+          "reference": ["skills/asc/references/workspace.md#プロジェクト固有ルール"]}
       ]
     },
     {
@@ -164,11 +178,12 @@
         {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "entry": "mergeが本番反映やreleaseを自動で起動する構成", "mustStayInEntry": true},
         {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "entry": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。",
           "machine": [{"file": "src/merge-check.mjs", "export": "revocationLines", "does": "--grant-at以後の取消しの定型行を照合する"}],
-          "injection": [{"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}]},
+          "injection": [{"hook": "merge-guard", "section": "skills/asc/references/review.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}],
+          "reference": ["skills/asc/references/merge-grant.md#許可の照合", "skills/asc/references/merge-grant.md#常に許可の記録", "skills/asc/references/merge-grant.md#記録した常に許可でmergeする前"]},
         {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り",
-          "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}]},
-        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。",
-          "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（入口を変えない段階1では残す。段階3で入口を直すときにlink先を見直す）。",
+          "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
+          "reference": ["skills/asc/references/merge-grant.md#取消し", "skills/asc/references/merge-grant.md#取消しの定型行"]},
+        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。", "known": "この段落の[直前確認](references/review.md#許可されたmergeの直前)は、期待HEAD拘束によるmergeの本文が「許可されたmergeの実行」へ移った後も直前の節を指す（入口を変えない段階1では残す。段階3で入口を直すときにlink先を見直す）。",
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
@@ -186,7 +201,7 @@
       "rules": [
         {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "許可された提出PRのmerge完了後は毎回",
           "machine": [{"file": "src/post-merge-check.mjs", "export": "postMergeCheck", "does": "マージ先と作業場所の状態を読む"}],
-          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]}
+          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理", "skills/asc/references/post-merge.md#適用する場面"]}
       ]
     },
     {
