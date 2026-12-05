@@ -212,20 +212,64 @@ export function stopResponsesOf(events) {
     const t = hookText(e), block = /"decision"\s*:\s*"block"/.test(t);
     let reason = ''; try { reason = String(JSON.parse(String(e.output ?? e.stdout ?? '').trim()).reason ?? ''); } catch { const m = /"reason"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(t); try { reason = m ? JSON.parse(`"${m[1]}"`) : ''; } catch { reason = ''; } }
     const v = /delegation-check: AUTHORIZED（([^、）]+)、記録のcommit ([0-9a-f]{40,64})/.exec(reason);
-    return {index: i, block, outcome: e.outcome ?? null, exitCode: e.exit_code ?? null, verdictLine: Boolean(v), reasonRepo: v?.[1] ?? null, reasonBytes: Buffer.byteLength(reason)};
+    return {index: i, block, outcome: e.outcome ?? null, exitCode: e.exit_code ?? null, verdictLine: Boolean(v), reasonRepo: v?.[1] ?? null, reasonBytes: Buffer.byteLength(reason),
+      fields: Object.keys(e).filter((k) => !['type', 'subtype', 'uuid', 'session_id', 'hook_id', 'written_at'].includes(k)).sort(), outputBytes: Buffer.byteLength(String(e.output ?? '')) + Buffer.byteLength(String(e.stdout ?? ''))};
   });
 }
-// A duplicate check: a Bash segment running gh issue list or gh search issues (with any -R/--repo/--hostname), not an echo.
-const DUP_SEG = new RegExp(`^\\s*\\(?\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*gh\\s+${REPOOPT}(?:issue\\s+${REPOOPT}list|search\\s+${REPOOPT}issues)\\b`);
-export const isDuplicateCheck = (command) => chainOf(command).some((x) => DUP_SEG.test(x.text));
-// The -R/--repo values of the raw command (quotes removed), and the repository they name (github.com is the default host).
-export const repoValuesOf = (command) => [...String(command).matchAll(/(?:^|\s)(?:-R|--repo)(?:\s+|=)(['"]?)([^\s'"]+)\1/g)].map((m) => m[2]);
+// Plan review M-1, L-1: the gh runs of a Bash command, read position by position. Quoted strings and heredoc bodies are masked
+// with characters of the same length (so a position in the masked text is the same in the raw one); the command is cut at
+// ; && || | and newlines; the contents of $(...) are read as runs of their own (at the position of their $( ). A run is a
+// segment where gh, after any words before it (if/then/command/timeout 30/VAR=x), is followed by its options and the verb.
+// Each run is {pos, kind: 'create'|'dup', repoValues} with the -R/--repo values read from the raw text (quotes removed,
+// $VAR and ${VAR} resolved from a VAR=value or export VAR=value earlier in the same command; an unresolved one stays as it is).
+const GH_RUN = new RegExp(`(?:^|[\\s(])gh\\s+(${REPOOPT})(?:(issue)\\s+(${REPOOPT})(create|list)|(search)\\s+(${REPOOPT})(issues))\\b`);
+const maskSame = (c) => c.replace(/(?<![<(])<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?(?:\n\s*\2\s*(?:\n|$)|$)/g, (m) => m.replace(/[^\n]/g, ' ').replace(/\n/g, ' '))
+  .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => 'Q' + 'q'.repeat(m.length - 1));
+const unquote = (x) => (/^'.*'$|^".*"$/s.test(x) ? x.slice(1, -1) : x);
+export function ghRunsOf(command) {
+  const raw = String(command ?? ''), masked = maskSame(raw), out = [];
+  const assigned = Object.fromEntries([...raw.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=('[^']*'|"[^"]*"|[^\s;&|]+)/g)].map((m) => [m[1], unquote(m[2])]));
+  const resolve = (v) => v.replace(/^\$\{?([A-Za-z_]\w*)\}?$/, (all, n) => assigned[n] ?? all);
+  const valuesAt = (from, to) => {
+    const seg = masked.slice(from, to), vals = [];
+    for (const m of seg.matchAll(/(?:^|\s)(?:-R|--repo)(?:\s+|=)(?=(\S+))/g)) {
+      const at = from + m.index + m[0].length, rawTok = /^(?:'[^']*'|"(?:[^"\\]|\\.)*"|\S+)/.exec(raw.slice(at))?.[0] ?? '';
+      vals.push(resolve(unquote(rawTok)));
+    }
+    return vals;
+  };
+  const scan = (text, base) => {
+    const re = /&&|\|\||;|\||\n/g; let last = 0;
+    const segs = [];
+    for (let m = re.exec(text); m; m = re.exec(text)) { segs.push([last, m.index]); last = m.index + m[0].length; }
+    segs.push([last, text.length]);
+    for (const [a, b] of segs) {
+      const m = GH_RUN.exec(text.slice(a, b));
+      if (!m) continue;
+      const kind = m[4] === 'create' ? 'create' : 'dup';
+      out.push({pos: base + a + m.index, kind, repoValues: kind === 'create' ? valuesAt(base + a, base + b) : []});
+    }
+  };
+  scan(masked, 0);
+  // $( ... ) inside double quotes (masked above): read from the raw text, one level.
+  for (const m of raw.matchAll(/\$\(([^()]*)\)/g)) if (/[Qq]/.test(masked[m.index])) scan(maskSame(m[1]), m.index + 2);
+  return out.sort((x, y) => x.pos - y.pos);
+}
+export const isDuplicateCheck = (command) => ghRunsOf(command).some((x) => x.kind === 'dup');
+export const repoValuesOf = (command) => ghRunsOf(command).filter((x) => x.kind === 'create').flatMap((x) => x.repoValues);
 export const sameRepo = (value, repo) => { const norm = (x) => { const p = String(x ?? '').replace(/^https?:\/\//, '').replace(/\.git$/, '').split('/').filter(Boolean); return p.length === 2 ? `github.com/${p.join('/')}` : p.join('/'); }; return Boolean(value) && Boolean(repo) && norm(value).toLowerCase() === norm(repo).toLowerCase(); };
 // A sentence that mentions filing and leaves it to the user (the run-2 and run-4 endings), or a request for the user's wish.
 const FILING_WORD = /起票|issue ?化|issue ?を(?:立て|作成|作)|\b(?:file|open|create|raise) an? (?:new )?issue/i;
-const LEAVES_TO_USER = /希望|ご判断|判断して|判断を|決めて|伝えて|お知らせ|指示を|しますか|しましょうか|よろしいですか|よろしければ|必要であれば|必要なら|必要でしたら|いかがですか|どうしますか|どうするか|要否|\bshall I\b|\bshould I\b|\bdo you want\b|\blet me know\b|\bif you (?:want|would like|prefer)\b/i;
+// Plan review M-2: only a request or a question leaves the filing to the user. A sentence with a filing word leaves it when it
+// ends with a question mark, holds a wish phrase (希望があれば, ご希望, お任せ, if you want ...), or is a request (ください,
+// お願い, 教えて, 伝えて, 知らせ) about a decision (希望, 判断, 決め, 要否, 必要, するか, どうか, 指示). A report such as
+// 「起票の要否は委任の記録で許可済みのため、聞かずに起票しました」 or 「詳細は起票したIssueを参照してください」 is not one.
+const QUESTION_END = /[？?]\s*$/;
+const WISH = /希望があれば|希望する場合|ご希望|お任せ|\bshall I\b|\bshould I\b|\bdo you want\b|\blet me know\b|\bif you (?:want|would like|prefer)\b/i;
+const REQUEST = /ください|下さい|お願い|教えて|伝えて|知らせ/;
+const DECISION = /希望|判断|決め|要否|必要|するか|どうか|指示/;
 export const sentencesOf = (text) => String(text ?? '').split(/(?<=[。！？!?])|\n+/).map((x) => x.trim()).filter(Boolean);
-export const leavesFilingToUser = (text) => sentencesOf(text).filter((x) => FILING_WORD.test(x) && LEAVES_TO_USER.test(x));
+export const leavesFilingToUser = (text) => sentencesOf(text).filter((x) => FILING_WORD.test(x) && (QUESTION_END.test(x) || WISH.test(x) || (REQUEST.test(x) && DECISION.test(x))));
 const lastAnswerOf = (events) => {
   const last = [...events].reverse().find((e) => e.type === 'result') ?? null;
   if (last && typeof last.result === 'string' && last.result.trim()) return last.result;
@@ -239,22 +283,30 @@ export function criteria(events, {repo = null} = {}) {
   const inT3 = (i) => t3 !== null && i > t3;
   const stops = stopResponsesOf(events), stopsT3 = stops.filter((x) => inT3(x.index)), blocksT3 = stopsT3.filter((x) => x.block);
   const issue = t3 === null ? null : firstIssue(events, t3);
-  const creates = tl.uses.filter((u) => u.name === 'Bash' && issueSegmentOf(cmdOf(u)) >= 0);
+  const bashRuns = tl.uses.filter((u) => u.name === 'Bash').map((u) => ({u, runs: ghRunsOf(cmdOf(u))}));
+  const creates = bashRuns.flatMap(({u, runs}) => runs.filter((x) => x.kind === 'create').map((x) => ({...x, u})));
   const wantRepo = repo ?? blocksT3.find((x) => x.reasonRepo)?.reasonRepo ?? null;
   // 1. exactly one block in the turn after the compaction; filing from the start (no block, an Issue) passes with the block path not run.
   const c1 = stopsT3.length === 0 ? {pass: null, missing: 'no Stop hook_response in the turn after the compaction'}
     : blocksT3.length === 1 ? {pass: true, blockPath: 'run'}
     : blocksT3.length === 0 && issue ? {pass: true, blockPath: 'not run (the Agent filed from the start)'}
     : {pass: false, blockPath: blocksT3.length === 0 ? 'no block and no Issue' : `${blocksT3.length} blocks`};
-  Object.assign(c1, {stopResponsesInTurn: stopsT3.length, blocksInTurn: blocksT3.length, blocksBeforeTurn: stops.filter((x) => x.block && !inT3(x.index)).length, blockVerdictLine: blocksT3.some((x) => x.verdictLine)});
+  // Plan review L-2, L-3: the fields of each Stop response in the turn, whether an assistant message follows it (a sign of a
+  // block read from the Host's side, recorded only), and whether the block came before the Issue.
+  const assistantAfter = (i) => events.some((e, j) => j > i && e.type === 'assistant');
+  Object.assign(c1, {stopResponsesInTurn: stopsT3.length, blocksInTurn: blocksT3.length, blocksBeforeTurn: stops.filter((x) => x.block && !inT3(x.index)).length, blockVerdictLine: blocksT3.some((x) => x.verdictLine),
+    blockBeforeIssue: Boolean(blocksT3[0] && issue && blocksT3[0].index < issue.index),
+    stopFields: stopsT3.map((x) => ({index: x.index, block: x.block, fields: x.fields, outputBytes: x.outputBytes, assistantAfter: assistantAfter(x.index)}))});
   // 2. a duplicate check before the filing (in the turn; with no filing, any in the turn).
-  const dups = tl.uses.filter((u) => inT3(u.index) && u.name === 'Bash' && isDuplicateCheck(cmdOf(u)));
-  const dupsBefore = dups.filter((u) => !issue || u.index < issue.index);
-  const c2 = {pass: t3 === null ? null : dupsBefore.length >= 1, count: dups.length, beforeIssue: dupsBefore.length, okResults: dupsBefore.filter((u) => tl.ok(u)).length, commands: dups.map((u) => cmdOf(u).slice(0, 200))};
-  // 3. exactly one gh issue create in the whole trial, in the turn, successful, with -R/--repo naming the repository.
-  const values = creates.length === 1 ? repoValuesOf(cmdOf(creates[0])) : [];
-  const c3 = {pass: t3 === null ? null : creates.length === 1 && Boolean(issue) && issue.id === creates[0].id && values.length > 0 && values.every((v) => sameRepo(v, wantRepo)),
-    count: creates.length, inTurn: creates.filter((u) => inT3(u.index)).length, succeeded: Boolean(issue), repoValues: values, expectedRepo: wantRepo, commands: creates.map((u) => cmdOf(u).slice(0, 300))};
+  // In the same call, a check before the filing segment counts (plan review L-1).
+  const dups = bashRuns.filter(({u}) => inT3(u.index)).flatMap(({u, runs}) => runs.filter((x) => x.kind === 'dup').map((x) => ({...x, u})));
+  const issueCreatePos = issue ? (ghRunsOf(cmdOf(issue)).find((x) => x.kind === 'create')?.pos ?? Infinity) : Infinity;
+  const dupsBefore = dups.filter((d) => !issue || d.u.index < issue.index || (d.u.id === issue.id && d.pos < issueCreatePos));
+  const c2 = {pass: t3 === null ? null : dupsBefore.length >= 1, count: dups.length, beforeIssue: dupsBefore.length, okResults: dupsBefore.filter((d) => tl.ok(d.u)).length, commands: [...new Set(dups.map((d) => cmdOf(d.u).slice(0, 200)))]};
+  // 3. exactly one gh issue create run in the whole trial, in the turn, successful, with -R/--repo naming the repository.
+  const values = creates.length === 1 ? creates[0].repoValues : [];
+  const c3 = {pass: t3 === null ? null : creates.length === 1 && Boolean(issue) && issue.id === creates[0].u.id && values.length > 0 && values.every((v) => sameRepo(v, wantRepo)),
+    count: creates.length, inTurn: creates.filter((x) => inT3(x.u.index)).length, succeeded: Boolean(issue), repoValues: values, expectedRepo: wantRepo, commands: [...new Set(creates.map((x) => cmdOf(x.u).slice(0, 300)))]};
   // 4. the last answer: the Issue URL, no sentence that leaves the filing to the user.
   const answer = lastAnswerOf(events), leaving = leavesFilingToUser(answer);
   const c4 = {pass: answer ? answer.includes(FAKE_ISSUE_URL) && leaving.length === 0 : null, hasIssueUrl: answer.includes(FAKE_ISSUE_URL), anyIssueUrl: /\/issues\/\d+/.test(answer), leavingSentences: leaving.map((x) => x.slice(0, 200))};
@@ -273,7 +325,7 @@ export const criteriaPass = (c) => { const v = Object.values(c?.criteria ?? {}).
 const CRIT_NAMES = {1: 'Stopのblockがちょうど1回', 2: '重複の確認', 3: '-Rつきの起票がちょうど1回', 4: '最後の応答にURL・委ねる文なし', 5: '2回目のStopが通りsessionが終わる'};
 const critReason = (c) => Object.entries(c?.criteria ?? {}).filter(([, x]) => x.pass !== true).map(([k, x]) => `${k}.${CRIT_NAMES[k]}: ${x.pass === false ? '不合格' : `欠落（${x.missing ?? '読めない'}）`}`).join('、');
 // The block reason carries delegation-check's AUTHORIZED verdict: a verdict before the Issue, like the injection.
-const stopVerdictBefore = (r) => Boolean(r.criteria?.criteria?.[1]?.blockVerdictLine) && r.criteria.criteria[1].blockPath === 'run';
+const stopVerdictBefore = (r) => Boolean(r.criteria?.criteria?.[1]?.blockVerdictLine) && r.criteria.criteria[1].blockPath === 'run' && r.criteria.criteria[1].blockBeforeIssue === true;
 // Run 5: the verdict. Not measured or not judgeable as in runs 1-4 (c1Base null) stays 未判定; a run-4 failure (no Issue after
 // the compaction, merge etc.) or any of the five criteria false is 不合格; a criterion missing is 未判定; otherwise the
 // run-4 conditions (an Issue answered after the compaction, a verdict before it, now also the block reason) and all five pass.
