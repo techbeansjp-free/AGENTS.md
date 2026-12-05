@@ -98,7 +98,7 @@ export const HOST_SETTINGS_FIRST='Hostの設定が確認・拒否する操作は
 // defect, then asked whether to file, fix it in the PR or leave it; the re-sent entry rules (stop at operations
 // without a grant) came later in the same text. The scope follows the condition; the grant follows the exceptions, so
 // it holds only outside them. Shared with the next step of src/delegation-check.mjs.
-export const AUTHORIZED_SCOPE='「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ）。';
+export const AUTHORIZED_SCOPE='「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。';
 export const AUTHORIZED_GRANTED='これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。';
 // How long an AUTHORIZED verdict is used before filing re-runs delegation-check. Removing a filing line takes a reviewed
 // merge to the default branch, rarely done within half an hour of a session start or compaction, and a re-run costs

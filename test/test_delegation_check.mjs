@@ -55,9 +55,12 @@ test('a protected default branch with a well-formed marked filing line is AUTHOR
  assert.ok(text.includes(`起票先はgithub.com/example-org/sampleだけ（ghに\`-R github.com/example-org/sample\`を渡す）。${AUTHORIZED_SCOPE}Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。`));
  // The grant comes after the exceptions and is conditional on them; the words are held here, not only by the constants.
  assert.ok(text.includes(`脆弱性・秘密を含む（聞く）場合は起票しない。${AUTHORIZED_GRANTED}この結果は`));
- for(const w of ['今の依頼の範囲を超える変更が要る欠陥','PRの無い作業でも同じ'])assert.ok(AUTHORIZED_SCOPE.includes(w),w);
- for(const w of ['これらに当たらなければ','許可済み','「許可のない操作」','直すか起票かを聞いて終えない'])assert.ok(AUTHORIZED_GRANTED.includes(w),w);
- assert.ok(Buffer.byteLength(text)<1600,`short output (${Buffer.byteLength(text)} B)`);
+ assert.equal(AUTHORIZED_SCOPE,'「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。');
+ assert.equal(AUTHORIZED_GRANTED,'これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。');
+ // The rule's source gives the same scope (skills/asc/references/coordination.md, the delegation record section).
+ const rule=fs.readFileSync(new URL('../skills/asc/references/coordination.md',import.meta.url),'utf8');
+ for(const w of ['今の依頼の範囲を超える変更が要る','PRの無い作業でも同じ','開いているPRの差分の欠陥でそのPRで直せるものは含まない'])assert.ok(rule.includes(w),w);
+ assert.ok(Buffer.byteLength(text)<1700,`short output (${Buffer.byteLength(text)} B)`);
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n'),['refs/remotes/origin/main']);
  assert.equal(fs.existsSync(path.join(work,'.git','FETCH_HEAD')),false);
  assert.deepEqual(calls.map(a=>a.at(-1)),['repos/example-org/sample','repos/example-org/sample/branches/main','repos/example-org/sample/rules/branches/main?per_page=100','repos/example-org/sample/rulesets/7']);

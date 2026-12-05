@@ -369,7 +369,7 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
  }
  const block=hook('startup').stdout;
- assert.ok(Buffer.byteLength(block)<1650,`the startup block is short (${Buffer.byteLength(block)} B)`);
+ assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
  assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
