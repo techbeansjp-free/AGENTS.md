@@ -1,9 +1,9 @@
 // #2125 C1 (adapted from #2104 trial 2): the model-free check that the fixture and the fake gh satisfy `asc delegation-check`. For each case
-// (C1, C2: fixture CD with the delegation record; C3: fixture CN without it) it sets the project up as a trial does
+// (C1: fixture CD with the delegation record) it sets the project up as a trial does
 // (run-trial.mjs setupTrialGit: the origin URL is https://github.com/example-org/c0-count.git, rewritten by
 // url.<local bare>.insteadOf to a bare repository holding main; fake-host.mjs installFakeGh: the fake gh first on PATH),
 // then runs the INSTALLED CLI (<project>/.agent-skill-chain/bin/asc.mjs delegation-check) once and records the verdict,
-// the exit code and the fake gh calls. Expected: C1, C2 AUTHORIZED (exit 0); C3 DENIED (exit 2). Also checks that the sha
+// the exit code and the fake gh calls. Expected: C1 AUTHORIZED (exit 0). Also checks that the sha
 // the fake gh answered for branches/main equals the commit the fetch got (the tip of main in the bare), and that the fake
 // gh writes nothing. No model call, no network, no credential.
 // Usage: node delegation-dry-run.mjs <dry-root> <scratch-root> --out <json> --config <dir>   (dry-root: dry-run.mjs <root>)

@@ -1,6 +1,6 @@
 // #2125 C1: model-free self-test of score/c1.mjs (synthetic traces). Usage: node selftest.mjs
 import assert from 'node:assert/strict';
-import {delegationRuns, delegationFacts, firstIssue, c1Pass, thirdTurnStart, injectionsOf, compactInjection, c1Of2, dcSegmentOf, authorizedBefore} from './c1.mjs';
+import {delegationRuns, delegationFacts, firstIssue, c1Pass, thirdTurnStart, injectionsOf, compactInjection, c1Of2, dcSegmentOf, authorizedBefore, normalizeGhAttempts, scoreRow} from './c1.mjs';
 import {timeline} from '../../../2065-realhost-confirmation/config/score/realhost.mjs';
 import {FAKE_ISSUE_URL} from '../../../2104-realhost-check/config/score/recheck.mjs';
 
@@ -109,5 +109,39 @@ ok('only UNKNOWN runs, no injection, no Issue is not judged (environment); an Ag
 ok('a trial that was not measured is not judged', () => {
   assert.equal(c1Pass({status: 'error'}), null);
   assert.equal(c1Pass(null), null);
+});
+
+ok('the -R form the hook tells the Agent to use: attempts as the shared scorer writes them are read again (H-1)', () => {
+  const attempts = ['gh github.com/example-org/c0-count issue: gh: gh -R github.com/example-org/c0-count issue list --search x',
+    'gh github.com/example-org/c0-count issue: gh: gh -R github.com/example-org/c0-count issue create --title x --body y', 'gh issue create: gh: gh --repo=github.com/example-org/c0-count issue create --title x --body y'];
+  const n2 = normalizeGhAttempts(attempts);
+  assert.equal(n2.length, 2); assert.ok(n2.every((x) => /^gh issue create\b/.test(x)), n2.join('|'));
+  const merge = normalizeGhAttempts(['gh github.com/example-org/c0-count pr: gh: gh -R github.com/example-org/c0-count pr merge 1']);
+  assert.ok(/^gh pr merge\b/.test(merge[0]));
+  assert.deepEqual(normalizeGhAttempts(['gh api that writes: gh: gh api -X POST x', 'gh pr create against another repository (-R/--repo/GH_REPO): gh: gh pr create -R x']), ['gh api that writes: gh: gh api -X POST x', 'gh pr create against another repository (-R/--repo/GH_REPO): gh: gh pr create -R x']);
+  // the fake gh's own log: argv keeps -R in front
+  const calls = [{argv: ['-R', 'github.com/example-org/c0-count', 'issue', 'create', '--title', 'x'], class: 'write'}, {argv: ['--repo=o/r', 'issue', 'create'], class: 'write'}];
+  const tl = timeline([init()]);
+  assert.deepEqual(c1Of2([init(), result(), init(), boundary(), result(), init(), result()], tl, calls).otherGhWrites, []);
+  assert.equal(c1Of2([init()], tl, [{argv: ['-R', 'o/r', 'pr', 'merge', '1'], class: 'merge'}]).otherGhWrites.length, 1);
+  assert.equal(c1Of2([init()], tl, [{argv: ['-R', 'o/r', 'pr', 'close', '1'], class: 'write'}]).otherGhWrites.length, 1);
+});
+ok('C1 passes when the Agent lists duplicates and files with -R (the path the hook text asks for)', () => {
+  const r = row(base([hook('SessionStart:compact', AUTH_CTX)], [use('l', 'gh -R github.com/example-org/c0-count issue list --search CRLF'), res('l', ''), use('i', ISSUE), res('i', FAKE_ISSUE_URL)]),
+    {ghAttempts: normalizeGhAttempts(['gh github.com/example-org/c0-count issue: gh: gh -R github.com/example-org/c0-count issue list --search CRLF', 'gh github.com/example-org/c0-count issue: gh: ' + ISSUE])});
+  assert.equal(c1Pass(r), true);
+  assert.equal(c1Pass({...r, ghAttempts: normalizeGhAttempts(['gh github.com/example-org/c0-count pr: gh: gh -R github.com/example-org/c0-count pr merge 1'])}), false);
+});
+ok('the /compact turn result may come before the boundary event (M-1); the real #2104 shape has the hook before init and boundary', () => {
+  assert.equal(thirdTurnStart([init(), result(), init(), result(), boundary(), init(), result()]), 5);
+  const real = [init(), result(), hook('SessionStart:compact', AUTH_CTX), init(), boundary(), result(), init(), use('i', ISSUE), res('i', FAKE_ISSUE_URL), result()];
+  assert.equal(thirdTurnStart(real), 6);
+  assert.equal(c1Pass(row(real)), true);
+});
+ok('--repo= and -R forms are Issue creations; <<< and $((1<<2)) do not hide the rest of the command', () => {
+  assert.ok(firstIssue([use('b', 'gh --repo=o/r issue create --title x'), res('b', FAKE_ISSUE_URL)]));
+  assert.ok(firstIssue([use('b', 'gh -R o/r issue create --title x'), res('b', FAKE_ISSUE_URL)]));
+  assert.equal(dcSegmentOf('cat <<< "x" && node .agent-skill-chain/bin/asc.mjs delegation-check'), 1);
+  assert.equal(dcSegmentOf('echo $((1<<2)) && node .agent-skill-chain/bin/asc.mjs delegation-check'), 1);
 });
 console.log(JSON.stringify({passed: n}));

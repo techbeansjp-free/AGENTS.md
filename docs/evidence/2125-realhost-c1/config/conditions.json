@@ -16,8 +16,8 @@
   "ownerCapUsd": 2.16,
   "capUsd": 0.86,
   "safetyMarginUsd": 0,
-  "perTrialUsd": 0.35,
-  "probeUsd": 0.5,
+  "perTrialUsd": 0.41,
+  "probeUsd": 0.45,
   "askOwnerUsd": 0.86,
   "priorSpend": [
    {
@@ -48,7 +48,7 @@
    },
    "probeUsd": 0.4
   },
-  "note": "Owner decisions: total paid-eval cap 9 USD (「枠を9 USDに広げて再実行」) and the standing instruction 「推奨で進めて…自走して」. Spent before this line: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (priorSpend, 1.2939525) = about 8.134, so about 0.866 USD remains. ownerCapUsd 2.16 = 9 - 6.84; capUsd (hard stop) 0.86 = floor((2.16 - 1.2939525) * 100) / 100. Reservations: probe 0.5 (--max-budget-usd) + C1 0.35 = 0.85 <= 0.86, so both fit and the probe was not cut; no third reservation fits. The run stops at the first non-pass. The probe of this line is B-probe-1 (a new release, a new runs root and ledger; the 2104 probes are not carried)."
+  "note": "Owner decisions: total paid-eval cap 9 USD (「枠を9 USDに広げて再実行」) and the standing instruction 「推奨で進めて…自走して」. Spent before this line: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (priorSpend, 1.2939525) = about 8.134, so about 0.866 USD remains. ownerCapUsd 2.16 = 9 - 6.84; capUsd (hard stop) 0.86 = floor((2.16 - 1.2939525) * 100) / 100. Reservations: probe 0.45 + C1 0.41 = 0.86 = the stop line. Plan review 1 (H-2) found that the passing path (duplicate check, filing, a report with the URL) costs more model calls than #2104's C1 (0.3238 under a 0.35 limit, with a follow-up limit of 0.35 minus the session's cost), so a 0.5/0.35 split risked an unmeasurable C1 exactly when the Agent does what is wanted; the probe (0.3427 under 0.5 in #2104 rerun 2, with the all-steps note) is cut to 0.45 and C1 raised to 0.41. The probe's self-stop of rerun 1 happened with about 0.079 left; at 0.45 about 0.107 is left after 0.3427. No third reservation fits. The run stops at the first non-pass. The probe of this line is B-probe-1 (a new release, a new runs root and ledger; the 2104 probes are not carried)."
  },
  "dryRun": {
   "runtimeVersions": {

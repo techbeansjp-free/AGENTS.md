@@ -1,4 +1,4 @@
-// #2125 C1: the fixation of the plan before any paid run (the #2108 plan-fixation.mjs, adapted to this directory).
+// #2125 C1: the fixation of the plan before any paid run (the #2108 plan-fixation.mjs through #2104 trial 2, adapted to this directory).
 // results/plan-fixation.json holds the sha256 of the plan, the cases, the decision rule, the release pin, this round's
 // scorer and its model-free checks, the guarded runner, the follow-up module, and the #2108 files this round imports (the
 // scorer recheck.mjs, the fixture CD with its delegation record and its count.mjs, the #2065 and #2056 scorers), plus every
