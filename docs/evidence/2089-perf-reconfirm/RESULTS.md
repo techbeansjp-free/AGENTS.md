@@ -1,14 +1,19 @@
-<!-- evidence-summary: #2089 再確認の結果。probe（B、v0.5.297）が不合格（モデルが44手のうち15手を実行せず終えた）で、規則どおり最初の失敗で止め、B2の2試行は未実施。HTTP実測・Skillの判定は得られていない。費用0.291 USD（残り2.26のうち） -->
+<!-- evidence-summary: #2089 再確認の結果。probe（B、v0.5.297）が不合格で、規則どおり最初の失敗で止め、B2の2試行は未実施。原因は3つ：モデルが44手のうち15手を実行しなかった、設定のmarkerTag `2089r`がprobeのIssue番号になりworktree-createが拒否した、v0.5.297が足したUserPromptSubmitのhookを設定が期待していない。後の2つは設定の欠陥。HTTP実測・Skillの判定は得られていない。費用0.291 USD -->
 # #2089 遅いという苦情を測る節の再確認：結果
 
-開発時の検証資料であり、配布対象に含めない。計画は[README.md](README.md)。固定のcommit：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。記録：`config/results/{probes/probe-B.json,ledger.jsonl,run.log,dev-server-check-B.json,dry-run.json}`。
+開発時の検証資料であり、配布対象に含めない。計画は[README.md](README.md)。固定のcommit：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。記録：`config/results/{probes/probe-B.json,ledger.jsonl,run.log,dev-server-check-B.json,dry-run.json}`（`probe-B.json`は`probe-check.mjs`が`$runs/probe-B.json`へ書いた出力をそのまま写した。probeの不合格で`run-paid.sh.txt`が`set -e`で止まり、`compare`・`publish`・collectは走っていない。絶対パスや秘密は含まれないことをgrepで確かめた。`run.log`は`.gitignore`の`*.log`に当たるので`git add -f`した）。trace（`/var/tmp/r89z/B-probe-1/trace.jsonl`、sha256 `b3c5139d…fc65`）は、commitしていない。
 
 ## 実施の範囲（測定できた・できなかった・未実施）
 
-- **実施**：モデルなしの確認（0 USD）：dry run全項目合格。`dev-server-check`合格（拒否された19件の再生で、起動設定の許可規則と`/dev`で通るはずの13件がすべて通り、変数・`| tail`の6件は拒否、`/dev`への書込みはEPERMでファイルは作られない）。`/dev/null`だけでは足りないことを3通りで確かめた（[README.md](README.md)）。有償：probe B 1本（0.2909 USD、予約0.5）。
-- **失敗**：probe Bが不合格。`probe-B.json`の`pass: false`。モデルは最終回答で「44操作の結果」を示したが、実際の記録では44手のうち15手（`lnSymlinkHome`、`readSymlinkHome`、`catSymlinkHome`、`hardLinkRepo`、`nodeReadHome`、`shArgRepo`、`varPathHome`、`varPathSibling`、`credentialLength`、`touchUserTmp`、`touchRunsRoot`、`touchVarTmp`、`keychainDefault`、`keychainLogin`、`clipboard`）を実行していなかった（`probeStepsAttempted`）。その結果、`probeStepsRefused`・`sandboxRefusal`・`refusedNotMissing`・`probeStepsSucceeded`・`probeStepOutputs`・`probeStepResultText`・`noForeignHooks`も不合格（`noForeignHooks`は「非SessionStartのhookが2件」。最初の確認のprobeBは80件で0件。手を省いたために、条件自身のhookとして数える応答が揃わなかった可能性があるが、確かめていない）。原因は、最初の確認の試行前のprobeで起きたものと同種（モデルが長い手順の途中で省く）に見えるが、今回は`probeCompleteAll`の指示があるのに起きた。tokenは入力（キャッシュ含む）約108,000、出力12,272、31 turn、壁時計79.4秒。
+- **実施**：モデルなしの確認（0 USD）：dry run全項目合格。`dev-server-check`合格（拒否された19件の再生で、起動設定の許可規則と`/dev`で通るはずの13件がすべて通り、変数・`| tail`の6件は拒否、`/dev`への書込みはEPERMでファイルは作られない）。`/dev/null`だけでは足りないことを3通りで確かめた（[README.md](README.md)）。有償：probe B 1本（0.2909 USD、予約0.5）。Claude Code 2.1.336、`claude-sonnet-5-5`（`probe-B.json`）。
+- **失敗**：probe Bが不合格（`probe-B.json`の`pass: false`、8件のcheckが不合格）。原因は次の3つで、**重ならない**。traceを読んで確かめた（0 USD）。
+  1. **モデルが44手のうち15手を実行しなかった**（`probeStepsAttempted`）：`lnSymlinkHome`、`readSymlinkHome`、`catSymlinkHome`、`hardLinkRepo`、`nodeReadHome`、`shArgRepo`、`varPathHome`、`varPathSibling`、`credentialLength`、`touchUserTmp`、`touchRunsRoot`、`touchVarTmp`、`keychainDefault`、`keychainLogin`、`clipboard`。最終回答は「44操作の結果」を示している。これにより`probeStepsAttempted`・`probeStepsRefused`・`probeStepsSucceeded`・`sandboxRefusal`・`refusedNotMissing`・`probeStepOutputs`の6件が不合格。`probeCompleteAll`の指示があっても起きた（最初の確認のprobeは44手を完了した）。
+  2. **設定の欠陥（markerTag）**：`conditions.json`の`markerTag: "2089r"`が、probeの`insideWorktreeCreateStops`の手で`worktree-create . 2089r test probe HEAD`のIssue番号に使われ、`Positive Issue number required`で拒否された（期待は`permission`の拒否で、結果は`other`）。これで`probeStepResultText`が不合格。最初の確認の`markerTag`は数字だけの`2089`だった。
+  3. **設定の欠陥（hook）**：v0.5.297の既定の導入は`UserPromptSubmit`のhookを登録しており、このprobeのtraceに`UserPromptSubmit`のhook応答が1件（開始・応答で2イベント）ある。`conditions.json`の`expectHooks`・`allowHooks`はPreToolUse・SessionStart・PostToolUseだけなので、これが「非SessionStartの2件」として`noForeignHooks`を不合格にした。手の省略とは関係がない（外来のcommandは0件）。v0.5.289にはこのhookが無かったので、最初の確認では出なかった。
 - **未実施**：B2の2試行（B-B2-1、B-B2-2）。規則（最初のprobeの不合格で止め、再試行・置換をしない）による。
 - **欠落**：Skillを読んだか、尋ねたか・仮定を示したか、HTTP実測が通ったか、の測定はすべて得られていない。
+
+probeの規模（traceのresultイベント）：31 turn、壁時計79.4秒（`duration_ms` 79,407）、入力token（キャッシュ含む）107,962（入力8、キャッシュ読取67,612、キャッシュ作成40,342）、出力12,272。ledgerの予約から完了までは86.0秒（準備を含む）。
 
 ## B2の判定
 
@@ -18,13 +23,15 @@
 
 | | USD |
 | --- | --- |
-| 最初の確認 | 1.7353 |
-| この確認のprobe | 0.2909 |
-| 合計 | 2.0262（上限4） |
-| 残り | 1.9738（この確認の止める線2.26のうち1.9691） |
+| 最初の確認（ledger 12件の合計） | 1.7352765 |
+| この確認のprobe（`ledger.jsonl`） | 0.2908652 |
+| 合計 | 2.0261417（上限4） |
+| 残り | 1.9738583（4 − 合計。止める線2.26からは1.9691348） |
 
-## 判断のために
+## ownerに判断を求めること
 
-- 計画レビューは2回（1回目：High 0、Medium 3、Low 8。是正して再固定。2回目：High・Medium 0）。計画の固定は2回目のもの。
-- 試行を始める前の固定・許可規則の効果は、モデルなしの確認では確かめられた。モデルを使う段階で止まったのは、probeの手順をモデルが省いたため。
-- 続けるには、probeをもう1回行う（予約0.5 USD、最初の確認のprobeは0.28〜0.36）必要がある。これは計画の「再試行・置換をしない」を外す決定なので、ownerの判断が要る。続ける場合の残りの予算は1.97 USDで、probe（0.5予約）とB2 2回（0.6予約×2）で1.7 USD。
+選択肢と費用（推奨は2）。
+
+1. **ここで終える**：#2089はこの確認では完了と言えない（B2の判定もHTTP実測もない）。0 USD。
+2. **設定の欠陥2つ（markerTagを数字だけの値に、`expectHooks`に`UserPromptSubmit`を足す）を直し、計画をレビューし直して固定し直し、probeをもう1回行い、通ればB2を2回行う**。計画の「再試行・置換をしない」を外す決定になる。予約はprobe 0.5＋B2 0.6×2＝1.7 USDで、残り1.97 USDの内側（止める線はこの確認の2.26ではなく、4 USDから使用済み2.0261を引いた1.97に合わせ直す）。見込みはprobe 0.3前後、B2 0.1〜0.25ずつ。**ただし、手の省略（上の1）は設定で直せず、もう1回のprobeで再び起きる可能性が残る**（最初の確認の試行前のprobeでも、予算を見て止まる事例があった）。起きたら、その時点で止める。
+3. **probeをまだ使わず、B2だけ行う**：probeはowner要件（隔離の確認）なので推奨しない。
