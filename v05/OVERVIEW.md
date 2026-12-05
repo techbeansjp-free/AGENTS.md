@@ -28,11 +28,11 @@ Claude Codeを登録すると、`--apply`は次も既定で加える（hookは`.
 採用後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、ASCが足した5つのhookを取り除く。足した形と違えばどれも取り除かず一覧に示す。利用者のfile、`CLAUDE.md`の塊、`.claude/settings.local.json`に手で書いた項目は残す。
 
 既定で入らないもの：Slackへの送信、Hostの許可設定（`permissions`。利用者が書く）。
-Slackへは、秘密のURLを個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`に置けば`notify`が送る（共有のsettingsに書かない）。CodexにはASCはhookを登録しない。
+Slackへは、秘密のURLを個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`に置けば`notify`が送る（repositoryや設定fileに書かない）。CodexにはASCはhookを登録しない。
 
 ## 利用者が決めること
 
-- merge：既定は専用branchへのpush・PR・CI・レビュー対応まで。mergeは利用者が「このIssueはmergeまで」「常に許可」と明示したときだけで、PR・CI・レビューの結果から推定しない。「常に許可」はHostの永続指示（memory等）に記録される（しないよう指示できる）。mergeがrelease・本番反映を自動で起動する（不明を含む）構成では、本番の変更を含めた許可でだけ行う。
+- merge：既定は専用branchへのpush・PR・CI・レビュー対応まで。mergeは利用者が「このIssueはmergeまで」「常に許可」と明示したときだけで、PR・CI・レビューの結果から推定しない。「常に許可」はHostの永続指示（memory等）に記録される（しないよう指示できる）。mergeがrelease・本番反映を自動で起動する（不明を含む）構成では、それを含めた許可でだけ行う。
 - release：mergeの許可に含まれない。別に許可する。
 - 承認を求める操作：取り消せない削除、本番環境の変更、依頼に含まれない外部への公開・送信（委任の記録で「（聞かずに行う）」とした起票を除く）、権限の拡大、計画外の大きな費用。
 - 委任の記録：会話をまたぐ委任は、既定branchの`.agent-skill-chain/project/delegation.md`に範囲・条件・付与者・日時を書く。`delegation-check`が判定するのは「（聞かずに行う）」の起票の行だけで、merge等の委任は操作の直前に規則と照合する。
