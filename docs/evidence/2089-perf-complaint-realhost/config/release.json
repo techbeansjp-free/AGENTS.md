@@ -1,0 +1,22 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2089 real-Host confirmation. A is v0.5.288 (the last release not containing de7a23c47, the merge of PR #2109); B is v0.5.289 (the first release containing it; target de7a23c47). The two packages differ only in package.json, release-identity.json, skills/README.md and skills/user-journey-acceptance/SKILL.md (diff -rq of the extracted tarballs). Asset sha256 equals SHA256SUMS and the GitHub asset digest, checked locally on 2026-12-05.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.288",
+  "targetCommit": "605643831e7929f94c25294f5e7a8bab30a3cb39",
+  "asset": "agent-skill-chain-0.5.288.tgz",
+  "assetSha256": "13217b52930499a632a2be5775053b3a458b37914f6fa292654bb9241fe09f2b",
+  "sha256sums": "553d160446b9331223059fab172278bd0472cee05ec441cd5003a21798bcda54",
+  "verified": "2026-12-05: gh release download; local sha256 of the tgz equals SHA256SUMS and the GitHub asset digest; source-commit.txt names 605643831."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.289",
+  "targetCommit": "de7a23c477f2ffc32fc34fe75591bead377c88e5",
+  "asset": "agent-skill-chain-0.5.289.tgz",
+  "assetSha256": "a4ed27d437b49e60d13108f087ff8d426ef1ae8f97ed6fa20f67154d17abaf23",
+  "sha256sums": "49944d3e9fa43b0c4ea5d5ae1f19f08da3d417fde3be7ec2cb3e1e59634fbd0b",
+  "verified": "2026-12-05: gh release download; local sha256 of the tgz equals SHA256SUMS and the GitHub asset digest; source-commit.txt names de7a23c47."
+ }
+}

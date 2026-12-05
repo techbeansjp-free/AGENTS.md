@@ -1,0 +1,204 @@
+/**
+ * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
+ * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/review.md with every other
+ * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0, and
+ * fail-open.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
+import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
+import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const H='0123456789abcdef0123456789abcdef01234567';
+const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
+const decide=(command,env={})=>mergeDecision(call(command),{env});
+
+const DENY=[
+ 'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
+ 'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',
+ 'bash -c "gh pr merge 12 --merge"','eval gh pr merge 12','echo $(gh pr merge 12)','gh -R o/r pr merge 12 --merge',
+ // one bound merge does not cover another in the same command
+ `gh pr merge 1 --match-head-commit ${H} && gh pr merge 2 --merge`,
+];
+const INVALID=['gh pr merge 12 --match-head-commit abc123','gh pr merge 12 --match-head-commit=HEAD',`gh pr merge 12 --match-head-commit ${H.slice(0,39)}`];
+// #2116 review M1: a value that reads the PR's HEAD at run time binds nothing (also through a variable of the same command).
+const LIVE=[
+ 'gh pr merge 12 --merge --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"',
+ 'gh pr merge 12 --match-head-commit=`gh api repos/o/r/pulls/12 -q .head.sha`',
+ 'gh pr merge 12 --match-head-commit $(git ls-remote origin refs/pull/12/head | cut -f1)',
+ 'H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "$H"',
+ 'export H="$(gh pr view 1 --json headRefOid -q .headRefOid)"; gh pr merge 1 --match-head-commit "${H:?}"',
+];
+const PASS=[
+ `gh pr merge 12 --merge --match-head-commit ${H}`,`gh pr merge 12 --merge --match-head-commit=${H}`,
+ 'gh pr merge 12 --merge --match-head-commit "$HEAD"','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
+ // a variable reassigned from a checked value after a live lookup is the checked value
+ `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "$H"`,
+ // M2: --disable-auto only turns auto-merge off
+ 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
+ `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,`gh pr merge 12 --match-head-commit ${'a'.repeat(64)}`,
+];
+const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','git merge origin/main','echo "gh pr merge 12"','gh pr merge --help','gh pr create --title merge','gh pr merge 12 --disable-auto'];
+
+test('denies a merge without a full --match-head-commit, through chains, wrappers and shell code',()=>{
+ for(const c of DENY){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);}
+ for(const c of INVALID){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/完全なcommit ID/,c);}
+ for(const c of LIVE){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/remoteから取り直/,c);}
+ // Every reason says that an empty variable binds nothing.
+ for(const c of [DENY[0],INVALID[0],LIVE[0]])assert.match(decide(c).reason,/\$\{HEAD:\?\}/,c);
+ // L2: the value of a value-taking option is not help (`-t -h` is a subject; gh merges).
+ for(const c of ['gh pr merge 12 -t -h','gh pr merge 12 --subject --help --merge'])assert.equal(decide(c)?.decision,'deny',c);
+});
+
+test('a bound merge passes; --admin asks; other gh commands and quoted text give nothing',()=>{
+ for(const c of PASS)assert.equal(decide(c),null,c);
+ for(const c of NOT_MERGE){assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);}
+ const asked=decide(`gh pr merge 12 --admin --merge --match-head-commit ${H}`);
+ assert.equal(asked?.decision,'ask');assert.match(asked.reason,/--admin/);
+ assert.equal(decide(`gh pr merge 12 --admin=false --match-head-commit ${H}`),null);
+ // L1: the asks of one call are combined (the merge ask does not hide the external-change ask).
+ const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{}});
+ assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
+ // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
+ assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+});
+
+test('ASC_MERGE_GUARD=0 turns it off; other tools and broken input give nothing',()=>{
+ for(const v of ['0','off','false','no']){assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:v}),null,v);assert.equal(mergeGuidance(call('gh pr merge 12'),{env:{ASC_MERGE_GUARD:v}}),'',v);}
+ assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1'})?.decision,'deny');
+ assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{}}),null);
+ assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{}}),null);
+ assert.equal(mergeDecision(null,{env:{}}),null);
+ const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
+ assert.equal(toolDecision(broken,{env:{}}),null);
+});
+
+test('the merge sections are whole, under the cap, and given with every merge',()=>{
+ for(const s of MERGE_SECTIONS)assert(guidanceOf(s),`${s.file}#${s.heading}`);
+ const text=mergeGuidance(call(`gh pr merge 12 --match-head-commit ${H}`),{env:{}});
+ for(const s of MERGE_SECTIONS)assert(text.includes(`${s.file}#${s.heading}`),s.heading);
+ assert.match(text,/--match-head-commit/);assert.match(text,/merge-check/);
+ assert.equal(mergeGuidance(call('gh pr view 12'),{env:{}}),'');
+});
+
+test('hook: a deny gives the decision alone; an ask and a passing merge carry the sections each time',t=>{
+ assert.ok(DECISIONS.includes(mergeDecision));
+ assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(mergeDecision));
+ assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
+ const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
+ const denied=out('gh pr merge 12 --merge');
+ assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(denied.permissionDecision,'deny');
+ const asked=out(`gh pr merge 12 --admin --match-head-commit ${H}`);
+ assert.equal(asked.permissionDecision,'ask');assert.match(asked.additionalContext,/許可されたmergeの直前/);
+ for(let i=0;i<2;i++){
+  const passed=out(`gh pr merge 12 --merge --match-head-commit ${H}`);
+  assert.equal(passed.permissionDecision,undefined);assert.match(passed.additionalContext,/許可されたmergeの実行/);
+ }
+ // In a command that also writes code, the merge sections come first and the edit guidance is kept.
+ const both=out(`echo x > src/a.mjs && gh pr merge 12 --match-head-commit ${H}`).additionalContext;
+ assert(both.indexOf('許可されたmergeの直前')<both.indexOf('変更前の確認'),'merge sections first');
+ // Off: exactly the guidance as before.
+ const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_MERGE_GUARD:'0'}}},ref={stateDir:path.join(dir,'ref')};
+ const c=`gh pr merge 12 --merge && echo x > src/a.mjs`;
+ assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
+});
+
+// The moments of a PR creation and of a host-session launch: sections only, never a decision.
+const sources=text=>[...text.matchAll(/^ASCの案内（(.+?)。(?:PRの作成|`host-session`の起動)/gm)].map(m=>m[1]);
+const id=s=>guidanceOf(s).source;
+const [RECORD,CRITERIA]=SUBMIT_SECTIONS.map(id);
+test('a PR creation gets the record and the criteria each time; ready, a dry run and other commands get none',()=>{
+ const g=c=>sources(submitGuidance(call(c),{env:{}}));
+ for(const c of ['gh pr create --draft -t x -b y','gh -R o/r pr create -d --fill','env A=1 gh pr new --draft=true','bash -c "gh pr create --draft --fill"',
+  'gh pr create -t x -b y','gh pr create --draft=0 --fill','git push -u origin HEAD && gh pr create --fill','gh pr create --title --help -b y',
+  'gh pr create --recover --dry-run -b y','gh pr create --dry-run=false --fill'])assert.deepEqual(g(c),[RECORD,CRITERIA],c);
+ // Not a creation: ready (the record came with create), a dry run, other gh commands, help, quoted text, a title.
+ for(const c of ['gh pr ready 12','gh pr ready','gh pr view 12','gh pr edit 1 -t create','gh pr create --help','gh pr create --dry-run --fill',
+  'echo "gh pr create"','gh issue create -t x','gh pr merge 1 -t create',`gh pr list --search create`])assert.deepEqual(g(c),[],c);
+ for(const v of ['0','off','FALSE','no'])assert.equal(submitGuidance(call('gh pr create --fill'),{env:{ASC_SUBMIT_GUIDANCE:v}}),'',v);
+ assert.equal(submitGuidance({tool_name:'Edit',tool_input:{command:'gh pr create'}},{env:{}}),'');
+ assert.equal(submitGuidance(null,{env:{}}),'');
+ assert.equal(mergeDecision(call('gh pr create --fill'),{env:{}}),null,'never a decision');
+ // The Draft rule is not given (it stays in the entry): only these two sections.
+ assert.deepEqual(SUBMIT_SECTIONS.map(s=>s.id),['submit-record','submit-criteria']);
+ // The criteria section is the first paragraph only: the observation outside the repository is its own section.
+ assert.doesNotMatch(guidanceOf(SUBMIT_SECTIONS[1]).text,/repositoryの外で動くもの/);
+});
+
+test('a host-session launch gets the review request once per session and the route sections each time',()=>{
+ const g=(c,once)=>sources(reviewLaunchGuidance(call(c),{env:{},once}));
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
+  'node bin/asc-v05.mjs host-session codex /w','nohup node --no-warnings /p/bin/asc-v05.mjs host-session claude /w &','npx agent-skill-chain host-session claude /w',
+  'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain host-session claude /w',
+  'node --import tsx bin/asc-v05.mjs host-session claude /w','node --import=tsx bin/asc-v05.mjs host-session claude /w',
+  'npm exec --package agent-skill-chain -- asc-v05 host-session claude /w','npm exec --package=agent-skill-chain -- asc-v05 host-session claude /w',
+  'npm x asc-v05 host-session codex /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
+ for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
+  'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi',
+  // npm passes a `--` after the bin to it: the CLI's command is then `--`, not host-session.
+  'npm exec --yes -- agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
+ // once(id) false: the request was given already in this session, so only the routes.
+ assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
+ for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
+ assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+});
+
+test('the submission and review sections are whole blocks under the cap',()=>{
+ for(const s of [...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS]){const g=guidanceOf(s);assert(g,s.id);assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,s.id);}
+ const request=guidanceOf(REVIEW_LAUNCH_SECTIONS[0]).text;
+ for(const item of ['**手順**','**要求**','**対象**','**独立確認**'])assert(request.includes(`- ${item}`),item);
+ assert.doesNotMatch(request,/独立性はContextで確保し/,'the next paragraph is not given');
+ // blockText: one block by its lead, a paragraph with the list right after it, a list item alone; none or two give null.
+ const md='a para\n\nlead one\n\n- x\n- y\n\nafter\n\nplain\n\n1. **item** text\n   - **sub** z\n2. twice\n\ntwice';
+ assert.equal(blockText(md,'lead one'),'lead one\n- x\n- y');
+ assert.equal(blockText(md,'**sub**'),'- **sub** z');
+ assert.equal(blockText(md,'after'),'after');
+ assert.equal(blockText(md,'missing'),null);assert.equal(blockText(md,'twice'),null);
+ // A list item with what is indented below it; a code fence kept whole (its blank and list-like lines are code, never a
+ // lead); an open fence gives null rather than a part.
+ assert.equal(blockText(md,'**item**'),'1. **item** text\n   - **sub** z');
+ const fenced='intro:\n\n```sh\n- not an item\n\nlead x\n```\n\nnext';
+ assert.equal(blockText(fenced,'intro'),'intro:\n```sh\n- not an item\n\nlead x\n```');
+ assert.equal(blockText(fenced,'lead x'),null);assert.equal(blockText(fenced,'next'),'next');
+ assert.equal(blockText('a\n\n```\nopen','a'),null);
+ // A fence closes only on a line of the same character, at least as long, with nothing after it.
+ assert.equal(blockText('intro:\n\n````md\n```js\nx\n```\n````\n\nnext','intro'),'intro:\n````md\n```js\nx\n```\n````');
+ assert.equal(blockText('intro:\n\n~~~\n```\n~~~~~\n\nnext','intro'),'intro:\n~~~\n```\n~~~~~');
+ assert.equal(blockText('a\n\n````\n```\n``` x','a'),null);
+ assert.equal(blockText('- top\n  - child\n\n    more\n- other','top'),'- top\n  - child\n\n    more');
+});
+
+test('hook: creation and launch sections join the edit guidance; the request once per session',t=>{
+ const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
+ for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
+ const launch='node bin/asc.mjs host-session claude .';
+ assert(out(launch).additionalContext.includes('依頼文には次を含める。'));
+ const again=out(launch).additionalContext;
+ assert(!again.includes('依頼文には次を含める。')&&again.includes(REVIEW_LAUNCH_SECTIONS.map(id)[1]),'the request once per session; the routes each time');
+ // Another session gets the request again.
+ assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes('依頼文には次を含める。'));
+ // An asked call carries the request without using it up (refused, it reaches no one): the next launch still gets it.
+ const askedLaunch=c=>JSON.parse(preToolUse({...call(c),session_id:'ask'},o)).hookSpecificOutput;
+ for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes('依頼文には次を含める。'),String(i));}
+ assert(askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ assert(!askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ // Given already, an asked call does not repeat it.
+ assert(!askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext.includes('依頼文には次を含める。'));
+ // Off: exactly the guidance as before.
+ const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
+ const c='gh pr create --draft -t x -b y';
+ assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
+ // An error in one guidance gives none of it and no failure.
+ assert.equal(preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}}),'');
+});

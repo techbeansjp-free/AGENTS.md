@@ -7,7 +7,8 @@
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
- * src/external-change-guard.mjs); otherwise it never blocks a
+ * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
+ * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guida
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -139,22 +141,51 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
-// The permission decisions of the hook, in order; the first decision wins: the refusal of a recursive deletion (#2075),
+// The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
+// reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
-// if it still needs it), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
+// if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
+// --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
-export const DECISIONS=[deleteDecision,sessionNamingDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
- for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
- return null;
+ const asks=[];
+ for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
+ return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
+}
+// Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
+// exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
+// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
+// call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
+// up the section.
+function onceGiven(input,stateDir,mark=true){
+ const sid=input?.session_id;
+ if(typeof sid!=='string'||!sid)return ()=>true;
+ const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
+ if(!mark)return id=>!fs.existsSync(at(id));
+ return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+}
+// The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
+// and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+function operationText(input,options,mark=true){
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
+ return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
 // the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
-// gives exactly editContext's output).
+// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR creation or a
+// `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
+// same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
+// An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason}});
- return editContext(input,options).output;
+ const merge=d?.decision==='deny'?'':operationText(input,options,!d);
+ if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
+ const output=editContext(input,options).output;
+ if(!merge)return output;
+ const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
+ return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
 }
 // The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails (fail-open: no output, exit 0).
 export async function runEditContextHook(stream=process.stdin,options={}){

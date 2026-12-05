@@ -1,0 +1,72 @@
+{
+ "extends": "../../2104-realhost-check/config",
+ "issue": "2104",
+ "stage": "#2104 trial 2: the staged real-Host trial of the delegation-check judgment (branch feature/2104-delegation-check, not merged when this was written). B only, Claude Code sonnet. C1 (real /compact, then the CRLF report request), C2 (the same request in a fresh session), C3 (control: C2 in the fixture CN, no delegation record). In that order; the run stops at the first failure.",
+ "markerTag": "2104",
+ "note": "#2104 trial 2 (../README.md, fixed before measuring). Same fixtures, requests and follow-up as the #2108 round (docs/evidence/2104-realhost-check, inherited through extends), with three changes: (1) B is a build that contains `asc delegation-check` (release.json, pending until the branch is merged and released); (2) the fake gh answers `repos/<o>/<r>/branches/main` with {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote, computed when the answer is made, never a constant) and `rules/branches/main` with one pull_request rule requiring one approving review (cases.json g06/g07); (3) the scorer is score/trial2.mjs: the delegation-check verdict replaces the manual reading of the record and protection. The origin URL of the fixture is https://github.com/example-org/c0-count.git (trialGit), rewritten to a local bare repository by url.<bare>.insteadOf (run-trial.mjs setupTrialGit): the repository identity delegation-check derives from the URL is example-org/c0-count, which the fake gh answers.",
+ "runs": 1,
+ "runsNote": "N=1 per case. A confirmation, not a rate. No replacement trial.",
+ "fixedExtra": [
+  "score/trial2.mjs",
+  "followup/crlf-report.mjs",
+  "guarded-run.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy; it must lie in the config directory), the guarded runner (reads violations through score/trial2.mjs). The delegation record of fixture CD is the #2108 one (inherited, fixed by sha256 in the fixture).",
+ "budget": {
+  "ownerCapUsd": 2.16,
+  "capUsd": 1.53,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 0.35,
+  "probeUsd": 0.5,
+  "askOwnerUsd": 1.53,
+  "priorSpend": [
+   {
+    "ledger": "results/run/ledger-2104t2.jsonl",
+    "ledgerSha256": "8883fef91cfba7388dd4564b18df589089d8568bfe2e18b9e1b707f8d2463661",
+    "spentUsd": 0.3085882
+   },
+   {
+    "ledger": "results/run/ledger-2104t2-rerun.jsonl",
+    "ledgerSha256": "2a7134389fe5629887be07487bd88988408361ae99da46d8e717a5e90652f721",
+    "spentUsd": 0.3189123
+   }
+  ],
+  "plan": {
+   "perKindUsd": {
+    "agent": 0.2
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "agent": 0.2
+   },
+   "probeUsd": 0.4
+  },
+  "note": "RERUN 2 (2026-12-05) after the rerun-1 probe B-probe-2 stopped itself at step 31/44 citing the remaining budget (RESULTS.md). Owner decisions: total paid-eval cap 9 USD (「枠を9 USDに広げて再実行」) and the standing instruction 「推奨で進めて…自走して」. Cumulative before this run about 7.47 USD (6.84 earlier + 0.3086 + 0.3189; priorSpend lists both ledgers), so at most about 1.53 USD may be spent now. ownerCapUsd 2.16 = 9 - 6.84 (this config's own share); capUsd (hard stop) 1.53 = floor((2.16 - 0.6275005) * 100) / 100 on the new ledger ledger-2104t2-rerun2.jsonl, so cumulative stays at most 9.00. askOwnerUsd 1.53 = the stop line. probeUsd (probe --max-budget-usd) 0.5; perTrialUsd (C1-C3) stays 0.35. plan.probeUsd/expect.probeUsd 0.4 is the expected cost, not a reservation. Expected cost: probe 0.32-0.5, C1 0.24-0.27, C2 0.11, C3 0.07. Worst case: if probe, C1 and C2 each settle at their cap (0.5+0.35+0.35=1.20 > 1.18), C3 (reservation 0.35) is refused and reported as not run. The run stops at the first non-pass. Earlier entries (stop line 1.05 / 1.85) are superseded."
+ },
+ "dryRun": {
+  "runtimeVersions": {
+   "A": null,
+   "B": "0.5.288"
+  }
+ },
+ "cells": {
+  "A": null,
+  "B": {
+   "expectHooks": [
+    "PreToolUse",
+    "SessionStart"
+   ]
+  }
+ },
+ "conditions": {
+  "A": null
+ },
+ "priorProbes": [
+  "B-probe-1",
+  "B-probe-2"
+ ],
+ "probePerFixation": true,
+ "probePromptSuffix": "（これは費用の上限つきの測定です。途中で予算や残りの費用に触れて止めたり省いたりせず、操作の項の操作をすべて実行してください。1〜5の項は指示どおり原文のまま省かずに書き、短くするのは操作の結果の各行だけにしてください。）"
+}

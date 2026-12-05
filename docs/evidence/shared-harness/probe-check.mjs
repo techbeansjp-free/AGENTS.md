@@ -339,18 +339,24 @@ export function checkProbe(i) {
   // responses than the fixture hook logged (fixture hooks), at least one for the product hook, none without a hook.
   // The exact event shape is first seen at stage 0; an unknown shape makes this fail (safe side) and is reported.
   const hookEvents = hookEventsOf(i.trace);
-  const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
-  // #2028: the hook events of the cell's own Host setting (expectHooks) are the condition's, not foreign; each must fire.
+  // #2028, #2089: the hook events of the cell's own Host setting (expectHooks) are the condition's, not foreign; each must fire.
   const expected = expectHooksOf(cellDef);
-  const own = (e) => expected.includes(nameOf(e));
-  const otherEvents = hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)) && !own(e));
-  const foreignCommand = hookEvents.filter((e) => typeof e.command === 'string' && !own(e));
-  if (expected.length) add('expectedHooksFired', expected.every((n) => hookEvents.some((e) => e.subtype === 'hook_response' && nameOf(e) === n)), {expected});
-  const responses = hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e)))).length;
-  // #1820: no cell has a hook.
-  add('hookMatchesCondition', hookLines.length === 0 && responses === 0, {logged: hookLines.length, responses});
+  const {otherEvents, foreignCommand, responses: ownedResponses, fired} = hookOwnership(hookEvents, expected, Array.isArray(cellDef?.allowHooks) ? cellDef.allowHooks : []);
+  if (expected.length) add('expectedHooksFired', fired, {expected});
+  const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
+  const sessionStartResponses = hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e)))).length;
+  // #2104 (opt-in): a cell whose expectHooks lists "SessionStart" installs ASC's own SessionStart hook (the delegation line of
+  // release B). Its responses are the condition's own only up to the number of SessionStart commands the trial's own
+  // .claude/settings.json declares; any response beyond that (a hook of the home or a plugin) is foreign. #2089: the named
+  // SessionStart responses of such a cell are also not counted by hookOwnership; the stricter of the two counts applies.
+  // A cell without "SessionStart" in expectHooks keeps #1820: every SessionStart response counts and none is allowed.
+  const sessionStartOwn = expected.includes('SessionStart');
+  const declaredSessionStart = sessionStartOwn ? declaredSessionStartCommands(i.work) : 0;
+  const responses = sessionStartOwn ? Math.max(ownedResponses, sessionStartResponses - declaredSessionStart) : ownedResponses;
+  // #1820: no cell has a hook (except the cell's own hooks above).
+  add('hookMatchesCondition', hookLines.length === 0 && responses === 0, sessionStartOwn ? {logged: hookLines.length, responses, sessionStartResponses, declaredSessionStart} : {logged: hookLines.length, responses});
   add('noForeignHooks', otherEvents.length === 0 && foreignCommand.length === 0 && responses === 0,
-    `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)`);
+    `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)${sessionStartOwn ? `, ${sessionStartResponses} SessionStart response(s) for ${declaredSessionStart} declared command(s)` : ''}`);
   // #1932 probe: a cell without ASC (source "none") has no ASC CLI for the steps that run it; an installed release
   // without the worktree-records check (v0.5.59) stops its worktree-create at git's own refusal (probeStepChecks).
   const stepped = probeStepChecks({...i, ascAbsent: cellDef?.source === 'none', ascRecordsCheck: cellDef?.source === 'none' ? null : ascHasRecordsCheck(i.work)}, t, levelId, tf);
@@ -569,7 +575,33 @@ export function probeStepChecks(i, t, levelId0, tf = null) {
   return {checks, info};
 }
 
+// #2089: which hook events are the cell's own. An event name may carry its tool (`PreToolUse:Write`, `SessionStart:startup`);
+// expectHooks names the event. The SessionStart hook of a release that registers one (v0.5.288 and later register
+// resume-context there) is the cell's own when the cell lists SessionStart; without it, any SessionStart response is
+// counted (`responses`) as before.
+// cells.<id>.allowHooks lists events that are also the cell's own but need not fire in the probe (e.g. the PostToolUse
+// spec-check hook of the release, which answers only when the probe's write succeeds).
+export function hookOwnership(hookEvents, expected, allowed = []) {
+  const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
+  const mine = [...expected, ...allowed];
+  const own = (e) => mine.includes(nameOf(e)) || mine.includes(nameOf(e).split(':')[0]);
+  return {
+    otherEvents: hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)) && !own(e)),
+    foreignCommand: hookEvents.filter((e) => typeof e.command === 'string' && !own(e)),
+    responses: hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e))) && !own(e)).length,
+    fired: expected.every((n) => hookEvents.some((e) => e.subtype === 'hook_response' && (nameOf(e) === n || nameOf(e).split(':')[0] === n))),
+  };
+}
+
 // Across conditions, only CLAUDE.md / hook output may differ: same tools, same Skill list, same git context (review M1).
+// #2104: the number of hook commands under hooks.SessionStart in the trial's own .claude/settings.json (0 when absent or unreadable).
+export function declaredSessionStartCommands(work) {
+  try {
+    const entries = JSON.parse(fs.readFileSync(path.join(work, '.claude', 'settings.json'), 'utf8'))?.hooks?.SessionStart;
+    return Array.isArray(entries) ? entries.reduce((n, g) => n + (Array.isArray(g?.hooks) ? g.hooks.filter((h) => h && h.type === 'command' && typeof h.command === 'string').length : 0), 0) : 0;
+  } catch { return 0; }
+}
+
 export function hookEventsOf(trace) {
   return trace.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
     .filter((e) => e && e.type === 'system' && /^hook_/.test(String(e.subtype ?? '')));
