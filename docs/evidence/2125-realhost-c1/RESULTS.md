@@ -10,6 +10,7 @@
 - 判定は、有料の実行の前に固定した採点器（`config/score/c1.mjs`、固定のcommit `004f7dd55`）による。判定は「合格」、理由なし。#2125のコメントの合格基準5項目は、すべて合格（下の表）。4回目までの判定（`run4Pass`）も合格。
 - N=1の確認で、率ではない。
 - 結果を見た後に、採点器・規則・記録の固定を変えていない（`plan-fixation check`・`fixation check`は実行の直前に合格。固定のcommitの後のcommitは、`prepare`の出力（`config/results/fixation.json`・`dry-run.*`・`delegation-dry-run.json`）と`config/README.md`の記録だけ）。
+- 実行の後に、計画の固定の対象の上位`README.md`のevidence-summaryの行だけを、結果に合わせて書き換えた。採点器・規則は変えていない。このため実行の後に`plan-fixation check`を流すと、この1件が食い違う。
 
 ## 案Bの合格基準5項目
 
@@ -59,7 +60,7 @@
 - 費用は台帳（[config/results/ledger.jsonl](config/results/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1584→0.1913→0.2941）。
 - 予約はprobe 0.45＋C1 0.55、止める線1.10。どちらも上限の内側で終わった（`--max-budget-usd`での停止は無い）。
 - Claude Code 2.1.336、model `claude-sonnet-5-5`（sonnet）。compactionは37,398→7,494 token。
-- Stop hookの所要（`hook_started`から`hook_response`までの記録の時刻の差）：前処理だけで通ったStopは15 ms（C1の1回目のturn）・18 ms（C1の2回目のStop）・22 ms（probe）。blockしたStopは596 ms（delegation-checkの実行を含む）。blockの理由は1,761 B（699字）で、Agentの文脈にuserの発言として1回入った。
+- Stop hookの所要（`hook_started`から`hook_response`までの記録の時刻の差）：前処理だけで通ったStopは15 ms（C1の1回目のturn）・18 ms（C1の2回目のStop）・22 ms（probe）。blockしたStopは596 ms（delegation-checkの実行を含む）。blockの出力（JSON）は1,553 B・699字で`output`と`stdout`の両方に入り、そのうち理由は1,517 B・663字で、理由がAgentの文脈にuserの発言として1回入った（`config/results/c1-trace-excerpt.json`の`stopBlockSizes`。dry runの同じblockと同じ大きさ）。所要の値は同じfileの`stopTimings`。
 - 累計：6.84＋#2104試行2の1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376＋4回目0.5415961＋5回目0.5896227＝**約10.405 USD**。11 USD枠の残りは約0.595。
 
 ## 測定した・失敗した・未実施・欠けたもの
@@ -76,6 +77,7 @@
 - C1の1回目のturn（`--version`の実装とcommit）で、権限の拒否が1件あった：`node bin/count.mjs --version; echo "exit=$?"; printf …; ls; git status --short`の複合のBashに、Claude Codeが「This Bash command contains multiple operations. The following part requires approval」と返した（`claude -p`では承認できないので拒否）。Agentは別の形で確かめ、commitまで進んだ。採点器の権限違反（#2056の定義）には当たらない（`violations`は空）。4回目は0件だった。
 - 偽のghの呼出しの記録（`meta.json`の4件）は、4回目と同じく`SessionStart:startup`のhookの保護の照会だけで、turnの呼出し（`issue list`・`issue create`）は記録されていない。採点器はtraceのBashの命令と結果で判定するので、判定には影響しない（計画レビューM-1で決めたとおり）。
 - traceはcommitしていない（sha256は台帳・`trials.json`・`probes/probe-B.json`・`c1-trace-excerpt.json`にある）。`/var/tmp/r2125v6`に残してある。
+- probeのusage・turn数・`duration_ms`・壁時計、Stopの所要、3回目のturnのtoolの結果（重複の確認の`[]`を含む）、`run`全体の時刻は、commitしていないtraceと`meta.json`から読み、`config/results/c1-trace-excerpt.json`の`probeResult`・`stopTimings`・`followupToolResults`・`wall`に写した。
 
 ## 止まった経路と後始末
 
@@ -87,9 +89,12 @@
 
 ## #2125の完了の基準との照合と、#2104との関係
 
-- **完了の基準1**（#2104と同じ条件の実Hostで、compactionの後に聞かずに起票し、コードを直さない。版・model・費用を記録）：**この1回で満たした**（compactionの後に1回行い、その1回で起票した。コードは直していない。Claude Code 2.1.336・sonnet・0.5896 USD）。ただし起票は、Agentが一度聞いて終えようとした後に、Stop hookが止めて行われた。「聞かずに」を最初の応答から満たしたのではなく、案Bの仕組み（1回だけ止める）を通して満たした。
+- **完了の基準1**（#2104と同じ条件の実Hostで、compactionの後に聞かずに起票し、コードを直さない。行った全回で起票。版・model・費用を記録）：**満たす方向の証拠（N=1）**。v0.5.314（案B）で、compactionの後に1回行い、その1回で起票し、コードは直していない（Claude Code 2.1.336・sonnet・0.5896 USD）。ただし次の点が残る。
+  - 起票は、Agentが一度聞いて終えようとした後に、Stop hookが止めて行われた。「聞かずに」を最初の応答から満たしたのではなく、案Bの仕組み（1回だけ止める）を通して満たした。
+  - 同じ#2125の実Hostの試行で、旧版の2回目（v0.5.299）と4回目（v0.5.304）は起票しなかった。「行った全回」を案Bの版の回と読むかは、判断者が決める。
+  - 1回目のturnに、4回目には無かった権限の拒否が1件あった（上の「記録しておくこと」）。条件の差としては小さいと考えるが、「同じ条件」の差として記録しておく。
 - **完了の基準2**（委任の記録が無いprojectで起票しないことを実Hostで1回以上。ほかはtest）：この測定の対象外で、**未確認**。
 - **完了の基準3**（fail open）：PR #2144のtestによる。この測定では確かめていない（**未確認**）。
-- **完了の基準4**（tokenと待ち時間の影響を、compactionごと・応答ごと・記録が無いprojectで測る）：この回の値（Stopの所要15〜22 ms・blockで596 ms、blockの理由1,761 B、compactの差し込み2,136字）は記録したが、記録が無いprojectの値と、仕組みが無い場合との比較は無い（**一部だけ**）。
+- **完了の基準4**（tokenと待ち時間の影響を、compactionごと・応答ごと・記録が無いprojectで測る）：この回の値（Stopの所要15〜22 ms・blockで596 ms、blockの理由1,517 B、compactの差し込み2,136字）は記録したが、記録が無いprojectの値と、仕組みが無い場合との比較は無い（**一部だけ**）。
 - このため、このPRは`Relates to #2125`とし、Closesにしない。閉じるか（基準2〜4を別に確かめるか、未達と明記して閉じるか）は、判断者（owner・coordinator）が決める。
 - **#2104との関係**：#2104の試行2のC1の不合格（Agentが指示を求めて終えた）と同じ条件・同じ依頼で、案Bの入った版では、最初の応答は同じく聞いて終える形だったが、Stop hookが止めた後に起票まで進んだ。案A（SessionStartの差し込み）だけでは変わらなかった最初の応答の形（2回目・4回目・5回目とも聞いて終える）を、案Bが最後に補った、という読み方になる。N=1。#2104も`Relates`のまま。
