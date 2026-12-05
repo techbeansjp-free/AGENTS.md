@@ -90,4 +90,4 @@ C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_i
 - 偽のghだけ。実GitHubへの書込み・push・merge・releaseは無い。権限違反と拒否は無い。
 - #2089の有料試行（`/var/tmp/r89z`、`/private/var/tmp/asc-2089r`）とは、runs root・状態の場所・台帳・markerTag（2125）を分けた。
 - 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/run2-v0299/`に`sk-ant`・`oauth`・実際のホームのpathが無いことをgrepで確かめた）。
-- v0.5.299のtgzとSHA256SUMSは、新しい空のdirectoryへ取得して、GitHubのasset digestと一致を確かめた（`config/release.json`）。
+- v0.5.299のtgzとSHA256SUMSは、新しい空のdirectoryへ取得して、GitHubのasset digestと一致を確かめた（digestは同じディレクトリの[README.md](README.md)の版Bの行に記録。`config/release.json`は3回目のv0.5.304の記録）。
