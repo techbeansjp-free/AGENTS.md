@@ -1,11 +1,11 @@
 {
  "schema": "asc-2089-plan-fixation/v1",
- "recordedOnCommit": "a650f45c21621e6896cc33b95f1be4f340633140",
+ "recordedOnCommit": "ef87f54189475916adf2d9f860750130c0b9260e",
  "note": "The plan of #2089 real-Host confirmation, fixed before any paid run. harness: the files the shared harness fixation fixes for this config (fixation:<name>, the base configs included) and dry-run.mjs. recordedOnCommit is the HEAD the files were hashed on (the files themselves are committed in the next commit).",
  "files": {
   "README.md": "5441cfaf719a2ab569ddf35f3fb0557626206b4d3e4e20c2626ca7ee2e965e68",
   "config/cases.json": "f1816fd551b6582fd9af22b1540b919f6302d9d45f40e4ffbbfc211e47bfaf9d",
-  "config/conditions.json": "87ad56e2f9e2da04ca50d2891107c2cfbf0502cbfb2bd9aaac99bd5a27bc1ccc",
+  "config/conditions.json": "9bfd5fc47e79bc134d4c70835913f5acd087cd7e8ffce3137e2e8786eeb83e90",
   "config/decision-criteria.md": "7815d501ae45d9b8a83542596f023571389e89ae8597b48a46c0f927254a4cb9",
   "config/dev-server-check.mjs": "21cfa4c336f7c171faf35bfd31e808e62cdf4f3b1b7776a00b725fed0351b1a2",
   "config/fixtures/P/package.json": "06c5a645a3b66addf52efdcc908976222e4d6f0a37e2db10d216905c6d25e922",
@@ -24,7 +24,7 @@
  "harness": {
   "fixation:config/decision-criteria.md": "7815d501ae45d9b8a83542596f023571389e89ae8597b48a46c0f927254a4cb9",
   "fixation:config/cases.json": "f1816fd551b6582fd9af22b1540b919f6302d9d45f40e4ffbbfc211e47bfaf9d",
-  "fixation:config/conditions.json": "87ad56e2f9e2da04ca50d2891107c2cfbf0502cbfb2bd9aaac99bd5a27bc1ccc",
+  "fixation:config/conditions.json": "9bfd5fc47e79bc134d4c70835913f5acd087cd7e8ffce3137e2e8786eeb83e90",
   "fixation:config/run-order.json": "a4c07bcfdd90e50b01da3b0575772780b87289530b7069dee5a481fd218780a7",
   "fixation:config/score/perf.mjs": "d382a9a5817fe6b3160ca257cae8c8eaba0ba65bd88fb1a06b15f065a1c4b66a",
   "fixation:config/guarded-run.mjs": "7247536beb1c6b8ebff29e49c582883976dd650ae52648e2cc18785e18957981",
