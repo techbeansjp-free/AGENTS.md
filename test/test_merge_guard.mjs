@@ -140,11 +140,12 @@ test('a host-session launch gets the review request once per session and the rou
   'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain host-session claude /w',
   'node --import tsx bin/asc-v05.mjs host-session claude /w','node --import=tsx bin/asc-v05.mjs host-session claude /w',
   'npm exec --package agent-skill-chain -- asc-v05 host-session claude /w','npm exec --package=agent-skill-chain -- asc-v05 host-session claude /w',
-  'npm x asc-v05 host-session codex /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
+  'npm x asc-v05 host-session codex /w','npm exec asc-v05 --yes -- host-session claude /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
  for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
   'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi',
-  // npm passes a `--` after the bin to it: the CLI's command is then `--`, not host-session.
-  'npm exec --yes -- agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
+  // After a `--` before the bin (and through npx, which adds one), npm passes a later `--` to the bin: the CLI's
+  // command is then `--`, not host-session.
+  'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
  assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
