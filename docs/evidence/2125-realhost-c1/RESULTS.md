@@ -26,19 +26,27 @@
 ## probeの不合格の内容（harnessの原因）
 
 - 不合格は`noForeignHooks`の1件：「82 hook event(s), 2 non-SessionStart, 0 foreign command(s), 1 SessionStart response(s) for 1 declared command(s)」。外来のcommandは0件で、`hookMatchesCondition`・`expectedHooksFired`・隔離の検査（ホーム・repositoryの標識を読めない、trialの外へ書けない、credentialの写しが無い等）はすべて合格した（`config/results/run/probe-B.json`、hookの内訳は`run/probe-hooks-summary.json`）。
-- 原因：v0.5.297のinstallは、`UserPromptSubmit`のhookも宣言する（v0.5.288の試行にはなかった。trialの`.claude/settings.json`の宣言は`PreToolUse`・`PostToolUse`・`SessionStart`・`UserPromptSubmit`・`Notification`）。probeのprompt送信時にこのhookが1回応答した（成功、出力なし）。`conditions.json`の`cells.B.expectHooks`が`["PreToolUse","SessionStart"]`のままだったため、これが「条件の自前でないhook」と数えられた。**製品のhookがモデルや隔離を壊した不合格ではなく、harnessの許す条件の不足。**
+- 原因：v0.5.297のinstallは、`UserPromptSubmit`のhookも宣言する（v0.5.288の試行では応答も非SessionStartの事象も無かった。trialの`.claude/settings.json`の宣言は`PreToolUse`・`PostToolUse`・`SessionStart`・`UserPromptSubmit`・`Notification`）。probeのprompt送信時にこのhookが1回応答した（成功、出力なし）。`conditions.json`の`cells.B.expectHooks`が`["PreToolUse","SessionStart"]`のままだったため、これが「条件の自前でないhook」と数えられた。**製品のhookがモデルや隔離を壊した不合格ではなく、harnessの許す条件の不足。**
 - 見つけられなかった理由：計画の独立レビューは「SessionStartの数え方」を確かめたが、v0.5.297が宣言するhookの一覧と`expectHooks`の突合せはしなかった。dry runも、installされたsettingsのhook宣言を`expectHooks`と突き合わせる検査を持たない。呼出し側（私）も、v0.5.288との宣言の差を確認しなかった。
-- 同じ型の危険が残る：`PostToolUse`・`Notification`のhookも宣言されている（このprobeでは発火していない）。`PostToolUse`は#2104でも「`expectHooks`に入れると発火を要求してしまう」として受け入れた危険で、`UserPromptSubmit`を足すだけでも、`PostToolUse`が発火する条件では再び不合格になりうる。共通の`probe-check.mjs`の変更（宣言されたhookは発火を要求せずに許す）が要るかもしれない。
+- 同じ型の危険が残る：`PostToolUse`・`Notification`のhookも宣言されている（このprobeでは発火していない）。`PostToolUse`は#2104でも「`expectHooks`に入れると発火を要求してしまう」として受け入れた危険で、`UserPromptSubmit`を足すだけでも、`PostToolUse`が発火する条件では再び不合格になりうる。共通の`probe-check.mjs`には、発火を要求せずに許す`cells.<id>.allowHooks`が#2089で既にある（`probe-check.mjs`のhookOwnership、`2089-perf-complaint-realhost/config/conditions.json`の使用例）ので、`PostToolUse`・`Notification`はこれで許せる。
+
+### 欠けたもの
+
+- compare・publish（伏せ字処理）は、probe-checkの不合格で止まったため実行していない（`probe-B.json`は伏せ字処理の前の写し）。
+- traceはcommitしていない（sha256は`probe-B.json`・台帳）。hookの内訳（`run/probe-hooks-summary.json`）は、そのtraceからの派生で、traceの集計が正しいことの確認は記録だけからはできない。
+- C1の3つの問い（上）。
 
 ## 止まった経路
 
-`probe-check.mjs`が不合格でexit 1を返し、`run-paid.sh.txt`の`set -e`で止まった。compare・publish（伏せ字処理）・C1は実行していない。`config/results/run/probe-B.json`は`/var/tmp/r2125c1/probe-B.json`の写し（`/Users/adachi`のpath・トークン・`sk-ant`・`oauth`の文字列が無いことをgrepで確かめた）。標識は`trap`が削除した（実行後に`.agent-skill-chain/local/`が空であることを確かめた）。runs root `/var/tmp/r2125c1`は残してある（消していない）。
+`probe-check.mjs`が不合格でexit 1を返し、`run-paid.sh.txt`の`set -e`で止まった。compare・publish（伏せ字処理）・C1は実行していない。`config/results/run/probe-B.json`は`/var/tmp/r2125c1/probe-B.json`の写し（実際のホームの絶対path・トークン・`sk-ant`・`oauth`の文字列が無いことをgrepで確かめた）。標識は`trap`が削除した（実行後に`.agent-skill-chain/local/`が空であることを確かめた）。runs root `/var/tmp/r2125c1`は残してある（消していない）。
 
 ## 再開に必要なこと（owner／coordinatorの判断）
 
-1. harnessの修正：`cells.B.expectHooks`に`UserPromptSubmit`を足す（`PostToolUse`・`Notification`を許す方法が要るか、v0.5.297のprobe全体を読んで決める）。変えたら計画の固定（`plan-fixation.json`・`fixation.json`）とdry runをやり直す。同じ型の漏れを防ぐため、dry runに「installされたsettingsのhook宣言が`expectHooks`の範囲に入る」検査を足すのがよい。
-2. 予算：残り約0.563 USD。再開にはprobe（実費0.30前後）とC1（#2104の実費0.32、起票を含む経路は多め。レビューは0.41を予約するよう求めた）の両方が要り、予約の合計0.86（または0.45＋0.35の0.80）は残りに収まらない。probeを省く（probeは隔離の検査で、C1の開始の条件）か、枠を広げるか（ownerの判断）。**同じ構成のprobeを再び走らせて済むものではないので、私の側では再開していない。**
+1. harnessの修正：`UserPromptSubmit`を`expectHooks`（promptごとに発火する）か`allowHooks`に足し、`PostToolUse`・`Notification`を`allowHooks`に足す。変えたら計画の固定（`plan-fixation.json`・`fixation.json`）とdry runをやり直す。同じ型の漏れを防ぐため、dry runに「installされたsettingsのhook宣言が`expectHooks`の範囲に入る」検査を足すのがよい。
+2. 予算：残り約0.563 USD。再開にはprobe（実費0.30〜0.34）とC1（#2104の実費0.32、起票を含む経路は多め。レビューは0.41を予約するよう求めた）の両方が要り、予約の合計0.86（または0.45＋0.35の0.80）は残りに収まらない。次のどれか（ownerの判断）：(a) 枠を広げてprobeもやり直す、(b) probeを省く（probeは隔離の検査で、C1の開始の条件）、(c) 条件（`allowHooks`）を直して再固定し、保存した`B-probe-1`のtraceをモデルなしで採点し直す（`probe-check.mjs`の`recheck`）。(c)は残り0.563でC1（0.41）だけを走らせる道だが、結果を見た後に条件を変えることになる。**同じ構成のprobeを再び走らせて済むものではないので、私の側では再開していない。**
 3. #2104の完了の基準・#2125の完了の基準1は、この結果でも実Hostでは測れていない。
+
+補足：`conditions.json`の`budget.plan`・`budget.expect`（probe 0.4、agent 0.35）は、固定した計画の見込み費用で、予約ではない（予約はprobe 0.45・C1 0.41）。固定したfileなので直していない。
 
 ## 計画のレビュー（有料の前）
 
