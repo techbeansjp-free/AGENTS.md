@@ -126,10 +126,10 @@ export const SKILL='skills/asc/SKILL.md';
 // once: given once per session (or subagent; options.once decides), else each time.
 export const SUBMIT_SECTIONS=[
  {id:'submit-record',heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い',file:SKILL},
- {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW},
+ {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,note:'PR本文の欠けは`gh pr edit`で直す'},
 ];
 export const REVIEW_LAUNCH_SECTIONS=[
- {id:'review-request',heading:'独立レビューと提出',lead:'依頼文には次を含める。',file:SKILL,once:true},
+ {id:'review-request',heading:'独立レビューと提出',lead:'依頼文には次を含める。',file:SKILL,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
  {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
@@ -163,7 +163,7 @@ const bash=input=>input?.tool_name==='Bash'&&typeof input.tool_input?.command===
 // serves the steps after it (the PR body, the review's result), not a check before the call.
 const give=(sections,moment,options)=>sections.map(s=>({s,g:guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))}))
  .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id)??true)))
- .map(({s,g})=>`ASCの案内（${g.source}。${moment}に${s.once?'このsessionで1回だけ':'毎回'}示す）\n${g.text}`).join('\n\n');
+ .map(({s,g})=>`ASCの案内（${g.source}。${moment}に${s.once?'このsessionで1回だけ':'毎回'}示す${s.note?`。${s.note}`:''}）\n${g.text}`).join('\n\n');
 
 /** The submission sections for a Bash command holding `gh pr create|new`, or ''. options as for mergeGuidance;
  * ASC_SUBMIT_GUIDANCE=0 (or off, false, no) turns it off. */
