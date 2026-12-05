@@ -77,6 +77,11 @@ export function declaredHookEvents(dir) {
 // it; any other event of the trial's own settings fails noForeignHooks (a SessionStart one fails hookMatchesCondition too).
 // A release that registers a new hook (v0.5.297's UserPromptSubmit) therefore needs the config to list it before the paid
 // probe (#2089 re-confirmation, #2125): each declared event must be in expectHooks or allowHooks.
+// Limits (PR #2131 plan review L4): only the project settings of the probe fixture are read, not the trial's home, the
+// launch settings, plugins or Skill frontmatter; probe-check.mjs declaredSessionStartCommands counts the SessionStart
+// commands of settings.json only, so a SessionStart hook in settings.local.json passes here and still fails the probe;
+// with no probe condition built, the check has nothing to read and passes; the flow steps' child commands are not
+// searched for worktree-create.
 export function undeclaredHookProblems(cell, events) {
   const mine = new Set([...expectHooksOf(cell), ...(Array.isArray(cell?.allowHooks) ? cell.allowHooks : [])]);
   return events.filter((e) => !mine.has(e)).map((e) => `${e} is declared by the installed settings but is in neither expectHooks nor allowHooks`);

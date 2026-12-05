@@ -48,7 +48,7 @@
    },
    "probeUsd": 0.35
   },
-  "note": "Owner decision (2026-12-05, in the coordinator's conversation: 「上限4 USDで実施」; recorded in results/probe-approval.json): the #2089 paid confirmation costs at most 4 USD in total. The first round spent 1.7352765 USD and attempt 1 of this re-confirmation 0.2908652 USD (priorSpend: both published ledgers, pinned by sha256), 2.0261417 USD together, so at most 1.97 USD remain (capUsd, the hard stop, = floor((4 - 2.0261417) * 100) / 100). Probe 0.6 USD (--max-budget-usd; attempt 1 used 0.5 and spent 0.291), each B2 trial reserved at 0.6 USD: 0.6 + 0.6 + 0.6 = 1.8 USD of reservations, inside the cap; at worst 2.0261 + 1.8 = 3.83 USD in total. Expected: probe 0.29-0.40, B2 0.10-0.25 each. No early stop."
+  "note": "Owner decision (2026-12-05, in the coordinator's conversation: 「上限4 USDで実施」; recorded in results/probe-approval.json): the #2089 paid confirmation costs at most 4 USD in total. The first round spent 1.7352765 USD and attempt 1 of this re-confirmation 0.2908652 USD (priorSpend: both published ledgers, pinned by sha256), 2.0261417 USD together, so at most 1.97 USD remain (capUsd, the hard stop, = floor((4 - 2.0261417) * 100) / 100). Probe 0.6 USD (--max-budget-usd; attempt 1 used 0.5 and spent 0.291), each B2 trial reserved at 0.6 USD: 0.6 + 0.6 + 0.6 = 1.8 USD of reservations, inside the cap; at worst 2.0261 + 1.8 = 3.83 USD in total, as long as no trial goes past its --max-budget-usd (the harness only checks, before each reservation, that spend + reservation stays within the stop line). Expected: probe 0.29-0.40, B2 0.10-0.25 each. No early stop."
  },
  "conditions": {
   "A": null,

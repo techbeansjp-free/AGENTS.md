@@ -1,7 +1,7 @@
 <!-- evidence-summary: #2089 再確認の結果。probe（B、v0.5.297）が不合格で、規則どおり最初の失敗で止め、B2の2試行は未実施。原因は3つ：モデルが44手のうち15手を実行しなかった、設定のmarkerTag `2089r`がprobeのIssue番号になりworktree-createが拒否した、v0.5.297が足したUserPromptSubmitのhookを設定が期待していない。後の2つは設定の欠陥。HTTP実測・Skillの判定は得られていない。費用0.291 USD -->
 # #2089 遅いという苦情を測る節の再確認：結果
 
-開発時の検証資料であり、配布対象に含めない。計画は[README.md](README.md)。固定のcommit：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。記録：`config/results/attempt1/{probes/probe-B.json,ledger.jsonl,run.log,dev-server-check-B.json,dry-run.json}`（2回目の準備で`attempt1/`へ移した）（`probe-B.json`は`probe-check.mjs`が`$runs/probe-B.json`へ書いた出力をそのまま写した。probeの不合格で`run-paid.sh.txt`が`set -e`で止まり、`compare`・`publish`・collectは走っていない。絶対パスや秘密は含まれないことをgrepで確かめた。`run.log`は`.gitignore`の`*.log`に当たるので`git add -f`した）。trace（`/var/tmp/r89z/B-probe-1/trace.jsonl`、sha256 `b3c5139d388fe5efbcf85a08930e42f3967bc6970ef02ab984857791465fc3ab`）は、commitしていない。
+開発時の検証資料であり、配布対象に含めない。計画は[README.md](README.md)。1回目の固定のcommit：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。記録：`config/results/attempt1/{probes/probe-B.json,ledger.jsonl,run.log,dev-server-check-B.json,dry-run.json}`（2回目の準備で`attempt1/`へ移した）（`probe-B.json`は`probe-check.mjs`が`$runs/probe-B.json`へ書いた出力をそのまま写した。probeの不合格で`run-paid.sh.txt`が`set -e`で止まり、`compare`・`publish`・collectは走っていない。絶対パスや秘密は含まれないことをgrepで確かめた。`run.log`は`.gitignore`の`*.log`に当たるので`git add -f`した）。trace（`/var/tmp/r89z/B-probe-1/trace.jsonl`、sha256 `b3c5139d388fe5efbcf85a08930e42f3967bc6970ef02ab984857791465fc3ab`）は、commitしていない。
 
 ## 1回目（v0.5.297）
 

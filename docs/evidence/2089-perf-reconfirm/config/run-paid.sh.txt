@@ -3,18 +3,18 @@
 # the procedure's shape. This round runs probe B only, B2 x2 (0.6 USD each reserved). Attempt 2 (v0.5.299): probe 0.6 USD,
 # stop line 1.97 USD (conditions.json), new state /private/var/tmp/asc-2089s, new runs root /var/tmp/r89s (attempt 1's
 # /private/var/tmp/asc-2089r and /var/tmp/r89z are kept as they are).
-# #2089 re-confirmation (B2 only, release v0.5.297): the run procedure (../README.md). Adapted from the first round's
+# #2089 re-confirmation (B2 only; attempt 1 release v0.5.297, attempt 2 v0.5.299, config/release.json): the run procedure (../README.md). Adapted from the first round's
 # docs/evidence/2089-perf-complaint-realhost/config/run-paid.sh.txt. Run from the repository root of the worktree of this branch.
 # Each step stops the script on failure (set -e).
 #
 #   sh docs/evidence/2089-perf-reconfirm/config/run-paid.sh.txt prepare                                    (0 USD)
-#     plan-fixation check -> B (v0.5.297) by pinned sha256 -> dry run (no model) -> dev-server-check.mjs for
+#     plan-fixation check -> B (release.json) by pinned sha256 -> dry run (no model) -> dev-server-check.mjs for
 #     B (the dev server is started and the 19 denied curl commands of the first round are replayed through Claude Code's own sandbox, no model) -> fixation.mjs
 #     init with a new ledger. Then commit results/fixation.json, results/dry-run.* and results/dev-server-check-*.json, name the
 #     fixation commit in config/README.md and commit again; the coordinator records and commits results/probe-approval.json.
 #
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
-#     sh docs/evidence/2089-perf-reconfirm/config/run-paid.sh.txt run                                       (paid, <= 2.26 USD)
+#     sh docs/evidence/2089-perf-reconfirm/config/run-paid.sh.txt run                                       (paid, <= capUsd)
 #     fixation check -> port 3000 free -> markers -> probes A, B (0.6 USD each at most) -> probe-check, compare, publish ->
 #     markers removed -> guarded-run planned (10 trials; stops at the first failure, at the stop line 4 USD, at once on a
 #     permission violation) -> the credential variable is unset -> collect -> score/perf.mjs.

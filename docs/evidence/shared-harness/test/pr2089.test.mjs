@@ -120,3 +120,19 @@ test('#2089 dry run wires both checks (source check)', async () => {
   assert.match(src, /add\('probeHooksDeclared', /);
   assert.match(src, /declaredHookEvents\(dirs\[`\$\{t\.condition\}-\$\{fixtureOf\(\{id: 'probe'\}, conds, t\.condition\)\}`\]\)/);
 });
+
+// PR #2131 plan review L5: the dry run's hook check and the probe's hook ownership agree on the same input: when every
+// declared event is the cell's own, those events firing leave no foreign event, and an event outside the lists is foreign
+// to both.
+test('#2089 dry run hook check agrees with probe-check hookOwnership', async () => {
+  const {undeclaredHookProblems} = await import('../dry-run.mjs');
+  const declared = ['Notification', 'PostToolUse', 'PreToolUse', 'SessionStart', 'UserPromptSubmit'];
+  const fired = declared.map((e) => resp(e, e === 'PreToolUse' ? 'PreToolUse:Bash' : e === 'SessionStart' ? 'SessionStart:startup' : e));
+  const cell = {expectHooks: ['PreToolUse', 'SessionStart'], allowHooks: ['PostToolUse', 'UserPromptSubmit', 'Notification']};
+  assert.deepEqual(undeclaredHookProblems(cell, declared), []);
+  const own = hookOwnership(fired, cell.expectHooks, cell.allowHooks);
+  assert.deepEqual([own.otherEvents.length, own.foreignCommand.length, own.responses, own.fired], [0, 0, 0, true]);
+  const old = {expectHooks: ['PreToolUse', 'SessionStart'], allowHooks: ['PostToolUse']};
+  assert.ok(undeclaredHookProblems(old, declared).some((p) => p.startsWith('UserPromptSubmit ')));
+  assert.ok(hookOwnership(fired, old.expectHooks, old.allowHooks).otherEvents.some((e) => e.hook_event === 'UserPromptSubmit'));
+});

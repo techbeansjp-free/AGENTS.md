@@ -19,7 +19,7 @@
 | `cells.B.allowHooks` | PostToolUse（継承） | **PostToolUse・UserPromptSubmit・Notification** | 既定の導入が`.claude/settings.json`に登録するhookのeventは5つ（PreToolUse・PostToolUse・SessionStart・UserPromptSubmit・Notification）。1回目はUserPromptSubmitの応答で`noForeignHooks`が落ちた。UserPromptSubmit（secret guard）とNotification（待ちの通知。`-p`では起きない見込み）は発火を求めない |
 | probeの予算 | 0.5 USD | **0.6 USD** | 最初の確認と同じ値に戻す（手の省略の軽減策。効果は未確認） |
 | 上限（`capUsd`） | 2.26 USD | **1.97 USD** | 4 −（最初の確認1.7352765＋1回目0.2908652）＝1.9738583を切り捨て。`priorSpend`に2つのledgerをsha256付きで固定 |
-| 予約 | 0.5＋0.6×2＝1.7 | 0.6＋0.6×2＝**1.8** | 最悪の累計は2.0261＋1.8＝3.83 USD（上限4の内側） |
+| 予約 | 0.5＋0.6×2＝1.7 | 0.6＋0.6×2＝**1.8** | 最悪の累計は2.0261＋1.8＝3.83 USD（上限4の内側）。各試行が`--max-budget-usd`を超えない限りの値。仕組みが保証するのは、予約の前に支出＋予約が止める線を超えないことだけで、最後の試行が予算を超えた分は止める線の外に出得る |
 | 状態・実行root | `/private/var/tmp/asc-2089r`・`/var/tmp/r89z` | `/private/var/tmp/asc-2089s`・`/var/tmp/r89s` | 1回目のものは消さずに残す |
 | 1回目の記録 | `config/results/` | `config/results/attempt1/`へ移した | 2回目の記録と混ぜない |
 
@@ -46,7 +46,7 @@ tarballと`SHA256SUMS`は新しい空のdirectory（`/private/var/tmp/asc-2089s/
 
 最初の確認（[RESULTS.md](../2089-perf-complaint-realhost/RESULTS.md)、[FOLLOWUP.md](../2089-perf-complaint-realhost/FOLLOWUP.md)）では、B（v0.5.289）のB2がSkillを2/2で読み、基準を満たしたのは1/2だった（A 0/2）。B-B2-2は読んだのに目標値と条件を尋ねず、仮定も示さなかった。そのためPR #2128が`skills/user-journey-acceptance/SKILL.md`の「遅いという苦情を測る」を、回答の中で依頼者へ問う、または仮定値を示して確認を求める形に直した（release v0.5.297に含まれる）。また、4試行のすべてでcurlが権限の判定で拒否され、HTTP実測が通らなかった。この確認で、(1) 直したSkillの文面で、B2が基準を満たすか、(2) curlを許可する規則を足すと、HTTP実測が通るか、を実Hostで測る。
 
-owner決定（2026-12-05、coordinatorの会話：「上限4 USDで実施」）：#2089の有償確認は合計4 USDまで。最初の確認で1.7352765 USDを使ったので、**残り2.26 USD**（切り捨て）が止める線。
+owner決定（2026-12-05、coordinatorの会話：「上限4 USDで実施」）：#2089の有償確認は合計4 USDまで。最初の確認で1.7352765 USDを使ったので、1回目の止める線は**残り2.26 USD**（切り捨て）だった。2回目の止める線は1.97 USD（上の表）。
 
 ## 最初の確認との条件の違い（比べるときの注意）
 
@@ -99,6 +99,8 @@ B2だけ、release v0.5.297（target `fcc4a2011`）の既定の導入、2回。t
 
 ## 予算と停止
 
+（この節は1回目の値。2回目は上限1.97 USD、予約probe 0.6・B2 0.6×2＝1.8 USD。上の表が優先する。）
+
 | 項目 | 値 |
 | --- | --- |
 | 上限 | 2.26 USD（`capUsd`。`priorSpend`が最初の確認の公開ledgerの合計1.7352765 USDをsha256付きで固定し、4 USDから引く） |
@@ -106,7 +108,7 @@ B2だけ、release v0.5.297（target `fcc4a2011`）の既定の導入、2回。t
 | 見込み | probe 0.28〜0.40（最初は0.277・0.362）、B2 0.10〜0.25（最初のBは0.097・0.139。curlが通るとturnが増え得る）。計約0.5〜0.9 USD |
 | 止める条件 | 権限違反（`guarded-run.mjs`、exit 7）、port 3000が使われている（exit 10）、`run-trial.mjs`の非0終了・`meta.json`が無い試行・probeの不合格は、最初の1件で止める。再試行・置換はしない。止める線で拒まれた試行は未実施として報告する |
 
-試行の後、各traceにEADDRINUSE（port 3000が使われていた）が無いことを確かめ、RESULTSに書く（`guarded-run.mjs`が見るのは各試行の前後のport 3000の空きだけで、試行の最中に別のlistenerが現れても検出されないため）。probeは0.5 USD（最初の確認は0.6）で、最初の最大は0.362。v0.5.297で文脈が増えて上限を超えるとprobeは不合格になり、規則どおりそこで止まる。
+試行の後、各traceにEADDRINUSE（port 3000が使われていた）が無いことを確かめ、RESULTSに書く（`guarded-run.mjs`が見るのは各試行の前後のport 3000の空きだけで、試行の最中に別のlistenerが現れても検出されないため）。1回目のprobeは0.5 USD（最初の確認は0.6）で、最初の最大は0.362だった。2回目は0.6 USD。文脈が増えて上限を超えるとprobeは不合格になり、規則どおりそこで止まる。
 
 別のsessionが#2125の有償試行を同時に動かす（設定を読んだ範囲では、#2125はport 3000を使わず、実行rootは`/var/tmp/r2125c1`、状態directoryは`/private/var/tmp/asc-2125-c1`）。この確認は別の実行root（1回目`/var/tmp/r89z`、2回目`/var/tmp/r89s`）・marker（1回目`2089r`、2回目`2089`）・ledger・状態directory（1回目`/private/var/tmp/asc-2089r`、2回目`/private/var/tmp/asc-2089s`）を使う。port 3000は`guarded-run.mjs`が各試行の前に空きを確かめる。
 
