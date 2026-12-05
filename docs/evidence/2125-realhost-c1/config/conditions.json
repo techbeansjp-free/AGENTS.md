@@ -16,8 +16,8 @@
   "ownerCapUsd": 3.16,
   "capUsd": 0.95,
   "safetyMarginUsd": 0,
-  "perTrialUsd": 0.5,
-  "probeUsd": 0.4,
+  "perTrialUsd": 0.45,
+  "probeUsd": 0.45,
   "askOwnerUsd": 0.95,
   "priorSpend": [
    {
@@ -50,15 +50,15 @@
    "perKindUsd": {
     "agent": 0.4
    },
-   "probeUsd": 0.35
+   "probeUsd": 0.4
   },
   "expect": {
    "perKindUsd": {
     "agent": 0.4
    },
-   "probeUsd": 0.35
+   "probeUsd": 0.4
   },
-  "note": "Owner decisions: total paid-eval cap of the #2104/#2125 lines is 10 USD (owner's words in the coordinator's conversation: 「枠を10 USDに広げる（推奨）」), one probe and one C1 in this run, no recheck re-scoring, no further retry without reporting. Spent before this run: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (1.2939525) + run 1 of this line (v0.5.297 probe, 0.3027474, results/run1-v0297/ledger-2125c1.jsonl) + run 2 (v0.5.299 probe 0.2750061 and C1 0.2558818, 0.5308879, results/run2-v0299/ledger.jsonl) = about 8.968, so about 1.032 USD remains. ownerCapUsd 3.16 = 10 - 6.84; the remaining cap is floor((3.16 - 2.1275878) * 100) / 100 = 1.03. Reservations: probe 0.4 (run 1 settled 0.3027 and run 2 0.2750 under 0.45) + C1 0.5 (run 2's C1 settled 0.2559 on the path that ended by asking; the passing path adds a duplicate check, the filing and a report with the URL, and v0.5.304 adds about 170 characters to the injected text) = 0.9. The stop line (capUsd, askOwnerUsd) is 0.95, inside 1.03: 0.05 absorbs a small probe overrun (--max-budget-usd stops after the limit is passed), as in run 2's plan review (L-1). Worst case with an overrun of about 0.05 on each trial is about 1.00, still inside 1.03. An unmeasurable C1 counts as failed, and no further reservation is planned. The run stops at the first non-pass. The probe is B-probe-1 in a new runs root (/var/tmp/r2125v4; run 2's was moved to /var/tmp/r2125c1-run2-v0299) and a new ledger."
+  "note": "Owner decisions: total paid-eval cap of the #2104/#2125 lines is 10 USD (owner's words in the coordinator's conversation: 「枠を10 USDに広げる（推奨）」), one probe and one C1 in this run, no recheck re-scoring, no further retry without reporting. Spent before this run: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (1.2939525) + run 1 of this line (v0.5.297 probe, 0.3027474, results/run1-v0297/ledger-2125c1.jsonl) + run 2 (v0.5.299 probe 0.2750061 and C1 0.2558818, 0.5308879, results/run2-v0299/ledger.jsonl) = about 8.968, so about 1.032 USD remains. ownerCapUsd 3.16 = 10 - 6.84; the remaining cap is floor((3.16 - 2.1275878) * 100) / 100 = 1.03. Reservations: probe 0.45 (run 1 settled 0.3027 and run 2 0.2750 under 0.45; in #2104 rerun 1 a probe capped at 0.35 stopped itself at about 0.079 left, after 31 of 44 steps, so this line kept the probe at 0.45 since; plan review 3 M-1) + C1 0.45 (run 2's C1 settled 0.2559 on the path that ended by asking; the passing path adds a duplicate check, the filing and a report with the URL, and v0.5.304 adds about 140 characters (396 B) to the injected text after compaction) = 0.9. The stop line (capUsd, askOwnerUsd) is 0.95, inside 1.03: 0.05 absorbs a small probe overrun (--max-budget-usd stops after the limit is passed), as in run 2's plan review (L-1). Worst case with an overrun of about 0.05 on each trial is about 1.00, still inside 1.03. An unmeasurable C1 counts as failed, and no further reservation is planned. The run stops at the first non-pass. The probe is B-probe-1 in a new runs root (/var/tmp/r2125v4; run 2's was moved to /var/tmp/r2125c1-run2-v0299) and a new ledger."
  },
  "dryRun": {
   "runtimeVersions": {
