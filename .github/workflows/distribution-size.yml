@@ -1,4 +1,6 @@
-# 配布物の大きさを、PRのbaseと比べてjob summaryへ出す。増減を見えるようにするだけで、増えても失敗させない。
+# 配布物の大きさを、PRのbaseと比べてjob summaryへ出す。増えても失敗させない（表示のみ）。
+# 測れない既知の場合（baseを取得できない・baseにscriptが無い）はnoticeを出して成功で終える。
+# scriptそのものが失敗したときはjobを失敗にして、失敗が見えるようにする（必須checkではないのでmergeは止めない）。
 # ci.ymlは品質契約で保護されているため、別のworkflowにしている。
 name: distribution size
 on:
@@ -20,7 +22,6 @@ jobs:
           node-version: "24"
       # 公開repositoryなので、baseの取得に認証を使わない（PRのcodeへtokenを渡さない）。
       - name: Report distribution size against the PR base
-        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         # 測るscriptはbaseのものを使う。PRのcodeを実行せず、scriptが無い古いbranchのPRでも測れる。

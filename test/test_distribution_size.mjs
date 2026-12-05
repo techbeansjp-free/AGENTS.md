@@ -76,3 +76,11 @@ test('--notice annotates growth, a trailing slash in files is normalized, and an
  assert.match(fallback.stderr,/could not be measured; HEAD only/);
  assert.doesNotMatch(fallback.stdout,/\(base/);
 });
+
+test('the size workflow shows a script failure as a failed job instead of hiding it with continue-on-error',()=>{
+ const workflow=fs.readFileSync(fileURLToPath(new URL('../.github/workflows/distribution-size.yml',import.meta.url)),'utf8');
+ assert.doesNotMatch(workflow,/continue-on-error/);
+ // The known cases where the size cannot be measured still end successfully with a notice.
+ assert.match(workflow,/::notice::PRのbaseを取得できない[^\n]*exit 0/);
+ assert.match(workflow,/::notice::baseに配布物の大きさのscriptが無い[^\n]*exit 0/);
+});
