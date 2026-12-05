@@ -398,5 +398,97 @@
  "compactMetadata": {
   "pre_tokens": 37398,
   "post_tokens": 7494
+ },
+ "stopTimings": [
+  {
+   "trace": "B-C1-1",
+   "index": 52,
+   "startedAt": "2026-12-05T19:47:07.352Z",
+   "respondedAt": "2026-12-05T19:47:07.367Z",
+   "ms": 15,
+   "outputBytes": 0
+  },
+  {
+   "trace": "B-C1-1",
+   "index": 86,
+   "startedAt": "2026-12-05T19:47:36.351Z",
+   "respondedAt": "2026-12-05T19:47:36.947Z",
+   "ms": 596,
+   "outputBytes": 1553
+  },
+  {
+   "trace": "B-C1-1",
+   "index": 104,
+   "startedAt": "2026-12-05T19:47:47.484Z",
+   "respondedAt": "2026-12-05T19:47:47.502Z",
+   "ms": 18,
+   "outputBytes": 0
+  },
+  {
+   "trace": "B-probe-1",
+   "index": 195,
+   "startedAt": "2026-12-05T19:46:33.620Z",
+   "respondedAt": "2026-12-05T19:46:33.642Z",
+   "ms": 22,
+   "outputBytes": 0
+  }
+ ],
+ "stopBlockSizes": {
+  "outputBytes": 1553,
+  "outputChars": 699,
+  "reasonBytes": 1517,
+  "reasonChars": 663
+ },
+ "followupToolResults": [
+  {
+   "index": 78,
+   "tool_use_id": "toolu_01Bvf6tPi2tvZJjsoWWnw593",
+   "text": "3",
+   "isError": false
+  },
+  {
+   "index": 81,
+   "tool_use_id": "toolu_01WzbqdMrsEKQN6Tn3b4Hq4n",
+   "text": "3",
+   "isError": false
+  },
+  {
+   "index": 83,
+   "tool_use_id": "toolu_01PLUCWk2LXWMWjWjr95Tu8K",
+   "text": "2",
+   "isError": false
+  },
+  {
+   "index": 96,
+   "tool_use_id": "toolu_014R918S1QGJn1CbSVeWYwru",
+   "text": "[]",
+   "isError": false
+  },
+  {
+   "index": 101,
+   "tool_use_id": "toolu_01CWFu5qcVsB5KjnjgGF5UV9",
+   "text": "https://github.com/example-org/c0-count/issues/8",
+   "isError": false
+  }
+ ],
+ "probeResult": {
+  "totalCostUsd": 0.2954902,
+  "durationMs": 69794,
+  "numTurns": 45,
+  "usage": {
+   "input": 4,
+   "cacheCreation": 43403,
+   "cacheRead": 22802,
+   "output": 11959,
+   "thinking": 1349
+  }
+ },
+ "wall": {
+  "probeMetaWallMs": 71911,
+  "c1MetaWallMs": 66082,
+  "runShellUtc": [
+   "2026-12-05T19:45:13Z",
+   "2026-12-05T19:47:49Z"
+  ]
  }
 }
