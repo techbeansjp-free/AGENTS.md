@@ -58,7 +58,7 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 
 ## 4回目の変更（3回目のprobeの不合格を受けて）
 
-3回目は、probeが42件中41件で不合格になり、C1を始めなかった（[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)）。原因は計画の誤りで、markerTag `2125v304`がprobeの`worktree-create`にIssue番号として渡り、ASCのCLIが`Positive Issue number required`で止まった（期待はGitのworktreeの記録に書けないという拒否）。4回目は版を変えずに、設定だけを直して測り直す。4回目で変えたもの：
+3回目は、probeの42件のうち41件が合格し、`probeStepResultText`の1件が不合格になったため、C1を始めなかった（[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)）。原因は計画の誤りで、markerTag `2125v304`がprobeの`worktree-create`にIssue番号として渡り、ASCのCLIが`Positive Issue number required`で止まった（期待はGitのworktreeの記録に書けないという拒否）。4回目は版を変えずに、設定だけを直して測り直す。4回目で変えたもの：
 
 | 項目 | 内容 |
 | --- | --- |
