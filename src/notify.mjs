@@ -61,10 +61,14 @@ export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_S
  }catch{return false;}
 }
 
+/** ASC_NOTIFY=0 (off, false, no) turns notifications (OS and Slack) off for one person, also in a shared registration. */
+export const notifyOff=(env=process.env)=>/^(?:0|off|false|no)$/i.test(env.ASC_NOTIFY??'');
+
 /** The hook entry: reads the input, sends what applies, and always resolves without output. */
 export async function runNotifyHook(stream,options={}){
  try{
   const raw=await readHookInput(stream,{timeoutMs:options.readTimeoutMs??LATE_INPUT_WAIT_MS,untilJson:true});
+  if(notifyOff(options.env))return;
   let input;try{input=JSON.parse(raw);}catch{return;}
   const text=notificationText(input,options.text);if(!text)return;
   await Promise.allSettled([osNotify(text,options.os),slackNotify(text,options.slack)]);
