@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
-import {MERGE_SECTIONS} from '../src/merge-guard.mjs';
+import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
+import {RESEND_SECTIONS} from '../src/resume-context.mjs';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -61,10 +62,16 @@ const MUST_STAY_BLOCKS={
  'snapshot-explicit':'5b4c130456d93c24',
  'controller-explicit':'14629dcb3b7dd123',
 };
-// The hooks that inject reference sections and the sections each one gives (file#heading).
+// The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
+// when only one block of the section is given).
+const key=(section,lead)=>lead?`${section}|${lead}`:section;
+const keys=sections=>new Set(sections.map(s=>key(`${s.file??IMPLEMENTATION}#${s.heading}`,s.lead)));
 const INJECTED={
- 'edit-context':new Set(SECTIONS.map(s=>`${s.file??IMPLEMENTATION}#${s.heading}`)),
- 'merge-guard':new Set(MERGE_SECTIONS.map(s=>`${s.file}#${s.heading}`)),
+ 'edit-context':keys(SECTIONS),
+ 'merge-guard':keys(MERGE_SECTIONS),
+ 'pr-submit':keys(SUBMIT_SECTIONS),
+ 'host-session-launch':keys(REVIEW_LAUNCH_SECTIONS),
+ 'resume-context':keys(RESEND_SECTIONS),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
 function skillSections(markdown){
@@ -164,14 +171,25 @@ test('every injection is given by its hook, whole and under the size cap',()=>{
  for(const r of rules){
   for(const i of r.injection??[]){
    assert(INJECTED[i.hook],`${r.id}: unknown hook ${i.hook}`);
-   assert(INJECTED[i.hook].has(i.section),`${r.id}: ${i.hook} does not inject ${i.section}`);
+   assert(INJECTED[i.hook].has(key(i.section,i.lead)),`${r.id}: ${i.hook} does not inject ${key(i.section,i.lead)}`);
   }
  }
  // Every section a hook injects, claimed or not: guidanceOf gives null over the cap, so an oversized one would be lost.
- for(const s of [...SECTIONS,...MERGE_SECTIONS]){
+ for(const s of [...SECTIONS,...MERGE_SECTIONS,...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS,...RESEND_SECTIONS]){
   const g=guidanceOf(s);
-  assert(g,`${s.file??IMPLEMENTATION}#${s.heading} is missing or over ${GUIDANCE_MAX_BYTES} B`);
+  assert(g,`${key(`${s.file??IMPLEMENTATION}#${s.heading}`,s.lead)} is missing, not one block or over ${GUIDANCE_MAX_BYTES} B`);
   assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES);
+ }
+});
+
+test('an injected block of SKILL.md holds the entry text of the rule it carries',()=>{
+ for(const r of rules){
+  for(const i of (r.injection??[]).filter(i=>i.lead)){
+   const [file,heading]=i.section.split('#');
+   assert.equal(file,ledger.skill,`${r.id}: a lead names a block of ${ledger.skill}`);
+   const g=guidanceOf({file,heading,lead:i.lead});
+   assert(g?.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
+  }
  }
 });
 

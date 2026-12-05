@@ -91,6 +91,23 @@ export function sectionText(markdown,heading){
  let end=lines.findIndex((l,i)=>i>start&&/^## /.test(l));if(end<0)end=lines.length;
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
+const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /;
+// The paragraph or list item of a section's text that begins with lead (after its list marker), as written; a paragraph
+// directly followed by a list (after one blank line) is given with that list ("依頼文には次を含める。" and its items). A
+// lead that begins no block, or begins more than one, gives null: the rule's text is given whole or not at all.
+export function blockText(text,lead){
+ const blocks=[];let cur=null;
+ for(const line of text.split('\n')){
+  if(!line.trim()){cur=null;continue;}
+  if(LIST_ITEM.test(line)||!cur){cur={list:LIST_ITEM.test(line),lines:[line]};blocks.push(cur);continue;}
+  cur.lines.push(line);
+ }
+ const at=blocks.map((b,i)=>b.lines[0].replace(LIST_ITEM,'').trimStart().startsWith(lead)?i:-1).filter(i=>i>=0);
+ if(at.length!==1)return null;
+ const out=[blocks[at[0]]];
+ if(!out[0].list)for(let i=at[0]+1;blocks[i]?.list;i++)out.push(blocks[i]);
+ return out.map(b=>b.lines.join('\n')).join('\n').replace(/^\s+/,'');
+}
 export const defaultPackageRoot=()=>fileURLToPath(new URL('..',import.meta.url));
 // A packaged Skill file: in a project the shared copy (.agent-skill-chain/<relative>) when the package is that project's
 // managed runtime, so the path is the one the project's own instructions name; otherwise the package's file.
@@ -103,10 +120,12 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  return path.join(root,relative);
 }
 // {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
+// section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of skills/asc/SKILL.md.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  const file=section.file??IMPLEMENTATION;
  let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,file)),'utf8');}catch{return null;}
- const text=sectionText(markdown,section.heading);
+ const whole=sectionText(markdown,section.heading);
+ const text=whole&&section.lead?blockText(whole,section.lead):whole;
  if(!text||Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
- return {source:`${file}#${section.heading}`,text};
+ return {source:`${file}#${section.heading}${section.lead?`（「${section.lead.replaceAll('**','')}」の段落）`:''}`,text};
 }

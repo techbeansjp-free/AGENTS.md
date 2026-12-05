@@ -8,10 +8,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS} from '../src/merge-guard.mjs';
+import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
-import {guidanceOf} from '../src/guidance-section.mjs';
+import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
@@ -108,4 +108,59 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_MERGE_GUARD:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c=`gh pr merge 12 --merge && echo x > src/a.mjs`;
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
+});
+
+// The moments of a PR submission and of a host-session launch: sections only, each time, never a decision.
+const sources=text=>[...text.matchAll(/^ASCの案内（(.+?)。(?:PRの提出|`host-session`の起動)/gm)].map(m=>m[1]);
+const id=s=>guidanceOf(s).source;
+const [DRAFT,RECORD,CRITERIA]=SUBMIT_SECTIONS.map(id);
+test('a PR submission gets its sections: the record always, the criteria when written, the Draft rule when made ready',()=>{
+ const g=c=>sources(submitGuidance(call(c),{env:{}}));
+ for(const c of ['gh pr create --draft -t x -b y','gh -R o/r pr create -d --fill','env A=1 gh pr new --draft=true','bash -c "gh pr create --draft --fill"'])assert.deepEqual(g(c),[RECORD,CRITERIA],c);
+ for(const c of ['gh pr create -t x -b y','gh pr create --draft=false --fill','git push -u origin HEAD && gh pr create --fill'])assert.deepEqual(g(c),[DRAFT,RECORD,CRITERIA],c);
+ for(const c of ['gh pr ready 12','gh pr ready','gh pr ready --undo=false 3'])assert.deepEqual(g(c),[DRAFT,RECORD],c);
+ // Not a submission: other gh commands, help, ready --undo, quoted text, a title that reads "create".
+ for(const c of ['gh pr view 12','gh pr edit 1 -t ready','gh pr ready --undo 12','gh pr create --help','echo "gh pr create"','gh issue create -t x','gh pr merge 1 -t create',`gh pr list --search ready`])assert.deepEqual(g(c),[],c);
+ for(const v of ['0','off','FALSE','no'])assert.equal(submitGuidance(call('gh pr create --fill'),{env:{ASC_SUBMIT_GUIDANCE:v}}),'',v);
+ assert.equal(submitGuidance({tool_name:'Edit',tool_input:{command:'gh pr create'}},{env:{}}),'');
+ assert.equal(submitGuidance(null,{env:{}}),'');
+ assert.equal(mergeDecision(call('gh pr create --fill'),{env:{}}),null,'never a decision');
+});
+
+test('a host-session launch gets the review request and the route sections',()=>{
+ const g=c=>sources(reviewLaunchGuidance(call(c),{env:{}}));
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
+  'node bin/asc-v05.mjs host-session codex /w','nohup node --no-warnings /p/bin/asc-v05.mjs host-session claude /w &','npx agent-skill-chain host-session claude /w',
+  'pnpm exec asc-v05 host-session codex /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
+ for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude','claude -p -n "自動: x" hi'])assert.deepEqual(g(c),[],c);
+ for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
+ assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+});
+
+test('the submission and review sections are whole blocks under the cap',()=>{
+ for(const s of [...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS]){const g=guidanceOf(s);assert(g,s.id);assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,s.id);}
+ const request=guidanceOf(REVIEW_LAUNCH_SECTIONS[0]).text;
+ for(const item of ['**手順**','**要求**','**対象**','**独立確認**'])assert(request.includes(`- ${item}`),item);
+ assert.doesNotMatch(request,/独立性はContextで確保し/,'the next paragraph is not given');
+ // blockText: one block by its lead, a paragraph with the list right after it, a list item alone; none or two give null.
+ const md='a para\n\nlead one\n\n- x\n- y\n\nafter\n\nplain\n\n1. **item** text\n   - **sub** z\n2. twice\n\ntwice';
+ assert.equal(blockText(md,'lead one'),'lead one\n- x\n- y');
+ assert.equal(blockText(md,'**sub**'),'- **sub** z');
+ assert.equal(blockText(md,'after'),'after');
+ assert.equal(blockText(md,'missing'),null);assert.equal(blockText(md,'twice'),null);
+});
+
+test('hook: submission and launch sections join the edit guidance each time and follow an ask',t=>{
+ const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
+ for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
+ assert(out('node bin/asc.mjs host-session claude .').additionalContext.includes('依頼文には次を含める。'));
+ // Off: exactly the guidance as before.
+ const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
+ const c='gh pr create --draft -t x -b y';
+ assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
+ // An error in one guidance gives none of it and no failure.
+ assert.equal(preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}}),'');
 });

@@ -7,7 +7,8 @@
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
- * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections); otherwise it never blocks a
+ * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
+ * sections of a PR submission and of a `host-session` launch each time); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guida
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -152,15 +153,21 @@ export function toolDecision(input,options={}){
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }
-// The merge sections for a `gh pr merge` (src/merge-guard.mjs), or '' (fail-open: an error gives none).
-function mergeText(input,options){try{return mergeGuidance(input,{env:options.decision?.env,packageRoot:options.packageRoot});}catch{return '';}}
+// The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR submission
+// (`gh pr create|ready`) and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+function operationText(input,options){
+ const o={env:options.decision?.env,packageRoot:options.packageRoot};
+ return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
+}
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
 // the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
-// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116): to an ask (the confirmed merge
-// runs with them) and before the edit guidance of the same call; a deny stays the decision alone.
+// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR submission or a
+// `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
+// same call; a deny stays the decision alone.
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- const merge=d?.decision==='deny'?'':mergeText(input,options);
+ const merge=d?.decision==='deny'?'':operationText(input,options);
  if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
  const output=editContext(input,options).output;
  if(!merge)return output;

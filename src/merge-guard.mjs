@@ -10,9 +10,15 @@
  *   not run; its corrected command gets the sections).
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
  * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the merge route. Errors are the caller's: it
- * fails open (src/edit-context.mjs). */
+ * fails open (src/edit-context.mjs).
+ * The same reading gives two more moments their rules, as additionalContext only (never a refusal), each time:
+ * - submitting a PR (`gh pr create|new`, `gh pr ready`; not `ready --undo`): the record of a submission; one that writes
+ *   the PR (create) also the check of the completion criteria (closing keywords), and one that makes the PR ready for
+ *   merge (ready, or create without --draft) also the rule on undrafting where that starts a merge. ASC_SUBMIT_GUIDANCE=0 turns it off.
+ * - starting a separate session with the ASC CLI's `host-session`: what a review request holds and the order of the
+ *   review routes. ASC_REVIEW_GUIDANCE=0 turns it off. */
 import {lex} from './bash-writes.mjs';
-import {commands,commandWords,innerCode} from './external-change-guard.mjs';
+import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
 import {guidanceOf} from './guidance-section.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
@@ -110,4 +116,76 @@ export function mergeGuidance(input,options={}){
  if(!enabled(input,options)||!mergeCalls(input.tool_input.command).length)return '';
  const given=MERGE_SECTIONS.map(s=>guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))).filter(Boolean);
  return given.map(g=>`ASCの案内（${g.source}。\`gh pr merge\`の直前に毎回示す）\n${g.text}`).join('\n\n');
+}
+
+// --- The moments of a PR submission and of a review launch (guidance only) ---
+export const SKILL='skills/asc/SKILL.md';
+// Each section is given whole (under GUIDANCE_MAX_BYTES, held by a test); a lead names one block of a SKILL.md section.
+export const SUBMIT_SECTIONS=[
+ {id:'submit-draft',heading:'進め方の原則',lead:'**変更の依頼は提出まで含む**',file:SKILL,ready:true},
+ {id:'submit-record',heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い',file:SKILL},
+ {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,create:true},
+];
+export const REVIEW_LAUNCH_SECTIONS=[
+ {id:'review-request',heading:'独立レビューと提出',lead:'依頼文には次を含める。',file:SKILL},
+ {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
+];
+const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new|ready)\b/,LAUNCH_HINT=/\bhost-session\b/;
+const HELP=v=>v==='-h'||v==='--help';
+const on=(v,name)=>v===name||new RegExp(`^${name}=(?!false$)`).test(v);
+// {create, ready} of a `gh pr create|new|ready` (after wrappers), or null: create when it writes the PR (and its body),
+// ready when it can make the PR ready for merge (ready, or create without --draft/-d).
+export function submitCall(cw){
+ if(!cw.length||base(cw[0])!=='gh')return null;
+ const pos=[],flags=[];
+ for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])||/^(?:-B|--base|-H|--head|-T|--template|-a|--assignee|-l|--label|-m|--milestone|-p|--project|-r|--reviewer)$/.test(cw[i])){i++;continue;}(cw[i].startsWith('-')?flags:pos).push(cw[i]);}
+ if(pos[0]!=='pr'||!['create','new','ready'].includes(pos[1])||flags.some(HELP))return null;
+ if(pos[1]==='ready')return flags.some(v=>on(v,'--undo'))?null:{create:false,ready:true};
+ return {create:true,ready:!flags.some(v=>v==='-d'||on(v,'--draft'))};
+}
+// Whether one command (after wrappers) starts the ASC CLI's host-session: node …/asc.mjs|asc-v05.mjs host-session, or
+// the installed bin (asc-v05, agent-skill-chain, also through npx); not its help.
+export function hostSessionCall(cw){
+ if(!cw.length)return false;
+ let k;const n=base(cw[0]);
+ if(/^node(?:js)?$/.test(n)){k=1;while(cw[k]?.startsWith('-'))k++;if(!/^(?:asc|asc-v05)\.mjs$/.test(base(cw[k]??'')))return false;k++;}
+ else if(/^(?:pnpm|yarn)$/.test(n)){k=1;if(cw[k]==='exec'||cw[k]==='dlx')k++;while(cw[k]?.startsWith('-'))k++;if(!/^(?:agent-skill-chain|asc-v05)$/.test(cw[k]??''))return false;k++;}
+ else if(/^(?:asc-v05|agent-skill-chain)$/.test(n))k=1;
+ else return false;
+ return cw[k]==='host-session'&&!cw.slice(k+1).some(HELP);
+}
+// The results of pick over every simple command of a Bash command (also inside sh -c, eval and substitutions, below
+// depth 3), in order.
+function picked(command,pick,depth=0){
+ const out=[];
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  const words=cmd.words.map(w=>w.v);
+  const cw=commandWords(words[0]==='do'?words.slice(1):words);
+  for(const code of innerCode(cmd,cw,depth))out.push(...picked(code,pick,depth+1));
+  const r=pick(cw);if(r)out.push(r);
+ }
+ return out;
+}
+const bash=input=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'?input.tool_input.command:null;
+const give=(sections,moment,options)=>sections.map(s=>guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))).filter(Boolean)
+ .map(g=>`ASCの案内（${g.source}。${moment}の直前に毎回示す）\n${g.text}`).join('\n\n');
+
+/** The submission sections for a Bash command holding `gh pr create|new|ready`, or ''. options as for mergeGuidance;
+ * ASC_SUBMIT_GUIDANCE=0 (or off, false, no) turns it off. */
+export function submitGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!SUBMIT_HINT.test(command)||switchedOff((options.env??process.env).ASC_SUBMIT_GUIDANCE))return '';
+ const calls=picked(command,submitCall);
+ if(!calls.length)return '';
+ const has=key=>calls.some(c=>c[key]);
+ return give(SUBMIT_SECTIONS.filter(s=>(!s.ready||has('ready'))&&(!s.create||has('create'))),'PRの提出（`gh pr create`・`gh pr ready`）',options);
+}
+
+/** The review-launch sections for a Bash command starting `host-session`, or ''. ASC_REVIEW_GUIDANCE=0 turns it off. */
+export function reviewLaunchGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
+ if(!picked(command,hostSessionCall).length)return '';
+ return give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options);
 }
