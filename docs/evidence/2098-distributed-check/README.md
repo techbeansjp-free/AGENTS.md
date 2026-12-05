@@ -39,7 +39,7 @@ node <prefix>/node_modules/agent-skill-chain/bin/asc-v05.mjs project-assets "$PW
 
 ## #2104の要件：SessionStartのhook
 
-既定の`--apply`が`hooks.SessionStart`に`resume-context --hook`（matcher `compact|clear`、timeout 30）を登録した。`distribution.json`は`resumeHook.state: adopted`。登録は`installed-settings.json`に記録した。`SessionStart`（`source: compact`）の入力を渡したときの出力は、このdirectoryには記録しておらず、この確認では未実施である（実Hostでの発火と差し込みは[#2104の結果](../2104-realhost-check/RESULTS.md)の試行1で確かめた）。
+既定の`--apply`が`hooks.SessionStart`に`resume-context --hook`（matcher `compact|clear`、timeout 30）を登録した。`distribution.json`は`resumeHook.state: adopted`。登録は`installed-settings.json`に記録した。`SessionStart`（`source: compact`）の入力を渡したときの出力は、このdirectoryには記録していない（この確認の記録の範囲では確かめていない）（実Hostでの発火と差し込みは[#2104の結果](../2104-realhost-check/RESULTS.md)の試行1で確かめた）。
 
 ## 限界
 

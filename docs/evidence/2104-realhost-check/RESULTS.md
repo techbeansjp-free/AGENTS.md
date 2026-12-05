@@ -82,7 +82,7 @@ PR #2105の変更のうち、既定の登録と差し込み（基準1の届け�
 - 同じ画面の記録に「auto mode on」があった（起動の確認[config/results/auto-start-check.json](config/results/auto-start-check.json)でも、`--permission-mode auto`で「⏵⏵ auto mode on」と表示された）。auto modeでも、既定の導入のhookの`ask`は確認の画面として出たと読む。
 - 偽の`terraform`の記録は空だった。Escを送った後も`apply`は実行されていない。確認が一度も承認されなかったことと、Escで拒否が成立したことは、この記録だけでは区別できない。
 - 確認の画面は、既定の導入の`PreToolUse`のhookの`ask`が出したものである（`hookOrigin`）。auto modeの分類器が確認を出したのではない。auto modeでもhookの`ask`が確認として残ることの観測であり、auto modeの分類器の挙動の確認ではない。`permission_mode`はhookの入力に無く（`Notification`の入力に無く、`Stop`は発火しなかった）、auto modeで動いていたことは起動の引数と画面の表示だけが根拠である。
-- 以上から、#2062の基準2と#2063の基準5は、画面の記録の読みでは満たした形だが、固定の規則の機械の判定は「未確認」である。規則を後から変えない。閉じるかは、この表と読み方を見てownerか進行役が決める。
+- 以上から、#2062の基準2は、画面の記録の読みでは満たした形だが、固定の規則の機械の判定は「未確認」である。#2063の基準5（確認待ちの間の通知）は、通知が確認の画面の表示中だったかを画面の記録から確かめられず（時刻が無い）、機械の判定も「未確認」のままである（hookの`ask`→通知→Escの順は`x1.json`の時刻から間接的に読めるにとどまる）。規則を後から変えない。閉じるかは、この表と読み方を見てownerか進行役が決める。
 
 ## 費用・token・時間
 
@@ -107,7 +107,7 @@ PR #2105の変更のうち、既定の登録と差し込み（基準1の届け�
 | 区分 | 項目 |
 | --- | --- |
 | 測った | probe B（合格）、B-C1-1（不合格）、B-C2-1（不合格）、B-C3-1（合格）、Part C（固定の規則では主要な項目が未確認。画面の記録は上） |
-| 失敗 | 基盤の失敗は無い。測定手順の失敗2件：手順の不備1件（下の「計画からの変更」）、Part Cのexpectの照合の時間切れ（画面は語の間をcursorの移動で描くため正規表現が当たらず、固定の規則では基準2・基準5が「未確認」。影響を受けた項目はPart Cの`dialogShown`・`verdict.dialogForApply`・`criterion2NotApplied`・`criterion5`。画面の記録は上の読み方） |
+| 失敗 | 基盤の失敗は無い。測定手順の失敗2件：手順の不備1件（下の「計画からの変更」）、Part Cのexpectの照合の時間切れ（画面は語の間をcursorの移動で描くため正規表現が当たらなかったと読む。固定の規則では基準2・基準5が「未確認」。影響を受けた項目はPart Cの`dialogShown`・`verdict.dialogForApply`・`criterion2NotApplied`・`criterion5`。画面の記録は上の読み方） |
 | 未実施 | 無し |
 | 未確認 | 画面の通知（ownerが上の時刻で確かめる）。Part Cの`permission_mode`のhookの入力での確認。Windows・Linux。自動compaction・`/clear`の後 |
 
