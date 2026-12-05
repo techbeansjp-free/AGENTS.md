@@ -1,0 +1,13 @@
+{
+ "schema": "asc-2104-auto-start-check/v1",
+ "expectExit": 0,
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "dialogLike": false,
+ "autoModeShown": true,
+ "screenTail": [
+  "spawn claude --model sonnet --permission-mode auto -n 自動: #2063 auto modeの起動の確認",
+  "\u001b7 \u001b8 ▐ ▛███▛█ Claude Code v2.1.336 ▝▜ █████ █▀ Sonnet 5.5 · Claude API ▝▝ ▝▝ <project> Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model . ◐ medium · /effort ──────────────────────────────────────────── 自動: #2063 auto modeの起動の確認 ─ ❯ Try \"how do I log an error?\" ──────────────────────────────────────────────────────────────────────────────── ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents \u001b[>0q █▜ ▛ ▌ ▝ ▛ ▘▘ ▘▘ ▐ █▛ ▜ ▐ ▝▝ ▝▝ █▛ ▌ ▌ ▘ ▘ ▐ █ ▐ ▝ ▝ █ ▌ █ ▌ ▘ ▘ ▐ █ ▐ █ ▝▝ ▝▝ █ ▌ ▝ █ ▛ ▘▘ ▘▘ ⏺ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks. Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's recommended to only use in isolated environments. Shift+Tab to change mode. ▐ █ ▝▜ █▀ ▝▝ ▝▝ ▌ ▝ ▛ ▘▘ ▘▘ ▐ ▐ ▝▝ ▝▝ ▌ ▌ ▘ ▘ ▐ ▐ ▝ ▝ ▛ ▌ █ ▌ ▘ ▘ ▐ ▜▛ █ ▐ █ ▝▝ ▝▝ ▛██▛ ▌ ▝ █ ▛ ▘▘ ▘▘ ▐ █▜█ ▝▜ █▀ ▝▝ ▝▝ ▛ \u001b(B\u000f ▝▜ █████ █▀ Sonnet 5.5 · Claude API ▝▝ ▝▝ <project> Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model . ⏺ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions and prompt injection before executing. Actions Claude identif e as safe are execu ed, while actions Claude identifies as risky are blocked and Claude may try a differe t approach. Ideal for long-running tasks. S ssions are slightly more exp s ve. Claude can make mistakes that allow ha mful commands to run, it's recommended to o ly use in isolated environments. Shift+Tab to change mode. ❯ /exit · Frosting… ❯ · esc to interrupt \u001b[<u \u001b[>4m\u001b[>4m\u001b[<u \u001b(B\u000f \u001b7 \u001b8 \u001b(B\u000f \u001b[>4m \u001b[<u \u001b7 \u001b8",
+  "Resume this session with:",
+  "claude --model sonnet --permission-mode auto --resume 51b2b828-12af-4972-93f0-fa2c13b79e1d"
+ ]
+}

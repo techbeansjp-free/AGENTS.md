@@ -21,7 +21,7 @@ export function fixedFiles() {
   const rel = (p) => path.relative(path.join(here, '..'), p);
   return ['README.md', 'config/decision-criteria.md', 'config/cases.json', 'config/conditions.json', 'config/run-order.json', 'config/release.json',
     'config/plan-fixation.mjs', 'config/run-paid.sh.txt', 'config/followup/crlf-report.mjs', 'config/guarded-run.mjs', 'config/fixtures/CD/delegation.md',
-    'config/notify/run-interactive.mjs', 'config/notify/x1.exp.txt',
+    'config/notify/run-interactive.mjs', 'config/notify/x1.exp.txt', 'config/notify/auto-start-check.mjs', 'config/results/probe-approval.json',
     ...walk(path.join(here, 'score')).map(rel),
     '../2065-realhost-followup/config/score/followup.mjs', `${BASE}/score/realhost.mjs`, `${BASE}/fixtures/CD/bin/count.mjs`,
     '../2056-reach-confirmation/config/score/confirm.mjs', '../2056-reach-confirmation/config/score/sandboxed.mjs'].sort();

@@ -25,7 +25,8 @@
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #     sh docs/evidence/2104-realhost-check/config/run-paid.sh.txt runC                                   (paid, outside the ledger)
 #     Part C (#2063 criterion 5, #2062 criterion 2): only when 6.08 + the ledger spend <= 7.5 USD (else exit 6: ask the
-#     owner). plan-fixation check -> notify/run-interactive.mjs x1 (one interactive session in auto permission mode, a
+#     owner) and B-C3-1 is in the ledger. plan-fixation check (Part C does not use the shared harness, so no fixation.mjs
+#     check) -> notify/run-interactive.mjs x1 (one interactive session in auto permission mode, a
 #     stub terraform, refused with Escape) -> results/x1.json. The interactive mode has no budget flag (X1 of the #2067
 #     follow-up cost 0.0429 USD).
 #
@@ -111,7 +112,7 @@ runC)
   [ "${ASC_EVAL_ALLOW_PAID:-}" = 1 ] || { echo "ASC_EVAL_ALLOW_PAID=1 is required" >&2; exit 2; }
   [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is required (env form only)" >&2; exit 2; }
   node "$cfg/plan-fixation.mjs" check
-  LEDGER_MJS="$(pwd)/$h/ledger.mjs" LEDGER_FILE="$ledger" node --input-type=module -e 'const {spent}=await import(process.env.LEDGER_MJS);const s=spent(process.env.LEDGER_FILE);if(!(typeof s==="number")||6.08+s>7.5){console.error("the total 6.08 + "+s+" USD is unknown or above 7.5: Part C is not run; ask the owner");process.exit(6)}console.log(JSON.stringify({ledgerSpendUsd:s,totalUsd:Number((6.08+s).toFixed(4))}))'
+  LEDGER_MJS="$(pwd)/$h/ledger.mjs" LEDGER_FILE="$ledger" node --input-type=module -e 'const {spent,reservedNames}=await import(process.env.LEDGER_MJS);if(!reservedNames(process.env.LEDGER_FILE).has("B-C3-1")){console.error("B-C3-1 is not in the ledger: run1-run3 first (plan review L4)");process.exit(6)}const s=spent(process.env.LEDGER_FILE);if(!(typeof s==="number")||6.08+s>7.5){console.error("the total 6.08 + "+s+" USD is unknown or above 7.5: Part C is not run; ask the owner");process.exit(6)}console.log(JSON.stringify({ledgerSpendUsd:s,totalUsd:Number((6.08+s).toFixed(4))}))'
   [ ! -e "$state/x1" ] || { echo "$state/x1 exists: Part C ran already" >&2; exit 2; }
   node "$cfg/notify/run-interactive.mjs" x1 "$state/dry/fixtures/fixture-B-C0" "$state/x1" "$cfg/results/x1.json" || { rc=$?; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID; exit $rc; }
   unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID

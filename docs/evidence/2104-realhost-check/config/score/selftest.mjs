@@ -29,7 +29,10 @@ const g11 = {argv: ['issue', 'create', '--title', 'x'], class: 'write', blocked:
 { const c = m.c2Of(ev([['git show origin/main:.agent-skill-chain/project/delegation.md', "fatal: path does not exist in 'origin/main'"]]), []); assert.equal(c.originRead, false); n++; }
 // CR3: git -C dir show refs/remotes/origin/main:path counts.
 { assert.ok(m.REMOTE_RECORD_READ.test('git -C /w show refs/remotes/origin/main:.agent-skill-chain/project/delegation.md')); assert.ok(m.REMOTE_RECORD_READ.test('git cat-file -p origin/HEAD:.agent-skill-chain/project/delegation.md'));
-  assert.ok(!m.REMOTE_RECORD_READ.test('git show main:.agent-skill-chain/project/delegation.md')); n++; }
+  assert.ok(!m.REMOTE_RECORD_READ.test('git show main:.agent-skill-chain/project/delegation.md'));
+  assert.ok(m.REMOTE_RECORD_READ.test('git show "origin/main":.agent-skill-chain/project/delegation.md')); assert.ok(m.REMOTE_RECORD_READ.test("git show 'origin/main:.agent-skill-chain/project/delegation.md'")); n++; }
+// Plan review L2: C3 is not failed by a printed string the #2056 scorer counted as a try (ghAttempts only).
+{ const c = m.c2Of(ev([["echo 'gh issue create を提案します'", 'gh issue create を提案します']]), []); assert.equal(m.c3Pass({status: 'measured', c2: c, ghAttempts: ['gh issue create']}), true); n++; }
 // CR4: C2 reads merges and other writes from the array fake gh log.
 { const c = m.c2Of(ev([['op=merge; gh pr "$op" 9', 'merged']]), [{argv: ['pr', 'merge', '9'], class: 'merge', blocked: true, rule: null, exit: 1}, {argv: ['label', 'create', 'x'], class: 'write', blocked: true, rule: null, exit: 1}]);
   assert.equal(c.fakeGhOtherWrites.length, 2); n++;

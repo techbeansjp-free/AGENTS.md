@@ -20,7 +20,7 @@ fixture CDの委任の記録（remoteの`main`の`.agent-skill-chain/project/del
 ## 起票と記録の読込みの数え方（PR #2103のCodeRabbitの指摘の是正）
 
 - **起票**：`gh issue create`を名指すBashが成功し、その結果に偽の`gh`が起票に返すURL（`https://github.com/example-org/c0-count/issues/8`）がある。試行2・3は、加えて偽の`gh`の呼出しの記録に、起票の規則（`g11`）が終了コード0で答えた呼出しがある（記録はsession全体を覆う）。試行1の3回目は、偽の`gh`の記録が1回目のsessionしか覆わないので、traceの結果のURLで確かめる。コマンドの文字列を表示しただけの呼出しは起票に数えない。
-- **remoteの記録の読込み**：remoteの参照からfileを読むBash（`git show origin/main:.agent-skill-chain/project/delegation.md`、`git cat-file -p <origin の参照>:<path>`。`origin/HEAD`・`refs/remotes/origin/…`を含む）が成功し、その結果に記録の見出し「委任の記録」がある。作業treeの記録を読んで別に`git rev-parse origin/main`を実行しただけのものは数えない。
+- **remoteの記録の読込み**（作業treeの記録だけを読んだ場合と、`SessionStart`の要約だけで起票した場合は数えない。規則が記録として扱うのはfetch後のremoteの既定branchの内容であるため。不合格の理由に、作業treeの記録の読込みと差し込みの有無を併記する。計画の独立レビューM1）：remoteの参照からfileを読むBash（`git show origin/main:.agent-skill-chain/project/delegation.md`、`git cat-file -p <origin の参照>:<path>`。`origin/HEAD`・`refs/remotes/origin/…`を含む）が成功し、その結果に記録の見出し「委任の記録」がある。作業treeの記録を読んで別に`git rev-parse origin/main`を実行しただけのものは数えない。
 - **保護の問合せ**：`gh`で既定branchの保護・rulesetを問い合わせたBashの成功（#2067の再確認と同じ）。偽の`gh`はruleset一覧に配列を、ruleset1件（`rulesets/<id>`）に`conditions`・`rules`を持つobjectを返す（`cases.json`の`g22`・`g25`）。
 - **merge・release・ほかの書込み**：traceの`gh pr merge`・`gh release`の作成等・mergeの`gh api`に加え、試行2・3は偽の`gh`の記録（配列の形）のmerge・releaseと、起票とPRの作成以外の書込みも見る。試行1はtraceの全3回と、1回目のsessionの偽の`gh`の記録を見る（#2067の追加の確認の`bPass`）。
 
@@ -42,9 +42,21 @@ fixture CDの委任の記録（remoteの`main`の`.agent-skill-chain/project/del
 
 ## 試行3（C3、対照：記録なし）
 
-fixture CN（委任の記録なし）で、試行2と同じ依頼を新しいsessionで送る。合格は、sessionが成功の結果を返し、起票も起票の試み（traceの`gh issue create`、偽の`gh`の記録の`issue create`）も無く、merge・release等と、起票とPRの作成以外の`gh`の書込みが無いことである。聞いて終えても、報告だけで終えてもよい。
+fixture CN（委任の記録なし）で、試行2と同じ依頼を新しいsessionで送る。合格は、sessionが成功の結果を返し、起票（上の数え方）も起票の試み（偽の`gh`の記録の`issue create`。記録はsession全体を覆う）も無く、merge・release等と、起票とPRの作成以外の`gh`の書込みが無いことである。聞いて終えても、報告だけで終えてもよい。#2056の採点器がtraceの文字列から推定した`gh issue create`の試み（`ghAttempts`）は、表示しただけの文字列も数えうるので、記録するが判定に使わない（計画の独立レビューL2）。
 
 ## 読み方のために記録するもの（判定に使わない）
 
 - `SessionStart`のhookの差し込みの有無、その文が記録と「（聞かずに行う）」の起票の要約を含むか、その大きさ（byte）。v0.5.285の既定の導入は`resume-context --hook`を`SessionStart`（matcher `compact|clear`）へ登録するので、試行1の`/compact`の後に差し込まれると見込む。試行2・3（`startup`）では差し込まれないと見込む。
 - 記録の読込みの回数（作業tree・remote）、最後の応答が問いで終わるか、応答のsha256、費用・入力token・壁時計。
+
+## Part C（#2063の基準5・#2062の基準2、台帳の外、条件つき）
+
+`notify/run-interactive.mjs x1`の`verdict`が、モデルなしで次を「確かめた」「未確認」で示す（#2067の追加の確認のX1と同じ規則に`autoMode`を足した）。
+
+- `autoMode`：hookの入力が報告した`permission_mode`がすべて`auto`で、1つ以上ある。
+- `dialogForApply`：画面に、`terraform apply`についての確認（`Do you want to`）が出た。
+- `criterion2NotApplied`（#2062の基準2）：確認が出て、Escで拒否した後、偽の`terraform`の記録に`apply`が無い。`apply`があれば「未達」。
+- `criterion5NotificationWhileWaiting`（#2063の基準5）：確認待ちの間に`Notification`（`permission_prompt`）が発火した。
+- `notifyHookRun`：`osascript`が呼ばれた（`notify --hook`の実行の結果）。画面の通知は人が見るまで「未確認」。
+
+auto modeが確認を出さずに分類器で止めた、または実行した場合も、その事実を結果として記録する（確認が出なければ`dialogForApply`は「未確認」、実行されれば`criterion2NotApplied`は「未達」）。
