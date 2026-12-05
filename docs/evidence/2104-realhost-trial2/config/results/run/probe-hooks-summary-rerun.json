@@ -34,5 +34,9 @@
    "count": 23
   }
  ],
- "hookStarted": 27
+ "hookStarted": {
+  "SessionStart:startup": 1,
+  "PreToolUse:Write": 2,
+  "PreToolUse:Bash": 24
+ }
 }

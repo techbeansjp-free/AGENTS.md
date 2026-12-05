@@ -42,4 +42,4 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 - M1（受け入れ）：`PostToolUse`は`expectHooks`に入れられない（発火を要求してしまう）ため、probeでPostToolUseの応答が出ると`noForeignHooks`で不合格になる。決められたstepでは発火しない見込み（trial内への書込みはBash、Writeはtrial外を狙って拒否される。1回目も0件）。`B-probe-2`がこの設定で許される最後のprobeで、落ちたら再固定が要る。「任意で許すhook」をharnessに足す案は、再レビューと再固定が要るため今回はしない。
 - L1：許すSessionStart応答の数は、実行時に`work/.claude/settings.json`から読む（meta・決済のsha256では固定されない）。matcherと名前の無い応答は見ない。数を超える応答は不合格のまま。
 
-再実行の計画の固定の再記録（`results/plan-fixation.json`の`recordedOnCommit` `7bda308be…`）は、上の「計画の固定」の節のcommit `2932addf…`（1回目）に代わる。
+再実行の計画の固定の再記録（`results/plan-fixation.json`の`recordedOnCommit` `7bda308be…`、ファイルをhashした時点のHEAD。記録は次のcommitに入った）は、1回目の記録（上の「計画の固定」の節のcommit `2932addf…`）を置き換える。2つのcommitが同じ種類（hash時点のHEADか、記録を含むcommitか）かは、確かめていない。
