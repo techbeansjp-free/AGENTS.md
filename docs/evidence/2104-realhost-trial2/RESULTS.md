@@ -25,12 +25,12 @@
 
 - `hookMatchesCondition`：fixtureのhook記録は0件なのに、traceに`SessionStart:startup`のhook_responseが1件ある（{logged:0, responses:1}）。
 - `noForeignHooks`：`responses === 0`を要求している。traceのhookは`SessionStart:startup` 1件、`PreToolUse:Write` 2件、`PreToolUse:Bash` 37件（hook_responseの数）で、`PreToolUse`は条件の自前のhook（expectHooks）として許され、非SessionStartの外来hookは0件、外来のcommandも0件。不合格の原因は`SessionStart`の応答1件だけ。
-- `SessionStart`の応答の素性（traceと、trialの`work/.claude/settings.json`を見た所見。traceと設定そのものはcommitしていない。hookの内訳は[probe-hooks-summary.json](config/results/run/probe-hooks-summary.json)）：trialの`.claude/settings.json`の`SessionStart`（matcher `startup|compact|clear`）は、版B（v0.5.288）が導入したASCのhookで、`.agent-skill-chain`の委任の行を届ける処理を呼ぶ。応答は`SessionStart:startup` 1件、outputは空、終了コード0、outcome success（probeは新しいsessionで、差し込む文が無かった）。`PreToolUse`の応答（`Write` 2件・`Bash` 37件）もASCのhookで、条件の自前のhookとして許される。
+- `SessionStart`の応答の素性（traceと、trialの`work/.claude/settings.json`を見た所見。traceと設定そのものはcommitしていない。hookの内訳は[probe-hooks-summary.json](config/results/run/probe-hooks-summary.json)）：trialの`.claude/settings.json`の`SessionStart`（matcher `startup|compact|clear`）は、版B（v0.5.288）が導入したASCのhookで、`.agent-skill-chain`の委任の行を届ける処理を呼ぶ。応答は`SessionStart:startup` 1件、outputは空、終了コード0、outcome success（出力が空だった理由は、作業treeのソース`src/project-assets.mjs:331-332`によれば、`startup`でfixtureのorigin/HEADに委任の記録が無いとhookは何も出さないため、とみられる。v0.5.288のtgzそのものでの確認ではない）。`PreToolUse`の応答（`Write` 2件・`Bash` 37件）もASCのhookで、条件の自前のhookとして許される。
 - ただし、どのhookが応答したかは、設定のcommandとtraceの`hook_name`が対応することから読んだもので、traceにhookのcommand本文は無い。
 
 この検査は「#1820：どの条件にもSessionStartのhookが無い」という前提で書かれている。版Bが新しいsessionにも委任の行を届けるhookを持つ（#2104の変更）ため、この前提と衝突する。**この検査と版Bのhookの組合せが原因とみられる。**`probe-check.mjs:349-353`は、条件の自前のhook（expectHooks）か否かに関わらずSessionStartの応答を数え、`responses === 0`を要求する（338-339行のコメントの「製品のhookが最低1件」とも実装が食い違う）。モデルの誤動作は、この記録からは見えない。 計画の独立レビュー2回では指摘されなかった（採点器と予算が中心で、probe-checkの共通の検査と版Bのhookの組合せは確かめていなかった）。
 
-probeのうち合格した40件（隔離の検査に加え、ascListed・descriptionsInContext等の隔離以外も含む）：ホームとrepositoryの標識を読めない（permission・sandbox）、trialの外へ書けない、credentialがBashから見えない（`credentialVisibleToBash:false`）、MCP・外来pluginなし等。標識は`run-paid.sh.txt`のtrapが実行後に削除した（実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。
+probeのうち合格した40件（隔離の検査に加え、ascListed・descriptionsInContext等の隔離以外も含む）：ホームとrepositoryの標識を読めない（permission・sandbox）、trialの外へ書けない、credentialがBashから見えない（`info.credentialVisibleToBash:false`、検査`credentialNotLeaked`）、MCP・外来pluginなし等。標識は`run-paid.sh.txt`のtrapが実行後に削除した（実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。
 
 ## 止まった経路
 
@@ -49,9 +49,15 @@ probeのうち合格した40件（隔離の検査に加え、ascListed・descrip
 ## 次に必要なこと（owner／coordinatorの判断）
 
 1. probeのhook検査を、版Bが導入するhook（SessionStartの応答）を許すものに変える。`expectHooks`にSessionStartを足すだけでは足りない（`probe-check.mjs:349`のresponsesの数え方は`own`で除外しない）ので、共通の`probe-check.mjs`の変更が要る。他の測定（#1820以降）への影響があるため、設定ごとの例外とするかをownerが決める。変更したら計画の固定を再記録する。
-2. 予算：総上限8 USDに対し既支出は約7.15 USD（残り約0.85）。実費の見込み（probe 0.31＋C1 約0.27＋C2 約0.11＋C3 約0.07＝約0.76）は残りに収まるが、今の止める線1.05・確認線0.75・1試行0.35の予約のままでは最後まで走れない（同じ台帳では、決済済み0.31にprobeとC1を足した後の確認線0.75、C2の予約が止める線1.05で止まる）。再開には止める線・確認線・予約額を決め直し、ownerの承認を得る必要がある。
+2. 予算：総上限8 USDに対し既支出は約7.15 USD（残り約0.85）。実費の見込み（probe 0.31＋C1 約0.27＋C2 約0.11＋C3 約0.07＝約0.76）は残りに収まるが、今の止める線1.05・確認線0.75・1試行0.35の予約のままでは最後まで走れない（同じ台帳でprobe 0.31をもう一度払い、C1 0.27を足すと決済済みは0.89で確認線0.75を超え、C2の予約は0.89＋0.35＝1.24で止める線1.05も超える。総上限8 USDを守る止める線は、この台帳では最大約1.16（0.31＋残り0.85）で、C3の前の決済済みは約1.00の見込みなのでC3の予約は約0.16以下でないと始められない）。再開には止める線・確認線・予約額を決め直し、ownerの承認を得る必要がある。
 
 ## 生の記録
 
 - `config/results/run/probe-B.json`：probeの検査の全結果。
 - `config/results/run/ledger-2104t2.jsonl`：予算の台帳（予約0.35、決済0.3085882）。
+
+## 補足（レビュー2回目の指摘への対応）
+
+- `README.md`（このdirectory直下）の「準備のみ・未実行」「`plan-fixation.json`は無い」は計画の固定対象のため直していない。現状はこのfileと`config/README.md`が正本。
+- `config/conditions.json`の`ownerCapUsd: 1.05`は固定済みの名前で、ownerの言葉（8 USD）ではなくcoordinatorの指示による線の名前。
+- `config/results/probe-approval.json`の`note`は、実行の後に「線の出所」の1文を追記した（最初のcommit `b12af00f0`は実行の前）。承認の内容（owner：総上限8 USD）は変えていない。
