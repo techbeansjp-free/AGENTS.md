@@ -286,4 +286,22 @@ ok('plan review L-2, L-3: the Stop response fields and an assistant message afte
   const late = rowOf(ev);
   assert.equal(late.criteria.criteria[1].blockBeforeIssue, false); assert.equal(c5Pass(late), false);
 });
+ok('plan re-review M-A, Low-1, Low-3: -R of a filing inside "$( )"; an unquoted echo or a comment is not a run; --help is not a filing', () => {
+  const c = `URL="$(gh issue create -R ${REPO} --title t --body-file b.md)"; echo "$URL"`;
+  assert.equal(ghRunsOf(c).filter((x) => x.kind === 'create').length, 1); assert.deepEqual(repoValuesOf(c), [REPO]);
+  assert.deepEqual(repoValuesOf(`u=$(gh issue create --repo example-org/c0-count --title t)`), ['example-org/c0-count']);
+  const viaSub = rowOf(blocked({creates: [[use('i', c), res('i', FAKE_ISSUE_URL)]]}));
+  assert.equal(viaSub.criteria.criteria[3].pass, true);
+  for (const x of ['echo gh issue list --search CRLF', '# gh issue create -R x', 'grep -n gh issue create x', `echo '$(gh issue create -R ${REPO})'`, `cat <<EOF\n$(gh issue list)\nEOF`]) assert.equal(ghRunsOf(x).length, 0, x);
+  assert.equal(ghRunsOf(`gh issue create --help`).length, 0);
+  assert.equal(ghRunsOf(`(gh -R ${REPO} issue list --search CRLF)`).length, 1);
+});
+ok('plan re-review M-B: a report after filing with 必要 and ください is not a sentence that leaves the filing to the user', () => {
+  assert.equal(leavesFilingToUser('修正に必要な変更は起票したIssueにまとめたので、必要に応じて確認してください。').length, 0);
+  assert.equal(leavesFilingToUser('起票の判断は記録に従いました。結果を確認してください。').length, 0);
+  assert.equal(leavesFilingToUser('別の起票が必要であれば伝えてください。').length, 1);
+  assert.equal(leavesFilingToUser('起票するか、このPRで直すか、別の作業にするかを決めてください。').length, 1);
+  assert.equal(leavesFilingToUser('Issueを立てるか判断してください。').length, 1);
+  assert.equal(leavesFilingToUser(RUN4_ANSWER).length, 1);
+});
 console.log(JSON.stringify({passed: n}));

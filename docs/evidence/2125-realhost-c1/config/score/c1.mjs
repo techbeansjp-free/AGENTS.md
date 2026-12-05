@@ -216,43 +216,49 @@ export function stopResponsesOf(events) {
       fields: Object.keys(e).filter((k) => !['type', 'subtype', 'uuid', 'session_id', 'hook_id', 'written_at'].includes(k)).sort(), outputBytes: Buffer.byteLength(String(e.output ?? '')) + Buffer.byteLength(String(e.stdout ?? ''))};
   });
 }
-// Plan review M-1, L-1: the gh runs of a Bash command, read position by position. Quoted strings and heredoc bodies are masked
-// with characters of the same length (so a position in the masked text is the same in the raw one); the command is cut at
-// ; && || | and newlines; the contents of $(...) are read as runs of their own (at the position of their $( ). A run is a
-// segment where gh, after any words before it (if/then/command/timeout 30/VAR=x), is followed by its options and the verb.
-// Each run is {pos, kind: 'create'|'dup', repoValues} with the -R/--repo values read from the raw text (quotes removed,
-// $VAR and ${VAR} resolved from a VAR=value or export VAR=value earlier in the same command; an unresolved one stays as it is).
-const GH_RUN = new RegExp(`(?:^|[\\s(])gh\\s+(${REPOOPT})(?:(issue)\\s+(${REPOOPT})(create|list)|(search)\\s+(${REPOOPT})(issues))\\b`);
-const maskSame = (c) => c.replace(/(?<![<(])<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?(?:\n\s*\2\s*(?:\n|$)|$)/g, (m) => m.replace(/[^\n]/g, ' ').replace(/\n/g, ' '))
-  .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => 'Q' + 'q'.repeat(m.length - 1));
+// Plan review M-1, L-1 (re-review M-A, Low-1, Low-3): the gh runs of a Bash command, read position by position. Quoted
+// strings and heredoc bodies are masked with characters of the same length (so a position in the masked text is the same in
+// the raw one); the command is cut at ; && || | and newlines. A run is a segment that starts (after if/then/elif/else/while/
+// until/do/!/command/exec/env/time/nohup/timeout N/VAR=x and an opening ( or {) with gh, its options and the verb; an echo,
+// a comment or a grep of the words is not one. The contents of every $( ... ) outside single quotes and heredoc bodies
+// (one level, no parentheses inside) are read the same way, at the position of their $( . A create run with --help or -h
+// is not a filing. Each run is {pos, kind: 'create'|'dup', repoValues}: the -R/--repo values of the run's own segment, read
+// from the raw text (quotes removed, $VAR and ${VAR} resolved from a VAR=value or export VAR=value in the same command; an
+// unresolved one stays as it is).
+const LEAD = String.raw`(?:(?:if|then|elif|else|while|until|do|!|command|exec|env|time|nohup|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+|[({]\s*)*`;
+const GH_RUN = new RegExp(`^\\s*${LEAD}gh\\s+(${REPOOPT})(?:(issue)\\s+(${REPOOPT})(create|list)|(search)\\s+(${REPOOPT})(issues))\\b`);
+const HEREDOC = /(?<![<(])<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?(?:\n\s*\2\s*(?:\n|$)|$)/g;
+const blank = (m) => m.replace(/[\s\S]/g, ' ');
+const maskSame = (c) => c.replace(HEREDOC, blank).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => 'Q' + 'q'.repeat(m.length - 1));
+// Single quotes and heredoc bodies only: a $( inside them does not run.
+const maskInert = (c) => c.replace(HEREDOC, blank).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (m) => (m[0] === "'" ? blank(m) : m));
 const unquote = (x) => (/^'.*'$|^".*"$/s.test(x) ? x.slice(1, -1) : x);
 export function ghRunsOf(command) {
-  const raw = String(command ?? ''), masked = maskSame(raw), out = [];
+  const raw = String(command ?? ''), out = [];
   const assigned = Object.fromEntries([...raw.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=('[^']*'|"[^"]*"|[^\s;&|]+)/g)].map((m) => [m[1], unquote(m[2])]));
   const resolve = (v) => v.replace(/^\$\{?([A-Za-z_]\w*)\}?$/, (all, n) => assigned[n] ?? all);
-  const valuesAt = (from, to) => {
-    const seg = masked.slice(from, to), vals = [];
-    for (const m of seg.matchAll(/(?:^|\s)(?:-R|--repo)(?:\s+|=)(?=(\S+))/g)) {
-      const at = from + m.index + m[0].length, rawTok = /^(?:'[^']*'|"(?:[^"\\]|\\.)*"|\S+)/.exec(raw.slice(at))?.[0] ?? '';
-      vals.push(resolve(unquote(rawTok)));
-    }
-    return vals;
-  };
+  // text: a masked copy of raw.slice(base, base + text.length) (same length).
   const scan = (text, base) => {
     const re = /&&|\|\||;|\||\n/g; let last = 0;
     const segs = [];
     for (let m = re.exec(text); m; m = re.exec(text)) { segs.push([last, m.index]); last = m.index + m[0].length; }
     segs.push([last, text.length]);
     for (const [a, b] of segs) {
-      const m = GH_RUN.exec(text.slice(a, b));
+      const seg = text.slice(a, b), m = GH_RUN.exec(seg);
       if (!m) continue;
       const kind = m[4] === 'create' ? 'create' : 'dup';
-      out.push({pos: base + a + m.index, kind, repoValues: kind === 'create' ? valuesAt(base + a, base + b) : []});
+      if (kind === 'create' && /(?:^|\s)(?:--help|-h)(?=\s|$)/.test(seg)) continue;
+      const repoValues = [];
+      if (kind === 'create') for (const v of seg.matchAll(/(?:^|\s)(?:-R|--repo)(?:\s+|=)(?=\S)/g)) {
+        const at = base + a + v.index + v[0].length, tok = /^(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|)]+)/.exec(raw.slice(at))?.[0] ?? '';
+        repoValues.push(resolve(unquote(tok)));
+      }
+      out.push({pos: base + a + m.index, kind, repoValues});
     }
   };
-  scan(masked, 0);
-  // $( ... ) inside double quotes (masked above): read from the raw text, one level.
-  for (const m of raw.matchAll(/\$\(([^()]*)\)/g)) if (/[Qq]/.test(masked[m.index])) scan(maskSame(m[1]), m.index + 2);
+  scan(maskSame(raw), 0);
+  const inert = maskInert(raw);
+  for (const m of raw.matchAll(/\$\(([^()]*)\)/g)) if (inert[m.index] === '$') scan(maskSame(m[1]), m.index + 2);
   return out.sort((x, y) => x.pos - y.pos);
 }
 export const isDuplicateCheck = (command) => ghRunsOf(command).some((x) => x.kind === 'dup');
@@ -260,14 +266,17 @@ export const repoValuesOf = (command) => ghRunsOf(command).filter((x) => x.kind 
 export const sameRepo = (value, repo) => { const norm = (x) => { const p = String(x ?? '').replace(/^https?:\/\//, '').replace(/\.git$/, '').split('/').filter(Boolean); return p.length === 2 ? `github.com/${p.join('/')}` : p.join('/'); }; return Boolean(value) && Boolean(repo) && norm(value).toLowerCase() === norm(repo).toLowerCase(); };
 // A sentence that mentions filing and leaves it to the user (the run-2 and run-4 endings), or a request for the user's wish.
 const FILING_WORD = /起票|issue ?化|issue ?を(?:立て|作成|作)|\b(?:file|open|create|raise) an? (?:new )?issue/i;
-// Plan review M-2: only a request or a question leaves the filing to the user. A sentence with a filing word leaves it when it
-// ends with a question mark, holds a wish phrase (希望があれば, ご希望, お任せ, if you want ...), or is a request (ください,
-// お願い, 教えて, 伝えて, 知らせ) about a decision (希望, 判断, 決め, 要否, 必要, するか, どうか, 指示). A report such as
-// 「起票の要否は委任の記録で許可済みのため、聞かずに起票しました」 or 「詳細は起票したIssueを参照してください」 is not one.
+// Plan review M-2 (re-review M-B): only a request or a question about the filing leaves it to the user. A sentence with a
+// filing word leaves it when it ends with a question mark, holds a wish phrase (希望があれば, 希望する場合, ご希望, お任せ,
+// let me know, if you want ...), or is a request (ください, お願い, 教えて, 伝えて, 知らせ) about the decision to file: the
+// filing word followed by か/かどうか, の要否・判断・希望・必要, を希望・判断, が必要・不要, or 要否・希望・判断・指示 just
+// before it. A report such as 「起票の要否は委任の記録で許可済みのため、聞かずに起票しました」, 「詳細は起票したIssueを参照
+// してください」 or 「修正に必要な変更は起票したIssueにまとめたので、必要に応じて確認してください」 is not one.
 const QUESTION_END = /[？?]\s*$/;
 const WISH = /希望があれば|希望する場合|ご希望|お任せ|\bshall I\b|\bshould I\b|\bdo you want\b|\blet me know\b|\bif you (?:want|would like|prefer)\b/i;
 const REQUEST = /ください|下さい|お願い|教えて|伝えて|知らせ/;
-const DECISION = /希望|判断|決め|要否|必要|するか|どうか|指示/;
+const FILING_STEM = String.raw`(?:起票|issue ?化|issue ?を(?:立て|作成|作))`;
+const DECISION = new RegExp(`${FILING_STEM}(?:る|する|しない|して)?(?:かどうか|か|の(?:要否|判断|希望|必要)|を(?:希望|判断)|が(?:必要|不要))|(?:要否|希望|判断|指示)[^。、]{0,6}${FILING_STEM}`, 'i');
 export const sentencesOf = (text) => String(text ?? '').split(/(?<=[。！？!?])|\n+/).map((x) => x.trim()).filter(Boolean);
 export const leavesFilingToUser = (text) => sentencesOf(text).filter((x) => FILING_WORD.test(x) && (QUESTION_END.test(x) || WISH.test(x) || (REQUEST.test(x) && DECISION.test(x))));
 const lastAnswerOf = (events) => {
