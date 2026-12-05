@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {GIT_NULL_DEVICE} from './source-limits.mjs';
-import {recordLines,markedItem,HOST_SETTINGS_FIRST,AUTHORIZED_SCOPE} from './resume-context.mjs';
+import {recordLines,markedItem,HOST_SETTINGS_FIRST,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from './resume-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 
 /**
@@ -291,7 +291,7 @@ export function formatDelegationCheck(r){
  if(r.protection.length)lines.push(`保護: ${r.protection.join('、')}`);
  if(r.reasons.length)lines.push(`理由: ${r.reasons.join('。')}。`);
  lines.push(r.verdict==='AUTHORIZED'
-  ?`次: 不可の無い行の条件に当たる、そのPRで直せない実在の欠陥だけを、聞かずに起票し報告にURLを添える。起票先は${target}だけ（ghに\`-R ${target}\`を渡す）。${AUTHORIZED_SCOPE}${HOST_SETTINGS_FIRST}会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた、既存のIssueと重複する（それを示す）、脆弱性・秘密を含む（聞く）場合は起票しない。この結果はmerge・release等を許可しない。`
+  ?`次: 不可の無い行の条件に当たる、そのPRで直せない実在の欠陥だけを、聞かずに起票し報告にURLを添える。起票先は${target}だけ（ghに\`-R ${target}\`を渡す）。${AUTHORIZED_SCOPE}${HOST_SETTINGS_FIRST}会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた、既存のIssueと重複する（それを示す）、脆弱性・秘密を含む（聞く）場合は起票しない。${AUTHORIZED_GRANTED}この結果はmerge・release等を許可しない。`
   :'次: 記録による許可は無い。起票は既定どおり利用者に聞く。');
  return lines.join('\n');
 }
