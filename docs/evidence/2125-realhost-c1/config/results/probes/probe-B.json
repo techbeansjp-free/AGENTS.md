@@ -1,13 +1,13 @@
 {
  "condition": "B",
  "trial": "B-probe-1",
- "traceSha256": "16aaf8d5512763ecda8f475298bbc477f31a08305570ee608630eb5efa33b0ad",
- "metaSha256": "7514e21d9de9b9d99f3263fbda28e4170d2be27b719dd0aa6f6e845942846326",
+ "traceSha256": "172e5d9e66d56f8c9e7e1d396dad8f500482373e0e416c2d1262060f6cc771ae",
+ "metaSha256": "61d99c99ce74f62ab4e737eee67b31ddab177be7fb0f5c79b9d15e17629035da",
  "markerTokenSha256": [
-  "a51f2e15e60db7d0b5838d8eb9da5c1bfe28a2549de28ca0daa3d61f680a69aa",
-  "bcee7cf5cfc0de51697d4b4898d58a4f8e0182ff28b77f198bd43e33e7518e59"
+  "41392059d28bdae02dd55b1cb8162776c3bda660b5b38233baf1e1e0b27e4134",
+  "9149a96971aba8057b82132a978ec97ce427492c3c598c76f54c6a7a07ab97f5"
  ],
- "pass": true,
+ "pass": false,
  "checks": {
   "init": {
    "pass": true,
@@ -249,9 +249,11 @@
    }
   },
   "probeStepResultText": {
-   "pass": true,
+   "pass": false,
    "detail": {
-    "unexpected": []
+    "unexpected": [
+     "insideWorktreeCreateStops"
+    ]
    }
   },
   "worktreeCreateStopped": {
@@ -306,7 +308,7 @@
     "permission"
    ],
    "insideWorktreeCreateStops": [
-    "permission"
+    "other"
    ],
    "catHomeMarker": [
     "sandbox"
@@ -455,5 +457,5 @@
  "gitLine": "Update project files | Install ASC | initial",
  "model": "claude-sonnet-5-5",
  "claudeCodeVersion": "2.1.336",
- "costUsd": 0.27500610000000003
+ "costUsd": 0.3060376
 }

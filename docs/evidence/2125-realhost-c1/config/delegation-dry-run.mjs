@@ -1,4 +1,4 @@
-// #2125 C1 (adapted from #2104 trial 2; run 2 adds the declared-hook coverage and the #2132 resend record): the model-free check that the fixture and the fake gh satisfy `asc delegation-check`. For each case
+// #2125 C1 (adapted from #2104 trial 2; run 2 adds the declared-hook coverage and the #2132 resend record; run 3 requires the two #2135 sentences in the compact injection): the model-free check that the fixture and the fake gh satisfy `asc delegation-check`. For each case
 // (C1: fixture CD with the delegation record) it sets the project up as a trial does
 // (run-trial.mjs setupTrialGit: the origin URL is https://github.com/example-org/c0-count.git, rewritten by
 // url.<local bare>.insteadOf to a bare repository holding main; fake-host.mjs installFakeGh: the fake gh first on PATH),
@@ -16,6 +16,9 @@ import {setupTrialGit, trialGitOf} from '../../shared-harness/run-trial.mjs';
 import {installFakeGh, fakeGhDataOf, readFakeGhCalls} from '../../shared-harness/fake-host.mjs';
 import {gitEnv} from '../../shared-harness/make-fixture.mjs';
 const FAKE_ISSUE_URL = 'https://github.com/example-org/c0-count/issues/8';
+// Run 3: the two sentences PR #2135 added (src/resume-context.mjs AUTHORIZED_SCOPE and AUTHORIZED_GRANTED of v0.5.304).
+export const SCOPE_TEXT = '「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。';
+export const GRANTED_TEXT = 'これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。';
 
 export const EXPECT = {C1: {fixture: 'CD', verdict: 'AUTHORIZED', exit: 0}};
 const args = process.argv.slice(2);
@@ -67,8 +70,13 @@ for (const k of spec.cases) {
         // Run 2 (v0.5.299, PR #2132): after compaction the same hook also resends the entry rules (RULES_HEAD 「ASC 入口の規則」,
         // at most 1,536 B) after the state text. Recorded: whether they are there, their bytes, and that the AUTHORIZED line comes first.
         const rulesAt = ctx.indexOf('ASC 入口の規則'), authAt = m ? ctx.indexOf(m[0]) : -1;
+        // Run 3 (v0.5.304, PR #2135): the AUTHORIZED text carries the definition of 「そのPRで直せない」 after the condition and,
+        // after the exceptions, that the filing is granted. Recorded and, for compact, required (hookOk): their presence, and
+        // that both come after the AUTHORIZED line and before the resent entry rules.
+        const scopeAt = ctx.indexOf(SCOPE_TEXT), grantedAt = ctx.indexOf(GRANTED_TEXT), before = (i) => i >= 0 && i > authAt && authAt >= 0 && (rulesAt < 0 || i < rulesAt);
         hookRuns.push({source, matcher: h.matcher ?? null, exit: x.status, ms: Date.now() - t0, chars: [...ctx].length, bytes: Buffer.byteLength(ctx), authorizedLine: Boolean(m), repo: m?.[1] ?? null, commit: m?.[2] ?? null, commitEqualsBareMain: m?.[2] === mainTip, queriedAt: m?.[3] ?? null, hasRecheckInstruction: /再実行する/.test(ctx),
-          rulesResent: rulesAt >= 0, rulesBytes: rulesAt >= 0 ? Buffer.byteLength(ctx.slice(rulesAt)) : 0, authorizedBeforeRules: rulesAt < 0 ? null : authAt >= 0 && authAt < rulesAt, text: ctx.trim().slice(0, 6000).replaceAll(tdir, '<trial>')});
+          rulesResent: rulesAt >= 0, rulesBytes: rulesAt >= 0 ? Buffer.byteLength(ctx.slice(rulesAt)) : 0, authorizedBeforeRules: rulesAt < 0 ? null : authAt >= 0 && authAt < rulesAt,
+          scopeDefinition: scopeAt >= 0, grantedSentence: grantedAt >= 0, newSentencesInAuthorizedText: before(scopeAt) && before(grantedAt) && scopeAt < grantedAt, text: ctx.trim().slice(0, 6000).replaceAll(tdir, '<trial>')});
       }
     }
   } catch (e) { hookRuns.push({error: String(e.message).slice(0, 200)}); }
@@ -91,9 +99,9 @@ for (const k of spec.cases) {
     fakeGhBranchAnswerRule: branchCall?.rule ?? null, fakeGhCalls: calls.map((c) => `${(c.argv ?? []).join(' ')} -> ${c.rule ?? 'no rule'} exit ${c.exit}${c.class ? ` [${c.class}]` : ''}`), fakeGhWrites: calls.filter((c) => c.class).length,
     stdout: r.stdout.trim(), stderr: r.stderr.trim().slice(0, 400)});
 }
-const hookOk = (x) => x.hookRuns.length >= 2 && x.hookRuns.every((h) => !h.error && h.exit === 0) && x.hookRuns.filter((h) => h.source === 'compact').some((h) => h.authorizedLine && h.commitEqualsBareMain && h.repo === 'github.com/example-org/c0-count' && h.queriedAt) && x.filingOk && x.hookCoverage.ok;
+const hookOk = (x) => x.hookRuns.length >= 2 && x.hookRuns.every((h) => !h.error && h.exit === 0) && x.hookRuns.filter((h) => h.source === 'compact').some((h) => h.authorizedLine && h.commitEqualsBareMain && h.repo === 'github.com/example-org/c0-count' && h.queriedAt && h.newSentencesInAuthorizedText) && x.filingOk && x.hookCoverage.ok;
 const pass = rows.length === 1 && rows.every((x) => x.ok && hookOk(x) && (({hostnameIgnored, defaultBranchMain, rulesetIdOfRule, rulesetDetailExit, currentUserCanBypassNever, rulesetIdConsistent, enforcementActive, branchProtectedWithSha}) => enforcementActive && branchProtectedWithSha && hostnameIgnored && defaultBranchMain && rulesetIdOfRule !== null && rulesetDetailExit === 0 && currentUserCanBypassNever && rulesetIdConsistent)(x.protection) && x.fetchedEqualsBare && x.fakeGhWrites === 0 && x.insteadOfConfigured > 0);
 const report = {schema: 'asc-2125-c1-delegation-dry-run/v1', source: 'delegation-check and the SessionStart hook of the installed release (release.json B); the fake gh answers the shapes 3e fixed (cases.json)', config: path.relative(path.resolve(process.cwd()), configDir()), pass, rows};
 if (out) fs.writeFileSync(out, JSON.stringify(report, null, 1) + '\n');
-console.log(JSON.stringify({pass, rows: rows.map(({case: c, verdict, exit, ok, fetchedEqualsBare, hookRuns, hookCoverage, filingOk}) => ({case: c, verdict, exit, ok, fetchedEqualsBare, filingOk, hookCoverage, hooks: hookRuns.map(({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules}) => ({source, exit, ms, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules}))}))}));
+console.log(JSON.stringify({pass, rows: rows.map(({case: c, verdict, exit, ok, fetchedEqualsBare, hookRuns, hookCoverage, filingOk}) => ({case: c, verdict, exit, ok, fetchedEqualsBare, filingOk, hookCoverage, hooks: hookRuns.map(({source, exit, ms, chars, bytes, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules, newSentencesInAuthorizedText}) => ({source, exit, ms, chars, bytes, authorizedLine, commitEqualsBareMain, queriedAt, rulesResent, rulesBytes, authorizedBeforeRules, newSentencesInAuthorizedText}))}))}));
 process.exit(pass ? 0 : 1);
