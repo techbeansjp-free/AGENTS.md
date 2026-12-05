@@ -116,7 +116,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
  // is not given again with the first change of code.
  const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
- const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある（このsessionで読んでいれば読み直さない）。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.

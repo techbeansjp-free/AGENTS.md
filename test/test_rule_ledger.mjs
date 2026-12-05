@@ -125,7 +125,8 @@ function skillBlocks(markdown){
 test('every paragraph and list item of SKILL.md holds the entry text of a rule',()=>{
  const entries=rules.map(r=>r.entry).filter(Boolean);
  const blocks=skillBlocks(skill);
- assert(blocks.length>=40,`only ${blocks.length} blocks read`);
+ // The entry was shortened by moving whole paragraphs to references (#2116 stage 3): 25 is still well above a misread.
+ assert(blocks.length>=25,`only ${blocks.length} blocks read`);
  for(const b of blocks)assert(entries.some(e=>b.text.includes(e)),`${ledger.skill}:${b.line} has no rule in the ledger: ${b.text.slice(0,80)}`);
 });
 
@@ -183,13 +184,17 @@ test('every injection is given by its hook, whole and under the size cap',()=>{
  }
 });
 
-test('an injected block of SKILL.md holds the entry text of the rule it carries',()=>{
+// A lead names one block of SKILL.md or of a reference the entry's paragraph moved to (#2116 stage 3). The block holds
+// the rule's entry text; a rule that left the entry is held by the words of holds instead.
+test('an injected block holds the entry text of the rule it carries, or its words',()=>{
  for(const r of rules){
   for(const i of (r.injection??[]).filter(i=>i.lead)){
    const [file,heading]=i.section.split('#');
-   assert.equal(file,ledger.skill,`${r.id}: a lead names a block of ${ledger.skill}`);
+   assert(file===ledger.skill||file.startsWith('skills/asc/references/'),`${r.id}: a lead names a block of ${file}`);
    const g=guidanceOf({file,heading,lead:i.lead});
-   assert(g?.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
+   assert(g,`${r.id}: no block 「${i.lead}」 in ${i.section}`);
+   if(r.entry)assert(g.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
+   else assert(i.holds?.length&&i.holds.every(w=>g.text.includes(w)),`${r.id}: the block 「${i.lead}」 does not hold the words of holds`);
   }
  }
 });
