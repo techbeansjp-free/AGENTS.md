@@ -1,0 +1,25 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2089: reps outermost; rep 1 runs all four cases (A then B), rep 2 runs only B2 (conditions.json repsByCase) with B then A. Probes A, B first (run-paid.sh.txt).",
+ "caseOrder": [
+  "B2",
+  "PN3",
+  "PN5",
+  "PN6"
+ ],
+ "conditionOrder": [
+  "A",
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "B"
+  ],
+  [
+   "B",
+   "A"
+  ]
+ ],
+ "alternateConditions": false
+}
