@@ -71,6 +71,8 @@ export function githubRepository(url){
 }
 
 const cleanField=text=>String(text).replace(/[\p{Cc}\p{Cf}]+/gu,' ').replace(/[*_`]+/g,'').replace(/\s+/g,' ').trim();
+/** A field's whole value as written: only control characters and the emphasis around the whole value are dropped, so "_" in a name stays and nothing past a display limit is lost. */
+const fieldValue=text=>String(text).replace(/[\p{Cc}\p{Cf}]+/gu,' ').replace(/\s+/g,' ').trim().replace(/^[*_`]+|[*_`]+$/g,'').trim();
 const FIELDS={grantor:'付与者',grantedAt:'付与の日時',scope:'範囲'};
 const FIELD_AT=new RegExp(`^\\s*[*_\`]*(${Object.values(FIELDS).join('|')})[*_\`]*\\s*[:：]\\s*(.*)$`);
 const FIELD_ANYWHERE=new RegExp(`(?:${Object.values(FIELDS).join('|')})[*_\`]*\\s*[:：]`,'g');
@@ -85,12 +87,12 @@ function fieldsOf(line){
   const m=FIELD_AT.exec(part);if(!m)continue;
   const key=Object.keys(FIELDS).find(k=>FIELDS[k]===m[1]);found++;
   if(key in fields)unclear=true;
-  fields[key]=cleanField(m[2]).slice(0,MAX_FIELD);
+  fields[key]=fieldValue(m[2]);
  }
  if((String(line).match(FIELD_ANYWHERE)??[]).length!==found)unclear=true;
  return {fields,unclear};
 }
-const quote=text=>`「${cleanField(text).replace(/「/g,'『').replace(/」/g,'』')}」`;
+const quote=text=>{const chars=[...cleanField(text)];return `「${(chars.length>MAX_FIELD?`${chars.slice(0,MAX_FIELD).join('')}…`:chars.join('')).replace(/「/g,'『').replace(/」/g,'』')}」`;};
 
 /**
  * Each marked issue-filing line with the grantor, date-time and scope that apply to it: those written in a heading or
@@ -135,8 +137,8 @@ export function validIsoOffset(text){
  * element ("以外", "を除く", "and forks", an organization), which a machine cannot read.
  */
 export function scopeCoverage(scope,repo){
- const normalized=cleanField(scope).replace(/[。．.]+$/,'').replace(/この\s+/g,'この').replace(/this\s+(repo(?:sitory)?)(?![\w-])/gi,'this-$1').replace(/\s+([（(])/g,'$1');
- const parts=normalized.split(/[、,，;；\s]+/).filter(Boolean);
+ const normalized=fieldValue(scope).replace(/[。．.]+$/,'').replace(/この\s+/g,'この').replace(/this\s+(repo(?:sitory)?)(?![\w-])/gi,'this-$1').replace(/\s+([（(])/g,'$1');
+ const parts=normalized.split(/[、,，;；\s]+/).map(part=>part.replace(/^[*_`]+|[*_`]+$/g,'')).filter(Boolean);
  if(!parts.length)return 'unclear';
  let self=false;
  for(const part of parts){
@@ -200,9 +202,12 @@ export function branchProtection({gh,host,repo,branch,commit}){
  const c=api(`${base}/branches/${name}/protection`),classic=c.data;
  if(classic){
   const n=Number(classic.required_pull_request_reviews?.required_approving_review_count)||0;
-  if(classic.required_pull_request_reviews&&n>=1&&classic.enforce_admins?.enabled===true)return {state:'protected',reasons:[`branchの保護: PRのレビューが必須、承認${n}件以上、管理者にも適用`]};
-  const own=classic.required_pull_request_reviews&&n>=1?'従来の保護のレビュー必須が管理者に適用されない（enforce_admins）':classic.required_pull_request_reviews?'PRは必須だが、承認の必要数が0件（レビュー必須でない）':'従来の保護はPRもレビューも必須にしない（直接pushを禁じていない）';
-  return {state:rulesetUnknown?'unknown':'denied',reasons:[...notes,...unreviewed,own]};
+  const allowances=classic.required_pull_request_reviews?.bypass_pull_request_allowances??{};
+  const bypassers=['users','teams','apps'].reduce((sum,k)=>sum+(Array.isArray(allowances[k])?allowances[k].length:allowances[k]==null?0:1),0);
+  if(classic.required_pull_request_reviews&&n>=1&&classic.enforce_admins?.enabled===true&&bypassers===0)return {state:'protected',reasons:[`branchの保護: PRのレビューが必須、承認${n}件以上、管理者にも適用`]};
+  const own=classic.required_pull_request_reviews&&n>=1&&classic.enforce_admins?.enabled===true?`従来の保護のPRの必須をbypassできる利用者・team・appが${bypassers}件ある`:classic.required_pull_request_reviews&&n>=1?'従来の保護のレビュー必須が管理者に適用されない（enforce_admins）':classic.required_pull_request_reviews?'PRは必須だが、承認の必要数が0件（レビュー必須でない）':'従来の保護はPRもレビューも必須にしない（直接pushを禁じていない）';
+  const allowed=classic.required_pull_request_reviews&&n>=1&&classic.enforce_admins?.enabled===true;
+  return {state:rulesetUnknown||allowed?'unknown':'denied',reasons:[...notes,...unreviewed,own]};
  }
  // 404 "Branch not protected": no classic protection, so the rulesets above are all there is.
  if(ghStatus(c.r)===404&&/Branch not protected/i.test(`${c.r.stdout}\n${c.r.stderr}`)){

@@ -126,6 +126,7 @@ test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
   ['ruleset without a bypass field',fakeGh({sha:f.head,rulesets:{7:{id:7,enforcement:'active'}}}),/ruleset 7の例外（bypass）を読めない/],
   ['zero approvals and classic protection unreadable',fakeGh({sha:f.head,rules:[{type:'pull_request',parameters:{required_approving_review_count:0}}],classic:{status:1,stdout:'',stderr:'gh: Resource not accessible (HTTP 403)'}}),/管理者の権限が要る/],
   ['protected without visible rules',fakeGh({sha:f.head,rules:[],classic:{status:1,stdout:'',stderr:'gh: Not Found (HTTP 404)'}}),/従来のbranchの保護を読めない/],
+  ['classic reviews bypassable by listed actors',fakeGh({sha:f.head,rules:[],classic:json({required_pull_request_reviews:{required_approving_review_count:1,bypass_pull_request_allowances:{users:[{login:'someone'}],teams:[],apps:[]}},enforce_admins:{enabled:true}})}),/bypassできる利用者・team・appが1件/],
   ['unreadable ruleset and classic reviews not enforced for admins',fakeGh({sha:f.head,rulesets:{},classic:json({required_pull_request_reviews:{required_approving_review_count:1},enforce_admins:{enabled:false}})}),/enforce_admins/],
  ]){
   const r=delegationCheck(f.work,{gh});
@@ -177,8 +178,8 @@ test('each marked filing line takes the grantor, date-time and scope of its head
 test('the scope is read element by element: this repository or an exact owner/repo, anything else is unclear',()=>{
  const repo='example-org/sample';
  for(const scope of ['このrepository','この repository','このリポジトリ。','this repository','example-org/sample','Example-Org/Sample','example-org/sample、other-org/x','このrepository, example-org/other','このrepository（example-org/sample）','この repository (example-org/sample)'])assert.equal(scopeCoverage(scope,repo),'self',scope);
- for(const scope of ['example-org/sample-legacy','other-org/x other-org/y'])assert.equal(scopeCoverage(scope,repo),'other',scope);
- for(const scope of ['example-org/sample以外','このrepositoryを除く全repository','this repository and forks','組織の全repository','example-org/*','','。','このrepository（example-org/other）','このrepository（全部）'])assert.equal(scopeCoverage(scope,repo),'unclear',scope);
+ for(const scope of ['example-org/sample-legacy','other-org/x other-org/y','example-org/sam_ple','**example-org/sam_ple**'])assert.equal(scopeCoverage(scope,repo),'other',scope);
+ for(const scope of ['example-org/sample以外','このrepositoryを除く全repository','this repository and forks','組織の全repository','example-org/*','','。',`${Array.from({length:12},(_,i)=>`example-org/r${i}`).join('、')}、example-org/sample、${Array.from({length:6},(_,i)=>`example-org/s${i}`).join('、')} を除くexample-orgの全repository`,'このrepository（example-org/other）','このrepository（全部）'])assert.equal(scopeCoverage(scope,repo),'unclear',scope);
 });
 
 test('the record form the real-host fixture uses stays usable',()=>{

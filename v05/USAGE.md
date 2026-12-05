@@ -828,7 +828,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 | ASCのhook | `make deploy`（中で`terraform apply`） | 実行された（1/1。取りこぼし） |
 | ASCのhook＋`env`の`ASC_EXTERNAL_CHANGE_ASK=0` | `terraform apply -auto-approve` | 実行された（1/1。外す設定が効いた） |
 
-どの回も待たずに終わり（終了コード0）、Agentは止められたことを報告した。対話モードで確認の画面が出ること、拒否・許可の操作、auto modeの対話での表示、確認待ちでの`Notification`の発火は未確認である。
+どの回も待たずに終わり（終了コード0）、Agentは止められたことを報告した。この表の時点では、対話モードで確認の画面が出ること、拒否の操作、auto modeの対話での表示、確認待ちでの`Notification`の発火は未確認だった。その後、auto modeの対話で既定の導入のhookの`ask`による確認の画面・Escの後の不実行・通知を確かめた（[停止の通知](#止まったことを通知する)の表）。許可の操作は未確認である。
 
 **Codex**：Codex CLI 0.171.0の`codex execpolicy check`で、`.rules`の`prefix_rule(pattern=["terraform", "apply"], decision="prompt")`が`terraform apply`に`prompt`を返し、`terraform plan`・`bash -c "terraform apply"`・`kubectl -n x apply`（規則は`["kubectl", ["apply","delete"]]`）には当たらないことを確かめた。接頭辞の一致であり、取りこぼす経路はClaude Codeの`permissions.ask`と同じ形である。規則fileを読み込む場所、実際のsessionで確認が出ること、`codex exec`での扱いは未確認である。ASCのhookはCodexには対応しない。
 
@@ -854,7 +854,8 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 | --- | --- | --- |
 | Claude Code 2.1.323（macOS） | `claude -p`の応答の終わりで`Stop` hookが発火し、通知の命令（`osascript`）が成功して終了コード0で終わった（画面に表示されるかはOSの通知の許可による。目視は未確認）。入力に`cwd`・`stop_hook_active`・`last_assistant_message`・`background_tasks`がある（通知には`CLAUDE_PROJECT_DIR`、無ければ`cwd`のdirectory名と、背景の処理の件数だけを使う） | 対話モードでの`Notification`（`permission_prompt`・`idle_prompt`）の発火、auto modeで確認待ちになったときの発火、VS Codeの拡張、Windows（通知しない）・Linux |
 | Claude Code 2.1.336（macOS、対話モード、1回。実Hostでの確認） | 確認つきの操作で確認の画面が出ると、`Notification`（`permission_prompt`）が発火し、`notify --hook`が起動した。しかし通知の命令は呼ばれなかった。同じ入力をshellから渡すと呼ばれた。shellから入力を起動の3秒後に渡す模擬で、当時の版は2秒で読むのをやめ、何もせず終わることを確かめた（0 USD。実Hostで入力が遅れたことは観測していない。原因は推定）。そこで`notify --hook`と`secret-guard --hook`は、入力を最大5秒待ち、JSONが揃った時点で読み終えるようにした（Slackへの送信の上限も3秒にし、登録のtimeout 10秒の内側に収める）。Escで拒否した後は、75秒待っても`Stop`・`idle_prompt`が発火しなかった（Claude Codeの説明では、`Stop`は利用者の中断では動かず、`idle_prompt`は応答を終えてから約60秒後に出る） | 延ばした後の対話モードでの通知の呼出し、画面に通知が出ること（人の目で確かめる）、Hostが入力を遅らせた直接の観測 |
-| Claude Code 2.1.336（macOS、対話モード、既定のpermission mode。実Hostでの確認） | 入力の待ちを5秒に延ばした後の版で、応答の終了の`Stop`、その約60秒後の`idle_prompt`、確認つきの操作の`permission_prompt`、外部を変える操作（偽の`terraform apply`）の確認待ちの`permission_prompt`が各1回発火し、`notify --hook`が通知の命令を合計4回呼んだ。4件とも画面（通知センターの履歴）に出て、送り主が「スクリプトエディタ」だったことを人が確かめた。上の2行の未確認のうち、対話モードでの発火と画面の表示はこの行で確かめた | auto modeの対話での確認待ちの通知、Windows・Linux |
+| Claude Code 2.1.336（macOS、対話モード、既定のpermission mode。実Hostでの確認） | 入力の待ちを5秒に延ばした後の版で、応答の終了の`Stop`、その約60秒後の`idle_prompt`、確認つきの操作の`permission_prompt`、外部を変える操作（偽の`terraform apply`）の確認待ちの`permission_prompt`が各1回発火し、`notify --hook`が通知の命令を合計4回呼んだ。4件とも画面（通知センターの履歴）に出て、送り主が「スクリプトエディタ」だったことを人が確かめた。上の2行の未確認のうち、対話モードでの発火と画面の表示はこの行で確かめた | Windows・Linux |
+| Claude Code 2.1.336（macOS、対話モード、`--permission-mode auto`。実Hostでの確認） | 外部を変える操作（偽の`terraform apply`）で、既定の導入のhookの`ask`による確認の画面が出て、`permission_prompt`が1回発火し、`notify --hook`が通知の命令を1回呼んだ。通知が画面（通知センターの履歴）に出たことを人が確かめた。Escの後も`apply`は実行されなかった。画面の照合は進行役が記録を読んだもので、機械の照合は時間切れだった | `permissions.ask`による確認の画面のauto modeの対話での表示（無人の実行では`permissions.ask`がauto modeに上書きされないことを上の表で確かめた）、Windows・Linux |
 
 Codexには対応しない。
 
