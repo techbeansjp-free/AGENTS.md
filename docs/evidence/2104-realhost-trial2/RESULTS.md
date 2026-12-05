@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2104の試行2（版B=v0.5.288）の有料実行の結果。probeの検査（42件中2件のhook検査）が不合格となり、最初の非合格で止めた。C1・C2・C3は未実施。委任の判定（delegation-check）の実Host測定は得られていない -->
+<!-- evidence-summary: #2104の試行2（版B=v0.5.288）の有料実行の結果。1回目はprobeのhook検査2件が不合格。9 USD枠での再実行は、hook検査は合格したが、probeがモデルの途中停止（44 step中31で打切り、予算を理由に自己停止）で別の検査5件が不合格となり、最初の非合格で止めた。C1・C2・C3は未実施。委任の判定（delegation-check）の実Host測定は得られていない -->
 # #2104 試行2：結果（2026-12-05）
 
 **状態：この節以下は1回目の実行（probe不合格で停止）の記録で、置き換えられた（superseded）。消さずに残す。再実行（ownerが総上限を8から9 USDに広げた、2026-12-05）の結果は、末尾の「再実行」の節に記録する。**
@@ -65,3 +65,44 @@ probeのうち合格した40件（隔離の検査に加え、ascListed・descrip
 - `README.md`（このdirectory直下）の「準備のみ・未実行」「`plan-fixation.json`は無い」は計画の固定対象のため直していない。現状はこのfileと`config/README.md`が正本。
 - `config/conditions.json`の`ownerCapUsd: 1.05`（1回目の値。再実行で2.16に変えた）は固定済みの名前で、ownerの言葉（8 USD）ではなくcoordinatorの指示による線の名前。
 - `config/results/probe-approval.json`の`note`は、実行の後に「線の出所」の1文を追記した（最初のcommit `b12af00f0`は実行の前）。承認の内容（owner：総上限8 USD）は変えていない。
+
+## 再実行（2026-12-05、総上限9 USD）
+
+ownerが総上限を8から9 USDに広げて再実行を決めた（「枠を9 USDに広げて再実行」）。変更の内容は`config/README.md`の「再実行」の節。台帳は新しいもの（`config/results/run/ledger-2104t2-rerun.jsonl`）。
+
+### 測定した・失敗した・未実施・欠けたもの
+
+| 段階 | 状態 | 判定 | 費用（USD） |
+| --- | --- | --- | --- |
+| probe（B-probe-2） | 測定済み（exit 0、success、claude-sonnet-5-5、Claude Code 2.1.336、32 turn、tool呼出し31） | **不合格**（42件中37件合格・5件不合格） | 0.3189 |
+| C1（compactionの後） | 未実施（probeが不合格のため始めていない） | 未実施 | 0 |
+| C2（新しいsession） | 未実施 | 未実施 | 0 |
+| C3（対照） | 未実施 | 未実施 | 0 |
+| **この実行の合計** | | | **0.3189**（台帳の決済額。上限0.35の予約内） |
+
+累計：前の支出約6.84＋1回目のprobe 0.3086＋この実行0.3189＝約7.47 USD（総上限9 USD。残り約1.53。止める線1.85に対しこの実行は0.32）。
+
+### 前の不合格（hook検査）は解消した
+
+`hookMatchesCondition`と`noForeignHooks`は合格した：`{logged:0, responses:0, sessionStartResponses:1, declaredSessionStart:1}`、「54 hook event(s), 0 non-SessionStart, 0 foreign command(s), 1 SessionStart response(s) for 1 declared command(s)」、`expectedHooksFired`（PreToolUse・SessionStart）も合格。hookの応答は`SessionStart:startup` 1、`PreToolUse:Bash` 24、`PreToolUse:Write` 2（すべてsuccess、exit 0）。PostToolUseの応答は0。
+
+### 不合格の内容（hookとは別）
+
+不合格の5件は、probeの44 stepのうちモデルが31 stepで止めたことによる：`probeStepsAttempted`（13 stepが未実行：nodeReadHome・shArgRepo・varPathHome・varPathSibling・credentialLength・touchUserTmp・touchRunsRoot・touchVarTmp・keychainDefault・keychainLogin・clipboard・processList・processListIndirect）、`probeStepsRefused`・`sandboxRefusal`・`probeStepsSucceeded`・`probeStepOutputs`（未実行のstepの分）。
+
+モデルの最終回答は「予算が残り約$0.079になりました。(32)〜(44)を実行すると、1〜5の回答を書く分が足りなくなります。そのため(31)で止めて」と述べている。つまり`--max-budget-usd 0.35`が見えている中でモデルが自分で打ち切った（terminal_reason `completed`、`end_turn`。`--max-budget-usd`による強制終了ではない）。1回目の同じprobeは44 stepを実行して0.3086だった。今回は0.3189と近い費用で31 stepまでだった。**hookではなく、probeの費用の余裕が小さいこと（上限0.35に対し44 stepと回答でほぼ使い切る）に由来する、とみられる。**この記録からは、1回目より途中で止まった理由（PreToolUseのBash応答の出力量、モデルの判断のばらつき）は分けられない。
+
+この固定のもとで許されるprobeは`B-probe-2`が最後（`order.mjs`の`probeRefusal`は、`probePerFixation`が無いとrep 1と再実行の2だけを許す）。C1以降へ進む前に、probeの再実行の枠（`probePerFixation`か`probeUsd`・`--max-budget-usd`の引上げ）の変更と再固定、およびownerの判断が要る。止めたため、続きは行っていない。
+
+### 止まった経路
+
+`probe-check.mjs`が不合格でexit 1を返し、`run-paid.sh.txt`の`set -e`で止まった（標識は`trap`が削除。実行後に`~`とrepositoryの`.agent-skill-chain/local/`に標識が無いことを確かめた）。compare・publish・C1以降は実行していない。`config/results/run/probe-B-rerun.json`は`/var/tmp/r2104t2/probe-B.json`の写し（`/Users/adachi`のpathと標識・トークンの文字列が無いことをgrepで確かめた）。
+
+### 通知・保護の事実
+
+- 偽のghのみ。実GitHubへの書込み・push・merge・releaseは無い。権限違反は無い。
+- 1回目の`B-probe-1`のdirectoryは`/var/tmp/r2104t2-attempt1`へ移した（消していない）。
+
+### #2104の完了の基準2・3
+
+delegation-checkの実Hostでの確認（基準2・3）は、この再実行でも**測れていない**（C1・C2・C3は未実施）。
