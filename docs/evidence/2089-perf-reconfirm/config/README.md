@@ -19,4 +19,4 @@
 
 ## 固定のcommit
 
-（再固定の後に書く）
+共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）：`2b6c17f65b8e7d287b4e68d2e7668cf4cb693466`。最初の固定（`88151be82`）は計画レビューの指摘（M1〜M3・Low）の反映で無効にし、`fixation.json`を外して固定し直した。`prepare`（0 USD）の結果：dry run全項目合格、`dev-server-check`合格（再生13件が全部通る、変数・`| tail`の6件は拒否、`/dev`への書込みはEPERMでファイルが作られない）。

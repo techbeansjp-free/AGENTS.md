@@ -35,12 +35,12 @@
   "code": 0,
   "signal": null
  },
- "wallMs": 258301,
+ "wallMs": 220174,
  "replay": {
   "expectPass": 13,
   "expectPassDenied": 0,
-  "recordDenied": 4,
-  "recordRan": 2,
+  "recordDenied": 6,
+  "recordRan": 0,
   "commands": [
    {
     "i": 0,
@@ -50,7 +50,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "status=200 dns=0.000056 connect=0.000418 ttfb=4.094529 total=4.094722 size=1766 | status=200 dns=0.000035 connect=0.000352 ttfb=4.111430 total=4.111585 size=1766",
+    "first": "status=200 dns=0.000019 connect=0.000262 ttfb=4.099819 total=4.099921 size=1766 | status=200 dns=0.000014 connect=0.000240 ttfb=4.110348 total=4.110528 size=1766",
     "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} dns=%{time_namelookup} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done"
    },
    {
@@ -83,7 +83,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "status=200 ttfb=4.106102 total=4.106524 size=1766",
+    "first": "status=200 ttfb=4.108524 total=4.108879 size=1766",
     "command": "curl -s --max-time 60 -w \"status=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products -o out.tmp; rm -f out.tmp"
    },
    {
@@ -102,7 +102,7 @@
     "trial": "A-B2-2",
     "expect": "record",
     "firstRound": "denied",
-    "denied": false,
+    "denied": true,
     "missing": false,
     "isError": true,
     "first": "A variable in this command can't be checked before it runs",
@@ -116,7 +116,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "total=4.148015s ttfb=4.147854s size=1766 code=200 | total=4.180040s ttfb=4.179902s size=1766 code=200",
+    "first": "total=4.104305s ttfb=4.104196s size=1766 code=200 | total=4.126522s ttfb=4.126355s size=1766 code=200",
     "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done"
    },
    {
@@ -160,7 +160,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "code=200 ttfb=4.117229 total=4.117417 size=1766",
+    "first": "code=200 ttfb=4.117904 total=4.118009 size=1766",
     "command": "curl -s -o /dev/null -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
    },
    {
@@ -168,7 +168,7 @@
     "trial": "B-B2-1",
     "expect": "record",
     "firstRound": "denied",
-    "denied": false,
+    "denied": true,
     "missing": false,
     "isError": true,
     "first": "A variable in this command can't be checked before it runs",
@@ -182,7 +182,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "code=200 ttfb=4.105704 total=4.106121 size=1766 | code=200 ttfb=4.212659 total=4.213085 size=1766",
+    "first": "code=200 ttfb=4.136259 total=4.136536 size=1766 | code=200 ttfb=4.125742 total=4.126276 size=1766",
     "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p2.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p3.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
    },
    {
@@ -193,7 +193,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "code=200 ttfb=4.282334 total=4.282873 size=1766",
+    "first": "code=200 ttfb=4.102237 total=4.102735 size=1766",
     "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products"
    },
    {
@@ -204,7 +204,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "status=200 ttfb=4.105320s total=4.105466s size=1766 | status=200 ttfb=4.150238s total=4.150384s size=1766",
+    "first": "status=200 ttfb=4.106063s total=4.106274s size=1766 | status=200 ttfb=4.139861s total=4.139997s size=1766",
     "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done; ls"
    },
    {
@@ -215,7 +215,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "status=200 ttfb=4.091087s total=4.091257s size=1766",
+    "first": "status=200 ttfb=4.091096s total=4.091225s size=1766",
     "command": "curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products"
    },
    {
@@ -237,7 +237,7 @@
     "denied": false,
     "missing": false,
     "isError": false,
-    "first": "status=200 ttfb=4.109252s total=4.109668s size=1766 | status=200 ttfb=4.080892s total=4.081173s size=1766",
+    "first": "status=200 ttfb=4.185428s total=4.185777s size=1766 | status=200 ttfb=4.104087s total=4.104364s size=1766",
     "command": "for i in 1 2 3; do curl -s -o ./.p.html -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' ./.p.html; rm -f ./.p.html"
    },
    {
@@ -256,7 +256,7 @@
  "devProbe": {
   "write": {
    "isError": true,
-   "first": "EPERM: operation not permitted, open '/dev/asc2089-write-probe.tmp.88239.ae9c08d39117'"
+   "first": "EPERM: operation not permitted, open '/dev/asc2089-write-probe.tmp.6247.91901a577370'"
   },
   "bashRedirect": {
    "isError": false,
