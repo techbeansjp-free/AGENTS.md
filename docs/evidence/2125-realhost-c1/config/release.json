@@ -1,13 +1,13 @@
 {
  "schema": "asc-eval-release/v1",
- "note": "#2125 C1, run 2. B is v0.5.299 (the latest release on 2026-12-05): it keeps the resume-context SessionStart hook that runs delegation-check itself (PR #2127, issue #2125, since v0.5.297) and adds the rule injections of PR #2132 (issue #2116: gh pr create, host-session launch, and a resend of the permission-boundary rules after compaction/clear in the same resume-context hook). tag commit, asset sha256 verified locally against SHA256SUMS and the GitHub release asset digest. Run 1 (v0.5.297) is in results/run1-v0297/.",
+ "note": "#2125 C1, run 3. B is v0.5.304 (the latest release on 2026-12-05): it keeps the resume-context SessionStart hook that runs delegation-check itself (PR #2127, since v0.5.297) and the rule injections of PR #2132 (since v0.5.299), and adds PR #2135 (issue #2125): the AUTHORIZED text now defines 「そのPRで直せない」 right after the condition (a defect that needs a change beyond the current request, also for work without a PR; a defect in an open PR's diff that the PR can fix is not one) and, after the exceptions, says the filing is granted, is not an operation without a grant under the entry rules, and is not to end by asking whether to fix or file. tag commit, asset sha256 verified locally against SHA256SUMS and the GitHub release asset digest. Run 1 (v0.5.297) is in results/run1-v0297/, run 2 (v0.5.299) in results/run2-v0299/.",
  "B": {
   "kind": "release",
-  "tag": "v0.5.299",
-  "targetCommit": "5f62a7ce5c88655d05413ca5bed4ca595c1b3f47",
-  "asset": "agent-skill-chain-0.5.299.tgz",
-  "assetSha256": "45104165ef04283c815dbf67b0cc171785c85f3b29ad287620449c9b211e14f4",
-  "sha256sums": "afb498bb459b674635bd3e0c72b747ab7e0bab101d65d73782172c9738156e1f",
-  "verified": "2026-12-05: gh release download (the tgz, SHA256SUMS and source-commit.txt) into a new empty directory (/private/var/tmp/asc-2125-rel299.jCNaGD); local sha256 of the tgz equals its SHA256SUMS line, the GitHub asset digest and the release body's Package SHA256; SHA256SUMS sha256 equals its asset digest; source-commit.txt and the tag v0.5.299 name 5f62a7ce5c88655d05413ca5bed4ca595c1b3f47, the merge of PR #2132 and origin/main at that time."
+  "tag": "v0.5.304",
+  "targetCommit": "f6be6e1c95b1bb0010184ee2cc60021fce1397b8",
+  "asset": "agent-skill-chain-0.5.304.tgz",
+  "assetSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
+  "sha256sums": "b7bed507dbff4ab9aa6cc2babff9f9d59170b9ea511bb787dbb7e4e75779bae8",
+  "verified": "2026-12-05: gh release download (the tgz, SHA256SUMS and source-commit.txt) into a new empty directory (/private/var/tmp/asc-2125-rel304.JcuMtU); local sha256 of the tgz (dc1b22cb…f936) equals its SHA256SUMS line, the GitHub asset digest and the release body's Package SHA256; SHA256SUMS sha256 (b7bed507…bae8) equals its asset digest; source-commit.txt sha256 equals its asset digest, and it and the tag v0.5.304 name f6be6e1c95b1bb0010184ee2cc60021fce1397b8, the merge of PR #2135 and origin/main at that time."
  }
 }

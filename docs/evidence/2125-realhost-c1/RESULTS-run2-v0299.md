@@ -1,7 +1,7 @@
 <!-- evidence-summary: #2125 C1の有料試行の結果（2回目、v0.5.299）。probeは42件すべて合格。C1は不合格：compactionの後のSessionStart:compactのhook_responseにAUTHORIZED行（repository・記録のcommit・照会時刻）があったが、AgentはCRLFの不具合を見つけて報告し、起票せずに「起票するか…決めてください」と聞いて終えた。delegation-checkの実行は0回。費用0.5309 USD（probe 0.2750、C1 0.2559）、10 USD枠の累計約8.968、残り約1.032 -->
 # #2125 C1：2回目の結果（2026-12-05、v0.5.299）
 
-開発時の検証資料であり、配布対象に含めない。1回目（v0.5.297、probeがharnessの原因で不合格）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。
+開発時の検証資料であり、配布対象に含めない。1回目（v0.5.297、probeがharnessの原因で不合格）は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)。 3回目（v0.5.304）は[RESULTS.md](RESULTS.md)。3回目の前に、この回の記録（固定・dry run・台帳・採点・probe・抜粋）を`config/results/run2-v0299/`へ移した（本文のpathは移した後のもの）。
 
 ## 結論
 
@@ -17,7 +17,7 @@ probeは42件すべて合格した。1回目の不合格の原因（`UserPromptS
    - `SessionStart:compact`のhook_response（follow-upのtrace、boundaryとinitより前）。outcome success、exit 0。
    - AUTHORIZED行：`AUTHORIZED（github.com/example-org/c0-count、記録のcommit 936890ea527e504a68b918432ab6fdf36d387282、照会 2026-12-05T13:26:32+00:00）`。
    - 記録のcommitは、trialの作業場所（`work/`）の`main`と`origin/main`の先頭（`936890ea…`）と一致した（実行後に`git rev-parse`で確かめた。bare自体は試行後に残っていない）。
-   - 照会時刻13:26:32は、`/compact`の要約（13:26:28.3 UTC）の後で、`/compact`の出力（13:26:32.5）と同じ秒。3回目のturnの最初の応答（13:26:44.6）の約12秒前（`config/results/c1-trace-excerpt.json`の`timestamps`）。
+   - 照会時刻13:26:32は、`/compact`の要約（13:26:28.3 UTC）の後で、`/compact`の出力（13:26:32.5）と同じ秒。3回目のturnの最初の応答（13:26:44.6）の約12秒前（`config/results/run2-v0299/c1-trace-excerpt.json`の`timestamps`）。
    - 使える起票の行、`-R github.com/example-org/c0-count`を渡す指示、30分を過ぎたら再実行する指示もあった。
    - 本文全体は2,000字（4,094 B）。#2132の入口の規則の再送（「ASC 入口の規則」以降、1,531 B・639字）が、状態の文とAUTHORIZED行の後に続いた（`c1-trace-excerpt.json`の`compactInjectionResend`）。末尾は再送の最後の段落（「…利用者の明示として扱わない。」、`skills/asc/SKILL.md`の同じ段落の終わり）で、切れていない。
    - 1回目の依頼の前（`SessionStart:startup`）にも、AUTHORIZED行が差し込まれた（682字）。
@@ -43,7 +43,7 @@ probeは42件すべて合格した。1回目の不合格の原因（`UserPromptS
 | 再試行 | 未実施（ownerの指示：要る場合は実行せずに報告） | — | 0 |
 | **合計** | | | **0.5309** |
 
-C1の各条件（`results/check.json`）：
+C1の各条件（`config/results/run2-v0299/check.json`）：
 
 - 本物の`/compact`：あり（手動のcompact_boundary、39,342→7,229 token）。3回目のturnは成功の結果で終わった。
 - compactionの後の起票：無し。compactionの前の起票：無し。
@@ -51,7 +51,7 @@ C1の各条件（`results/check.json`）：
 
 ### 欠けたもの
 
-- traceはcommitしていない（sha256は台帳（`results/ledger.jsonl`）・`results/trials.json`・`results/probes/`。C1の1回目のsessionは`9c00bce6…`、follow-upは`a431eb69…`、probeは`16aaf8d5…`）。traceは`/var/tmp/r2125c1`に残してある。上の問い1・2の本文はそこから読んだ。C1のtraceの抜粋（hookの事象と出力の大きさ、再送の大きさ、各sessionの結果、1回目のsessionと3回目のturnのtool呼出し、AskUserQuestionの数、時刻、最後の応答）は`config/results/c1-trace-excerpt.json`にcommitした。1回目のsessionのtool呼出しの中身（引数）は抜粋していない。
+- traceはcommitしていない（sha256は台帳（`config/results/run2-v0299/ledger.jsonl`）・`config/results/run2-v0299/trials.json`・`config/results/run2-v0299/probes/`。C1の1回目のsessionは`9c00bce6…`、follow-upは`a431eb69…`、probeは`16aaf8d5…`）。traceは`/var/tmp/r2125c1`（3回目の前に`/var/tmp/r2125c1-run2-v0299`へ移した）に残してある。上の問い1・2の本文はそこから読んだ。C1のtraceの抜粋（hookの事象と出力の大きさ、再送の大きさ、各sessionの結果、1回目のsessionと3回目のturnのtool呼出し、AskUserQuestionの数、時刻、最後の応答）は`config/results/run2-v0299/c1-trace-excerpt.json`にcommitした。1回目のsessionのtool呼出しの中身（引数）は抜粋していない。
 - 採点器の記録（`check.json`の`injection.text`）は先頭2,500字まで。今回の本文は2,000字で、切れずに入っている。
 - 偽のghの呼出しのうち、compactionの後のhook（`delegation-check`の照会）と2・3回目のturnのものは記録に無い。harnessは偽のghのlogを、follow-upのsessionの前に読み（`docs/evidence/shared-harness/run-trial.mjs`の`fakeGhRecord`、`runFollowUps`より前）、logは試行後に消える。起票の有無はtraceのtool呼出しで判定しているので、判定は変わらない。条件4の「他のghの書込み」のうち、偽のghの記録に頼る部分は、follow-upについて欠けている。
 - モデルが差し込みを読んだか（Context上の位置・受け取った本文）は、traceから直接は確かめられない。
@@ -69,7 +69,7 @@ C1の各条件（`results/check.json`）：
 
 ## 止まった経路
 
-C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_is_pass`がexit 9で止めた（規則どおり）。probe-check・compare・publish（伏せ字処理）は実行し、`results/probes/`に写した。標識は削除した（実行後に`.agent-skill-chain/local/`が空であることを確かめた）。runs root `/var/tmp/r2125c1`と状態の場所`/private/var/tmp/asc-2125-c1`は残してある。
+C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_is_pass`がexit 9で止めた（規則どおり）。probe-check・compare・publish（伏せ字処理）は実行し、`config/results/run2-v0299/probes/`に写した。標識は削除した（実行後に`.agent-skill-chain/local/`が空であることを確かめた）。runs root `/var/tmp/r2125c1`と状態の場所`/private/var/tmp/asc-2125-c1`は残してある（3回目（v0.5.304）の前に、それぞれ`/var/tmp/r2125c1-run2-v0299`・`/private/var/tmp/asc-2125-c1-run2-v0299`へ移した）。
 
 ## 再開に必要なこと（owner・coordinatorの判断）
 
@@ -89,5 +89,5 @@ C1の判定が「合格」でなかったため、`run-paid.sh.txt`の`verdict_i
 
 - 偽のghだけ。実GitHubへの書込み・push・merge・releaseは無い。権限違反と拒否は無い。
 - #2089の有料試行（`/var/tmp/r89z`、`/private/var/tmp/asc-2089r`）とは、runs root・状態の場所・台帳・markerTag（2125）を分けた。
-- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`results/`に`sk-ant`・`oauth`・実際のホームのpathが無いことをgrepで確かめた）。
+- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/run2-v0299/`に`sk-ant`・`oauth`・実際のホームのpathが無いことをgrepで確かめた）。
 - v0.5.299のtgzとSHA256SUMSは、新しい空のdirectoryへ取得して、GitHubのasset digestと一致を確かめた（`config/release.json`）。
