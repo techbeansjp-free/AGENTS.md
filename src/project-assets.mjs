@@ -51,8 +51,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 // #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
-// #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323. #2104 adds src/delegation-check.mjs: 324.
-const maxAssets=324;
+// #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323. #2104 adds src/delegation-check.mjs: 324. #2117 adds v05/OVERVIEW.md: 325.
+const maxAssets=325;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
@@ -335,8 +335,9 @@ export const resumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:
 const LEGACY_RESUME_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :';
 export const legacyResumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'command',command:LEGACY_RESUME_HOOK_COMMAND,timeout:30}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
-// the earlier ones leave, so the diffs read in order and the file is written once.
-const SETTINGS_HOOKS={
+// the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
+// hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
+export const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
