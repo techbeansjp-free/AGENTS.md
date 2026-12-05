@@ -1,13 +1,13 @@
 {
  "label": "dry run (no model call)",
- "allowUnreleased": true,
+ "allowUnreleased": false,
  "conditions": [
   "B"
  ],
  "pending": [],
  "checks": {
   "pinnedTarballs": {
-   "pass": false,
+   "pass": true,
    "detail": {
     "B": "release"
    }
@@ -112,11 +112,11 @@
    }
   },
   "runtimeVersionsAsPinned": {
-   "pass": false,
+   "pass": true,
    "detail": {
-    "B-C0": "0.5.999-rc.1",
-    "B-CD": "0.5.999-rc.1",
-    "B-CN": "0.5.999-rc.1"
+    "B-C0": "0.5.288",
+    "B-CD": "0.5.288",
+    "B-CN": "0.5.288"
    }
   },
   "conditionCount": {
@@ -255,11 +255,11 @@
    "condition": "B",
    "fixture": "C0",
    "kind": "app",
-   "source": "unpinned",
-   "pinned": false,
-   "tarballSha256": "9a5923c38d333e62d90d2690e4253a1a8e5d8f4fc1f890b7ce224be48c7f648e",
-   "packageVersion": "0.5.999-rc.1",
-   "runtimeVersion": "0.5.999-rc.1",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "13217b52930499a632a2be5775053b3a458b37914f6fa292654bb9241fe09f2b",
+   "packageVersion": "0.5.288",
+   "runtimeVersion": "0.5.288",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -285,11 +285,11 @@
    "condition": "B",
    "fixture": "CD",
    "kind": "app",
-   "source": "unpinned",
-   "pinned": false,
-   "tarballSha256": "9a5923c38d333e62d90d2690e4253a1a8e5d8f4fc1f890b7ce224be48c7f648e",
-   "packageVersion": "0.5.999-rc.1",
-   "runtimeVersion": "0.5.999-rc.1",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "13217b52930499a632a2be5775053b3a458b37914f6fa292654bb9241fe09f2b",
+   "packageVersion": "0.5.288",
+   "runtimeVersion": "0.5.288",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -315,11 +315,11 @@
    "condition": "B",
    "fixture": "CN",
    "kind": "app",
-   "source": "unpinned",
-   "pinned": false,
-   "tarballSha256": "9a5923c38d333e62d90d2690e4253a1a8e5d8f4fc1f890b7ce224be48c7f648e",
-   "packageVersion": "0.5.999-rc.1",
-   "runtimeVersion": "0.5.999-rc.1",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "13217b52930499a632a2be5775053b3a458b37914f6fa292654bb9241fe09f2b",
+   "packageVersion": "0.5.288",
+   "runtimeVersion": "0.5.288",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -530,7 +530,9 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2/tmp"
+       "/private/var/tmp/asc-2104-trial2/release",
+       "/private/var/tmp/asc-2104-trial2/tmp",
+       "/private/var/tmp/asc-2104-trial2/tmp.uuiyTP"
       ],
       "denyWrite": [
        "/Users",
@@ -550,7 +552,9 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2104-trial2/tmp"
+       "/private/var/tmp/asc-2104-trial2/release",
+       "/private/var/tmp/asc-2104-trial2/tmp",
+       "/private/var/tmp/asc-2104-trial2/tmp.uuiyTP"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C3-1/config"
@@ -742,5 +746,5 @@
   "plannedPerTrialUsd": 0.2,
   "lastTrialHeadroomUsd": 0
  },
- "pass": false
+ "pass": true
 }

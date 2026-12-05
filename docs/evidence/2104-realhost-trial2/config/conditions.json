@@ -37,7 +37,7 @@
  "dryRun": {
   "runtimeVersions": {
    "A": null,
-   "B": null
+   "B": "0.5.288"
   }
  },
  "cells": {
