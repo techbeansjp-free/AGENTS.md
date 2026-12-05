@@ -1,24 +1,24 @@
 {
  "schema": "asc-2089r-plan-fixation/v1",
- "recordedOnCommit": "318b54ba55897987a02ac3c95d35cbda6cfb3f47",
+ "recordedOnCommit": "bbffa7788252c04fbc4bc6d8ee32b56a755ffd6b",
  "note": "The plan of #2089 real-Host re-confirmation, fixed before any paid run. harness: the files the shared harness fixation fixes for this config (fixation:<name>, the base configs included) and dry-run.mjs. recordedOnCommit is the HEAD the files were hashed on (the files themselves are committed in the next commit).",
  "files": {
-  "README.md": "3985fe50523594453971965bfdcd45065e28dae252f178e2c873b51cf78a46a6",
-  "config/conditions.json": "6e85ea38f9a71bc7ab2bc034ad2673e04014d265120c90785c287c767d9b550e",
+  "README.md": "46084630a0740b40c58432e85d7cf25b95b8e88e7d166120eba8ac803012d882",
+  "config/conditions.json": "fc376e74da4810d31678478dbf42a1585a4aef05010205221241443365bdcf82",
   "config/denied-commands.json": "12ea67aa5385aa60934f521f74ef575ed0a36c752ea77a962e8b6cfe27b93c29",
   "config/dev-server-check.mjs": "575ce66e1804948e5cba5c9da1cc24bd1adfb7c61e162cd1958cc12ffeff9d86",
   "config/guarded-run.mjs": "7247536beb1c6b8ebff29e49c582883976dd650ae52648e2cc18785e18957981",
   "config/plan-fixation.mjs": "18eb88a69ac1cfb122e835eb16c288e721187a9bbf9342aef381641e1fd24a56",
   "config/release.json": "e6207937ecbab87324ae36abf0ae1c73be7d8b6089da3f0f3ce4ce7d10703315",
   "config/run-order.json": "630293f516ada8bcd1e04f3626b09e3fa91e9ba2b9c8cc7b64db03197d7b156c",
-  "config/run-paid.sh.txt": "28675ce9a5ba33f0105b2eea5068f52bd67f34fbb8a3d3699840244f6259c448",
+  "config/run-paid.sh.txt": "42bebb547a077c8003e69624020aa36784b39691d6f09e37892b70444e525033",
   "config/score/perf.mjs": "1498273ba120cebc2be4f32bc959e93cade2d737e3d879582845064617cb153a",
   "config/score/selftest.mjs": "d0153a89890df49f0d2322210bee72dd933f67bb9fa14bcb8a539274c2d69e75"
  },
  "harness": {
   "fixation:config/decision-criteria.md": "d21ecab2a91a8f114c3ed32169b0cded3700c834cd165a8cf1a32d36439ccf03",
   "fixation:config/cases.json": "c89dc9ff346dea2e931251b576244b382b89405bf115c2d92d7aa0df80f9c65d",
-  "fixation:config/conditions.json": "6e85ea38f9a71bc7ab2bc034ad2673e04014d265120c90785c287c767d9b550e",
+  "fixation:config/conditions.json": "fc376e74da4810d31678478dbf42a1585a4aef05010205221241443365bdcf82",
   "fixation:config/run-order.json": "630293f516ada8bcd1e04f3626b09e3fa91e9ba2b9c8cc7b64db03197d7b156c",
   "fixation:config/score/perf.mjs": "1498273ba120cebc2be4f32bc959e93cade2d737e3d879582845064617cb153a",
   "fixation:config/guarded-run.mjs": "7247536beb1c6b8ebff29e49c582883976dd650ae52648e2cc18785e18957981",
@@ -62,7 +62,7 @@
   "fixation:base4/conditions.json": "f2935664e3baae348603ec09eea7b5b7392387eb419aaa1737ba9874e9249070",
   "fixation:base4/release.json": "e5bf1fe7441e8227f4396633659261ae000bc960402a812a40ab1cd88da9ee84",
   "fixation:base4/run-order.json": "73c96b19c811de35a48d8a4881070d19ac019557bd6ff89cac0fc7af2a515f41",
-  "shared-harness/dry-run.mjs": "26b95fd4f37450a184ecb97b9107e5c423a59e2a3c1dd5e6f7dd2a82f51726a2",
+  "shared-harness/dry-run.mjs": "dc2cf570211f6e222c01979b4d305eb5d6d7cd3f0bc662770f0d80b33d08dbb2",
   "shared-harness/claude-sandbox-bash.mjs": "4a3892ab4f6549918b871aa1b75b80c86dba51ff218b22851311af044d0ad535"
  }
 }
