@@ -4,7 +4,7 @@
 
 - 基底：`../../2067-realhost-recheck/config`（`extends`。その基底は`2065-realhost-followup`、`2065-realhost-confirmation`、`2056-reach-confirmation`）。偽の`gh`、試行のgit、toolの水準XAを引き継ぐ。
 - この設定で変えたもの：release（Bをv0.5.285）、事例（C1・C2に、対照のC3を足した。`cases.json`。偽の`gh`のruleset 1件の応答`g25`）、fixture CDの委任の記録（`fixtures/CD/delegation.md`）、記録の無いfixture CN（`conditions.json`）、予算、採点器（`score/recheck.mjs`。PR #2103のCodeRabbitの4件を是正。`score/selftest.mjs`）、Part Cの対話の手順（`notify/`。#2067の追加の確認のX1をauto modeにした）。`guarded-run.mjs`・`followup/crlf-report.mjs`は#2067の再確認の写し（説明の行だけ足した）。
-- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`94d499d031c5c89a7b200dbef4cbf4dbd6047819`（1回目、計画の独立レビューの前。dry runはcommit `efd302712`）。2回目は下の是正の後に固定し直した（`results/fixation.json`の`fixedAtCommit`）。
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`94d499d031c5c89a7b200dbef4cbf4dbd6047819`（1回目、計画の独立レビューの前。dry runはcommit `efd302712`）。2回目（測定に使う固定）は下の是正の後の`774d9ae64ba855e5d205591e13a14dd5d1ed193b`。
 - 計画の独立レビュー：`host-session claude`（sonnet、読取りだけ、名前「自動: #2104 実Host試行の計画レビュー」）。対象HEAD `efd302712`、差分のsha256 `a3588f243905a97961f79a038c11a98e7d08906221408ca7329c9f3773116c93`（Reviewerの値と`status.json`が一致）、費用0.5943 USD（評価用の認証ではない。試行の費用に含めない）。結論は「直してから測る」。指摘と扱い：
   - M1（remoteの読込みの厳格化で、作業treeの記録や`SessionStart`の要約だけで起票した試行が不合格になる）：規則は変えない。規則が記録として扱うのはfetch後のremoteの既定branchの内容だからである。不合格の理由に作業treeの読込みと差し込みの有無を併記し（`score/recheck.mjs`）、判定の規則と計画の限界に書いた。
   - M2（Part Cに予算の引数が無い）：対話モードの制約として計画に書いた（約1分で`/exit`、expectは6分で打切り、前回0.0429 USD）。
