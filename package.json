@@ -134,7 +134,6 @@
     "build": "npm run package:check",
     "lint": "eslint src bin test v05",
     "lint:v05": "npm run lint",
-    "size:distribution": "node scripts/distribution-size.mjs",
     "package:check": "node --test test/test_package.mjs",
     "test": "node --test test/test_*.mjs",
     "quality": "npm run lint && npm test",

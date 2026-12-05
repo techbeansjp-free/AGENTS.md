@@ -2,13 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {fileURLToPath} from 'node:url';
 import {measure,render} from '../scripts/distribution-size.mjs';
 
-const script=new URL('../scripts/distribution-size.mjs',import.meta.url).pathname;
+const script=fileURLToPath(new URL('../scripts/distribution-size.mjs',import.meta.url));
 const run=(cwd,...args)=>execFileSync(process.execPath,[script,...args],{cwd,encoding:'utf8'});
-const git=(cwd,...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.com',...args],{cwd,encoding:'utf8'});
+const spawnScript=(cwd,args)=>spawnSync(process.execPath,[script,...args],{cwd,encoding:'utf8'});
+const git=(cwd,...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.com','-c','commit.gpgsign=false',...args],{cwd,encoding:'utf8'});
 const put=(root,name,text)=>{fs.mkdirSync(path.dirname(path.join(root,name)),{recursive:true});fs.writeFileSync(path.join(root,name),text);};
 
 function fixture(){
@@ -58,4 +60,19 @@ test('--markdown prints a table for the job summary and never fails on growth',(
  assert.match(out,/\| v05\/USAGE.md \| 2,000 \| 20 \| \+1,980 \|/);
  const head=measure({manifest:()=>({files:[]}),isDirectory:()=>false,list:()=>[],size:()=>null});
  assert.match(render({head,markdown:true}),/\| 対象 \| HEAD \|/);
+});
+
+test('--notice annotates growth, a trailing slash in files is normalized, and an unreadable base falls back to HEAD only',()=>{
+ const root=fixture();
+ put(root,'v05/USAGE.md','u'.repeat(25));
+ const grown=execFileSync(process.execPath,[script,'--base','HEAD','--notice'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+ assert.match(grown,/v05\/USAGE.md: 25 \(base 20, \+5\)/);
+ const p=spawnScript(root,['--base','HEAD','--notice']);
+ assert.match(p.stderr,/::notice title=配布物の大きさ::.*v05\/USAGE.md \+5/);
+ put(root,'package.json',JSON.stringify({files:['./src/']}));
+ assert.match(run(root),/files: 1\b/);
+ const fallback=spawnScript(root,['--base','no-such-ref']);
+ assert.equal(fallback.status,0);
+ assert.match(fallback.stderr,/could not be measured; HEAD only/);
+ assert.doesNotMatch(fallback.stdout,/\(base/);
 });

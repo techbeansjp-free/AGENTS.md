@@ -1,4 +1,4 @@
-/** Maintainer-only: measures the size of the files package.json `files` distributes, optionally against a git ref.
+/** Maintainer-only (run `node scripts/distribution-size.mjs [--base <ref>] [--markdown]`): measures the size of the files package.json `files` distributes, optionally against a git ref.
  * Visibility only: it never fails on growth (SKILL.md has its own cap test). Not itself distributed. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +36,7 @@ function gitRef(root,ref){
 }
 
 export function measure(source){
- const files=source.manifest().files??[],paths=new Set();
+ const files=(source.manifest().files??[]).map(name=>path.posix.normalize(name).replace(/^\.\//,'').replace(/\/+$/,'')),paths=new Set();
  for(const name of files){
   if(source.isDirectory(name))source.list(name).forEach(file=>paths.add(file));else paths.add(name);
  }
@@ -74,15 +74,24 @@ export function render({head,base,baseRef,markdown}){
 }
 
 function main(argv){
- let baseRef,markdown=false,root=process.cwd();
+ let baseRef,markdown=false,notice=false,root=process.cwd();
  for(let i=0;i<argv.length;i++){
   if(argv[i]==='--base')baseRef=argv[++i];
   else if(argv[i]==='--markdown')markdown=true;
+  else if(argv[i]==='--notice')notice=true;
   else if(argv[i]==='--root')root=path.resolve(argv[++i]);
   else throw Error(`Unknown argument: ${argv[i]}`);
  }
  const head=measure(workingTree(root));
- const base=baseRef?measure(gitRef(root,baseRef)):undefined;
+ let base;
+ if(baseRef){
+  try{base=measure(gitRef(root,baseRef));}
+  catch(error){process.stderr.write(`base ${baseRef} could not be measured; HEAD only: ${error.message.split('\n')[0]}\n`);baseRef=undefined;}
+ }
  process.stdout.write(render({head,base,baseRef,markdown}));
+ if(notice&&base){
+  const grown=LABELS.filter(([key])=>head[key]>base[key]).map(([key,label])=>`${label} ${signed(head[key]-base[key])}`);
+  if(grown.length)process.stderr.write(`::notice title=配布物の大きさ::${grown.join(', ')} bytes (base ${baseRef})\n`);
+ }
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv.slice(2));
