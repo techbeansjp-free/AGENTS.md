@@ -7,7 +7,8 @@
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
- * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections); otherwise it never blocks a
+ * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
+ * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guida
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -115,7 +116,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
  // is not given again with the first change of code.
  const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
- const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある（このsessionで読んでいれば読み直さない）。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
@@ -152,15 +153,34 @@ export function toolDecision(input,options={}){
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }
-// The merge sections for a `gh pr merge` (src/merge-guard.mjs), or '' (fail-open: an error gives none).
-function mergeText(input,options){try{return mergeGuidance(input,{env:options.decision?.env,packageRoot:options.packageRoot});}catch{return '';}}
+// Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
+// exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
+// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
+// call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
+// up the section.
+function onceGiven(input,stateDir,mark=true){
+ const sid=input?.session_id;
+ if(typeof sid!=='string'||!sid)return ()=>true;
+ const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
+ if(!mark)return id=>!fs.existsSync(at(id));
+ return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+}
+// The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
+// and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+function operationText(input,options,mark=true){
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
+ return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
+}
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
 // the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
-// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116): to an ask (the confirmed merge
-// runs with them) and before the edit guidance of the same call; a deny stays the decision alone.
+// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR creation or a
+// `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
+// same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
+// An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- const merge=d?.decision==='deny'?'':mergeText(input,options);
+ const merge=d?.decision==='deny'?'':operationText(input,options,!d);
  if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
  const output=editContext(input,options).output;
  if(!merge)return output;

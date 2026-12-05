@@ -2,7 +2,8 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling} from '../src/resume-context.mjs';
+import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling,resendRules,RESEND_SECTIONS,RULES_MAX_BYTES,RULES_HEAD,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
+import {guidanceOf} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function repository(t){
@@ -40,17 +41,44 @@ test('outside Git it says so instead of failing',t=>{
 
 test('hook mode takes cwd from the Host input JSON and never fails the hook',t=>{
  const {work}=repository(t);
- const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli)});
+ const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'1'}});
  for(const source of ['compact','clear']){
   const r=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}));
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/docs\/42-sample/);
+  // Through the bin (no packageRoot, process.env) the entry rules follow the state; ASC_RESUME_RULES=0 leaves them out.
+  assert(r.stdout.trimEnd().endsWith(resendRules()),source);
  }
+ const off=spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'0'},
+  input:JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source:'compact',cwd:work})});
+ assert.equal(off.status,0,off.stderr);assert.match(off.stdout,/docs\/42-sample/);assert.doesNotMatch(off.stdout,/ASC 入口の規則/);
  // A new session without a delegation record gets no output at all.
  const startup=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:work}));
  assert.equal(startup.status,0,startup.stderr);assert.equal(startup.stdout,'');
  const missing=hook(JSON.stringify({cwd:path.join(work,'does-not-exist')}));
  assert.equal(missing.status,0);assert.match(missing.stdout,/^ASC: /);
  const broken=hook('not json');assert.equal(broken.status,0);assert.match(broken.stdout,/^ASC: /);
+});
+
+test('after compaction or /clear the entry rules follow the state, whole and within their cap; not elsewhere',()=>{
+ const git=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1111\nbranch refs/heads/main\n'}:{status:128,stdout:''};
+ const rules=resendRules();
+ assert(rules.startsWith('ASC 入口の規則'),rules);
+ assert(Buffer.byteLength(rules)<=RULES_MAX_BYTES&&RULES_MAX_BYTES<=1536,`${Buffer.byteLength(rules)} B`);
+ for(const s of RESEND_SECTIONS)assert(rules.includes(guidanceOf(s).text),s.id);
+ // The head's gist restates rules too long to re-send: each 「…」 in it is SKILL.md's wording, so a change of the rule
+ // there fails here until the gist is checked again.
+ const skill=fs.readFileSync(new URL('../skills/asc/SKILL.md',import.meta.url),'utf8');
+ const quoted=[...RULES_HEAD.matchAll(/「([^」]+)」/g)].map(m=>m[1]);
+ for(const q of ['要約の記述で代えず、既定の段階として扱う','どの段階のmerge許可も、release','常に許可'])assert(quoted.includes(q),q);
+ for(const q of quoted)assert(skill.includes(q),`「${q}」 is not in skills/asc/SKILL.md`);
+ for(const source of ['compact','clear']){const text=resumeContext('/w',{git,source,env:{}});assert(text.endsWith(`\n${rules}`),source);assert.match(text,/次の手順: /);}
+ // Outside Git the state is one line, and the rules still follow.
+ assert(resumeContext('/w',{git:()=>({status:128,stdout:''}),source:'compact',env:{}}).endsWith(rules));
+ for(const source of [undefined,'resume','startup'])assert.doesNotMatch(resumeContext('/w',{git,source,env:{}}),/ASC 入口の規則/,String(source));
+ for(const v of ['0','off','false','NO'])assert.doesNotMatch(resumeContext('/w',{git,source:'compact',env:{ASC_RESUME_RULES:v}}),/ASC 入口の規則/,v);
+ // A missing block gives none of them (never a part).
+ assert.equal(resendRules('/does-not-exist'),'');
+ assert.doesNotMatch(resumeContext('/w',{git,source:'compact',env:{},packageRoot:'/does-not-exist'}),/ASC 入口の規則/);
 });
 
 test('parsing helpers accept only what they can confirm',()=>{
@@ -333,14 +361,15 @@ test('with a marked filing line the hook runs delegation-check itself: AUTHORIZE
   const m=AUTH.exec(r.stdout);assert.ok(m,r.stdout);assert.equal(m[1],head);
   assert.ok(Math.abs(Date.parse(m[2])-Date.now())<60000,'the query time is now, with its offset');
   assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
-  assert.match(r.stdout,/聞かずにgithub\.com\/example-org\/sampleへ起票し（ghに`-R github\.com\/example-org\/sample`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。/);
+  assert.ok(r.stdout.includes(`聞かずにgithub.com/example-org/sampleへ起票し（ghに\`-R github.com/example-org/sample\`を渡す）、報告にURLを添える。${AUTHORIZED_SCOPE}Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。`));
+  assert.ok(r.stdout.includes(`脆弱性・秘密を含む場合（聞く）は起票しない。${AUTHORIZED_GRANTED}この結果は`));
   assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
   if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
   assert.ok(r.ms<25000,`${r.ms} ms: within the hook budget`);
  }
  const block=hook('startup').stdout;
- assert.ok(Buffer.byteLength(block)<1400,`the startup block is short (${Buffer.byteLength(block)} B)`);
+ assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
  assert.equal(calls().length,16,'four GitHub reads per run (four runs)');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 });
@@ -420,4 +449,9 @@ test('the verdict lines take only what a delegation-check result proves; anythin
  // A record without a marked filing line never calls the check.
  let called=0;resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:'- merge: 条件\n'}:git(cwd,args),check:()=>{called++;return ok;}});
  assert.equal(called,0);
+});
+
+test('the AUTHORIZED grant names the entry rule it is not: SKILL.md says 許可のない操作 in the re-sent block',()=>{
+ const block=guidanceOf(RESEND_SECTIONS[0]).text;
+ assert.match(AUTHORIZED_GRANTED,/「許可のない操作」/);assert.ok(block.includes('許可のない操作は実行せず'));
 });

@@ -10,8 +10,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
-import {MERGE_SECTIONS} from '../src/merge-guard.mjs';
+import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
+import {RESEND_SECTIONS} from '../src/resume-context.mjs';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -61,10 +63,16 @@ const MUST_STAY_BLOCKS={
  'snapshot-explicit':'5b4c130456d93c24',
  'controller-explicit':'14629dcb3b7dd123',
 };
-// The hooks that inject reference sections and the sections each one gives (file#heading).
+// The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
+// when only one block of the section is given).
+const key=(section,lead)=>lead?`${section}|${lead}`:section;
+const keys=sections=>new Set(sections.map(s=>key(`${s.file??IMPLEMENTATION}#${s.heading}`,s.lead)));
 const INJECTED={
- 'edit-context':new Set(SECTIONS.map(s=>`${s.file??IMPLEMENTATION}#${s.heading}`)),
- 'merge-guard':new Set(MERGE_SECTIONS.map(s=>`${s.file}#${s.heading}`)),
+ 'edit-context':keys(SECTIONS),
+ 'merge-guard':keys(MERGE_SECTIONS),
+ 'pr-submit':keys(SUBMIT_SECTIONS),
+ 'host-session-launch':keys(REVIEW_LAUNCH_SECTIONS),
+ 'resume-context':keys(RESEND_SECTIONS),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
 function skillSections(markdown){
@@ -117,7 +125,8 @@ function skillBlocks(markdown){
 test('every paragraph and list item of SKILL.md holds the entry text of a rule',()=>{
  const entries=rules.map(r=>r.entry).filter(Boolean);
  const blocks=skillBlocks(skill);
- assert(blocks.length>=40,`only ${blocks.length} blocks read`);
+ // The entry was shortened by moving whole paragraphs to references (#2116 stage 3): 25 is still well above a misread.
+ assert(blocks.length>=25,`only ${blocks.length} blocks read`);
  for(const b of blocks)assert(entries.some(e=>b.text.includes(e)),`${ledger.skill}:${b.line} has no rule in the ledger: ${b.text.slice(0,80)}`);
 });
 
@@ -164,14 +173,68 @@ test('every injection is given by its hook, whole and under the size cap',()=>{
  for(const r of rules){
   for(const i of r.injection??[]){
    assert(INJECTED[i.hook],`${r.id}: unknown hook ${i.hook}`);
-   assert(INJECTED[i.hook].has(i.section),`${r.id}: ${i.hook} does not inject ${i.section}`);
+   assert(INJECTED[i.hook].has(key(i.section,i.lead)),`${r.id}: ${i.hook} does not inject ${key(i.section,i.lead)}`);
   }
  }
  // Every section a hook injects, claimed or not: guidanceOf gives null over the cap, so an oversized one would be lost.
- for(const s of [...SECTIONS,...MERGE_SECTIONS]){
+ for(const s of [...SECTIONS,...MERGE_SECTIONS,...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS,...RESEND_SECTIONS]){
   const g=guidanceOf(s);
-  assert(g,`${s.file??IMPLEMENTATION}#${s.heading} is missing or over ${GUIDANCE_MAX_BYTES} B`);
+  assert(g,`${key(`${s.file??IMPLEMENTATION}#${s.heading}`,s.lead)} is missing, not one block or over ${GUIDANCE_MAX_BYTES} B`);
   assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES);
+ }
+});
+
+// A lead names one block of SKILL.md or of a reference the entry's paragraph moved to (#2116 stage 3). The block holds
+// the rule's entry text; a rule that left the entry is held by the words of holds instead.
+test('an injected block holds the entry text of the rule it carries, or its words',()=>{
+ for(const r of rules){
+  for(const i of (r.injection??[]).filter(i=>i.lead)){
+   const [file,heading]=i.section.split('#');
+   assert(file===ledger.skill||file.startsWith('skills/asc/references/'),`${r.id}: a lead names a block of ${file}`);
+   const g=guidanceOf({file,heading,lead:i.lead});
+   assert(g,`${r.id}: no block 「${i.lead}」 in ${i.section}`);
+   if(r.entry)assert(g.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
+   else assert(i.holds?.length&&i.holds.every(w=>g.text.includes(w)),`${r.id}: the block 「${i.lead}」 does not hold the words of holds`);
+  }
+ }
+});
+
+// The sentence of SKILL.md that holds the entry text (a 。 inside （…） does not end it), or null.
+function entrySentence(entry){
+ const line=skill.split('\n').find(l=>l.includes(entry));
+ if(!line)return null;
+ const sentences=[];let from=0,depth=0;
+ for(let i=0;i<line.length;i++){
+  if(line[i]==='（')depth++;else if(line[i]==='）')depth=Math.max(0,depth-1);
+  else if(line[i]==='。'&&!depth){sentences.push([from,i+1]);from=i+1;}
+ }
+ sentences.push([from,line.length]);
+ const at=line.indexOf(entry),[a]=sentences.find(([,e])=>e>at);
+ const [,b]=sentences.find(([,e])=>e>=at+entry.length);
+ return line.slice(a,b);
+}
+// The files (from the repository root) that a SKILL.md sentence links to.
+const linkedFiles=sentence=>[...sentence.matchAll(/\]\(([^)\s#]*)(?:#[^)\s]*)?\)/g)].map(m=>m[1]&&path.posix.normalize(path.posix.join(path.posix.dirname(ledger.skill),m[1])));
+// How a whole-section injection (no lead) carries its rule: the section holds the entry text; or the entry's sentence
+// tells to read that file (a link to it), so giving the section is the rule; or the section holds every word of holds
+// (the rule's own words, where the entry is a pointer elsewhere). Else it carries nothing, and the claim is false.
+function carries(r,i){
+ const [file,heading]=i.section.split('#');
+ const text=guidanceOf({file,heading})?.text;
+ if(!text)return false;
+ if(text.includes(r.entry))return true;
+ if(i.holds?.length)return i.holds.every(w=>text.includes(w));
+ const sentence=entrySentence(r.entry);
+ return Boolean(sentence)&&linkedFiles(sentence).includes(file);
+}
+test('a whole-section injection holds the rule it carries: its entry text, a link to it from the entry, or its words',()=>{
+ for(const r of rules){
+  for(const i of (r.injection??[]).filter(i=>!i.lead))assert(carries(r,i),`${r.id}: ${i.section} does not hold the rule (no entry text, no link from the entry's sentence, no holds)`);
+ }
+ // A claim without any of them fails (the claims the review found false: the route section holds neither rule).
+ for(const id of ['review-new-context','review-tool-restriction']){
+  const r=rules.find(x=>x.id===id);
+  assert.equal(carries(r,{section:'skills/asc/references/review.md#独立レビューの経路を選ぶ'}),false,id);
  }
 });
 

@@ -91,6 +91,38 @@ export function sectionText(markdown,heading){
  let end=lines.findIndex((l,i)=>i>start&&/^## /.test(l));if(end<0)end=lines.length;
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
+const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /,FENCE=/^\s*(`{3,}|~{3,})/;
+// A line that closes the fence opened by open (its run of ``` or ~~~): the same character, at least as many, and
+// nothing but spaces after it.
+const closes=(line,open)=>{const m=/^\s*(`{3,}|~{3,})\s*$/.exec(line);return !!m&&m[1][0]===open[0]&&m[1].length>=open.length;};
+const indentOf=l=>l.length-l.trimStart().length;
+// The paragraph or list item of a section's text that begins with lead (after its list marker), as written, with what
+// belongs to it: a list item with the items, code and paragraphs indented below it; a paragraph with the lists and code
+// blocks right after it (after blank lines: "依頼文には次を含める。" and its items). Code blocks are kept whole (blank
+// lines and list-like lines inside a fence are code) and are never a lead. A lead that begins no block, or more than
+// one, or text that ends inside an open fence, gives null: the rule's text is given whole or not at all.
+export function blockText(text,lead){
+ const blocks=[];let cur=null,fence=null;
+ for(const line of text.split('\n')){
+  if(fence){cur.lines.push(line);if(closes(line,fence)){fence=null;cur=null;}continue;}
+  if(!line.trim()){cur=null;continue;}
+  const indent=indentOf(line),open=FENCE.exec(line);
+  if(open){fence=open[1];cur={kind:'code',indent,lines:[line]};blocks.push(cur);continue;}
+  if(LIST_ITEM.test(line)){cur={kind:'item',indent,lines:[line]};blocks.push(cur);continue;}
+  if(cur){cur.lines.push(line);continue;}
+  // Indented text after a blank line continues the item above it (or is an indented code block).
+  cur={kind:indent>0?'more':'para',indent,lines:[line]};blocks.push(cur);
+ }
+ if(fence)return null;
+ const at=blocks.map((b,i)=>b.kind!=='code'&&b.lines[0].replace(LIST_ITEM,'').trimStart().startsWith(lead)?i:-1).filter(i=>i>=0);
+ if(at.length!==1)return null;
+ const first=blocks[at[0]],d=first.indent,out=[first];
+ const belongs=b=>b.indent>d||first.kind==='para'&&(b.kind==='item'||b.kind==='code');
+ for(let i=at[0]+1;blocks[i]&&belongs(blocks[i]);i++)out.push(blocks[i]);
+ // Joined without the blank lines between blocks (an indented paragraph keeps one, so it stays a paragraph); dedented
+ // by the first block's indent.
+ return out.map((b,i)=>(i&&b.kind==='more'?'\n':'')+b.lines.map(l=>l.slice(Math.min(d,indentOf(l)))).join('\n')).join('\n');
+}
 export const defaultPackageRoot=()=>fileURLToPath(new URL('..',import.meta.url));
 // A packaged Skill file: in a project the shared copy (.agent-skill-chain/<relative>) when the package is that project's
 // managed runtime, so the path is the one the project's own instructions name; otherwise the package's file.
@@ -103,10 +135,12 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  return path.join(root,relative);
 }
 // {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
+// section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of skills/asc/SKILL.md.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  const file=section.file??IMPLEMENTATION;
  let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,file)),'utf8');}catch{return null;}
- const text=sectionText(markdown,section.heading);
+ const whole=sectionText(markdown,section.heading);
+ const text=whole&&section.lead?blockText(whole,section.lead):whole;
  if(!text||Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
- return {source:`${file}#${section.heading}`,text};
+ return {source:`${file}#${section.heading}${section.lead?`（「${section.lead.replaceAll('**','')}」の段落）`:''}`,text};
 }
