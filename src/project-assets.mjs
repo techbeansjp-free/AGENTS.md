@@ -226,7 +226,10 @@ function catalog(packageRoot,hosts){
   metadata.set(name,skillFrontmatter(assets.get(prefix+`skills/${name}/SKILL.md`),name));
   if(hosts.includes('.agents'))validateCodexDisplayMetadata(packageRoot,name);
  }
- for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,entryBytes(name,metadata.get(name)));
+ // #2092 stage 2: the asc entry carries the project copy's body (generator v1), so Skill(asc) delivers it without a second
+ // read; the relay stays when the body holds a form v1 does not rebase. Releases from #2095 on prove both forms.
+ const ascEntry=hosts.length&&skillNames.includes('asc')?embeddedAscEntry(assets.get(prefix+'skills/asc/SKILL.md')):null;
+ for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,name==='asc'&&ascEntry?ascEntry:entryBytes(name,metadata.get(name)));
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
 }
