@@ -265,13 +265,13 @@ function checkRevocation(gh,repo,pr,grantAt,scopes){
  for(const {repo:r,number} of targets.values()){
   for(const entry of readThread(gh,r,number)){
    const lines=revocationLines(entry.text);if(!lines.length)continue;
-   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (SKILL.md).
+   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (skills/asc/references/merge-grant.md).
    const times=entry.at.filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
    if(!(at<grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
   }
  }
  const read=[...targets.keys()];
- if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (SKILL.md)`,{hits,read});
+ if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (skills/asc/references/merge-grant.md)`,{hits,read});
  return item('revocation','pass',`no line-start ${REVOKED} after ${grantAt} in ${read.length} Issue/PR (search scope: ${scopes.map(s=>`${s.kind}:${s.value}`).join(', ')}; updated since ${since})`,{read});
 }
 
@@ -337,7 +337,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
-  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (SKILL.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
+  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));

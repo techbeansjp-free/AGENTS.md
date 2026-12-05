@@ -4,7 +4,7 @@
 
 ASCでは次の契約を維持する。
 
-- 進行役は現在のHostの別Contextへ独立レビューを依頼する。起動時の必須tool制限を実際の設定で満たし、プロンプトの「read-only」で代用しない。詳細は[ASC入口](../SKILL.md)の「独立レビューと提出」を参照する。
+- 進行役は現在のHostの別Contextへ独立レビューを依頼する。起動時の必須tool制限を実際の設定で満たし、プロンプトの「read-only」で代用しない。詳細は[依頼文と提出](review-request.md#依頼文と提出)を参照する。
 - 指定された既存worktreeと依存環境を使い、レビューのためだけにworktreeやsnapshotを複製しない。対象を確認できない、必要なtool制限を満たせない、独立Contextが使えない場合は未完了として扱う。
 - テストを足す・変える差分と、機能を消す差分では、[テストを足すとき](implementation.md#テストを足すとき)の4つの問いに照らして、守る機能の有無・既存テストとの重複・置く層・消した機能のテストの残りを確かめ、該当すれば指摘する。
 - 原則1系統で行い、認可・データ損失・並行処理・サービス間契約等で未解決の不確実性がある場合だけ、問いを限定して追加Reviewerを選ぶ。
@@ -79,7 +79,7 @@ PR本文とcommit messageは、[人に読ませる文章を書く](../../work-co
 
 mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)と[repositoryの外での観測](#repositoryの外での観測を完了に含める)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
 
-GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[許可されたmerge](../SKILL.md#許可されたmerge)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は[完了の基準の照合](#完了の基準の照合)の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
+GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[許可の記録と取消し](merge-grant.md#記録した常に許可でmergeする前)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は[完了の基準の照合](#完了の基準の照合)の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
 
 指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは上の重要度別規約に従う。
 

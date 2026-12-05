@@ -121,15 +121,15 @@ export function mergeGuidance(input,options={}){
 }
 
 // --- The moments of a PR submission and of a review launch (guidance only) ---
-export const SKILL='skills/asc/SKILL.md';
-// Each section is given whole (under GUIDANCE_MAX_BYTES, held by a test); a lead names one block of a SKILL.md section.
+export const REQUEST='skills/asc/references/review-request.md';
+// Each section is given whole (under GUIDANCE_MAX_BYTES, held by a test); a lead names one block of a section.
 // once: given once per session (or subagent; options.once decides), else each time.
 export const SUBMIT_SECTIONS=[
- {id:'submit-record',heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い',file:SKILL},
+ {id:'submit-record',heading:'依頼文と提出',lead:'許可されたDraft PR提出とCI確認を行い',file:REQUEST},
  {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,note:'PR本文の欠けは`gh pr edit`で直す'},
 ];
 export const REVIEW_LAUNCH_SECTIONS=[
- {id:'review-request',heading:'独立レビューと提出',lead:'依頼文には次を含める。',file:SKILL,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
+ {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
  {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
