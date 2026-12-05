@@ -1,14 +1,17 @@
 // 配布物（repoのskills/）を評価用pluginへコピーする。配布物は変更しない。
 // symlinkはplugin外を指すため拒否される（loading.md）ので、コピーする。
-import {cpSync,existsSync,mkdirSync,readdirSync,rmSync} from 'node:fs';
+// Skillのdirectoryを指すsymlinkも辿る。Skillの中のsymlinkは書き換えずにそのままコピーする。
+import {cpSync,existsSync,mkdirSync,readdirSync,rmSync,statSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
-const src=resolve(process.argv[2]??join(here,'..','..','..','skills'));
+const src=resolve(process.argv[2]||join(here,'..','..','..','skills'));
 const dst=join(here,'plugin','skills');
+if(!existsSync(src)||!statSync(src).isDirectory()){console.error(`skills directoryが無い: ${src}`);process.exit(1);}
 rmSync(dst,{recursive:true,force:true});
 mkdirSync(dst,{recursive:true});
-for(const e of readdirSync(src,{withFileTypes:true})){
-  if(e.isDirectory()&&existsSync(join(src,e.name,'SKILL.md')))cpSync(join(src,e.name),join(dst,e.name),{recursive:true});
+for(const name of readdirSync(src).sort()){
+  const d=join(src,name);
+  if(statSync(d).isDirectory()&&existsSync(join(d,'SKILL.md')))cpSync(d,join(dst,name),{recursive:true,dereference:false,verbatimSymlinks:true});
 }
-console.log(readdirSync(dst).join('\n'));
+console.log(readdirSync(dst).sort().join('\n'));

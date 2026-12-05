@@ -1,5 +1,5 @@
 {
   "name": "asc-eval",
   "version": "0.0.0-eval",
-  "description": "ASC配布Skillを評価用に読み込むだけのwrapper（配布物は変更しない）。skills/はbuild-plugin.shが生成する。"
+  "description": "ASC配布Skillを評価用に読み込むだけのwrapper（配布物は変更しない）。skills/はbuild-plugin.mjsが生成する。"
 }
