@@ -122,6 +122,9 @@ test('the secret guard command starts Node for every detected case and not for o
    assert.ok(detectSecrets(text).length,`the case is detected: ${text}`);
    const r=sh(SECRET_HOOK_COMMAND,prompt(text),{PATH,CLAUDE_PROJECT_DIR:dir});
    assert.deepEqual([r.status,r.stdout,r.stderr],[0,`RAN ${text.length}`,''],`${label}: ${text}`);
+   // JSON may also write a slash as \/ (Claude Code does not); the candidates still hold.
+   const escaped=sh(SECRET_HOOK_COMMAND,prompt(text).replaceAll('/','\\/'),{PATH,CLAUDE_PROJECT_DIR:dir});
+   assert.equal(escaped.stdout,`RAN ${text.length}`,`${label} with \\/: ${text}`);
   }
   for(const text of ordinary){
    assert.deepEqual(detectSecrets(text),[],text);

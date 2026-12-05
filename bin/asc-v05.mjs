@@ -154,7 +154,7 @@ try {
   --version                                配布版を表示
 
 導入・更新・撤去:
-  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--no-spec-hook] [--no-resume-hook] [--no-secret-guard-hook] [--no-notify-hook] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／Claude Codeでは読む契機とedit-context・spec-check・resume-contextのhookも既定で追加（辞退可）
+  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--no-spec-hook] [--no-resume-hook] [--no-secret-guard-hook] [--no-notify-hook] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／Claude Codeでは読む契機とedit-context・spec-check・resume-context・secret-guard・notifyのhookも既定で追加（辞退可）
 
   uninstall <project-directory> [--apply]  撤去候補の表示／所有を確認できる未編集資産だけ撤去
 

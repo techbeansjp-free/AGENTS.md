@@ -843,7 +843,7 @@ merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件�
 - 通知の命令（`osascript`・`notify-send`）もSlackの設定も無い環境（Windows、`notify-send`の無いLinux）では、Nodeを起動せず、何も出さずに終わる。通知は出ない。
 - 既定では外へ何も送らない。Slackにも送りたい場合は、設定できる人が環境変数`ASC_NOTIFY_SLACK_WEBHOOK`にSlackのincoming webhookのURL（`https://hooks.slack.com/`で始まるもの）を設定する。URLは秘密として扱い、repositoryや設定fileに書かない。
 - sessionを止めない。入力の誤り、通知の仕組みが無い、network失敗のどれでも、出力なしで終了コード0で終わる（`Stop` hookが2で終わるとモデルが止まらなくなるため）。
-- 費用：通知の命令がある環境では、Nodeを起動する分の約0.2秒（[付録](#付録既定のhookの待ち時間)）が、確認待ち・入力待ちになったときだけ掛かる。入力ごと・応答ごとには掛からない。通知の命令が無い環境では約0.03秒。
+- 費用：通知の命令がある環境では、Nodeを起動する分の約0.13秒（[付録](#付録既定のhookの待ち時間)）が、確認待ち・入力待ちになったときだけ掛かる。入力ごと・応答ごとには掛からない。通知の命令が無い環境では約0.02秒。
 - macOSの通知の送り主は「スクリプトエディタ」と表示される（`osascript`で出すため）。通知が出ない場合は、システム設定の通知で「スクリプトエディタ」が許可されているかを確かめる。
 - 確認待ちで止まらない設定（`permissions.allow`・auto mode）が多いほど確認待ちの通知は減る。確認つきにした操作（`permissions.ask`）で止まったときに知らせるのが主な用途である。
 
@@ -868,11 +868,11 @@ Codexには対応しない。
 
 ASCの規則（[実装の案内](../skills/asc/references/implementation.md)）では、Agentは秘密の値を名前（環境変数名・パスワードマネージャーの項目名）で扱い、利用者に値を求めず、値を表示しない。利用者がうっかり貼る経路は、Claude Codeを登録した利用先では次の(a)のhookが既定で止める。Agentが読んでしまう経路を減らす(b)・(c)の権限設定と(d)は任意で、`project-assets`は登録しない。既存の`hooks`・`permissions`がある場合は各配列へ追加し、他の設定を消さない。
 
-(a) 入力を送信前に止めるhook：`project-assets --apply`が`.claude/settings.json`の`UserPromptSubmit`へ`secret-guard --hook`の1項目を足す（差分表示に先に出る。`--no-secret-guard-hook`で辞退でき、辞退・採用は記録して再提案しない。`uninstall`で取り除く。`UserPromptSubmit`に手で登録済みなら足さない）。入力に次の形があればその送信だけを取り消し、種類だけを示す（値は出さない。sessionは続く）。秘密鍵の見出し、AWSのアクセスキー（`AKIA`・`ASIA`）、GitHubのtoken（`ghp_`等・`github_pat_`）、Slackのtoken（`xoxb-`等）、`sk-`で始まるAPIキー、`Authorization: Basic`・`Bearer`の値、URL内の`利用者:password@`、`password=`・`api_key=`・`token=`等の代入（値が`$変数`・`${...}`・`<...>`・`****`・`process.env`等か6文字未満なら止めない。貼ったコードの`response.data.token`のようなmember pathや`getPassword()`のような呼出しも止めない。`eyJ`で始まるJWTは止める）。
+(a) 入力を送信前に止めるhook：`project-assets --apply`が`.claude/settings.json`の`UserPromptSubmit`へ`secret-guard --hook`の1項目を足す（差分表示に先に出る。`--no-secret-guard-hook`で辞退でき、辞退・採用は記録して再提案しない。`uninstall`で取り除く。`UserPromptSubmit`に手で登録済みなら足さない）。入力に次の形があればその送信だけを取り消し、種類だけを示す（値は出さない。sessionは続く）。秘密鍵の見出し、AWSのアクセスキー（`AKIA`・`ASIA`）、GitHubのtoken（`ghp_`等・`github_pat_`）、Slackのtoken（`xoxb-`等）、`sk-`で始まるAPIキー、`Authorization: Basic`・`Bearer`の値、URL内の`利用者:password@`、`password=`・`api_key=`・`token=`等の代入（値が`$変数`・`${...}`・`<...>`・`****`・`process.env`等か6文字未満なら止めない。貼ったコードの、秘密の名前で終わるmember path（`response.data.token`・`this.apiKey`）と、閉じた呼出し（`getPassword()`・`hash(pw)`）も止めない。それ以外の`.`を含む値（`Correct.Horse.Battery`）や`eyJ`で始まるJWTは止める）。
 
 - **止めても、sessionの名前の生成には送られ得る**：Claude Code 2.1.323の`claude -p`で、止めた入力の内容を要約した表題がsessionに付いた（下の表。対話モード・VS Codeは未確認）。本物の値を貼った場合は、止まっても発行し直す。
 - 検知はlocalの正規表現だけで、外へ送らない。検知以外（入力の誤り・読取りの失敗を含む）は出力なしで終了コード0で、入力を通す。
-- 費用：入力を送るごとに動く。登録するcommandは、shellで`grep`を1回動かし、秘密の候補（固有の接頭辞と、`token`・`password`等の語の直後の`=`・`:`）がある時だけNodeを起動する。普通の入力では約0.035秒、候補がある入力では約0.22秒だった（[付録](#付録既定のhookの待ち時間)）。`grep`が無い環境では毎回Nodeを起動する。
+- 費用：入力を送るごとに動く。登録するcommandは、shellで`grep`を1回動かし、秘密の候補（固有の接頭辞と、`token`・`password`等の語の直後の`=`・`:`）がある時だけNodeを起動する。普通の入力では約0.02秒（手での登録の約0.1秒から短くなった）、候補がある入力では約0.13秒だった（[付録](#付録既定のhookの待ち時間)）。`grep`が無い環境では毎回Nodeを起動する。
 - 誤検知なら、該当部分を伏せるか書き換えて送り直す。印を付けて通す仕組みは無い（写されて常に通すようになるため）。
 - 自分だけ止めるには、環境変数`ASC_SECRET_GUARD=0`（`off`・`false`・`no`も可）をClaude Codeの起動前に設定する。共有の設定を変えずに外せる。
 
@@ -889,22 +889,22 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 
 | 確認した版 | 確かめたこと | 未確認 |
 | --- | --- | --- |
-| Claude Code 2.1.323（macOS、`claude -p`、使い捨てのfixture project） | (a) AWSのアクセスキーの形を含む入力で`UserPromptSubmit operation blocked by hook`と種類が表示され、sessionの記録に利用者の発言とモデルの応答が無かった（会話のモデルには送られていない）。ただし、sessionの名前の自動生成には入力が送られた（記録の表題が入力の内容を要約したものになり、費用の記録にAPIの呼出しがあった）。止めた入力は端末の表示（`Original prompt:`）とlocalのsessionの記録に残る。よって、Anthropicへ一切送られないことは保証できない。(b) Readの`.env`、Grepでの`.env`の検索、Bashの`cat .env`・`grep . .env`が拒否され、`note.txt`は読めた。(c) `printenv 名前`・`env`が拒否された。`echo $名前`は`Bash(echo $*)`を足すまで実行され、足した後は拒否、`echo hello`・`ls`は実行された。すり抜けた例：`node -e 'console.log(process.env.名前)'`、`bash -c printenv`。誤検知の例（hookの検知関数で確認）：文書の例の`token=abcdef123456`、`https://user:example@localhost/`、AWSの文書の例のキー。すり抜ける例（同）：日本語の文の「パスワードは〜です」、引用符の無いYAMLの`password: 値`、分割した値、base64にした値、6文字未満の値、JWT。4 MiBを超える入力は読まずに通す（設計） | 対話モード・VS Code拡張での表示と入力欄の扱い、sessionの名前の生成を止める設定、subdirectoryの`.env`、IDEで開いているfileの名前・選択範囲の送信、gitleaks（試していない）。スクリーンショット・画像に写った値は止められない |
+| Claude Code 2.1.323（macOS、`claude -p`、使い捨てのfixture project） | (a) AWSのアクセスキーの形を含む入力で`UserPromptSubmit operation blocked by hook`と種類が表示され、sessionの記録に利用者の発言とモデルの応答が無かった（会話のモデルには送られていない）。ただし、sessionの名前の自動生成には入力が送られた（記録の表題が入力の内容を要約したものになり、費用の記録にAPIの呼出しがあった）。止めた入力は端末の表示（`Original prompt:`）とlocalのsessionの記録に残る。よって、Anthropicへ一切送られないことは保証できない。(b) Readの`.env`、Grepでの`.env`の検索、Bashの`cat .env`・`grep . .env`が拒否され、`note.txt`は読めた。(c) `printenv 名前`・`env`が拒否された。`echo $名前`は`Bash(echo $*)`を足すまで実行され、足した後は拒否、`echo hello`・`ls`は実行された。すり抜けた例：`node -e 'console.log(process.env.名前)'`、`bash -c printenv`。誤検知の例（hookの検知関数で確認）：文書の例の`token=abcdef123456`、`https://user:example@localhost/`、AWSの文書の例のキー。すり抜ける例（同）：日本語の文の「パスワードは〜です」、引用符の無いYAMLの`password: 値`、分割した値、base64にした値、6文字未満の値、代入の形でないJWT（`token=eyJ…`の形は止める）。4 MiBを超える入力は読まずに通す（設計） | 対話モード・VS Code拡張での表示と入力欄の扱い、sessionの名前の生成を止める設定、subdirectoryの`.env`、IDEで開いているfileの名前・選択範囲の送信、gitleaks（試していない）。スクリーンショット・画像に写った値は止められない |
 
 Codexには対応しない。
 
 ### 付録：既定のhookの待ち時間
 
-既定で登録する`secret-guard`・`notify`のcommandと、手での登録例のcommand（Nodeを毎回起動する）を、使い捨てのfixture projectでshellから起動した時間である。macOS 26.7.3、Intel Core i7（4 core）、Node 20.12.2、各20回、2026-12-05。負荷の高い開発機（load average 約25）での値で、Nodeの起動時間は負荷で大きく変わる（同じ日の別の30回では、手での登録のsecret-guardが中央値0.49秒、既定のcommandの普通の入力が0.042秒だった）。時間はshellの起動とstdinの受渡しを含む。
+既定で登録する`secret-guard`・`notify`のcommandと、手での登録例のcommand（Nodeを毎回起動する）を、使い捨てのfixture projectでshellから起動した時間である。macOS 26.7.3、Intel Core i7（4 core）、Node 20.12.2、各20回、2026-12-05、load average 約20。時間はshellの起動とstdinの受渡しを含む（空のshellで0.012秒）。Nodeの起動時間は負荷で大きく変わる（load average 約25〜100の時間帯では、手での登録の`secret-guard`が中央値0.20〜0.49秒、既定のcommandの普通の入力が0.035〜0.042秒だった）。
 
 | command | 入力 | 中央値 | 最小〜最大 |
 | --- | --- | --- | --- |
-| 手での登録の`secret-guard` | 秘密らしい文字列の無い普通の入力 | 0.198秒 | 0.179〜0.302秒 |
-| 既定の`secret-guard` | 同上 | 0.035秒 | 0.028〜0.047秒 |
-| 既定の`secret-guard` | AWSのアクセスキーの形を含む入力（Nodeが起動し止める） | 0.222秒 | 0.201〜0.601秒 |
-| 手での登録の`notify` | 通知しない種類の`Notification` | 0.246秒 | 0.207〜0.391秒 |
-| 既定の`notify`（`osascript`がある） | 同上 | 0.237秒 | 0.209〜0.505秒 |
-| 既定の`notify`（通知の命令もSlackの設定も無い） | 同上 | 0.026秒 | 0.019〜0.101秒 |
+| 手での登録の`secret-guard` | 秘密らしい文字列の無い普通の入力 | 0.098秒 | 0.094〜0.110秒 |
+| 既定の`secret-guard` | 同上 | 0.018秒 | 0.017〜0.024秒 |
+| 既定の`secret-guard` | AWSのアクセスキーの形を含む入力（Nodeが起動し止める） | 0.130秒 | 0.112〜0.163秒 |
+| 手での登録の`notify` | 通知しない種類の`Notification` | 0.140秒 | 0.105〜0.191秒 |
+| 既定の`notify`（`osascript`がある） | 同上 | 0.126秒 | 0.116〜0.271秒 |
+| 既定の`notify`（通知の命令もSlackの設定も無い） | 同上 | 0.017秒 | 0.015〜0.024秒 |
 
 ## 独立レビュー・相談の別セッション
 

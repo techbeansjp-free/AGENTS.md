@@ -13,11 +13,13 @@ const MAX_INPUT=4*1024*1024;
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
-// In pasted code an assignment often reads another value: a member path (response.data.token, this.password) or a call
-// (getPassword(), hash(pw)). Such a value of the assignment kind is code, not a secret (#2115: the guard is on by
-// default, so these false positives would hit everyone pasting code). A bare identifier (hashedPassword) still stops:
-// it cannot be told from a password made of letters. A JSON Web Token (eyJ…, dotted like a member path) is a secret.
-const CODE_VALUE=/^(?!eyJ)(?:[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(.*)?|[A-Za-z_$][\w$.]*\(.*)$/;
+// In pasted code an assignment often reads another value: a member path ending in a secret's name (response.data.token,
+// this.apiKey, config.client.secret) or a call with plain arguments (getPassword(), hash(pw)). Such a value of the
+// assignment kind is code, not a secret (#2115: the guard is on by default, so these false positives would hit everyone
+// pasting code). Anything else still stops: a bare identifier (hashedPassword) cannot be told from a password made of
+// letters, a dotted value not ending in such a name (Correct.Horse.Battery, ya29.…) or an unclosed call (Xk9(q!Lm) may
+// be a secret, and a JSON Web Token (eyJ…) is one.
+const CODE_VALUE=/^(?!eyJ)[A-Za-z_$][\w]*(?:\.[A-Za-z_][\w]*)*(?:\.[\w]*(?:token|passw(?:or)?d|pwd|secret|key)|\([\w.$]*\))$/i;
 const ASSIGNMENT='パスワード等の代入';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],

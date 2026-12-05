@@ -338,16 +338,17 @@ export const legacyResumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'c
 // declines it, recorded once, uninstall removes it), as a UserPromptSubmit entry. It runs on every prompt, so the shell
 // first asks grep (one ERE over the JSON input, ASCII case folding like the detector's /i) whether the input holds a candidate
 // src/secret-guard.mjs could detect, and starts Node only then. Each alternative is a superset of one detection pattern
-// as it appears in JSON text (a quote is \", a newline \n, other whitespace a JSON escape or a non-ASCII byte);
+// as it appears in JSON text (a quote is \", a newline \n, other whitespace a JSON escape or a non-ASCII byte, a slash
+// may be \/);
 // test_project_protect_hooks runs every detected case through the registered command. An ordinary prompt ("tokenを減らす")
 // costs a read of stdin and one grep. grep missing or failing (status 2) starts Node: the guard errs on checking.
 // ASC_SECRET_GUARD=0 (off, false, no) turns it off for one person; stdin is read first so the Host never writes into a
 // closed pipe. Only a detection prints ({"decision":"block"}); it ends with `:`, so a missing Node or launcher never
 // fails the prompt.
 const OFF_VALUES='0|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]';
-export const SECRET_CANDIDATES=['private key','(akia|asia)[0-9a-z]{16}','gh[pousr]_','github_pat_','xox[abposr]-','sk-[a-z0-9_-]{32}','authorization','://[^/@]+:[^/@]+@',`(passw(or)?d|pwd|secret|api[_-]?key|token)([ "'tnrfvbu0-9a-f]|\\\\|[^ -~])*[=:]`].join('|');
+export const SECRET_CANDIDATES=['private key','(akia|asia)[0-9a-z]{16}','gh[pousr]_','github_pat_','xox[abposr]-','sk-[a-z0-9_-]{32}','authorization',':\\\\?/\\\\?/[^/@]+:[^/@]+@',`(passw(or)?d|pwd|secret|api[_-]?key|token)([ "'tnrfvbu0-9a-f]|\\\\|[^ -~])*[=:]`].join('|');
 const shellQuote=s=>`'${s.replace(/'/g,"'\\''")}'`;
-export const SECRET_HOOK_COMMAND=`i=$(cat); case "\${ASC_SECRET_GUARD-}" in ${OFF_VALUES}) exit 0;; esac; if command -v grep >/dev/null 2>&1; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(SECRET_CANDIDATES)}; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" secret-guard --hook 2>/dev/null; :`;
+export const SECRET_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_SECRET_GUARD-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(SECRET_CANDIDATES)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" secret-guard --hook 2>/dev/null; :`;
 export const secretHookEntry=()=>({hooks:[{type:'command',command:SECRET_HOOK_COMMAND,timeout:10}]});
 // Notification when Claude Code stops and waits (#2115): the same treatment (--no-notify-hook declines it), as a
 // Notification entry for the confirmation, input and dialog waits. Stop is not added: it fires at the end of every answer,
@@ -355,7 +356,7 @@ export const secretHookEntry=()=>({hooks:[{type:'command',command:SECRET_HOOK_CO
 // The shell starts Node only where a notifier can run: osascript or notify-send on PATH, or a Slack webhook set by the
 // user. Elsewhere (Windows, Linux without notify-send) it drains stdin and exits 0 with no output, so the default
 // registration never fails or prints. ASC_NOTIFY=0 (off, false, no) turns it off for one person.
-export const NOTIFY_HOOK_COMMAND=`case "\${ASC_NOTIFY-}" in ${OFF_VALUES}) cat >/dev/null 2>&1; exit 0;; esac; if command -v osascript >/dev/null 2>&1 || command -v notify-send >/dev/null 2>&1 || [ -n "\${ASC_NOTIFY_SLACK_WEBHOOK-}" ]; then node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" notify --hook >/dev/null 2>&1; else cat >/dev/null 2>&1; fi; :`;
+export const NOTIFY_HOOK_COMMAND=`case "\${ASC_NOTIFY-}" in ${OFF_VALUES}) i=$(cat 2>/dev/null); exit 0;; esac; if [ -n "$(command -v osascript 2>/dev/null)$(command -v notify-send 2>/dev/null)\${ASC_NOTIFY_SLACK_WEBHOOK-}" ]; then node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" notify --hook 2>/dev/null; else i=$(cat 2>/dev/null); fi; :`;
 export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicitation_dialog',hooks:[{type:'command',command:NOTIFY_HOOK_COMMAND,timeout:10}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once.
@@ -365,7 +366,7 @@ const SETTINGS_HOOKS={
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
  resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
  secretHook:{id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'},
- // No tools: any hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
+ // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.
  notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook'},
 };
