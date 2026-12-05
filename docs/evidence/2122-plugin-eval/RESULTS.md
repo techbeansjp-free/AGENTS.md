@@ -50,7 +50,7 @@ claude plugin eval . --trust-plugin --no-publish --ablation none --max-cost-usd 
 | 項目 | 値 |
 | --- | --- |
 | 実費（定価換算の推定、`costUsd`） | **0.370 USD**（上限2 USD）。run 9回の`costUsd`の合計と一致 |
-| うちjudge（`judgeCostUsd`の合計） | 0.0011 USD（`perf-b2`の3回×3票、haiku）。公式の説明では`costUsd`はjudgeを含むので、agentは約0.369 USD（run単位の`costUsd`がjudgeを含むかは未確認） |
+| うちjudge（`judgeCostUsd`の合計） | 0.0011 USD（`perf-b2`の3回×3票、haiku）。公式の説明では全体の`costUsd`はjudgeを含み、全体はrun単位の`costUsd`の合計と一致するので、run単位の値もjudgeを含むと読める。agentは約0.369 USD |
 | case別（run 3回の合計） | `perf-b2` 0.176、`desktop-n6-not-used` 0.116、`simple-n7-not-used` 0.079 USD |
 | token | **未計測**（`results.json`・reportにtokenの列が無く、traceは消えた） |
 | 壁時計 | 実行全体102秒（runの合計101秒。`perf-b2` 各18〜19秒、`desktop-n6` 10〜12秒、`simple-n7` 4〜5秒） |
@@ -64,10 +64,12 @@ claude plugin eval . --trust-plugin --no-publish --ablation none --max-cost-usd 
 
 ## 自前のharness（#2089・PR #2114、`docs/evidence/2089-perf-complaint-realhost/`）との比較
 
+#2089の数値は、mainの`docs/evidence/2089-perf-complaint-realhost/RESULTS.md`（commit ba0d90566）から引いた（このbranchのbaseより後にmainへ入ったため、branchの中には無い）。条件が違う（本実行はBash無し・空のworkspace・最大8 turn、#2089はfixtureを実際に測らせた）ので、費用と時間の行は同じ物差しではない。
+
 | 観点 | `claude plugin eval`（本実行） | 自前の実Hostハーネス（#2089） |
 | --- | --- | --- |
-| 費用 | 0.370 USD／run 9回（1回0.026〜0.060） | 1.735 USD／試行10回＋probe 2本（試行1回0.073〜0.139、probe計0.639） |
-| 所要時間（実行） | 102秒 | 試行の合計386秒（A 197＋B 189）＋probe |
+| 費用（条件が違う） | 0.370 USD／run 9回（1回0.026〜0.060） | 1.735 USD／試行10回＋probe 2本（試行1回0.073〜0.139、probe計0.639） |
+| 所要時間（実行。条件が違う） | 102秒 | 試行の合計386秒（A 197＋B 189）＋probe |
 | 準備 | wrapper・3case・READMEで、最初のcommitから実行可能まで約2時間（commit時刻16:20〜18:09。レビューの往復を含む概算） | 計画の固定・fixture・採点器・dry run・probe・台帳。#2116の背景のとおり時間の大半を占めた（同じ尺度の計測は無い） |
 | (a) 選択の判定 | `tool_used`で機械的に判定。手読み不要 | traceを手で読んで判定（`decision-criteria.md`） |
 | (b) 本文・referenceの到達 | 既定では測れない（traceが残らない。`--keep-temp`か別graderが要る） | SKILL.md・referenceの`Read`まで数えた |
@@ -82,7 +84,7 @@ claude plugin eval . --trust-plugin --no-publish --ablation none --max-cost-usd 
 
 ## 推奨：併用
 
-- **plugin evalへ移す**：descriptionの変更によるSkillの選択（トリガー）の回帰。正例・負例とも`tool_used`で機械的に判定でき、本実行では1回0.03〜0.06 USD、全体で2分以内だった。手読みと計画の固定が要らない。
+- **plugin evalへ移す**：descriptionの変更によるSkillの選択（トリガー）の回帰。正例・負例とも`tool_used`で機械的に判定でき、本実行では1回0.03〜0.06 USD、全体で2分以内だった。手読みと計画の固定が要らない。ただし、`input_match`を省いた`simple-n7`型のgraderは、呼出しを拾う陽性の確認がまだ無い。またpluginに載せた形での選択が、配布形（入口・名前空間）での選択の代わりになるかは未検証である。
 - **自前のharnessに残す**：ASCの配布形（AGENTS.md・入口・hook）での選択、hook・委任・偽gh・実Hostの権限（#1919 S4のような安全性の反例）、fixtureを使う実測、(b)の到達の確認。plugin evalではこれらの環境を与えられないか、本実行で確かめていない。
 - **plugin evalだけにしない理由**：配布形とhookを含む確認が抜ける。
 - 残る未確認：`with-without`でのΔ（「なし」armで組込みSkillが呼ばれるか）、tokenの記録、`--keep-temp`でのtrace（(b)）、scaffold＋Bashでのfixture。どれも追加の有償実行が要るので、本承認の範囲では実行していない。

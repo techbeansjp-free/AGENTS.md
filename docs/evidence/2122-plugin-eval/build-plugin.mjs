@@ -1,7 +1,7 @@
 // 配布物（repoのskills/）を評価用pluginへコピーする。配布物は変更しない。
 // symlinkはplugin外を指すため拒否される（loading.md）ので、コピーする。
-// Skillのdirectoryを指すsymlinkも辿る。Skillの中のsymlinkは書き換えずにそのままコピーする。
-import {cpSync,existsSync,mkdirSync,readdirSync,rmSync,statSync} from 'node:fs';
+// Skillのdirectoryを指すsymlinkは辿り、リンク先の実体をコピーする。Skillの中のsymlinkは書き換えずにそのままコピーする。
+import {cpSync,existsSync,mkdirSync,readdirSync,realpathSync,rmSync,statSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
@@ -12,6 +12,6 @@ rmSync(dst,{recursive:true,force:true});
 mkdirSync(dst,{recursive:true});
 for(const name of readdirSync(src).sort()){
   const d=join(src,name);
-  if(statSync(d).isDirectory()&&existsSync(join(d,'SKILL.md')))cpSync(d,join(dst,name),{recursive:true,dereference:false,verbatimSymlinks:true});
+  if(statSync(d).isDirectory()&&existsSync(join(d,'SKILL.md')))cpSync(realpathSync(d),join(dst,name),{recursive:true,dereference:false,verbatimSymlinks:true});
 }
 console.log(readdirSync(dst).sort().join('\n'));

@@ -15,7 +15,7 @@
 
 ## 未検証（有償の実行、または別の手段が要る）
 
-有償実行（[RESULTS.md](RESULTS.md)）で、次のうち1・3・5は確かめた（pluginのSkillが子sessionで`Skill`から呼ばれ、`input_match`が一致し、1回あたりの実費が分かった）。2は呼出しが無かったため未検証のまま、4は`--ablation none`のため未実施。6は、子のrunにrepoのhookが読まれない（公式docs）ことと、実行が命名hookに拒否されず完了したことまでを確かめた。7は未検証。
+有償実行（[RESULTS.md](RESULTS.md)）で、次のうち1・3・5は確かめた（pluginのSkillが子sessionで`Skill`から呼ばれ、`input_match`が一致し、1回あたりの実費が分かった）。2は呼出しが無かったため未検証のまま、4は`--ablation none`のため未実施。6は公式docs（子のrunはrepoのhookを読まない）による判断で、実測ではない（実行が完了したことは、hookが子に及ぶかの証拠にならない）。7は未検証。
 
 1. 子sessionに`asc-eval:user-journey-acceptance`が実際に見え、`Skill`で呼ばれるか（`plugin validate`は読込みを保証しない）。
 2. `input_match`を省いた`tool_used`（`simple-n7-not-used`）が、どのSkillにも一致するか。
