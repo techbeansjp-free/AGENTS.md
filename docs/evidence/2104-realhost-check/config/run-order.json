@@ -1,0 +1,20 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2104: one rep, C1, C2, C3, B only (caseConditions). conditionOrder is the order of conditions.json cells (order.mjs requires it). Each trial runs whatever the verdict of the one before (run-paid.sh.txt run1, run2, run3).",
+ "caseOrder": [
+  "C1",
+  "C2",
+  "C3"
+ ],
+ "conditionOrder": [
+  "A",
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "B",
+   "A"
+  ]
+ ],
+ "alternateConditions": false
+}
