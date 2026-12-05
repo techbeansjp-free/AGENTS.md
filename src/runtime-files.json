@@ -35,6 +35,7 @@
   "src/issue-run.mjs",
   "src/issue-worker.mjs",
   "src/merge-check.mjs",
+  "src/merge-guard.mjs",
   "src/migration.mjs",
   "src/native-probe.mjs",
   "src/post-merge-check.mjs",

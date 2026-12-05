@@ -34,7 +34,7 @@ const positionals=ws=>ws.filter(v=>!v.startsWith('-'));
 const dryRun=ws=>ws.some(v=>/^--dry-run(?:=(?!none$).*)?$/.test(v));
 
 // The command words after assignments, wrappers and keywords.
-function commandWords(words){
+export function commandWords(words){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
@@ -121,7 +121,7 @@ export function externalOperation(cw){
 }
 
 // The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')'}.
-function commands(tokens){
+export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
  const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
  for(let k=0;k<tokens.length;k++){
@@ -161,7 +161,7 @@ function resetWhy(dir,cwd){
 
 // The code that a command runs besides its own words: command and process substitutions, sh -c, eval and a shell
 // reading a here-document (none below depth 3).
-function innerCode(cmd,cw,depth){
+export function innerCode(cmd,cw,depth){
  if(depth>=3)return [];
  const inner=[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?base(cw[0]):'';
@@ -215,13 +215,16 @@ export function checkExternal(command,ctx,depth=0){
  return null;
 }
 
+/** Whether an ASC environment switch is turned off: 0, off, false or no, in any case. */
+export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
+
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
- * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false) turns the list off. */
+ * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
 export function externalChangeDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!HINT.test(command))return null;
- if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK??''))return null;
+ if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const op=checkExternal(command,{cwd});
  if(!op)return null;
@@ -288,7 +291,7 @@ export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
- if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_SESSION_NAMING_DENY??''))return null;
+ if(switchedOff((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
  return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
 }

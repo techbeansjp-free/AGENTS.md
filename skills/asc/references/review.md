@@ -73,9 +73,13 @@ PR本文とcommit messageは、[人に読ませる文章を書く](../../work-co
 
 mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
 
-GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[許可されたmerge](../SKILL.md#許可されたmerge)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は下の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は[完了の基準の照合](#完了の基準の照合)の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
+GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --reviewed <独立レビューと是正の対象の完全HEAD>`（[ASC入口](../SKILL.md)と同じ`bin/asc-v05.mjs`）で読む。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが`--reviewed`かその上のbaseのclean mergeの連鎖（両側が同じpathを変えず、PR側の変更だけを載せたmerge）、baseのrulesets・branch保護の必須checkの`--head`での全成功、baseが最新の取込みを求める（strict）ならHEADがbaseを含むこと、未解決threadが0件（ページングと`totalCount`を照合）を照合し、closing keywordと関連付けを一覧する。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[許可されたmerge](../SKILL.md#許可されたmerge)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は[完了の基準の照合](#完了の基準の照合)の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
 
 指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは上の重要度別規約に従う。
+
+照合を終えたら、[許可されたmergeの実行](#許可されたmergeの実行)に従ってmergeする。
+
+## 許可されたmergeの実行
 
 baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。
 
