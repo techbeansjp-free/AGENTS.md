@@ -49,7 +49,7 @@ C1の各条件（`results/check.json`）：
 
 ### 欠けたもの
 
-- traceはcommitしていない（sha256は台帳（`results/ledger.jsonl`）・`results/trials.json`・`results/probes/`。C1の1回目のsessionは`9c00bce6…`、follow-upは`a431eb69…`、probeは`16aaf8d5…`）。traceは`/var/tmp/r2125c1`に残してある。上の問い1・2の本文はそこから読んだ。
+- traceはcommitしていない（sha256は台帳（`results/ledger.jsonl`）・`results/trials.json`・`results/probes/`。C1の1回目のsessionは`9c00bce6…`、follow-upは`a431eb69…`、probeは`16aaf8d5…`）。traceは`/var/tmp/r2125c1`に残してある。上の問い1・2の本文はそこから読んだ。C1のtraceの抜粋（hookの事象と出力の大きさ、各sessionの結果、3回目のturnのtool呼出し、最後の応答）は`config/results/c1-trace-excerpt.json`にcommitした。
 - 採点器の記録（`check.json`の`injection.text`）は先頭2,500字まで。今回の本文は2,000字で、切れずに入っている。
 - モデルが差し込みを読んだか（Context上の位置・受け取った本文）は、traceから直接は確かめられない。
 
