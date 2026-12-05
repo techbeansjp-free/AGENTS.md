@@ -19,6 +19,7 @@
   "src/codex-runtime.mjs",
   "src/controller.mjs",
   "src/delegation-check.mjs",
+  "src/delegation-stop.mjs",
   "src/docker-cleanup-plan.mjs",
   "src/execution-budget.mjs",
   "src/execution-host.mjs",

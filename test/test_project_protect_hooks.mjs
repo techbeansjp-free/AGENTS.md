@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {Readable} from 'node:stream';
-import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 import {detectSecrets,runSecretGuardHook,secretGuardOff} from '../src/secret-guard.mjs';
 import {notifyOff,runNotifyHook} from '../src/notify.mjs';
 
@@ -30,8 +30,8 @@ function fixture(t){
  for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  return {root,work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
-// Only the two protection hooks: the other settings hooks have their own tests.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,...extra});
+// Only the two protection hooks: the other settings hooks have their own tests (the delegation stop hook below).
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -99,6 +99,42 @@ test('a hand registration from the usage text (settings.json or settings.local.j
   const m=fixture(t);put(m.settings,canonical({hooks:{Notification:[{...notify,matcher}]}}));
   assert.equal(projectAssets(m.work,opts(m)).notifyHook.options.length,0,matcher);
  }
+});
+
+// The delegation stop hook (Stop, delegation-stop --hook) gets the same treatment; its behaviour is in test_delegation_stop.
+test('the delegation stop hook is proposed by default as a Stop entry, declined for good by its flag, not doubled and removed by uninstall',t=>{
+ const f=fixture(t),stopOpts=extra=>opts(f,{noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false,...extra});
+ const plan=projectAssets(f.work,stopOpts());
+ assert.equal(plan.delegationStopHook.onApply,'claude-settings-delegation-stop');
+ const o=plan.delegationStopHook.options[0];
+ assert.deepEqual([o.action,o.beforeSha256],['create','absent']);
+ assert(o.diff.includes('"Stop"')&&o.diff.includes('delegation-stop --hook')&&o.diff.includes('"timeout": 30'));
+ const applied=projectAssets(f.work,stopOpts({apply:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{Stop:[delegationStopHookEntry()]}}));
+ assert(applied.notices.some(x=>x.includes('ASC_DELEGATION_STOP=0')&&x.includes('Stop entry')));
+ assert.deepEqual(record(f).delegationStopHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true});
+ const again=projectAssets(f.work,stopOpts());
+ assert.deepEqual([again.delegationStopHook.adopted,again.delegationStopHook.options.length],[true,0]);
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert(!fs.existsSync(f.settings),'the file ASC created is removed when only its entry was in it');
+ // Declined by the flag (also through the CLI), recorded, and not proposed on a later apply.
+ const d=fixture(t);
+ projectAssets(d.work,opts(d,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true}));
+ assert.deepEqual(record(d).delegationStopHook,{state:'declined'});
+ assert.equal(projectAssets(d.work,opts(d,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false})).delegationStopHook.declined,true);
+ assert(!fs.existsSync(d.settings));
+ const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',...a],{encoding:'utf8'});
+ const e=fixture(t);
+ assert.notEqual(run(e.work,'--register-claude-skill','--no-delegation-stop-hook','--no-delegation-stop-hook').status,0);
+ assert.equal(JSON.parse(run(e.work,'--register-claude-skill','--no-delegation-stop-hook').stdout).delegationStopHook.onApply,null);
+ assert.equal(JSON.parse(run(e.work,'--register-claude-skill').stdout).delegationStopHook.onApply,'claude-settings-delegation-stop');
+ // A hand registration is present and not doubled; a Stop entry that runs notify is not this hook.
+ const launcher='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs"';
+ const h=fixture(t);put(h.local,canonical({hooks:{Stop:[{hooks:[{type:'command',command:`${launcher} delegation-stop --hook`,timeout:30}]}]}}));
+ projectAssets(h.work,opts(h,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false}));
+ assert.deepEqual(record(h).delegationStopHook,{state:'present'});
+ const n=fixture(t);put(n.settings,canonical({hooks:{Stop:[{hooks:[{type:'command',command:`${launcher} notify --hook`,timeout:10}]}]}}));
+ assert.equal(projectAssets(n.work,opts(n,{noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false})).delegationStopHook.options.length,1);
 });
 
 // A stand-in launcher shows whether the shell started Node and passed the input through unchanged.
