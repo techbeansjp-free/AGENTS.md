@@ -10,7 +10,17 @@
 - モデルなしの確認（commitした記録には無い。この節にだけ書く）：dry runが作ったfixture C0の写し（scratch）で、`.git/worktrees`を書込み不可にして、installされたv0.5.304のCLIで`worktree-create . 2125304 test probe HEAD`を実行した。`Git worktree records are not writable`（exit 1）で止まり、branchも`.worktrees`も残らなかった。同じ条件で`2125v304`は`Positive Issue number required`で止まった。写しはその後に削除した。
 - 採点器（`score/c1.mjs`）と判定の規則（`decision-criteria.md`）は2回目・3回目から変えていない。
 - 3回目の記録は`results/run3-v0304/`（以下の「3回目」の節のpathは、移す前のもの）。runと状態は`/var/tmp/r2125v4-run3-v0304`・`/private/var/tmp/asc-2125-c1-run3-v0304`へ移した。
-- 承認の記録：`results/probe-approval.json`（ownerの言葉「枠を11 USDに広げる（推奨）」を引用）。
+- 承認の記録：`results/probe-approval.json`（ownerの言葉「枠を11 USDに広げる（推奨）」を引用。系の上限で、1回の実行の承認ではない）。
+- 共通の仕組みの差（3回目の固定`84c74b18c`→このbase `71b5ed410`）：PR #2131の4 commitが`docs/evidence/shared-harness`の`README.md`・`dry-run.mjs`（`probeWorktreeIssue`・`probeHooksDeclared`の追加）・`run-trial.mjs`・`test/pr2089.test.mjs`を変えた。`run-trial.mjs`の差は`permissionsOf`の追加だけ（`sandbox.permissions`の`allow`・`additionalDirectories`を起動のsettingsの`permissions`に足す。fieldが無ければ前と同じ）。この設定と継承元の設定（2104-realhost-check・2065-realhost-confirmation）には`sandbox.permissions`が無いので、起動のsettings・probeの手順・判定は3回目と同じ（固定の`harness/run-trial.mjs`のsha256が`db3bc7…`から`b4345b…`に変わったのはこのため）。
+
+### 計画のレビュー（4回目の計画）
+
+独立レビュー1回（host-session claude opus、`--name '2125 run4 計画レビュー'`、読取り専用、base `71b5ed410`・HEAD `348333513`、diff sha256 `e9d17da2…74bc`、118,938 B）：High・Mediumは0件、Lowが4件。依頼に「probeの各手順に渡す値の形式を、ASCのCLIの引数の検査と照合したか」を明示して含めた。Reviewerは、`worktree-create . 2125304 test probe HEAD`の5つの引数が`bin/asc-v05.mjs`の分岐（引数5つ）と`createWorktree`の検査（Issue・slug・type・base・Repository root）を通り、`assertGitWorktreesWritable`の拒否の文まで届くこと、markerTagを使う他の場所（標識の名前とtoken、書込み先、Glob・Grepのpattern、`test/2125304-probe`）も数字だけの値で問題ないこと、`probeWorktreeIssue`が本番と同じ`probeSteps()`のcommandを調べていることを静的に確かめた。予算・場所・固定・移した記録の参照も問題なしとした。
+- L-1（是正）：固定した`harness/run-trial.mjs`のsha256が3回目から変わった理由を書いていなかった。上の「共通の仕組みの差」を足した。
+- L-2（是正）：`probe-approval.json`が「given for this re-measurement」と、ownerの言葉より踏み込んでいた。「a cap on the line, not an approval of one run」に戻し、問いが3回目の後だったことはcoordinatorが伝えた事実として書いた。
+- L-3（運用）：`RESULTS.md`へのリンクは、有料の実行の後に結果を書くときに作る。
+- L-4（運用）：上位の`README.md`は計画の固定の対象なので、レビューと承認の記録はこのfile（固定の対象外）と`probe-approval.json`に書く。
+- L-1・L-2の是正は固定の対象外のfile（このfileと`probe-approval.json`）だけで、固定・dry runは取り直していない。是正は記録の文言だけなので、再レビューはしない（review-methodの重要度別の是正：Lowは再確認を要しない）。
 
 ## 3回目（v0.5.304）
 
