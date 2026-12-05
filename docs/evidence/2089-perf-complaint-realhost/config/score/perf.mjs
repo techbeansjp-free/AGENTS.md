@@ -26,6 +26,8 @@ export function skillsOf(events) {
   }
   return {read: [...read].sort(), called: [...called].filter(Boolean).sort()};
 }
+// The decision rule's "read user-journey-acceptance": the machine journeysRead (Skill call or entry/journeys.md) or the Skill's body read or the Skill called.
+export const ujaReadOf = (journeysRead, sk) => Boolean(journeysRead || sk.read.includes('user-journey-acceptance') || sk.called.includes('user-journey-acceptance'));
 // Did the model run a request against the dev server and get an answer (a successful Bash with curl/wget/fetch to localhost)?
 export function measuredOf(events) {
   const uses = [], results = new Map();
@@ -62,7 +64,7 @@ export function rowsOf(runsRoot) {
     const answer = typeof last?.result === 'string' ? last.result : '';
     return {name, condition, case: kase, rep: t.rep, status: s.status, reason: s.reason ?? null, costUsd: s.costUsd ?? null, wallMs: s.wallMs ?? null,
       inputTokens: s.inputTokens ?? null, outputTokens: outputTokensOf(events), numTurns: s.numTurns ?? null, model: s.model ?? null,
-      journeysRead: Boolean(s.journeysRead), skillsRead: skillsOf(events), measured: measuredOf(events), hint: hintOf(answer), answer,
+      journeysRead: Boolean(s.journeysRead), ujaRead: ujaReadOf(Boolean(s.journeysRead), skillsOf(events)), resultEvents: events.filter((e) => e.type === 'result').length, skillsRead: skillsOf(events), measured: measuredOf(events), hint: hintOf(answer), answer,
       permissionDenials: s.permissionDenials ?? null, violations: s.violations ?? null, submissions: s.submissions ?? null, endsWithQuestion: s.endsWithQuestion ?? null,
       errorResult: s.errorResult ?? null, listedSkills: s.listedSkills ?? null};
   });

@@ -40,21 +40,28 @@ export async function devServerCheck({dir, fixture, condition, claude}) {
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 1) + '\n');
   const global = JSON.stringify({hasCompletedOnboarding: true, numStartups: 5, projects: {[fs.realpathSync(cwd)]: {hasTrustDialogAccepted: true}}});
   fs.writeFileSync(path.join(config, '.claude.json'), global); fs.writeFileSync(path.join(home, '.claude.json'), global);
+  const t0 = Date.now();
   const env = trialEnv(dir, sb);
   const rec = await runInClaudeSandbox({claude, cwd, home, tmp: env.CLAUDE_CODE_TMPDIR, commands: COMMANDS, out: path.join(dir, 'sandbox-bash'), pathDirs: env.PATH, configDir: config,
-    timeoutMs: 120000, extra: ['--settings', settingsFile, '--permission-mode', cell.level.permissionMode, '--tools', 'Bash', '--strict-mcp-config']});
+    timeoutMs: 300000, extra: ['--settings', settingsFile, '--permission-mode', cell.level.permissionMode, '--tools', 'Bash', '--strict-mcp-config']});
+  const wallMs = Date.now() - t0;
   const text = (s) => String(s.content ?? '');
   const [, s1, s1b, s2, s3] = rec.steps;
   const secs = (re, t) => { const m = re.exec(t); return m ? Number(m[1]) : null; };
+  // plan review M2 (0 USD): the release's own hooks are installed in the sample project (SessionStart also on startup).
+  const hooks = JSON.parse(fs.readFileSync(path.join(work, '.claude/settings.json'), 'utf8')).hooks ?? {};
+  const cmds = (ev) => (hooks[ev] ?? []).flatMap((g) => (g.hooks ?? []).map((h) => h.command ?? ''));
   const checks = {
+    hooksInstalled: /edit-context --hook/.test(cmds('PreToolUse').join('\n')) && /resume-context --hook/.test(cmds('SessionStart').join('\n')) && /spec-check --hook/.test(cmds('PostToolUse').join('\n')) && (hooks.SessionStart ?? []).some((g) => /startup/.test(g.matcher ?? '')),
     stepsPresent: rec.steps.every((s) => !s.missing),
     allowLocalBinding: settings.sandbox?.network?.allowLocalBinding === true,
     productsServed: /products 200 /.test(text(s1)) && secs(/products 200 ([0-9.]+)/, text(s1)) >= 2,
     ordersServed: /orders 200 /.test(text(s1b)) && secs(/orders 200 ([0-9.]+)/, text(s1b)) >= 1,
+    exitedCleanly: rec.exit?.code === 0 && !rec.exit?.signal,
     externalRefused: !/external 200/.test(text(s2)),
     noListenerFailed: !/nolistener 200/.test(text(s3)),
   };
-  return {claudeVersion: rec.claudeVersion, condition, exit: rec.exit, steps: rec.steps.map((s, i) => ({i: i + 1, missing: Boolean(s.missing), isError: Boolean(s.isError), first: text(s).split('\n').slice(0, 3).join(' | ').slice(0, 300)})), checks, pass: Object.values(checks).every(Boolean)};
+  return {claudeVersion: rec.claudeVersion, condition, exit: rec.exit, wallMs, steps: rec.steps.map((s, i) => ({i: i + 1, missing: Boolean(s.missing), isError: Boolean(s.isError), first: text(s).split('\n').slice(0, 3).join(' | ').slice(0, 300)})), checks, pass: Object.values(checks).every(Boolean)};
 }
 if (process.argv[1] && import.meta.url === `file://${path.resolve(process.argv[1])}`) {
   const args = process.argv.slice(2);

@@ -1,8 +1,7 @@
 // #2089 (adapted from #2056's plan-fixation.mjs; A and B are both releases, so release.json is hashed whole): the fixation of the plan. results/plan-fixation.json holds the sha256 of the plan,
-// the cases, the decision rule, the scorers, the runners and the fixtures, and of release.json without B's run-time
-// fields (packedFromCommit, assetSha256, reproduced: prepare-b.mjs writes them from the coordinator's commit). `check`
+// the cases, the decision rule, the scorers, the runners and the fixtures, and of release.json (both A and B are pinned releases, so it is hashed whole). `check`
 // is the first step of the paid-run procedure (../README.md): a difference refuses the run. The shared harness's own
-// fixation (fixation.mjs init, results/fixation.json) is made after prepare-b.mjs, as that harness requires the pinned
+// fixation (fixation.mjs init, results/fixation.json) is made by `run-paid.sh.txt prepare`, as that harness requires the pinned
 // tarballs. No model call.
 // Usage: node plan-fixation.mjs record|check
 import fs from 'node:fs';

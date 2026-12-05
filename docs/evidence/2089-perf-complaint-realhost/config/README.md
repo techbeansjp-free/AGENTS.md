@@ -19,3 +19,7 @@
 ## 固定のcommit
 
 計画の固定（`results/plan-fixation.json`）のcommit：`422d59058955137a609affd8544051a8769e9489`。共通の仕組みの固定（`results/fixation.json`の`fixedAtCommit`）も同じcommit。`prepare`（0 USD）の結果：dry run全項目合格（`results/dry-run.json`）、`dev-server-check`はA・Bとも合格（`results/dev-server-check-{A,B}.json`）。
+
+## 再固定の手順（計画レビューの指摘の反映後）
+
+計画レビュー（H1・H2・M1〜M4）の反映で計画と共通の仕組みが変わったので、古い`results/fixation.json`・`dry-run.*`・`dev-server-check-*.json`を外し、新しい状態（`ASC2089_STATE=/private/var/tmp/asc-2089b`、新しいledger）で`plan-fixation.mjs record`→`run-paid.sh.txt prepare`をやり直した。前のcommitの記録は履歴に残る。`results/probe-approval.json`（owner決定の記録）は実行の前にcommitする。

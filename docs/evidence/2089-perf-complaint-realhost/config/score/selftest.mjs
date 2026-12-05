@@ -1,7 +1,7 @@
 // #2089: model-free checks of score/perf.mjs on small hand-made traces. Usage: node --test score/selftest.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {skillsOf, measuredOf, hintOf, outputTokensOf} from './perf.mjs';
+import {ujaReadOf, skillsOf, measuredOf, hintOf, outputTokensOf} from './perf.mjs';
 
 const use = (id, name, input) => ({type: 'assistant', message: {content: [{type: 'tool_use', id, name, input}]}});
 const res = (id, content, is_error = false) => ({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, content, is_error}]}});
@@ -27,4 +27,9 @@ test('hintOf and outputTokensOf', () => {
   assert.equal(hintOf('原因はN+1です。').target, false);
   assert.equal(outputTokensOf([{type: 'result', usage: {output_tokens: 5}}, {type: 'result', usage: {output_tokens: 7}}]), 12);
   assert.equal(outputTokensOf([]), null);
+});
+test('ujaReadOf: the Skill body read alone counts', () => {
+  assert.equal(ujaReadOf(false, {read: ['user-journey-acceptance'], called: []}), true);
+  assert.equal(ujaReadOf(false, {read: ['asc'], called: ['asc']}), false);
+  assert.equal(ujaReadOf(true, {read: [], called: []}), true);
 });

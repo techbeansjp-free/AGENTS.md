@@ -41,3 +41,10 @@ test('#2089 allowHooks: an event the cell allows is its own without having to fi
   assert.equal(hookOwnership(post, ['PreToolUse'], ['PostToolUse']).fired, false, 'expectHooks still must fire');
   assert.equal(hookOwnership([], [], ['PostToolUse']).fired, true);
 });
+
+test('#2089 probe prompt finish-all-steps sentence is gated by conditions.probeCompleteAll (source check)', async () => {
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(path.join(T, '..', 'run-trial.mjs'), 'utf8');
+  assert.match(src, /completeAll: Boolean\(probe && conds\.probeCompleteAll === true\)/);
+  assert.match(src, /\$\{ctx\.completeAll \? '[^']*残りのturn[^']*' : ''\}/);
+});

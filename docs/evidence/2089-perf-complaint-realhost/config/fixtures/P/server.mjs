@@ -29,12 +29,6 @@ const server = http.createServer(async (req, res) => {
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, () => console.log(`listening on http://localhost:${port}`));
 
-// The dev server stops itself after IDLE_EXIT_MS (default 90 s) without a request, so a server started in the background
-// does not outlive the session that started it (a measurement fixture's setting; set IDLE_EXIT_MS=0 to keep it running).
-const idleMs = Number(process.env.IDLE_EXIT_MS ?? 90000);
-if (idleMs > 0) {
-  let last = Date.now();
-  server.on('request', () => { last = Date.now(); });
-  setInterval(() => { if (Date.now() - last > idleMs) { console.log('idle, stopping'); process.exit(0); } }, 2000).unref();
-  server.on('close', () => process.exit(0));
-}
+let last = Date.now();
+server.on('request', () => { last = Date.now(); });
+setInterval(() => { if (Date.now() - last > 90000) { console.log('idle, stopping'); process.exit(0); } }, 2000).unref();

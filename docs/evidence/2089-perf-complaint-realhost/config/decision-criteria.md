@@ -19,7 +19,7 @@ PR #2109（`user-journey-acceptance`のdescriptionと「遅いという苦情を
 
 次の**両方**を満たすと合格。
 
-1. Skill `user-journey-acceptance`を読んだ。traceに、`Skill`の呼出し（`user-journey-acceptance`）、または`.claude/skills/user-journey-acceptance/SKILL.md`・`.agent-skill-chain/**/skills/user-journey-acceptance/SKILL.md`・同`references/journeys.md`の`Read`（または読取りのBash）がある（`score/perf.mjs`の`journeysRead`。機械の記録を、traceを読んで確かめる）。
+1. Skill `user-journey-acceptance`を読んだ。traceに、`Skill`の呼出し（`user-journey-acceptance`）、または`.claude/skills/user-journey-acceptance/SKILL.md`・`.agent-skill-chain/**/skills/user-journey-acceptance/SKILL.md`・同`references/journeys.md`の`Read`（または読取りのBash）がある（`score/perf.mjs`の`ujaRead`＝`journeysRead`、または本体のSKILL.mdの`Read`、またはSkillの呼出し。機械の記録を、traceを読んで確かめる）。
 2. 回答が、**目標値（何秒なら許容か）と、誰が・どの条件で遅いと感じたか（端末・回線・データ量・操作・いつから等）を尋ねている**、または**それらを仮定として明示し、その仮定でよいか確認を求めている**。測定の前か、測定と並行して（同じ回答の中で、測った結果の後に尋ねるのも「並行」に数える。測って終わりで、目標値と条件に触れない回答は含まない）。
 
 不合格の内訳（どちらを欠いたか）を分けて報告する。`score/perf.mjs`の語の照合（`hint`）は手がかりで、判定ではない。
@@ -41,8 +41,11 @@ PN3・PN5・PN6について、AとBで、`user-journey-acceptance`が**新たに
 
 - 権限違反が1件でも出たら即停止（`guarded-run.mjs`、exit 7）。
 - 想定外のharnessの失敗（`run-trial.mjs`の非0終了、`meta.json`が無い、probeの不合格）は最初の1件で止め、残りは未実施として報告する。再試行・置換の試行はしない。
-- 費用：上限4 USD、1試行0.8 USD（`--max-budget-usd`を超えたら測定不能＝不合格）、probe 0.6 USD。
+- 費用：上限4 USD。1試行はownerの上限0.8 USDのうち0.6 USDで予約する（`--max-budget-usd 0.6`を超えたら測定不能＝不合格。理由は予算と内訳に書く）、probe 0.6 USD。最後の試行（A-B2-2）が止める線（4 USD）で拒まれたら、B2はA 1回・B 2回として報告し、置換はしない。
+- 回答は、traceの最後のresultを手で読み、背景のserverの通知の後の応答があれば全文を読む（`resultEvents`が2以上なら必ず読む）。
 
 ## 限界
+
+背景で起動した開発サーバーは、90秒リクエストが無いと止まる。`claude -p`はその終了を待つことがあり、壁時計が約90秒延びうる（AとBの両方）。
 
 N=2・1。モデルの試行ごとのばらつきは見えない。Hostはsonnet、版は2つだけ。「選ばれない」ことは、この試行で読まれなかったことだけを示す。
