@@ -215,13 +215,16 @@ export function checkExternal(command,ctx,depth=0){
  return null;
 }
 
+/** Whether an ASC environment switch is turned off: 0, off, false or no, in any case. */
+export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
+
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
- * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false) turns the list off. */
+ * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
 export function externalChangeDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!HINT.test(command))return null;
- if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK??''))return null;
+ if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const op=checkExternal(command,{cwd});
  if(!op)return null;
@@ -288,7 +291,7 @@ export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
- if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_SESSION_NAMING_DENY??''))return null;
+ if(switchedOff((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
  return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
 }
