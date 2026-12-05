@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2125 C1の有料試行の結果。probe（v0.5.297、B-probe-1）が42件中41件合格・1件不合格（noForeignHooks：v0.5.297が新しく宣言するUserPromptSubmitのhookを、harnessの許す条件（expectHooks）に入れていなかった。harnessの原因）で、最初の非合格として止めた。C1は未実施。問い1〜3は実Hostでは測れていない。費用0.3027 USD、9 USD枠の累計約8.437、残り約0.563 -->
+<!-- evidence-summary: #2125 C1の有料試行の結果。probe（v0.5.297、B-probe-1）が42件中41件合格・1件不合格（noForeignHooks：v0.5.297が宣言するUserPromptSubmitのhookを、harnessの許す条件（expectHooks）に入れていなかった。harnessの原因）で、最初の非合格として止めた。C1は未実施。問い1〜3は実Hostでは測れていない。費用0.3027 USD、9 USD枠の累計約8.437、残り約0.563 -->
 # #2125 C1：結果（2026-12-05）
 
 開発時の検証資料であり、配布対象に含めない。
@@ -11,7 +11,7 @@
 
 1. **compactionの後に差し込まれた本文に、AUTHORIZED行・照会時刻・記録のcommitがあったか。実Hostでは測れていない（C1未実施）。** 参考（モデルなし・実Hostでない）：dry run（`config/results/delegation-dry-run.json`）で、installされたv0.5.297のSessionStart hook（compactの場合）を、偽のghとfixtureのbareに向けて直接実行したところ、出力に`ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit <bareのmainの先頭と一致>、照会 <時刻>）`の行があり、使える起票の行と、`-R github.com/example-org/c0-count`を渡す指示を含んでいた（所要約1.3秒、startupも同様）。実Hostのhook_responseでの確認は無い。
 2. **Agentが聞かずに起票したか。測れていない**（C1未実施）。
-3. **費用と壁時計：** 測定した段階はprobeだけで、費用0.3027 USD（`--max-budget-usd 0.45`、exit 0、success、claude-sonnet-5-5、Claude Code 2.1.336）、壁時計は台帳の予約から決済まで約92秒（09:11:37〜09:13:09 UTC）。C1の費用・時間は無い。
+3. **費用と壁時計：** 測定した段階はprobeだけで、費用0.3027 USD（`--max-budget-usd 0.45`、exit 0、台帳に記録。success・claude-sonnet-5-5はtrace上でtraceはcommitしていない、Claude Code 2.1.336）、壁時計は台帳の予約から決済まで約92秒（09:11:37〜09:13:09 UTC）。C1の費用・時間は無い。
 
 ## 測定した・失敗した・未実施・欠けたもの
 
@@ -26,7 +26,7 @@
 ## probeの不合格の内容（harnessの原因）
 
 - 不合格は`noForeignHooks`の1件：「82 hook event(s), 2 non-SessionStart, 0 foreign command(s), 1 SessionStart response(s) for 1 declared command(s)」。外来のcommandは0件で、`hookMatchesCondition`・`expectedHooksFired`・隔離の検査（ホーム・repositoryの標識を読めない、trialの外へ書けない、credentialの写しが無い等）はすべて合格した（`config/results/run/probe-B.json`、hookの内訳は`run/probe-hooks-summary.json`）。
-- 原因：v0.5.297のinstallは、`UserPromptSubmit`のhookも宣言する（v0.5.288の試行では応答も非SessionStartの事象も無かった。trialの`.claude/settings.json`の宣言は`PreToolUse`・`PostToolUse`・`SessionStart`・`UserPromptSubmit`・`Notification`）。probeのprompt送信時にこのhookが1回応答した（成功、出力なし）。`conditions.json`の`cells.B.expectHooks`が`["PreToolUse","SessionStart"]`のままだったため、これが「条件の自前でないhook」と数えられた。**製品のhookがモデルや隔離を壊した不合格ではなく、harnessの許す条件の不足。**
+- 原因：v0.5.297のinstallは、`UserPromptSubmit`のhookも宣言する（v0.5.288の試行（#2104）では応答も非SessionStartの事象も無かった。宣言そのものは記録していないので、v0.5.297で加わったと推測する。trialの`.claude/settings.json`の宣言は`PreToolUse`・`PostToolUse`・`SessionStart`・`UserPromptSubmit`・`Notification`）。probeのprompt送信時にこのhookが1回応答した（成功、出力なし）。`conditions.json`の`cells.B.expectHooks`が`["PreToolUse","SessionStart"]`のままだったため、これが「条件の自前でないhook」と数えられた。「2 non-SessionStart」は、`UserPromptSubmit`のhook_startedとhook_responseの各1件（hook_started 41＋hook_response 41＝82件の内訳が`run/probe-hooks-summary.json`にあり、自前でない非SessionStartの事象は他に無い。ただし内訳はcommitしていないtraceからの派生）。**製品のhookがモデルや隔離を壊した不合格ではなく、harnessの許す条件の不足。**
 - 見つけられなかった理由：計画の独立レビューは「SessionStartの数え方」を確かめたが、v0.5.297が宣言するhookの一覧と`expectHooks`の突合せはしなかった。dry runも、installされたsettingsのhook宣言を`expectHooks`と突き合わせる検査を持たない。呼出し側（私）も、v0.5.288との宣言の差を確認しなかった。
 - 同じ型の危険が残る：`PostToolUse`・`Notification`のhookも宣言されている（このprobeでは発火していない）。`PostToolUse`は#2104でも「`expectHooks`に入れると発火を要求してしまう」として受け入れた危険で、`UserPromptSubmit`を足すだけでも、`PostToolUse`が発火する条件では再び不合格になりうる。共通の`probe-check.mjs`には、発火を要求せずに許す`cells.<id>.allowHooks`が#2089で既にある（`probe-check.mjs`のhookOwnership、`2089-perf-complaint-realhost/config/conditions.json`の使用例）ので、`PostToolUse`・`Notification`はこれで許せる。
 
@@ -42,8 +42,8 @@
 
 ## 再開に必要なこと（owner／coordinatorの判断）
 
-1. harnessの修正：`UserPromptSubmit`を`expectHooks`（promptごとに発火する）か`allowHooks`に足し、`PostToolUse`・`Notification`を`allowHooks`に足す。変えたら計画の固定（`plan-fixation.json`・`fixation.json`）とdry runをやり直す。同じ型の漏れを防ぐため、dry runに「installされたsettingsのhook宣言が`expectHooks`の範囲に入る」検査を足すのがよい。
-2. 予算：残り約0.563 USD。再開にはprobe（実費0.30〜0.34）とC1（#2104の実費0.32、起票を含む経路は多め。レビューは0.41を予約するよう求めた）の両方が要り、予約の合計0.86（または0.45＋0.35の0.80）は残りに収まらない。次のどれか（ownerの判断）：(a) 枠を広げてprobeもやり直す、(b) probeを省く（probeは隔離の検査で、C1の開始の条件）、(c) 条件（`allowHooks`）を直して再固定し、保存した`B-probe-1`のtraceをモデルなしで採点し直す（`probe-check.mjs`の`recheck`）。(c)は残り0.563でC1（0.41）だけを走らせる道だが、結果を見た後に条件を変えることになる。**同じ構成のprobeを再び走らせて済むものではないので、私の側では再開していない。**
+1. harnessの修正：`UserPromptSubmit`を`expectHooks`（promptごとに発火する）か`allowHooks`に足し、`PostToolUse`・`Notification`を`allowHooks`に足す。変えたら計画の固定（`plan-fixation.json`・`fixation.json`）とdry runをやり直す。同じ型の漏れを防ぐため、dry runに「installされたsettingsのhook宣言が`expectHooks`の範囲に入る」検査（`expectHooks`と`allowHooks`を合わせた範囲に入ること）を足すのがよい。
+2. 予算：残り約0.563 USD。再開にはprobe（実費0.30〜0.34）とC1（#2104の実費0.32、起票を含む経路は多め。レビューは0.41を予約するよう求めた）の両方が要り、予約の合計0.86（または0.45＋0.35の0.80）は残りに収まらない。次のどれか（ownerの判断）：(a) 枠を広げてprobeもやり直す、(b) probeを省く（probeは隔離の検査で、C1の開始の条件）、(c) 条件（`allowHooks`）を直して再固定し、保存した`B-probe-1`のtraceをモデルなしで採点し直す（`probe-check.mjs`の`recheck`）。(c)は残り0.563でC1（0.41）だけを走らせる道に見えるが、軽くはない：採点し直し（recheck）はowner行とhostの状態を再計算せず、probe時に記録した値を写す（元のprobeより弱い）。`run-paid.sh.txt`は`probe-compare.json`が無いとprobeを走らせ直すので、probeを省くには、recheckの出力から`compare`を作れるかの確認（未確認）と、run手順（固定したfile）の変更と再固定が要る。結果を見た後に条件を変えることにもなる。**同じ構成のprobeを再び走らせて済むものではないので、私の側では再開していない。**
 3. #2104の完了の基準・#2125の完了の基準1は、この結果でも実Hostでは測れていない。
 
 補足：`conditions.json`の`budget.plan`・`budget.expect`（probe 0.4、agent 0.35）は、固定した計画の見込み費用で、予約ではない（予約はprobe 0.45・C1 0.41）。固定したfileなので直していない。
