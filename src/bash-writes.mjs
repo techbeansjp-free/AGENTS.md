@@ -173,15 +173,19 @@ const ASC_BIN=/^(?:agent-skill-chain|asc-v05)$/,ASC_SCRIPT=/^(?:asc|asc-v05)\.mj
 // `--option=value` form is one word.
 const VALUE_OPTIONS={
  node:new Set(['-r','--require','--import','--loader','--experimental-loader','-C','--conditions','--env-file','--env-file-if-exists','--input-type','--title']),
- npm:new Set(['-p','--package','-c','--call','-w','--workspace','--registry','--cache','--prefix','--userconfig','--loglevel']),
+ npm:new Set(['--package','-c','--call','-w','--workspace','--registry','--cache','--prefix','--userconfig','--loglevel']),
  pnpm:new Set(['-C','--dir','-F','--filter','--package','--reporter','--loglevel']),
  yarn:new Set(['-p','--package','--cwd']),
 };
+// npx takes -p for --package; npm exec reads -p as --parseable (no value).
+VALUE_OPTIONS.npx=new Set([...VALUE_OPTIONS.npm,'-p']);
 const skipOptions=(v,k,values)=>{while(v[k]?.startsWith('-'))k+=values.has(v[k])?2:1;return k;};
 /** The index of the ASC CLI's subcommand in a command's words (strings, after wrappers), or -1 when it does not run the
  * ASC CLI: node …/asc.mjs|asc-v05.mjs <sub>, the installed bin (asc-v05, agent-skill-chain), also through npx,
  * pnpm/yarn [exec|dlx] and npm exec|x (options with their values and `--` before the bin are skipped). The word right
- * after the bin is the subcommand: npm passes a `--` there to the bin, which does not take it as one. Shared by the
+ * after the bin is the subcommand: npm passes a `--` there to the bin, which does not take it as one, except that
+ * `npm exec|x <bin> -- <sub>` without a `--` before the bin ends npm's own options there and the bin gets <sub>
+ * (measured with npm 10.5). Shared by the
  * start reading here and the host-session reading of src/merge-guard.mjs. */
 export function ascCommandAt(v){
  const n=v.length?v[0].split('/').at(-1):'';let k=1;
@@ -189,8 +193,9 @@ export function ascCommandAt(v){
  if(n==='npm'){if(v[k]!=='exec'&&v[k]!=='x')return -1;k++;}
  else if(n==='npx'||n==='pnpm'||n==='yarn'){if(v[k]==='exec'||v[k]==='dlx')k++;}
  else return ASC_BIN.test(n)?1:-1;
- k=skipOptions(v,k,VALUE_OPTIONS[n==='npx'?'npm':n]);
- return ASC_BIN.test(v[k]??'')?k+1:-1;
+ const from=k;k=skipOptions(v,k,VALUE_OPTIONS[n]);
+ if(!ASC_BIN.test(v[k]??''))return -1;
+ return n==='npm'&&v[k+1]==='--'&&!v.slice(from,k).includes('--')?k+2:k+1;
 }
 // The ASC start command (ascCommandAt): {dir, paths of --path}, or null.
 function ascStart(cw){
