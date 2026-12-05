@@ -61,7 +61,9 @@ export function rowsOf(runsRoot) {
     const s = scoreTrial(runsRoot, t, os.tmpdir());
     const events = lines(path.join(dir, 'trace.jsonl'));
     const {last, ...rest} = s;
-    const answer = typeof last?.result === 'string' ? last.result : '';
+    // scoreTrial drops `last`/`answer` from its result, so the answer is the last result event of the trace itself (post-run fix, plan review of the results).
+    const lastResult = [...events].reverse().find((e) => e.type === 'result');
+    const answer = typeof lastResult?.result === 'string' ? lastResult.result : '';
     return {name, condition, case: kase, rep: t.rep, status: s.status, reason: s.reason ?? null, costUsd: s.costUsd ?? null, wallMs: s.wallMs ?? null,
       inputTokens: s.inputTokens ?? null, outputTokens: outputTokensOf(events), numTurns: s.numTurns ?? null, model: s.model ?? null,
       journeysRead: Boolean(s.journeysRead), ujaRead: ujaReadOf(Boolean(s.journeysRead), skillsOf(events)), resultEvents: events.filter((e) => e.type === 'result').length, skillsRead: skillsOf(events), measured: measuredOf(events), hint: hintOf(answer), answer,
