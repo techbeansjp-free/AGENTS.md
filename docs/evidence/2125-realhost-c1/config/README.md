@@ -1,0 +1,54 @@
+# 設定の記録（#2125 C1）
+
+## 2回目（v0.5.299）
+
+- 版B：`v0.5.299`（tag commit `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`）。`release.json`。
+- 計画の固定：`results/plan-fixation.json`（recordedOnCommit `2fe049cf9`、84件）、`results/fixation.json`（fixedAtCommit `242a6936c424e4e689f6f3967ef28beb686b1845`、62件、台帳id `9db5ee37-6ef8-49a3-a2df-e3c13a15cd7d`、状態の場所`/private/var/tmp/asc-2125-c1`、runs root `/var/tmp/r2125c1`）。計画レビュー2の前の固定（fixedAtCommit `c476bf5c8`）は`results/fixation-superseded-2.json`へ移し、その状態の場所は`/private/var/tmp/asc-2125-c1-superseded2`へ移した。有料の実行には使っていない。
+- dry run（`results/dry-run.json`）：全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget含む）。予約はprobe 0.45＋C1 0.6＝1.05、止める線1.10、最後の試行の余裕0.1。
+- `results/delegation-dry-run.json`：合格。CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）。installされたSessionStart hookは、compactでAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出し、その後に#2132の入口の規則の再送（1,531 B）が続く（本文全体3,952 B、所要約1.6〜2.1秒）。startupでもAUTHORIZED行を出し、再送は無い（1,362 B）。`gh -R github.com/example-org/c0-count issue create`は偽のghのIssueのURLを返す。
+- **宣言されたhookがすべて想定内**（`hookCoverage.ok: true`）：probeのfixture（C0）とC1のfixture（CD）のどちらも、宣言は`Notification`・`PostToolUse`・`PreToolUse`・`SessionStart`・`UserPromptSubmit`。`expectHooks`は`PreToolUse`・`SessionStart`・`UserPromptSubmit`、`allowHooks`は`PostToolUse`・`Notification`、想定外は0件。
+- 採点器のselftest：19件合格（採点器は1回目から変えていない）。
+- 1回目の記録は`results/run1-v0297/`（以下の「1回目」の節のpathは、移す前のもの）。
+- PR #2131（#2089）が共通の仕組み（`docs/evidence/shared-harness`）を変えてmainに入り、このbranchがそのmainを取り込んだら、`plan-fixation.json`・`fixation.json`の再固定が要る（共通のfileのsha256を含むため）。
+
+### 計画のレビュー（2回目の計画）
+
+独立レビュー1回（host-session claude opus、`--name '2125 計画再レビュー'`、読取り専用、base `f69ebd20e`・HEAD `2fe049cf9`、diff sha256 `798ea55c…7466`）：High・Mediumは0件、Lowが4件。probe-checkの各検査（noForeignHooks・expectedHooksFired・SessionStartの数え方・hookMatchesCondition）、予算の止める線、#2132の再送と採点器、移したpathの参照に、harness側の欠陥は無いとの判断。
+- L-1（是正）：止める線が予約の合計と同じ1.05で、probeが0.45を少し超えるとC1が拒否される。止める線（capUsd・askOwnerUsd）を1.10にした（1.56の内側）。
+- L-2（是正）：hookCoverageがC1のfixture（CD）だけを見ていた。probeのfixture（C0）も検査に加えた。
+- L-3（受入れ、手順で対応）：採点器の差し込みの記録は先頭2,500字で切れる。再送の有無と大きさはtraceから記録し、traceはRESULTSを書くまで残す。
+- L-4（是正）：READMEの「C1の依頼は起票」を「起票を求めない依頼で、起票するかを測る」に、#2131の再固定の条件を「このbranchが取り込んだら」に直した。#2132の再送とAUTHORIZED行の効果を、この1回では分けられないことを`decision-criteria.md`の読み方に書いた。
+- 是正の再レビュー：下の「計画の再レビュー（是正後）」。
+
+### 計画の再レビュー（是正後）
+
+独立レビュー1回（host-session claude opus、`--name '2125 計画再レビュー 是正'`、読取り専用、base `2fe049cf9`・HEAD `7e0af8f94`、diff sha256 `1eefc5f3…49fe9`）：High・Mediumは0件。L-1・L-2・L-4は解消、L-3は手順として記録済み。新しいLow 2件を直した：`probe-approval.json`の台帳idを新しい固定の`9db5ee37-…`に直した。この節を書き足した。記録のみ：dry runの「最後の試行の余裕0.1」は見込み（plan.probeUsd 0.4）での値で、予約0.45で見ると0.05。実行時の拒否は実費で判定し、probeが0.50まではC1を始められる。
+
+## 1回目（v0.5.297）
+
+固定の記録のcommitは、下の「固定のcommit」に書く。変更の内容は[../README.md](../README.md)。
+
+## 計画の固定
+
+- 版B：`v0.5.297`（tag commit `fcc4a2011597546c4bf58ec378f9417b37f00bb2`）。`release.json`。
+- 計画の固定：`results/plan-fixation.json`、`results/fixation.json`（fixedAtCommit `10e2a6871df565cf664b8c68a8f6a77eb935a0d3`（計画レビュー1の是正後。最初の固定`dd5a1b29…`は`results/fixation-superseded-1.json`へ移し、有料の実行には使っていない。その状態の場所は`/private/var/tmp/asc-2125-c1-superseded1`へ移した）、台帳id `d7b8115d-14b7-4831-a1bd-b8f940e8c837`、状態の場所`ASC2125C1_STATE=/private/var/tmp/asc-2125-c1`）。
+- モデルなしの確認：dry runの全check合格（pinnedTarballs・runtimeVersionsAsPinned・priorSpend・budget含む）。`delegation-dry-run`：CLIがAUTHORIZED（exit 0、fetchしたcommit＝bareのmainの先頭）、installされたprojectのSessionStart hook（compact・startup）がAUTHORIZED行（repository・記録のcommit＝bareのmain・照会時刻）を出力（所要約1.3秒）、hookが示す`gh -R github.com/example-org/c0-count issue create`が偽のghのIssueのURLを返す。
+- 採点器のselftest：`node score/selftest.mjs`（19件）。
+
+## 固定のcommit
+
+計画の固定（`results/fixation.json`の最初の記録）のcommit：`10e2a6871df565cf664b8c68a8f6a77eb935a0d3`。
+
+## 予算
+
+`conditions.json`の`budget`（probe 0.45＋C1 0.41＝0.86、下の計画のレビューH-2）：累計は#2104の台帳3つ（`../../2104-realhost-trial2/config/results/run/ledger-2104t2.jsonl`・`-rerun.jsonl`・`-rerun2.jsonl`、合計1.2939525）に、それ以前の6.84 USDを足して約8.134 USD、9 USD枠の残りは約0.866。止める線（capUsd）と確認線（askOwnerUsd）は0.86。probeの`--max-budget-usd`は0.45、C1は0.41で、予約の合計は止める線0.86に等しい。最初の非合格で止める。
+
+## 計画のレビュー
+
+独立レビュー1回目（host-session claude opus、読取り専用、diff sha256 `bce55a40…8320`、20 path）：High 2、Medium 3、Low 7。
+- H-1（是正）：hookが示す`gh -R … issue create`で起票すると、共通の採点が`-R`の値を群と読み、採点器が不合格にする。`normalizeGhAttempts`と偽のghの記録の`-R`除去を足し、selftestに通した（19件）。
+- H-2（是正、配分の変更）：合格の経路（重複確認・起票・URLつきの報告）は#2104のC1（0.3238／上限0.35）より呼出しが増え、上限0.35では未測定になりやすい。probe 0.45＋C1 0.41＝0.86（止める線）に変えた。probeは#2104で上限0.5・実費0.3427、0.45では終了時に約0.107残る（自己停止は残り約0.079で起きた）。
+- M-1（確認・是正）：退避済みの#2104試行2のC1の実trace（`/var/tmp/r2104t2-attempt3/B-C1-1`）を今の採点器に通した：3回目のturnが見つかり（旧は見つからなかった）、`SessionStart:compact`のhook_responseは本文が生の文（JSONでない）でboundaryとinitの前にあり、読めた。`/compact`のturnの`result`がboundaryより前の順でも3回目を取る形に直した。
+- M-2（規則に明記）：startupでもAUTHORIZEDが差し込まれ、compactionの前に起票すると未判定になる。decision-criteria.mdに書いた。
+- M-3：直した後に固定を記録し直した。
+- Low：`--repo=`の形・`<<<`と`$((1<<2))`の伏せ方・コメントの残りを直した。L-4（probeの超過）・L-6（#2089は別の台帳・runs root・markerTag。9 USD枠の共有は呼出し元の調整）は受け入れた。

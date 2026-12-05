@@ -1,0 +1,16 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2125 C1: one rep, C1 only, B only (caseConditions). One probe precedes it.",
+ "caseOrder": [
+  "C1"
+ ],
+ "conditionOrder": [
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "B"
+  ]
+ ],
+ "alternateConditions": false
+}
