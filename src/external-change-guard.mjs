@@ -159,6 +159,21 @@ function resetWhy(dir,cwd){
  return null;
 }
 
+// The code that a command runs besides its own words: command and process substitutions, sh -c, eval and a shell
+// reading a here-document (none below depth 3).
+function innerCode(cmd,cw,depth){
+ if(depth>=3)return [];
+ const inner=[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+ const n=cw.length?base(cw[0]):'';
+ if(SHELL.test(n)){
+  const c=cw.findIndex((v,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(v));
+  if(c>0&&cw[c+1]!==undefined)inner.push(cw[c+1]);
+  else if(!cw.slice(1).some(v=>!v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
+ }
+ if(n==='eval')inner.push(cw.slice(1).join(' '));
+ return inner;
+}
+
 /** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). */
 export function checkExternal(command,ctx,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return null;
@@ -167,8 +182,6 @@ export function checkExternal(command,ctx,depth=0){
   if(cmd.scope==='('){scopes.push(dir);continue;}
   if(cmd.scope===')'){if(scopes.length)dir=scopes.pop();continue;}
   const words=cmd.words.map(word);
-  // Code in command and process substitutions, sh -c, eval and a shell reading a here-document runs too.
-  const inner=depth<3?[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))]:[];
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
@@ -176,13 +189,7 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  if(depth<3&&SHELL.test(n)){
-   const c=cw.findIndex((v,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(v));
-   if(c>0&&cw[c+1]!==undefined)inner.push(cw[c+1]);
-   else if(!cw.slice(1).some(v=>!v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
-  }
-  if(depth<3&&n==='eval')inner.push(cw.slice(1).join(' '));
-  for(const code of inner){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
@@ -219,4 +226,69 @@ export function externalChangeDecision(input,options={}){
  const op=checkExternal(command,{cwd});
  if(!op)return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
+}
+
+// #2098: a separate session that an Agent starts from Bash (a review, a deliberation, a probe) is listed with the
+// person's own sessions unless it is named `自動: …` (renamed `済: 自動: …` when it completed; skills/asc/references/
+// host-session.md) or is not kept. host-session starts its Hosts as child processes, not through the Bash tool, so it is
+// never checked here.
+const SESSION_HINT=/\b(?:claude|codex)\b/;
+const AUTO_NAME=/^(?:済: )?自動: \S/;
+// Options of codex exec that take the next word.
+const OPTION_VALUE=/^(?:-[mcsCpio]|--(?:model|config|sandbox|cd|profile|image|output-last-message|output-schema|color|add-dir|local-provider|enable|disable))$/;
+const HELP=v=>v==='-h'||v==='--help'||v==='-v'||v==='--version';
+/** 'claude' for `claude -p`/`--print` without -n/--name '自動: …' (or '済: 自動: …') or --no-session-persistence,
+ * 'codex' for `codex exec` (alias e) without --ephemeral, else null. A resumed session (claude --resume/--continue
+ * without --fork-session, codex exec resume) is not a new one and keeps its name. cw: the command words (also through
+ * npm exec, pnpm dlx and the like, and npx with the package names). */
+export function unnamedSession(cw){
+ let n=cw.length?base(cw[0]):'';
+ const rest0=cw.slice(1);
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest0)[0])){const i=rest0.indexOf(positionals(rest0)[0]);return unnamedSession(commandWords(rest0.slice(i+1).filter(v=>v!=='--')));}
+ if(n==='claude-code')n='claude';
+ if(n==='claude'){
+  const end=cw.indexOf('--',1),a=cw.slice(1,end<0?undefined:end);
+  if(!a.some(v=>v==='-p'||v==='--print')||a.some(HELP)||a.includes('--no-session-persistence'))return null;
+  if(a.some(v=>/^(?:-r|--resume|-c|--continue)(?:=|$)/.test(v))&&!a.includes('--fork-session'))return null;
+  for(let i=0;i<a.length;i++){const name=a[i]==='-n'||a[i]==='--name'?a[i+1]:/^--name=/.test(a[i])?a[i].slice(7):undefined;if(name!==undefined&&AUTO_NAME.test(name))return null;}
+  return 'claude';
+ }
+ if(n==='codex'){
+  // The subcommand: the first word that is neither an option nor the value of the option before it.
+  const a=cw.slice(1);let k=0;
+  for(;k<a.length&&a[k].startsWith('-');k++)if(!a[k].includes('=')&&a[k+1]!==undefined&&!a[k+1].startsWith('-')&&!['exec','e'].includes(a[k+1]))k++;
+  if(a[k]!=='exec'&&a[k]!=='e')return null;
+  const rest=a.slice(k+1),end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
+  // The first positional after the options of exec and their values (codex exec -C /w resume --last).
+  let j=0;for(;j<opts.length&&opts[j].startsWith('-');j++)if(!opts[j].includes('=')&&opts[j+1]!==undefined&&!opts[j+1].startsWith('-')&&opts[j+1]!=='resume'&&OPTION_VALUE.test(opts[j]))j++;
+  if(opts.includes('--ephemeral')||opts.some(HELP)||opts[j]==='resume')return null;
+  return 'codex';
+ }
+ return null;
+}
+function checkSession(command,depth){
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  const words=cmd.words.map(word);
+  const cw=commandWords(words[0]==='do'?words.slice(1):words);
+  for(const code of innerCode(cmd,cw,depth)){const s=checkSession(code,depth+1);if(s)return s;}
+  const s=unnamedSession(cw);
+  if(s)return s;
+ }
+ return null;
+}
+const SESSION_REASON={
+ claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
+ codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file> --output-dir <新しいdirectory>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
+};
+/** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
+ * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default
+ * process.env); ASC_SESSION_NAMING_DENY=0 (or off, false, no) turns it off. */
+export function sessionNamingDecision(input,options={}){
+ if(input?.tool_name!=='Bash')return null;
+ const command=input.tool_input?.command;
+ if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
+ if(/^(?:0|off|false|no)$/i.test((options.env??process.env).ASC_SESSION_NAMING_DENY??''))return null;
+ const s=checkSession(command,0);
+ return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
 }
