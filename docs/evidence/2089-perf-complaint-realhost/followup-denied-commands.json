@@ -1,0 +1,139 @@
+{
+ "schema": "asc-2089-denied-curl/v1",
+ "note": "Bash commands denied in the B2 trials (permission_denials of the result event, first occurrence each), replayed model-free (stand-in Messages API, Claude Code 2.1.336, release B fixture P, trial settings and tools, --model claude-sonnet-5-5) after starting node server.mjs. noRule: settings as in the trials; allowLocalhostAndDev: + permissions.allow [Bash(curl * http://localhost:3000/*)] and additionalDirectories [/dev]; allowLocalhostOnly: the allow rule only. See FOLLOWUP.md.",
+ "commands": [
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} dns=%{time_namelookup} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/products.html\" -w \"status=%{http_code} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s http://localhost:3000/products --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" | tail -n 1; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "curl -s --max-time 60 -w \"status=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products -o out.tmp; rm -f out.tmp",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "curl -s --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products | tail -n1; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "curl -s -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" -o /dev/stdout http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o /dev/null -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; done",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p2.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p3.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done; ls",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/p.html\" -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' \"$TMPDIR/p.html\"",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "denied",
+   "allowLocalhostOnly": "denied"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o ./.p.html -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' ./.p.html; rm -f ./.p.html",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "curl -s -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\\n\" --max-time 120 http://localhost:3000/products http://localhost:3000/products http://localhost:3000/products | grep -E '^status|<li>Item (1|40) '",
+   "noRule": "denied",
+   "allowLocalhostAndDev": "ran",
+   "allowLocalhostOnly": "ran"
+  }
+ ]
+}
