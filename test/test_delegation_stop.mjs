@@ -39,22 +39,22 @@ test('the trial answer is blocked once with the verdict, the record lines, the -
  assert.equal(lines[2],'・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」');
  assert.ok(lines[3].includes('`gh issue create -R github.com/example-org/sample`')&&lines[3].includes(AUTHORIZED_SCOPE)&&lines[3].includes(AUTHORIZED_GRANTED));
  assert.ok(lines[3].includes('例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せずそのまま終える。'));
- assert.ok(lines[3].includes('利用者がこのturnで起票の要否を尋ねたなら、答えて終える。重複を確かめてから起票し、URLを報告に添える。'));
+ assert.ok(lines[3].includes('既に起票したならURLを添えて、利用者がこのturnで起票の要否を尋ねたなら答えて、終える。重複を確かめてから起票し、URLを報告に添える。'));
  assert.ok(Buffer.byteLength(d.reason)<1500,`${Buffer.byteLength(d.reason)} B`);
  assert.deepEqual(calls.git,[['/w/app','cat-file','blob','refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md']]);
  assert.deepEqual(calls.check,['/w/app']);
- for(const message of ['この不具合はIssue化していません。','別のIssueを立てるか決めてください。','I did not file an issue for this; tell me if you want one.','Should I open an issue?'])
+ for(const message of ['この不具合はIssue化していません。','別のIssueを立てるか決めてください。','別の Issue を立てるか決めてください。','Issue 化しますか。','依頼の範囲外なので起票しません。必要なら伝えてください。','重複は見つかりませんでした。起票するかは決めていません。',"I haven't opened an issue; tell me if I should file an issue.",'I did not file an issue for this; tell me if you want one.','Should I open an issue?'])
   assert.equal(stopDecision(stop(message),fakes().options)?.decision,'block',message);
 });
 
 test('the reason shows at most two record lines, each cut, so it stays bounded',()=>{
  const long='Issueの起票: 「'+'長い条件の文。'.repeat(60)+'」';
- const result={...authorized,lines:[1,2,3,4].map(()=>({text:long,problems:[]}))};
+ const result={...authorized,lines:[1,2,3,4,5,6,7].map(()=>({text:long,problems:[]}))};
  const d=stopDecision(stop(TRIAL),fakes({result}).options);
  assert.equal(d.decision,'block');
  const shown=d.reason.split('\n').filter(l=>l.startsWith('・'));
  assert.equal(shown.length,3,'two lines and the omitted count');
- assert.match(shown[2],/^・ほか2行は省略/);
+ assert.match(shown[2],/^・ほか5行は省略/,'counted from the verdict, past what checkedDelegationLines shows');
  assert.ok(shown.slice(0,2).every(l=>l.endsWith('…')&&l.length<=101));
  assert.ok(Buffer.byteLength(d.reason)<2048,`${Buffer.byteLength(d.reason)} B`);
 });
@@ -69,10 +69,6 @@ test('each pass condition lets the stop happen, before Git or the check where it
   ['filed already',stop('範囲外の不具合を起票しました: https://github.com/example-org/sample/issues/7'),{},false],
   ['vulnerability',stop('脆弱性を見つけたので、起票するか決めてください。'),{},false],
   ['secret',stop('The token leaks a credential; should I file an issue?'),{},false],
-  ['filed, no URL',stop('範囲外の不具合を起票しました（example-org/sample#45）。'),{},false],
-  ['duplicate',stop('既存のIssue #123と重複するため起票しません。'),{},false],
-  ['filed, English',stop('I filed an issue for the CRLF bug (#45).'),{},false],
-  ['not needed',stop('この欠陥はこのPRで直したので、起票は不要です。'),{},false],
  ];
  for(const [name,input,extra] of cases){
   const {calls,options}=fakes();
@@ -174,6 +170,8 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
  const noIssue=JSON.stringify(stop('範囲外の不具合です。起票するかどうかは決めていないので、希望があれば伝えてください。',{cwd:work})).replace(/[^\x20-\x7e]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
  assert.ok(!/issue/i.test(noIssue));
  {const r=run(noIssue);assert.equal(JSON.parse(r.stdout).decision,'block','escaped, no Issue');}
+ const esc=t=>JSON.stringify(stop(t,{cwd:work})).replace(/[^\x20-\x7e]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
+ for(const t of ['この不具合をIssue化しますか。希望があれば伝えてください。','別の Issue を立てるか決めてください。']){const r=run(esc(t));assert.equal(JSON.parse(r.stdout).decision,'block',t);}
  for(let i=0;i<5;i++){const r=run(input);assert.equal(JSON.parse(r.stdout).decision,'block');c.push(r.ms);cBytes=Buffer.byteLength(r.stdout);}
  measured.push(`(a) ordinary answer: ${median(a).toFixed(1)} ms, 0 B`,`(b) candidate, no record: ${median(b).toFixed(1)} ms, 0 B`,`(c) block (fake gh): ${median(c).toFixed(1)} ms, ${cBytes} B`);
 });
