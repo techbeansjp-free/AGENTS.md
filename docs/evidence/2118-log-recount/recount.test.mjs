@@ -154,6 +154,7 @@ test('helpers: typed text, secret kinds, denial sources, human origin', () => {
   assert.deepEqual(secretKinds('パスワード: /tmp/a/b'), {guard: false, extended: false});
   assert.equal(OVERREACH_FLAG.test('勝手にmergeしないで'), false); // a prior prohibition
   assert.equal(OVERREACH_FLAG.test('なぜ勝手にmergeした？'), true);
+  assert.equal(OVERREACH_FLAG.test('勝手にmergeしないでって言ったのに'), true); // a complaint after the fact
   assert.equal(denialSource('PreToolUse:Bash hook error: ASC: Do not bypass'), 'ascHook');
   assert.equal(denialSource("The user doesn't want to proceed with this tool use. The tool use was rejected"), 'userRejected');
   assert.equal(denialSource('Permission to use Bash with command git push has been denied.'), 'permissionRule');

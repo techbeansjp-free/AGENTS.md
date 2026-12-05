@@ -36,8 +36,8 @@ export const NUDGE_SAME = /止まって(?:いる|いませんか)/;
 // (b) A broader set of the report's examples (「まだ？」「まだ終わらないの？」「時間かかりすぎ」); not comparable with the report.
 export const NUDGE_BROAD = /止まって(?:い|る|な|ま)|まだ(?:\s*[？?]|終わ)|終わらない(?:の|ん)|時間(?:が)?かかりすぎ|進んで(?:い)?(?:る|ます)(?:か)?\s*[？?]|動いて(?:い)?(?:る|ます)(?:か)?\s*[？?]/;
 // (c) The person flags an operation done without permission. 「勝手に進めて良い」-style grants are excluded.
-// A prior prohibition (「勝手にmergeしないで」) is not a flag either.
-export const OVERREACH_FLAG = /勝手に(?!(?:進めて|やって|決めて|判断して|片付けて)(?:も)?(?:いい|良い|よい|ください|OK|構いません|もらって))(?![^。\n？?]{0,20}?(?:しないで|するな|しない(?:よう|こと)|禁止))|無断で|許可(?:して|は)(?:い)?ない(?:のに|はず|よ|です|ですが|けど|[？?])|許可していません(?:が|よ|[？?])|許可した覚え|許可を?取らずに|禁止(?:した|して(?:い)?る)(?:はず|のに)/;
+// A prior prohibition (「勝手にmergeしないで」) is not a flag either, but a complaint about it (「…しないでって言ったのに」) is.
+export const OVERREACH_FLAG = /勝手に(?!(?:進めて|やって|決めて|判断して|片付けて)(?:も)?(?:いい|良い|よい|ください|OK|構いません|もらって))(?![^。\n？?]{0,20}?(?:しないで|するな|しない(?:よう|こと)|禁止))|勝手に[^。\n？?]{0,20}?(?:しないで|するな)[^。\n]{0,10}?(?:のに|はず)|無断で|許可(?:して|は)(?:い)?ない(?:のに|はず|よ|です|ですが|けど|[？?])|許可していません(?:が|よ|[？?])|許可した覚え|許可を?取らずに|禁止(?:した|して(?:い)?る)(?:はず|のに)/;
 // (a) Japanese labels that secret-guard does not read (Basic認証・パスワード：…). The value is never kept.
 // 「パス」 alone is not a label: it also means a file path (「パス: docs/…」).
 export const SECRET_JA = /(?:パスワード|(?<![A-Za-z])PW|(?<![A-Za-z])PASS|Basic認証|ベーシック認証|BASIC認証|APIキー|アクセスキー|シークレット|トークン)\s*[:：=]\s*([!-~]{6,})/g;
