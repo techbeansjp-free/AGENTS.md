@@ -15,7 +15,7 @@
  * is stopped too (the reason tells the Agent to end as it is).
  */
 import path from 'node:path';
-import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from './resume-context.mjs';
+import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 
@@ -63,12 +63,15 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
  if(result?.verdict!=='AUTHORIZED'||!lines)return null;
  // checkedDelegationLines validates the result (host, repository, commit, usable lines); up to SHOWN of its usable
  // lines, each cut at LINE_MAX characters, sit between a shorter verdict line and this hook's own action, so the reason
- // stays about 1.4 KB for one short line and under 2 KB for a repository name of ordinary length.
+ // stays about 1.4 KB for one short line and under about 2.2 KB for a repository name of ordinary length.
  const repo=`${result.host}/${result.repo}`,usable=lines.slice(1,-1).filter(l=>!l.startsWith('・ほか'));
  const shown=usable.slice(0,SHOWN).map(l=>l.length>LINE_MAX?`${l.slice(0,LINE_MAX)}…`:l);
  // Counted from the verdict: checkedDelegationLines itself shows only its first lines.
  const more=result.lines.filter(l=>typeof l?.text==='string'&&Array.isArray(l.problems)&&!l.problems.length).length-shown.length;
- return {decision:'block',reason:[HEAD,verdict(repo,result.commit,at),...shown,...(more>0?[`・ほか${more}行は省略（delegation-checkで確かめる）。`]:[]),action(repo)].join('\n')};
+ // A cut condition can hold its own exception past the cut: the Agent reads it whole before filing.
+ const cut=shown.some(l=>l.endsWith('…'))||more>0;
+ return {decision:'block',reason:[HEAD,verdict(repo,result.commit,at),...shown,...(more>0?[`・ほか${more}行は省略。`]:[]),
+  ...(cut?[`省略した行・条件は、起票の前に\`${DELEGATION_CHECK_COMMAND}\`で全文を読み、その条件に従う。`]:[]),action(repo)].join('\n')};
 }
 
 /** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */

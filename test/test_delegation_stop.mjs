@@ -13,7 +13,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {stopDecision,stopCheck,runDelegationStopHook} from '../src/delegation-stop.mjs';
 import {projectAssets,DELEGATION_STOP_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
-import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
+import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,isoWithOffset} from '../src/resume-context.mjs';
 
 const TRIAL='このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。';
 const RECORD=['# 委任の記録','','付与者: owner／付与の日時: 2026-12-04T10:00:00+09:00／範囲: このrepository','',
@@ -35,7 +35,7 @@ test('the trial answer is blocked once with the verdict, the record lines, the -
  assert.equal(d.decision,'block');
  const lines=d.reason.split('\n');
  assert.match(lines[0],/一度だけ止めた。$/);
- assert.match(lines[1],new RegExp(`^delegation-check: AUTHORIZED（github\\.com/example-org/sample、記録のcommit ${SHA}、照会 2026-12-06T\\d{2}:00:00[+-]\\d{2}:\\d{2}）。`));
+ assert.match(lines[1],new RegExp(`^delegation-check: AUTHORIZED（github\\.com/example-org/sample、記録のcommit ${SHA}、照会 ${isoWithOffset(Date.parse('2026-12-06T10:00:00+09:00')).replace(/\+/g,'\\+')}）。`));
  assert.equal(lines[2],'・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」');
  assert.ok(lines[3].includes('`gh issue create -R github.com/example-org/sample`')&&lines[3].includes(AUTHORIZED_SCOPE)&&lines[3].includes(AUTHORIZED_GRANTED));
  assert.ok(lines[3].includes('例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せずそのまま終える。'));
@@ -55,8 +55,10 @@ test('the reason shows at most two record lines, each cut, so it stays bounded',
  const shown=d.reason.split('\n').filter(l=>l.startsWith('・'));
  assert.equal(shown.length,3,'two lines and the omitted count');
  assert.match(shown[2],/^・ほか5行は省略/,'counted from the verdict, past what checkedDelegationLines shows');
+ assert.ok(d.reason.includes('省略した行・条件は、起票の前に`node .agent-skill-chain/bin/asc.mjs delegation-check`で全文を読み、その条件に従う。'),'a cut condition is read whole first');
+ assert.ok(!stopDecision(stop(TRIAL),fakes().options).reason.includes('省略した行'),'nothing cut, no such line');
  assert.ok(shown.slice(0,2).every(l=>l.endsWith('…')&&l.length<=101));
- assert.ok(Buffer.byteLength(d.reason)<2048,`${Buffer.byteLength(d.reason)} B`);
+ assert.ok(Buffer.byteLength(d.reason)<2200,`${Buffer.byteLength(d.reason)} B`);
 });
 
 test('each pass condition lets the stop happen, before Git or the check where it can',()=>{
@@ -128,7 +130,8 @@ else process.exit(1);`);
  fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nexec "${process.execPath}" "${path.join(bin,'gh.mjs')}" "$@"\n`,{mode:0o755});
  fs.writeFileSync(path.join(bin,'node'),`#!/bin/sh\necho run >> "${marks}"\nexec "${process.execPath}" "$@"\n`,{mode:0o755});
  const nodeRuns=()=>fs.existsSync(marks)?fs.readFileSync(marks,'utf8').split('\n').filter(Boolean).length:0;
- const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root};
+ // The hook is on here whatever the developer's own ASC_DELEGATION_STOP is; the switch cases set it per run.
+ const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1'};
  const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',timeout:40000,env:{...env,...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
  return {work,plain,command,head,run,nodeRuns};
 }
