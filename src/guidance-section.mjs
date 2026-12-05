@@ -91,7 +91,10 @@ export function sectionText(markdown,heading){
  let end=lines.findIndex((l,i)=>i>start&&/^## /.test(l));if(end<0)end=lines.length;
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
-const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /,FENCE=/^\s*(?:```|~~~)/;
+const LIST_ITEM=/^\s*(?:[-*+]|\d+\.) /,FENCE=/^\s*(`{3,}|~{3,})/;
+// A line that closes the fence opened by open (its run of ``` or ~~~): the same character, at least as many, and
+// nothing but spaces after it.
+const closes=(line,open)=>{const m=/^\s*(`{3,}|~{3,})\s*$/.exec(line);return !!m&&m[1][0]===open[0]&&m[1].length>=open.length;};
 const indentOf=l=>l.length-l.trimStart().length;
 // The paragraph or list item of a section's text that begins with lead (after its list marker), as written, with what
 // belongs to it: a list item with the items, code and paragraphs indented below it; a paragraph with the lists and code
@@ -99,12 +102,12 @@ const indentOf=l=>l.length-l.trimStart().length;
 // lines and list-like lines inside a fence are code) and are never a lead. A lead that begins no block, or more than
 // one, or text that ends inside an open fence, gives null: the rule's text is given whole or not at all.
 export function blockText(text,lead){
- const blocks=[];let cur=null,fence=false;
+ const blocks=[];let cur=null,fence=null;
  for(const line of text.split('\n')){
-  if(fence){cur.lines.push(line);if(FENCE.test(line)){fence=false;cur=null;}continue;}
+  if(fence){cur.lines.push(line);if(closes(line,fence)){fence=null;cur=null;}continue;}
   if(!line.trim()){cur=null;continue;}
-  const indent=indentOf(line);
-  if(FENCE.test(line)){fence=true;cur={kind:'code',indent,lines:[line]};blocks.push(cur);continue;}
+  const indent=indentOf(line),open=FENCE.exec(line);
+  if(open){fence=open[1];cur={kind:'code',indent,lines:[line]};blocks.push(cur);continue;}
   if(LIST_ITEM.test(line)){cur={kind:'item',indent,lines:[line]};blocks.push(cur);continue;}
   if(cur){cur.lines.push(line);continue;}
   // Indented text after a blank line continues the item above it (or is an indented code block).

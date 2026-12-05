@@ -155,17 +155,21 @@ export function toolDecision(input,options={}){
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
-// than an existing one, it is given (a lost marker repeats a section; it never drops one).
-function onceGiven(input,stateDir){
+// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
+// call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
+// up the section.
+function onceGiven(input,stateDir,mark=true){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return ()=>true;
- return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,`once-${id}`,input?.agent_id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+ const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
+ if(!mark)return id=>!fs.existsSync(at(id));
+ return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
 const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
-function operationText(input,options){
- const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir())};
+function operationText(input,options,mark=true){
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
@@ -173,9 +177,10 @@ function operationText(input,options){
 // gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR creation or a
 // `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
 // same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
+// An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- const merge=d?.decision==='deny'?'':operationText(input,options);
+ const merge=d?.decision==='deny'?'':operationText(input,options,!d);
  if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
  const output=editContext(input,options).output;
  if(!merge)return output;

@@ -137,10 +137,14 @@ test('a host-session launch gets the review request once per session and the rou
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
  for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
   'node bin/asc-v05.mjs host-session codex /w','nohup node --no-warnings /p/bin/asc-v05.mjs host-session claude /w &','npx agent-skill-chain host-session claude /w',
-  'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain -- host-session claude /w',
+  'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain host-session claude /w',
+  'node --import tsx bin/asc-v05.mjs host-session claude /w','node --import=tsx bin/asc-v05.mjs host-session claude /w',
+  'npm exec --package agent-skill-chain -- asc-v05 host-session claude /w','npm exec --package=agent-skill-chain -- asc-v05 host-session claude /w',
   'npm x asc-v05 host-session codex /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
  for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
-  'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi'])assert.deepEqual(g(c),[],c);
+  'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi',
+  // npm passes a `--` after the bin to it: the CLI's command is then `--`, not host-session.
+  'npm exec --yes -- agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
  assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
@@ -166,6 +170,10 @@ test('the submission and review sections are whole blocks under the cap',()=>{
  assert.equal(blockText(fenced,'intro'),'intro:\n```sh\n- not an item\n\nlead x\n```');
  assert.equal(blockText(fenced,'lead x'),null);assert.equal(blockText(fenced,'next'),'next');
  assert.equal(blockText('a\n\n```\nopen','a'),null);
+ // A fence closes only on a line of the same character, at least as long, with nothing after it.
+ assert.equal(blockText('intro:\n\n````md\n```js\nx\n```\n````\n\nnext','intro'),'intro:\n````md\n```js\nx\n```\n````');
+ assert.equal(blockText('intro:\n\n~~~\n```\n~~~~~\n\nnext','intro'),'intro:\n~~~\n```\n~~~~~');
+ assert.equal(blockText('a\n\n````\n```\n``` x','a'),null);
  assert.equal(blockText('- top\n  - child\n\n    more\n- other','top'),'- top\n  - child\n\n    more');
 });
 
@@ -180,6 +188,13 @@ test('hook: creation and launch sections join the edit guidance; the request onc
  assert(!again.includes('依頼文には次を含める。')&&again.includes(REVIEW_LAUNCH_SECTIONS.map(id)[1]),'the request once per session; the routes each time');
  // Another session gets the request again.
  assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes('依頼文には次を含める。'));
+ // An asked call carries the request without using it up (refused, it reaches no one): the next launch still gets it.
+ const askedLaunch=c=>JSON.parse(preToolUse({...call(c),session_id:'ask'},o)).hookSpecificOutput;
+ for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes('依頼文には次を含める。'),String(i));}
+ assert(askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ assert(!askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ // Given already, an asked call does not repeat it.
+ assert(!askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext.includes('依頼文には次を含める。'));
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c='gh pr create --draft -t x -b y';

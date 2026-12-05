@@ -41,7 +41,7 @@ test('outside Git it says so instead of failing',t=>{
 
 test('hook mode takes cwd from the Host input JSON and never fails the hook',t=>{
  const {work}=repository(t);
- const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli)});
+ const hook=input=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',input,cwd:path.dirname(cli),env:{...process.env,ASC_RESUME_RULES:'1'}});
  for(const source of ['compact','clear']){
   const r=hook(JSON.stringify({session_id:'s',hook_event_name:'SessionStart',source,cwd:work}));
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/docs\/42-sample/);
