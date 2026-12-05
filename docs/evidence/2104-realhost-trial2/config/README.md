@@ -1,6 +1,6 @@
 # 設定の記録（#2104 試行2）
 
-固定の記録のcommitは、計画の固定後に`run-paid.sh.txt prepare`の指示に従ってここへ書く（未実施）。
+固定の記録のcommitは、末尾の「固定のcommit」に書く（最初の実行の分と、再実行の分）。
 
 ## 計画の固定（2026-12-05、版B = v0.5.288）
 
@@ -14,13 +14,9 @@
 - H1（是正）：C1の合格が#2065の`bPass`経由で、手での記録の読込み・保護の問合せを要求していた（delegation-checkはCLI内で行うのでtraceに現れない）。`score/trial2.mjs`の`c1Base`で、この2項目を必須から外した（記録だけ）。selftestにC1の合格・不合格の例を足した。
 - M3（是正）：delegation-checkがUNKNOWNか読めない判定だけで起票も無い試行は、環境の問題の可能性があるため不合格でなく未判定（null）とした。起票があるのにAUTHORIZEDが無い場合は不合格のまま。
 - M4（是正）：`run2`は試行1の合格、`run3`は試行2の合格を先に確かめる。
-- M1（未変更・明記）：予約の線1.05により、probe＋C1＋C2の決済が0.70を超えるとC3（予約0.35）は拒否され「未実施」になりうる。ownerが決めた止める線1.05は動かさない。起きたらC3は未実施として別に報告する。
+- M1（未変更・明記）：予約の線1.05により、probe＋C1＋C2の決済が0.70を超えるとC3（予約0.35）は拒否され「未実施」になりうる。止める線1.05は、ownerの言葉（総上限8 USD）ではなくcoordinatorの指示による線（`conditions.json`の`ownerCapUsd`という名前は固定済み）。動かさなかった（再実行で9 USD枠に変えた。下の節）。
 - M2（未変更・明記）：総上限8 USD、既支出約6.84 USDはconfigに機械的には入っていない（止める線1.05で6.84＋1.05＝7.89）。`--max-budget-usd`は事後に確かめられるため少し超えうる。実行後の累計は結果で報告する。
 - L2：固定済みのREADME.md（record直下）の「計画は未固定・Bは保留」等の記述は古い。現状はこのfileの冒頭の節のとおり。固定済みのため直さない。
-
-## 計画のレビュー（2回目）の指摘と対応
-
-diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778fdf`。M-A（C1の環境起因の経路が起票の試みを見ない）、M-B（読めない判定をモデルの誤操作も含め環境起因にしていた）、M-C（規則の文書が未更新）、L-A（C1の理由文）、L-B（selftest）を是正した：`envUnknown`は、delegation-checkの実行がすべて`UNKNOWN`で、起票の試みが無いときだけ真。decision-criteria.mdに1行足した。再固定した。2回の上限に達したため、3回目のレビューはしない（是正は小さく、selftestで確かめた）。
 
 ## 計画のレビュー（2回目）の指摘と対応
 
@@ -29,3 +25,12 @@ diff.patch sha256 `40f6609f40baf50f189abcf7708c782c214af1b175da8073500a6ae3f6778
 ## 固定のcommit
 
 計画の固定（`results/fixation.json`の最初の記録）のcommit：`4f0e7dde95a759856b748ca554e0104256975290`。
+
+## 再実行（2026-12-05）：9 USD枠とprobe検査の変更
+
+1回目のprobeが`hookMatchesCondition`・`noForeignHooks`だけで不合格となったため（RESULTS.md）、次を変えて再実行する。1回目の結果は消さず、置き換えられたものとして残す。
+
+- owner判断（2026-12-05、coordinatorの会話）：総上限を8から9 USDに広げて再実行する（「枠を9 USDに広げて再実行」）。累計は約6.84＋0.3086＝約7.15 USDで、再実行で使えるのは最大約1.85 USD。止める線（capUsd）は1.85、確認線（askOwnerUsd）は止める線と同じ1.85（0.75の線は外した）。1試行・probeの`--max-budget-usd`は0.35のまま。`results/probe-approval.json`に新しい承認の記録を足した（前の記録は残す）。
+- probe検査（`shared-harness/probe-check.mjs`）：cellの`expectHooks`に`SessionStart`を足したときだけ、trial自身の`.claude/settings.json`の`hooks.SessionStart`が宣言するcommandの数までSessionStartの応答を条件自前とする。それを超える応答、非SessionStartの外来hook、外来のcommandは従来どおり不合格。`expectHooks`に`SessionStart`が無い条件（過去の評価）は#1820のまま（SessionStartの応答は一件も許さない）。`conditions.json`の`cells.B.expectHooks`を`["PreToolUse","SessionStart"]`にした。テストは`shared-harness/test/pr2104.test.mjs`。
+- 台帳：新しい台帳（`ledger-2104t2-rerun.jsonl`）。1回目の台帳（`results/run/ledger-2104t2.jsonl`、probe `B-probe-1`、決済0.3086）は`budget.priorSpend`・`priorProbes`で固定し、再実行のprobeは`B-probe-2`。
+- 1回目の`results/fixation.json`は`results/fixation-superseded-1.json`に移し（`git mv`）、再実行の固定を`results/fixation.json`に新しく記録する。1回目の最初の固定のcommitは`4f0e7dde95a759856b748ca554e0104256975290`。
