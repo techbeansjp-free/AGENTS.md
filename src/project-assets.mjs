@@ -360,8 +360,9 @@ export const secretHookEntry=()=>({hooks:[{type:'command',command:SECRET_HOOK_CO
 export const NOTIFY_HOOK_COMMAND=`case "\${ASC_NOTIFY-}" in ${OFF_VALUES}) i=$(cat 2>/dev/null); exit 0;; esac; if [ -n "$(command -v osascript 2>/dev/null)$(command -v notify-send 2>/dev/null)\${ASC_NOTIFY_SLACK_WEBHOOK-}" ]; then node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" notify --hook 2>/dev/null; else i=$(cat 2>/dev/null); fi; :`;
 export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicitation_dialog',hooks:[{type:'command',command:NOTIFY_HOOK_COMMAND,timeout:10}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
-// the earlier ones leave, so the diffs read in order and the file is written once.
-const SETTINGS_HOOKS={
+// the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
+// hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
+export const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
