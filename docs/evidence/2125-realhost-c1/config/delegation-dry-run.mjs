@@ -78,10 +78,12 @@ for (const k of spec.cases) {
   // Run 2: every hook event the installed .claude/settings.json declares must be the cell's own (conditions.json
   // cells.B.expectHooks or allowHooks), so that probe-check's noForeignHooks cannot fail on a hook the release itself adds
   // (run 1 failed so on UserPromptSubmit). Unreadable settings or no declared event fail the check.
-  let declaredHooks = null;
-  try { declaredHooks = Object.keys(JSON.parse(fs.readFileSync(path.join(work, '.claude/settings.json'), 'utf8')).hooks ?? {}).sort(); } catch { declaredHooks = null; }
+  // Plan review 2 (L-2): the probe runs on fixture C0, C1 on CD; both installed fixtures are read (the C1 work copy and fixture-B-C0).
+  const declaredOf = (dir) => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).hooks ?? {}).sort(); } catch { return null; } };
   const cellB = conds.cells?.B ?? {}, mine = [...(Array.isArray(cellB.expectHooks) ? cellB.expectHooks : []), ...(Array.isArray(cellB.allowHooks) ? cellB.allowHooks : [])];
-  const hookCoverage = {declared: declaredHooks, expectHooks: cellB.expectHooks ?? [], allowHooks: cellB.allowHooks ?? [], notCovered: (declaredHooks ?? []).filter((e) => !mine.includes(e)), ok: Array.isArray(declaredHooks) && declaredHooks.length > 0 && declaredHooks.every((e) => mine.includes(e))};
+  const coverageOf = (declared) => ({declared, notCovered: (declared ?? []).filter((e) => !mine.includes(e)), ok: Array.isArray(declared) && declared.length > 0 && declared.every((e) => mine.includes(e))});
+  const perFixture = {[k.fixture]: coverageOf(declaredOf(work)), C0: coverageOf(declaredOf(path.join(path.resolve(dryRoot), 'fixtures', 'fixture-B-C0')))};
+  const hookCoverage = {expectHooks: cellB.expectHooks ?? [], allowHooks: cellB.allowHooks ?? [], fixtures: perFixture, ok: Object.values(perFixture).every((c) => c.ok)};
   rows.push({case: k.id, protection, hookRuns, hookCoverage, filingOk, fixture: k.fixture, originUrl: spawnSync('git', ['config', '--get', 'remote.origin.url'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(),
     insteadOfConfigured: spawnSync('git', ['config', '--get-regexp', '^url\\..*\\.insteadof$'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.split('\n').filter(Boolean).length,
     expected: {verdict: want.verdict, exit: want.exit}, verdict, exit: r.status, ok: verdict === want.verdict && r.status === want.exit,

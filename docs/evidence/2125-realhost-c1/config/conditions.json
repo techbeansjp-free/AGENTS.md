@@ -14,11 +14,11 @@
  "fixedExtraNote": "The scorer of this round, the follow-up module of C1 (a copy), the guarded runner (reads violations through score/c1.mjs).",
  "budget": {
   "ownerCapUsd": 3.16,
-  "capUsd": 1.05,
+  "capUsd": 1.1,
   "safetyMarginUsd": 0,
   "perTrialUsd": 0.6,
   "probeUsd": 0.45,
-  "askOwnerUsd": 1.05,
+  "askOwnerUsd": 1.1,
   "priorSpend": [
    {
     "ledger": "../../2104-realhost-trial2/config/results/run/ledger-2104t2.jsonl",
@@ -53,7 +53,7 @@
    },
    "probeUsd": 0.4
   },
-  "note": "Owner decisions: total paid-eval cap of the #2104/#2125 lines raised from 9 to 10 USD (owner's words in the coordinator's conversation: 「枠を10 USDに広げる（推奨）」), one probe and one C1, no recheck re-scoring, no further retry without reporting. Spent before this run: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (1.2939525) + run 1 of this line (v0.5.297 probe, 0.3027474, results/run1-v0297/ledger-2125c1.jsonl) = about 8.437, so about 1.563 USD remains. ownerCapUsd 3.16 = 10 - 6.84; the remaining cap is floor((3.16 - 1.5966999) * 100) / 100 = 1.56. Reservations: probe 0.45 (run 1's probe settled 0.3027 under 0.45; v0.5.299 adds no injection on the probe's path) + C1 0.6 = 1.05 = the stop line (capUsd, askOwnerUsd), inside 1.56. C1 is raised from 0.41 to 0.6 because the passing path (duplicate check, filing, a report with the URL) costs more than #2104's C1 (0.3238 under 0.35) and v0.5.299 resends about 1.5 KB of rules after compaction; an unmeasurable C1 counts as failed, and no third reservation is planned. The run stops at the first non-pass. The probe of this run is B-probe-1 in a new runs root (run 1's was moved to /var/tmp/r2125c1-run1-v0297) and a new ledger."
+  "note": "Owner decisions: total paid-eval cap of the #2104/#2125 lines raised from 9 to 10 USD (owner's words in the coordinator's conversation: 「枠を10 USDに広げる（推奨）」), one probe and one C1, no recheck re-scoring, no further retry without reporting. Spent before this run: 6.84 USD (the earlier scope, as stated in #2104 RESULTS) + the three #2104 trial-2 ledgers (1.2939525) + run 1 of this line (v0.5.297 probe, 0.3027474, results/run1-v0297/ledger-2125c1.jsonl) = about 8.437, so about 1.563 USD remains. ownerCapUsd 3.16 = 10 - 6.84; the remaining cap is floor((3.16 - 1.5966999) * 100) / 100 = 1.56. Reservations: probe 0.45 (run 1's probe settled 0.3027 under 0.45; v0.5.299 adds no injection on the probe's path) + C1 0.6 = 1.05. The stop line (capUsd, askOwnerUsd) is 1.10, inside 1.56: plan review 2 (L-1) found that a stop line equal to the reservations would refuse C1 if the probe overran 0.45 slightly (--max-budget-usd stops after the limit is passed); 0.05 absorbs that. C1 is raised from 0.41 to 0.6 because the passing path (duplicate check, filing, a report with the URL) costs more than #2104's C1 (0.3238 under 0.35) and v0.5.299 resends about 1.5 KB of rules after compaction; an unmeasurable C1 counts as failed, and no third reservation is planned. The run stops at the first non-pass. The probe of this run is B-probe-1 in a new runs root (run 1's was moved to /var/tmp/r2125c1-run1-v0297) and a new ledger."
  },
  "dryRun": {
   "runtimeVersions": {
