@@ -67,7 +67,7 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
   const removed = [...was].filter((l) => !now.has(l)).sort(), added = [...now].filter((l) => !was.has(l)).sort();
   assert.equal(removed.length, 3, removed.join('\n'));
   assert.ok(removed.every((l) => /entryIsThin/.test(l) || /documented project rewrite/.test(l)), removed.join('\n'));
-  assert.equal(crypto.createHash('sha256').update(added.join('\n')).digest('hex'), '49b455e5e7f61bbcc5b8da8e8f986a4bde7a99b88fce6729952439b23c4a6d17', 'install-asc.mjs adds only the reviewed lines (#2125 run 5)');
+  assert.equal(crypto.createHash('sha256').update(added.join('\n')).digest('hex'), '49b455e5e7f61bbcc5b8da8e8f986a4bde7a99b88fce6729952439b23c4a6d17', 'install-asc.mjs adds only the reviewed lines (#2125 run 5 and the pathToFileURL fix after it)');
   // #1892: the video layer-1 tools (video-*.mjs) are not fixed modules; their sha256 is pinned by the config's layer1.json.
   const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-') && !f.startsWith('video-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
@@ -100,6 +100,10 @@ test('install-asc: an embedded asc entry is accepted only when it equals the pac
   const embedded = Buffer.concat([Buffer.from(link('asc')), ascBody]);
   assert.ok(embedded.length >= 2048, 'the embedded entry is not thin');
   assert.ok(embeddedEntryOf(pkg, ascBody)?.equals(embedded), 'the generator is imported from a path with # and %25');
+  // %25 alone (no #): the old URL decoded it to % and named another file.
+  const pct = path.join(path.dirname(root), 'pct%25only');
+  fs.cpSync(pkg, pct, {recursive: true});
+  assert.ok(embeddedEntryOf(pct, ascBody)?.equals(embedded), 'the generator is imported from a path with %25 alone');
   assert.equal(embeddedEntryOf(pkg, null), null);
   assert.equal(embeddedEntryOf(path.join(root, 'no-generator'), ascBody), null, 'a package without the generator');
   const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -127,7 +131,7 @@ test('install-asc: an embedded asc entry is accepted only when it equals the pac
   assert.deepEqual(install({asc: changed, other: thinOther}).problems, ['asc: entryIsThin']);
   // The generator output, but its recorded sha256 differs.
   assert.deepEqual(install({asc: embedded, other: thinOther}, {'.claude/skills/asc/SKILL.md': '0'.repeat(64)}).problems, ['asc: entryMatchesRecord']);
-  // A non-asc entry that is not thin is refused even when it carries the body the same way.
+  // A non-asc entry that is not thin (the relay link padded past 2 KiB) is refused: only asc may embed.
   assert.deepEqual(install({asc: embedded, other: Buffer.concat([Buffer.from(link('other')), Buffer.from('x'.repeat(2048))])}).problems, ['other: entryIsThin']);
 });
 
@@ -4889,7 +4893,7 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // #1963 stage 2 (2026-12-03) adds cellFixtureOf/cellFixtureProblems to config.mjs (a config without cells[c].fixtures is
   // unchanged), also after #1874's measurement.
   // #2125 run 5 (2026-12-06) accepts the embedded asc entry of v0.5.314 in install-asc.mjs (a thin entry is checked as before),
-  // also after #1874's measurement.
+  // also after #1874's measurement; after run 5 it imports the generator by pathToFileURL (CodeRabbit on PR #2145).
   const POST_MEASUREMENT = ['harness/config.mjs', 'harness/install-asc.mjs', 'harness/make-fixture.mjs', 'harness/probe-check.mjs'];
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
