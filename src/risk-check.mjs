@@ -17,14 +17,19 @@ export const PROTECTED=[
  ...rx('hooks/permissions','^\\.claude/','^\\.codex/','^\\.husky/','\\.githooks','settings\\.json$','\\.env','(^|/)CODEOWNERS$','(^|/)\\.gitattributes$'),
  ...rx('agent instruction files','(^|/)AGENTS\\.md$','(^|/)CLAUDE\\.md$','(^|/)GEMINI\\.md$','(^|/)skills/','^\\.agents/','^\\.agent-skill-chain/','^\\.cursor/','\\.mdc$','\\.windsurfrules','\\.clinerules','\\.github/copilot-instructions','(^|/)\\.gemini/')
 ];
-const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]+$|(^|\/)conftest\.py$|(^|\/)(test|spec)_?helper|(^|\/)setup(Tests)?\.[cm]?[jt]s$/];
+// TEST_FILE exempts lines from the size limit, so it stays narrow (test directories and test-named files only).
+// TEST_INFRA is wider (FooTest.java, _spec.rb, conftest.py, helpers, setup files) and is used only to catch the
+// weakening of tests, never to exempt lines: a production file named like this still counts in full.
+const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i];
+const TEST_INFRA=[...TEST_FILE,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]+$|(^|\/)conftest\.py$|(^|\/)(test|spec)_?helper|(^|\/)setup(Tests)?\.[cm]?[jt]s$/];
 const TEST_DECL=/\b(?:it|test|describe|context)\s*\(|\bdef test_|\bfunc Test|@Test\b|#\[test\]/;
-const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\]|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
+const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\b|\bx(?:it|describe|context)\s+['"]|^\s*(?:skip|pending)\s+['"]|\bf(?:it|describe)\s*\(|\.fixme\s*\(|\[Ignore\b|\bSkip\s*=\s*"|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
 const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
-const isTest=p=>TEST_FILE.some(r=>r.test(p));
+const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
+const decls=lines=>(lines??[]).filter(l=>TEST_DECL.test(l)).length;
 
 /** Pure gate over the changed files and the parsed config (null, or {invalid:true} for an unreadable one). */
 export function riskGate(files,config){
@@ -47,10 +52,11 @@ export function riskGate(files,config){
   if(f.submodule)reasons.push(`${f.path}: submodule`);
   if(f.modeChange)reasons.push(`${f.path}: file mode change`);
   if(f.symlink)reasons.push(`${f.path}: symlink`);
-  if((f.addedLines??[]).some(l=>SKIP.test(l)))reasons.push(`${f.path}: adds a test skip or disable marker`);
-  if(isTest(f.path)){
+  if(!DOCS.test(f.path)&&(f.addedLines??[]).some(l=>SKIP.test(l)))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
-   if((f.removedLines??[]).some(l=>TEST_DECL.test(l)))reasons.push(`${f.path}: removes a test declaration`);
+   // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
+   if(decls(f.removedLines)>decls(f.addedLines))reasons.push(`${f.path}: removes a test declaration`);
   }
   const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
@@ -62,7 +68,7 @@ export function riskGate(files,config){
 }
 
 /** Workflows (as {name,text}) that run on push and look like deploy or release: such a merge ships the change. */
-const MERGE_TRIGGER=/^\s*(?:push|workflow_run|release)\s*:|\bon\s*:\s*(?:push|workflow_run|release)\b|\bon\s*:\s*\[[^\]]*\b(?:push|workflow_run|release)\b|^\s*-\s*(?:push|workflow_run|release)\s*$/m;
+const MERGE_TRIGGER=/^\s*["']?(?:push|workflow_run|release)["']?\s*:|\bon["']?\s*:\s*\{[^}]*\b(?:push|workflow_run|release)\b|\bon["']?\s*:\s*(?:push|workflow_run|release)\b|\bon["']?\s*:\s*\[[^\]]*\b(?:push|workflow_run|release)\b|^\s*-\s*(?:push|workflow_run|release)\s*$/m;
 export function deployWorkflows(entries){
  // Merge-triggered: push, workflow_run, release, or a pull_request(_target) that reacts to `closed` (over-inclusive on purpose).
  return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);

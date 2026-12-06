@@ -39,4 +39,4 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 ## merge
 
-`merge-check`には`--reviewed`の代わりに`--light`を付ける。`merge-check`は、PRのHEADの差分とbaseの設定で、軽い道を機械で判定し直す。Agentの申告は使わない。判定が`normal`なら、独立レビューを行ってから`--reviewed`でやり直す。その他のmergeの手順と許可の照合は、[許可されたmerge](merge-grant.md#許可されたmergeの直前)のとおりである。
+`merge-check`には`--reviewed`の代わりに`--light`を付ける。`merge-check`は、PRのHEADの差分とbaseの設定で、軽い道を機械で判定し直す。Agentの申告は使わない。GitHubのAPIにはfileのmodeが無いため、`merge-check`は内容の変更と同時のmodeの変更を見られない（`risk-check`は見る）。判定が`normal`なら、独立レビューを行ってから`--reviewed`でやり直す。その他のmergeの手順と許可の照合は、[許可されたmerge](merge-grant.md#許可されたmergeの直前)のとおりである。

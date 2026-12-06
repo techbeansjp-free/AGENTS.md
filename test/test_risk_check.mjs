@@ -149,3 +149,22 @@ test('risk-check CLI help and capabilities list it',()=>{
  assert.match(spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,/risk-check <worktree> --base/);
  assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('risk-check'));
 });
+
+test('re-review: test-like production names count their lines; editing a test line is not a removed test; new skip forms; docs keep .only',()=>{
+ for(const p of ['src/setup.mjs','src/ProductSpec.ts','src/AppTest.java']){
+  const r=riskGate([file(p,{additions:500,deletions:0})],CFG);assert.equal(r.path,'normal');assert(has(r,/500 non-test lines/),p);
+ }
+ const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
+ assert.equal(edit.path,'light',edit.reasons.join(';'));
+ const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
+ assert(has(gone,/removes a test declaration/));
+ const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);
+ assert(has(gone2,/removes more test lines/));
+ for(const l of ['#[ignore = "flaky"]','xit "works" do','  skip "later"','  pending "x"','fit(\'a\',()=>{})','fdescribe(\'a\',()=>{})','test.fixme(\'a\',()=>{})','[Ignore]','[Fact(Skip = "x")]'])
+  assert(has(riskGate([file('src/a.rb',{addedLines:[l]})],CFG),/skip or disable/),l);
+ assert.equal(riskGate([file('docs/a.md',{addedLines:['use `.only` and todo: later']})],{enabled:true}).path,'light');
+});
+
+test('re-review: deploy triggers in flow and quoted forms',()=>{
+ assert.deepEqual(deployWorkflows([{name:'a.yml',text:'on: {push: {branches: [main]}}\njobs: {d: {steps: [{run: npm publish}]}}'},{name:'b.yml',text:'"on":\n  "push":\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh'}]),['a.yml','b.yml']);
+});

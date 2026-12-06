@@ -213,8 +213,8 @@ const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
- // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files,
- // and more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
+ // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files;
+ // per_page=100 and 100 or more files fail here; more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
  const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
  if(!Array.isArray(cmp.files)||cmp.files.length>=100)throw Error(`compare ${base}...${head} lists no files or reached the page limit`);
  // The compare API has no file mode. A change without changed lines (a mode-only change) is not light, and each file
