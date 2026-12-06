@@ -3,7 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences} from '../src/merge-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
-const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40);
+const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40),MB='e'.repeat(40);
 const GRANT='2026-11-27T10:00:00+09:00';
 
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
@@ -43,6 +43,19 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  // Git trees of the light world: sha `T<H|B>x<hex dir>` lists the files of that rev (head, or the base minus added files) one level down.
+  if((m=/^repos\/o\/r\/git\/trees\/T([HB])x([0-9a-f]*)$/.exec(route))){
+   const rev=m[1]==='H'?'head':'base',dir=Buffer.from(m[2],'hex').toString(),seen=new Map();
+   for(const f of w.prFiles??[]){
+    if(rev==='head'?f.status==='removed':f.status==='added')continue;
+    const rest=dir?(f.filename.startsWith(dir+'/')?f.filename.slice(dir.length+1):null):f.filename;
+    if(rest===null)continue;
+    const [seg,...more]=rest.split('/');
+    seen.set(seg,more.length?{path:seg,type:'tree',mode:'040000',sha:`T${m[1]}x${Buffer.from(dir?`${dir}/${seg}`:seg).toString('hex')}`}:{path:seg,type:'blob',mode:w.modes?.[rev]?.[f.filename]??'100644',sha:'e'.repeat(40)});
+   }
+   const tree=[...seen.values()];
+   return ok({truncated:w.truncatedTrees??false,tree:w.truncatedTrees?tree.slice(0,0):tree});
+  }
   if((m=/^repos\/o\/r\/git\/trees\/(\w+)$/.exec(route)))return ok(w.trees?.[m[1]]??{truncated:false,tree:[]});
   if(route==='search/issues'){const items=w.search;return ok({total_count:w.searchTotal??items.length,incomplete_results:w.incomplete??false,items:slice(items)});}
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
@@ -52,8 +65,14 @@ function runner(w,log=[]){
   const onBase=query==='ref=main';
   if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return !onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
-  // A changed file is read at the PR HEAD for its type (regular file, symlink, submodule).
-  if(query===`ref=${HEAD}`&&(m=/^repos\/o\/r\/contents\/(.+)$/.exec(route)))return (w.prFiles??[]).some(f=>f.filename===decodeURIComponent(m[1]))?ok({type:w.headTypes?.[decodeURIComponent(m[1])]??'file',path:decodeURIComponent(m[1])}):{status:1,stdout:'',stderr:'HTTP 404'};
+  // A changed file's text at ?ref=<head> or ?ref=<merge base> (never the base tip; absent at the base for an added file: 404; w.big gives an unreadable >1MB answer).
+  const onOld=query===`ref=${MB}`;
+  if((query===`ref=${HEAD}`||onOld)&&(m=/^repos\/o\/r\/contents\/(.+)$/.exec(route))&&!/^\.(github|agent-skill-chain)\//.test(decodeURIComponent(m[1]))){
+   const p=decodeURIComponent(m[1]),rev=onOld?'base':'head',f=(w.prFiles??[]).find(f=>f.filename===p);
+   const text=w.texts?.[rev]?.[p]??(!f||(onOld?f.status==='added':f.status==='removed')?null:rev==='head'?'x\n':'y\n');
+   if(text===null)return {status:1,stdout:'',stderr:'HTTP 404'};
+   return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
+  }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
@@ -312,7 +331,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(exec.status,1);
 });
 
-const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',files:w.prFiles};w.lightConfig=config;return w;};
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
 test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
@@ -360,13 +379,35 @@ test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',
  assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
 });
 
-test('--light fails for a symlink or a submodule at the HEAD and for a change without changed lines (mode only)',()=>{
- for(const [type,re] of [['symlink',/symlink/],['submodule',/submodule/]]){
-  const w=lightWorld([['src/a.mjs']]);w.headTypes={'src/a.mjs':type};
-  const r=mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}});
-  assert.equal(r.items.find(i=>i.name==='lightPath').status,'fail');assert.match(r.items.find(i=>i.name==='lightPath').detail,re);
+const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
+test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{
+ for(const [mode,re] of [['120000',/symlink/],['160000',/submodule/]]){
+  const w=lightWorld([['src/a.mjs']]);w.modes={head:{'src/a.mjs':mode}};
+  assert.match(lightDetail(w),re);
  }
+ // nested path, walked through sub trees by sha
+ const n=lightWorld([['src/deep/a.mjs']]);n.modes={head:{'src/deep/a.mjs':'120000'}};assert.match(lightDetail(n),/symlink/);
+ assert.equal(status(light(lightWorld([['src/deep/a.mjs']])),'lightPath'),'pass');
+ // a mode change together with a content change is seen through the base mode
+ const m=lightWorld([['bin/run.sh']]);m.modes={head:{'bin/run.sh':'100755'}};assert.match(lightDetail(m),/mode change/);
+ // a truncated tree that lacks the entry fails closed
+ const t=lightWorld([['src/a.mjs']]);t.truncatedTrees=true;assert.match(lightDetail(t),/truncated/);
  const w=lightWorld([['bin/run.sh','']]);w.prFiles[0].changes=0;w.prFiles[0].additions=0;delete w.prFiles[0].patch;
- const r=mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}});
- assert.equal(r.items.find(i=>i.name==='lightPath').status,'fail');assert.match(r.items.find(i=>i.name==='lightPath').detail,/mode/);
+ assert.match(lightDetail(w),/mode/);
+});
+
+test('--light checks every file up to the configured maxFiles and reads the config first',()=>{
+ const w=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
+ w.modes={head:{'src/d.mjs':'120000'}};assert.match(lightDetail(w),/src\/d\.mjs: symlink/);
+ const v=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
+});
+
+test('--light sees a multi-line skip change of only the value line, and a removed declaration with no net lines',()=>{
+ const w=lightWorld([['src/a.mjs','-  false\n+  true']]);w.texts={base:{'src/a.mjs':'x({\n skip:\n  false\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  true\n})\n'}};
+ assert.match(lightDetail(w),/skip or disable/);
+ const ok=lightWorld([['src/a.mjs','-  true\n+  false']]);ok.texts={base:{'src/a.mjs':'x({\n skip:\n  true\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  false\n})\n'}};
+ assert.equal(status(light(ok),'lightPath'),'pass');
+ const d=lightWorld([['test/a.test.mjs','+// c']]);d.texts={base:{'test/a.test.mjs':"it('a',()=>{});\nit('b',()=>{});\n"},head:{'test/a.test.mjs':"it('a',()=>{});\n// c\n"}};
+ assert.match(lightDetail(d),/removes a test declaration/);
+ const big=lightWorld([['src/a.mjs']]);big.big='src/a.mjs';assert.match(lightDetail(big),/unreadable/);
 });

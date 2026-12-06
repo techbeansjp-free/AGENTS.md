@@ -31,6 +31,12 @@ const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
+// Whole-file counts (new minus old) catch what the added lines hide: `skip:\n false` -> `skip:\n true` changes one line only.
+const SKIP_G=new RegExp(SKIP.source,'gm'),joined=t=>t.replace(/([:(=,])\s*\n\s*/g,'$1 ');
+export function textDeltas(oldText,newText){
+ const n=t=>(joined(t).match(SKIP_G)??[]).length,d=t=>decls(t.split('\n'));
+ return {skipDelta:n(newText)-n(oldText),declDelta:d(newText)-d(oldText)};
+}
 
 /** Pure gate over the changed files and the parsed config (null, or {invalid:true} for an unreadable one). */
 export function riskGate(files,config){
@@ -53,11 +59,12 @@ export function riskGate(files,config){
   if(f.submodule)reasons.push(`${f.path}: submodule`);
   if(f.modeChange)reasons.push(`${f.path}: file mode change`);
   if(f.symlink)reasons.push(`${f.path}: symlink`);
-  if(!DOCS.test(f.path)&&(f.addedLines??[]).some(l=>SKIP.test(l)))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
+  if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
-   if(decls(f.removedLines)>decls(f.addedLines))reasons.push(`${f.path}: removes a test declaration`);
+   if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
   }
   const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
@@ -86,6 +93,8 @@ const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
 /** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks. */
 export function localFiles(worktree,base){
  const mb=mergeBaseOf(worktree,base),files=new Map();
+ // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
+ const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
  const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,'HEAD']).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
@@ -93,7 +102,7 @@ export function localFiles(worktree,base){
  }
  const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,'HEAD']).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
-  const [a,d,p]=nu[i++].split('\t');let path=p;
+  const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
   const f=files.get(path);if(!f)continue;
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
@@ -108,8 +117,10 @@ export function localFiles(worktree,base){
  }
  for(const f of files.values()){
   if(f.binary||f.submodule||f.status==='removed')continue;
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',f.path]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const plain=f.status==='added'||f.status==='modified';
+  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
+  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`HEAD:${f.path}`])));
  }
  return [...files.values()];
 }
@@ -145,6 +156,10 @@ export function riskCheck(worktree,base){
   if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`})`);
+   else{
+    const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
+    if(!h.ok||!s.ok||h.out.trim()!==out.head||s.out.trim())out.reasons.push('testCommand changed the worktree; review, commit and run risk-check again');
+   }
   }
  }catch(error){out.reasons.push(error.message);}
  out.path=out.reasons.length?'normal':'light';

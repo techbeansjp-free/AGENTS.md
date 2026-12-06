@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {riskGate,riskCheck,localConfig,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+import {riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -172,4 +172,25 @@ test('re-review: deploy triggers in flow and quoted forms',()=>{
 test('re-review 2: a comment does not replace a removed declaration; nested flow triggers are seen',()=>{
  assert(has(riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:["// test('a',()=>{});"]})],CFG),/removes a test declaration/));
  assert.deepEqual(deployWorkflows([{name:'c.yml',text:'on: {pull_request: {branches: [main]}, push: {branches: [main]}}\njobs: {d: {steps: [{run: ./deploy.sh}]}}'}]),['c.yml']);
+});
+
+test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdirectory runs, testCommand side effects',()=>{
+ assert(has(riskGate([file('src/a.mjs',{skipDelta:1})],CFG),/skip or disable/));
+ assert(has(riskGate([file('test/a.test.mjs',{declDelta:-1})],CFG),/removes a test declaration/));
+ assert.equal(riskGate([file('src/a.mjs',{skipDelta:0,declDelta:0})],CFG).path,'light');
+ assert(has(riskGate([file('src/a.mjs',{unreadable:'unreadable at the HEAD (x)'})],CFG),/src\/a\.mjs: unreadable/));
+ assert.deepEqual(textDeltas('x({\n skip:\n  false\n})\n','x({\n skip:\n  true\n})\n'),{skipDelta:1,declDelta:0});
+ // value-line-only skip change: one added and one removed line, no marker on the added line itself
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','x({\n skip:\n  false\n})\n');},r=>{r.put('src/a.mjs','x({\n skip:\n  true\n})\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/adds a test skip/));});
+ // a path with a tab keeps additions/deletions
+ withRepo(enable(),r=>{r.put('src/a\tb.mjs','1\n2\n');r.commit('c');},r=>{
+  const f=localFiles(r.dir,'main');assert.equal(f[0].path,'src/a\tb.mjs');assert.equal(f[0].additions,2);
+ });
+ // from a subdirectory, a same-count it( -> it.skip( change is still seen
+ withRepo(r=>{enable()(r);r.put('src/sub/a.mjs',"it('a',()=>{})\n");},r=>{r.put('src/sub/a.mjs',"it.skip('a',()=>{})\n");r.commit('c');},r=>{
+  const sub=path.join(r.dir,'src/sub'),f=localFiles(sub,'main')[0];assert.deepEqual(f.addedLines,["it.skip('a',()=>{})"]);const o=riskCheck(sub,'main');assert.equal(o.path,'normal');assert(has(o,/adds a test skip/),o.reasons.join(';'));
+ });
+ // a testCommand that dirties the tree, or commits, is normal
+ for(const code of ["require('fs').writeFileSync('junk.txt','x')","require('child_process').execSync('git commit -q --allow-empty -m x')"])
+  withRepo(enable({enabled:true,testCommand:['node','-e',code]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand changed the worktree/),o.reasons.join(';'));});
 });

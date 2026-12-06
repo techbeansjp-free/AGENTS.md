@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textDeltas} from './risk-check.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -208,6 +208,27 @@ function checkReviewed(gh,repo,head,reviewed,base){
 
 const GH_STATUS={added:'added',modified:'modified',removed:'removed',renamed:'renamed',copied:'copied'};
 function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/404/.test(error.message))return null;throw error;}}
+const enc=p=>p.split('/').map(encodeURIComponent).join('/');
+/** The Git mode of a path in a commit's tree, walked one level at a time; a missing entry or a truncated tree is unreadable. */
+function treeMode(gh,repo,root,path){
+ let sha=root;
+ if(!sha)return {why:'the commit tree is unreadable'};
+ const segs=path.split('/');
+ for(const [i,seg] of segs.entries()){
+  const t=gh(['api',`repos/${repo}/git/trees/${sha}`]),e=Array.isArray(t.tree)?t.tree.find(e=>e.path===seg):null;
+  if(!e)return {why:t.truncated?'its tree is truncated':'no tree entry (treated as unreadable)'};
+  if(i===segs.length-1)return typeof e.mode==='string'&&e.mode?{mode:e.mode}:{why:'tree entry has no mode'};
+  if(e.type!=='tree'||!e.sha)return {why:'a path segment is not a directory'};
+  sha=e.sha;
+ }
+}
+/** A file's text at a ref: '' when absent (404), null when it cannot be read (empty content for a non-empty file). */
+function fileText(gh,repo,path,ref){
+ const r=contents(gh,`repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`);
+ if(!r)return '';
+ if(Array.isArray(r)||typeof r.content!=='string'||(!r.content&&r.size!==0))return null;
+ return decode(r);
+}
 const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
 
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
@@ -217,16 +238,31 @@ function checkLight(gh,repo,head,base){
  // per_page=100 and 100 or more files fail here; more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
  const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
  if(!Array.isArray(cmp.files)||cmp.files.length>=100)throw Error(`compare ${base}...${head} lists no files or reached the page limit`);
- // The compare API has no file mode. A change without changed lines (a mode-only change) is not light, and each file
- // of a small change is read at the HEAD for its type (symlink, submodule) when the list is small enough to be light.
+ // The old side of the PR's diff is the merge base, not the base tip (a later base change must not hide or add a delta).
+ const mb=cmp.merge_base_commit?.sha;if(!/^[0-9a-f]{40}$/.test(mb??''))throw Error(`compare ${base}...${head} gives no merge base`);
+ // The compare API has no file mode. A change without changed lines is a mode-only change (not light); a small change
+ // is read through Git tree modes at the HEAD and at the base (a Contents API type follows symlinks, so it cannot be used).
  const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
- if(files.length<=3)for(const f of files.filter(f=>f.status!=='removed')){
-  const at=contents(gh,`repos/${repo}/contents/${f.path.split('/').map(encodeURIComponent).join('/')}?ref=${head}`);
-  if(at?.type==='submodule')f.submodule=true;else if(!at||Array.isArray(at)||at.type!=='file')f.symlink=true;
- }
  let config=null;
  const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
  if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
+ // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked.
+ const maxFiles=Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3;
+ if(files.length<=maxFiles){
+  const trees=new Map(),treeOf=rev=>{if(!trees.has(rev))trees.set(rev,gh(['api',`repos/${repo}/commits/${encodeURIComponent(rev)}`]).commit?.tree?.sha??null);return trees.get(rev);};
+  for(const f of files.filter(f=>f.status!=='removed')){
+   const at=treeMode(gh,repo,treeOf(head),f.path);
+   if(!at.mode)f.unreadable=`unreadable at the HEAD (${at.why})`;
+   else if(at.mode==='160000')f.submodule=true;else if(at.mode==='120000')f.symlink=true;
+   if(f.status==='modified'){
+    const was=treeMode(gh,repo,treeOf(mb),f.path);
+    if(!was.mode)f.unreadable=`unreadable at the base (${was.why})`;else if(at.mode&&was.mode!==at.mode)f.modeChange=true;
+   }
+   if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
+   const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now));
+  }
+ }
  const gate=riskGate(files,config),reasons=[...gate.reasons];
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
