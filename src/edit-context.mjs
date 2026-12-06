@@ -166,10 +166,12 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
 const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
 const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
-// A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) after the start of a line or a
-// character no path part holds (a space, quote, bracket, asterisk...) and ends at request.md before a character no file
-// name continues with (a sentence's full stop may follow); it may hold spaces (/Users/Jane Doe/...), like host-session's
-// own check (prompt.includes(request)). Backslashes are read as slashes to find it, and the prompt's own text is checked.
+// A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
+// the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
+// character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
+// first, so a full path with non-ASCII directories (/tmp/会社/資料/request.md) is not crowded out by its suffixes; starts
+// after any other character no path part holds (a Japanese word) follow; it may hold spaces (/Users/Jane Doe/...), like
+// host-session's own check (prompt.includes(request)). Backslashes are read as slashes to find it, and the prompt's own text is checked.
 // Occurrences are read from the last (the path a parent writes after examples). Bounded: the first 64 KiB of the prompt,
 // 8 occurrences, 8 candidates each, 4096 characters back, and a regular status.json of at most 64 KiB that records this
 // request (the same text, the same path with either separator, or the same file through a link) as prepared.
@@ -177,16 +179,20 @@ const PROMPT_LIMIT=65536,OCCURRENCE_LIMIT=8,CANDIDATE_LIMIT=8,STATUS_LIMIT=65536
 const sameSeparators=p=>p.replaceAll('\\','/');
 export function requestCandidates(prompt){
  const raw=String(prompt??'').slice(0,PROMPT_LIMIT),text=sameSeparators(raw),found=[];
- const opens=i=>i<0||!/[\w./:-]/.test(text[i]);
+ const opens=i=>i<0||!/[\w./:-]/.test(text[i]),strictOpens=i=>i<0||/[\s"'`(（<「『【[*=、。,;：]/.test(text[i]);
  for(let at=text.lastIndexOf('/request.md'),seen=0;at>=0&&seen<OCCURRENCE_LIMIT;at=at?text.lastIndexOf('/request.md',at-1):-1){
   const end=at+'/request.md'.length;
-  if(/[\w/-]/.test(text[end]??'')||text[end]==='.'&&/\w/.test(text[end+1]??''))continue;
+  const next=text[end];
+  if(next!==undefined&&!/[\s"'`)）>」』】\]*,;:!?、。]/.test(next)&&!(next==='.'&&!/\w/.test(text[end+1]??'')))continue;
   seen++;
   const line=Math.max(text.lastIndexOf('\n',at)+1,at-PATH_LIMIT);
-  for(let p=at,n=0;p>=line&&n<CANDIDATE_LIMIT;p--){
-   if(text[p]!=='/')continue;
-   if(p>=2&&text[p-1]===':'&&/[A-Za-z]/.test(text[p-2])&&(p-2===line||opens(p-3))){found.push(raw.slice(p-2,end));n++;}
-   else if(p===line||opens(p-1)){found.push(raw.slice(p,end));n++;}
+  for(const open of [strictOpens,opens]){
+   for(let p=at,n=0;p>=line&&n<CANDIDATE_LIMIT;p--){
+    if(text[p]!=='/')continue;
+    const start=p>=2&&text[p-1]===':'&&/[A-Za-z]/.test(text[p-2])?p-2:p;
+    if(start===p&&text[p-1]===':')continue;
+    if((start===line||open(start-1))&&!found.includes(raw.slice(start,end))){found.push(raw.slice(start,end));n++;}
+   }
   }
  }
  return found;

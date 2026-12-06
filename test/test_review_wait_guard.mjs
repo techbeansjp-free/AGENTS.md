@@ -49,6 +49,10 @@ test('a prepared request.md passes in the forms a parent writes it (review M1: s
   assert.equal(decide(agent(prompt,fg)),null,prompt);
  }
  assert.equal(decide(agent(`Read ${req}x`,fg)).decision,'deny');
+ for(const tail of ['~','#1','+','$','@'])assert.equal(decide(agent(`Read ${req}${tail}`,fg)).decision,'deny',`request.md${tail} is another file`);
+ const deep=prepared(t,undefined,true,'会社/部門/案件/開発/環境/資料/レビュー/今回/結果');
+ assert.equal(decide(agent(deep,fg)),null,'a deep non-ASCII path alone');
+ assert.equal(decide(agent(`次を読む：${deep}`,fg)),null,'after a Japanese word and a colon');
  assert.equal(decide(agent(`Read ${req}/more`,fg)).decision,'deny');
 });
 
@@ -104,7 +108,7 @@ test('hook: the decision reaches the output through toolDecision and preToolUse'
  assert(DECISIONS.includes(reviewWaitDecision));
  const input=agent('x');
  assert.equal(toolDecision(input,{env:{}}).decision,'deny');
- const out=JSON.parse(preToolUse(input));
+ const out=JSON.parse(preToolUse(input,{decision:{env:{}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
  assert.equal(preToolUse(agent('x',{},'Agent','Explore')),'');
 });
