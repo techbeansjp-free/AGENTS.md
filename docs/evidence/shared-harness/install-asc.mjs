@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {adoptFromPlan} from './condition-i.mjs';
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -36,7 +37,7 @@ export function embeddedEntryOf(pkgDir, body) {
   const gen = path.join(pkgDir, 'src/project-assets.mjs');
   if (body === null || !fs.existsSync(gen)) return null;
   const code = "import fs from 'node:fs'; const m = await import(process.argv[1]); if (typeof m.embeddedAscEntry !== 'function') process.exit(3); const e = m.embeddedAscEntry(fs.readFileSync(0)); if (!e) process.exit(4); process.stdout.write(Buffer.from(e).toString('base64'));";
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL(`file://${gen}`).href], {input: body, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024});
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, pathToFileURL(gen).href], {input: body, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024});
   return r.status === 0 && r.stdout ? Buffer.from(r.stdout, 'base64') : null;
 }
 

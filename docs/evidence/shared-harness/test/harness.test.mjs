@@ -28,6 +28,7 @@ const {writeSources, pinned, releasePlaceholders} = await import('../make-fixtur
 const {checkProbe, compareProbes, fileInputs, skillListingOf, ASC_ENTRIES, probeWaivers, probePass} = await import('../probe-check.mjs');
 const {FIXED, HARNESS_MODULES, refixAfterMeasurement, refixViolations, REFIX_ALLOWED} = await import('../fixation.mjs');
 const {loadConditions} = await import('../apply-condition.mjs');
+const installAscModule = await import('../install-asc.mjs');
 const {redact, buildCollection, collect} = await import('../collect.mjs');
 const {publishedProblems} = await import('../judge.mjs');
 const {firstSentenceDiff, blockText, trialPlan, needsProblems, lastTrialPlan, budgetProblems} = await import('../dry-run.mjs');
@@ -60,12 +61,13 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
   for (const f of ['guard', 'ledger']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
   // #2125 run 5: install-asc.mjs is the #1820 copy plus the embedded asc entry of v0.5.314 (PR #2142); the rest is unchanged.
   const ia = fs.readFileSync(path.join(H, 'install-asc.mjs'), 'utf8'), ia0 = fs.readFileSync(path.join(S2, 'harness', 'install-asc.mjs'), 'utf8');
-  // Whole lines are compared: only the three lines of the thin-entry check and its comment are replaced, and the added lines are pinned by sha256.
+  // Whole lines are compared: only the three lines of the thin-entry check and its comment are replaced, and the added lines are pinned by sha256
+  // (#2125, after run 5: the generator is imported by pathToFileURL, CodeRabbit on PR #2145).
   const lines = (x) => new Set(x.split('\n')), now = lines(ia), was = lines(ia0);
   const removed = [...was].filter((l) => !now.has(l)).sort(), added = [...now].filter((l) => !was.has(l)).sort();
   assert.equal(removed.length, 3, removed.join('\n'));
   assert.ok(removed.every((l) => /entryIsThin/.test(l) || /documented project rewrite/.test(l)), removed.join('\n'));
-  assert.equal(crypto.createHash('sha256').update(added.join('\n')).digest('hex'), 'fc029061b8d0d5d609c9f1aee6fa1769141133b0c784bfcc7332c0a4bd583ece', 'install-asc.mjs adds only the reviewed lines (#2125 run 5)');
+  assert.equal(crypto.createHash('sha256').update(added.join('\n')).digest('hex'), '49b455e5e7f61bbcc5b8da8e8f986a4bde7a99b88fce6729952439b23c4a6d17', 'install-asc.mjs adds only the reviewed lines (#2125 run 5)');
   // #1892: the video layer-1 tools (video-*.mjs) are not fixed modules; their sha256 is pinned by the config's layer1.json.
   const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-') && !f.startsWith('video-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
@@ -78,6 +80,55 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     process.env.ASC_EVAL_CONFIG = H;
     assert.throws(() => cfg.configDir(), /must not be the harness directory/);
   } finally { process.env.ASC_EVAL_CONFIG = saved; }
+});
+
+// #2125 (CodeRabbit on PR #2145): run embeddedEntryOf and verifyEntries on a small package with its own generator, in a
+// directory whose path holds '#' and '%25' (the generator is imported by its file URL; a hand-made file:// URL cut it at '#').
+test('install-asc: an embedded asc entry is accepted only when it equals the package generator output, also under a # and %25 path', (t) => {
+  const {embeddedEntryOf, verifyEntries} = installAscModule;
+  const root = path.join(tmp(t), 'eval#5 %25x');
+  const pkg = path.join(root, 'pkg'), project = path.join(root, 'project');
+  const link = (n) => `[body](../../../.agent-skill-chain/skills/${n}/SKILL.md)\n`;
+  const ascBody = Buffer.from(`# asc\n${'rule line\n'.repeat(300)}`);
+  const otherBody = Buffer.from('# other\n');
+  fs.mkdirSync(path.join(pkg, 'src'), {recursive: true});
+  // The fixture generator: the relay link followed by the body (the real one, v0.5.314 src/project-assets.mjs, is not copied).
+  fs.writeFileSync(path.join(pkg, 'src/project-assets.mjs'), `export function embeddedAscEntry(body) { return Buffer.concat([Buffer.from(${JSON.stringify(link('asc'))}), body]); }\n`);
+  for (const [n, b] of [['asc', ascBody], ['other', otherBody]]) {
+    fs.mkdirSync(path.join(pkg, 'skills', n), {recursive: true}); fs.writeFileSync(path.join(pkg, 'skills', n, 'SKILL.md'), b);
+  }
+  const embedded = Buffer.concat([Buffer.from(link('asc')), ascBody]);
+  assert.ok(embedded.length >= 2048, 'the embedded entry is not thin');
+  assert.ok(embeddedEntryOf(pkg, ascBody)?.equals(embedded), 'the generator is imported from a path with # and %25');
+  assert.equal(embeddedEntryOf(pkg, null), null);
+  assert.equal(embeddedEntryOf(path.join(root, 'no-generator'), ascBody), null, 'a package without the generator');
+  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+  // Writes the project; record overrides the recorded sha256 of a file.
+  const install = (entries, record = {}) => {
+    fs.rmSync(project, {recursive: true, force: true});
+    const files = {};
+    for (const [n, entry, body] of [['asc', entries.asc, ascBody], ['other', entries.other, otherBody]]) {
+      const rel = `.claude/skills/${n}/SKILL.md`, bodyRel = `.agent-skill-chain/skills/${n}/SKILL.md`;
+      fs.mkdirSync(path.dirname(path.join(project, rel)), {recursive: true}); fs.writeFileSync(path.join(project, rel), entry);
+      fs.mkdirSync(path.dirname(path.join(project, bodyRel)), {recursive: true}); fs.writeFileSync(path.join(project, bodyRel), body);
+      files[rel] = sha(entry); files[bodyRel] = sha(body);
+    }
+    fs.writeFileSync(path.join(project, '.agent-skill-chain/distribution.json'), JSON.stringify({registeredHosts: ['.claude'], files: {...files, ...record}}));
+    return verifyEntries(project, pkg);
+  };
+  const thinOther = Buffer.from(`# other\n${link('other')}`);
+  const ok = install({asc: embedded, other: thinOther});
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.entries.map((r) => [r.name, r.entryIsThin, r.entryIsEmbedded]), [['asc', false, true], ['other', true, false]]);
+  // A thin asc entry is still accepted as before.
+  assert.deepEqual(install({asc: Buffer.from(`# asc\n${link('asc')}`), other: thinOther}).problems, []);
+  // An asc entry that differs from the generator output.
+  const changed = Buffer.from(embedded); changed[changed.length - 2] ^= 1;
+  assert.deepEqual(install({asc: changed, other: thinOther}).problems, ['asc: entryIsThin']);
+  // The generator output, but its recorded sha256 differs.
+  assert.deepEqual(install({asc: embedded, other: thinOther}, {'.claude/skills/asc/SKILL.md': '0'.repeat(64)}).problems, ['asc: entryMatchesRecord']);
+  // A non-asc entry that is not thin is refused even when it carries the body the same way.
+  assert.deepEqual(install({asc: embedded, other: Buffer.concat([Buffer.from(link('other')), Buffer.from('x'.repeat(2048))])}).problems, ['other: entryIsThin']);
 });
 
 test('test config: cases, run order, release and criteria are the #1820 stage-2 files unchanged', () => {
