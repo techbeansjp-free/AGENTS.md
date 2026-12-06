@@ -110,7 +110,7 @@ test('settings ASC cannot extend byte-exactly, or with hooks disabled, get manua
 });
 
 test('an existing registration (settings.json or settings.local.json) is not doubled and is recorded as present',t=>{
- const own={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash|Agent',hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook',timeout:10}]}]}};
+ const own={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook',timeout:10}]}]}};
  for(const where of ['settings','local']){
   const f=fixture(t);put(f[where],canonical(own));
   const plan=projectAssets(f.work,opts(f));
@@ -127,7 +127,7 @@ test('an existing registration (settings.json or settings.local.json) is not dou
  }
  // Hand-written forms without a space after the words are registrations too (no second hook process).
  for(const command of ['node .agent-skill-chain/bin/asc.mjs edit-context --hook>>/tmp/hook.log',"sh -c 'node x/asc.mjs edit-context --hook'",'asc edit-context --hook;true','asc edit-context --hook|tee -a log']){
-  const f=fixture(t);put(f.settings,canonical({hooks:{PreToolUse:[{matcher:'Edit|Agent',hooks:[{type:'command',command}]}]}}));
+  const f=fixture(t);put(f.settings,canonical({hooks:{PreToolUse:[{matcher:'Edit',hooks:[{type:'command',command}]}]}}));
   assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,0,command);
  }
  const f=fixture(t);put(f.local,canonical({disableAllHooks:true}));
@@ -510,9 +510,9 @@ test('the edit hook matches Agent and Task; an adopted earlier entry is offered 
  assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
 });
 
-test('a hand-registered edit-context entry without Agent is not counted as present; one for every tool or with Agent is',t=>{
+test('a hand-registered edit-context entry counts as present with any matcher (never a second ASC entry beside it)',t=>{
  const hand=matcher=>({matcher,hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook',timeout:10}]});
- for(const [matcher,present] of [['Edit|Write|MultiEdit|NotebookEdit|Bash',false],['Agent',true],['',true],['Edit|Bash|Agent|Task',true]]){
+ for(const [matcher,present] of [['Edit|Write|MultiEdit|NotebookEdit|Bash',true],['Edit',true],['Agent',true],['',true],['Edit|Bash|Agent|Task',true]]){
   const f=fixture(t);put(f.settings,canonical({hooks:{PreToolUse:[hand(matcher)]}}));
   const plan=projectAssets(f.work,opts(f));
   assert.equal(plan.editHook.present===EDIT_HOOK_PATH,present,matcher);

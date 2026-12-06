@@ -321,6 +321,8 @@ export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin
 // Agent (Task in older Claude Code) is matched for the refusal of an independent-review subagent that would run in the background (#2116).
 export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
 // The entry earlier releases added (without Agent|Task): an adopted project holding it byte for byte is offered the current one.
+// No tools on the hook: a hand-written entry without Agent still counts as present, so a second ASC entry (a second
+// hook process on every edit) is never added beside it; its owner adds Agent|Task by hand (USAGE).
 export const legacyEditHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
 // Post-edit spec check (#2097): the same treatment as the edit-time hook (shown first, --no-spec-hook declines it,
 // recorded once, uninstall removes it), as a PostToolUse entry in the same file. It never blocks; see src/spec-check.mjs.
@@ -383,7 +385,7 @@ export const delegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGA
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once.
 const SETTINGS_HOOKS={
- editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook',tools:['Agent']},
+ editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
  resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},

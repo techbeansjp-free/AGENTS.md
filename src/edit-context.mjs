@@ -164,15 +164,36 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
 // (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
-const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す。';
-const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。`;
-const REQUEST_PATH=/(?:^|[\s"'`(（<「])(\/[^\s"'`)）>」]*\/request\.md)(?![\w.\/-])/g;
+const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
+const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
+// A candidate is an absolute path that starts at a slash after the start of the prompt or a character no path part
+// holds (a space, quote, bracket, asterisk...) and ends at request.md before a character no file name continues with
+// (a sentence's full stop may follow); it may hold spaces (/Users/Jane Doe/...), like host-session's own check
+// (prompt.includes(request)). Bounded: the first 64 KiB of the prompt, 8 occurrences and 8 candidates, 4096 characters back, a regular status.json of at most
+// 64 KiB that records this request (the same path, or the same file through a link) as prepared.
+const PROMPT_LIMIT=65536,CANDIDATE_LIMIT=8,STATUS_LIMIT=65536,PATH_LIMIT=4096;
+function requestCandidates(prompt){
+ const text=String(prompt??'').slice(0,PROMPT_LIMIT),found=[];let seen=0;
+ for(let at=text.indexOf('/request.md');at>=0&&found.length<CANDIDATE_LIMIT;at=text.indexOf('/request.md',at+1)){
+  const end=at+'/request.md'.length;
+  if(/[\w\/-]/.test(text[end]??'')||text[end]==='.'&&/\w/.test(text[end+1]??''))continue;
+  if(++seen>CANDIDATE_LIMIT)break;
+  const line=Math.max(text.lastIndexOf('\n',at)+1,at-PATH_LIMIT);
+  for(let p=at;p>=line&&found.length<CANDIDATE_LIMIT;p--){
+   if(text[p]==='/'&&(p===line||!/[\w.\/-]/.test(text[p-1])))found.push(text.slice(p,end));
+  }
+ }
+ return found;
+}
 function preparedRequest(prompt){
- for(const m of String(prompt).matchAll(REQUEST_PATH)){
+ for(const request of requestCandidates(prompt)){
   try{
-   const s=JSON.parse(fs.readFileSync(path.join(path.dirname(m[1]),'status.json'),'utf8'));
-   if(s?.status==='prepared'&&(s.request===undefined||s.request===m[1]))return true;
-  }catch{/* not a prepared directory: try the next path */}
+   const file=path.join(path.dirname(request),'status.json'),st=fs.lstatSync(file);
+   if(!st.isFile()||st.size>STATUS_LIMIT)continue;
+   const s=JSON.parse(fs.readFileSync(file,'utf8'));
+   if(s?.status!=='prepared'||typeof s.request!=='string')continue;
+   if(s.request===request||fs.realpathSync(s.request)===fs.realpathSync(request))return true;
+  }catch{/* not a prepared directory: try the next candidate */}
  }
  return false;
 }

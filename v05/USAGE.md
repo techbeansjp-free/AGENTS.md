@@ -727,7 +727,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - `run_in_background: false`が無い。背景で起動すると、`claude -p`等の非対話の実行は、結果を待たずに終わる（実Hostの計測では、提出まで進めた9回すべてで、レビューの結果が回収されなかった）。
 - 依頼に、`host-session claude-subagent`で準備した`request.md`（同じdirectoryの`status.json`が`status: prepared`）の絶対pathが無い。
 
-他のサブエージェント（general-purpose・Explore等）の起動と、それ以外のtoolには何もしない。hookの入力が読めない等の失敗では拒否しない。`ASC_REVIEW_WAIT=0`（`off`・`false`・`no`）でこの判定だけを外せる。matcherに`Agent|Task`を足したため、Agent・Taskの呼出しごとにhookの起動の分の遅延が足される（macOSでの計測で約0.28秒）。既に導入した利用先では、`project-assets`の差分表示が、登録済みの1項目のmatcherの更新を`editHook`の`upgrade`として示す。`--no-edit-hook`で辞退でき、辞退は記録される。
+他のサブエージェント（general-purpose・Explore等）の起動と、それ以外のtoolには何もしない。hookの入力が読めない等の失敗では拒否しない。`ASC_REVIEW_WAIT=0`（`off`・`false`・`no`）でこの判定だけを外せる。matcherに`Agent|Task`を足したため、Agent・Taskの呼出しごとにhookの起動の分の遅延が足される（macOSでの計測で約0.28秒）。既に導入した利用先では、`project-assets`の差分表示が、登録済みの1項目のmatcherの更新を`editHook`の`upgrade`として示す。`--no-edit-hook`で辞退でき、辞退は記録される。手で登録した項目（配布記録が`present`）は、二重に起動しないようASCは足さず書き換えもしないため、この判定を使うならmatcherに`Agent|Task`を手で足す。
 
 ### 外部を変える操作を確認つきにする
 
