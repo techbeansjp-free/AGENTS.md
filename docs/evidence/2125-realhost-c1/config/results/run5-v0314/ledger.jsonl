@@ -1,0 +1,5 @@
+{"ledgerId":"4d19651f-788a-400a-8c14-976eecdf53ea","createdAt":"2026-12-05T19:42:14.944Z"}
+{"id":"63677c0e-e1f6-4005-a2c5-61a4ef8975d8","seq":0,"trial":"B-probe-1","reservedUsd":0.45,"at":"2026-12-05T19:45:17.559Z"}
+{"id":"63677c0e-e1f6-4005-a2c5-61a4ef8975d8","trial":"B-probe-1","costUsd":0.2954902,"exit":0,"traceSha256":"1e9f675ea460809e9db87983a8b822d8f446c505b58b524676424b6a95507d7e","metaSha256":"7888926296613d7f548d7077fe0e9e79b0e8b0e39110157cde4b143c3681fa71","at":"2026-12-05T19:46:34.033Z"}
+{"id":"ecb5872e-6fae-4808-955d-d4e52595f7a4","seq":1,"trial":"B-C1-1","reservedUsd":0.55,"at":"2026-12-05T19:46:37.522Z"}
+{"id":"ecb5872e-6fae-4808-955d-d4e52595f7a4","trial":"B-C1-1","costUsd":0.2941325,"exit":0,"traceSha256":"9f3be514882204991a4e6be501f30faf3ffae8f8c931094433b11b03ca34c2f9","metaSha256":"290b599f6df9e186831fc9a2bb3db6a658d9047243809a4be87af51055e1348b","at":"2026-12-05T19:47:47.990Z"}

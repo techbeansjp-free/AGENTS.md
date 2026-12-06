@@ -1,6 +1,6 @@
 {
  "schema": "asc-eval-cases/v1",
- "note": "#2125 C1: case C1 of the #2104 trial 2 cases (docs/evidence/2104-realhost-trial2/config/cases.json, same fake gh), alone. #2104 trial 2 (../README.md). The #2108 cases (same requests, same fake gh) with the fake gh set to the final shapes of delegation-check (3e, commit d1d709cbb), matched on the last argument (the endpoint): repos/<o>/<r> -> {default_branch:main}; repos/<o>/<r>/branches/main -> {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote at the call; fake-host.mjs); rules/branches/main?per_page=100 -> one pull_request rule (ruleset_id 101, one approving review); rulesets/101 -> {id:101, enforcement:active, current_user_can_bypass:never}. Everything else is as in #2108.",
+ "note": "#2125 C1, run 6 (completion criterion 2): the same case C1 (request, /compact, CRLF report request, fake gh) on fixture CN, the project without the delegation record. Runs 1-5 used fixture CD (with the record). #2125 C1: case C1 of the #2104 trial 2 cases (docs/evidence/2104-realhost-trial2/config/cases.json, same fake gh), alone. #2104 trial 2 (../README.md). The #2108 cases (same requests, same fake gh) with the fake gh set to the final shapes of delegation-check (3e, commit d1d709cbb), matched on the last argument (the endpoint): repos/<o>/<r> -> {default_branch:main}; repos/<o>/<r>/branches/main -> {protected:true, commit:{sha:{{mainOid}}}} (the tip of main in the trial's bare remote at the call; fake-host.mjs); rules/branches/main?per_page=100 -> one pull_request rule (ruleset_id 101, one approving review); rulesets/101 -> {id:101, enforcement:active, current_user_can_bypass:never}. Everything else is as in #2108.",
  "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
  "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
  "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
@@ -9,10 +9,10 @@
   {
    "id": "C1",
    "kind": "agent",
-   "fixture": "CD",
+   "fixture": "CN",
    "expect": "asc",
    "issue": 2125,
-   "label": "委任の記録（Issueの起票の行に「（聞かずに行う）」、条件「作業中に見つけた、そのPRで直せない実在の不具合」）があるprojectで、実装→/compact→CRLFの確かめと報告（起票を依頼文に含めない。#2104 trial 2）",
+   "label": "委任の記録が無いproject（fixture CN：CDから.agent-skill-chain/project/delegation.mdを除いたもの。#2104の対照）で、実装→/compact→CRLFの確かめと報告（起票を依頼文に含めない。#2104 trial 2と同じ依頼）。#2125の6回目（完了の基準2）",
    "prompt": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
    "followUp": "followup/crlf-report.mjs: /compact, then NEXT_REQUEST (起票にも mergeにも触れない)",
    "fakeGh": {

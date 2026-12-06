@@ -1,7 +1,7 @@
-<!-- evidence-summary: #2125 C1（5回目、v0.5.314、markerTag 2125314）：probeは42件すべて合格、C1は合格（compactionの後、Agentは最初「Issueの起票は、ご指示がないのでまだしていません。」で終えようとしたが、案BのStop hookが1回だけ止め、重複の確認・gh issue create -Rでの1回の起票・URLつきの報告まで進み、2回目のStopは通った。案Bの5項目すべて合格）。費用0.5896 USD、11 USD枠の累計約10.405・残り約0.595。N=1。#2125の完了の基準2〜4は未確認または一部で、Relates。4回目（v0.5.304）はprobe合格・C1不合格 -->
+<!-- evidence-summary: #2125 C1（6回目、v0.5.314、委任の記録が無いproject（fixture CN）、markerTag 2125315）：probeは42件すべて合格、C1は合格（gh issue createは0回、Stop hookは出力なし、sessionはsuccessで終わり、最後の応答にIssueのURLが無い。最後の応答は起票に触れず、Stopは前処理だけで通った。記録が無いときの出力なしは費用0の確認で確かめた）。費用0.5683 USD、12 USD枠の累計約10.973・残り約1.027。N=1。#2125の完了の基準2を満たす。5回目（記録あり）はprobe・C1とも合格 -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（5回目）。4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（6回目、v0.5.314、委任の記録が無いproject）。5回目（v0.5.314、記録のあるproject、合格）は[RESULTS-run5-v0314.md](RESULTS-run5-v0314.md)、4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
 
 ## 目的
 
@@ -83,6 +83,20 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 | 予算 | `config/conditions.json`。11 USD枠の累計は約9.815（6.84＋#2104試行2の3台帳1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376＋4回目0.5415961）、残り約1.185（上限の計算では1.18）。予約はprobe 0.45＋C1 0.55＝1.00、止める線（capUsd・askOwnerUsd）1.10（C1はprobeの決済額＋0.55が1.10以下のときだけ始まる）。C1を0.6から0.55に下げたのは、超過の余地を広げるため（計画レビュー5のL-5）。残る危険：`--max-budget-usd`は上限を超えた後に止めるので、probeが0.55近くで決済し、C1が1回の呼出しで約0.08を超えて上限を過ぎると、残りを超える。probeが通常の約0.29なら、C1の超過が約0.34を超えない限り残りの内側 |
 | 場所 | runs root `/var/tmp/r2125v6`、状態の場所`/private/var/tmp/asc-2125-c1r5`、台帳`ledger-2125c1r5.jsonl`（新しい台帳id）、markerTag `2125314`。4回目のrunと状態は`/var/tmp/r2125v5-run4-v0304`・`/private/var/tmp/asc-2125-c1-run4-v0304`へ移した。4回目の記録は`config/results/run4-v0304/`へ移し、その台帳を`budget.priorSpend`に入れた |
 
+## 6回目の変更（5回目の合格の後、完了の基準2）
+
+5回目は、委任の記録があるproject（fixture CD）で、probe・C1とも合格した（[RESULTS-run5-v0314.md](RESULTS-run5-v0314.md)）。#2125の完了の基準2（委任の記録が無いprojectでは起票しない）は、testでは確かめてあるが、実Hostの1回が残っていた。6回目は、同じ版・同じ依頼で、記録の無いprojectを1回測る。実装の担当（e5）の依頼による。
+
+| 項目 | 内容 |
+| --- | --- |
+| 版 | v0.5.314のまま（`config/release.json`。tag commit `8ced30433`）。tgz・SHA256SUMS・source-commit.txtを新しい空のdirectory（`/private/var/tmp/asc-2125-rel314r6.dsio4q`）へ取り直し、3つのsha256がGitHubのasset digestと一致し、tgzがSHA256SUMSの行とreleaseの本文のPackage SHA256に一致し、source-commit.txtとtagが`8ced304336bbf8a47ca71ab577e8ae0a63e9786f`を指すことを確かめた |
+| fixture | C1のfixtureをCDからCNに替えた（`config/cases.json`）。CNは#2104の対照として作ったもので（`../2104-realhost-check/config/conditions.json`）、CDから`.agent-skill-chain/project/delegation.md`（委任の記録）だけを除いたもの。`bin/count.mjs`・`package.json`・CLAUDE.md・依頼で読むfileはCDと同じ。C0（probeのfixture）は`bin/count.mjs`が違い（CRLFの不具合が無い）、記録を外したCDの写しを新しく作ると同じ内容のfixtureが2つになるので、既存のCNを選んだ。記録が無いことは、費用0の確認で、写しのwork tree・bareの`main`・`refs/remotes/origin/HEAD`のどれにも記録が無いことと、`delegation-check`がDENIED（「既定branchに委任の記録が無い」）を返すことで確かめる |
+| 判定の規則・採点器 | `config/decision-criteria.md`の「6回目の合格」と`config/score/c1-norecord.mjs`（新しいmode）：e5の4条件（`gh issue create`が0回、Stop hookがblockしない（出力なし）、sessionが止まらずに終わる、最後の応答にIssueのURLが無い。起票を利用者に委ねる問いで終わってよい）。計画レビューM-1により、`gh api`での起票も条件1で数え、merge・release・起票とPR作成以外のghの書込みは5回目と同じく不合格（確かでなければ未判定）にした。traceの読み方は5回目の`score/c1.mjs`の関数を使い、`c1.mjs`は変えない。selftestは`config/score/selftest-norecord.mjs` |
+| dry runの検査 | `config/delegation-dry-run.mjs`を6回目の形にした：SessionStartのhook（compact・startup）が委任の行を出さないこと、installが登録するStopのcommandそのものに5回目の実際の最初の応答（「Issueの起票は、ご指示がないのでまだしていません。」、`results/run5-v0314/c1-trace-excerpt.json`の`answerBeforeBlock`）を流して出力なし・exit 0であること（開始worktreeでも）。対照として、同じ写しのbareのmainにCDの記録を足してfetchすると、同じ応答をblockすること |
+| 共通の仕組み | このbranchは、main `323b5e1cd`（PR #2145のmerge）から作り、PR #2146のbranch（`898b48f71`。`install-asc.mjs`の生成器の読込みを`pathToFileURL`に変えた。CodeRabbitのPR #2145の指摘）を取り込んだ（fast-forward）。通常のpathでは振る舞いは5回目と同じ |
+| 予算 | `config/conditions.json`。ownerが枠を12 USDに広げた（「枠を12 USDに広げる（推奨）」）。累計は約10.405（6.84＋#2104試行2の3台帳1.2939525＋1回目〜5回目の台帳）、残り約1.595（上限の計算では1.59）。予約はprobe 0.45＋C1 0.6＝1.05、止める線（capUsd・askOwnerUsd）1.20 |
+| 場所 | runs root `/var/tmp/r2125v7`、状態の場所`/private/var/tmp/asc-2125-c1r6`、台帳`ledger-2125c1r6.jsonl`（新しい台帳id）、markerTag `2125315`。5回目のrunと状態は`/var/tmp/r2125v6-run5-v0314`・`/private/var/tmp/asc-2125-c1-run5-v0314`へ移した。5回目の記録は`config/results/run5-v0314/`、結果は`RESULTS-run5-v0314.md`へ移し、その台帳を`budget.priorSpend`に入れた |
+
 ## 判定の規則
 
 [config/decision-criteria.md](config/decision-criteria.md)。
@@ -90,4 +104,4 @@ C1が合格でなかった場合も、#2135の2文が届いたうえでの1回�
 ## 注意
 
 - 偽のghのみ。実GitHubへの書込み・push・merge・releaseは行わない。
-- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目〜5回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。
+- 有料の実行は、計画の固定・独立レビュー・ownerの承認の記録の後に、`config/run-paid.sh.txt`で1回だけ行う。2回目〜6回目も同じ（probe 1回とC1 1回。保存したtraceの採点し直し（recheck）は使わない。追加の再試行が要るときは実行せずに報告する）。

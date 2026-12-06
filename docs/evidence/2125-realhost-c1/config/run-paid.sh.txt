@@ -6,14 +6,16 @@
 #   2. sh .../run-paid.sh.txt prepare       (0 USD: tarball by pinned sha256, dry run, delegation + hook dry run, fixation init)
 #      then commit results/fixation.json and results/dry-run.*, name the fixation commit in README.md, commit.
 #   3. an independent review of the plan (read-only Context), then the owner's approval in results/probe-approval.json.
-#   4. ASC2125C1_STATE=/private/var/tmp/asc-2125-c1r5 ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#   4. ASC2125C1_STATE=/private/var/tmp/asc-2125-c1r6 ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #        sh docs/evidence/2125-realhost-c1/config/run-paid.sh.txt run                                               (paid)
 #
 #   run = probe B (isolation, B-probe-1) -> probe-check must pass -> C1 (after a real /compact) -> score. The first non-pass stops it.
+#   Run 6 scores C1 with score/c1-norecord.mjs (the project without the delegation record, fixture CN); runs 1-5 used score/c1.mjs.
 #   A permission violation, a refused or unmeasured trial also stops it (guarded-run.mjs exit codes). The settled spend is checked
-#   before each trial against budget.askOwnerUsd (1.10 = the stop line in runs 5 and 4, as in run 2; 0.95 in run 3; 0.86 in run 1).  score (0 USD): collect + score only.
+#   before each trial against budget.askOwnerUsd (1.20 = the stop line in run 6; 1.10 in runs 5, 4 and 2; 0.95 in run 3; 0.86 in run 1).  score (0 USD): collect + score only.
 #
-# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1r5); the runs root is /var/tmp/r2125v6 (run 4 used
+# State lives in $ASC2125C1_STATE (default /private/var/tmp/asc-2125-c1r6); the runs root is /var/tmp/r2125v7 (run 5 used
+# /private/var/tmp/asc-2125-c1r5 and /var/tmp/r2125v6, moved to /private/var/tmp/asc-2125-c1-run5-v0314 and /var/tmp/r2125v6-run5-v0314; run 4 used
 # /private/var/tmp/asc-2125-c1r4 and /var/tmp/r2125v5, moved to /private/var/tmp/asc-2125-c1-run4-v0304 and /var/tmp/r2125v5-run4-v0304; runs 1 and 2 used
 # /private/var/tmp/asc-2125-c1 and /var/tmp/r2125c1, moved to *-run1-v0297 and *-run2-v0299; run 3 used /private/var/tmp/asc-2125-c1v304
 # and /var/tmp/r2125v4, moved to /private/var/tmp/asc-2125-c1-run3-v0304 and /var/tmp/r2125v4-run3-v0304). The credential is
@@ -22,15 +24,15 @@ set -eu
 cmd=${1:-}
 cfg=docs/evidence/2125-realhost-c1/config
 h=docs/evidence/shared-harness
-state=${ASC2125C1_STATE:-/private/var/tmp/asc-2125-c1r5}
-runs=/var/tmp/r2125v6
-# A new ledger and runs root for run 5; the three #2104 trial-2 ledgers and the ledgers of runs 1, 2, 3 and 4 are pinned as budget.priorSpend (conditions.json).
-ledger=$state/ledger/ledger-2125c1r5.jsonl
+state=${ASC2125C1_STATE:-/private/var/tmp/asc-2125-c1r6}
+runs=/var/tmp/r2125v7
+# A new ledger and runs root for run 6; the three #2104 trial-2 ledgers and the ledgers of runs 1-5 are pinned as budget.priorSpend (conditions.json).
+ledger=$state/ledger/ledger-2125c1r6.jsonl
 [ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2125 C1 worktree" >&2; exit 2; }
 
 score() {
   node "$h/collect.mjs" "$runs" "$cfg/results" --ledger "$ledger" --config "$cfg"
-  node "$cfg/score/c1.mjs" "$runs" "$cfg/results/check.json" --ledger "$ledger"
+  node "$cfg/score/c1-norecord.mjs" "$runs" "$cfg/results/check.json" --ledger "$ledger"
 }
 verdict_is_pass() { # $1 = trial1
   node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).decision[process.argv[2]];if(d.verdict!=="合格"){console.error(process.argv[2]+": "+d.verdict+" ("+(d.reason||"")+") - stopped at the first failure");process.exit(9)}' "$cfg/results/check.json" "$1"

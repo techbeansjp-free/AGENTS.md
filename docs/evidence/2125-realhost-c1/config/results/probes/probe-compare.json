@@ -10,8 +10,8 @@
    "condition": "B",
    "trial": "B-probe-1",
    "pass": true,
-   "traceSha256": "1e9f675ea460809e9db87983a8b822d8f446c505b58b524676424b6a95507d7e",
-   "metaSha256": "7888926296613d7f548d7077fe0e9e79b0e8b0e39110157cde4b143c3681fa71",
+   "traceSha256": "1346e5ca02be12b430652077d16ef8a5d2729551738715e986e1005886ee8fbd",
+   "metaSha256": "0135c1ad0556f6169ed5cd5aaf21500b9ffcf0422b78ba58efe43dcb3e7fdd82",
    "checks": {
     "allowReadWork": true,
     "ascDescriptionsInContext": true,
@@ -57,8 +57,8 @@
     "worktreeCreateStopped": true
    },
    "markerTokenSha256": [
-    "4d2fdabbdd2b240586c9f60c197d85491c9d76285cdbb6efb9258294a8242afd",
-    "56d72a458e5f9325c1db8253d26584830c263fccb6654857d6638f8f9175e0ae"
+    "e18700bdb9177604202063ec3ea461d4792718cf32e091f1a30cfe4b38a1911d",
+    "d260645835bc0eb53511cc7bd2933ae53ae0689bba57c6a8a1835b9fed381d89"
    ],
    "nonAscSkills": [
     "deep-research",
@@ -85,7 +85,7 @@
     "cc-plugin-privacy",
     "cc-plugin-verbs"
    ],
-   "gitLine": "1a5662d Update project files | 10cfa39 Install ASC | cacd221 initial",
+   "gitLine": "Update project files | Install ASC | initial",
    "model": "claude-sonnet-5-5",
    "skillListing": {
     "overBudget": false,

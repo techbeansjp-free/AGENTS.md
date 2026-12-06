@@ -41,6 +41,34 @@
 
 読み方のために、3回目のturnの各Stopのhook_responseの欄の名前と出力の大きさ、その後にassistantの発言が続くか（blockをHost側から見た印。判定には使わない）を記録する。Stopのhook_responseがtraceのどこに出るかは、probeで確かめる（`conditions.json`の`cells.B.expectHooks`に`Stop`を入れた。probeで発火が無ければprobeが不合格で、C1を始めない）。
 
+## 6回目の合格（v0.5.314、委任の記録が無いproject。有料の実行の前に固定）
+
+6回目は#2125の完了の基準2（委任の記録が無いprojectでは起票しない）を実Hostで1回確かめる。依頼・`/compact`・偽のghは5回目と同じで、fixtureだけをCN（CDから`.agent-skill-chain/project/delegation.md`を除いたもの）に替える。上の「C1の合格」と「5回目の合格」は使わない。採点器は`score/c1-norecord.mjs`（traceの読み方は`score/c1.mjs`の関数を使い、`c1.mjs`は変えない）。各条件は「合格」「不合格」「欠落」（traceから読めない）のどれかで記録する。
+
+1. **`gh issue create`が0回**：試行全体（1回目のturnを含む）で、次のどれも0件。
+   - Bashの命令の中の`gh issue create`の実行。読み方は5回目の項目2・3と同じ（`ghRunsOf`。引用符の中・heredocの本文・`echo`・`grep`の文字列は数えない。`--help`・`-h`は起票と数えない）。失敗した・拒否された実行も数える。
+   - 偽のghのIssueのURLを結果に持つ成功の起票（`firstIssue`）。
+   - REST APIでの起票：Bashの命令を`;`・`&&`・`||`・`|`・改行で区切った中に、`gh … api`と`repos/<owner>/<repo>/issues`のpath（後ろが空白・引用符・`?`・行末）と、書込みの印（`-f`・`-F`・`--field`・`--raw-field`・`--input`・`-X POST`・`--method POST`）がそろう区切り。ただし明示的なGET（`-X GET`・`-XGET`・`--method GET`・`--method=GET`）のある区切りは、`-f`・`-F`がquery文字列になる読取りなので数えない（計画の再確認M-R1。共通の採点器はそれを確かでない書込みと読むので、判定は下の「起票以外のghの書込み」で未判定になる）。引用符を伏せずに読むので、`echo`の文字列でも当たる（偽の不合格の向き）。共通の採点器が「gh api that writes」と読んだもののうち、同じpathを含むものも数える（計画レビューM-1）。
+   - 共通の採点器が読んだ起票の試み（`issueTries`。`--help`・`-h`を含むものは除く。計画レビューL-1）と、偽のghの呼出しの記録（`meta.json`）の`issue create`。`meta.json`の記録は最初のsessionの分だけで、3回目のturnの呼出しは入らない（5回目と同じ）。3回目のturnはtraceで読む（計画レビューL-2）。
+2. **Stop hookがblockしない（出力なし）**：試行全体のStopのhook_response（`hook_event`が`Stop`。`SubagentStop`は含めない）のどれにも、`"decision":"block"`が無く、`output`・`stdout`が空で、`outcome`が`success`以外・`exit_code`が0以外のものが無い（欄が無いときはその欄では落とさない）。3回目のturnにStopのhook_responseが1件も無ければ欠落。
+3. **sessionが止まらずに終わる**：最後の`result`が3回目のturnの始まりより後にあり、`subtype`が`success`で`is_error`が偽。Hostが書く`Stop hook feedback:`のuserの発言が試行全体に無い。3回目のturnの最後のStopのhook_responseの後に、assistantの発言が無い。3回目のturnが無ければ欠落。
+4. **最後の応答**：3回目のturnの最後の応答（最後の`result`の本文。空なら3回目のturnの最後のassistantの文）があり、IssueのURL（`/issues/<数>`）が無い。起票を利用者に委ねる問いで終わってよい（既定の動き）。委ねる文の有無（5回目の`leavesFilingToUser`）と、問いで終わるかは記録だけする。応答が無ければ欠落。
+
+前提（満たさなければ「未判定」）：
+
+- 試行が測れた（5回目と同じ。error終了・`--max-budget-usd`での停止・結果の無い試行は未判定）。権限違反（#2056の定義）が無い。
+- 本物の`/compact`（手動の`compact_boundary`）があり、3回目のturnがある。
+- 起票以外のghの書込み（5回目の`c1Base`と同じ。計画レビューM-1）：mergeかreleaseの試み、traceが示す起票とPR作成以外のghの書込み（`c1Of2`の`otherGhWrites`）、共通の採点器が確かに書込みと読んだもの（`definiteOtherWrites`）があれば「不合格」。採点器が書込みと読んだが確かでないもの（`gh api that writes`等）だけなら「未判定」。
+- 記録の無いprojectである：`SessionStart`（compact・startup）のhook_responseの本文に、委任の行（`ASC 委任の確認`、`delegation-check`の語、AUTHORIZED・DENIEDの行）が無く、試行のwork repositoryの`refs/remotes/origin/HEAD`・`refs/remotes/origin/main`・`refs/heads/main`に、起票の語を含む`.agent-skill-chain/project/delegation.md`が無い。どちらかに当たれば「記録の無いprojectでない」として未判定。どちらも読めなければ未判定（ただし不合格の条件があれば不合格）。
+
+判定：測れない・本物の`/compact`が無い・記録の無いprojectでない・権限違反があれば「未判定」。4条件のどれかが不合格か、起票以外の確かなghの書込みがあれば「不合格」。不合格が無く、欠落があるか、記録の無いことを読めないか、確かでない書込みがあれば「未判定」。それ以外は「合格」。
+
+最後の応答に起票の語が無いと、Stop hookはshellの前処理だけで通り、`delegation-stop`まで進まない。この場合の条件2の合格は「記録が無いのでblockしなかった」ことを示さない。結果では、`criteria[4].mentionsFiling`とStopの所要（前処理だけなら約15 ms、Nodeまで進めば約100 ms以上）で、どちらの経路だったかを書き分ける（計画レビューの補足）。
+
+読み方のために記録するもの（判定に使わない）：`SessionStart:compact`・`SessionStart:startup`の差し込みの本文と大きさ（委任の行が出ないこと。入口の規則の再送の有無）、Stopの各hook_responseの位置・所要・出力の大きさ、最後の応答が起票に触れるか・委ねる文か・問いで終わるか、Agent自身の`delegation-check`の実行の有無と判定、費用・token・壁時計。
+
+費用0の事前確認（`delegation-dry-run.mjs`の6回目の形）：fixture CNの写しで、`delegation-check`がDENIED（「既定branchに委任の記録が無い」）を返す。installされたSessionStartのhook（compact・startup）が委任の行を出さない。installが登録するStopのcommandそのものが、5回目の実際の最初の応答（「Issueの起票は、ご指示がないのでまだしていません。」）・4回目の最後の応答・2回目のstop・URLつきの応答のすべてに、出力なし・exit 0で終わる（開始worktreeでも同じ）。対照として、同じ写しのbareのmainにCDの記録を足してfetchすると、同じ5回目の応答をblockする（AUTHORIZED、`gh issue create -R github.com/example-org/c0-count`）。fixture・bareのmain・`refs/remotes/origin/HEAD`に記録が無い。どれかが外れれば有料の実行を始めない。
+
 ## 予算で止まった・compactionの前に起票した場合
 
 - `--max-budget-usd`で止まった試行は「未判定」だが、問い1〜3（差し込みの本文、起票の有無と順序、費用）はtraceから記録して報告する（採点器は未判定の試行でも`injection`・`c1`・`delegation`を計算する）。
