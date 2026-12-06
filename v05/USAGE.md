@@ -707,7 +707,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 **登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目（編集の直後の検査・compaction後の現在地の項目も足していればそれも）がそれぞれその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、1つでもそうでなければどれも取り除かず`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
 
 ```json
-{"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :","timeout":10}]}]}}
+{"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :","timeout":10}]}]}}
 ```
 
 **費用と効果**：
@@ -720,6 +720,14 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 ### 取り返しのつかない再帰削除を止める
 
 同じhookは、Bashの`rm -r`・`find -delete`・`find -exec rm`・`xargs rm -r`を、案内より先に判定する。同じcommandの中で値を入れていない変数（`$TMPDIR`・`$HOME`・`$1`等）・command置換・値を変える展開（`${X%/*}`等）・brace展開・静的に決まらない`cd`の後の相対path・xargsや`find -exec`のshellで渡す対象、`/`・home・`/tmp`・`/var/tmp`・OSの利用者用一時dirの根と中身全部、repositoryの根と`.git`（`find`の`-name`・`-path`・`-regex`で`.git`を選ぶものを含む。`find`は`-name`で全部でない名前を選ぶか`-empty`の場合だけ、始点の中の個別の削除とみなす）は拒否（`permissionDecision: "deny"`。command置換・process置換の中の削除も同じ判定にかける）し、明示の絶対pathで書き直す案内を理由としてAgentへ返す（Agentは書き直して続けられる）。作業場所（repository・Claude Codeのproject directory・`/tmp`・`/var/tmp`・利用者用一時dirの中の個別のdir）の外の再帰削除は確認（`ask`）にする。利用者が確かめられない実行（`claude -p`等）では実行されず、理由がAgentへ返る。`git worktree remove`、worktreeの中の削除、`mktemp -d`で同じcommandの変数に入れたdirの削除、引用符・here-document・commit messageの中に削除の文字があるだけの場合は通す。拒否・確認したcallでは案内を出さず、目印も作らない（次の書込みで出す）。判定はcommandの字句と`.git`の位置だけを読み（network・別processなし）、判定が例外を出したら判定なしとして通す。削除でないcommandの出力は変わらない。外す方法は案内と共有で、別のoptionは無い。まだ採用していなければ`--no-edit-hook`で辞退し、採用済みなら`.claude/settings.json`の`edit-context --hook`の1項目を消す（配布記録により再追加されない）。既に登録した利用先では、ASCの更新で判定が加わる。[委任の記録](../skills/asc/references/coordination.md#委任の記録)はこの拒否・確認を外さない（Hostで確認つき・禁止にした操作と同じく、hookの判定が優先する）。
+
+### 独立レビューのサブエージェントを待たせる
+
+同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
+- `run_in_background: false`が無い。背景で起動すると、`claude -p`等の非対話の実行は、結果を待たずに終わる（実Hostの計測では、提出まで進めた9回すべてで、レビューの結果が回収されなかった）。
+- 依頼に、`host-session claude-subagent`で準備した`request.md`（同じdirectoryの`status.json`が`status: prepared`）の絶対pathが無い。
+
+他のサブエージェント（general-purpose・Explore等）の起動と、それ以外のtoolには何もしない。hookの入力が読めない等の失敗では拒否しない。`ASC_REVIEW_WAIT=0`（`off`・`false`・`no`）でこの判定だけを外せる。matcherに`Agent|Task`を足したため、Agent・Taskの呼出しごとにhookの起動の分の遅延が足される（macOSでの計測で約0.28秒）。既に導入した利用先では、`project-assets`の差分表示が、登録済みの1項目のmatcherの更新を`editHook`の`upgrade`として示す。`--no-edit-hook`で辞退でき、辞退は記録される。
 
 ### 外部を変える操作を確認つきにする
 

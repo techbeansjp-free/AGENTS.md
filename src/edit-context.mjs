@@ -19,7 +19,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOff} from './external-change-guard.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -160,13 +160,37 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
+// #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
+// (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
+// (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
+const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
+const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す。';
+const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。`;
+const REQUEST_PATH=/(?:^|[\s"'`(（<「])(\/[^\s"'`)）>」]*\/request\.md)(?![\w.\/-])/g;
+function preparedRequest(prompt){
+ for(const m of String(prompt).matchAll(REQUEST_PATH)){
+  try{
+   const s=JSON.parse(fs.readFileSync(path.join(path.dirname(m[1]),'status.json'),'utf8'));
+   if(s?.status==='prepared'&&(s.request===undefined||s.request===m[1]))return true;
+  }catch{/* not a prepared directory: try the next path */}
+ }
+ return false;
+}
+export function reviewWaitDecision(input,options={}){
+ if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
+ const t=input.tool_input;
+ if(t?.subagent_type!==REVIEWER)return null;
+ if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
+ if(t.run_in_background!==false)return {decision:'deny',reason:REVIEW_WAIT_REASON};
+ return preparedRequest(t.prompt)?null:{decision:'deny',reason:REVIEW_PREPARE_REASON};
+}
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
  const asks=[];
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
