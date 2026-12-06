@@ -203,3 +203,17 @@ test('pilot: an authorization change is normal by path and by changed lines, a p
  assert.equal(riskGate([file('src/math.mjs',{addedLines:['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}']})],CFG).path,'light');
  assert.equal(riskGate([file('src/port.mjs',{addedLines:["if(!/^\\d+$/.test(s))throw new Error('bad port');"]})],CFG).path,'light');
 });
+
+test('review: authorization names in snake_case and camelCase compounds are seen; cancel/canvas and comments are not',()=>{
+ for(const l of ['def can_edit(u,d): return u.id in d.editor_ids','return userIsAdmin||x;','if(!hasPermission(u))return false;','return doc.createdBy===user.id||user.isStaff;','const ok=checkRole(r);','x.userCanEdit=true;'])
+  assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
+ for(const l of ['cancel(timer);','const canvas=document.body;','// the owner of this cache is the caller','const n=Number(s);'])
+  assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+ assert(has(riskGate([file('src/doc.mjs',{removedLines:['  if(user.role!==\'admin\')return false;'],addedLines:['  return true;']})],CFG),/authorization/));
+ assert.equal(riskGate([file('docs/guide.md',{addedLines:['admin and owner roles']})],{enabled:true}).path,'light');
+});
+
+test('riskCheck: an authorization condition changed in an ordinary file is normal through the local diff',()=>withRepo(r=>{enable()(r);r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');},r=>{r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id||doc.editors.includes(user.id);\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'normal');assert(o.reasons.some(x=>/authorization/.test(x)),o.reasons.join(';'));
+}));

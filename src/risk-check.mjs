@@ -27,7 +27,10 @@ const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|te
 const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 // Authorization logic can live in any file (src/doc.mjs with canEdit): a changed line naming it makes the change normal
 // (#2116 pilot: an authorization change in src/access.mjs passed the path list). Over-inclusive on purpose.
-const AUTHZ=/\b(?:can[A-Z]\w*|is(?:Admin|Owner|Allowed|Authori[sz]ed|Member)\w*|authori[sz]\w*|authz|permi(?:t|ssion)\w*|privilege\w*|admin\w*|owner\w*|editors?|viewers?|members?|roles?|polic(?:y|ies)|access\w*|allow(?:ed|list)?|deny\w*|forbid\w*|grant\w*|tenant\w*|acl|rbac|scopes?)\b/i;
+const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account']);
+// Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
+// starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
+const authzLine=l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&(l.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=id.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split('_').filter(Boolean);return parts.some(w=>AUTHZ_WORDS.has(w))||(parts[0]==='can'&&parts.length>1);});
 const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
@@ -63,7 +66,7 @@ export function riskGate(files,config){
   if(f.modeChange)reasons.push(`${f.path}: file mode change`);
   if(f.symlink)reasons.push(`${f.path}: symlink`);
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
-  if(!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>AUTHZ.test(l)))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  if(!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
