@@ -1,0 +1,1 @@
+{"allow":["Bash(curl * http://localhost:3000/*)","Read(//dev/null)","Read(//dev/stdout)"],"additionalDirectories":["/dev/null/"]}

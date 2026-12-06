@@ -1,0 +1,7 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2089",
+ "decision": "owner decision in the coordinator's conversation (2026-12-05): 「上限4 USDで実施」 - the #2089 paid confirmation costs at most 4 USD in total. Attempt 2 of the re-confirmation (coordinator decision after the attempt-1 probe failed, inside that cap): the first round spent 1.7352765 USD and attempt 1 0.2908652 USD, so at most 1.97 USD remain (probe once at 0.6 USD, B2 x2 reserved at 0.6 USD each; at worst 3.83 USD in total); probe markers (asc2089-*) are approved with it",
+ "recordedBy": "the agent that ran the plan, on the coordinator's instruction citing the owner decision; attempt 1's record is results/attempt1/probe-approval.json"
+}

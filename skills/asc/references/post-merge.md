@@ -1,6 +1,8 @@
 ## マージ後の同期と整理
 
-許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して（GitHubでは`merge-check --after-merge`。[直前確認](review.md#許可されたmergeの直前)）同期と整理まで行う。`main`やdefault branchに固定しない。`develop`等へのPRならそのbranchが対象。PR作成までの依頼ではmergeせず、この処理はmerge確認後に限る。開発途中のローカルmerge・cherry-pickは提出PRのmergeではなく、この同期・整理の契機にしない。複数の作業branchをまとめた統合branchの提出PRなら、そのmergeを、含まれる作業branchと前の統合branchのworktreeを整理する契機にする。Git未管理の作業には適用しない。
+この手順は、許可された提出PRのmerge完了後に毎回行う。開発途中のローカル統合やPR作成までの依頼には適用しない。実際のマージ先を確認し、未完了の別Issue・未保存成果を保護する。
+
+許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して（GitHubでは`merge-check --after-merge`。[mergeの実行](merge-grant.md#許可されたmergeの実行)）同期と整理まで行う。`main`やdefault branchに固定しない。`develop`等へのPRならそのbranchが対象。PR作成までの依頼ではmergeせず、この処理はmerge確認後に限る。開発途中のローカルmerge・cherry-pickは提出PRのmergeではなく、この同期・整理の契機にしない。複数の作業branchをまとめた統合branchの提出PRなら、そのmergeを、含まれる作業branchと前の統合branchのworktreeを整理する契機にする。Git未管理の作業には適用しない。
 
 mergeが本番への反映を起動した場合は、反映の状態・ログ・metric等の読取りで分かる範囲で、反映された版と新しい異常を確かめて報告する。本番への書込み・操作はしない。反映が終わっていなければ待たずに、未確認として確かめ方を報告に添える。
 
@@ -15,5 +17,4 @@ mergeが本番への反映を起動した場合は、反映の状態・ログ・
 
 repo名やimage名の前方一致だけで絞らない。`docker system prune`等のhost全体の一括削除や`-f`で押し切らない。他のcontainerが使用中または他のimageが依存する資源、共有し得る資源、印のない資源、記録外のproject label付きvolume、host全体のbuild cacheは削除せず報告し、これらだけを理由にworktreeを保持しない。それ以外の理由で`down`や対象の削除に失敗した場合は、worktreeも保持して理由を報告する。
 
-複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。目的が実環境での動作に依存するIssueは、同期と整理の後も[完了の基準の照合](review.md#完了の基準の照合)に従い、反映と実環境での確認の結果（未反映ならその旨と確かめる項目）を報告に含める。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。
-
+複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。目的が実環境での動作に依存するIssueは、同期と整理の後も[repositoryの外での観測](review.md#repositoryの外での観測を完了に含める)に従い、反映と実環境での確認の結果（未反映ならその旨と確かめる項目）を報告に含める。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。

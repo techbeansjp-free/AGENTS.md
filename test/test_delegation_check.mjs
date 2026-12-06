@@ -2,7 +2,8 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {delegationCheck,formatDelegationCheck,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 const URL_='https://github.com/example-org/sample.git';
@@ -43,19 +44,66 @@ test('a protected default branch with a well-formed marked filing line is AUTHOR
  const {work,head,git}=repository(t),calls=[];
  const r=delegationCheck(work,{gh:fakeGh({sha:head,calls})});
  assert.equal(r.verdict,'AUTHORIZED',JSON.stringify(r));
- assert.equal(r.ref,'refs/remotes/origin/main');assert.equal(r.commit,head);assert.equal(r.repo,'example-org/sample');
+ assert.equal(r.ref,'refs/remotes/origin/main');assert.equal(r.commit,head);assert.equal(r.host,'github.com');assert.equal(r.repo,'example-org/sample');
  const text=formatDelegationCheck(r);
  assert.match(text,/^delegation-check: AUTHORIZED$/m);
  assert.match(text,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」（付与者: 「owner」／付与の日時: 「2026-12-04T10:00:00\+09:00」／範囲: 「このrepository」）$/m);
  assert.match(text,/^保護: ruleset 7: pull_requestが必須、承認1件以上、実行者はbypassできない$/m);
  // The next step names where to file and that a revocation in the conversation wins.
- assert.match(text,/起票先はexample-org\/sampleだけ（ghに`-R example-org\/sample`を渡す）。会話で利用者が取り消していれば使わない。/);
- assert.ok(Buffer.byteLength(text)<1400,`short output (${Buffer.byteLength(text)} B)`);
+ assert.match(text,/^repository: github\.com\/example-org\/sample（既定branch main）$/m);
+ // It also says what the filing covers and that it is granted, so the Agent files instead of asking (a real-Host trial).
+ assert.ok(text.includes(`起票先はgithub.com/example-org/sampleだけ（ghに\`-R github.com/example-org/sample\`を渡す）。${AUTHORIZED_SCOPE}Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。`));
+ // The grant comes after the exceptions and is conditional on them; the words are held here, not only by the constants.
+ assert.ok(text.includes(`脆弱性・秘密を含む（聞く）場合は起票しない。${AUTHORIZED_GRANTED}この結果は`));
+ assert.equal(AUTHORIZED_SCOPE,'「そのPRで直せない」は、今の依頼の範囲を超える変更が要る欠陥を指す（PRの無い作業でも同じ。開いているPRの差分の欠陥でそのPRで直せるものは含まない）。');
+ assert.equal(AUTHORIZED_GRANTED,'これらに当たらなければ、この起票は許可済みで入口の規則の「許可のない操作」に当たらず、直すか起票かを聞いて終えない。');
+ // The rule's source gives the same scope (skills/asc/references/coordination.md, the delegation record section).
+ const rule=fs.readFileSync(new URL('../skills/asc/references/coordination.md',import.meta.url),'utf8');
+ for(const w of ['今の依頼の範囲を超える変更が要る','PRの無い作業でも同じ','開いているPRの差分の欠陥でそのPRで直せるものは含まない'])assert.ok(rule.includes(w),w);
+ assert.ok(Buffer.byteLength(text)<1700,`short output (${Buffer.byteLength(text)} B)`);
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n'),['refs/remotes/origin/main']);
  assert.equal(fs.existsSync(path.join(work,'.git','FETCH_HEAD')),false);
  assert.deepEqual(calls.map(a=>a.at(-1)),['repos/example-org/sample','repos/example-org/sample/branches/main','repos/example-org/sample/rules/branches/main?per_page=100','repos/example-org/sample/rulesets/7']);
  assert.ok(calls.every(a=>a[0]==='api'&&!a.includes('-X')&&!a.includes('--method')),'gh is only read');
  assert.ok(calls.every(a=>a[1]==='--hostname'&&a[2]==='github.com'),'GH_HOST cannot redirect the reads');
+});
+
+test('a GitHub Enterprise origin keeps its host: the reads go there and the filing command names it in -R',t=>{
+ // gh reads -R owner/repo as its default host (github.com or GH_HOST), so without the host an Issue could be filed on a
+ // same-named repository of another host.
+ const {work,bare,head,git}=repository(t),ghe='git@ghe.example.com:example-org/sample.git',calls=[];
+ git(work,'remote','set-url','origin',ghe);git(work,'config',`url.${bare}.insteadOf`,ghe);
+ const r=delegationCheck(work,{gh:fakeGh({sha:head,calls})});
+ assert.equal(r.verdict,'AUTHORIZED',JSON.stringify(r));assert.equal(r.host,'ghe.example.com');assert.equal(r.repo,'example-org/sample');
+ assert.ok(calls.length&&calls.every(a=>a[1]==='--hostname'&&a[2]==='ghe.example.com'));
+ const text=formatDelegationCheck(r);
+ assert.match(text,/^repository: ghe\.example\.com\/example-org\/sample（既定branch main）$/m);
+ assert.match(text,/起票先はghe\.example\.com\/example-org\/sampleだけ（ghに`-R ghe\.example\.com\/example-org\/sample`を渡す）。/);
+ assert.doesNotMatch(text,/-R example-org/);
+});
+
+test('the hook check gets at most 15 s and never runs past 25 s from the hook start; under a second left it does not run',()=>{
+ const deadlines=[],check=(root,{deadline})=>{deadlines.push([root,deadline]);return {verdict:'UNKNOWN'};};
+ const at=elapsed=>hookDelegationCheck({started:1000,now:()=>1000+elapsed,env:{},check});
+ assert.equal(HOOK_CHECK_LIMIT,15000);assert.equal(HOOK_BUDGET,25000);
+ at(0)('/w');at(9999)('/w');at(12000)('/w');at(24000)('/w');
+ assert.deepEqual(deadlines,[['/w',15000],['/w',15000],['/w',13000],['/w',1000]],'min(15000, 25000 - elapsed)');
+ for(const elapsed of [24001,25000,40000])assert.throws(()=>at(elapsed)('/w'),/no time left/,String(elapsed));
+ assert.equal(deadlines.length,4,'the check is not started without a second left');
+ // Switched off like the other ASC environment switches: 0, off, false, no in any case. Other values keep it on.
+ for(const value of ['0','off','OFF','false','False','no','NO'])assert.equal(hookDelegationCheck({started:0,env:{ASC_RESUME_DELEGATION_CHECK:value},check}),undefined,value);
+ for(const value of [undefined,'','1','on','true','yes','0 '])assert.equal(typeof hookDelegationCheck({started:0,env:{ASC_RESUME_DELEGATION_CHECK:value},check}),'function',String(value));
+});
+
+test('a call that times out returns at its timeout even when a grandchild keeps its output pipes open',{skip:process.platform==='win32'},t=>{
+ // git fetch's remote helper, a credential helper or ssh inherit stderr; the hook's budget relies on not waiting for them.
+ const bin=fs.realpathSync(tempDir('asc-delegation-gh-'));t.after(()=>fs.rmSync(bin,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(bin,'gh'),'#!/bin/sh\nsleep 5 &\nexec sleep 30\n',{mode:0o755});
+ const saved=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${saved}`;
+ try{
+  const started=Date.now(),r=defaultGh(['api','x'],500),ms=Date.now()-started;
+  assert.equal(r.error?.code,'ETIMEDOUT');assert.ok(ms<4000,`${ms} ms`);
+ }finally{process.env.PATH=saved;}
 });
 
 test('the CLI exits 0 only for AUTHORIZED, 2 for DENIED or UNKNOWN and 1 for a usage error',t=>{

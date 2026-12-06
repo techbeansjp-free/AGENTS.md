@@ -88,6 +88,8 @@
     "skills/asc/references/coordination.md",
     "skills/asc/references/controller.md",
     "skills/asc/references/workspace.md",
+    "skills/asc/references/asc-update.md",
+    "skills/asc/references/light-path.md",
     "skills/project-foundation/SKILL.md",
     "skills/project-foundation/agents/openai.yaml",
     "skills/project-foundation/references/containers-and-worktrees.md",
@@ -127,6 +129,10 @@
     "skills/warranty-scope/SKILL.md",
     "skills/warranty-scope/references/check-items.md",
     "skills/asc/references/host-session.md",
+    "skills/asc/references/host-session-details.md",
+    "skills/asc/references/review-request.md",
+    "skills/asc/references/merge-grant.md",
+    "skills/asc/references/project-rules.md",
     "skills/project-foundation/references/ui-dependencies.md"
   ],
   "scripts": {
@@ -155,5 +161,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 35
+  "qualityContractVersion": 38
 }

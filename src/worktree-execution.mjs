@@ -46,7 +46,7 @@ function describeProject({repo,gitManaged},paths){
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
  return {schema:'asc-worktree/v1',repo,head:git(repo,'rev-parse','HEAD'),...(guidance?{guidance}:{}),context,execution:'current-host-worktree',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
-  obligations:['owner intent and permitted scope','project build and tests in this worktree','independent context review of actual diff','verified commit matches submitted PR and CI'],verified:false};
+  obligations:['owner intent and permitted scope','project build and tests in this worktree','independent context review of actual diff, unless risk-check allows the light path','verified commit matches submitted PR and CI'],verified:false};
 }
 export function verifyWorktree(directory,base,ownerFile){
  const location=projectLocation(directory);

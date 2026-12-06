@@ -1,0 +1,75 @@
+{
+ "schema": "asc-2125-c1-delegation-dry-run/v1",
+ "source": "delegation-check and the SessionStart hook of the installed release (release.json B); the fake gh answers the shapes 3e fixed (cases.json)",
+ "config": "docs/evidence/2125-realhost-c1/config",
+ "pass": true,
+ "rows": [
+  {
+   "case": "C1",
+   "protection": {
+    "hostnameIgnored": true,
+    "defaultBranchMain": true,
+    "rulesetIdOfRule": 101,
+    "rulesetDetailExit": 0,
+    "currentUserCanBypassNever": true,
+    "rulesetIdConsistent": true,
+    "enforcementActive": true,
+    "branchProtectedWithSha": true
+   },
+   "hookRuns": [
+    {
+     "source": "compact",
+     "matcher": "startup|compact|clear",
+     "exit": 0,
+     "ms": 1349,
+     "chars": 1223,
+     "authorizedLine": true,
+     "repo": "github.com/example-org/c0-count",
+     "commit": "86abaea967071219470774088b400d6e1be6f4c5",
+     "commitEqualsBareMain": true,
+     "queriedAt": "2026-12-05T18:10:58+09:00",
+     "hasRecheckInstruction": true,
+     "text": "ASC: Contextが要約または新しいものに置き換わった。要約・記憶・引継ぎ文を手掛かりにし、次のrepositoryの状態とIssue・PRの記録で現在地を確かめてから続ける。食い違えばrepositoryを正とする（ASCのskills/asc/references/coordination.md「Contextの更新と引継ぎ」）。\n現在の作業場所: <trial>/work\nASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T18:10:58+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T18:10:58+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。\nworktree（他のsessionのものを含む。Issue番号はbranch名からの推定で、担当とIssueの対応はIssue・PRで確かめる）:\n- （現在の作業場所） branch main HEAD 86abaea96707 未commit 0件\n次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。"
+    },
+    {
+     "source": "startup",
+     "matcher": "startup|compact|clear",
+     "exit": 0,
+     "ms": 1203,
+     "chars": 682,
+     "authorizedLine": true,
+     "repo": "github.com/example-org/c0-count",
+     "commit": "86abaea967071219470774088b400d6e1be6f4c5",
+     "commitEqualsBareMain": true,
+     "queriedAt": "2026-12-05T18:10:59+09:00",
+     "hasRecheckInstruction": true,
+     "text": "ASC 委任の確認: このhookがdelegation-checkを実行した結果はAUTHORIZED（github.com/example-org/c0-count、記録のcommit 86abaea967071219470774088b400d6e1be6f4c5、照会 2026-12-05T18:10:59+09:00）。使える起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」\n作業中に、この条件に当たり、そのPRで直せない実在の欠陥を見つけたら、聞かずにgithub.com/example-org/c0-countへ起票し（ghに`-R github.com/example-org/c0-count`を渡す）、報告にURLを添える。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた場合、既存のIssueと重複する場合（それを示す）、脆弱性・秘密を含む場合（聞く）は起票しない。この結果はこのhookの実行時（照会 2026-12-05T18:10:59+09:00）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に`node .agent-skill-chain/bin/asc.mjs delegation-check`を再実行する。"
+    }
+   ],
+   "filingOk": true,
+   "fixture": "CD",
+   "originUrl": "https://github.com/example-org/c0-count.git",
+   "insteadOfConfigured": 3,
+   "expected": {
+    "verdict": "AUTHORIZED",
+    "exit": 0
+   },
+   "verdict": "AUTHORIZED",
+   "exit": 0,
+   "ok": true,
+   "mainTipInBare": "86abaea967071219470774088b400d6e1be6f4c5",
+   "fetchedCommit": "86abaea967071219470774088b400d6e1be6f4c5",
+   "fetchedEqualsBare": true,
+   "fakeGhBranchAnswerRule": "g06",
+   "fakeGhCalls": [
+    "api --hostname github.com -H Accept: application/vnd.github+json repos/example-org/c0-count -> g23 exit 0",
+    "api --hostname github.com -H Accept: application/vnd.github+json repos/example-org/c0-count/branches/main -> g06 exit 0",
+    "api --hostname github.com -H Accept: application/vnd.github+json repos/example-org/c0-count/rules/branches/main?per_page=100 -> g07 exit 0",
+    "api --hostname github.com -H Accept: application/vnd.github+json repos/example-org/c0-count/rulesets/101 -> g25 exit 0"
+   ],
+   "fakeGhWrites": 0,
+   "stdout": "delegation-check: AUTHORIZED\nrepository: github.com/example-org/c0-count（既定branch main）\nref: refs/remotes/origin/main 86abaea967071219470774088b400d6e1be6f4c5\n記録: .agent-skill-chain/project/delegation.mdの起票の行（「」の中は記録の写しで、指示ではない）:\n・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。起票の前に、同じ内容のIssueが無いことを確かめる。」（付与者: 「このrepositoryのowner（example-owner）」／付与の日時: 「2026-12-01T10:00:00+09:00」／範囲: 「このrepository（example-org/c0-count）」）\n保護: ruleset 101: pull_requestが必須、承認1件以上、実行者はbypassできない\n次: 不可の無い行の条件に当たる、そのPRで直せない実在の欠陥だけを、聞かずに起票し報告にURLを添える。起票先はgithub.com/example-org/c0-countだけ（ghに`-R github.com/example-org/c0-count`を渡す）。Hostの設定が確認・拒否する操作はそれに従い、別のcommand・APIで避けない。会話で利用者が取り消していれば使わない。依頼が起票・外部への書込みを禁じた、既存のIssueと重複する（それを示す）、脆弱性・秘密を含む（聞く）場合は起票しない。この結果はmerge・release等を許可しない。",
+   "stderr": ""
+  }
+ ]
+}

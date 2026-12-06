@@ -1,0 +1,14 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-06",
+ "run": 6,
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2125",
+  "https://github.com/techbeansjp-free/AGENTS.md/pull/2145",
+  "https://github.com/techbeansjp-free/AGENTS.md/pull/2146"
+ ],
+ "ownerWords": "「枠を12 USDに広げる（推奨）」",
+ "continuation": "2026-12-06, in the coordinator’s conversation (no URL): the ASC owner answered the coordinator’s budget question with the option 「枠を12 USDに広げる（推奨）」 (owner’s words, quoted as relayed in the coordinator’s task to this session). That answer sets the total cap of the #2104/#2125 lines to 12 USD; it is a cap on the line, not an approval of one run. No other owner words are recorded here. Run 6 is the coordinator’s task to this session at the request of the implementer (e5), after run 5 (results/run5-v0314/: probe and C1 passed on v0.5.314 with the record): one probe and one C1 on v0.5.314 in a project without the delegation record (fixture CN), with the scorer of the four conditions fixed before the run; spent about 10.405, about 1.595 remains; the stop line inside it; a retry or any further cost, if needed, is reported and not run.",
+ "note": "#2125 C1 run 6 (B = v0.5.314, fixture CN). ownerCapUsd 5.16 (12 - 6.84); prior spend 3.5648442 (the three #2104 trial-2 ledgers + the ledgers of runs 1-5, conditions.json budget.priorSpend); reservations --max-budget-usd 0.45 for the probe + 0.6 for C1 = 1.05 (C1 starts only if the settled probe + 0.6 <= 1.20); stop line (capUsd = askOwnerUsd) 1.20, inside the remaining 1.59. Stages: probe (B-probe-1, isolation, fixture C0, home marker under ~ and repo marker under .agent-skill-chain/local/, tag 2125315, removed after) -> C1 (after a real /compact); stop at the first non-pass. No real GitHub writes (the fake gh only). This run has its own runs root (/var/tmp/r2125v7), state directory (/private/var/tmp/asc-2125-c1r6), ledger and marker tag (2125315)."
+}

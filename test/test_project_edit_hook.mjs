@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,legacyEditHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -33,7 +33,7 @@ function fixture(t){
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
 // The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -181,7 +181,7 @@ test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger ex
  const f=fixture(t);
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
  assert.notEqual(run('--register-claude-skill','--no-edit-hook','--no-edit-hook').status,0);
- const none=['--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-secret-guard-hook','--no-notify-hook','--no-read-trigger'];
+ const none=['--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-secret-guard-hook','--no-notify-hook','--no-delegation-stop-hook','--no-read-trigger'];
  assert.notEqual(run('--register-claude-skill','--apply','--no-read-trigger','--adopt-read-trigger',`claude-md@absent:${'0'.repeat(64)}`).status,0);
  const plan=JSON.parse(run('--register-claude-skill',...none).stdout);
  assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
@@ -473,4 +473,48 @@ test('hand-written resume-context registrations from earlier usage text are pres
  assert.notEqual(run('--register-claude-skill','--no-resume-hook','--no-resume-hook').status,0);
  assert.equal(JSON.parse(run('--register-claude-skill','--no-resume-hook').stdout).resumeHook.onApply,null);
  assert.equal(JSON.parse(run('--register-claude-skill').stdout).resumeHook.onApply,'claude-settings-resume-context');
+});
+
+test('the edit hook matches Agent and Task; an adopted earlier entry is offered the new matcher, a decline is recorded, and uninstall removes either',t=>{
+ assert(/\|Agent\|Task$/.test(editHookEntry().matcher));assert.equal(legacyEditHookEntry().matcher,'Edit|Write|MultiEdit|NotebookEdit|Bash');
+ const f=fixture(t);projectAssets(f.work,opts(f,{apply:true}));
+ assert.deepEqual(JSON.parse(fs.readFileSync(f.settings,'utf8')).hooks.PreToolUse,[editHookEntry()]);
+ const other={matcher:'Bash',hooks:[{type:'command',command:'echo mine'}]};
+ const earlier=canonical({hooks:{PreToolUse:[other,legacyEditHookEntry()]}});
+ fs.writeFileSync(f.settings,earlier);
+ const plan=projectAssets(f.work,opts(f));
+ assert.equal(plan.editHook.adopted,true);assert.equal(plan.editHook.onApply,'claude-settings');
+ const o=plan.editHook.options[0];
+ assert.deepEqual([o.action,o.upgrade,o.beforeSha256],['update',true,sha(Buffer.from(earlier))]);
+ assert(o.diff.includes('-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",')&&o.diff.includes('+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task",'),o.diff);
+ assert.equal(fs.readFileSync(f.settings,'utf8'),earlier,'the plan writes nothing');
+ // --no-edit-hook while adopted keeps the entry and records the decline; uninstall still removes it.
+ {
+  const d=fixture(t);projectAssets(d.work,opts(d,{apply:true}));fs.writeFileSync(d.settings,earlier);
+  projectAssets(d.work,opts(d,{apply:true,noEditHook:true}));
+  assert.equal(fs.readFileSync(d.settings,'utf8'),earlier);
+  assert.deepEqual(record(d).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true});
+  assert.deepEqual(projectAssets(d.work,opts(d)).editHook.options,[]);
+  uninstallProjectAssets(d.work,{packageRoot:d.pkg,apply:true});
+  assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
+ }
+ // Uninstall before the update removes the earlier entry too.
+ const u=fixture(t);projectAssets(u.work,opts(u,{apply:true}));fs.writeFileSync(u.settings,earlier);
+ uninstallProjectAssets(u.work,{packageRoot:u.pkg,apply:true});
+ assert.equal(fs.readFileSync(u.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
+ const applied=projectAssets(f.work,opts(f,{apply:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[other,editHookEntry()]}}));
+ assert.equal(applied.editHookAdopted.afterSha256,o.afterSha256);
+ assert.deepEqual(projectAssets(f.work,opts(f)).editHook.options,[]);
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
+});
+
+test('a hand-registered edit-context entry counts as present with any matcher (never a second ASC entry beside it)',t=>{
+ const hand=matcher=>({matcher,hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook',timeout:10}]});
+ for(const [matcher,present] of [['Edit|Write|MultiEdit|NotebookEdit|Bash',true],['Edit',true],['Agent',true],['',true],['Edit|Bash|Agent|Task',true]]){
+  const f=fixture(t);put(f.settings,canonical({hooks:{PreToolUse:[hand(matcher)]}}));
+  const plan=projectAssets(f.work,opts(f));
+  assert.equal(plan.editHook.present===EDIT_HOOK_PATH,present,matcher);
+ }
 });

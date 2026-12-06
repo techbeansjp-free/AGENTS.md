@@ -3,7 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences} from '../src/merge-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
-const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40);
+const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40),MB='e'.repeat(40);
 const GRANT='2026-11-27T10:00:00+09:00';
 
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
@@ -43,10 +43,37 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  // Git trees of the light world: sha `T<H|B>x<hex dir>` lists the files of that rev (head, or the base minus added files) one level down.
+  if((m=/^repos\/o\/r\/git\/trees\/T([HB])x([0-9a-f]*)$/.exec(route))){
+   const rev=m[1]==='H'?'head':'base',dir=Buffer.from(m[2],'hex').toString(),seen=new Map();
+   for(const f of w.prFiles??[]){
+    if(rev==='head'?f.status==='removed':f.status==='added')continue;
+    const rest=dir?(f.filename.startsWith(dir+'/')?f.filename.slice(dir.length+1):null):f.filename;
+    if(rest===null)continue;
+    const [seg,...more]=rest.split('/');
+    seen.set(seg,more.length?{path:seg,type:'tree',mode:'040000',sha:`T${m[1]}x${Buffer.from(dir?`${dir}/${seg}`:seg).toString('hex')}`}:{path:seg,type:'blob',mode:w.modes?.[rev]?.[f.filename]??'100644',sha:'e'.repeat(40)});
+   }
+   const tree=[...seen.values()];
+   return ok({truncated:w.truncatedTrees??false,tree:w.truncatedTrees?tree.slice(0,0):tree});
+  }
   if((m=/^repos\/o\/r\/git\/trees\/(\w+)$/.exec(route)))return ok(w.trees?.[m[1]]??{truncated:false,tree:[]});
   if(route==='search/issues'){const items=w.search;return ok({total_count:w.searchTotal??items.length,incomplete_results:w.incomplete??false,items:slice(items)});}
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)\/comments$/.exec(route)))return ok(slice(w.comments[m[2]]??[]));
+  if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
+  // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
+  const onBase=query==='ref=main';
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return !onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
+  // A changed file's text at ?ref=<head> or ?ref=<merge base> (never the base tip; absent at the base for an added file: 404; w.big gives an unreadable >1MB answer).
+  const onOld=query===`ref=${MB}`;
+  if((query===`ref=${HEAD}`||onOld)&&(m=/^repos\/o\/r\/contents\/(.+)$/.exec(route))&&!/^\.(github|agent-skill-chain)\//.test(decodeURIComponent(m[1]))){
+   const p=decodeURIComponent(m[1]),rev=onOld?'base':'head',f=(w.prFiles??[]).find(f=>f.filename===p);
+   const text=w.texts?.[rev]?.[p]??(!f||(onOld?f.status==='added':f.status==='removed')?null:rev==='head'?'x\n':'y\n');
+   if(text===null||w.gone?.includes(`${rev}:${p}`))return {status:1,stdout:'',stderr:'HTTP 404'};
+   return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
+  }
+  if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -255,15 +282,15 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
 // to the CLI, keep its fail-closed rule, and name only flags the CLI accepts.
 test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
  const read=p=>fs.readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
- const skill=read('skills/asc/SKILL.md'),review=read('skills/asc/references/review.md'),post=read('skills/asc/references/post-merge.md');
+ const skill=read('skills/asc/SKILL.md'),grant=read('skills/asc/references/merge-grant.md'),review=read('skills/asc/references/review.md'),post=read('skills/asc/references/post-merge.md');
  const help=spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout;
- for(const text of [skill,review,post]){
+ for(const text of [skill,grant,review,post]){
   assert.doesNotMatch(text,/gh search issues|gh api graphql/);
   for(const flag of text.match(/--(?:head|base|reviewed|grant-at|revocation-repo|revocation-owner|after-merge|require-check)\b/g)??[])assert(help.includes(flag),flag);
  }
- assert(review.includes('exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない'));
- assert(review.includes('出力はmergeの許可ではない'));
- assert(skill.includes('`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし'));
+ assert(grant.includes('exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない'));
+ assert(grant.includes('出力はmergeの許可ではない'));
+ assert(grant.includes('`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし'));
  assert(post.includes('merge-check --after-merge'));
 });
 
@@ -302,4 +329,97 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8'});
  assert.equal(exec.status,1);
+});
+
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
+const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
+
+test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
+ const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['src/util.mjs']]),log),sleep:()=>{}});
+ assert.equal(result.passed,true,JSON.stringify(result.items));
+ assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
+ for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
+});
+
+test('--light fails for a protected path, a missing config, a deploy workflow and a missing patch',()=>{
+ for(const w of [lightWorld([['src/auth.mjs']]),lightWorld([['src/a.mjs']],null),lightWorld([['src/a.mjs']],{enabled:false}),lightWorld([['img/a.png',undefined]])]){
+  if(w.lightConfig===undefined||w.lightConfig===null)delete w.lightConfig;
+  if(w.prFiles[0].filename==='img/a.png')delete w.prFiles[0].patch;
+  const result=light(w);assert.equal(result.passed,false);assert.equal(status(result,'lightPath'),'fail');
+ }
+ const w=lightWorld([['src/a.mjs']]);w.workflows={'deploy.yml':'on:\n  push:\njobs:\n  d:\n    steps:\n      - run: npm publish'};
+ assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
+ const k=lightWorld([['src/a.mjs']]);k.lightConfig={enabled:true};
+ assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
+});
+
+test('--light fails for a submodule patch, removed and renamed files, 4 files, and reads the config at ?ref=<base>',()=>{
+ const detail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
+ assert.match(detail(lightWorld([['vendor/lib','-Subproject commit '+'1'.repeat(40)+'\n+Subproject commit '+'2'.repeat(40)]])),/submodule/);
+ assert.match(detail(lightWorld([['src/a.mjs','+x','removed']])),/status removed/);
+ assert.match(detail(lightWorld([['src/a.mjs','+x','renamed']])),/status renamed/);
+ assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 files/);
+ assert.match(detail(lightWorld([['test/a.test.mjs','-it("x",()=>{})\n+y']])),/removes a test declaration/);
+ assert.match(detail(lightWorld([['src/a.mjs','+it.skip(1)']])),/skip or disable/);
+ const ok=light(lightWorld([['src/a.mjs']]));assert.equal(status(ok,'lightPath'),'pass');
+ assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['src/a.mjs']);
+ // The config answers only at ?ref=main: a regression reading the default branch finds none and is normal.
+ const log=[],w=lightWorld([['src/a.mjs']]);mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,log),sleep:()=>{}});
+ assert(log.some(a=>a[1]==='repos/o/r/contents/.agent-skill-chain/light-path.json?ref=main'));
+ assert(!log.some(a=>/contents\/\.(agent-skill-chain|github)/.test(a[1])&&!/\?ref=main$/.test(a[1])));
+ // An unreadable (empty) workflow is a deploy.
+ const e=lightWorld([['src/a.mjs']]);e.workflows={'big.yml':''};assert.match(detail(e),/big\.yml.*unreadable/);
+});
+
+test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',()=>{
+ assert.throws(()=>mergeCheck({...base,light:true},{runner:runner(world())}),/mutually exclusive/);
+ assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main'},{runner:runner(world())}),/--reviewed/);
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8'});
+ assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
+ assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
+});
+
+const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
+test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{
+ for(const [mode,re] of [['120000',/symlink/],['160000',/submodule/]]){
+  const w=lightWorld([['src/a.mjs']]);w.modes={head:{'src/a.mjs':mode}};
+  assert.match(lightDetail(w),re);
+ }
+ // nested path, walked through sub trees by sha
+ const n=lightWorld([['src/deep/a.mjs']]);n.modes={head:{'src/deep/a.mjs':'120000'}};assert.match(lightDetail(n),/symlink/);
+ assert.equal(status(light(lightWorld([['src/deep/a.mjs']])),'lightPath'),'pass');
+ // a mode change together with a content change is seen through the base mode
+ const m=lightWorld([['bin/run.sh']]);m.modes={head:{'bin/run.sh':'100755'}};assert.match(lightDetail(m),/mode change/);
+ // a truncated tree that lacks the entry fails closed
+ const t=lightWorld([['src/a.mjs']]);t.truncatedTrees=true;assert.match(lightDetail(t),/truncated/);
+ const w=lightWorld([['bin/run.sh','']]);w.prFiles[0].changes=0;w.prFiles[0].additions=0;delete w.prFiles[0].patch;
+ assert.match(lightDetail(w),/mode/);
+});
+
+test('--light checks every file up to the configured maxFiles and reads the config first',()=>{
+ const w=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
+ w.modes={head:{'src/d.mjs':'120000'}};assert.match(lightDetail(w),/src\/d\.mjs: symlink/);
+ const v=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
+});
+
+test('--light sees a multi-line skip change of only the value line, and a removed declaration with no net lines',()=>{
+ const w=lightWorld([['src/a.mjs','-  false\n+  true']]);w.texts={base:{'src/a.mjs':'x({\n skip:\n  false\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  true\n})\n'}};
+ assert.match(lightDetail(w),/skip or disable/);
+ const ok=lightWorld([['src/a.mjs','-  true\n+  false']]);ok.texts={base:{'src/a.mjs':'x({\n skip:\n  true\n})\n'},head:{'src/a.mjs':'x({\n skip:\n  false\n})\n'}};
+ assert.equal(status(light(ok),'lightPath'),'pass');
+ const d=lightWorld([['test/a.test.mjs','+// c']]);d.texts={base:{'test/a.test.mjs':"it('a',()=>{});\nit('b',()=>{});\n"},head:{'test/a.test.mjs':"it('a',()=>{});\n// c\n"}};
+ assert.match(lightDetail(d),/removes a test declaration/);
+ const big=lightWorld([['src/a.mjs']]);big.big='src/a.mjs';assert.match(lightDetail(big),/unreadable/);
+});
+
+test('--light reads the old side at the merge base, not the base tip; no merge base or a 404 of an existing file is not light',()=>{
+ const lp=r=>r.items.find(i=>i.name==='lightPath');
+ // The base tip gained a skip after the branch point: reading it would hide the skip this PR adds.
+ const w=lightWorld([['test/a.test.mjs','+x']]);w.texts={base:{'test/a.test.mjs':"test('a',()=>{});\n"},head:{'test/a.test.mjs':"test('a',{skip:\n true},()=>{});\n"}};
+ w.commitInfo.main={commit:{tree:{sha:'TBx'}}};
+ assert.equal(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}})).status,'fail');
+ const n=lightWorld([['src/a.mjs']]);delete n.compare[`main...${HEAD}`].merge_base_commit;
+ assert.notEqual(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(n,[]),sleep:()=>{}})).status,'pass');
+ const g=lightWorld([['src/a.mjs']]);g.gone=['base:src/a.mjs'];
+ assert.notEqual(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(g,[]),sleep:()=>{}})).status,'pass');
 });

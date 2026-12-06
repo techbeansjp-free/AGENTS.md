@@ -3,11 +3,12 @@
  * documents; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
  * gives the general section). The rules for text people read (#2076) come with a text document and with (d) a Bash
- * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
+ * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id; again after compaction or /clear, see forgetGiven): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
- * src/external-change-guard.mjs); otherwise it never blocks a
+ * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
+ * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -18,7 +19,8 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOff} from './external-change-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -82,6 +84,25 @@ function ownDir(dir){
 }
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+// After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
+// the main thread of that session, so each section (and the once-only guidance of the other hooks) is given again when
+// next needed. Only this user's own marker directory and only plain files named for that session are removed; a
+// subagent's markers (another hash) are kept. Returns the number removed; never throws.
+export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
+ if(typeof sessionId!=='string'||!sessionId)return 0;
+ const prefix=createHash('sha256').update(sessionId).digest('hex').slice(0,32)+'.';
+ let removed=0;
+ try{
+  const st=fs.lstatSync(stateDir);
+  if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))return 0;
+  for(const name of fs.readdirSync(stateDir)){
+   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name))continue;
+   const file=path.join(stateDir,name);
+   try{if(fs.lstatSync(file).isFile()){fs.unlinkSync(file);removed++;}}catch{/* gone or not ours: keep going */}
+  }
+ }catch{/* no directory yet: nothing was given */}
+ return removed;
+}
 // The marker of the line naming where the ASC procedure is (not a section id).
 const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
@@ -114,7 +135,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
  // is not given again with the first change of code.
  const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
- const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある（このsessionで読んだか、Skill(asc)で本文を受け取っていれば読み直さない）。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
@@ -139,22 +160,108 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
-// The permission decisions of the hook, in order; the first decision wins: the refusal of a recursive deletion (#2075),
+// #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
+// (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
+// (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
+const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
+const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
+const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
+// A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
+// the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
+// character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
+// first, so a full path with non-ASCII directories (/tmp/会社/資料/request.md) is not crowded out by its suffixes; starts
+// after any other character no path part holds (a Japanese word) follow; it may hold spaces (/Users/Jane Doe/...), like
+// host-session's own check (prompt.includes(request)). Backslashes are read as slashes to find it, and the prompt's own text is checked.
+// Occurrences are read from the last (the path a parent writes after examples). Bounded: the first 64 KiB of the prompt,
+// 8 occurrences, 8 candidates each, 4096 characters back, and a regular status.json of at most 64 KiB that records this
+// request (the same text, the same path with either separator, or the same file through a link) as prepared.
+const PROMPT_LIMIT=65536,OCCURRENCE_LIMIT=8,CANDIDATE_LIMIT=8,STATUS_LIMIT=65536,PATH_LIMIT=4096;
+const sameSeparators=p=>p.replaceAll('\\','/');
+export function requestCandidates(prompt){
+ const raw=String(prompt??'').slice(0,PROMPT_LIMIT),text=sameSeparators(raw),found=[];
+ const opens=i=>i<0||!/[\w./:-]/.test(text[i]),strictOpens=i=>i<0||/[\s"'`(（<「『【[*=、。,;：]/.test(text[i]);
+ for(let at=text.lastIndexOf('/request.md'),seen=0;at>=0&&seen<OCCURRENCE_LIMIT;at=at?text.lastIndexOf('/request.md',at-1):-1){
+  const end=at+'/request.md'.length;
+  const next=text[end];
+  if(next!==undefined&&!/[\s"'`)）>」』】\]*,;:!?、。]/.test(next)&&!(next==='.'&&!/\w/.test(text[end+1]??'')))continue;
+  seen++;
+  const line=Math.max(text.lastIndexOf('\n',at)+1,at-PATH_LIMIT);
+  for(const open of [strictOpens,opens]){
+   for(let p=at,n=0;p>=line&&n<CANDIDATE_LIMIT;p--){
+    if(text[p]!=='/')continue;
+    const start=p>=2&&text[p-1]===':'&&/[A-Za-z]/.test(text[p-2])?p-2:p;
+    if(start===p&&text[p-1]===':')continue;
+    if((start===line||open(start-1))&&!found.includes(raw.slice(start,end))){found.push(raw.slice(start,end));n++;}
+   }
+  }
+ }
+ return found;
+}
+function preparedRequest(prompt){
+ for(const request of requestCandidates(prompt)){
+  try{
+   const file=path.join(path.dirname(request),'status.json'),st=fs.lstatSync(file);
+   if(!st.isFile()||st.size>STATUS_LIMIT)continue;
+   const s=JSON.parse(fs.readFileSync(file,'utf8'));
+   if(s?.status!=='prepared'||typeof s.request!=='string')continue;
+   if(s.request===request||sameSeparators(s.request)===sameSeparators(request)||fs.realpathSync(s.request)===fs.realpathSync(request))return true;
+  }catch{/* not a prepared directory: try the next candidate */}
+ }
+ return false;
+}
+export function reviewWaitDecision(input,options={}){
+ if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
+ const t=input.tool_input;
+ if(t?.subagent_type!==REVIEWER)return null;
+ if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
+ if(t.run_in_background!==false)return {decision:'deny',reason:REVIEW_WAIT_REASON};
+ return preparedRequest(t.prompt)?null:{decision:'deny',reason:REVIEW_PREPARE_REASON};
+}
+// The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
+// reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
-// if it still needs it), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
+// if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
+// --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
-export const DECISIONS=[deleteDecision,sessionNamingDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
- for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
- return null;
+ const asks=[];
+ for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
+ return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
+}
+// Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
+// exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
+// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
+// call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
+// up the section.
+function onceGiven(input,stateDir,mark=true){
+ const sid=input?.session_id;
+ if(typeof sid!=='string'||!sid)return ()=>true;
+ const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
+ if(!mark)return id=>!fs.existsSync(at(id));
+ return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+}
+// The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
+// and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+function operationText(input,options,mark=true){
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
+ return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
 // the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
-// gives exactly editContext's output).
+// gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR creation or a
+// `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
+// same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
+// An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason}});
- return editContext(input,options).output;
+ const merge=d?.decision==='deny'?'':operationText(input,options,!d);
+ if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
+ const output=editContext(input,options).output;
+ if(!merge)return output;
+ const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
+ return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
 }
 // The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails (fail-open: no output, exit 0).
 export async function runEditContextHook(stream=process.stdin,options={}){

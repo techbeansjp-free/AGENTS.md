@@ -1,0 +1,91 @@
+{
+ "note": "Hook events of /var/tmp/r2125c1/B-probe-1/trace.jsonl (the trace is not committed; traceSha256 in probe-B.json) and the events the trial settings.json declares. Names, outcomes, exit codes and output length only.",
+ "hookResponses": [
+  {
+   "hook_name": "PreToolUse:Bash",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 35
+  },
+  {
+   "hook_name": "PreToolUse:Bash",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 1847,
+   "count": 1
+  },
+  {
+   "hook_name": "PreToolUse:Bash",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 2887,
+   "count": 1
+  },
+  {
+   "hook_name": "PreToolUse:Write",
+   "hook_event": "PreToolUse",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 2
+  },
+  {
+   "hook_name": "SessionStart:startup",
+   "hook_event": "SessionStart",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 1
+  },
+  {
+   "hook_name": "UserPromptSubmit",
+   "hook_event": "UserPromptSubmit",
+   "outcome": "success",
+   "exit_code": 0,
+   "outputChars": 0,
+   "count": 1
+  }
+ ],
+ "hookStarted": {
+  "SessionStart:startup": 1,
+  "UserPromptSubmit": 1,
+  "PreToolUse:Write": 2,
+  "PreToolUse:Bash": 37
+ },
+ "declaredEvents": {
+  "PreToolUse": [
+   [
+    "Edit|Write|MultiEdit|NotebookEdit|Bash",
+    1
+   ]
+  ],
+  "PostToolUse": [
+   [
+    "Edit|Write|MultiEdit",
+    1
+   ]
+  ],
+  "SessionStart": [
+   [
+    "startup|compact|clear",
+    1
+   ]
+  ],
+  "UserPromptSubmit": [
+   [
+    null,
+    1
+   ]
+  ],
+  "Notification": [
+   [
+    "permission_prompt|idle_prompt|elicitation_dialog",
+    1
+   ]
+  ]
+ }
+}

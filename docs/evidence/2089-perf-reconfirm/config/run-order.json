@@ -1,0 +1,19 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2089 re-confirmation: B2 only, two reps, condition B only. Probe B first (run-paid.sh.txt).",
+ "caseOrder": [
+  "B2"
+ ],
+ "conditionOrder": [
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "B"
+  ],
+  [
+   "B"
+  ]
+ ],
+ "alternateConditions": false
+}

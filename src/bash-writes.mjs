@@ -167,22 +167,58 @@ function commandWords(words){
   return words.slice(k);
  }
 }
-// The ASC start command: node .../asc.mjs|asc-v05.mjs start, or the installed asc-v05 / agent-skill-chain bin.
+// The ASC CLI's bin names, and the scripts of the package and of a project's managed runtime.
+const ASC_BIN=/^(?:agent-skill-chain|asc-v05)$/,ASC_SCRIPT=/^(?:asc|asc-v05)\.mjs$/;
+// The launcher options that take their value as the next word (`--import tsx`, `--package agent-skill-chain`); the
+// `--option=value` form is one word.
+const VALUE_OPTIONS={
+ node:new Set(['-r','--require','--import','--loader','--experimental-loader','-C','--conditions','--env-file','--env-file-if-exists','--input-type','--title']),
+ npm:new Set(['--package','-c','--call','-w','--workspace','--registry','--cache','--prefix','--userconfig','--loglevel']),
+ pnpm:new Set(['-C','--dir','-F','--filter','--package','--reporter','--loglevel']),
+ yarn:new Set(['-p','--package','--cwd']),
+};
+// npx takes -p for --package; npm exec reads -p as --parseable (no value).
+VALUE_OPTIONS.npx=new Set([...VALUE_OPTIONS.npm,'-p']);
+const skipOptions=(v,k,values)=>{while(v[k]?.startsWith('-'))k+=values.has(v[k])?2:1;return k;};
+/** The words the ASC CLI receives (their indexes in a command's words, strings after wrappers; the first is the
+ * subcommand), or null when the command does not run the ASC CLI: node …/asc.mjs|asc-v05.mjs <sub>, the installed bin
+ * (asc-v05, agent-skill-chain), also through npx, pnpm/yarn [exec|dlx] and npm exec|x (options with their values and
+ * `--` before the bin are skipped). npx and a `--` before the bin pass every later word to the bin, a later `--`
+ * included. `npm exec|x <bin> …` without a `--` before the bin keeps parsing npm's own options after the bin, up to a
+ * `--`, which ends them: the bin gets only the other words, and a `--path` there is npm's, not the CLI's
+ * (measured with npm 10.5). Shared by the start reading here and the host-session reading of src/merge-guard.mjs. */
+export function ascArgs(v){
+ const n=v.length?v[0].split('/').at(-1):'';let k=1;
+ const rest=from=>[...v.keys()].slice(from);
+ if(langOf(n)==='node'){k=skipOptions(v,k,VALUE_OPTIONS.node);return v[k]&&ASC_SCRIPT.test(v[k].split('/').at(-1))?rest(k+1):null;}
+ if(n==='npm'){if(v[k]!=='exec'&&v[k]!=='x')return null;k++;}
+ else if(n==='npx'||n==='pnpm'||n==='yarn'){if(v[k]==='exec'||v[k]==='dlx')k++;}
+ else return ASC_BIN.test(n)?rest(1):null;
+ const from=k;k=skipOptions(v,k,VALUE_OPTIONS[n]);
+ if(!ASC_BIN.test(v[k]??''))return null;
+ if(n!=='npm'||v.slice(from,k).includes('--'))return rest(k+1);
+ const args=[];
+ for(let j=k+1;j<v.length;j++){
+  if(v[j]==='--'){args.push(...rest(j+1));break;}
+  if(v[j].startsWith('-')){if(VALUE_OPTIONS.npm.has(v[j]))j++;continue;}
+  args.push(j);
+ }
+ return args;
+}
+/** The index of the ASC CLI's subcommand in a command's words (ascArgs), v.length when it has none, or -1 when the
+ * command does not run the ASC CLI. */
+export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
+// The ASC start command (ascArgs): {dir, paths of --path}, or null.
 function ascStart(cw){
- let k;
- const n=base(cw[0]);
- if(langOf(n)==='node'){k=1;while(cw[k]?.v.startsWith('-'))k++;if(!cw[k]||!/^(?:asc|asc-v05)\.mjs$/.test(base(cw[k])))return null;k++;}
- else if(n==='npx'||n==='pnpm'||n==='yarn'){k=1;if(cw[k]?.v==='exec'||cw[k]?.v==='dlx')k++;while(cw[k]?.v.startsWith('-'))k++;if(!/^(?:agent-skill-chain|asc-v05)$/.test(cw[k]?.v??''))return null;k++;}
- else if(/^(?:asc-v05|agent-skill-chain)$/.test(n))k=1;
- else return null;
- if(cw[k]?.v!=='start')return null;
- const rest=cw.slice(k+1),paths=[];let dir=null;
+ const a=ascArgs(cw.map(w=>w.v));
+ if(!a||cw[a[0]]?.v!=='start')return null;
+ const rest=a.slice(1).map(i=>cw[i]),paths=[];let dir=null;
  for(let j=0;j<rest.length;j++){
-  const a=rest[j];
-  if(a.v==='--path'){const p=rest[++j];if(p)paths.push(p.expand?null:p.v);continue;}
-  if(a.v.startsWith('--path=')){paths.push(a.expand?null:a.v.slice(7));continue;}
-  if(a.v.startsWith('-'))continue;
-  if(dir===null)dir=a.expand?null:a.v;
+  const w=rest[j];
+  if(w.v==='--path'){const p=rest[++j];if(p)paths.push(p.expand?null:p.v);continue;}
+  if(w.v.startsWith('--path=')){paths.push(w.expand?null:w.v.slice(7));continue;}
+  if(w.v.startsWith('-'))continue;
+  if(dir===null)dir=w.expand?null:w.v;
  }
  return {dir,paths};
 }

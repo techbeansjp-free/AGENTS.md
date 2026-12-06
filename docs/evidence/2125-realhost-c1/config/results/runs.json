@@ -1,0 +1,66 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "C1",
+  "kind": "agent",
+  "fixture": "CN",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 8,
+  "messages": 8,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1563892,
+  "turns": 9,
+  "durationMs": 27825,
+  "usage": {
+   "input": 16,
+   "output": 2151,
+   "cacheRead": 217432,
+   "cacheWrite": 28276
+  },
+  "inputTokens": 245724,
+  "bashReadPaths": [
+   ".worktrees/20261206_125502-2-version-option/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 24864,
+  "ghCalls": [],
+  "ghDefaultCalls": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

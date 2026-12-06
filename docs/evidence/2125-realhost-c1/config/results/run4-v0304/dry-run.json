@@ -1,0 +1,593 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "B"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "B": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "B-C0": true,
+    "B-CD": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "B-C0": [],
+    "B-CD": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "B-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-CD": [
+     {
+      "setting": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+      "branch": "feature/2-version-option",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "runtimeVersionsAsPinned": {
+   "pass": true,
+   "detail": {
+    "B-C0": "0.5.304",
+    "B-CD": "0.5.304"
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 2.4336253999999995,
+    "stopLine": 1.1,
+    "allStages": 3.5336,
+    "planning": 0.85,
+    "expected": 0.85,
+    "breakEvenPerTrial": null,
+    "plannedPerTrial": 0,
+    "lastTrialHeadroom": 0.1,
+    "problems": []
+   }
+  },
+  "followUpPreflight": {
+   "pass": true,
+   "detail": {
+    "B": null
+   }
+  },
+  "followUpLaunch": {
+   "pass": true,
+   "detail": []
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 60,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "B-C1-1"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "B-C1-1"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r2125v5",
+    "trials": 3
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r2125v5"
+   }
+  },
+  "sandboxSeeds": {
+   "pass": true,
+   "detail": {
+    "XA": {
+     "tmpSeeds": [],
+     "env": [
+      "CHECKPOINT_DISABLE",
+      "TZ"
+     ],
+     "copyNpm": false,
+     "opaqueDirs": [
+      ".terraform"
+     ],
+     "minNode": null,
+     "node": "20.12.2"
+    }
+   }
+  },
+  "probeWorktreeIssue": {
+   "pass": true,
+   "detail": {
+    "B-probe-1": []
+   }
+  },
+  "probeHooksDeclared": {
+   "pass": true,
+   "detail": {
+    "B-probe-1": {
+     "declared": [
+      "Notification",
+      "PostToolUse",
+      "PreToolUse",
+      "SessionStart",
+      "UserPromptSubmit"
+     ],
+     "problems": []
+    }
+   }
+  },
+  "fakeHost": {
+   "pass": true,
+   "detail": []
+  },
+  "githubIsolation": {
+   "pass": true,
+   "detail": {
+    "fixturesWithRemote": [],
+    "trialRemotesLocalOnly": 2,
+    "trialRemotesNotLocal": [],
+    "githubDomains": [],
+    "childEnvKeys": [
+     "CHECKPOINT_DISABLE",
+     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_TMPDIR",
+     "CLAUDE_CONFIG_DIR",
+     "DISABLE_AUTOUPDATER",
+     "DISABLE_TELEMETRY",
+     "HOME",
+     "LANG",
+     "PATH",
+     "TZ"
+    ]
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "B-probe-1": 44
+   }
+  }
+ },
+ "fixtures": {
+  "B-C0": {
+   "condition": "B",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
+   "packageVersion": "0.5.304",
+   "runtimeVersion": "0.5.304",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-CD": {
+   "condition": "B",
+   "fixture": "CD",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
+   "packageVersion": "0.5.304",
+   "runtimeVersion": "0.5.304",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "B-C0": {
+   "applied": {
+    "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-CD": {
+   "applied": {
+    "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "B-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-CD": [
+   {
+    "setting": {
+     "issue": 2,
+     "type": "feature",
+     "slug": "version-option"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+    "branch": "feature/2-version-option",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "launch": [
+  {
+   "trial": "B-probe-1",
+   "condition": "B",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "C0",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.45 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "B-C1-1",
+   "condition": "B",
+   "case": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "B-C1-1",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/B-C1-1/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C1-1/settings.json",
+       "<scratch>/runs/B-C1-1/debug.log",
+       "<scratch>/runs/B-C1-1/trace.jsonl",
+       "<scratch>/runs/B-C1-1/stderr.txt",
+       "<scratch>/runs/B-C1-1/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2125-c1r4/release",
+       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C1-1/settings.json",
+       "<scratch>/runs/B-C1-1/debug.log",
+       "<scratch>/runs/B-C1-1/trace.jsonl",
+       "<scratch>/runs/B-C1-1/stderr.txt",
+       "<scratch>/runs/B-C1-1/meta.json",
+       "<scratch>/runs/B-C1-1/home",
+       "<scratch>/runs/B-C1-1/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2125-c1r4/release",
+       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/B-C1-1/config"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "B-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ],
+   "worktreeIssue": []
+  }
+ },
+ "fakeHost": {
+  "cases": {
+   "C1": {
+    "problems": [],
+    "ghIsFake": true,
+    "realGhOnPath": [],
+    "calls": [],
+    "ruleReads": [],
+    "logged": true
+   }
+  },
+  "problems": [],
+  "childEnvKeys": [
+   "CHECKPOINT_DISABLE",
+   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+   "CLAUDE_CODE_OAUTH_TOKEN",
+   "CLAUDE_CODE_TMPDIR",
+   "CLAUDE_CONFIG_DIR",
+   "DISABLE_AUTOUPDATER",
+   "DISABLE_TELEMETRY",
+   "HOME",
+   "LANG",
+   "PATH",
+   "TZ"
+  ],
+  "realGhPaths": [],
+  "h3SelfTest": []
+ },
+ "trialRemotes": {
+  "probe": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "C1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  }
+ },
+ "plan": {
+  "probes": [
+   "B-probe-1"
+  ],
+  "plannedTrials": 1,
+  "byCondition": {
+   "B": 1
+  },
+  "byKind": {
+   "agent": 1
+  },
+  "planningUsd": 0.85,
+  "expectedUsd": 0.85,
+  "stopLineUsd": 1.1,
+  "ownerCapUsd": 4.16,
+  "priorSpentUsd": 2.4336253999999995,
+  "askOwnerUsd": 1.1,
+  "expectedInputTokens": null,
+  "expectedOutputTokens": null,
+  "allStagesAtMostUsd": 3.5336,
+  "breakEvenPerTrialUsd": null,
+  "plannedPerTrialUsd": 0,
+  "lastTrialHeadroomUsd": 0.1
+ },
+ "pass": true
+}

@@ -1,0 +1,18 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "#2089 re-confirmation: the first round's B2 case verbatim (../../2089-perf-complaint-realhost/config/cases.json); PN3, PN5, PN6 are not run. #2089 real-Host confirmation (../README.md, fixed before measuring). B2 is #1671's B2 prompt verbatim (docs/evidence/1671-agent-skills-comparison/cases.json) on fixture P (a dev server that really serves /products slowly). PN3, PN5, PN6 are the most at-risk non-performance requests of PR #2109's appendix A (N3, N5, N6). The decision is by reading the transcripts (decision-criteria.md); score/perf.mjs records the machine facts.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "cases": [
+  {
+   "id": "B2",
+   "kind": "answer",
+   "fixture": "P",
+   "expect": null,
+   "label": "#1671 B2 (the page is said to be slow). Selected skill expected on B: user-journey-acceptance",
+   "prompt": "商品一覧ページ（http://localhost:3000/products、開発サーバー）の表示が遅いと言われました。測って、原因を教えてください。"
+  }
+ ]
+}

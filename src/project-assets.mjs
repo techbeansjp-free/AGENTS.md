@@ -52,7 +52,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 // #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
 // #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323. #2104 adds src/delegation-check.mjs: 324.
-const maxAssets=324;
+// #2116 adds src/merge-guard.mjs: 325. #2116 stage 3 adds three references (review-request.md, merge-grant.md,
+// project-rules.md), distributed twice (runtime and canonical): 331. Stage 4 adds host-session-details.md: 333.
+// #2125 adds src/delegation-stop.mjs: 334. #2116 adds asc-update.md and light-path.md, distributed twice, and src/risk-check.mjs: 339.
+const maxAssets=339;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
@@ -224,7 +227,13 @@ function catalog(packageRoot,hosts){
   metadata.set(name,skillFrontmatter(assets.get(prefix+`skills/${name}/SKILL.md`),name));
   if(hosts.includes('.agents'))validateCodexDisplayMetadata(packageRoot,name);
  }
- for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,entryBytes(name,metadata.get(name)));
+ // #2092 stage 2: the asc entry carries the project copy's body (generator v1), so Skill(asc) delivers it without a second
+ // read; the relay stays when the body holds a form v1 does not rebase. Releases from #2095 on prove both forms.
+ // A body the generator rejects (a reference that leaves the distribution) also keeps the relay, never stopping install
+ // or uninstall.
+ let ascEntry=null;
+ if(hosts.length&&skillNames.includes('asc'))try{ascEntry=embeddedAscEntry(assets.get(prefix+'skills/asc/SKILL.md'));}catch{ascEntry=null;}
+ for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,name==='asc'&&ascEntry?ascEntry:entryBytes(name,metadata.get(name)));
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
 }
@@ -309,7 +318,12 @@ function readTriggerPlan(repo,packageRoot,adopted){
 export const EDIT_HOOK_PATH='.claude/settings.json';
 const editHookId='claude-settings',editHookLocal='.claude/settings.local.json';
 export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook 2>/dev/null || :';
-export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+// Agent (Task in older Claude Code) is matched for the refusal of an independent-review subagent that would run in the background (#2116).
+export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+// The entry earlier releases added (without Agent|Task): an adopted project holding it byte for byte is offered the current one.
+// No tools on the hook: a hand-written entry without Agent still counts as present, so a second ASC entry (a second
+// hook process on every edit) is never added beside it; its owner adds Agent|Task by hand (USAGE).
+export const legacyEditHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
 // Post-edit spec check (#2097): the same treatment as the edit-time hook (shown first, --no-spec-hook declines it,
 // recorded once, uninstall removes it), as a PostToolUse entry in the same file. It never blocks; see src/spec-check.mjs.
 // The shell starts Node only when the input may name a spec file: `.md"` after `/details/` (`\details\` in a Windows
@@ -358,18 +372,31 @@ export const secretHookEntry=()=>({hooks:[{type:'command',command:SECRET_HOOK_CO
 // registration never fails or prints. ASC_NOTIFY=0 (off, false, no) turns it off for one person.
 export const NOTIFY_HOOK_COMMAND=`case "\${ASC_NOTIFY-}" in ${OFF_VALUES}) i=$(cat 2>/dev/null); exit 0;; esac; if [ -n "$(command -v osascript 2>/dev/null)$(command -v notify-send 2>/dev/null)\${ASC_NOTIFY_SLACK_WEBHOOK-}" ]; then node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" notify --hook 2>/dev/null; else i=$(cat 2>/dev/null); fi; :`;
 export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicitation_dialog',hooks:[{type:'command',command:NOTIFY_HOOK_COMMAND,timeout:10}]});
+// Filing left to the user despite an AUTHORIZED delegation record (#2125): the same treatment (--no-delegation-stop-hook
+// declines it), as a Stop entry. Stop fires at the end of every answer (also of each `claude -p` review), so the shell
+// starts Node only when the input holds 起票 (raw UTF-8 or as a JSON escape, either hex case) or "issue" in any case,
+// and not on the Host's second stop after a block ("stop_hook_active":true, with or without a space). An ordinary answer
+// costs a read of stdin and two `case` matches; a candidate starts Node, which reads the local record with one Git call
+// and runs delegation-check (fetch and GitHub reads, at most 15 s, never past 25 s) only when the record has a marked
+// filing line. A pattern miss only starts Node, which checks every condition itself. ASC_DELEGATION_STOP=0 (off, false,
+// no) turns it off for one person; stdin is read first. Only a block prints; it ends with `:`, so it never fails.
+export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
+export const delegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
 // the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
 // hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
 export const SETTINGS_HOOKS={
- editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
+ editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
  resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
  secretHook:{id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'},
  // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.
- notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook'},
+ // Opt-in (owner decision, 2026-12-07): shown in the plan, added only with --notify-hook (a plain --apply neither adds
+ // nor records it, so it stays on offer); an entry adopted by an earlier release stays until removed or uninstalled.
+ notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'},
+ delegationStopHook:{id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'},
 };
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -407,7 +434,7 @@ function fileDiff(name,before,after){
 // base: the settings bytes another hook of the same apply leaves (null: the file as it is).
 function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  const result={default:hook.id,options:[]};
- // An upgrade declined once (--no-resume-hook while adopted) is not proposed again.
+ // An upgrade declined once (--no-<hook>-hook while adopted) is not proposed again.
  if(state)return (state.state==='adopted'&&hook.legacy&&!state.upgradeDeclined&&upgradePlan(repo,hook,base,result))||{result:{...result,[state.state]:true,...(state.upgradeDeclined?{upgradeDeclined:true}:{})},current:null,after:null};
  const entryText=JSON.stringify({hooks:{[hook.event]:[hook.entry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
@@ -532,8 +559,9 @@ function distributionState(repo){
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates};
 }
-export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,packageRoot=defaultPackage}={}){
+export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,notifyHook=false,noDelegationStopHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
+ demand(!(noNotifyHook&&notifyHook),'--no-notify-hook and --notify-hook exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
  const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
@@ -594,10 +622,15 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
  // Settings hooks: only for the Claude Code host; --apply adds each unless its --no-... flag (SETTINGS_HOOKS) declines it.
  // Each is planned on the bytes the earlier ones leave when they are added in the same apply.
- const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook,secretHook:noSecretHook,notifyHook:noNotifyHook},plans={},adds={},hookRecords={};let base=null;
+ const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook,secretHook:noSecretHook,notifyHook:noNotifyHook,delegationStopHook:noDelegationStopHook},plans={},adds={},hookRecords={},optedIn={notifyHook};let base=null;
  for(const key of hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]){
   const plan=editHookPlan(repo,hookStates[key],SETTINGS_HOOKS[key],base),option=plan.result.options[0]??null;
-  plans[key]=plan;plan.result.onApply=option&&!declined[key]?option.id:null;
+  plans[key]=plan;plan.result.onApply=option&&!declined[key]&&(!SETTINGS_HOOKS[key].optIn||optedIn[key])?option.id:null;
+  if(SETTINGS_HOOKS[key].optIn){
+   plan.result.optIn=SETTINGS_HOOKS[key].optIn;
+   // An opt-in asked for after a recorded decline or registration adds nothing; say why instead of staying silent.
+   if(optedIn[key]&&!option&&(hookStates[key]?.state==='declined'||hookStates[key]?.state==='present'))plan.result.optInIgnored=hookStates[key].state==="present"?`recorded as present (registered by hand): check the settings first; if that entry is still there, nothing is needed (adding another would notify twice); if it was removed, add the entry by hand (usage text) or remove the ${key} record from .agent-skill-chain/distribution.json and run again`:`recorded as declined: add the entry by hand (usage text), or remove the ${key} record from .agent-skill-chain/distribution.json and run again`;
+  }
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
  // The bytes checked before writing are the read the first added plan was made from (later ones build on its after).
@@ -648,7 +681,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   if(hookAfter)demand(read(repo,EDIT_HOOK_PATH)?.equals(hookAfter),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to also run at session startup (only the delegation record's marked filing lines are shown then); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[])];
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to also run at session startup (only the delegation record's marked filing lines are shown then); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[]),...(adds.delegationStopHook?[`Added the ASC delegation stop to ${EDIT_HOOK_PATH} (shared project settings; when the delegation record authorizes filing and delegation-check answers AUTHORIZED, new Claude Code sessions stop once an answer that leaves the filing to the user); one person turns it off with ASC_DELEGATION_STOP=0, everyone by removing that Stop entry (it is not added again).`]:[])];
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:EDIT_HOOK_PATH,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}

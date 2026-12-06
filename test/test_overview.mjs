@@ -11,7 +11,8 @@ const OVERVIEW='v05/OVERVIEW.md';
 const OVERVIEW_MAX_BYTES=6000;
 const bytes=fs.readFileSync(OVERVIEW),text=bytes.toString('utf8'),plain=text.replaceAll('\\|','|');
 
-const hookKeys=Object.keys(SETTINGS_HOOKS);
+// Opt-in hooks (optIn: their flag) are not default: the overview lists them as not installed by default, with the flag.
+const hookKeys=Object.keys(SETTINGS_HOOKS).filter(key=>!SETTINGS_HOOKS[key].optIn),optInKeys=Object.keys(SETTINGS_HOOKS).filter(key=>SETTINGS_HOOKS[key].optIn);
 const rows=plain.split('\n').filter(line=>line.startsWith('| `'));
 const optional=plain.split('\n').find(line=>line.startsWith('既定で入らないもの'))??'';
 
@@ -29,18 +30,23 @@ test('the overview names every default settings hook with its event, matcher and
   }
  }
  for(const word of ['--no-read-trigger','uninstall <dir>','--apply'])assert.ok(text.includes(word),word);
+ for(const key of optInKeys){
+  const {name,optIn}=SETTINGS_HOOKS[key];
+  assert.ok(!rows.some(line=>line.startsWith(`| \`${name}\` |`)),`${name} is opt-in; ${OVERVIEW} must not show it in the default table`);
+  assert.ok(optional.includes(`\`${name}\``)&&optional.includes(`\`${optIn}\``),`${OVERVIEW} must list the opt-in ${name} as not installed by default, with \`${optIn}\``);
+ }
 });
 
 test('the overview names exactly the default hooks: their opt-out flags and their count',()=>{
  const flags=[...new Set([...text.matchAll(/--no-[a-z-]+-hook\b/g)].map(m=>m[0]))].sort();
  assert.deepEqual(flags,hookKeys.map(key=>SETTINGS_HOOKS[key].flag).sort());
- const counts=[...text.matchAll(/ASCが足した(\d+)つのhook/g)].map(m=>Number(m[1]));
+ const counts=[...text.matchAll(/既定の(\d+)つのhook/g)].map(m=>Number(m[1]));
  assert.ok(counts.length>=1,`${OVERVIEW} states no hook count`);
  for(const count of counts)assert.equal(count,hookKeys.length,`${OVERVIEW} says ${count} hooks; SETTINGS_HOOKS has ${hookKeys.length}`);
 });
 
 // Words for what each default hook does. The not-installed line must not use them, even in prose without backticks.
-const HOOK_WORDS={'edit-context':['案内','再帰削除','外部','別セッション'],'spec-check':['仕様'],'resume-context':['現在地','compaction'],'secret-guard':['秘密'],notify:['通知','確認待ち','入力待ち']};
+const HOOK_WORDS={'edit-context':['案内','再帰削除','外部','別セッション'],'spec-check':['仕様'],'resume-context':['現在地','compaction'],'secret-guard':['秘密'],notify:['通知','確認待ち','入力待ち'],'delegation-stop':['起票','委任']};
 test('what the overview lists as not installed by default is not a default hook',()=>{
  const words=[...optional.matchAll(/`([a-z][a-z-]*)`/g)].map(m=>m[1]);
  assert.ok(words.length>=1,`${OVERVIEW} has no list of what is not installed by default`);

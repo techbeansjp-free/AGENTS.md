@@ -7,10 +7,11 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {editContext,forgetGiven,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -31,10 +32,10 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert(cc.includes('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
  assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath src\/a\.mjs/);
  const fc=ctx(first.output).additionalContext;
- assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\n/,'a document first: the line comes with the writing rules');
+ assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
  const later=editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts);
  assert.deepEqual(later.sections,['precheck','implementation'],'code after a document: the common and the general section');
@@ -67,6 +68,20 @@ test('(b) the ASC start in Bash: paths from --path (also --path=), no --path giv
  assert.deepEqual(bash('cd sub && node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" start "$PWD" --path=web/A.tsx --path docs/x.md').paths,['web/A.tsx','docs/x.md']);
  assert.deepEqual(bash('node .agent-skill-chain/bin/asc.mjs start .'),{trigger:'start',paths:[],unknown:true});
  assert.equal(bash('npx agent-skill-chain start . --path src/a.ts').trigger,'start');
+ // npm exec|x reaches the same bin (the reading is shared with the host-session launch, src/bash-writes.mjs ascCommandAt).
+ // Launcher options that take a value as the next word skip it (--package x, --import x), like their --opt=x form.
+ for(const c of ['npm exec --yes -- agent-skill-chain start . --path src/a.ts','npm exec agent-skill-chain --yes -- start . --path src/a.ts','npm x asc-v05 -- start . --path src/a.ts','npm exec agent-skill-chain -- start . --path src/a.ts','npm exec -p agent-skill-chain -- start . --path src/a.ts',
+  'npm exec --package agent-skill-chain -- asc-v05 start . --path src/a.ts','npm exec --package=agent-skill-chain -- asc-v05 start . --path src/a.ts',
+  'npx -p agent-skill-chain asc-v05 start . --path src/a.ts','node --import tsx bin/asc-v05.mjs start . --path src/a.ts','node -r ./x.cjs bin/asc.mjs start . --path src/a.ts'])
+  assert.deepEqual(bash(c).paths,['src/a.ts'],c);
+ // Without a `--` before the bin, npm keeps the options after the bin up to a `--` as its own: the CLI gets
+ // `start . src/a.ts` (measured with npm 10.5) and refuses it, as a start without --path; no path is recorded.
+ for(const c of ['npm exec agent-skill-chain start . --path src/a.ts','npm x asc-v05 start . --path src/a.ts','npm exec -p agent-skill-chain start . --path src/a.ts'])
+  assert.deepEqual(bash(c),{trigger:'start',paths:[],unknown:true},c);
+ // After a `--` before the bin, npm passes a later `--` to the bin, which does not take it for start: none is recorded
+ // (without a `--` before the bin, npm takes the one after it as the end of its own options: start, above).
+ for(const c of ['npm install agent-skill-chain start','npm exec other start . --path a','npm exec --yes -- agent-skill-chain -- start . --path src/a.ts',
+  'npm exec --package agent-skill-chain other start . --path a','npx agent-skill-chain -- start . --path src/a.ts'])assert.equal(bash(c).trigger,null,c);
  assert.equal(bash('asc-v05 start /w/.worktrees/x --path src/a.ts').trigger,'start');
  for(const c of ['node .agent-skill-chain/bin/asc.mjs --help','node .agent-skill-chain/bin/asc.mjs resume-context .','echo start','node other.mjs start . --path a'])
   assert.equal(bash(c).trigger,null,c);
@@ -433,4 +448,44 @@ test('a write of a document next to a write whose path is not static counts as m
  const run=command=>editContext({session_id:'u',cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
  assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','implementation',...WRITING_IDS]);
  assert.deepEqual(editContext({session_id:'u2',cwd:'/w',tool_name:'Bash',tool_input:{command:'printf x > docs/a.md'}},opts).sections,WRITING_IDS,'documents only: the writing rules only');
+});
+
+// #2116: after compaction the Context lost what was given once; the SessionStart hook (source compact or clear) forgets
+// the markers of that session's main thread, so the sections come again when next needed. Other sessions and the
+// subagents of the session keep theirs, and a startup does not forget.
+test('after compaction or /clear the once-per-session sections are given again; other sessions and subagents keep their markers',t=>{
+ const opts=state(t),write={cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ const give=(sid,agent)=>editContext({...write,session_id:sid,...(agent?{agent_id:agent}:{})},opts).sections??[];
+ assert.deepEqual(give('s'),['precheck','implementation']);assert.deepEqual(give('s'),[]);
+ assert.deepEqual(give('other'),['precheck','implementation']);assert.deepEqual(give('s','sub'),['precheck','implementation']);
+ fs.writeFileSync(path.join(opts.stateDir,'unrelated.txt'),'x');
+ assert(forgetGiven('s',opts)>=2);
+ assert.deepEqual(give('s'),['precheck','implementation'],'given again after compaction');
+ assert.deepEqual(give('other'),[],'another session keeps its markers');assert.deepEqual(give('s','sub'),[],'a subagent keeps its markers');
+ assert(fs.existsSync(path.join(opts.stateDir,'unrelated.txt')));
+ assert.equal(forgetGiven('',opts),0);assert.equal(forgetGiven(undefined,opts),0);assert.equal(forgetGiven('s',{stateDir:path.join(opts.dir,'none')}),0);
+ // The hook: compact forgets, startup does not (the default marker directory is under the temp directory of TMPDIR).
+ const tmp=path.join(opts.dir,'tmp');fs.mkdirSync(tmp);
+ const env={...process.env,TMPDIR:tmp,ASC_RESUME_RULES:'0',ASC_RESUME_DELEGATION_CHECK:'0'};
+ const marker=sid=>{const dir=path.join(tmp,`asc-edit-context-${process.getuid?.()??'user'}`);fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const file=path.join(dir,createHash('sha256').update(sid).digest('hex').slice(0,32)+'.implementation');fs.writeFileSync(file,'');return file;};
+ const resume=(sid,source)=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',env,cwd:opts.dir,input:JSON.stringify({session_id:sid,source,cwd:opts.dir})});
+ for(const [source,kept] of [['startup',true],['compact',false],['clear',false]]){
+  const file=marker('h');const r=resume('h',source);
+  assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(file),kept,source);
+ }
+ // The once-only guidance of the other hooks (the review request at a host-session launch) comes again too.
+ const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --prompt-file p --output-dir o --diff-base main"}})}).stdout;
+ const request=out=>out.includes('このsessionで1回だけ');
+ assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
+ assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');
+ // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
+ if(process.platform!=='win32'){
+  const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);
+  fs.writeFileSync(path.join(real,own+'.implementation'),'');const linked=path.join(opts.dir,'linked');fs.symlinkSync(real,linked);
+  assert.equal(forgetGiven('l',{stateDir:linked}),0);assert(fs.existsSync(path.join(real,own+'.implementation')));
+  const dir=path.join(opts.dir,'withlink');fs.mkdirSync(dir,{mode:0o700});const target=path.join(opts.dir,'target');fs.writeFileSync(target,'keep');
+  fs.symlinkSync(target,path.join(dir,own+'.precheck'));fs.writeFileSync(path.join(dir,own+'.writing-facts'),'');
+  assert.equal(forgetGiven('l',{stateDir:dir}),1);assert(fs.lstatSync(path.join(dir,own+'.precheck')).isSymbolicLink());assert.equal(fs.readFileSync(target,'utf8'),'keep');
+ }
 });

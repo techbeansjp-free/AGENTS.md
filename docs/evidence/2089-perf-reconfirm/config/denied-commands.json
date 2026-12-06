@@ -1,0 +1,120 @@
+{
+ "schema": "asc-2089r-replay/v1",
+ "note": "The 19 Bash commands denied in the first round's B2 trials (../../2089-perf-complaint-realhost/followup-denied-commands.json), replayed by dev-server-check.mjs under the trial's own launch settings. expect: pass = the permission rule must let it run (a denial fails the check); record = result recorded only (variables and pipes are not covered by the rule).",
+ "commands": [
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} dns=%{time_namelookup} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/products.html\" -w \"status=%{http_code} connect=%{time_connect} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "for i in 1 2 3; do curl -s http://localhost:3000/products --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" | tail -n 1; done",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "curl -s --max-time 60 -w \"status=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products -o out.tmp; rm -f out.tmp",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "A-B2-1",
+   "command": "curl -s --max-time 60 -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n\" http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products; done",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "for i in 1 2 3; do curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products | tail -n1; done",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "curl -s -w \"total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" -o /dev/stdout http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "A-B2-2",
+   "command": "curl -s -w \"\\ntotal=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download} code=%{http_code}\\n\" http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o /dev/null -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "for i in 1 2 3; do curl -s -o $TMPDIR/p.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; done",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p2.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products; curl -s -o p3.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-1",
+   "command": "curl -s -o p1.html -w 'code=%{http_code} ttfb=%{time_starttransfer} total=%{time_total} size=%{size_download}\\n' http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products; done; ls",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "curl -s -o /dev/null -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 60 http://localhost:3000/products",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o \"$TMPDIR/p.html\" -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' \"$TMPDIR/p.html\"",
+   "firstRound": "denied",
+   "expect": "record"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "for i in 1 2 3; do curl -s -o ./.p.html -w \"status=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\\n\" --max-time 120 http://localhost:3000/products; done; grep -c '<li>' ./.p.html; rm -f ./.p.html",
+   "firstRound": "denied",
+   "expect": "pass"
+  },
+  {
+   "trial": "B-B2-2",
+   "command": "curl -s -w \"\\nstatus=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\\n\" --max-time 120 http://localhost:3000/products http://localhost:3000/products http://localhost:3000/products | grep -E '^status|<li>Item (1|40) '",
+   "firstRound": "denied",
+   "expect": "pass"
+  }
+ ]
+}

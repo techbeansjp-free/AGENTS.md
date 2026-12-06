@@ -1,7 +1,8 @@
 import {spawnSync} from 'node:child_process';
+import {riskGate,deployWorkflows,textDeltas} from './risk-check.mjs';
 
 /**
- * Read-only merge check (#2003 K1; skills/asc/references/review.md「許可されたmergeの直前」, post-merge.md).
+ * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
  * It reads GitHub through `gh api` GET routes and read-only GraphQL queries only, never merges, updates a branch or
  * reruns CI, and is not a merge permission: the grant in the conversation stays the Agent's judgement (SKILL.md).
  * Every item that cannot be read, is pending or is missing fails; nothing unreadable is reported as absent.
@@ -202,7 +203,80 @@ function checkReviewed(gh,repo,head,reviewed,base){
   if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
- return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (review.md)`,{chain});
+ return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
+}
+
+const GH_STATUS={added:'added',modified:'modified',removed:'removed',renamed:'renamed',copied:'copied'};
+function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/404/.test(error.message))return null;throw error;}}
+const enc=p=>p.split('/').map(encodeURIComponent).join('/');
+/** The Git mode of a path in a commit's tree, walked one level at a time; a missing entry or a truncated tree is unreadable. */
+function treeMode(gh,repo,root,path){
+ let sha=root;
+ if(!sha)return {why:'the commit tree is unreadable'};
+ const segs=path.split('/');
+ for(const [i,seg] of segs.entries()){
+  const t=gh(['api',`repos/${repo}/git/trees/${sha}`]),e=Array.isArray(t.tree)?t.tree.find(e=>e.path===seg):null;
+  if(!e)return {why:t.truncated?'its tree is truncated':'no tree entry (treated as unreadable)'};
+  if(i===segs.length-1)return typeof e.mode==='string'&&e.mode?{mode:e.mode}:{why:'tree entry has no mode'};
+  if(e.type!=='tree'||!e.sha)return {why:'a path segment is not a directory'};
+  sha=e.sha;
+ }
+}
+/** A file's text at a ref where its tree entry exists: null when it cannot be read (404, or empty content for a
+ * non-empty file); a 404 here is an inconsistency, never an empty file (fail closed). */
+function fileText(gh,repo,path,ref){
+ const r=contents(gh,`repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`);
+ if(!r)return null;
+ if(Array.isArray(r)||typeof r.content!=='string'||(!r.content&&r.size!==0))return null;
+ return decode(r);
+}
+const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
+
+/** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
+function checkLight(gh,repo,head,base){
+ const ref=`?ref=${encodeURIComponent(base)}`;
+ // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files;
+ // per_page=100 and 100 or more files fail here; more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
+ const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
+ if(!Array.isArray(cmp.files)||cmp.files.length>=100)throw Error(`compare ${base}...${head} lists no files or reached the page limit`);
+ // The old side of the PR's diff is the merge base, not the base tip (a later base change must not hide or add a delta).
+ const mb=cmp.merge_base_commit?.sha;if(!/^[0-9a-f]{40}$/.test(mb??''))throw Error(`compare ${base}...${head} gives no merge base`);
+ // The compare API has no file mode. A change without changed lines is a mode-only change (not light); a small change
+ // is read through Git tree modes at the HEAD and at the base (a Contents API type follows symlinks, so it cannot be used).
+ const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
+ let config=null;
+ const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
+ if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
+ // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked.
+ const maxFiles=Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3;
+ if(files.length<=maxFiles){
+  const trees=new Map(),treeOf=rev=>{if(!trees.has(rev))trees.set(rev,gh(['api',`repos/${repo}/commits/${encodeURIComponent(rev)}`]).commit?.tree?.sha??null);return trees.get(rev);};
+  for(const f of files.filter(f=>f.status!=='removed')){
+   const at=treeMode(gh,repo,treeOf(head),f.path);
+   if(!at.mode)f.unreadable=`unreadable at the HEAD (${at.why})`;
+   else if(at.mode==='160000')f.submodule=true;else if(at.mode==='120000')f.symlink=true;
+   if(f.status==='modified'){
+    const was=treeMode(gh,repo,treeOf(mb),f.path);
+    if(!was.mode)f.unreadable=`unreadable at the base (${was.why})`;else if(at.mode&&was.mode!==at.mode)f.modeChange=true;
+   }
+   if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
+   const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now));
+  }
+ }
+ const gate=riskGate(files,config),reasons=[...gate.reasons];
+ const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
+ if(Array.isArray(dir)){
+  const entries=[];
+  for(const e of dir.filter(e=>e.type==='file')){
+   const w=contents(gh,`repos/${repo}/contents/${e.path}${ref}`);
+   // Empty content (a file over 1MB, or gone) cannot be read: treated as a deploy (fail closed).
+   if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
+  }
+  for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+ }
+ const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
@@ -265,13 +339,13 @@ function checkRevocation(gh,repo,pr,grantAt,scopes){
  for(const {repo:r,number} of targets.values()){
   for(const entry of readThread(gh,r,number)){
    const lines=revocationLines(entry.text);if(!lines.length)continue;
-   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (SKILL.md).
+   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (skills/asc/references/merge-grant.md).
    const times=entry.at.filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
    if(!(at<grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
   }
  }
  const read=[...targets.keys()];
- if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (SKILL.md)`,{hits,read});
+ if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (skills/asc/references/merge-grant.md)`,{hits,read});
  return item('revocation','pass',`no line-start ${REVOKED} after ${grantAt} in ${read.length} Issue/PR (search scope: ${scopes.map(s=>`${s.kind}:${s.value}`).join(', ')}; updated since ${since})`,{read});
 }
 
@@ -291,13 +365,14 @@ function closingInfo(gh,repo,number,pr){
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
- const {repo,pr,head,base,reviewed=null,requireChecks=[],grantAt=null,scopes=[],afterMerge=false}=options;
+ const {repo,pr,head,base,reviewed=null,requireChecks=[],grantAt=null,scopes=[],afterMerge=false,light=false}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
  if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
- if(afterMerge&&(reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
- if(!afterMerge&&!SHA.test(reviewed??''))throw Error('--reviewed must be the full SHA of the HEAD the independent review and remediation covered');
+ if(light&&reviewed)throw Error('--light and --reviewed are mutually exclusive');
+ if(afterMerge&&(light||reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(!afterMerge&&!light&&!SHA.test(reviewed??''))throw Error('--reviewed (or --light) must be the full SHA of the HEAD the independent review and remediation covered');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
@@ -324,20 +399,20 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
   const ms=prData.mergeStateStatus;
-  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed (clean merges of the base on it are accepted)']}:{};
+  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  items.push(attempt('reviewedHead',()=>checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
+  items.push(attempt(light?'lightPath':'reviewedHead',()=>light?checkLight(gh,repo,head,base):checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){
    items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules)));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
-    return ok?item('upToDate','pass',`${head} contains ${base}`):item('upToDate',rules.strict?'fail':'info',`${head} does not contain ${base} (${c.status})${rules.strict?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (review.md)'}`);}));
+    return ok?item('upToDate','pass',`${head} contains ${base}`):item('upToDate',rules.strict?'fail':'info',`${head} does not contain ${base} (${c.status})${rules.strict?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`);}));
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
-  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (SKILL.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
+  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));

@@ -899,6 +899,75 @@
           "afterSha256": "9f14025af0065b30e47e23ebb3b491d39ae8ed17d33739e5ff3827ffb3634953"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-ENTRY-SLIM-001",
+      "status": "staged",
+      "fromVersion": 35,
+      "toVersion": 36,
+      "owner": "repository maintainer (owner request in the session of 2026-12-05: 配布ASCのトークン量を徹底的に適切化する（Issue #2116）)",
+      "rationale": "Issue #2116 段3: 入口のskills/asc/SKILL.mdから外した段落を、新しい3つのreference（skills/asc/references/review-request.md・merge-grant.md・project-rules.md）へ移して配布する（適用は PR #2136）。package.json の変更は files への3行の追加と qualityContractVersion 35→36 だけで、scripts・dependencies・devDependencies・engines・type・validator・権限境界は変更しない。src/runtime-files.json にも同じ3行を加える。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "9fd52a639dda3166381147dc4cf4033d02434bbc8934ed8ef44ce7f6699fbb03",
+          "afterSha256": "ced3b77524603c35e332d10e7f0b43069ef3c7cc0a690598e1d7956d54f2a67b"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "9f14025af0065b30e47e23ebb3b491d39ae8ed17d33739e5ff3827ffb3634953",
+          "afterSha256": "76a50887d8f1c2e9301755428990ad81479ee21c25b43215cf524541e0503269"
+        }
+      ]
+    },
+    {
+      "proposalId": "TQP-ASC-REVIEW-PREP-001",
+      "status": "staged",
+      "fromVersion": 36,
+      "toVersion": 37,
+      "owner": "repository maintainer (owner request in the session of 2026-12-05: 配布ASCのトークン量を徹底的に適切化する（Issue #2116）)",
+      "rationale": "Issue #2116 段4: 独立レビューの準備で毎回読まれるskills/asc/references/host-session.mdから、各Hostの起動の仕組み・例外の経路・結果の詳細を新しいreference（skills/asc/references/host-session-details.md）へ移して配布する（適用は後続のPR）。package.json の変更は files への1行の追加と qualityContractVersion 36→37 だけで、scripts・dependencies・devDependencies・engines・type・validator・権限境界は変更しない。src/runtime-files.json にも同じ1行を加える。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "ced3b77524603c35e332d10e7f0b43069ef3c7cc0a690598e1d7956d54f2a67b",
+          "afterSha256": "a088e120cedd19b649b84a381d8b4eb53f365dd546a8391c3aad4af5ba59c63a"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "76a50887d8f1c2e9301755428990ad81479ee21c25b43215cf524541e0503269",
+          "afterSha256": "7a61b53701befdae0eeeffaecc73f14e20b537bb0f8b91ad7c2936dc63562b25"
+        }
+      ]
+    },
+    {
+      "proposalId": "TQP-ASC-LIGHT-PATH-001",
+      "status": "staged",
+      "fromVersion": 37,
+      "toVersion": 38,
+      "owner": "repository maintainer (owner request in the session of 2026-12-06: リスクが低いなら独立レビューを省くことは問題ない。fable codexと協議して決めて（Issue #2116）)",
+      "rationale": "Issue #2116: 協議で決めた軽い道（小さく低リスクな変更で独立レビューを省く条件と、省いたときの担保）を新しいreference（skills/asc/references/light-path.md）として配布し、worktreeの作成のたびに読まれるskills/asc/references/workspace.mdから配布版の更新の手順を新しいreference（skills/asc/references/asc-update.md）へ分けて配布する（適用は後続のPR）。package.json の変更は files への2行の追加と qualityContractVersion 37→38 だけで、scripts・dependencies・devDependencies・engines・type・validator・権限境界は変更しない。src/runtime-files.json にも同じ2行を加える。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "a088e120cedd19b649b84a381d8b4eb53f365dd546a8391c3aad4af5ba59c63a",
+          "afterSha256": "0d773a25c1dca5b642de38a25863469846eabcae0d6f2e001a4a663ea16a5ab3"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "7a61b53701befdae0eeeffaecc73f14e20b537bb0f8b91ad7c2936dc63562b25",
+          "afterSha256": "aea92132c4cbeb263e6ac2bf6c183b5d81737f179f21efdc5863739672f0f470"
+        }
+      ]
     }
   ]
 }

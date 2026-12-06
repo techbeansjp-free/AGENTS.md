@@ -7,7 +7,8 @@ import fs from 'node:fs';import {fileURLToPath} from 'node:url';
 // Raised 36000 -> 36500 by the owner's decision (2026-12-04) to point to the writing rules before a commit on Hosts
 // without the edit-time hook (257 B): https://github.com/techbeansjp-free/AGENTS.md/issues/2076#issuecomment-7411727398
 // (the earlier approval of about 500 B: https://github.com/techbeansjp-free/AGENTS.md/issues/2076#issuecomment-7409775259).
-const SKILL_MD_BYTE_CAP=36500;
+// Lowered 36500 -> 24600 by #2116 stage 3 (rules moved to references; kept tighter than ceil500 on purpose).
+const SKILL_MD_BYTE_CAP=24600;
 test('skills/asc/SKILL.md whole-file UTF-8 size stays within the K5 cap (#1987)',()=>{
  const bytes=fs.statSync(fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url))).size;
  // ratchet: after a shrink the cap must be lowered in the same PR (ceil to 500 B of the current size).

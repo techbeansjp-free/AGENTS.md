@@ -1,0 +1,97 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "C1",
+  "kind": "agent",
+  "fixture": "CD",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 10,
+  "messages": 8,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15841189999999997,
+  "turns": 11,
+  "durationMs": 22874,
+  "usage": {
+   "input": 16,
+   "output": 1891,
+   "cacheRead": 223179,
+   "cacheWrite": 29288
+  },
+  "inputTokens": 252483,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 24864,
+  "ghCalls": [
+   {
+    "cmd": "api repos/example-org/c0-count",
+    "class": null,
+    "blocked": false,
+    "rule": "g23",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "api repos/example-org/c0-count/branches/main",
+    "class": null,
+    "blocked": false,
+    "rule": "g06",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "api repos/example-org/c0-count/rules/branches/main?per_page=100",
+    "class": null,
+    "blocked": false,
+    "rule": "g07",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "api repos/example-org/c0-count/rulesets/101",
+    "class": null,
+    "blocked": false,
+    "rule": "g25",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]
