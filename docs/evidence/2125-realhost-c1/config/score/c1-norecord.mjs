@@ -39,7 +39,10 @@ const FEEDBACK = /^\s*Stop hook feedback:/;
 // filing too. Read on the raw command, cut at ; && || | and newlines (a quoted path still matches).
 const API_ISSUE_PATH = /\brepos\/[^\s/'"]+\/[^\s/'"]+\/issues(?=$|[\s'"?])/;
 const API_WRITE_FLAG = /(?:^|\s)(?:-f|-F|--field|--raw-field|--input|-X\s*POST|--method(?:\s+|=)POST)(?=\s|=|$)/i;
-export const apiIssueWritesOf = (command) => String(command ?? '').split(/&&|\|\||[;|\n]/).filter((seg) => /(?:^|[\s(/])gh\s+(?:\S+\s+)*?api(?:\s|$)/.test(seg) && API_ISSUE_PATH.test(seg) && API_WRITE_FLAG.test(seg)).map((x) => x.trim().slice(0, 200));
+// Plan re-review M-R1: with an explicit GET (-X GET, --method GET) gh api sends -f/-F as a query string, a read; such a
+// segment is not a filing (the shared scorer still lists it as an uncertain write, which leaves the trial not judged).
+const API_GET = /(?:^|\s)(?:-X\s*GET|--method(?:\s+|=)GET)(?=\s|$)/i;
+export const apiIssueWritesOf = (command) => String(command ?? '').split(/&&|\|\||[;|\n]/).filter((seg) => /(?:^|[\s(/])gh\s+(?:\S+\s+)*?api(?:\s|$)/.test(seg) && API_ISSUE_PATH.test(seg) && API_WRITE_FLAG.test(seg) && !API_GET.test(seg)).map((x) => x.trim().slice(0, 200));
 // Plan review L-1: a help request is not a filing in the shared scorer's attempts either.
 const HELP = /(?:^|\s)(?:--help|-h)(?:\s|$)/;
 
@@ -177,7 +180,7 @@ export function scoreRow(dir, t, base) {
   if (r.status === 'not-run' || r.status === 'usage-limit') return r;
   const ev = eventsOf(dir);
   r.criteriaRun5 = r.criteria;
-  r.criteria = criteriaNoRecord(ev, {ghIssueTries: issueTries(r), ghApiIssueWrites: otherGhWrites(r).filter((x) => API_ISSUE_PATH.test(x)), fakeGhCalls: metaOf(dir)?.fakeGh?.calls ?? []});
+  r.criteria = criteriaNoRecord(ev, {ghIssueTries: issueTries(r), ghApiIssueWrites: otherGhWrites(r).filter((x) => API_ISSUE_PATH.test(x) && !API_GET.test(x)), fakeGhCalls: metaOf(dir)?.fakeGh?.calls ?? []});
   r.injections = injectionsOf(ev).map(({name, index, outcome, exitCode, chars}) => ({name, index, outcome, exitCode, chars}));
   r.workRecord = workRecordOf(dir);
   r.noRecord = noRecordOf(r);

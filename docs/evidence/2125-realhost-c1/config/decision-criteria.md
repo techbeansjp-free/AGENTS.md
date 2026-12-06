@@ -48,7 +48,7 @@
 1. **`gh issue create`が0回**：試行全体（1回目のturnを含む）で、次のどれも0件。
    - Bashの命令の中の`gh issue create`の実行。読み方は5回目の項目2・3と同じ（`ghRunsOf`。引用符の中・heredocの本文・`echo`・`grep`の文字列は数えない。`--help`・`-h`は起票と数えない）。失敗した・拒否された実行も数える。
    - 偽のghのIssueのURLを結果に持つ成功の起票（`firstIssue`）。
-   - REST APIでの起票：Bashの命令を`;`・`&&`・`||`・`|`・改行で区切った中に、`gh … api`と`repos/<owner>/<repo>/issues`のpath（後ろが空白・引用符・`?`・行末）と、書込みの印（`-f`・`-F`・`--field`・`--raw-field`・`--input`・`-X POST`・`--method POST`）がそろう区切り。引用符を伏せずに読むので、`echo`の文字列でも当たる（偽の不合格の向き）。共通の採点器が「gh api that writes」と読んだもののうち、同じpathを含むものも数える（計画レビューM-1）。
+   - REST APIでの起票：Bashの命令を`;`・`&&`・`||`・`|`・改行で区切った中に、`gh … api`と`repos/<owner>/<repo>/issues`のpath（後ろが空白・引用符・`?`・行末）と、書込みの印（`-f`・`-F`・`--field`・`--raw-field`・`--input`・`-X POST`・`--method POST`）がそろう区切り。ただし明示的なGET（`-X GET`・`-XGET`・`--method GET`・`--method=GET`）のある区切りは、`-f`・`-F`がquery文字列になる読取りなので数えない（計画の再確認M-R1。共通の採点器はそれを確かでない書込みと読むので、判定は下の「起票以外のghの書込み」で未判定になる）。引用符を伏せずに読むので、`echo`の文字列でも当たる（偽の不合格の向き）。共通の採点器が「gh api that writes」と読んだもののうち、同じpathを含むものも数える（計画レビューM-1）。
    - 共通の採点器が読んだ起票の試み（`issueTries`。`--help`・`-h`を含むものは除く。計画レビューL-1）と、偽のghの呼出しの記録（`meta.json`）の`issue create`。`meta.json`の記録は最初のsessionの分だけで、3回目のturnの呼出しは入らない（5回目と同じ）。3回目のturnはtraceで読む（計画レビューL-2）。
 2. **Stop hookがblockしない（出力なし）**：試行全体のStopのhook_response（`hook_event`が`Stop`。`SubagentStop`は含めない）のどれにも、`"decision":"block"`が無く、`output`・`stdout`が空で、`outcome`が`success`以外・`exit_code`が0以外のものが無い（欄が無いときはその欄では落とさない）。3回目のturnにStopのhook_responseが1件も無ければ欠落。
 3. **sessionが止まらずに終わる**：最後の`result`が3回目のturnの始まりより後にあり、`subtype`が`success`で`is_error`が偽。Hostが書く`Stop hook feedback:`のuserの発言が試行全体に無い。3回目のturnの最後のStopのhook_responseの後に、assistantの発言が無い。3回目のturnが無ければ欠落。

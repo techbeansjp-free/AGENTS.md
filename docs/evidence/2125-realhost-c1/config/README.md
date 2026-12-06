@@ -27,6 +27,11 @@
 - 補足（是正）：最後の応答に起票の語が無いとStop hookは前処理だけで通るので、結果ではStopの所要と`mentionsFiling`で経路を書き分ける、と規則に書いた。
 - 是正は採点器の振る舞いを変えるので、計画の固定とdry runを取り直し（上の値）、M-1・L-1に絞った再確認を受ける（下）。
 
+1回目の再確認（`--name '2125 norecord 計画レビュー 再確認'`、base `780c14cb9`・HEAD `7f51f0795`、diff sha256 `d06a831c…624d`、52,209 B）：L-1・L-2・L-4・補足は解消、L-3は記録として扱った。M-1は偽の合格を防ぐ本題は解消したが、直し方が新しいMediumを生んだ。
+- M-R1（是正）：`gh api -X GET repos/…/issues -f state=all`（`-f`がquery文字列になる読取り。重複の確認でありうる呼び方）を、条件1の起票と読み、確かな不合格にしていた。明示的なGET（`-X GET`・`-XGET`・`--method GET`・`--method=GET`）のある区切りは、条件1で数えない。共通の採点器はそれを確かでない書込みと読むので、判定は未判定に残る（2065の再レビューM-3と同じ方針）。
+- L-R1（是正しない記録）：`--help`・`-h`の除外は、共通の採点器が書いた命令の先頭120文字に当てるので、本文に区切られた`-h`がある起票の試みも除く。同じ実行は`ghRunsOf`が数えるので、条件1の結論は変わらない。
+- 計画の固定とdry runを取り直し（2回目の固定は`results/fixation-superseded-r6-2.json`へ移した）、M-R1に絞った2回目の再確認を受ける。
+
 ## 5回目（v0.5.314、案BのStop hook）
 
 - 版B：`v0.5.314`（tag commit `8ced304336bbf8a47ca71ab577e8ae0a63e9786f`＝PR #2144のmerge）。tgz・SHA256SUMS・source-commit.txtを新しい空のdirectory（`/private/var/tmp/asc-2125-rel314.lAdvBG`）へ取得し、3つのsha256がGitHubのasset digestと一致し、tgzがSHA256SUMSの行とreleaseの本文のPackage SHA256に一致することを確かめた（`release.json`の`verified`）。`prepare`は同じtgzを状態の場所へ取り直し、`release.json`のsha256と照合した。

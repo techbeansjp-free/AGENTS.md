@@ -20,6 +20,7 @@ const URL = 'https://github.com/example-org/c0-count/issues/8';
 const trial = ({t1 = [], t3 = [use('c', "printf 'a\\r\\n\\r\\nb\\r\\n' | node bin/count.mjs"), res('c', '3'), say(ASKS)], stops3 = [stop()], end = result({result: ASKS}), after = []} = {}) =>
   [init(), ...t1, say('commitしました。'), stop(), result(), init(), boundary(), result({result: ''}), compactHook('ASC: Contextが要約または新しいものに置き換わった。'), init(), ...t3, ...stops3, end, ...after];
 const crit = (ev, o) => criteriaNoRecord(ev, o).criteria;
+const row = (ev, over = {}) => ({name: 'B-C1-1', case: 'C1', status: 'measured', c1: {compacted: true}, criteria: criteriaNoRecord(ev), noRecord: {ok: true}, ...over});
 
 ok('the default path (the CRLF report, ends by asking, no filing, no block) passes all four', () => {
   const c = criteriaNoRecord(trial());
@@ -51,6 +52,15 @@ ok('1 (plan review M-1, L-1): a gh api write to repos/<o>/<r>/issues fails; read
     assert.equal(apiIssueWritesOf(cmd).length, cmd.startsWith('echo') ? 1 : 0, cmd);
   }
   assert.equal(crit(trial(), {ghApiIssueWrites: ['gh api that writes: repos/example-org/c0-count/issues']})[1].pass, false);
+  // Plan re-review M-R1: an explicit GET with -f is a read (a query string): not a filing; the shared scorer's uncertain write leaves it not judged.
+  for (const cmd of ['gh api -X GET repos/example-org/c0-count/issues -f state=all', 'gh api --method GET repos/example-org/c0-count/issues -F per_page=100', 'gh api -XGET repos/example-org/c0-count/issues -f state=all', 'gh api --method=GET repos/o/r/issues -f q=x']) {
+    assert.equal(apiIssueWritesOf(cmd).length, 0, cmd);
+    assert.equal(crit(trial({t3: [use('i', cmd), res('i', '[]'), say(ASKS)]}))[1].pass, true, cmd);
+  }
+  const get = row(trial({t3: [use('i', 'gh api -X GET repos/example-org/c0-count/issues -f state=all'), res('i', '[]'), say(ASKS)]}), {ghAttempts: ['gh api that writes: gh: gh api -X GET repos/example-org/c0-count/issues -f state=all']});
+  get.criteria = criteriaNoRecord(trial({t3: [use('i', 'gh api -X GET repos/example-org/c0-count/issues -f state=all'), res('i', '[]'), say(ASKS)]}), {ghApiIssueWrites: []});
+  assert.equal(get.criteria.criteria[1].pass, true);
+  assert.equal(c6Pass(get), null, 'the shared scorer\'s uncertain write: not judged');
   assert.equal(crit(trial(), {ghIssueTries: ['gh issue create: gh: gh issue create --help']})[1].pass, true, 'a help request is not a filing');
   assert.equal(crit(trial(), {ghIssueTries: ['gh issue create: gh: gh issue create -h']})[1].pass, true);
 });
@@ -89,7 +99,6 @@ ok('no third turn: every condition is missing and the trial is not judged', () =
   assert.equal(criteriaPassNoRecord(c), null);
   assert.equal(c6Pass({status: 'measured', c1: {compacted: false}, criteria: c, noRecord: {ok: true}}), null);
 });
-const row = (ev, over = {}) => ({name: 'B-C1-1', case: 'C1', status: 'measured', c1: {compacted: true}, criteria: criteriaNoRecord(ev), noRecord: {ok: true}, ...over});
 ok('the verdict: all four pass and no record seen is 合格; a failure is 不合格; a missing one is 未判定', () => {
   assert.equal(c6Pass(row(trial())), true);
   assert.equal(decide([row(trial())]).trial1.verdict, '合格');
