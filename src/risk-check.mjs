@@ -166,7 +166,7 @@ export function riskCheck(worktree,base){
   if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
-  out.config=cfg===null?'absent (on by default)':cfg.invalid?'invalid':cfg.enabled===false?'disabled':'present';
+  out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
   if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){

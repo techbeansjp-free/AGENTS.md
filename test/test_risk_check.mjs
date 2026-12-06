@@ -121,6 +121,12 @@ test('riskCheck: without a config file the light path is on by default (#2116), 
  withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));});
 });
 
+test('riskCheck: config reports invalid for a non-boolean enabled, like the gate',()=>{
+ for(const enabled of ['false',null])withRepo(enable({enabled,testCommand:['node','-e','0']}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.equal(o.config,'invalid');});
+ withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'main').config,'disabled');});
+ withRepo(enable(),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'main').config,'present');});
+});
+
 test('riskCheck: a base whose config cannot be read is not taken as absent (fail closed)',()=>withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{
  // A directory at the config path, or a base the tree listing cannot read, is invalid, never the on-by-default absence.
  assert.deepEqual(localConfig(r.dir,'no-such-ref'),{invalid:true});
