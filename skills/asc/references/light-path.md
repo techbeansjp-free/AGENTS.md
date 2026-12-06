@@ -1,6 +1,6 @@
 # 軽い道（小さく低リスクな変更で独立レビューを省く）
 
-小さく低リスクな変更では、独立レビューを省いて提出・mergeできる。省けるのは、機械の判定とAgentの判断の両方が軽い道を許すときだけである。Agentにできるのは、通常の道へ上げることだけで、機械が通常と判定した変更を軽くできない。判定できないとき・設定が無いときは通常の道になる。
+小さく低リスクな変更では、独立レビューを省いて提出・mergeできる。省けるのは、機械の判定とAgentの判断の両方が軽い道を許すときだけである。Agentにできるのは、通常の道へ上げることだけで、機械が通常と判定した変更を軽くできない。判定できないときは通常の道になる。
 
 ## 機械の判定
 
@@ -14,8 +14,8 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 - `--base`には、PRのマージ先と同じbranchを、最新に更新してから指定する。
 - 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。subdirectoryから実行しても、repositoryのtopで判定する。
 - 判定に使う設定は、baseの`.agent-skill-chain/light-path.json`である。作業中の変更で有効にすることはできない。
-- 軽い道は、プロジェクトが`{"enabled": true}`で有効にした場合だけ使える。既定では無効である。
-- 設定のkey：`enabled`（true）、`testCommand`（argvの配列。shellを通さない）、`maxFiles`（既定3）、`maxLines`（test以外、既定50）、`protectedPaths`（正規表現の配列）、`reviewRequired`（trueで常に通常）、`deployOnMerge`（trueで常に通常）。
+- 軽い道は既定で有効である。設定のfileが無ければ有効、`{"enabled": false}`で無効になる。`enabled`にtrue・false以外の値があれば通常になる。`testCommand`が無ければ、文書だけの変更（`.md`・`.mdx`・`.txt`・`.rst`・`.adoc`）だけが軽い道になる。出力の`config`に、読んだ設定の状態（absent・present・disabled・invalid）が出る。`absent`なら、`--base`を最新にしたかを確かめる。手元のbaseが古いと、merge先で止めた設定が見えない。mergeでは`merge-check --light`がPRのbaseで判定し直す。
+- 設定のkey：`enabled`（既定true）、`testCommand`（argvの配列。shellを通さない）、`maxFiles`（既定3）、`maxLines`（test以外、既定50）、`protectedPaths`（正規表現の配列）、`reviewRequired`（trueで常に通常）、`deployOnMerge`（trueで常に通常）。
 - 主な条件：変更file 3以下、test以外の変更行50以下（testはtestのdirectoryと`test_*`・`*_test.*`・`*.test.*`・`*.spec.*`。`FooTest.java`等の行は数える）、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化（数の純増）が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。権限の判断を書いた行（role・owner・permission・access・editors・user・account等の語を含む行）を変えない。pathに関係なく見る。識別子は`_`・camelCase・略語で分けて見る（`is_admin`・`userIsAdmin`・`RBACPolicy`）。`canEdit`等の`can`の複合語も含む。コメント行は見ない。
 - 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。実行の後にHEADや作業状態（未追跡を含む）が変わったら`normal`になる。`.gitignore`に無い成果物を出すtestCommandは使えない。
 - mergeでrelease・本番反映が起動する構成は`normal`にする。workflowからの検出は推測で、漏れがある。外部サービス（Vercel・Netlify等）の自動反映も見えない。mergeで反映が起動する構成なら、プロジェクトが`deployOnMerge: true`を設定する。

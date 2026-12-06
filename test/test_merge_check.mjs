@@ -63,7 +63,7 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return !onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:!onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
   // A changed file's text at ?ref=<head> or ?ref=<merge base> (never the base tip; absent at the base for an added file: 404; w.big gives an unreadable >1MB answer).
   const onOld=query===`ref=${MB}`;
@@ -351,6 +351,23 @@ test('--light fails for a protected path, a missing config, a deploy workflow an
  assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
  const k=lightWorld([['src/a.mjs']]);k.lightConfig={enabled:true};
  assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
+});
+
+test('--light: without a config file the light path is on by default (#2116), only for docs without a testCommand',()=>{
+ const docs=lightWorld([['docs/guide.md']]);delete docs.lightConfig;
+ assert.equal(status(light(docs),'lightPath'),'pass');
+ const code=lightWorld([['src/a.mjs']]);delete code.lightConfig;
+ assert.match(light(code).items.find(i=>i.name==='lightPath').detail,/testCommand is not set/);
+ // Only a 404 is absence: another error reading the config fails closed, never the on-by-default absence.
+ const err=lightWorld([['docs/guide.md']]);delete err.lightConfig;err.lightConfigError='HTTP 500';
+ const e=light(err);assert.equal(e.passed,false);assert.equal(status(e,'lightPath'),'unreadable');
+ // A repository name containing 404 must not turn a 500 into absence (only gh's HTTP 404 after the route counts).
+ const named=lightWorld([['docs/guide.md']]);delete named.lightConfig;named.lightConfigError='HTTP 500';
+ const r404=mergeCheck({...base,repo:'o/r',reviewed:null,light:true},{runner:args=>{if(/contents\/\.agent-skill-chain\/light-path\.json/.test(args[1]??''))return {status:1,stdout:'',stderr:'gh: Server Error (HTTP 500) repos/o404/r'};return runner(named)(args);},sleep:()=>{}});
+ assert.equal(r404.passed,false);assert.equal(status(r404,'lightPath'),'unreadable');
+ for(const enabled of ['true',0])assert.match(light(lightWorld([['docs/guide.md']],{enabled})).items.find(i=>i.name==='lightPath').detail,/invalid light-path\.json/);
+ const off=lightWorld([['docs/guide.md']],{enabled:false});
+ assert.match(light(off).items.find(i=>i.name==='lightPath').detail,/disabled/);
 });
 
 test('--light fails for a submodule patch, removed and renamed files, 4 files, and reads the config at ?ref=<base>',()=>{
