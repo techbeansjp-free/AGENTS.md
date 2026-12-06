@@ -222,10 +222,11 @@ function treeMode(gh,repo,root,path){
   sha=e.sha;
  }
 }
-/** A file's text at a ref: '' when absent (404), null when it cannot be read (empty content for a non-empty file). */
+/** A file's text at a ref where its tree entry exists: null when it cannot be read (404, or empty content for a
+ * non-empty file); a 404 here is an inconsistency, never an empty file (fail closed). */
 function fileText(gh,repo,path,ref){
  const r=contents(gh,`repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`);
- if(!r)return '';
+ if(!r)return null;
  if(Array.isArray(r)||typeof r.content!=='string'||(!r.content&&r.size!==0))return null;
  return decode(r);
 }

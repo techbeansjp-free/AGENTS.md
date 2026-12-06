@@ -12,12 +12,12 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 - `path`が`light`ならexit 0、`normal`ならexit 2で、`reasons`に理由が並ぶ。
 - `--base`には、PRのマージ先と同じbranchを、最新に更新してから指定する。
-- 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。
+- 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。subdirectoryから実行しても、repositoryのtopで判定する。
 - 判定に使う設定は、baseの`.agent-skill-chain/light-path.json`である。作業中の変更で有効にすることはできない。
 - 軽い道は、プロジェクトが`{"enabled": true}`で有効にした場合だけ使える。既定では無効である。
 - 設定のkey：`enabled`（true）、`testCommand`（argvの配列。shellを通さない）、`maxFiles`（既定3）、`maxLines`（test以外、既定50）、`protectedPaths`（正規表現の配列）、`reviewRequired`（trueで常に通常）、`deployOnMerge`（trueで常に通常）。
-- 主な条件：変更file 3以下、test以外の変更行50以下（testはtestのdirectoryと`test_*`・`*_test.*`・`*.test.*`・`*.spec.*`。`FooTest.java`等の行は数える）、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
-- 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。
+- 主な条件：変更file 3以下、test以外の変更行50以下（testはtestのdirectoryと`test_*`・`*_test.*`・`*.test.*`・`*.spec.*`。`FooTest.java`等の行は数える）、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化（数の純増）が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
+- 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。実行の後にHEADや作業状態（未追跡を含む）が変わったら`normal`になる。`.gitignore`に無い成果物を出すtestCommandは使えない。
 - mergeでrelease・本番反映が起動する構成は`normal`にする。workflowからの検出は推測で、漏れがある。外部サービス（Vercel・Netlify等）の自動反映も見えない。mergeで反映が起動する構成なら、プロジェクトが`deployOnMerge: true`を設定する。
 
 ## Agentが通常の道へ上げる条件
@@ -39,4 +39,4 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 ## merge
 
-`merge-check`には`--reviewed`の代わりに`--light`を付ける。`merge-check`は、PRのHEADの差分とbaseの設定で、軽い道を機械で判定し直す。Agentの申告は使わない。GitHubのAPIにはfileのmodeが無いため、`merge-check`は内容の変更と同時のmodeの変更を見られない（`risk-check`は見る）。判定が`normal`なら、独立レビューを行ってから`--reviewed`でやり直す。その他のmergeの手順と許可の照合は、[許可されたmerge](merge-grant.md#許可されたmergeの直前)のとおりである。
+`merge-check`には`--reviewed`の代わりに`--light`を付ける。`merge-check`は、PRのHEADとmerge baseの差分（fileの種類・modeはGitのtree）と、baseの設定で、軽い道を機械で判定し直す。Agentの申告は使わない。判定が`normal`なら、独立レビューを行ってから`--reviewed`でやり直す。その他のmergeの手順と許可の照合は、[許可されたmerge](merge-grant.md#許可されたmergeの直前)のとおりである。

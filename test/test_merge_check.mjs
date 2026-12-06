@@ -70,7 +70,7 @@ function runner(w,log=[]){
   if((query===`ref=${HEAD}`||onOld)&&(m=/^repos\/o\/r\/contents\/(.+)$/.exec(route))&&!/^\.(github|agent-skill-chain)\//.test(decodeURIComponent(m[1]))){
    const p=decodeURIComponent(m[1]),rev=onOld?'base':'head',f=(w.prFiles??[]).find(f=>f.filename===p);
    const text=w.texts?.[rev]?.[p]??(!f||(onOld?f.status==='added':f.status==='removed')?null:rev==='head'?'x\n':'y\n');
-   if(text===null)return {status:1,stdout:'',stderr:'HTTP 404'};
+   if(text===null||w.gone?.includes(`${rev}:${p}`))return {status:1,stdout:'',stderr:'HTTP 404'};
    return ok(w.big===p?{type:'file',content:'',size:5,encoding:'none'}:{type:'file',content:Buffer.from(text).toString('base64'),size:text.length});
   }
   if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
@@ -410,4 +410,16 @@ test('--light sees a multi-line skip change of only the value line, and a remove
  const d=lightWorld([['test/a.test.mjs','+// c']]);d.texts={base:{'test/a.test.mjs':"it('a',()=>{});\nit('b',()=>{});\n"},head:{'test/a.test.mjs':"it('a',()=>{});\n// c\n"}};
  assert.match(lightDetail(d),/removes a test declaration/);
  const big=lightWorld([['src/a.mjs']]);big.big='src/a.mjs';assert.match(lightDetail(big),/unreadable/);
+});
+
+test('--light reads the old side at the merge base, not the base tip; no merge base or a 404 of an existing file is not light',()=>{
+ const lp=r=>r.items.find(i=>i.name==='lightPath');
+ // The base tip gained a skip after the branch point: reading it would hide the skip this PR adds.
+ const w=lightWorld([['test/a.test.mjs','+x']]);w.texts={base:{'test/a.test.mjs':"test('a',()=>{});\n"},head:{'test/a.test.mjs':"test('a',{skip:\n true},()=>{});\n"}};
+ w.commitInfo.main={commit:{tree:{sha:'TBx'}}};
+ assert.equal(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}})).status,'fail');
+ const n=lightWorld([['src/a.mjs']]);delete n.compare[`main...${HEAD}`].merge_base_commit;
+ assert.notEqual(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(n,[]),sleep:()=>{}})).status,'pass');
+ const g=lightWorld([['src/a.mjs']]);g.gone=['base:src/a.mjs'];
+ assert.notEqual(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(g,[]),sleep:()=>{}})).status,'pass');
 });
