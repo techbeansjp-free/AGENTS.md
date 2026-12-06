@@ -459,6 +459,19 @@ hookの無いHost（Codex等）では、Agentが仕様書を書き換えた後�
 
 v0.4 runtimeへの復帰、実行中の更新、任意の設定変換は保証しない。
 
+### 軽い道を使う（任意、既定は無効）
+
+小さく低リスクな変更で独立レビューを省く。使うには、PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと`normal`になる。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：
+
+```sh
+mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && printf '%s\n' '{"enabled": true, "testCommand": ["npm", "test"]}' > .agent-skill-chain/light-path.json
+```
+
+- 変わるもの：提出の直前に`risk-check`が`light`と判定し、Agentも通常の道へ上げる理由が無いと判断した変更だけ、独立レビューを省いて提出・mergeできる（PRに`ASC path=light`の1行を残す）。判定の条件と、通常の道へ上げる条件は[軽い道](../skills/asc/references/light-path.md)にある。
+- 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
+- 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。merge時には`testCommand`を実行しないため、必須CIにtestを含める。
+- 止めるには、fileを消すか`"enabled": false`にする。
+
 ### 配布資産を撤去する
 
 `uninstall <project-directory>`で削除予定を確認し、`--apply`でASCの管理資産と登録したHost入口を撤去する。Git管理済みの対象では専用worktreeを使う。実行前に同じ利用先のAgent・更新処理を止め、正常な配布資産と`distribution.json`をcommitまたは利用先の外へバックアップする。
