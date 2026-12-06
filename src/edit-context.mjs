@@ -19,7 +19,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOff} from './external-change-guard.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -160,13 +160,70 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
   stream.on('end',finish);stream.on('error',finish);
  });
 }
+// #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
+// (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
+// (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
+const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
+const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
+const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
+// A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
+// the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
+// character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
+// first, so a full path with non-ASCII directories (/tmp/会社/資料/request.md) is not crowded out by its suffixes; starts
+// after any other character no path part holds (a Japanese word) follow; it may hold spaces (/Users/Jane Doe/...), like
+// host-session's own check (prompt.includes(request)). Backslashes are read as slashes to find it, and the prompt's own text is checked.
+// Occurrences are read from the last (the path a parent writes after examples). Bounded: the first 64 KiB of the prompt,
+// 8 occurrences, 8 candidates each, 4096 characters back, and a regular status.json of at most 64 KiB that records this
+// request (the same text, the same path with either separator, or the same file through a link) as prepared.
+const PROMPT_LIMIT=65536,OCCURRENCE_LIMIT=8,CANDIDATE_LIMIT=8,STATUS_LIMIT=65536,PATH_LIMIT=4096;
+const sameSeparators=p=>p.replaceAll('\\','/');
+export function requestCandidates(prompt){
+ const raw=String(prompt??'').slice(0,PROMPT_LIMIT),text=sameSeparators(raw),found=[];
+ const opens=i=>i<0||!/[\w./:-]/.test(text[i]),strictOpens=i=>i<0||/[\s"'`(（<「『【[*=、。,;：]/.test(text[i]);
+ for(let at=text.lastIndexOf('/request.md'),seen=0;at>=0&&seen<OCCURRENCE_LIMIT;at=at?text.lastIndexOf('/request.md',at-1):-1){
+  const end=at+'/request.md'.length;
+  const next=text[end];
+  if(next!==undefined&&!/[\s"'`)）>」』】\]*,;:!?、。]/.test(next)&&!(next==='.'&&!/\w/.test(text[end+1]??'')))continue;
+  seen++;
+  const line=Math.max(text.lastIndexOf('\n',at)+1,at-PATH_LIMIT);
+  for(const open of [strictOpens,opens]){
+   for(let p=at,n=0;p>=line&&n<CANDIDATE_LIMIT;p--){
+    if(text[p]!=='/')continue;
+    const start=p>=2&&text[p-1]===':'&&/[A-Za-z]/.test(text[p-2])?p-2:p;
+    if(start===p&&text[p-1]===':')continue;
+    if((start===line||open(start-1))&&!found.includes(raw.slice(start,end))){found.push(raw.slice(start,end));n++;}
+   }
+  }
+ }
+ return found;
+}
+function preparedRequest(prompt){
+ for(const request of requestCandidates(prompt)){
+  try{
+   const file=path.join(path.dirname(request),'status.json'),st=fs.lstatSync(file);
+   if(!st.isFile()||st.size>STATUS_LIMIT)continue;
+   const s=JSON.parse(fs.readFileSync(file,'utf8'));
+   if(s?.status!=='prepared'||typeof s.request!=='string')continue;
+   if(s.request===request||sameSeparators(s.request)===sameSeparators(request)||fs.realpathSync(s.request)===fs.realpathSync(request))return true;
+  }catch{/* not a prepared directory: try the next candidate */}
+ }
+ return false;
+}
+export function reviewWaitDecision(input,options={}){
+ if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
+ const t=input.tool_input;
+ if(t?.subagent_type!==REVIEWER)return null;
+ if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
+ if(t.run_in_background!==false)return {decision:'deny',reason:REVIEW_WAIT_REASON};
+ return preparedRequest(t.prompt)?null:{decision:'deny',reason:REVIEW_PREPARE_REASON};
+}
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
  const asks=[];
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
