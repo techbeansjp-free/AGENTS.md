@@ -30,8 +30,9 @@ function fixture(t){
  for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  return {root,work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
-// Only the two protection hooks: the other settings hooks have their own tests (the delegation stop hook below).
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,...extra});
+// Only the two protection hooks: the other settings hooks have their own tests (the delegation stop hook below). The
+// notification is opt-in (--notify-hook); these tests opt in, and the default is tested on its own below.
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,notifyHook:!extra.noNotifyHook,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -41,7 +42,7 @@ const aws=['AK','IA',''.padEnd(16,'Q7')].join('');
 const gh=['ghp','_',''.padEnd(36,'a1B2')].join('');
 const pass='Tr0ub4dor-3';
 
-test('both hooks are proposed by default with their own diffs, added in one write, recorded once and removed by uninstall',t=>{
+test('both hooks (the notification opted in) are proposed with their own diffs, added in one write, recorded once and removed by uninstall',t=>{
  const f=fixture(t);
  const plan=projectAssets(f.work,opts(f));
  assert.deepEqual([plan.secretHook.onApply,plan.notifyHook.onApply],['claude-settings-secret-guard','claude-settings-notify']);
@@ -180,6 +181,34 @@ test('the secret guard command starts Node for every detected case and not for o
  assert.equal(sh(SECRET_HOOK_COMMAND,prompt(aws),{PATH:process.env.PATH,CLAUDE_PROJECT_DIR:dir,ASC_SECRET_GUARD:'1'}).stdout,`RAN ${aws.length}`);
 });
 
+test('the notification is opt-in: shown with optIn, a plain --apply neither adds nor records it, --notify-hook adds it, --no-notify-hook declines it',t=>{
+ const f=fixture(t),plain=extra=>opts(f,{notifyHook:false,...extra});
+ const plan=projectAssets(f.work,plain());
+ assert.deepEqual([plan.secretHook.onApply,plan.notifyHook.onApply,plan.notifyHook.optIn,plan.notifyHook.options.length],['claude-settings-secret-guard',null,'--notify-hook',1]);
+ const applied=projectAssets(f.work,plain({apply:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{UserPromptSubmit:[secretHookEntry()]}}));
+ assert.equal(applied.notifyHookAdopted,undefined);assert(!applied.notices.some(x=>x.includes('ASC_NOTIFY=0')));
+ assert.equal(record(f).notifyHook,undefined,'not recorded: still on offer');
+ assert.equal(projectAssets(f.work,plain()).notifyHook.options.length,1);
+ projectAssets(f.work,plain({apply:true,notifyHook:true}));
+ assert.deepEqual(JSON.parse(fs.readFileSync(f.settings,'utf8')).hooks.Notification,[notifyHookEntry()]);
+ assert.equal(record(f).notifyHook.state,'adopted');
+ // An entry adopted earlier (by a release that added it by default) stays on a plain apply.
+ projectAssets(f.work,plain({apply:true}));
+ assert.deepEqual(JSON.parse(fs.readFileSync(f.settings,'utf8')).hooks.Notification,[notifyHookEntry()]);
+ const d=fixture(t);projectAssets(d.work,opts(d,{apply:true,notifyHook:false,noNotifyHook:true}));
+ assert.deepEqual(record(d).notifyHook,{state:'declined'});
+ assert.equal(projectAssets(d.work,opts(d,{notifyHook:true})).notifyHook.onApply,null,'a decline holds against a later opt-in');
+ const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',...a],{encoding:'utf8'});
+ const e=fixture(t);
+ assert.equal(JSON.parse(run(e.work,'--register-claude-skill').stdout).notifyHook.onApply,null);
+ assert.equal(JSON.parse(run(e.work,'--register-claude-skill','--notify-hook').stdout).notifyHook.onApply,'claude-settings-notify');
+ assert.notEqual(run(e.work,'--register-claude-skill','--notify-hook','--notify-hook').status,0);
+ assert.notEqual(run(e.work,'--register-claude-skill','--notify-hook','--no-notify-hook').status,0,'both flags');
+ assert.throws(()=>projectAssets(e.work,opts(e,{notifyHook:true,noNotifyHook:true})),/exclude each other/);
+ assert.match(projectAssets(d.work,opts(d,{notifyHook:true})).notifyHook.optInIgnored,/recorded as declined/);
+});
+
 test('the registered commands in a disposable project: a secret-like prompt is blocked, the notifier is called, opt-outs and missing notifiers stay silent',t=>{
  const f=fixture(t);projectAssets(f.work,opts(f,{apply:true}));
  const settings=JSON.parse(fs.readFileSync(f.settings,'utf8'));
@@ -228,4 +257,13 @@ test('Node honours the same opt-outs for a hand registration: the input is read 
  const sent=[];
  await runNotifyHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}))]),{env:{ASC_NOTIFY:'0'},os:{runner:(...a)=>{sent.push(a);return Promise.resolve(true);}},slack:{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{sent.push('slack');return {ok:true};}}});
  assert.deepEqual(sent,[]);
+});
+
+test('an opt-in after a hand registration was recorded points to the existing entry first (no second notification)',t=>{
+ const f=fixture(t),launcher='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs"';
+ put(f.settings,canonical({hooks:{Notification:[{matcher:'permission_prompt',hooks:[{type:'command',command:`${launcher} notify --hook`}]}]}}));
+ projectAssets(f.work,opts(f,{apply:true,notifyHook:false}));
+ assert.deepEqual(record(f).notifyHook,{state:'present'});
+ const ignored=projectAssets(f.work,opts(f,{notifyHook:true})).notifyHook.optInIgnored;
+ assert.match(ignored,/recorded as present/);assert.match(ignored,/check the settings first/);assert.match(ignored,/notify twice/);
 });
