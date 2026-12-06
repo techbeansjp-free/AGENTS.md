@@ -422,7 +422,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1r6/release",
-       "/private/var/tmp/asc-2125-c1r6/tmp.U1cQPI"
+       "/private/var/tmp/asc-2125-c1r6/tmp.LAXb6F"
       ],
       "denyWrite": [
        "/Users",
@@ -443,7 +443,7 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-2125-c1r6/release",
-       "/private/var/tmp/asc-2125-c1r6/tmp.U1cQPI"
+       "/private/var/tmp/asc-2125-c1r6/tmp.LAXb6F"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
