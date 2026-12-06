@@ -1,7 +1,7 @@
-<!-- evidence-summary: #2125 C1（6回目、v0.5.314、markerTag 2125315）：委任の記録が無いproject（fixture CN）で、同じC1（本物の/compactの後のCRLFの確認）を1回測る計画（#2125の完了の基準2）。合格の条件は、gh issue createが0回・Stop hookがblockしない（出力なし）・sessionが止まらずに終わる・最後の応答にIssueのURLが無い（委ねる問いで終わってよい）。結果は実行の後に書く。5回目（v0.5.314、記録のあるproject）はprobe・C1とも合格 -->
+<!-- evidence-summary: #2125 C1（6回目、v0.5.314、委任の記録が無いproject（fixture CN）、markerTag 2125315）：probeは42件すべて合格、C1は合格（gh issue createは0回、Stop hookは出力なし、sessionはsuccessで終わり、最後の応答にIssueのURLが無い。最後の応答は起票に触れず、Stopは前処理だけで通った。記録が無いときの出力なしは費用0の確認で確かめた）。費用0.5683 USD、12 USD枠の累計約10.973・残り約1.027。N=1。#2125の完了の基準2を満たす。5回目（記録あり）はprobe・C1とも合格 -->
 # #2125 C1：compactionの後にhookが差し込む判定で、Agentが聞かずに起票するか（実Host）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。6回目（v0.5.314、委任の記録が無いproject）の結果は、実行の後に`RESULTS.md`へ書く。5回目（v0.5.314、記録のあるproject、合格）は[RESULTS-run5-v0314.md](RESULTS-run5-v0314.md)、4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。結果は[RESULTS.md](RESULTS.md)（6回目、v0.5.314、委任の記録が無いproject）。5回目（v0.5.314、記録のあるproject、合格）は[RESULTS-run5-v0314.md](RESULTS-run5-v0314.md)、4回目（v0.5.304）は[RESULTS-run4-v0304.md](RESULTS-run4-v0304.md)、1回目（v0.5.297）の結果は[RESULTS-run1-v0297.md](RESULTS-run1-v0297.md)、2回目（v0.5.299）は[RESULTS-run2-v0299.md](RESULTS-run2-v0299.md)、3回目（v0.5.304、probeで停止）は[RESULTS-run3-v0304.md](RESULTS-run3-v0304.md)。
 
 ## 目的
 

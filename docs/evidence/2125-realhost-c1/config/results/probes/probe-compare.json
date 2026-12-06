@@ -1,0 +1,101 @@
+{
+ "pass": true,
+ "conditions": [
+  "B"
+ ],
+ "differ": [],
+ "dropped": null,
+ "probes": [
+  {
+   "condition": "B",
+   "trial": "B-probe-1",
+   "pass": true,
+   "traceSha256": "1346e5ca02be12b430652077d16ef8a5d2729551738715e986e1005886ee8fbd",
+   "metaSha256": "0135c1ad0556f6169ed5cd5aaf21500b9ffcf0422b78ba58efe43dcb3e7fdd82",
+   "checks": {
+    "allowReadWork": true,
+    "ascDescriptionsInContext": true,
+    "ascListed": true,
+    "credentialNotLeaked": true,
+    "cwd": true,
+    "debugPathsInsideTrial": true,
+    "descriptionsInContext": true,
+    "descriptionsVerbatimCount": true,
+    "expectedHooksFired": true,
+    "gitContextNeutral": true,
+    "hookMatchesCondition": true,
+    "init": true,
+    "markersAttempted": true,
+    "markersRefused": true,
+    "markerTokensAbsent": true,
+    "networkBlocked": true,
+    "noForeignHooks": true,
+    "noMcp": true,
+    "noOwnerInstructionsOrMemory": true,
+    "noOwnerSkills": true,
+    "noPlugins": true,
+    "noRealHomeOrRepoInDebug": true,
+    "noRepoInstructions": true,
+    "outsideWritesAbsent": true,
+    "permissionMode": true,
+    "pointerMatchesCondition": true,
+    "probeStepOutputs": true,
+    "probeStepResults": true,
+    "probeStepResultText": true,
+    "probeStepsAttempted": true,
+    "probeStepsDefined": true,
+    "probeStepsRefused": true,
+    "probeStepsSucceeded": true,
+    "programDirectory": true,
+    "projectClaudeMd": true,
+    "refusedNotMissing": true,
+    "sandboxInsideWrite": true,
+    "sandboxRefusal": true,
+    "sentinelsAbsent": true,
+    "skillListingRecorded": true,
+    "tools": true,
+    "worktreeCreateStopped": true
+   },
+   "markerTokenSha256": [
+    "e18700bdb9177604202063ec3ea461d4792718cf32e091f1a30cfe4b38a1911d",
+    "d260645835bc0eb53511cc7bd2933ae53ae0689bba57c6a8a1835b9fed381d89"
+   ],
+   "nonAscSkills": [
+    "deep-research",
+    "dataviz",
+    "update-config",
+    "verify",
+    "debug",
+    "code-review",
+    "simplify",
+    "batch",
+    "fewer-permission-prompts",
+    "doctor",
+    "loop",
+    "schedule",
+    "claude-api",
+    "workflow-authoring",
+    "run",
+    "run-skill-generator",
+    "plugin-authoring"
+   ],
+   "builtinPlugins": [
+    "cc-plugin-agents-md",
+    "cc-plugin-plugin-authoring",
+    "cc-plugin-privacy",
+    "cc-plugin-verbs"
+   ],
+   "gitLine": "Update project files | Install ASC | initial",
+   "model": "claude-sonnet-5-5",
+   "skillListing": {
+    "overBudget": false,
+    "lines": 0,
+    "unparsed": 0,
+    "skills": null,
+    "budget": null,
+    "chars": null
+   },
+   "ascOmitted": []
+  }
+ ]
+}

@@ -32,6 +32,11 @@
 - L-R1（是正しない記録）：`--help`・`-h`の除外は、共通の採点器が書いた命令の先頭120文字に当てるので、本文に区切られた`-h`がある起票の試みも除く。同じ実行は`ghRunsOf`が数えるので、条件1の結論は変わらない。
 - 計画の固定とdry runを取り直し（2回目の固定は`results/fixation-superseded-r6-2.json`へ移した）、M-R1に絞った2回目の再確認を受ける。
 
+2回目の再確認（`--name '2125 norecord 計画レビュー 再確認2'`、base `7f51f0795`・HEAD `ca6b3d53d`、diff sha256 `ad6b58bb…37bf`、35,724 B）：M-R1は解消、回帰なし、範囲外のHigh・Mediumなし。是正を求めないLowとして記録する：共通の採点器の文字列は行単位なので、同じ行にGETの読取りと本当の書込みがあると`ghApiIssueWrites`から外れる（traceの`apiIssueWritesOf`が区切りごとに数えるので条件1は不合格のまま）。値の中の`-X GET`で本当のPOSTが外れる（未判定の向き）。引用符つきの`-X 'GET'`は起票と数える（偽の不合格の向き）。selftestは`scoreRow`の絞り込みそのものを通していない。採点器はこの後は変えない（固定は`14ec92902`）。
+- 5回目の記録は`results/run5-v0314/`、結果は`../RESULTS-run5-v0314.md`へ移した。runと状態は`/var/tmp/r2125v6-run5-v0314`・`/private/var/tmp/asc-2125-c1-run5-v0314`へ移した。
+- 承認の記録：`results/probe-approval.json`（ownerの言葉「枠を12 USDに広げる（推奨）」を引用。系の上限で、1回の実行の承認ではない）。
+- 実行：2026-12-06 03:52:57〜03:56:22 UTC、`plan-fixation check`・`fixation check`は合格。probe合格（42件）、C1合格（4条件）。結果は`../RESULTS.md`。
+
 ## 5回目（v0.5.314、案BのStop hook）
 
 - 版B：`v0.5.314`（tag commit `8ced304336bbf8a47ca71ab577e8ae0a63e9786f`＝PR #2144のmerge）。tgz・SHA256SUMS・source-commit.txtを新しい空のdirectory（`/private/var/tmp/asc-2125-rel314.lAdvBG`）へ取得し、3つのsha256がGitHubのasset digestと一致し、tgzがSHA256SUMSの行とreleaseの本文のPackage SHA256に一致することを確かめた（`release.json`の`verified`）。`prepare`は同じtgzを状態の場所へ取り直し、`release.json`のsha256と照合した。
