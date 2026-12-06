@@ -4,11 +4,11 @@
 
 ## 一括実行
 
-配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)と利用者の許可範囲で明示する。
+配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)と利用者の許可範囲で明示する。独立レビューのモデルは、既定で実装役と同じ中位のモデル（Claude Codeならsonnet）とする。上位のモデルは、認可・データ損失・並行処理・サービス間の契約で不確実性が残る変更に限って選ぶ。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
-  --name '<Issue番号> 独立レビュー' --model opus --rename-model haiku --diff-base <base> \
+  --name '<Issue番号> 独立レビュー' --model '<選んだモデル>' --rename-model haiku --diff-base <base> \
   --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
 
 node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \

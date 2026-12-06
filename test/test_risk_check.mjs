@@ -1,0 +1,196 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import {riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
+const CFG={enabled:true,testCommand:['node','-e','0']};
+const has=(r,re)=>r.reasons.some(x=>re.test(x));
+
+test('a small low-risk change is light',()=>{
+ const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{additions:900})],CFG);
+ assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestLines:3,docsOnly:false});
+});
+
+test('docs only needs no testCommand',()=>{
+ const r=riskGate([file('docs/guide.md')],{enabled:true});
+ assert.equal(r.path,'light');assert.equal(r.stats.docsOnly,true);
+ assert.equal(has(riskGate([file('src/a.mjs')],{enabled:true}),/testCommand/),true);
+ assert.equal(has(riskGate([file('src/a.mjs')],{enabled:true,testCommand:[]}),/testCommand/),true);
+});
+
+test('each condition makes the gate normal',()=>{
+ const normal=(files,cfg,re)=>{const r=riskGate(files,cfg);assert.equal(r.path,'normal');assert(has(r,re),r.reasons.join(';'));};
+ normal([file('src/a.mjs')],null,/not enabled/);
+ normal([file('src/a.mjs')],{...CFG,enabled:false},/not enabled/);
+ normal([file('src/a.mjs')],{invalid:true},/invalid light-path\.json/);
+ normal([file('src/a.mjs')],{...CFG,reviewRequired:true},/reviewRequired/);
+ normal([file('src/a.mjs')],{...CFG,deployOnMerge:true},/deployOnMerge/);
+ normal([],CFG,/no change/);
+ normal(['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),CFG,/4 files/);
+ normal(['a','b'].map(n=>file(`src/${n}.mjs`)),{...CFG,maxFiles:1},/2 files/);
+ normal([file('src/a.mjs',{additions:51})],CFG,/52 non-test lines/);
+ normal([file('src/a.mjs',{additions:11})],{...CFG,maxLines:10},/non-test lines/);
+ for(const status of ['removed','renamed','copied','other'])normal([file('src/a.mjs',{status})],CFG,/src\/a\.mjs: status/);
+ normal([file('src/a.bin',{binary:true})],CFG,/binary/);
+ normal([file('vendor/x',{submodule:true})],CFG,/submodule/);
+ normal([file('src/a.mjs')],{...CFG,protectedPaths:['^src/']},/protected path/);
+ normal([file('src/a.mjs')],{...CFG,protectedPaths:['(']},/invalid pattern/);
+});
+
+test('test skip markers in test files make it normal',()=>{
+ for(const l of ["it.skip('x',()=>{})",'xdescribe("a")','@pytest.mark.skip','t.Skip("x")','@Disabled','#[ignore]','test.todo("a")'])
+  assert.equal(riskGate([file('test/a.test.mjs',{addedLines:[l]})],CFG).path,'normal',l);
+ assert.equal(riskGate([file('test/a.test.mjs',{addedLines:["it('x',()=>{})"]})],CFG).path,'light');
+ assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'normal');
+});
+
+test('test weakening: more deletions, a removed declaration, skips anywhere, wider test-file names',()=>{
+ const t=(f,re)=>{const r=riskGate([f],CFG);assert.equal(r.path,'normal',JSON.stringify(f));assert(has(r,re),r.reasons.join(';'));};
+ t(file('test/a.test.mjs',{additions:1,deletions:5}),/removes more test lines than it adds/);
+ for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
+  t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
+ assert.equal(riskGate([file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']})],CFG).path,'light');
+ for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
+  t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
+ assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
+ for(const p of ['src/FooTest.java','src/foo_spec.rb','src/AppSpec.ts','pkg/conftest.py','src/testhelper.js','src/spec_helper.rb','src/setup.mjs','src/setupTests.ts'])
+  t(file(p,{additions:0,deletions:2}),/removes more test lines/);
+ assert.equal(riskGate([file('src/latest.mjs',{additions:0,deletions:2})],CFG).path,'light');
+});
+
+test('wider protected paths and deploy triggers',()=>{
+ for(const p of ['setup.py','a/setup.cfg','Pipfile.lock','pnpm-workspace.yaml','deno.json','deno.jsonc','mix.exs','CMakeLists.txt','Package.swift','Podfile','.nvmrc','.node-version','.tool-versions','.python-version','renovate.json','.dependabot/x','vercel.json','netlify.toml','fly.toml','Procfile','wrangler.toml','serverless.yml','app.yaml','.platform.app.yaml','CODEOWNERS','docs/CODEOWNERS','.gitattributes','.windsurfrules','.clinerules','.github/copilot-instructions.md','.gemini/x.json'])
+  assert.equal(riskGate([file(p)],CFG).path,'normal',p);
+ const d=(text)=>deployWorkflows([{name:'w',text}]).length===1;
+ assert(d('on:\n  workflow_run:\n    workflows: [a]\nrun: deploy'));assert(d('on:\n  release:\n    types: [published]\nrun: x'));assert(d('on: release\nrun: rsync -a'));
+ assert(d('on:\n  pull_request:\n    types: [closed]\nrun: vercel --prod'));assert(d('on:\n  pull_request_target:\n    types: [closed]\nrun: helm upgrade x'));
+ assert(!d('on:\n  pull_request:\n    types: [opened]\nrun: vercel --prod'));assert(!d('on:\n  schedule:\n    - cron: 1\nrun: deploy'));
+ for(const w of ['wrangler publish','netlify deploy','flyctl deploy','semantic-release','s3 sync . s3://b','twine upload dist/*','cargo publish','gem push x','docker push a','actions-gh-pages'])assert(d(`on: push\nrun: ${w}`),w);
+});
+
+test('protected paths name the file and category',()=>{
+ for(const p of ['src/auth/login.mjs','db/schema.sql','package.json','yarn.lock','.github/workflows/ci.yml','.claude/settings.json','AGENTS.md','skills/asc/SKILL.md','src/routes.mjs','Dockerfile','.env.local','x/migrations/1.js'])
+  {const r=riskGate([file(p)],CFG);assert.equal(r.path,'normal',p);assert(has(r,new RegExp(p.replace(/[.*+?^${}()|[\]\\/]/g,'\\$&')+': protected path \\(')),p);}
+ assert(PROTECTED.every(p=>p.category&&p.pattern instanceof RegExp));
+});
+
+test('deployWorkflows needs a push trigger and a deploy word',()=>{
+ assert.deepEqual(deployWorkflows([{name:'a',text:'on: push\njobs: npm publish'},{name:'b',text:'on: [push, pull_request]\nrun: terraform apply'},{name:'c',text:'on:\n  pull_request:\nrun: deploy'},{name:'d',text:'on:\n  push:\nrun: npm test'}]),['a','b']);
+});
+
+// Integration over a temporary git repository.
+function repo(){
+ const dir=tempDir('asc-risk-'),git=(...a)=>{const p=spawnSync('git',a,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout;};
+ git('init','-q','-b','main');git('config','user.email','t@t');git('config','user.name','t');git('config','commit.gpgsign','false');
+ const put=(p,t)=>{fs.mkdirSync(path.dirname(path.join(dir,p)),{recursive:true});fs.writeFileSync(path.join(dir,p),t);};
+ return {dir,git,put,commit:m=>{git('add','-A');git('commit','-q','-m',m);}};
+}
+const withRepo=(setup,change,fn)=>{
+ const r=repo();
+ try{
+  r.put('README.md','x\n');if(setup)setup(r);r.commit('base');
+  r.git('checkout','-q','-b','feat');change(r);
+  fn(r);
+ }finally{fs.rmSync(r.dir,{recursive:true,force:true});}
+};
+const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.stringify(cfg));
+
+test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
+ const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout).path,'light');
+}));
+
+test('riskCheck: a config only in the working tree or the change itself is normal',()=>withRepo(null,r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/not enabled/));
+ assert.equal(localConfig(r.dir,'main'),null);
+ assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,2);
+}));
+
+test('riskCheck: invalid config, uncommitted changes, rename and failing testCommand are normal',()=>{
+ withRepo(r=>r.put('.agent-skill-chain/light-path.json','{'),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/invalid light-path/));});
+ withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.commit('c');r.put('src/b.mjs','b\n');},r=>{assert(has(riskCheck(r.dir,'main'),/uncommitted/));});
+ withRepo(r=>{enable()(r);r.put('src/old.mjs','line1\nline2\nline3\nline4\n');},r=>{r.git('mv','src/old.mjs','src/new.mjs');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\/new\.mjs: status renamed/));});
+ withRepo(enable({enabled:true,testCommand:['node','-e','process.exit(3)']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/testCommand failed \(exit 3\)/));});
+ withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'nope').path,'normal');});
+});
+
+test('riskCheck: a deploy workflow at the base is normal',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/d.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+ assert(has(riskCheck(r.dir,'main'),/d\.yml.*deploy on merge/));
+}));
+
+test('riskCheck: mode change, symlink, deletion and binary are normal',()=>{
+ withRepo(r=>{enable()(r);r.put('src/a.sh','a\n');},r=>{fs.chmodSync(path.join(r.dir,'src/a.sh'),0o755);r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/a\.sh: file mode change/),o.reasons.join(';'));});
+ withRepo(r=>{enable()(r);r.put('src/real.mjs','a\n');},r=>{fs.symlinkSync('real.mjs',path.join(r.dir,'src/link.mjs'));r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/link\.mjs: symlink/),o.reasons.join(';'));});
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','a\n');},r=>{fs.unlinkSync(path.join(r.dir,'src/a.mjs'));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\/a\.mjs: status removed/));});
+ withRepo(enable(),r=>{fs.writeFileSync(path.join(r.dir,'src.bin'),Buffer.from([0,1,2,0,255]));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\.bin: binary file/));});
+});
+
+test('riskCheck: two modified files with spaces in names are parsed in pairs, and local test weakening is seen',()=>{
+ withRepo(r=>{enable()(r);r.put('src/a b.mjs','1\n');r.put('src/c d.sh','2\n');r.put('test/x y.test.mjs','it("a",()=>{})\nit("b",()=>{})\n');},r=>{
+  r.put('src/a b.mjs','1\n2\n');fs.chmodSync(path.join(r.dir,'src/c d.sh'),0o755);r.put('test/x y.test.mjs','it("b",()=>{})\n');r.commit('c');
+ },r=>{
+  const o=riskCheck(r.dir,'main');
+  assert(has(o,/src\/c d\.sh: file mode change/),o.reasons.join(';'));assert(!has(o,/src\/a b\.mjs: file mode/));
+  assert(has(o,/test\/x y\.test\.mjs: removes more test lines/));assert(has(o,/removes a test declaration/));
+  assert.deepEqual(o.files.sort(),['src/a b.mjs','src/c d.sh','test/x y.test.mjs']);
+ });
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','1\n');},r=>{r.put('src/a.mjs','1\nit.skip(1)\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/adds a test skip/));});
+});
+
+test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/ok.yml','on: pull_request\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+ assert.equal(riskCheck(r.dir,'main').path,'light');
+ const sub=path.join(r.dir,'sub');fs.mkdirSync(sub);
+ assert.equal(riskCheck(sub,'main').path,'light','run from a subdirectory too');
+}));
+
+test('risk-check CLI help and capabilities list it',()=>{
+ assert.match(spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,/risk-check <worktree> --base/);
+ assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('risk-check'));
+});
+
+test('re-review: test-like production names count their lines; editing a test line is not a removed test; new skip forms; docs keep .only',()=>{
+ for(const p of ['src/setup.mjs','src/ProductSpec.ts','src/AppTest.java']){
+  const r=riskGate([file(p,{additions:500,deletions:0})],CFG);assert.equal(r.path,'normal');assert(has(r,/500 non-test lines/),p);
+ }
+ const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
+ assert.equal(edit.path,'light',edit.reasons.join(';'));
+ const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
+ assert(has(gone,/removes a test declaration/));
+ const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);
+ assert(has(gone2,/removes more test lines/));
+ for(const l of ['#[ignore = "flaky"]','xit "works" do','  skip "later"','  pending "x"','fit(\'a\',()=>{})','fdescribe(\'a\',()=>{})','test.fixme(\'a\',()=>{})','[Ignore]','[Fact(Skip = "x")]'])
+  assert(has(riskGate([file('src/a.rb',{addedLines:[l]})],CFG),/skip or disable/),l);
+ assert.equal(riskGate([file('docs/a.md',{addedLines:['use `.only` and todo: later']})],{enabled:true}).path,'light');
+});
+
+test('re-review: deploy triggers in flow and quoted forms',()=>{
+ assert.deepEqual(deployWorkflows([{name:'a.yml',text:'on: {push: {branches: [main]}}\njobs: {d: {steps: [{run: npm publish}]}}'},{name:'b.yml',text:'"on":\n  "push":\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh'}]),['a.yml','b.yml']);
+});
+
+test('re-review 2: a comment does not replace a removed declaration; nested flow triggers are seen',()=>{
+ assert(has(riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:["// test('a',()=>{});"]})],CFG),/removes a test declaration/));
+ assert.deepEqual(deployWorkflows([{name:'c.yml',text:'on: {pull_request: {branches: [main]}, push: {branches: [main]}}\njobs: {d: {steps: [{run: ./deploy.sh}]}}'}]),['c.yml']);
+});
+
+test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdirectory runs, testCommand side effects',()=>{
+ assert(has(riskGate([file('src/a.mjs',{skipDelta:1})],CFG),/skip or disable/));
+ assert(has(riskGate([file('test/a.test.mjs',{declDelta:-1})],CFG),/removes a test declaration/));
+ assert.equal(riskGate([file('src/a.mjs',{skipDelta:0,declDelta:0})],CFG).path,'light');
+ assert(has(riskGate([file('src/a.mjs',{unreadable:'unreadable at the HEAD (x)'})],CFG),/src\/a\.mjs: unreadable/));
+ assert.deepEqual(textDeltas('x({\n skip:\n  false\n})\n','x({\n skip:\n  true\n})\n'),{skipDelta:1,declDelta:0});
+ // value-line-only skip change: one added and one removed line, no marker on the added line itself
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','x({\n skip:\n  false\n})\n');},r=>{r.put('src/a.mjs','x({\n skip:\n  true\n})\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/adds a test skip/));});
+ // a path with a tab keeps additions/deletions
+ withRepo(enable(),r=>{r.put('src/a\tb.mjs','1\n2\n');r.commit('c');},r=>{
+  const f=localFiles(r.dir,'main');assert.equal(f[0].path,'src/a\tb.mjs');assert.equal(f[0].additions,2);
+ });
+ // from a subdirectory, a same-count it( -> it.skip( change is still seen
+ withRepo(r=>{enable()(r);r.put('src/sub/a.mjs',"it('a',()=>{})\n");},r=>{r.put('src/sub/a.mjs',"it.skip('a',()=>{})\n");r.commit('c');},r=>{
+  const sub=path.join(r.dir,'src/sub'),f=localFiles(sub,'main')[0];assert.deepEqual(f.addedLines,["it.skip('a',()=>{})"]);const o=riskCheck(sub,'main');assert.equal(o.path,'normal');assert(has(o,/adds a test skip/),o.reasons.join(';'));
+ });
+ // a testCommand that dirties the tree, or commits, is normal
+ for(const code of ["require('fs').writeFileSync('junk.txt','x')","require('child_process').execSync('git commit -q --allow-empty -m x')"])
+  withRepo(enable({enabled:true,testCommand:['node','-e',code]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand changed the worktree/),o.reasons.join(';'));});
+});

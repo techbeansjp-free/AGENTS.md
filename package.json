@@ -88,6 +88,8 @@
     "skills/asc/references/coordination.md",
     "skills/asc/references/controller.md",
     "skills/asc/references/workspace.md",
+    "skills/asc/references/asc-update.md",
+    "skills/asc/references/light-path.md",
     "skills/project-foundation/SKILL.md",
     "skills/project-foundation/agents/openai.yaml",
     "skills/project-foundation/references/containers-and-worktrees.md",
@@ -159,5 +161,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 37
+  "qualityContractVersion": 38
 }

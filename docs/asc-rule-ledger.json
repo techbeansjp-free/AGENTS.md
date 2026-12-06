@@ -16,7 +16,7 @@
         {"id": "worktree-naming", "summary": "新規worktreeの場所とbranchの名前", "entry": "新規worktreeの標準は",
           "machine": [{"file": "src/migration.mjs", "export": "createWorktree", "does": "worktree-createが標準の場所・branchで作る"}],
           "reference": ["skills/asc/references/workspace.md"]},
-        {"id": "start-before-implementation", "summary": "作成済みworktreeでも実装の前にstartを実行し、規約参照を読む", "entry": "実装の前にそのworktreeで`start <worktree>`を実行し",
+        {"id": "start-before-implementation", "summary": "作成済みworktreeでも実装の前にstartを実行し、規約参照を読む", "entry": "実装の前にそこで`start <worktree>`を実行し",
           "machine": [{"file": "src/worktree-execution.mjs", "export": "startGuidance", "does": "startが変更pathに当てはまる節を返す"}]}
       ]
     },
@@ -75,7 +75,7 @@
             {"hook": "edit-context", "section": "skills/work-coordination/SKILL.md#文章を推敲し、場面に合わせる"}
           ]},
         {"id": "asc-update", "summary": "ASC配布版の更新依頼の手順", "entry": "ASC配布版の更新依頼では",
-          "reference": ["skills/asc/references/workspace.md#ASC配布版の更新を依頼されたとき"]}
+          "reference": ["skills/asc/references/asc-update.md"]}
       ]
     },
     {
@@ -85,7 +85,7 @@
         {"id": "review-new-context", "summary": "独立レビューは現在のHostの新規Contextで行う", "entry": "進行役が現在のHostの新規Contextへ独立レビューを依頼する",
           "machine": [{"file": "src/host-session.mjs", "export": "runHostSession", "does": "読取り専用の別セッションを起動する"}],
           "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
-        {"id": "session-naming", "summary": "別セッションはhost-sessionで命名して起動する", "entry": "別セッションでレビュー・相談を起動する場合は",
+        {"id": "session-naming", "summary": "別セッションはhost-sessionで命名して起動する", "entry": "別セッションでレビュー・相談を起動するなら",
           "machine": [{"file": "src/external-change-guard.mjs", "export": "sessionNamingDecision", "does": "名前の無い別セッションの起動を拒否する"}],
           "reference": ["skills/asc/references/host-session.md", "skills/asc/references/host-session-details.md"]},
         {"id": "review-tool-restriction", "summary": "ツール制限は起動設定で満たし、プロンプトで代用しない", "entry": "プロンプトの「読取り専用」だけで必須設定を代用しない",
@@ -110,6 +110,9 @@
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "entry": "指摘の是正と再レビューの要否は",
           "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"]},
+        {"id": "light-path", "summary": "小さく低リスクな変更はrisk-checkがlightなら独立レビューを省ける（Agentは上げるだけ）", "entry": "小さく低リスクな変更では",
+          "machine": [{"file": "src/risk-check.mjs", "export": "riskCheck", "does": "差分と設定で軽い道の可否を判定する（fail-closed）"}],
+          "reference": ["skills/asc/references/light-path.md"]},
         {"id": "submission-record", "summary": "提出の記録（要求・対象commit・検証・費用の1行）", "entry": "許可されたDraft PR提出とCI確認を行い",
           "injection": [{"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
