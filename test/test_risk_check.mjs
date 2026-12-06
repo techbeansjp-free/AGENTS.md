@@ -21,8 +21,9 @@ test('docs only needs no testCommand',()=>{
 
 test('each condition makes the gate normal',()=>{
  const normal=(files,cfg,re)=>{const r=riskGate(files,cfg);assert.equal(r.path,'normal');assert(has(r,re),r.reasons.join(';'));};
- normal([file('src/a.mjs')],null,/not enabled/);
- normal([file('src/a.mjs')],{...CFG,enabled:false},/not enabled/);
+ normal([file('src/a.mjs')],null,/testCommand is not set/);
+ normal([file('src/a.mjs')],{...CFG,enabled:false},/disabled/);
+ for(const enabled of ['false','true',0,1,null])normal([file('docs/a.md')],{...CFG,enabled},/invalid light-path\.json/);
  normal([file('src/a.mjs')],{invalid:true},/invalid light-path\.json/);
  normal([file('src/a.mjs')],{...CFG,reviewRequired:true},/reviewRequired/);
  normal([file('src/a.mjs')],{...CFG,deployOnMerge:true},/deployOnMerge/);
@@ -102,10 +103,36 @@ test('riskCheck: light when the base enables it, a test command passes and the c
  const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout).path,'light');
 }));
 
-test('riskCheck: a config only in the working tree or the change itself is normal',()=>withRepo(null,r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
- const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/not enabled/));
- assert.equal(localConfig(r.dir,'main'),null);
+test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));
+ assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});
  assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,2);
+}));
+
+test('riskCheck: without a config file the light path is on by default (#2116), and only docs changes pass without a testCommand',()=>{
+ withRepo(null,r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{
+  assert.equal(localConfig(r.dir,'main'),null);
+  const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
+  assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,0);
+  assert.equal(o.config,'absent (on by default)');assert.equal(localConfig(path.join(r.dir,'docs'),'main'),null);
+ });
+ withRepo(null,r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand is not set/));});
+ withRepo(enable({testCommand:['node','-e','0']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));});
+ withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));});
+});
+
+test('riskCheck: config reports invalid for a non-boolean enabled, like the gate',()=>{
+ for(const enabled of ['false',null])withRepo(enable({enabled,testCommand:['node','-e','0']}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.equal(o.config,'invalid');});
+ withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'main').config,'disabled');});
+ withRepo(enable(),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{assert.equal(riskCheck(r.dir,'main').config,'present');});
+});
+
+test('riskCheck: a base whose config cannot be read is not taken as absent (fail closed)',()=>withRepo(enable({enabled:false}),r=>{r.put('docs/guide.md','a\n');r.commit('c');},r=>{
+ // A directory at the config path, or a base the tree listing cannot read, is invalid, never the on-by-default absence.
+ assert.deepEqual(localConfig(r.dir,'no-such-ref'),{invalid:true});
+ const sub=path.join(r.dir,'docs');assert.deepEqual(localConfig(sub,'main'),{enabled:false});
+ r.git('checkout','-q','main');r.git('rm','-q','.agent-skill-chain/light-path.json');r.put('.agent-skill-chain/light-path.json/x','{}');r.commit('dir');
+ assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});
 }));
 
 test('riskCheck: invalid config, uncommitted changes, rename and failing testCommand are normal',()=>{
