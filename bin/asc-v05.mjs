@@ -49,6 +49,7 @@ function projectAssetsArgs(rest){
  const flags=[];let adopt=null;
  for(let i=0;i<rest.length;i++){
   if(rest[i]==='--adopt-read-trigger'){if(adopt!==null||i+1>=rest.length)return null;adopt=rest[++i];continue;}
+  if(rest.includes('--notify-hook')&&rest.includes('--no-notify-hook'))return null;
   if(!['--apply','--register-skill','--register-claude-skill','--no-read-trigger','--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-secret-guard-hook','--no-notify-hook','--notify-hook','--no-delegation-stop-hook'].includes(rest[i])||flags.includes(rest[i]))return null;
   flags.push(rest[i]);
  }
@@ -138,7 +139,7 @@ try {
   edit-context --hook
       任意のClaude CodeのPreToolUse hook用。編集・start・Bashの静的な書込み・commit・PRの操作の直前に、当てはまるASCの案内の節をsessionごとに節ごと1回返す
   notify --hook
-      Claude CodeのNotification hook（既定で登録）・任意のStop hook用。確認待ち・入力待ち・応答の終了を、OSの通知（ASC_NOTIFY_SLACK_WEBHOOKがあればSlackにも）で知らせる（止めない・失敗しても終了コード0）
+      Claude CodeのNotification hook（--notify-hookで登録するopt-in）・任意のStop hook用。確認待ち・入力待ち・応答の終了を、OSの通知（ASC_NOTIFY_SLACK_WEBHOOKがあればSlackにも）で知らせる（止めない・失敗しても終了コード0）
   secret-guard --hook
       Claude CodeのUserPromptSubmit hook（既定で登録）用。入力に秘密らしい文字列があれば送信前に止め、種類だけを示す（値は出さない・失敗時は止めない）
   delegation-stop --hook
@@ -164,7 +165,7 @@ try {
   --version                                配布版を表示
 
 導入・更新・撤去:
-  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--no-spec-hook] [--no-resume-hook] [--no-secret-guard-hook] [--no-notify-hook | --notify-hook] [--no-delegation-stop-hook] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／Claude Codeでは読む契機とedit-context・spec-check・resume-context・secret-guard・notify・delegation-stopのhookも既定で追加（辞退可）
+  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--no-spec-hook] [--no-resume-hook] [--no-secret-guard-hook] [--no-notify-hook | --notify-hook] [--no-delegation-stop-hook] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／Claude Codeでは読む契機とedit-context・spec-check・resume-context・secret-guard・delegation-stopのhookも既定で追加（辞退可。notifyは--notify-hookで追加するopt-in）
 
   uninstall <project-directory> [--apply]  撤去候補の表示／所有を確認できる未編集資産だけ撤去
 

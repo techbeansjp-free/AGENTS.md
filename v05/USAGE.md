@@ -856,7 +856,7 @@ Codexには対応しない。
 - 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。前置き・前のoption・`bash -c`・`eval`は、上の[既定のhook](#外部を変える操作を確認つきにする)が読む（既定の一覧の操作だけ）。scriptやMakefileの中身はhookも読まないので、入口を確認つきにする以外に防げない。
 - hookがすり抜ける・誤る経路：`gh api …/dispatches`のようなAPIの直接の呼出し（`gh run rerun`は読む）、`env -S '…'`の中のcommand、shellの別名・関数・script・Makefile・`npm run`の中。`aws`は値を取るoptionのうち`--profile`・`--region`等の主なものだけを知っており、それ以外（`--cli-binary-format`等）を前に置くと値を操作と読み、確認する側に倒れることがある。
 
-**通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる（Claude Codeを登録した利用先では既定で登録済み。その場合は下の`hooks`を足さず、`permissions`だけを足す）。手で登録する場合の設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
+**通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる（Claude Codeを登録した利用先で`--notify-hook`を付けて登録した場合は、下の`hooks`を足さず、`permissions`だけを足す。既定では登録しない）。手で登録する場合の設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
 
 ```json
 {
@@ -890,7 +890,7 @@ Codexには対応しない。
 
 長い作業を任せている間に、Agentが確認待ち・入力待ちで止まったことを、画面を見に行かなくても知るためのhookである。`notify --hook`がOSの通知（macOSは`osascript`、Linuxは`notify-send`）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
 
-**登録（opt-in）**：既定では登録しない。Claude Codeを登録した利用先では、`project-assets`の差分表示が`.claude/settings.json`の`Notification`（matcher `permission_prompt|idle_prompt|elicitation_dialog`）へ1項目を足す案を`notifyHook`として示し（`optIn: "--notify-hook"`）、`--notify-hook`を付けた`--apply`だけがそれを足す。付けない`--apply`は足さず、記録もしない（次回も案として示す）。`--no-notify-hook`で辞退すれば記録して以後は示さない。採用は記録し、`uninstall`で取り除く。`Notification`に`notify --hook`を手で登録済みなら足さない。以前の版が既定で足した項目は、そのまま残る（不要なら`.claude/settings.json`からその項目を消すか`ASC_NOTIFY=0`を設定する）。
+**登録（opt-in）**：既定では登録しない。Claude Codeを登録した利用先では、`project-assets`の差分表示が`.claude/settings.json`の`Notification`（matcher `permission_prompt|idle_prompt|elicitation_dialog`）へ1項目を足す案を`notifyHook`として示し（`optIn: "--notify-hook"`）、`--notify-hook`を付けた`--apply`だけがそれを足す。付けない`--apply`は足さず、記録もしない（次回も案として示す。手で登録済みなら`present`として記録する）。辞退か手での登録が記録された後に`--notify-hook`を付けても足さず、理由を`notifyHook.optInIgnored`に示す。`--notify-hook`と`--no-notify-hook`は同時に指定できない。`--no-notify-hook`で辞退すれば記録して以後は示さない。採用は記録し、`uninstall`で取り除く。`Notification`に`notify --hook`を手で登録済みなら足さない。以前の版が既定で足した項目は、そのまま残る（不要なら`.claude/settings.json`からその項目を消すか`ASC_NOTIFY=0`を設定する）。
 
 - 応答の終わりごとに動く`Stop`は既定では登録しない。対話の毎応答や、`claude -p`で起動する独立レビュー・協議の終わりごとにも通知が出るためである。応答を終えて待っていることは、約60秒後の`idle_prompt`で知らせる（気付くのが最大約60秒遅れる。Escで中断した後は`idle_prompt`も出ない）。応答の終わりごとに知りたい人は、下の`Stop`の項目を手で足す。
 - 自分だけ止めるには、環境変数`ASC_NOTIFY=0`（`off`・`false`・`no`も可）をClaude Codeの起動前に設定する。共有の設定を変えずに外せる。Slackへの送信も止まる。
@@ -957,8 +957,8 @@ Codexには対応しない。
 | 既定の`secret-guard` | 同上 | 0.018秒 | 0.017〜0.024秒 |
 | 既定の`secret-guard` | AWSのアクセスキーの形を含む入力（Nodeが起動し止める） | 0.130秒 | 0.112〜0.163秒 |
 | 手での登録の`notify` | 通知しない種類の`Notification` | 0.140秒 | 0.105〜0.191秒 |
-| 既定の`notify`（`osascript`がある） | 同上 | 0.126秒 | 0.116〜0.271秒 |
-| 既定の`notify`（通知の命令もSlackの設定も無い） | 同上 | 0.017秒 | 0.015〜0.024秒 |
+| ASCが足す`notify`（`osascript`がある） | 同上 | 0.126秒 | 0.116〜0.271秒 |
+| ASCが足す`notify`（通知の命令もSlackの設定も無い） | 同上 | 0.017秒 | 0.015〜0.024秒 |
 
 ## 独立レビュー・相談の別セッション
 

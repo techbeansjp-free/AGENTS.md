@@ -560,6 +560,7 @@ function distributionState(repo){
 }
 export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,notifyHook=false,noDelegationStopHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
+ demand(!(noNotifyHook&&notifyHook),'--no-notify-hook and --notify-hook exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
  const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
@@ -624,7 +625,11 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  for(const key of hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]){
   const plan=editHookPlan(repo,hookStates[key],SETTINGS_HOOKS[key],base),option=plan.result.options[0]??null;
   plans[key]=plan;plan.result.onApply=option&&!declined[key]&&(!SETTINGS_HOOKS[key].optIn||optedIn[key])?option.id:null;
-  if(SETTINGS_HOOKS[key].optIn)plan.result.optIn=SETTINGS_HOOKS[key].optIn;
+  if(SETTINGS_HOOKS[key].optIn){
+   plan.result.optIn=SETTINGS_HOOKS[key].optIn;
+   // An opt-in asked for after a recorded decline or registration adds nothing; say why instead of staying silent.
+   if(optedIn[key]&&!option&&(hookStates[key]?.state==='declined'||hookStates[key]?.state==='present'))plan.result.optInIgnored=`recorded as ${hookStates[key].state}: add the entry by hand (usage text), or remove the ${key} record from .agent-skill-chain/distribution.json and run again`;
+  }
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
  // The bytes checked before writing are the read the first added plan was made from (later ones build on its after).

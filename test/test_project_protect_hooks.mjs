@@ -32,7 +32,7 @@ function fixture(t){
 }
 // Only the two protection hooks: the other settings hooks have their own tests (the delegation stop hook below). The
 // notification is opt-in (--notify-hook); these tests opt in, and the default is tested on its own below.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,notifyHook:true,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,notifyHook:!extra.noNotifyHook,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -204,6 +204,9 @@ test('the notification is opt-in: shown with optIn, a plain --apply neither adds
  assert.equal(JSON.parse(run(e.work,'--register-claude-skill').stdout).notifyHook.onApply,null);
  assert.equal(JSON.parse(run(e.work,'--register-claude-skill','--notify-hook').stdout).notifyHook.onApply,'claude-settings-notify');
  assert.notEqual(run(e.work,'--register-claude-skill','--notify-hook','--notify-hook').status,0);
+ assert.notEqual(run(e.work,'--register-claude-skill','--notify-hook','--no-notify-hook').status,0,'both flags');
+ assert.throws(()=>projectAssets(e.work,opts(e,{notifyHook:true,noNotifyHook:true})),/exclude each other/);
+ assert.match(projectAssets(d.work,opts(d,{notifyHook:true})).notifyHook.optInIgnored,/recorded as declined/);
 });
 
 test('the registered commands in a disposable project: a secret-like prompt is blocked, the notifier is called, opt-outs and missing notifiers stay silent',t=>{
