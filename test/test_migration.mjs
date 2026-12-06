@@ -137,6 +137,13 @@ test('standard worktree creation preserves source edits and never repurposes bra
  const second=createWorktree(f.source,{issue:42,type:'fix',slug:'account-ui',base:head});assert.notEqual(second.repo,created.repo);assert.equal(f.git('rev-parse','HEAD'),head);
 });
 
+test('worktree-create returns the start of the new worktree, with --path (#2116: one call)',t=>{
+ const f=fixture(t),head=f.git('rev-parse','HEAD'),cli=path.resolve('bin/asc-v05.mjs');
+ const created=JSON.parse(execFileSync(process.execPath,[cli,'worktree-create',f.source,'43','fix','one-call',head,'--path','src/a.mjs'],{encoding:'utf8'}));
+ assert.equal(created.start.repo,created.repo);assert.equal(created.start.head,f.git('rev-parse','HEAD'));assert.deepEqual(created.start.context.paths,['src/a.mjs']);
+ assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
+});
+
 
 
 test('worktree creation stops before any side effect when Git metadata is not writable (#1730)',{skip:process.platform==='win32'||process.getuid?.()===0},t=>{

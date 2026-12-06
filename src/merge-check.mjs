@@ -1,4 +1,5 @@
 import {spawnSync} from 'node:child_process';
+import {riskGate,deployWorkflows} from './risk-check.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -205,6 +206,27 @@ function checkReviewed(gh,repo,head,reviewed,base){
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
 }
 
+const GH_STATUS={added:'added',modified:'modified',removed:'removed',renamed:'renamed',copied:'copied'};
+function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/404/.test(error.message))return null;throw error;}}
+const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
+
+/** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
+function checkLight(gh,repo,pr,base){
+ const ref=`?ref=${encodeURIComponent(base)}`;
+ const files=pages(gh,`repos/${repo}/pulls/${pr}/files`,d=>d).map(f=>({path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:false,addedLines:String(f.patch??'').split('\n').filter(l=>l.startsWith('+')).map(l=>l.slice(1))}));
+ let config=null;
+ const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
+ if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
+ const gate=riskGate(files,config),reasons=[...gate.reasons];
+ const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
+ if(Array.isArray(dir)){
+  const entries=dir.filter(e=>e.type==='file').map(e=>({name:e.path,text:decode(contents(gh,`repos/${repo}/contents/${e.path}${ref}`)??{})}));
+  for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+ }
+ const extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path)};
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s), ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
+}
+
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
 
 /** Read an Issue or PR body and every comment (issue comments; for a PR also review comments and review bodies). */
@@ -291,13 +313,14 @@ function closingInfo(gh,repo,number,pr){
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
- const {repo,pr,head,base,reviewed=null,requireChecks=[],grantAt=null,scopes=[],afterMerge=false}=options;
+ const {repo,pr,head,base,reviewed=null,requireChecks=[],grantAt=null,scopes=[],afterMerge=false,light=false}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
  if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
- if(afterMerge&&(reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
- if(!afterMerge&&!SHA.test(reviewed??''))throw Error('--reviewed must be the full SHA of the HEAD the independent review and remediation covered');
+ if(light&&reviewed)throw Error('--light and --reviewed are mutually exclusive');
+ if(afterMerge&&(light||reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(!afterMerge&&!light&&!SHA.test(reviewed??''))throw Error('--reviewed (or --light) must be the full SHA of the HEAD the independent review and remediation covered');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
@@ -324,9 +347,9 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
   const ms=prData.mergeStateStatus;
-  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed (clean merges of the base on it are accepted)']}:{};
+  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  items.push(attempt('reviewedHead',()=>checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
+  items.push(attempt(light?'lightPath':'reviewedHead',()=>light?checkLight(gh,repo,pr,base):checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){

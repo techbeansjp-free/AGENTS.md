@@ -47,6 +47,10 @@ function runner(w,log=[]){
   if(route==='search/issues'){const items=w.search;return ok({total_count:w.searchTotal??items.length,incomplete_results:w.incomplete??false,items:slice(items)});}
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)\/comments$/.exec(route)))return ok(slice(w.comments[m[2]]??[]));
+  if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.github/workflows`)return w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
+  if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -302,4 +306,34 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8'});
  assert.equal(exec.status,1);
+});
+
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.lightConfig=config;return w;};
+const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
+
+test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
+ const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['src/util.mjs']]),log),sleep:()=>{}});
+ assert.equal(result.passed,true,JSON.stringify(result.items));
+ assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
+ for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
+});
+
+test('--light fails for a protected path, a missing config, a deploy workflow and a missing patch',()=>{
+ for(const w of [lightWorld([['src/auth.mjs']]),lightWorld([['src/a.mjs']],null),lightWorld([['src/a.mjs']],{enabled:false}),lightWorld([['img/a.png',undefined]])]){
+  if(w.lightConfig===undefined||w.lightConfig===null)delete w.lightConfig;
+  if(w.prFiles[0].filename==='img/a.png')delete w.prFiles[0].patch;
+  const result=light(w);assert.equal(result.passed,false);assert.equal(status(result,'lightPath'),'fail');
+ }
+ const w=lightWorld([['src/a.mjs']]);w.workflows={'deploy.yml':'on:\n  push:\njobs:\n  d:\n    steps:\n      - run: npm publish'};
+ assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
+ const k=lightWorld([['src/a.mjs']]);k.lightConfig={enabled:true};
+ assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
+});
+
+test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',()=>{
+ assert.throws(()=>mergeCheck({...base,light:true},{runner:runner(world())}),/mutually exclusive/);
+ assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main'},{runner:runner(world())}),/--reviewed/);
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8'});
+ assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
+ assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
 });

@@ -1,0 +1,40 @@
+# 軽い道（小さく低リスクな変更で独立レビューを省く）
+
+小さく低リスクな変更では、独立レビューを省いて提出・mergeできる。省けるのは、機械の判定とAgentの判断の両方が軽い道を許すときだけである。Agentにできるのは、通常の道へ上げることだけで、機械が通常と判定した変更を軽くできない。判定できないとき・設定が無いときは通常の道になる。
+
+## 機械の判定
+
+提出の直前に、branch全体の差分で判定する。
+
+```sh
+node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <base>
+```
+
+- `path`が`light`ならexit 0、`normal`ならexit 2で、`reasons`に理由が並ぶ。
+- 未commitの変更があると`normal`になる。commitしてから実行する。
+- 判定に使う設定は、baseの`.agent-skill-chain/light-path.json`である。作業中の変更で有効にすることはできない。
+- 軽い道は、プロジェクトが`{"enabled": true}`で有効にした場合だけ使える。既定では無効である。
+- 主な条件：変更file 3以下、test以外の変更行50以下、削除・rename・binary・submoduleが無い、testのskip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
+- 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。
+- mergeでrelease・本番反映が起動する構成では`normal`になる。
+
+## Agentが通常の道へ上げる条件
+
+機械が`light`と判定しても、次のどれかに当たれば通常の道で独立レビューを行う。
+
+- 公開の契約・保存の形・信頼境界・並行処理・外部送信・入力境界のエラー処理を変える。
+- 受入条件をtestで確かめられない。owner判断の未決事項に依存する。影響範囲を説明できない。
+- 実装中に範囲が広がった。CIの失敗の原因が自明でない。
+- 利用者がレビューを求めた。
+
+## 省いたときの担保
+
+- 実testと、設定された必須CIの成功を確かめる。
+- 自己確認をする。差分の各行、データの整合、エラー処理、境界条件を見る。testを足したときは[4つの問い](implementation.md#テストを足すとき)に答える。
+- 自己確認を独立レビューと呼ばない。
+- PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`。digestは`risk-check`の`digest`を使う。
+- 軽い道では、独立レビューの依頼の準備（`review.md`・`review-request.md`・`host-session.md`）を読まない。
+
+## merge
+
+`merge-check`には`--reviewed`の代わりに`--light`を付ける。`merge-check`は、PRのHEADの差分とbaseの設定で、軽い道を機械で判定し直す。Agentの申告は使わない。判定が`normal`なら、独立レビューを行ってから`--reviewed`でやり直す。その他のmergeの手順と許可の照合は、[許可されたmerge](merge-grant.md#許可されたmergeの直前)のとおりである。
