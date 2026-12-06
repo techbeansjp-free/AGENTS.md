@@ -16,7 +16,7 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 - 判定に使う設定は、baseの`.agent-skill-chain/light-path.json`である。作業中の変更で有効にすることはできない。
 - 軽い道は、プロジェクトが`{"enabled": true}`で有効にした場合だけ使える。既定では無効である。
 - 設定のkey：`enabled`（true）、`testCommand`（argvの配列。shellを通さない）、`maxFiles`（既定3）、`maxLines`（test以外、既定50）、`protectedPaths`（正規表現の配列）、`reviewRequired`（trueで常に通常）、`deployOnMerge`（trueで常に通常）。
-- 主な条件：変更file 3以下、test以外の変更行50以下、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
+- 主な条件：変更file 3以下、test以外の変更行50以下（testはtestのdirectoryと`test_*`・`*_test.*`・`*.test.*`・`*.spec.*`。`FooTest.java`等の行は数える）、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
 - 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。
 - mergeでrelease・本番反映が起動する構成は`normal`にする。workflowからの検出は推測で、漏れがある。外部サービス（Vercel・Netlify等）の自動反映も見えない。mergeで反映が起動する構成なら、プロジェクトが`deployOnMerge: true`を設定する。
 

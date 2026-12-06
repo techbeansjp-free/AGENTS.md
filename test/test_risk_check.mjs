@@ -168,3 +168,8 @@ test('re-review: test-like production names count their lines; editing a test li
 test('re-review: deploy triggers in flow and quoted forms',()=>{
  assert.deepEqual(deployWorkflows([{name:'a.yml',text:'on: {push: {branches: [main]}}\njobs: {d: {steps: [{run: npm publish}]}}'},{name:'b.yml',text:'"on":\n  "push":\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh'}]),['a.yml','b.yml']);
 });
+
+test('re-review 2: a comment does not replace a removed declaration; nested flow triggers are seen',()=>{
+ assert(has(riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:["// test('a',()=>{});"]})],CFG),/removes a test declaration/));
+ assert.deepEqual(deployWorkflows([{name:'c.yml',text:'on: {pull_request: {branches: [main]}, push: {branches: [main]}}\njobs: {d: {steps: [{run: ./deploy.sh}]}}'}]),['c.yml']);
+});
