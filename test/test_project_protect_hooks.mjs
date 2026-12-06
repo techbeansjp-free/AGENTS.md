@@ -258,3 +258,12 @@ test('Node honours the same opt-outs for a hand registration: the input is read 
  await runNotifyHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}))]),{env:{ASC_NOTIFY:'0'},os:{runner:(...a)=>{sent.push(a);return Promise.resolve(true);}},slack:{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{sent.push('slack');return {ok:true};}}});
  assert.deepEqual(sent,[]);
 });
+
+test('an opt-in after a hand registration was recorded points to the existing entry first (no second notification)',t=>{
+ const f=fixture(t),launcher='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs"';
+ put(f.settings,canonical({hooks:{Notification:[{matcher:'permission_prompt',hooks:[{type:'command',command:`${launcher} notify --hook`}]}]}}));
+ projectAssets(f.work,opts(f,{apply:true,notifyHook:false}));
+ assert.deepEqual(record(f).notifyHook,{state:'present'});
+ const ignored=projectAssets(f.work,opts(f,{notifyHook:true})).notifyHook.optInIgnored;
+ assert.match(ignored,/recorded as present/);assert.match(ignored,/check the settings first/);assert.match(ignored,/notify twice/);
+});

@@ -628,7 +628,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(SETTINGS_HOOKS[key].optIn){
    plan.result.optIn=SETTINGS_HOOKS[key].optIn;
    // An opt-in asked for after a recorded decline or registration adds nothing; say why instead of staying silent.
-   if(optedIn[key]&&!option&&(hookStates[key]?.state==='declined'||hookStates[key]?.state==='present'))plan.result.optInIgnored=`recorded as ${hookStates[key].state}: add the entry by hand (usage text), or remove the ${key} record from .agent-skill-chain/distribution.json and run again`;
+   if(optedIn[key]&&!option&&(hookStates[key]?.state==='declined'||hookStates[key]?.state==='present'))plan.result.optInIgnored=hookStates[key].state==="present"?`recorded as present (registered by hand): check the settings first; if that entry is still there, nothing is needed (adding another would notify twice); if it was removed, add the entry by hand (usage text) or remove the ${key} record from .agent-skill-chain/distribution.json and run again`:`recorded as declined: add the entry by hand (usage text), or remove the ${key} record from .agent-skill-chain/distribution.json and run again`;
   }
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
