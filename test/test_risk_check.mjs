@@ -217,3 +217,10 @@ test('riskCheck: an authorization condition changed in an ordinary file is norma
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert(o.reasons.some(x=>/authorization/.test(x)),o.reasons.join(';'));
 }));
+
+test('review 2: derived words, acronyms, digits, can compounds anywhere, comments inside code lines',()=>{
+ for(const l of ['if(!permitted)return;','return isPrivileged;','const p=RBACPolicy;','if(ACLCheck(x))go();','const r=role2;','if(canEdit(doc))go();','if(docCanEdit(d))go();','ability.can(\'read\',doc)','/* note */ return isadmin;','#define ROLE_ADMIN 1','*role = ROLE_ADMIN;'])
+  assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
+ for(const l of ['# the admin decides','/* owner */','cancel(timer);','const scanner=1;'])
+  assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+});
