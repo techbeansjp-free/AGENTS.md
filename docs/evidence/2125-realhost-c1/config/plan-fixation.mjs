@@ -23,6 +23,8 @@ export function fixedFiles() {
   const old = '../2104-realhost-check/config';
   return ['README.md', 'config/decision-criteria.md', 'config/cases.json', 'config/conditions.json', 'config/run-order.json', 'config/release.json',
     'config/plan-fixation.mjs', 'config/run-paid.sh.txt', 'config/delegation-dry-run.mjs', 'config/followup/crlf-report.mjs', 'config/guarded-run.mjs',
+    // Run 5: run 4's real last answer, read by the Stop hook's dry run and the selftest.
+    'config/results/run4-v0304/c1-trace-excerpt.json',
     ...walk(path.join(here, 'score')).map(rel),
     `${old}/score/recheck.mjs`, `${old}/fixtures/CD/delegation.md`, `${old}/followup/crlf-report.mjs`,
     '../2065-realhost-followup/config/score/followup.mjs', `${BASE}/score/realhost.mjs`, `${BASE}/fixtures/CD/bin/count.mjs`,

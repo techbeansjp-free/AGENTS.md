@@ -57,7 +57,15 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     assert.doesNotMatch(src, /import\.meta\.url\)+\s*,\s*['"]\.\./, `${f} resolves a directory next to the harness`);
     assert.doesNotMatch(src, /ASC1820S2_ALLOW_PAID/, f);
   }
-  for (const f of ['guard', 'ledger', 'install-asc']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
+  for (const f of ['guard', 'ledger']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
+  // #2125 run 5: install-asc.mjs is the #1820 copy plus the embedded asc entry of v0.5.314 (PR #2142); the rest is unchanged.
+  const ia = fs.readFileSync(path.join(H, 'install-asc.mjs'), 'utf8'), ia0 = fs.readFileSync(path.join(S2, 'harness', 'install-asc.mjs'), 'utf8');
+  // Whole lines are compared: only the three lines of the thin-entry check and its comment are replaced, and the added lines are pinned by sha256.
+  const lines = (x) => new Set(x.split('\n')), now = lines(ia), was = lines(ia0);
+  const removed = [...was].filter((l) => !now.has(l)).sort(), added = [...now].filter((l) => !was.has(l)).sort();
+  assert.equal(removed.length, 3, removed.join('\n'));
+  assert.ok(removed.every((l) => /entryIsThin/.test(l) || /documented project rewrite/.test(l)), removed.join('\n'));
+  assert.equal(crypto.createHash('sha256').update(added.join('\n')).digest('hex'), 'fc029061b8d0d5d609c9f1aee6fa1769141133b0c784bfcc7332c0a4bd583ece', 'install-asc.mjs adds only the reviewed lines (#2125 run 5)');
   // #1892: the video layer-1 tools (video-*.mjs) are not fixed modules; their sha256 is pinned by the config's layer1.json.
   const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-') && !f.startsWith('video-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
@@ -4829,7 +4837,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // measurement. Every other fixed file must still match the first record.
   // #1963 stage 2 (2026-12-03) adds cellFixtureOf/cellFixtureProblems to config.mjs (a config without cells[c].fixtures is
   // unchanged), also after #1874's measurement.
-  const POST_MEASUREMENT = ['harness/config.mjs', 'harness/make-fixture.mjs', 'harness/probe-check.mjs'];
+  // #2125 run 5 (2026-12-06) accepts the embedded asc entry of v0.5.314 in install-asc.mjs (a thin entry is checked as before),
+  // also after #1874's measurement.
+  const POST_MEASUREMENT = ['harness/config.mjs', 'harness/install-asc.mjs', 'harness/make-fixture.mjs', 'harness/probe-check.mjs'];
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');

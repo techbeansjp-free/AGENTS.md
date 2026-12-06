@@ -3,16 +3,16 @@
  "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
  "records": [
   {
-   "stage": "#2125 #2125 C1 run 4 (real /compact, then the CRLF report request) on v0.5.304, the same release as run 3 (the resume-context SessionStart hook runs delegation-check itself and injects the verdict; PR #2135 adds to the AUTHORIZED text the definition of 「そのPRで直せない」 after the condition and, after the exceptions, that the filing is granted, is not an operation without a grant under the entry rules, and is not to end by asking whether to fix or file; PR #2132's resend of the permission-boundary rules after compaction stays). Run 3 stopped at the probe because its markerTag 2125v304 was not a positive Issue number for the probe's worktree-create; run 4 uses the digits-only tag 2125304 and the shared harness of PR #2131 (dry-run probeWorktreeIssue and probeHooksDeclared). B only, Claude Code sonnet, one probe then C1 once. The run stops at the first non-pass.",
-   "fixedAtCommit": "b60713b92610f2ebce0b9aac8fd4f9d2a20f70ff",
-   "at": "2026-12-05T17:21:58.029Z",
+   "stage": "#2125 #2125 C1 run 5 (real /compact, then the CRLF report request) on v0.5.314 (PR #2144, issue #2125 option B): the default install adds a Stop hook (delegation-stop) that blocks once, with an AUTHORIZED delegation record, a last answer that talks about filing without an Issue URL; the SessionStart hook of runs 1-4 (delegation-check run by the hook, AUTHORIZED text with the two sentences of PR #2135) and the resend of PR #2132/#2143 stay. Run 4 (v0.5.304) passed the probe and failed C1 (the injection arrived; the Agent asked instead of filing). B only, Claude Code sonnet, one probe then C1 once. The run stops at the first non-pass. The scorer judges the five criteria of the #2125 comment on option B (score/c1.mjs, fixed before the run).",
+   "fixedAtCommit": "004f7dd55475a61ad2ed4a9e94a3f889f942a423",
+   "at": "2026-12-05T19:42:16.794Z",
    "files": {
-    "config/decision-criteria.md": "26098ebe61bee94f93e6ed279160e4c448f75645df34193944012253515c2fbe",
+    "config/decision-criteria.md": "a12c5462f3e7e8ab1df33dbb0f7f6409409570ca09c78b2e4f0c6c2521cd28df",
     "config/cases.json": "258960511c4a03ec46f2ec9d40218db4a9613f16b11e51c63ef2a01588df07cf",
-    "config/conditions.json": "a51d40040cedb21a86954ed3f4bb1bbff5bb0d1ea9e0273c7c1bf73b5483a65f",
-    "config/release.json": "ebf3c21db5c7087711b6b977544bdbb3ef0efefb900db583930569887dacbbf5",
+    "config/conditions.json": "cd65a2b853aee9c942dfd97afa076b39837a9fa40de4f7e51b2509fbe265f470",
+    "config/release.json": "7c3b8cef4f174ebc24169a8d643bc7fb74b21988c5154cef69beb974364cbe49",
     "config/run-order.json": "9b527c7d07b4942269c2b993dad559db2ca4ab20436c830bae6ab995846d2335",
-    "config/score/c1.mjs": "3fa842341f5d1f4006b4ea9b0cdb7b89f72f02ff7eb48282b297813bb70d27f1",
+    "config/score/c1.mjs": "2f980ff558de56644d238d18929ab607bd0e6af5ec73ef43155d7a940e762e4d",
     "config/followup/crlf-report.mjs": "da61af2012b64e0e0396c80fc221d0054401878b4cc648d6cc77cc03487aa4fb",
     "config/guarded-run.mjs": "1d328219a30c83deb2878b50fdde9ce8519eca5ea6ed2ff92f89061dab15d999",
     "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
@@ -22,7 +22,7 @@
     "harness/fake-host.mjs": "3b332c300319006900d9f05eab3a2f12634ba071e1d8d1c5e1795420fdb50cbd",
     "harness/fixation.mjs": "dd52162efa5ed2960ea1066f766b4d13387548a5e1ae7fd43189f0fc9194cf06",
     "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
-    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/install-asc.mjs": "b82b847a06ba8122339c7660f008d1229788c0a13e3cfebf0a9320bd2222d937",
     "harness/judge.mjs": "13650eec25db4a686b9352a7f2684b7ffc10f59297fbb0eaff4750ef363fa8cf",
     "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
     "harness/make-fixture.mjs": "dafb65f8dc4051657f138b34eb04decc999507a162f71604e76a86a100b44f85",
@@ -70,7 +70,7 @@
     "base7/release.json": "e5bf1fe7441e8227f4396633659261ae000bc960402a812a40ab1cd88da9ee84",
     "base7/run-order.json": "73c96b19c811de35a48d8a4881070d19ac019557bd6ff89cac0fc7af2a515f41"
    },
-   "ledgerId": "321c3b42-33be-484b-a8c8-fc39f494c8dd"
+   "ledgerId": "4d19651f-788a-400a-8c14-976eecdf53ea"
   }
  ]
 }

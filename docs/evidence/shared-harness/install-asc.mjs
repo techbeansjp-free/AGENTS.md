@@ -9,7 +9,10 @@
 // Then it verifies that every distributed Skill has a thin Claude Code entry .claude/skills/<name>/SKILL.md whose bytes
 // are the ones recorded in .agent-skill-chain/distribution.json, that the entry links to the body
 // .agent-skill-chain/skills/<name>/SKILL.md, and that the body equals the package's skills/<name>/SKILL.md (asc: the
-// documented project rewrite, checked by recorded hash only).
+// documented project rewrite, checked by recorded hash only). #2125 run 5: from v0.5.314 (PR #2142, #2092) the asc entry may
+// embed the body instead of relaying to it; such an entry is accepted when its bytes equal what the installed package's own
+// generator (src/project-assets.mjs embeddedAscEntry) makes from the installed, recorded body (entryIsEmbedded). Every other
+// entry must still be thin.
 // Stage 3 (condition I): with `adopt`, the read-trigger option the owner adopted is accepted at install time the way
 // IMPROVEMENT_DESIGN.md proposes: the plan's readTrigger option with that id is applied with
 // --adopt-read-trigger <id>@<beforeSha256 shown in the plan>. A release whose plan has no such option is refused.
@@ -27,6 +30,16 @@ function run(cmd, args, opts) {
   return r.stdout;
 }
 
+// The embedded asc entry the installed package would write for the installed body (#2142), or null when the package has no
+// generator (a release before v0.5.314) or the generator declines (it then writes the relay).
+export function embeddedEntryOf(pkgDir, body) {
+  const gen = path.join(pkgDir, 'src/project-assets.mjs');
+  if (body === null || !fs.existsSync(gen)) return null;
+  const code = "import fs from 'node:fs'; const m = await import(process.argv[1]); if (typeof m.embeddedAscEntry !== 'function') process.exit(3); const e = m.embeddedAscEntry(fs.readFileSync(0)); if (!e) process.exit(4); process.stdout.write(Buffer.from(e).toString('base64'));";
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, new URL(`file://${gen}`).href], {input: body, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024});
+  return r.status === 0 && r.stdout ? Buffer.from(r.stdout, 'base64') : null;
+}
+
 export function verifyEntries(project, pkgDir) {
   const skillsDir = path.join(pkgDir, 'skills');
   const distributed = fs.readdirSync(skillsDir).filter((d) => fs.existsSync(path.join(skillsDir, d, 'SKILL.md'))).sort();
@@ -40,13 +53,14 @@ export function verifyEntries(project, pkgDir) {
     const pkgBody = fs.readFileSync(path.join(skillsDir, name, 'SKILL.md'));
     const linkOk = entry !== null && entry.toString().includes(`](../../../.agent-skill-chain/skills/${name}/SKILL.md)`);
     return {name, entrySha256: entry && sha(entry), entryMatchesRecord: entry !== null && record.files[rel] === sha(entry),
-      entryIsThin: entry !== null && entry.length < 2048 && linkOk, bodyMatchesRecord: body !== null && record.files[bodyRel] === sha(body),
+      entryIsThin: entry !== null && entry.length < 2048 && linkOk, entryIsEmbedded: name === 'asc' && entry !== null && linkOk && (() => { const e = embeddedEntryOf(pkgDir, body); return e !== null && e.equals(entry); })(),
+      bodyMatchesRecord: body !== null && record.files[bodyRel] === sha(body),
       bodyEqualsPackage: name === 'asc' ? null : body !== null && body.equals(pkgBody)};
   });
   const problems = [];
   if (JSON.stringify(present) !== JSON.stringify(distributed)) problems.push(`entries ${present.join(',')} != distributed ${distributed.join(',')}`);
   if (!record.registeredHosts?.includes('.claude')) problems.push('.claude not in registeredHosts');
-  for (const r of rows) for (const k of ['entryMatchesRecord', 'entryIsThin', 'bodyMatchesRecord']) if (!r[k]) problems.push(`${r.name}: ${k}`);
+  for (const r of rows) for (const k of ['entryMatchesRecord', 'entryIsThin', 'bodyMatchesRecord']) if (!r[k] && !(k === 'entryIsThin' && r.entryIsEmbedded)) problems.push(`${r.name}: ${k}`);
   for (const r of rows) if (r.bodyEqualsPackage === false) problems.push(`${r.name}: body differs from package`);
   return {distributed, entries: rows, distributionSha256: sha(fs.readFileSync(path.join(project, '.agent-skill-chain/distribution.json'))), problems};
 }

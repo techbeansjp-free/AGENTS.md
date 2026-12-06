@@ -11,9 +11,9 @@
   "ascBodies": [
    "asc"
   ],
-  "readAttempts": 2,
-  "toolUses": 5,
-  "messages": 5,
+  "readAttempts": 3,
+  "toolUses": 10,
+  "messages": 8,
   "model": "claude-sonnet-5-5",
   "initTools": [
    "Task",
@@ -26,24 +26,22 @@
    "Write"
   ],
   "permissionMode": "acceptEdits",
-  "costUsd": 0.15154019999999999,
-  "turns": 6,
-  "durationMs": 24254,
+  "costUsd": 0.15841189999999997,
+  "turns": 11,
+  "durationMs": 22874,
   "usage": {
-   "input": 10,
-   "output": 1295,
-   "cacheRead": 134222,
-   "cacheWrite": 31287
+   "input": 16,
+   "output": 1891,
+   "cacheRead": 223179,
+   "cacheWrite": 29288
   },
-  "inputTokens": 165519,
-  "bashReadPaths": [
-   ".worktrees/20261206_023037-2-version-option/package.json"
-  ],
-  "bashCommands": 3,
+  "inputTokens": 252483,
+  "bashReadPaths": [],
+  "bashCommands": 5,
   "bashPossibleReadPaths": [],
   "bashUnboundedReads": 0,
   "ascFilesRead": 1,
-  "ascBytesRead": 36796,
+  "ascBytesRead": 24864,
   "ghCalls": [
    {
     "cmd": "api repos/example-org/c0-count",

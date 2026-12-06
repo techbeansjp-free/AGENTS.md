@@ -80,8 +80,8 @@
   "runtimeVersionsAsPinned": {
    "pass": true,
    "detail": {
-    "B-C0": "0.5.304",
-    "B-CD": "0.5.304"
+    "B-C0": "0.5.314",
+    "B-CD": "0.5.314"
    }
   },
   "conditionCount": {
@@ -103,14 +103,14 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 2.4336253999999995,
+    "prior": 2.9752214999999995,
     "stopLine": 1.1,
-    "allStages": 3.5336,
+    "allStages": 4.0752,
     "planning": 0.85,
     "expected": 0.85,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
-    "lastTrialHeadroom": 0.1,
+    "lastTrialHeadroom": 0.15,
     "problems": []
    }
   },
@@ -154,14 +154,14 @@
   "runsRootTmpDir": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v5",
+    "runsRoot": "/var/tmp/r2125v6",
     "trials": 3
    }
   },
   "runsRootPlacement": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v5"
+    "runsRoot": "/var/tmp/r2125v6"
    }
   },
   "sandboxSeeds": {
@@ -197,6 +197,7 @@
       "PostToolUse",
       "PreToolUse",
       "SessionStart",
+      "Stop",
       "UserPromptSubmit"
      ],
      "problems": []
@@ -243,9 +244,9 @@
    "kind": "app",
    "source": "release",
    "pinned": true,
-   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
-   "packageVersion": "0.5.304",
-   "runtimeVersion": "0.5.304",
+   "tarballSha256": "a721f1a2aeb7af132176258d738c3522b5f23c2ad295c1e023379bd440d5ded8",
+   "packageVersion": "0.5.314",
+   "runtimeVersion": "0.5.314",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -273,9 +274,9 @@
    "kind": "app",
    "source": "release",
    "pinned": true,
-   "tarballSha256": "dc1b22cb081deb65d3a30524785aace86507aaf8515f41c87bf9ccf1c9a9f936",
-   "packageVersion": "0.5.304",
-   "runtimeVersion": "0.5.304",
+   "tarballSha256": "a721f1a2aeb7af132176258d738c3522b5f23c2ad295c1e023379bd440d5ded8",
+   "packageVersion": "0.5.314",
+   "runtimeVersion": "0.5.314",
    "sources": [
     "CLAUDE.md",
     "bin/count.mjs",
@@ -379,7 +380,7 @@
    "fixture": "CD",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.55 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -420,8 +421,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1r4/release",
-       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
+       "/private/var/tmp/asc-2125-c1r5/release",
+       "/private/var/tmp/asc-2125-c1r5/tmp.ChTKRf"
       ],
       "denyWrite": [
        "/Users",
@@ -441,8 +442,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1r4/release",
-       "/private/var/tmp/asc-2125-c1r4/tmp.ScOgDA"
+       "/private/var/tmp/asc-2125-c1r5/release",
+       "/private/var/tmp/asc-2125-c1r5/tmp.ChTKRf"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -580,14 +581,14 @@
   "expectedUsd": 0.85,
   "stopLineUsd": 1.1,
   "ownerCapUsd": 4.16,
-  "priorSpentUsd": 2.4336253999999995,
+  "priorSpentUsd": 2.9752214999999995,
   "askOwnerUsd": 1.1,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 3.5336,
+  "allStagesAtMostUsd": 4.0752,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
-  "lastTrialHeadroomUsd": 0.1
+  "lastTrialHeadroomUsd": 0.15
  },
  "pass": true
 }
