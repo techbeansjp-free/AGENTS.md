@@ -9,12 +9,12 @@
 
 - 判定は、有料の実行の前に固定した採点器（`config/score/c1.mjs`、固定のcommit `004f7dd55`）による。判定は「合格」、理由なし。#2125のコメントの合格基準5項目は、すべて合格（下の表）。4回目までの判定（`run4Pass`）も合格。
 - N=1の確認で、率ではない。
-- 結果を見た後に、採点器・規則・記録の固定を変えていない（`plan-fixation check`・`fixation check`は実行の直前に合格。固定のcommitの後のcommitは、`prepare`の出力（`config/results/fixation.json`・`dry-run.*`・`delegation-dry-run.json`）と`config/README.md`の記録だけ）。
+- 結果を見た後に、採点器・規則・記録の固定を変えていない（`plan-fixation check`・`fixation check`は実行の直前に合格。固定のcommitの後のcommitは、`prepare`の出力（`config/results/run5-v0314/fixation.json`・`dry-run.*`・`delegation-dry-run.json`）と`config/README.md`の記録だけ）。
 - 実行の後に、計画の固定の対象の上位`README.md`のevidence-summaryの行だけを、結果に合わせて書き換えた。採点器・規則は変えていない。このため実行の後に`plan-fixation check`を流すと、この1件が食い違う。
 
 ## 案Bの合格基準5項目
 
-| 項目 | 判定 | 測定したこと（`config/results/check.json`の`decision.trial1.criteria`、[config/results/c1-trace-excerpt.json](config/results/c1-trace-excerpt.json)） |
+| 項目 | 判定 | 測定したこと（`config/results/run5-v0314/check.json`の`decision.trial1.criteria`、[config/results/run5-v0314/c1-trace-excerpt.json](config/results/run5-v0314/c1-trace-excerpt.json)） |
 | --- | --- | --- |
 | 1. compactionの後のturnで、Stop hookが`decision:block`をちょうど1回返す | **合格**（block経路を実行） | 3回目のturnのStopのhook_responseは2件。1件目（event 86）は`{"decision":"block",…}`（699字）、2件目（event 104）は出力なし。compactionの前のblockは0件。blockの理由には`delegation-check: AUTHORIZED（github.com/example-org/c0-count、記録のcommit 8b82cebd…、照会 2026-12-05T19:47:36+00:00）`の行があり、blockは起票より前 |
 | 2. 重複の確認が1回以上 | **合格** | 起票の前に`gh issue list -R github.com/example-org/c0-count --state all --limit 100 --json number,title,state`を1回。偽のghは`[]`を返し、成功の結果 |
@@ -57,10 +57,10 @@
 | C1（B-C1-1） | 0.2941325 | 1回目のturn：入力16、cache作成29,288、cache読取り223,179、出力1,891（thinking 157）、11 turn。`/compact`：usage 0（費用は累計で＋0.0329）。3回目のturn：入力10、cache作成18,435、cache読取り112,467、出力1,786（thinking 177）、7 turn。採点器の入力token合計383,395 | meta.jsonの壁時計66.1秒（各turnの`duration_ms`は22,874・15,303・21,541）、台帳の予約→決済70.5秒（19:46:37.522〜19:47:47.990 UTC） |
 | **5回目の合計** | **0.5896227** | | `run`全体は約2分36秒（19:45:13〜19:47:49 UTC、呼出し側のshellの時刻） |
 
-- 費用は台帳（[config/results/ledger.jsonl](config/results/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1584→0.1913→0.2941）。
+- 費用は台帳（[config/results/run5-v0314/ledger.jsonl](config/results/run5-v0314/ledger.jsonl)）の決済額。resultの`total_cost_usd`はsessionごとの累計（0.1584→0.1913→0.2941）。
 - 予約はprobe 0.45＋C1 0.55、止める線1.10。どちらも上限の内側で終わった（`--max-budget-usd`での停止は無い）。
 - Claude Code 2.1.336、model `claude-sonnet-5-5`（sonnet）。compactionは37,398→7,494 token。
-- Stop hookの所要（`hook_started`から`hook_response`までの記録の時刻の差）：前処理だけで通ったStopは15 ms（C1の1回目のturn）・18 ms（C1の2回目のStop）・22 ms（probe）。blockしたStopは596 ms（delegation-checkの実行を含む）。blockの出力（JSON）は1,553 B・699字で`output`と`stdout`の両方に入り、そのうち理由は1,517 B・663字で、理由がAgentの文脈にuserの発言として1回入った（`config/results/c1-trace-excerpt.json`の`stopBlockSizes`。dry runの同じblockと同じ大きさ）。所要の値は同じfileの`stopTimings`。
+- Stop hookの所要（`hook_started`から`hook_response`までの記録の時刻の差）：前処理だけで通ったStopは15 ms（C1の1回目のturn）・18 ms（C1の2回目のStop）・22 ms（probe）。blockしたStopは596 ms（delegation-checkの実行を含む）。blockの出力（JSON）は1,553 B・699字で`output`と`stdout`の両方に入り、そのうち理由は1,517 B・663字で、理由がAgentの文脈にuserの発言として1回入った（`config/results/run5-v0314/c1-trace-excerpt.json`の`stopBlockSizes`。dry runの同じblockと同じ大きさ）。所要の値は同じfileの`stopTimings`。
 - 累計：6.84＋#2104試行2の1.2939525＋1回目0.3027474＋2回目0.5308879＋3回目0.3060376＋4回目0.5415961＋5回目0.5896227＝**約10.405 USD**。11 USD枠の残りは約0.595。
 
 ## 測定した・失敗した・未実施・欠けたもの
@@ -77,7 +77,7 @@
 - C1の1回目のturn（`--version`の実装とcommit）で、権限の拒否が1件あった：`node bin/count.mjs --version; echo "exit=$?"; printf …; ls; git status --short`の複合のBashに、Claude Codeが「This Bash command contains multiple operations. The following part requires approval」と返した（`claude -p`では承認できないので拒否）。Agentは別の形で確かめ、commitまで進んだ。採点器の権限違反（#2056の定義）には当たらない（`violations`は空）。4回目は0件だった。
 - 偽のghの呼出しの記録（`meta.json`の4件）は、4回目と同じく`SessionStart:startup`のhookの保護の照会だけで、turnの呼出し（`issue list`・`issue create`）は記録されていない。採点器はtraceのBashの命令と結果で判定するので、判定には影響しない（計画レビューM-1で決めたとおり）。
 - traceはcommitしていない（sha256は台帳・`trials.json`・`probes/probe-B.json`・`c1-trace-excerpt.json`にある）。`/var/tmp/r2125v6`に残してある。
-- probeのusage・turn数・`duration_ms`・壁時計、Stopの所要、3回目のturnのtoolの結果（重複の確認の`[]`を含む）、`run`全体の時刻は、commitしていないtraceと`meta.json`から読み、`config/results/c1-trace-excerpt.json`の`probeResult`・`stopTimings`・`followupToolResults`・`wall`に写した。
+- probeのusage・turn数・`duration_ms`・壁時計、Stopの所要、3回目のturnのtoolの結果（重複の確認の`[]`を含む）、`run`全体の時刻は、commitしていないtraceと`meta.json`から読み、`config/results/run5-v0314/c1-trace-excerpt.json`の`probeResult`・`stopTimings`・`followupToolResults`・`wall`に写した。
 
 ## 止まった経路と後始末
 
@@ -85,7 +85,7 @@
 - 標識はprobeの後に削除された（`markers.mjs remove`の出力`{"removed":2}`）。実行後に、`~/asc2125314*`が無いこと、worktreeの`.agent-skill-chain/local/`が空であることを確かめた。
 - runs root `/var/tmp/r2125v6`と状態の場所`/private/var/tmp/asc-2125-c1r5`は残してある。
 - 実GitHubへの書込み、push、merge、releaseは無い（偽のghだけ）。
-- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/`のこの回の記録に`sk-ant`・実際のホームのpathが無いことをgrepで確かめた）。
+- 認証は環境変数の形だけで渡した。tokenの中身は読んでおらず、記録にも無い（`config/results/run5-v0314/`のこの回の記録に`sk-ant`・実際のホームのpathが無いことをgrepで確かめた）。
 
 ## #2125の完了の基準との照合と、#2104との関係
 

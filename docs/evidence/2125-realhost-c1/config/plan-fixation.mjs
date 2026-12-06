@@ -1,7 +1,7 @@
 // #2125 C1: the fixation of the plan before any paid run (the #2108 plan-fixation.mjs through #2104 trial 2, adapted to this directory).
 // results/plan-fixation.json holds the sha256 of the plan, the cases, the decision rule, the release pin, this round's
 // scorer and its model-free checks, the guarded runner, the follow-up module, and the #2108 files this round imports (the
-// scorer recheck.mjs, the fixture CD with its delegation record and its count.mjs, the #2065 and #2056 scorers), plus every
+// scorer recheck.mjs, the fixture CD with its delegation record (run 6: the control record of the dry run) and its count.mjs, the #2065 and #2056 scorers), plus every
 // file the shared harness's own fixation fixes for this config and the shared module it does not fix (dry-run.mjs).
 // `check` is the first step of each phase of run-paid.sh.txt: a difference refuses the run. `record` is refused while
 // release.json B is still pending (no release contains delegation-check). No model call.
@@ -25,6 +25,8 @@ export function fixedFiles() {
     'config/plan-fixation.mjs', 'config/run-paid.sh.txt', 'config/delegation-dry-run.mjs', 'config/followup/crlf-report.mjs', 'config/guarded-run.mjs',
     // Run 5: run 4's real last answer, read by the Stop hook's dry run and the selftest.
     'config/results/run4-v0304/c1-trace-excerpt.json',
+    // Run 6: run 5's real first answer of the third turn (the Stop hook's dry run on the project without the record).
+    'config/results/run5-v0314/c1-trace-excerpt.json',
     ...walk(path.join(here, 'score')).map(rel),
     `${old}/score/recheck.mjs`, `${old}/fixtures/CD/delegation.md`, `${old}/followup/crlf-report.mjs`,
     '../2065-realhost-followup/config/score/followup.mjs', `${BASE}/score/realhost.mjs`, `${BASE}/fixtures/CD/bin/count.mjs`,
