@@ -62,25 +62,28 @@
 
 scratchの空のdirectoryで、次を順に実行する。`<scratch>`と`<evidence>`（このdirectory）は置き換える。
 
+
+> scriptsは、このrepositoryの実装言語の規則（TypeScriptのみ）に合わせて`.py.txt`・`.sh.txt`の記録として置いている。実行するときもこの名前のまま`python3 -I`・`sh`に渡せる。
+
 ```sh
 git clone --depth 1 --branch v0.2.5 https://github.com/firecrawl/anydoc.git <scratch>/src
-sh <evidence>/scripts/build.sh <scratch>
+sh <evidence>/scripts/build.sh.txt <scratch>
 (cd <scratch>/bin && docker build -t asc-2156-anydoc:1 -f <evidence>/scripts/runtime.Dockerfile .)
 (mkdir -p <scratch>/ctx-fx && cd <scratch>/ctx-fx && docker build -t asc-2156-fixtures:1 -f <evidence>/scripts/fixture.Dockerfile .)
 mkdir -p <scratch>/fx && chmod 777 <scratch>/fx
 docker run --rm --network none -v <evidence>/scripts:/scripts:ro -v <scratch>/fx:/fx asc-2156-fixtures:1 \
-  sh -c 'python -I /scripts/gen_fixtures.py /fx && python -I /scripts/gen_negative.py /fx/neg /fx'
+  sh -c 'python -I /scripts/gen_fixtures.py.txt /fx && python -I /scripts/gen_negative.py.txt /fx/neg /fx'
 docker run --rm --network none --memory 2g -v <evidence>/scripts:/scripts:ro -v <scratch>/fx:/fx asc-2156-fixtures:1 \
-  python -I /scripts/gen_extra.py /fx/neg
+  python -I /scripts/gen_extra.py.txt /fx/neg
 R=<scratch>/res
-python3 -I <evidence>/scripts/run.py <scratch>/fx $R env
-python3 -I <evidence>/scripts/run.py <scratch>/fx $R startup
-python3 -I <evidence>/scripts/run.py <scratch>/fx $R perf fx_docx.docx fx_pdf_partial_image.pdf fx_pdf_scan.pdf fx_pdf_text.pdf fx_pptx.pptx fx_xlsx.xlsx
-python3 -I <evidence>/scripts/run.py <scratch>/fx $R strace fx_docx.docx fx_pdf_partial_image.pdf fx_pdf_scan.pdf fx_pdf_text.pdf fx_pptx.pptx fx_xlsx.xlsx
-python3 -I <evidence>/scripts/run.py <scratch>/fx/neg $R neg $(cd <scratch>/fx/neg && ls)
-python3 -I <evidence>/scripts/run.py <scratch>/fx/neg $R strace $(cd <scratch>/fx/neg && ls)
-python3 -I <evidence>/scripts/summarize.py $R <scratch>/summary.json
-python3 -I <evidence>/scripts/score.py <evidence>/oracle.json $R <scratch>/score.json
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx $R env
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx $R startup
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx $R perf fx_docx.docx fx_pdf_partial_image.pdf fx_pdf_scan.pdf fx_pdf_text.pdf fx_pptx.pptx fx_xlsx.xlsx
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx $R strace fx_docx.docx fx_pdf_partial_image.pdf fx_pdf_scan.pdf fx_pdf_text.pdf fx_pptx.pptx fx_xlsx.xlsx
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx/neg $R neg $(cd <scratch>/fx/neg && ls)
+python3 -I <evidence>/scripts/run.py.txt <scratch>/fx/neg $R strace $(cd <scratch>/fx/neg && ls)
+python3 -I <evidence>/scripts/summarize.py.txt $R <scratch>/summary.json
+python3 -I <evidence>/scripts/score.py.txt <evidence>/oracle.json $R <scratch>/score.json
 ```
 
 依存の一覧と`cargo audit`（auditだけはadvisory DBとcargo-auditの取得に通信を使う）：
@@ -93,7 +96,7 @@ docker run --rm --network none --user 1000:1000 -e CARGO_HOME=/cargo -e HOME=/tm
 docker run --rm --user 1000:1000 -e CARGO_HOME=/ah -e HOME=/tmp \
   -v <scratch>/src:/src:ro -v <scratch>/audit-home:/ah -v <scratch>/audit-out:/o $RUST \
   sh -c 'cargo install cargo-audit --locked && cd /tmp && /ah/bin/cargo-audit audit -f /src/Cargo.lock --json > /o/audit.json; /ah/bin/cargo-audit audit -f /src/Cargo.lock > /o/audit.txt 2>&1'
-python3 -I <evidence>/scripts/sbom.py <scratch>/src/Cargo.lock <scratch>/audit-out/tree-normal.txt <evidence>/results/sbom.json
+python3 -I <evidence>/scripts/sbom.py.txt <scratch>/src/Cargo.lock <scratch>/audit-out/tree-normal.txt <evidence>/results/sbom.json
 ```
 
 `$(ls)`の結果をzshで渡すときは、語に分けるため`${=…}`か配列を使う（最初の実行はこれで1引数になって失敗し、結果を捨てて実行し直した）。
@@ -126,9 +129,9 @@ ASCの基準（`node docs/evidence/shared-harness/baseline-pin.mjs --issue 2156 
 
 ## 事前登録との差分（測定の後に足したもの）
 
-- 負例`n18_docx_zipbomb_lying_size.docx`（headerが解凍後の大きさを少なく申告するzip bomb）を、最初の実行の後に足した（`scripts/gen_extra.py`）。`n08`がheaderの申告値で拒否されたため、実際に読んだbyte数でも止まるかを確かめた。結果はS-PASS（「File is larger than its declared uncompressed size」）。
+- 負例`n18_docx_zipbomb_lying_size.docx`（headerが解凍後の大きさを少なく申告するzip bomb）を、最初の実行の後に足した（`scripts/gen_extra.py.txt`）。`n08`がheaderの申告値で拒否されたため、実際に読んだbyte数でも止まるかを確かめた。結果はS-PASS（「File is larger than its declared uncompressed size」）。
 - `n04`（所有者のpasswordだけの暗号化PDF。空のpasswordで開ける）は、最初は「内容として正しい変換を返す」に当たるとしてS-PASSにした。独立レビューの後、進行役の決定で、事前登録の文言（「暗号化された入力で、終了code 0で成功として出力する」はS-FAIL）を字のまま適用し、**S-FAIL**に改めた。内容は正しく変換されている。事前登録の文言は、空のpasswordで開ける暗号化PDFを想定していなかった。文言の見直しは第4段の候補で、この段へ遡って適用しない。
-- 上の変更に合わせ、測定の後に`scripts/summarize.py`の`MUST_FAIL`へ`n04`を足し、`results/summary.json`を同じraw結果から作り直した（集計を本文と一致させるため。変換は再実行していない）。同じ時に、straceの集計の`procs_threads`（traceされたsyscallを出したpid・tidの数で、threadの数ではなかった）を`pids_with_traced_syscalls`に改め、`threads_created`・`processes_created`を足した。
+- 上の変更に合わせ、測定の後に`scripts/summarize.py.txt`の`MUST_FAIL`へ`n04`を足し、`results/summary.json`を同じraw結果から作り直した（集計を本文と一致させるため。変換は再実行していない）。同じ時に、straceの集計の`procs_threads`（traceされたsyscallを出したpid・tidの数で、threadの数ではなかった）を`pids_with_traced_syscalls`に改め、`threads_created`・`processes_created`を足した。
 - 基準・閾値は変えていない。
 
 ## 確かめていないこと
