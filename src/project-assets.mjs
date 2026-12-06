@@ -383,8 +383,9 @@ export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicit
 export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 export const delegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});
 // The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
-// the earlier ones leave, so the diffs read in order and the file is written once.
-const SETTINGS_HOOKS={
+// the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
+// hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
+export const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
