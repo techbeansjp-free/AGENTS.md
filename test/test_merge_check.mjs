@@ -361,6 +361,11 @@ test('--light: without a config file the light path is on by default (#2116), on
  // Only a 404 is absence: another error reading the config fails closed, never the on-by-default absence.
  const err=lightWorld([['docs/guide.md']]);delete err.lightConfig;err.lightConfigError='HTTP 500';
  const e=light(err);assert.equal(e.passed,false);assert.equal(status(e,'lightPath'),'unreadable');
+ // A repository name containing 404 must not turn a 500 into absence (only gh's HTTP 404 after the route counts).
+ const named=lightWorld([['docs/guide.md']]);delete named.lightConfig;named.lightConfigError='HTTP 500';
+ const r404=mergeCheck({...base,repo:'o/r',reviewed:null,light:true},{runner:args=>{if(/contents\/\.agent-skill-chain\/light-path\.json/.test(args[1]??''))return {status:1,stdout:'',stderr:'gh: Server Error (HTTP 500) repos/o404/r'};return runner(named)(args);},sleep:()=>{}});
+ assert.equal(r404.passed,false);assert.equal(status(r404,'lightPath'),'unreadable');
+ for(const enabled of ['true',0])assert.match(light(lightWorld([['docs/guide.md']],{enabled})).items.find(i=>i.name==='lightPath').detail,/invalid light-path\.json/);
  const off=lightWorld([['docs/guide.md']],{enabled:false});
  assert.match(light(off).items.find(i=>i.name==='lightPath').detail,/disabled/);
 });

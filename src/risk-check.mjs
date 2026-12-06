@@ -160,14 +160,15 @@ function localDeployWorkflows(wt,base){
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
-  const files=localFiles(worktree,base),gate=riskGate(files,localConfig(worktree,base));
+  const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
+  // Which config decided it: absent means on by default, so a stale local base is visible in the output.
+  out.config=cfg===null?'absent (on by default)':cfg.invalid?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
-  const cfg=localConfig(worktree,base);
   if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`})`);

@@ -461,7 +461,7 @@ v0.4 runtimeへの復帰、実行中の更新、任意の設定変換は保証�
 
 ### 軽い道（既定で有効）
 
-小さく低リスクな変更で独立レビューを省く。既定で有効で、設定のfileが無ければ文書だけの変更が対象になる。コードの変更も対象にするには、PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと`normal`になる。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：
+小さく低リスクな変更で独立レビューを省く。既定で有効で、設定のfileが無ければ文書だけの変更（`.md`・`.mdx`・`.txt`・`.rst`・`.adoc`）が対象になる。コードの変更も対象にするには、PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと古い設定で判定するため、最新にしてから`--base`に指定する（出力の`config`に読んだ設定の状態が出る。mergeの時点では`merge-check --light`がPRのbaseで判定し直す）。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：
 
 ```sh
 mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && printf '%s\n' '{"enabled": true, "testCommand": ["npm", "test"]}' > .agent-skill-chain/light-path.json
@@ -471,6 +471,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 - 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。merge時には`testCommand`を実行しないため、必須CIにtestを含める。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
+- 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。
 
 ### 配布資産を撤去する
 

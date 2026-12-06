@@ -114,6 +114,7 @@ test('riskCheck: without a config file the light path is on by default (#2116), 
   assert.equal(localConfig(r.dir,'main'),null);
   const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
   assert.equal(spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'}).status,0);
+  assert.equal(o.config,'absent (on by default)');assert.equal(localConfig(path.join(r.dir,'docs'),'main'),null);
  });
  withRepo(null,r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand is not set/));});
  withRepo(enable({testCommand:['node','-e','0']}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));});

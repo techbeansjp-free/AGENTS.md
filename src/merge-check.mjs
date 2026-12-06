@@ -207,7 +207,8 @@ function checkReviewed(gh,repo,head,reviewed,base){
 }
 
 const GH_STATUS={added:'added',modified:'modified',removed:'removed',renamed:'renamed',copied:'copied'};
-function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/404/.test(error.message))return null;throw error;}}
+// Only gh's own HTTP 404 (after the route, which may itself contain 404) is absence; any other error is thrown (fail closed).
+function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/ failed: [\s\S]*\bHTTP 404\b/.test(error.message.slice(error.message.indexOf(' failed: '))))return null;throw error;}}
 const enc=p=>p.split('/').map(encodeURIComponent).join('/');
 /** The Git mode of a path in a commit's tree, walked one level at a time; a missing entry or a truncated tree is unreadable. */
 function treeMode(gh,repo,root,path){
