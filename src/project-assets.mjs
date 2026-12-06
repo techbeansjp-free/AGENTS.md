@@ -392,7 +392,9 @@ const SETTINGS_HOOKS={
  secretHook:{id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'},
  // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.
- notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook'},
+ // Opt-in (owner decision, 2026-12-07): shown in the plan, added only with --notify-hook (a plain --apply neither adds
+ // nor records it, so it stays on offer); an entry adopted by an earlier release stays until removed or uninstalled.
+ notifyHook:{id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'},
  delegationStopHook:{id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'},
 };
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
@@ -556,7 +558,7 @@ function distributionState(repo){
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates};
 }
-export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,noDelegationStopHook=false,packageRoot=defaultPackage}={}){
+export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,notifyHook=false,noDelegationStopHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
  const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates}=distributionState(repo);
@@ -618,10 +620,11 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
  // Settings hooks: only for the Claude Code host; --apply adds each unless its --no-... flag (SETTINGS_HOOKS) declines it.
  // Each is planned on the bytes the earlier ones leave when they are added in the same apply.
- const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook,secretHook:noSecretHook,notifyHook:noNotifyHook,delegationStopHook:noDelegationStopHook},plans={},adds={},hookRecords={};let base=null;
+ const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook,secretHook:noSecretHook,notifyHook:noNotifyHook,delegationStopHook:noDelegationStopHook},plans={},adds={},hookRecords={},optedIn={notifyHook};let base=null;
  for(const key of hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]){
   const plan=editHookPlan(repo,hookStates[key],SETTINGS_HOOKS[key],base),option=plan.result.options[0]??null;
-  plans[key]=plan;plan.result.onApply=option&&!declined[key]?option.id:null;
+  plans[key]=plan;plan.result.onApply=option&&!declined[key]&&(!SETTINGS_HOOKS[key].optIn||optedIn[key])?option.id:null;
+  if(SETTINGS_HOOKS[key].optIn)plan.result.optIn=SETTINGS_HOOKS[key].optIn;
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
  // The bytes checked before writing are the read the first added plan was made from (later ones build on its after).

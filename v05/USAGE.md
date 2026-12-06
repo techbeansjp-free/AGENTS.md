@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、確認待ち・入力待ちをOSの通知で知らせるhookと、委任の記録が許可した起票を利用者に委ねて終える応答を一度だけ止めるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[委任された起票を聞いて終える応答の停止](#委任された起票を聞いて終える応答を止める)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、委任の記録が許可した起票を利用者に委ねて終える応答を一度だけ止めるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`で辞退できる。確認待ち・入力待ちをOSの通知で知らせるhookは既定では登録せず、`--notify-hook`を付けた`--apply`だけが登録する（opt-in）。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[委任された起票を聞いて終える応答の停止](#委任された起票を聞いて終える応答を止める)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -433,7 +433,7 @@ hookの無いHost（Codex等）では、Agentが仕様書を書き換えた後�
 
 `project/`、利用者作成の仕様書、カスタム雛形、アプリコード、他worktree、Git indexは変更しない。新しい配布版からなくなった本体・本文・資料は自動削除せず`retained`に表示し、元の配布時hashを保持する。例外は、登録Hostの管理入口と、配布から外したと配布パッケージが列挙する旧ファイルで、どちらも配布からなくなり、記録した配布時hashから未変更の場合だけ自動削除する（差分表示にも`action: "delete"`で出る。編集済みなら競合として停止し削除しない）。同居する利用者ファイルやディレクトリを再帰削除しない。入口の削除で空になったディレクトリはGitの適用で取り除かれる場合がある。`retained`の資産が不要なら実ファイルの差分を確認して別途削除する。適用はcommit・pushを行わない。Git管理下ではGit差分でレビューし、必要ならその変更だけを戻せる。非Gitでは実ファイルの変更内容を確認し、復元が必要な場合は利用者が保持したバックアップを使用する。
 
-通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`・`spec-check`・`resume-context`・`secret-guard`・`notify`・`delegation-stop`の各1項目を足す（CLAUDE.mdの読む契機の塊も同じ。どれも差分表示に出て、`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`・`--no-read-trigger`で辞退できる。ある項目を辞退していても、別の項目は辞退とみなさない）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
+通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`・`spec-check`・`resume-context`・`secret-guard`・`delegation-stop`の各1項目を足す（`notify`は`--notify-hook`を付けたときだけ足す。CLAUDE.mdの読む契機の塊も同じ。どれも差分表示に出て、`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`・`--no-read-trigger`で辞退できる。ある項目を辞退していても、別の項目は辞退とみなさない）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
 
 
 配布資産も前の候補へ戻す場合は、保持した旧tarballを新しい専用一時prefixへ導入してから、そのCLIで`project-assets <project-directory>`の差分を確認し、`--apply`する。利用者が編集した資産は差し戻し時も競合として停止する。本体・本文・資料のうち旧版にない資産は、旧版の配布から外したと列挙された旧ファイルを除き自動削除しない。このHost同期に対応したCLIなら、その版にない未編集の管理入口は差し戻しでも削除する。旧CLIの登録・削除挙動はその版のhelpと手順で確認する。CLIの再インストールだけでプロジェクト内の資産が戻ったとは扱わない。
@@ -890,7 +890,7 @@ Codexには対応しない。
 
 長い作業を任せている間に、Agentが確認待ち・入力待ちで止まったことを、画面を見に行かなくても知るためのhookである。`notify --hook`がOSの通知（macOSは`osascript`、Linuxは`notify-send`）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
 
-**既定の登録**：Claude Codeを登録した利用先では、`project-assets --apply`が`.claude/settings.json`の`Notification`（matcher `permission_prompt|idle_prompt|elicitation_dialog`）へ1項目を足す（差分表示に先に出る。`--no-notify-hook`で辞退でき、辞退・採用は記録して再提案しない。`uninstall`で取り除く。`Notification`に`notify --hook`を手で登録済みなら足さない）。
+**登録（opt-in）**：既定では登録しない。Claude Codeを登録した利用先では、`project-assets`の差分表示が`.claude/settings.json`の`Notification`（matcher `permission_prompt|idle_prompt|elicitation_dialog`）へ1項目を足す案を`notifyHook`として示し（`optIn: "--notify-hook"`）、`--notify-hook`を付けた`--apply`だけがそれを足す。付けない`--apply`は足さず、記録もしない（次回も案として示す）。`--no-notify-hook`で辞退すれば記録して以後は示さない。採用は記録し、`uninstall`で取り除く。`Notification`に`notify --hook`を手で登録済みなら足さない。以前の版が既定で足した項目は、そのまま残る（不要なら`.claude/settings.json`からその項目を消すか`ASC_NOTIFY=0`を設定する）。
 
 - 応答の終わりごとに動く`Stop`は既定では登録しない。対話の毎応答や、`claude -p`で起動する独立レビュー・協議の終わりごとにも通知が出るためである。応答を終えて待っていることは、約60秒後の`idle_prompt`で知らせる（気付くのが最大約60秒遅れる。Escで中断した後は`idle_prompt`も出ない）。応答の終わりごとに知りたい人は、下の`Stop`の項目を手で足す。
 - 自分だけ止めるには、環境変数`ASC_NOTIFY=0`（`off`・`false`・`no`も可）をClaude Codeの起動前に設定する。共有の設定を変えずに外せる。Slackへの送信も止まる。
@@ -901,7 +901,7 @@ Codexには対応しない。
 - macOSの通知の送り主は「スクリプトエディタ」と表示される（`osascript`で出すため）。通知が出ない場合は、システム設定の通知で「スクリプトエディタ」が許可されているかを確かめる。
 - 確認待ちで止まらない設定（`permissions.allow`・auto mode）が多いほど確認待ちの通知は減る。確認つきにした操作（`permissions.ask`）で止まったときに知らせるのが主な用途である。
 
-手で登録する場合（`Stop`を足す、`--no-notify-hook`で辞退した後に個人だけ使う等）は、Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）に次を足す。既定の項目がある場合は`Stop`だけを足す（`Notification`を重ねると通知が2回出る）:
+手で登録する場合（`Stop`を足す、`--no-notify-hook`で辞退した後に個人だけ使う等）は、Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）に次を足す。ASCの項目（`--notify-hook`で足したもの）がある場合は`Stop`だけを足す（`Notification`を重ねると通知が2回出る）:
 
 ```json
 {"hooks":{"Notification":[{"matcher":"permission_prompt|idle_prompt|elicitation_dialog","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook","timeout":10}]}]}}
@@ -949,7 +949,7 @@ Codexには対応しない。
 
 ### 付録：既定のhookの待ち時間
 
-既定で登録する`secret-guard`・`notify`のcommandと、手での登録例のcommand（Nodeを毎回起動する）を、使い捨てのfixture projectでshellから起動した時間である。macOS 26.7.3、Intel Core i7（4 core）、Node 20.12.2、各20回、2026-12-05、load average 約20。時間はshellの起動とstdinの受渡しを含む（空のshellで0.012秒）。Nodeの起動時間は負荷で大きく変わる（load average 約25〜100の時間帯では、手での登録の`secret-guard`が中央値0.20〜0.49秒、既定のcommandの普通の入力が0.035〜0.042秒だった）。
+既定で登録する`secret-guard`と、`--notify-hook`で登録する`notify`のcommandと、手での登録例のcommand（Nodeを毎回起動する）を、使い捨てのfixture projectでshellから起動した時間である。macOS 26.7.3、Intel Core i7（4 core）、Node 20.12.2、各20回、2026-12-05、load average 約20。時間はshellの起動とstdinの受渡しを含む（空のshellで0.012秒）。Nodeの起動時間は負荷で大きく変わる（load average 約25〜100の時間帯では、手での登録の`secret-guard`が中央値0.20〜0.49秒、既定のcommandの普通の入力が0.035〜0.042秒だった）。
 
 | command | 入力 | 中央値 | 最小〜最大 |
 | --- | --- | --- | --- |
