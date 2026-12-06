@@ -1,0 +1,365 @@
+{
+ "exit": 0,
+ "stderr": "converted /in/fx_docx.docx in 8.12ms",
+ "sha256_all": [
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+  "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+ ],
+ "cold": {
+  "watchdog_killed": false,
+  "wall_s": 0.2206981050039758,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7278592,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/fx_docx.docx in 8.12ms",
+  "convert_ms": 8.12,
+  "out_bytes": 792,
+  "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+ },
+ "warm": [
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23529494200192858,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7581696,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2539521629951196,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7491584,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 12ms",
+   "convert_ms": 12.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.25330055299855303,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7553024,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 12ms",
+   "convert_ms": 12.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22611995499755722,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 6963200,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2872820929987938,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9367552,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 12ms",
+   "convert_ms": 12.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2203470720050973,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7483392,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 10ms",
+   "convert_ms": 10.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2713495510033681,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7041024,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.33340877100272337,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9113600,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 19ms",
+   "convert_ms": 19.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23255977899680147,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7532544,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.21796808499493636,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9666560,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.3295673690008698,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7262208,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 13ms",
+   "convert_ms": 13.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22870401600084733,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7483392,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2729592820032849,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7258112,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.25447972099937033,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7491584,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 13ms",
+   "convert_ms": 13.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22237042400229257,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9580544,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.28551515100116376,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7831552,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 12ms",
+   "convert_ms": 12.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2615906300052302,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7471104,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 14ms",
+   "convert_ms": 14.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2539098400011426,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7303168,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 12ms",
+   "convert_ms": 12.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2424210499957553,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7553024,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 10ms",
+   "convert_ms": 10.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2464739360002568,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7049216,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/fx_docx.docx in 11ms",
+   "convert_ms": 11.0,
+   "out_bytes": 792,
+   "out_sha256": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a"
+  }
+ ]
+}

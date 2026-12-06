@@ -1,0 +1,7 @@
+11    execve("/usr/local/bin/anydoc-convert", ["anydoc-convert", "/in/n09_xlsx_zipbomb.xlsx", "-o", "/out/o.md"], 0x7fff78942108 /* 4 vars */) = 0
+11    openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libm.so.6", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/in/n09_xlsx_zipbomb.xlsx", O_RDONLY|O_CLOEXEC) = 3

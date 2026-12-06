@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 1.8686229049999383,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 42844160,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n07_pdf_5000pages.pdf in 1555ms",
+ "convert_ms": 1555.0,
+ "out_bytes": 1393,
+ "out_sha256": "6ad53db10fc88e61a44d0a26718c5e0a41d86b6802f82b67df9a714bd79141c3"
+}

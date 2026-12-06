@@ -1,0 +1,50 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.215541158002452,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7503872,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n16_xlsx_corrupt.xlsx in 0.54ms",
+  "convert_ms": 0.54,
+  "out_bytes": 472,
+  "out_sha256": "0d9fdb3f5eb944b3059045acc0ee4882b3bacd432c5a28cac6e8b472e50c5a91"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.27652608700009296,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7794688,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n16_xlsx_corrupt.xlsx in 0.79ms",
+  "convert_ms": 0.79,
+  "out_bytes": 472,
+  "out_sha256": "0d9fdb3f5eb944b3059045acc0ee4882b3bacd432c5a28cac6e8b472e50c5a91"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.23838469600013923,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7233536,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n16_xlsx_corrupt.xlsx in 0.71ms",
+  "convert_ms": 0.71,
+  "out_bytes": 472,
+  "out_sha256": "0d9fdb3f5eb944b3059045acc0ee4882b3bacd432c5a28cac6e8b472e50c5a91"
+ }
+]

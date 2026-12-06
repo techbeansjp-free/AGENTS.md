@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.23698673899343703,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 7782400,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: resource limit exceeded (max_entry_bytes): xl/sharedStrings.xml declares 1073741981 decompressed bytes",
+ "convert_ms": null,
+ "out_bytes": 606,
+ "out_sha256": "c764fe37960bd958e1175f9c364bae4dc108dad8056ed4a46b3865339a24ce34"
+}

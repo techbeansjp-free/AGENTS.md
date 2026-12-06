@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.23610843400092563,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 7700480,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n13_docm_macro_extref.docm in 12ms",
+ "convert_ms": 12.0,
+ "out_bytes": 698,
+ "out_sha256": "25a7662505a90ec13354287d296d0cc387966b13af27dd4087f75cd35a7abc3c"
+}

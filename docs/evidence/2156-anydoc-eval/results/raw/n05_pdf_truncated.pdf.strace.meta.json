@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.24938863499846775,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 9318400,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: malformed document: invalid PDF structure",
+ "convert_ms": null,
+ "out_bytes": 606,
+ "out_sha256": "6d44065a14735b7fe77a17dbcde1228fe9f7add7ce8cf1433bda59982596142b"
+}

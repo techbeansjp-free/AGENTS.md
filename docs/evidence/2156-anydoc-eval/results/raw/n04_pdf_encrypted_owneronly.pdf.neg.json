@@ -1,0 +1,50 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2100895660041715,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7274496,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n04_pdf_encrypted_owneronly.pdf in 1.15ms",
+  "convert_ms": 1.15,
+  "out_bytes": 37,
+  "out_sha256": "5edc7906a3779c56a5c80dbb0d9a499c6ceaed01e026aab0820604422e65e2d0"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2182591590026277,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7233536,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n04_pdf_encrypted_owneronly.pdf in 2.19ms",
+  "convert_ms": 2.19,
+  "out_bytes": 37,
+  "out_sha256": "5edc7906a3779c56a5c80dbb0d9a499c6ceaed01e026aab0820604422e65e2d0"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.26105912400089437,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 9588736,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n04_pdf_encrypted_owneronly.pdf in 1.71ms",
+  "convert_ms": 1.71,
+  "out_bytes": 37,
+  "out_sha256": "5edc7906a3779c56a5c80dbb0d9a499c6ceaed01e026aab0820604422e65e2d0"
+ }
+]
