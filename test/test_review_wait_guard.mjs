@@ -27,6 +27,26 @@ test('a reviewer not run in the foreground is refused, Agent and Task alike, wit
  }
 });
 
+test('one refusal names both fixes when the reviewer is neither in the foreground nor prepared (#2116 remeasurement)',t=>{
+ const both=decide(agent('Review the diff of this branch.'));
+ assert.equal(both.decision,'deny');
+ assert(both.reason.includes('run_in_background: false')&&both.reason.includes('host-session claude-subagent'),both.reason);
+ assert(!both.reason.includes('同じ依頼文のまま'),'the unprepared prompt is not to be kept');
+ for(const input of [agent('x',{},'Task'),agent('x',{run_in_background:true}),agent('x',{run_in_background:'false'}),agent(undefined)]){
+  const d=decide(input);
+  assert(d.reason.includes('run_in_background: false')&&d.reason.includes('host-session claude-subagent')&&d.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う'),JSON.stringify(input.tool_input));
+ }
+ // The bounded preparation check also runs for a background launch.
+ const t0=Date.now();
+ assert.equal(decide(agent('(/'.repeat(30000)+'/request.md')).decision,'deny');
+ assert.equal(decide(agent(' /a/request.md'.repeat(4000),{run_in_background:true})).decision,'deny');
+ assert(Date.now()-t0<2000,`took ${Date.now()-t0} ms`);
+ const req=prepared(t),onlyBg=decide(agent(`Read ${req}`));
+ assert(onlyBg.reason.includes('同じ依頼文のまま')&&!onlyBg.reason.includes('host-session claude-subagent'));
+ const onlyPrep=decide(agent('x',{run_in_background:false}));
+ assert(onlyPrep.reason.includes('host-session claude-subagent')&&!onlyPrep.reason.includes('同じ依頼文のまま'));
+});
+
 test('a reviewer without a prepared request.md is refused; one with it passes',t=>{
  const req=prepared(t),fg={run_in_background:false};
  assert.equal(decide(agent(`Read ${req} first`,fg)),null);

@@ -164,7 +164,8 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
 // (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
-const REVIEW_WAIT_REASON='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
+const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。';
+const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
 const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
@@ -214,8 +215,11 @@ export function reviewWaitDecision(input,options={}){
  const t=input.tool_input;
  if(t?.subagent_type!==REVIEWER)return null;
  if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
- if(t.run_in_background!==false)return {decision:'deny',reason:REVIEW_WAIT_REASON};
- return preparedRequest(t.prompt)?null:{decision:'deny',reason:REVIEW_PREPARE_REASON};
+ // Both conditions are checked before refusing, so one refusal names every fix (real runs refused twice in a row, #2116).
+ const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
+ if(foreground&&prepared)return null;
+ if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
+ return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
 }
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
