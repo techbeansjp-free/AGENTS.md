@@ -68,6 +68,8 @@ test('the overview names only switches the code reads',()=>{
  const names=[...text.matchAll(/\b(ASC_[A-Z_]+)=0/g)].map(m=>m[1]);
  assert.ok(names.length>=1);
  for(const name of names)assert.ok(new RegExp(`\\.${name}(?![A-Z0-9_])`).test(source)||source.includes(`{${name}-}`),name);
+ // And the other way: every switch a settings hook command reads is named in the overview.
+ for(const key of Object.keys(SETTINGS_HOOKS))for(const h of SETTINGS_HOOKS[key].entry().hooks)for(const [,name] of h.command.matchAll(/\{(ASC_[A-Z_]+)-\}/g))assert.ok(text.includes(name),`${OVERVIEW} does not name ${name}, which the ${SETTINGS_HOOKS[key].name} hook reads`);
 });
 
 test('the overview stays about one page',()=>{

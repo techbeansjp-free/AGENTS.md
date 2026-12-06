@@ -10,7 +10,7 @@ ASCは固定の工程を強制しない。利用者のビルドは不要（Node�
 
 ## 既定で入るものと外し方
 
-`project-assets <dir>`は差分の表示だけで、`--apply`で`.agent-skill-chain/`に実行本体・Skill本文・資料を置く。Hostの入口は選んだときだけ置く（`--register-claude-skill`で`.claude/skills/`と独立レビュー用の`.claude/agents/`、`--register-skill`でCodex用の`.agents/skills/`）。
+`project-assets <dir>`は差分の表示だけで、`--apply`で`.agent-skill-chain/`に本体・Skill・資料を置く。Hostの入口は選んだときだけ置く（`--register-claude-skill`で`.claude/skills/`と独立レビュー用の`.claude/agents/`、`--register-skill`でCodex用の`.agents/skills/`）。
 
 Claude Codeを登録すると、`--apply`は次も既定で加える（hookは`.claude/settings.json`へ）。どれも差分に表示され、辞退は記録されて再提案されない。
 
@@ -18,14 +18,14 @@ Claude Codeを登録すると、`--apply`は次も既定で加える（hookは`.
 | --- | --- | --- | --- |
 | `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。取り消せない再帰削除を拒否・確認し、外部変更（`terraform apply`等）を確認にし、名前の無い別セッションと、背景や準備なしの独立レビューの起動を拒否する | `--no-edit-hook` |
 | `spec-check` | `PostToolUse`（`Edit\|Write\|MultiEdit`） | 仕様書の編集の直後に点検する。止めない | `--no-spec-hook` |
-| `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compactionと`/clear`の後に現在地を示す | `--no-resume-hook` |
-| `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力を会話のモデルへ送る前に止める。完全ではない。本物の値を貼ったら発行し直す | `--no-secret-guard-hook` |
+| `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compactionと`/clear`の後に現在地を、起動時は委任の起票の行だけを示す | `--no-resume-hook` |
+| `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力をモデルへ送る前に止める。完全ではない。本物の値を貼ったら発行し直す | `--no-secret-guard-hook` |
 | `delegation-stop` | `Stop` | 委任の記録が許可した起票を利用者に委ねて終える応答を、一度だけ止める | `--no-delegation-stop-hook` |
 | ASCを読む契機 | `CLAUDE.md`の末尾の区切り付きの塊 | 該当する依頼でSkill本文を読ませる | `--no-read-trigger` |
 
 一部を止めるには`env`（個人だけなら`.claude/settings.local.json`）に置く。`ASC_EXTERNAL_CHANGE_ASK=0`（外部変更の確認）、`ASC_SESSION_NAMING_DENY=0`（別セッションの拒否）、`ASC_REVIEW_WAIT=0`（レビューの起動の拒否）、`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`（応答の停止）、`ASC_NOTIFY=0`（通知）で外せる。案内と再帰削除の判定は残る。
 
-採用後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、ASCが足したhook（既定の5つのhookと、加えていれば通知）を取り除く。形が違えば取り除かず一覧に示す。利用者のfile、`CLAUDE.md`の塊、`.claude/settings.local.json`に手で書いた項目は残す。
+採用後に外すには、`.claude/settings.json`の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の5つのhookと通知のうち）を取り除く。1つでも形が違えばhookはどれも取り除かず、手で消す案内を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
 
 既定で入らないもの：`notify`（確認待ち・入力待ちのOS通知。`--notify-hook`で加える）、Slackへの送信、Hostの許可設定（`permissions`。利用者が書く）。
 Slackへは、`notify`を加え、秘密のURLを個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`に置けば送る（fileに書かない）。CodexにはASCはhookを登録しない。
