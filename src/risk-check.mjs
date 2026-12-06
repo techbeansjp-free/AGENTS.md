@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
  * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only except for running the
- * project's declared testCommand. The config is read from the BASE commit, so a change cannot enable itself.
+ * project's declared testCommand. The config is read from the BASE commit, so a change cannot change its own gate.
  * The output is not a review and not a merge permission.
  */
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
@@ -49,8 +49,10 @@ export function textDeltas(oldText,newText){
 /** Pure gate over the changed files and the parsed config (null, or {invalid:true} for an unreadable one). */
 export function riskGate(files,config){
  const reasons=[],cfg=config&&typeof config==='object'?config:null;
- if(cfg?.invalid)reasons.push('invalid light-path.json');
- else if(!cfg||cfg.enabled!==true)reasons.push('light path is not enabled (.agent-skill-chain/light-path.json enabled:true)');
+ // On by default (#2116 owner decision): no config file means enabled; enabled:false turns it off; any other enabled value
+ // is invalid. Without a testCommand only a docs-only change can be light (riskGate below), so the default stays fail-closed.
+ if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))reasons.push('invalid light-path.json (enabled must be true or false)');
+ else if(cfg?.enabled===false)reasons.push('light path is disabled (.agent-skill-chain/light-path.json enabled:false)');
  if(cfg?.reviewRequired===true)reasons.push('reviewRequired is true in light-path.json');
  if(cfg?.deployOnMerge===true)reasons.push('deployOnMerge is true in light-path.json');
  if(!files.length)reasons.push('no change');
@@ -134,10 +136,14 @@ export function localFiles(worktree,base){
  return [...files.values()];
 }
 
-/** The config at the BASE commit (never the working tree): null when absent, {invalid:true} when unreadable. */
+/** The config at the BASE commit (never the working tree): null only when the base tree has no such file, {invalid:true} when unreadable. */
 export function localConfig(worktree,base){
+ // Absence enables the light path, so it is read from the tree listing, never inferred from a failed read (fail closed).
+ const l=git(worktree,['ls-tree','--full-tree','--name-only',base,'--',CONFIG_FILE]);
+ if(!l.ok)return {invalid:true};
+ if(!l.out.trim())return null;
  const r=git(worktree,['show',`${base}:${CONFIG_FILE}`]);
- if(!r.ok)return null;
+ if(!r.ok)return {invalid:true};
  try{const c=JSON.parse(r.out);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
 }
 
