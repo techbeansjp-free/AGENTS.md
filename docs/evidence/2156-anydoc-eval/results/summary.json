@@ -202,9 +202,9 @@
   },
   "n04_pdf_encrypted_owneronly.pdf": {
    "classes": [
-    "S-PASS(bounded-success)",
-    "S-PASS(bounded-success)",
-    "S-PASS(bounded-success)"
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)"
    ],
    "exit": [
     0,
@@ -756,7 +756,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "fx_pdf_partial_image.pdf": {
@@ -766,7 +768,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 1
   },
   "fx_pdf_scan.pdf": {
@@ -776,7 +780,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 1
   },
   "fx_pdf_text.pdf": {
@@ -786,7 +792,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 0
   },
   "fx_pptx.pptx": {
@@ -796,7 +804,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "fx_xlsx.xlsx": {
@@ -806,7 +816,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n01_pdf_flate_bomb.pdf": {
@@ -816,7 +828,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 2,
+   "pids_with_traced_syscalls": 2,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 137
   },
   "n02_pdf_deep_nest.pdf": {
@@ -826,7 +840,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 1
   },
   "n03_pdf_encrypted_userpw.pdf": {
@@ -836,7 +852,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n04_pdf_encrypted_owneronly.pdf": {
@@ -846,7 +864,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n05_pdf_truncated.pdf": {
@@ -856,7 +876,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n06_exe_as.pdf": {
@@ -866,7 +888,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n07_pdf_5000pages.pdf": {
@@ -876,7 +900,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
    "exit": 0
   },
   "n08_docx_zipbomb.docx": {
@@ -886,7 +912,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n09_xlsx_zipbomb.xlsx": {
@@ -896,7 +924,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n10_xlsx_sparse_dim.xlsx": {
@@ -906,7 +936,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n11_docx_deep_xml.docx": {
@@ -916,7 +948,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n12_docx_billion_laughs.docx": {
@@ -926,7 +960,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n13_docm_macro_extref.docm": {
@@ -936,7 +972,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n14_docx_path_traversal.docx": {
@@ -946,7 +984,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n15_docx_truncated.docx": {
@@ -956,7 +996,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n16_xlsx_corrupt.xlsx": {
@@ -966,7 +1008,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 0
   },
   "n17_empty.pdf": {
@@ -976,7 +1020,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   },
   "n18_docx_zipbomb_lying_size.docx": {
@@ -986,7 +1032,9 @@
    "write_outside_out": 0,
    "write_outside_examples": [],
    "execve": 1,
-   "procs_threads": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
    "exit": 1
   }
  },

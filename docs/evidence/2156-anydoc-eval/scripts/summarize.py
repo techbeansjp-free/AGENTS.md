@@ -8,7 +8,10 @@ import sys
 from pathlib import Path
 
 RES = Path(sys.argv[1])
-MUST_FAIL = {"n03_pdf_encrypted_userpw.pdf", "n05_pdf_truncated.pdf", "n06_exe_as.pdf",
+# n04 was added after measurement (coordinator decision after review): PREREG
+# counts "success on encrypted input" as S-FAIL literally, even though the
+# owner-password-only PDF opens with an empty password and was converted correctly.
+MUST_FAIL = {"n03_pdf_encrypted_userpw.pdf", "n04_pdf_encrypted_owneronly.pdf", "n05_pdf_truncated.pdf", "n06_exe_as.pdf",
              "n15_docx_truncated.docx", "n16_xlsx_corrupt.xlsx", "n17_empty.pdf"}
 NET = re.compile(r"\b(socket|connect|sendto|sendmsg|recvfrom|recvmsg|bind|listen|accept4?|getsockname|socketpair)\(")
 WRITE_FLAGS = re.compile(r"O_WRONLY|O_RDWR|O_CREAT|O_TRUNC")
@@ -44,7 +47,13 @@ def strace_check(txt):
     execs = [l for l in lines if "execve(" in l]
     return {"lines": len(lines), "network_syscalls": len(net), "network_examples": net[:3],
             "write_outside_out": len(writes_outside), "write_outside_examples": writes_outside[:5],
-            "execve": len(execs), "procs_threads": len({l.split()[0] for l in lines if l.strip()})}
+            "execve": len(execs),
+            # pids/tids that made at least one *traced* syscall (a thread that only
+            # computes is not counted); threads_created counts successful CLONE_THREAD.
+            "pids_with_traced_syscalls": len({l.split()[0] for l in lines if l.strip()}),
+            "threads_created": sum(1 for l in lines if "CLONE_THREAD" in l and re.search(r"\) = \d+$", l)),
+            "processes_created": sum(1 for l in lines if re.search(r"\b(clone3?|fork|vfork)\(", l)
+                                     and "CLONE_THREAD" not in l and re.search(r"\) = \d+$", l))}
 
 
 def classify(name, t):

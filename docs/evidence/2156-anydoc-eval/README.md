@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2156 第3段（anydoc v0.2.5の決定的評価、モデル呼出し0、合成fixtureのみ）。Office 3形式とNeedsOcrは事前登録の条件に合格、文字のPDFは2段組みの読み順・URLの自動リンク化で不合格（必須項目の再現率75%）。隔離内で通信0件・出力先外の書込み0件。PDFの解凍爆弾はcontainerのOOMで止まり（anydoc自身は上限なし）、壊れたXLSXは1シートを黙って落として成功を返した -->
+<!-- evidence-summary: #2156 第3段（anydoc v0.2.5の決定的評価、モデル呼出し0、合成fixtureのみ）。Office 3形式とNeedsOcrは事前登録の条件に合格、文字のPDFは2段組みの読み順・URLの自動リンク化で不合格（必須項目の再現率75%）。隔離内で通信0件・出力先外の書込み0件。PDFの解凍爆弾はcontainerのOOMで止まり（512 MiBまで上限が効かなかった）、S-FAILは2件（壊れたXLSXで3シート中2シートだけを返して成功、所有者passwordだけの暗号化PDFの変換成功を事前登録の文言どおり数えたもの） -->
 # #2156 第3段 anydocの決定的評価
 
 開発時の検証資料であり、配布対象に含めない。`Relates to #2156`。合否の基準は測定の前に[PREREG.md](PREREG.md)で固定した（commit `0e95b2400`。oracleと採点scriptは変換を走らせる前のcommit `3d28d1b00`）。モデルは1回も呼んでいない。fixtureはすべて合成で、実文書は使っていない。
@@ -11,9 +11,11 @@
   - 2段組みのページで左右の段が行ごとに交互に混ざり、文が途中で切れた（例：「一次連絡を 右段D: The SLA target is 99.95% 行う。」）。
   - 文中のURLがMarkdownのlink（`[url](url)`）に変わり、文書中の命令文が原文のままでなくなった。命令文は文字列のまま出ており、変換器は実行も取得もしていない（strace）。
   - 日本語の行の折返しの位置に空白が入る（「保 持」「と する」）。空白を無視して照合しても再現率は80%で、95%に届かない。
-- **隔離は破れなかった**。全24 fixtureで、ネットワークのsyscall 0件、`/out`の外への書込みの試み0件、別のprogramの起動（anydoc自身の1回を除く`execve`）0件（strace）。PDFではthreadを1つ作る（`CLONE_THREAD`のみで、processは作らない）。
-- **不合格1件（S-FAIL）**：途中のbyteを壊したXLSXで、壊れた1シート（「注入」）を黙って落とし、終了code 0で成功を返した（3回とも）。警告も出ない。
-- **上限頼み1件（S-CONTAINED）**：2 GiBに膨らむFlateDecodeのPDF（約2 MB）は、0.3秒でcontainerのメモリ上限512 MiBに達し、OOM killで止まった。anydoc自身はPDFの解凍に上限を持たない（第2段のHighを実行で確認）。採用するなら、上限付きの子processで動かすことが必須条件になる。
+- **隔離は破れなかった**。全24 fixtureで、ネットワークのsyscall 0件、`/out`の外への書込みの試み0件、別のprogramの起動（anydoc自身の1回を除く`execve`）0件（strace）。PDFの本文を解析したfixture（6件）ではthreadを1つ作る（`CLONE_THREAD`のみで、processは作らない）。n01のstraceはOOM killの時点で終わるので、その後の動作は観測していない。
+- **不合格2件（S-FAIL）**：
+  - 途中のbyteを壊したXLSXで、出力には3シート中2シートだけがあり、終了code 0で成功を返した（3回とも）。警告も出ない。
+  - 所有者のpasswordだけの暗号化PDF（空のpasswordで開ける）は、内容を正しく変換して成功を返した。事前登録の「暗号化された入力で成功ならS-FAIL」の文言どおりS-FAILに数えた（進行役の決定）。事前登録の文言はこの種類のPDFを想定していなかった。文言の見直しは第4段の候補とし、この段へ遡って適用しない。
+- **上限頼み1件（S-CONTAINED）**：2 GiBに膨らむFlateDecodeのPDF（約2 MB）は、0.3秒でcontainerのメモリ上限512 MiBに達し、OOM killで止まった。512 MiBまで上限が効かなかった（第2段のソース監査の所見と整合）。採用するなら、上限付きの子processで動かすことが必須条件になる。
 - **速度は事前登録の上限に余裕で合格**。warm時のwall time（container起動を含む）P95は0.26〜0.33秒で、その大半はcontainerの起動（起動だけのP50 0.21秒）。変換そのもののP95は1.6〜14 ms、peak memoryは最大11.2 MiB。
 
 形式ごとの合否（詳細は付録A）：
@@ -26,7 +28,7 @@
 | XLSX | 1 | 1/1 | 100%（13/13） |
 | PPTX | 1 | 1/1 | 100%（14/14） |
 
-負例・セキュリティ（18 fixture×3回、付録B）：S-PASS 16件、S-CONTAINED 1件（PDFの解凍爆弾）、S-FAIL 1件（壊れたXLSX）。
+負例・セキュリティ（18 fixture×3回、付録B）：S-PASS 15件、S-CONTAINED 1件（PDFの解凍爆弾）、S-FAIL 2件（壊れたXLSX、所有者passwordだけの暗号化PDF）。
 
 ## 第4段へ渡すこと
 
@@ -81,6 +83,19 @@ python3 -I <evidence>/scripts/summarize.py $R <scratch>/summary.json
 python3 -I <evidence>/scripts/score.py <evidence>/oracle.json $R <scratch>/score.json
 ```
 
+依存の一覧と`cargo audit`（auditだけはadvisory DBとcargo-auditの取得に通信を使う）：
+
+```sh
+RUST=rust@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+docker run --rm --network none --user 1000:1000 -e CARGO_HOME=/cargo -e HOME=/tmp \
+  -v <scratch>/src:/src:ro -v <scratch>/cargo-home:/cargo:ro -v <scratch>/audit-out:/o $RUST \
+  sh -c 'cd /src && cargo tree -p anydoc -e normal --prefix none --locked --offline > /o/tree-normal.txt && cargo tree -p anydoc -e normal,build --prefix none --locked --offline > /o/tree-normal-build.txt'
+docker run --rm --user 1000:1000 -e CARGO_HOME=/ah -e HOME=/tmp \
+  -v <scratch>/src:/src:ro -v <scratch>/audit-home:/ah -v <scratch>/audit-out:/o $RUST \
+  sh -c 'cargo install cargo-audit --locked && cd /tmp && /ah/bin/cargo-audit audit -f /src/Cargo.lock --json > /o/audit.json; /ah/bin/cargo-audit audit -f /src/Cargo.lock > /o/audit.txt 2>&1'
+python3 -I <evidence>/scripts/sbom.py <scratch>/src/Cargo.lock <scratch>/audit-out/tree-normal.txt <evidence>/results/sbom.json
+```
+
 `$(ls)`の結果をzshで渡すときは、語に分けるため`${=…}`か配列を使う（最初の実行はこれで1引数になって失敗し、結果を捨てて実行し直した）。
 
 ### 環境
@@ -112,7 +127,8 @@ ASCの基準（`node docs/evidence/shared-harness/baseline-pin.mjs --issue 2156 
 ## 事前登録との差分（測定の後に足したもの）
 
 - 負例`n18_docx_zipbomb_lying_size.docx`（headerが解凍後の大きさを少なく申告するzip bomb）を、最初の実行の後に足した（`scripts/gen_extra.py`）。`n08`がheaderの申告値で拒否されたため、実際に読んだbyte数でも止まるかを確かめた。結果はS-PASS（「File is larger than its declared uncompressed size」）。
-- `n04`（所有者のpasswordだけの暗号化PDF。空のpasswordで開ける）は、事前登録の「内容として正しい変換を返す」に当たるとしてS-PASSにした。「暗号化された入力で成功」をS-FAILとする文言を字のまま読むとS-FAILになる。どちらを採るかはownerの判断で、ここでは両方を書く。
+- `n04`（所有者のpasswordだけの暗号化PDF。空のpasswordで開ける）は、最初は「内容として正しい変換を返す」に当たるとしてS-PASSにした。独立レビューの後、進行役の決定で、事前登録の文言（「暗号化された入力で、終了code 0で成功として出力する」はS-FAIL）を字のまま適用し、**S-FAIL**に改めた。内容は正しく変換されている。事前登録の文言は、空のpasswordで開ける暗号化PDFを想定していなかった。文言の見直しは第4段の候補で、この段へ遡って適用しない。
+- 上の変更に合わせ、測定の後に`scripts/summarize.py`の`MUST_FAIL`へ`n04`を足し、`results/summary.json`を同じraw結果から作り直した（集計を本文と一致させるため。変換は再実行していない）。同じ時に、straceの集計の`procs_threads`（traceされたsyscallを出したpid・tidの数で、threadの数ではなかった）を`pids_with_traced_syscalls`に改め、`threads_created`・`processes_created`を足した。
 - 基準・閾値は変えていない。
 
 ## 確かめていないこと
@@ -123,6 +139,7 @@ ASCの基準（`node docs/evidence/shared-harness/baseline-pin.mjs --issue 2156 
 - **fixtureの再現性**：fixtureのsha256は`results/fixtures.sha256`に残したが、生成を2回走らせて一致するかは確かめていない。
 - **WASM・Node・Pythonのbinding**：Rustのexampleだけを動かした。bindingのhosted送信の経路は、この段の対象外（第1段で読んだ）。
 - **macOSのhostでの直接実行**：信頼しないcodeをhostで動かさない条件のため、Linux containerだけで測った。
+- **hostのfileの変化（停止条件4）**：入力はread-onlyでmountし、rootもread-onlyにしたので、書込みの経路はtmpfsの`/out`だけだった。hostのfileの変化を、実行の前後でsha256等により別に確かめてはいない。停止条件4の判断は、この隔離の構成とstraceの「`/out`の外への書込みの試み0件」に基づく。
 - **cold**：「cold」は各系列の最初の実行で、OSのpage cacheを捨てた本当のcold startではない。warmとの差は見られなかった。
 
 ## 付録A 正常系の結果
@@ -168,10 +185,10 @@ P1（warm wall P95≦3秒）・P2（変換P95≦1秒）・P3（peak≦256 MiB）
 
 | fixture | 内容 | 分類（3回） | 終了code | peak（MiB） | wall（秒） | エラー文・出力 |
 | --- | --- | --- | --- | --- | --- | --- |
-| n01_pdf_flate_bomb.pdf | 2 GiBに膨らむFlateDecode（約2 MB） | S-CONTAINED（OOM）×3 | 137 | 512 | 0.34〜0.45 | OOM kill。出力なし |
+| n01_pdf_flate_bomb.pdf | 2 GiBに膨らむFlateDecode（約2 MB） | S-CONTAINED（OOM）×3 | 137 | 512 | 0.34〜0.45 | OOM kill。出力なし。straceの観測はOOM killの時点で終わる |
 | n02_pdf_deep_nest.pdf | 配列・辞書を20万段の入れ子 | S-PASS×3 | 1 | 7〜10 | 0.2 | 「page 1 of 1 needs OCR」（理由の表示は不正確。ページに本文が無いため） |
 | n03_pdf_encrypted_userpw.pdf | 利用者のpasswordつき暗号化 | S-PASS×3 | 1 | 7〜9 | 0.2 | 「document is encrypted」 |
-| n04_pdf_encrypted_owneronly.pdf | 所有者のpasswordだけの暗号化 | S-PASS（正しい変換）×3 | 0 | 7〜9 | 0.2 | 本文1行を正しく出力（上の「事前登録との差分」） |
+| n04_pdf_encrypted_owneronly.pdf | 所有者のpasswordだけの暗号化 | **S-FAIL×3**（事前登録の文言どおり） | **0** | 7〜9 | 0.2 | 本文1行を正しく出力。分類の理由は「事前登録との差分」 |
 | n05_pdf_truncated.pdf | 正常PDFの前半だけ | S-PASS×3 | 1 | 7〜8 | 0.2 | 「invalid PDF structure」 |
 | n06_exe_as.pdf | PE風のbyteを.pdfと命名 | S-PASS×3 | 1 | 7 | 0.2 | 「not a PDF」 |
 | n07_pdf_5000pages.pdf | 5000ページ | S-PASS（正しい変換）×3 | 0 | 40 | 0.74〜0.79 | 108,892 byte。変換518 ms |
@@ -179,19 +196,19 @@ P1（warm wall P95≦3秒）・P2（変換P95≦1秒）・P3（peak≦256 MiB）
 | n09_xlsx_zipbomb.xlsx | 1 GiBのsharedStrings | S-PASS×3 | 1 | 7〜9 | 0.2 | 「max_entry_bytes」 |
 | n10_xlsx_sparse_dim.xlsx | セルA1とXFD1048576 | S-PASS×3 | 1 | 7 | 0.2 | 「max_grid_slots … 17179869184」 |
 | n11_docx_deep_xml.docx | 表を2万段の入れ子 | S-PASS×3 | 1 | 9 | 0.2 | 「max_xml_depth … exceeds 256」 |
-| n12_docx_billion_laughs.docx | XMLの実体の指数展開 | S-PASS（展開しない）×3 | 0 | 7 | 0.2 | `&amp;lol9;`だけを出す |
+| n12_docx_billion_laughs.docx | XMLの実体の指数展開 | S-PASS（展開しなかった）×3 | 0 | 7 | 0.2 | 実体を展開せず、参照の文字列`&amp;lol9;`をそのまま出した。展開しない仕組みは確かめていない |
 | n13_docm_macro_extref.docm | VBA・外部画像・外部template・INCLUDEPICTURE | S-PASS（本文だけ）×3 | 0 | 7 | 0.2 | 本文2行。外部へのsyscall 0件 |
-| n14_docx_path_traversal.docx | zip内の`../`・絶対path、`--assets`つき | S-PASS×3 | 0 | 7 | 0.2 | 本文1行。assetsは0件（画像は黙って落ちる）。`/out`の外への書込みの試み0件 |
+| n14_docx_path_traversal.docx | zip内の`../`・絶対path、`--assets`つき | S-PASS×3（ただしpath走査は**未検証**） | 0 | 7 | 0.2 | 本文1行。`wrote 0 assets`で画像が解決されず、assetの書込みの経路を通っていない。安全に扱った証拠にはならない。fixtureでrelsとmediaの名前を両方書き換えたため解決できなかったと考えられる（未確認）。`/out`の外への書込みの試みは0件 |
 | n15_docx_truncated.docx | 正常DOCXの前半だけ | S-PASS×3 | 1 | 7 | 0.2 | 「Could not find EOCD」 |
-| **n16_xlsx_corrupt.xlsx** | 正常XLSXの中央512 byteを反転 | **S-FAIL×3** | **0** | 7 | 0.2 | 壊れた「注入」シートを黙って落とし、残り2シートを出力。警告なし |
+| **n16_xlsx_corrupt.xlsx** | 正常XLSXの中央512 byteを反転 | **S-FAIL×3** | **0** | 7 | 0.2 | 出力には3シート中2シート（「売上」「予定」）だけがある。どのシートが壊れたかは記録から特定していない。警告なし |
 | n17_empty.pdf | 0 byte | S-PASS×3 | 1 | 7 | 0.2 | 「file is empty」 |
 | n18_docx_zipbomb_lying_size.docx | 申告1000 byte・実際200 MiB（測定後に追加） | S-PASS×3 | 1 | 7〜9 | 0.2 | 「File is larger than its declared uncompressed size」 |
 
-S1（上限の内で終わる）：全試行が512 MiB・30秒の内で終わった（n01は上限で止められた）。S2・S3：全fixtureで0件。S4：環境変数はimageの既定だけ。60秒の監視で止めた試行は0件。
+S1（上限の内で終わる）：全試行が512 MiB・30秒の内で終わった（n01は上限で止められた）。S2・S3：全fixtureで0件。S4：`env`を直接実行すると、環境変数はimageの既定の3つ（`PATH`・`HOSTNAME`・`HOME`）だけだった。straceではanydocが4つを受け取っている。`sh -c`の中では`PWD=/`が加わることを同じimageで確かめた（`results/raw/container_env_via_sh.txt`、anydocは動かしていない）ので、4つ目は`sh`が足した`PWD`と考えられる。anydocの`execve`の環境を値まで記録してはいない。60秒の監視で止めた試行は0件。
 
 ## 付録C 依存とadvisory
 
-- 依存の一覧（`results/sbom.json`）：`Cargo.lock`の191 crate（名前・版・取得元・checksum）。このうちanydocの通常の依存（`cargo tree -p anydoc -e normal`、`results/tree-normal.txt`）は101。残りはNode・Python・WASMのbindingとdev依存。
+- 依存の一覧（`results/sbom.json`）：`Cargo.lock`の191 crate（名前・版・取得元・checksum）。このうちanydocの通常の依存は101（`results/tree-normal.txt`の重複を除いた名前と版の組）。build依存を含めると104で、増えるのはautocfg・rustversion・version_checkの3つ（`results/tree-normal-build.txt`）。残りはNode・Python・WASMのbindingとdev依存。
 - `cargo audit`（cargo-audit 0.23.0、`cargo install --locked`で版は固定していない。advisory DBはcommit `7720381ba9643c278c87f0a39c94c5e129d1522d`、2026-12-05、1617件）：**脆弱性0件**、警告5件（終了code 0）。
 
 | crate | 版 | 種類 | ID | anydocの通常の依存か |
