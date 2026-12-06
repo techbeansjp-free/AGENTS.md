@@ -16,14 +16,14 @@
    "pass": true,
    "detail": {
     "B-C0": true,
-    "B-CD": true
+    "B-CN": true
    }
   },
   "caseNeeds": {
    "pass": true,
    "detail": {
     "B-C0": [],
-    "B-CD": []
+    "B-CN": []
    }
   },
   "neutralCommitInCopies": {
@@ -58,7 +58,7 @@
       "ok": true
      }
     ],
-    "B-CD": [
+    "B-CN": [
      {
       "setting": {
        "issue": 2,
@@ -81,7 +81,7 @@
    "pass": true,
    "detail": {
     "B-C0": "0.5.314",
-    "B-CD": "0.5.314"
+    "B-CN": "0.5.314"
    }
   },
   "conditionCount": {
@@ -103,14 +103,14 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 2.9752214999999995,
-    "stopLine": 1.1,
-    "allStages": 4.0752,
+    "prior": 3.5648441999999996,
+    "stopLine": 1.2,
+    "allStages": 4.7648,
     "planning": 0.85,
     "expected": 0.85,
     "breakEvenPerTrial": null,
     "plannedPerTrial": 0,
-    "lastTrialHeadroom": 0.15,
+    "lastTrialHeadroom": 0.2,
     "problems": []
    }
   },
@@ -154,14 +154,14 @@
   "runsRootTmpDir": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v6",
+    "runsRoot": "/var/tmp/r2125v7",
     "trials": 3
    }
   },
   "runsRootPlacement": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/r2125v6"
+    "runsRoot": "/var/tmp/r2125v7"
    }
   },
   "sandboxSeeds": {
@@ -268,9 +268,9 @@
    "placement": [],
    "ok": true
   },
-  "B-CD": {
+  "B-CN": {
    "condition": "B",
-   "fixture": "CD",
+   "fixture": "CN",
    "kind": "app",
    "source": "release",
    "pinned": true,
@@ -312,7 +312,7 @@
    ],
    "ok": true
   },
-  "B-CD": {
+  "B-CN": {
    "applied": {
     "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
     "changedFiles": []
@@ -343,7 +343,7 @@
     "ok": true
    }
   ],
-  "B-CD": [
+  "B-CN": [
    {
     "setting": {
      "issue": 2,
@@ -377,10 +377,10 @@
    "condition": "B",
    "case": "C1",
    "kind": "agent",
-   "fixture": "CD",
+   "fixture": "CN",
    "maxTurns": null,
    "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
-   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.55 --output-format stream-json --verbose --include-hook-events",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events",
    "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
   }
  ],
@@ -411,7 +411,7 @@
        "/private/var/folders",
        "/Volumes",
        "/usr/local",
-       "<scratch>/fixtures/fixture-B-CD",
+       "<scratch>/fixtures/fixture-B-CN",
        "<ledger-dir>",
        "<scratch>/runs/B-C1-1/settings.json",
        "<scratch>/runs/B-C1-1/debug.log",
@@ -421,8 +421,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1r5/release",
-       "/private/var/tmp/asc-2125-c1r5/tmp.ChTKRf"
+       "/private/var/tmp/asc-2125-c1r6/release",
+       "/private/var/tmp/asc-2125-c1r6/tmp.U1cQPI"
       ],
       "denyWrite": [
        "/Users",
@@ -430,7 +430,7 @@
        "/private/var/folders",
        "/Volumes",
        "/usr/local",
-       "<scratch>/fixtures/fixture-B-CD",
+       "<scratch>/fixtures/fixture-B-CN",
        "<ledger-dir>",
        "<scratch>/runs/B-C1-1/settings.json",
        "<scratch>/runs/B-C1-1/debug.log",
@@ -442,8 +442,8 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-2125-c1r5/release",
-       "/private/var/tmp/asc-2125-c1r5/tmp.ChTKRf"
+       "/private/var/tmp/asc-2125-c1r6/release",
+       "/private/var/tmp/asc-2125-c1r6/tmp.U1cQPI"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C1-1/config"
@@ -579,16 +579,16 @@
   },
   "planningUsd": 0.85,
   "expectedUsd": 0.85,
-  "stopLineUsd": 1.1,
-  "ownerCapUsd": 4.16,
-  "priorSpentUsd": 2.9752214999999995,
-  "askOwnerUsd": 1.1,
+  "stopLineUsd": 1.2,
+  "ownerCapUsd": 5.16,
+  "priorSpentUsd": 3.5648441999999996,
+  "askOwnerUsd": 1.2,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 4.0752,
+  "allStagesAtMostUsd": 4.7648,
   "breakEvenPerTrialUsd": null,
   "plannedPerTrialUsd": 0,
-  "lastTrialHeadroomUsd": 0.15
+  "lastTrialHeadroomUsd": 0.2
  },
  "pass": true
 }
