@@ -1,0 +1,13 @@
+11    execve("/usr/local/bin/anydoc-convert", ["anydoc-convert", "/in/n01_pdf_flate_bomb.pdf", "-o", "/out/o.md"], 0x7ffdf0110d18 /* 4 vars */) = 0
+11    openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libm.so.6", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/in/n01_pdf_flate_bomb.pdf", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3
+11    openat(AT_FDCWD, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = 3
+11    clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f4782410990, parent_tid=0x7f4782410990, exit_signal=0, stack=0x7f4782210000, stack_size=0x1ffec0, tls=0x7f47824106c0}, 88) = -1 ENOSYS (Function not implemented)
+11    clone(child_stack=0x7f478240feb0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f47824106c0, child_tidptr=0x7f4782410990) = 12
+12    +++ killed by SIGKILL +++
+11    +++ killed by SIGKILL +++

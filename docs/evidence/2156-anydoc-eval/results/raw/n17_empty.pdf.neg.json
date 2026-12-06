@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2592940989998169,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7483392,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document: not a PDF: file is empty",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.23017559500294738,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7577600,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document: not a PDF: file is empty",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.27213612500054296,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7278592,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document: not a PDF: file is empty",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

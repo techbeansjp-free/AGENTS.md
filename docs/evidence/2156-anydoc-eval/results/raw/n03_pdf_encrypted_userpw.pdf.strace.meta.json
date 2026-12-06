@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2327801960054785,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 7286784,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: document is encrypted",
+ "convert_ms": null,
+ "out_bytes": 620,
+ "out_sha256": "b5b7532aa8bb7099b31cd498258346437fe7d4af97a9f278ec588574ba747345"
+}

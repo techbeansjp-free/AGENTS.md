@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.23847083799773827,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7495680,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_grid_slots): workbook extent covers 17179869184 grid positions",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2788933779957006,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7016448,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_grid_slots): workbook extent covers 17179869184 grid positions",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2570816660008859,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7270400,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_grid_slots): workbook extent covers 17179869184 grid positions",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

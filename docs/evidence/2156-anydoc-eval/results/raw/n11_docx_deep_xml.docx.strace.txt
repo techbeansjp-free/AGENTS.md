@@ -1,0 +1,7 @@
+10    execve("/usr/local/bin/anydoc-convert", ["anydoc-convert", "/in/n11_docx_deep_xml.docx", "-o", "/out/o.md"], 0x7ffd73449148 /* 4 vars */) = 0
+10    openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+10    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3
+10    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libm.so.6", O_RDONLY|O_CLOEXEC) = 3
+10    openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+10    openat(AT_FDCWD, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3
+10    openat(AT_FDCWD, "/in/n11_docx_deep_xml.docx", O_RDONLY|O_CLOEXEC) = 3

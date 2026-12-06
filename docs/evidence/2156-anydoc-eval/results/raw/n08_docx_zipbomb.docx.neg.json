@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.24834865199954947,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9056256,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_entry_bytes): word/document.xml declares 1073742104 decompressed bytes",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.25614676999975927,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9043968,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_entry_bytes): word/document.xml declares 1073742104 decompressed bytes",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2315406810012064,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9056256,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_entry_bytes): word/document.xml declares 1073742104 decompressed bytes",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

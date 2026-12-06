@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2531240859971149,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 7290880,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: malformed document: not a PDF: file is empty",
+ "convert_ms": null,
+ "out_bytes": 590,
+ "out_sha256": "f83f74dc544289197c9ab929fff9f0881844050ae0131a4877d27b3ca767c93a"
+}

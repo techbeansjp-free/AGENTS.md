@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.240633395005716,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 9748480,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: resource limit exceeded (max_entry_bytes): word/document.xml declares 1073742104 decompressed bytes",
+ "convert_ms": null,
+ "out_bytes": 606,
+ "out_sha256": "3ecd13c2a9c50a480183cb02024b80fa48f7b1ad3bf7b116326e8f91f24fd8db"
+}

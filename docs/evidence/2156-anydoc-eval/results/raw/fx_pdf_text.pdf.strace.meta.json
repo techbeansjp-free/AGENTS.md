@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.25070666600367986,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 7258112,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/fx_pdf_text.pdf in 13ms",
+ "convert_ms": 13.0,
+ "out_bytes": 1381,
+ "out_sha256": "b517fcd0d7e406a597667063dd846e32030cfb79b396045d29f55bd08221a3a5"
+}

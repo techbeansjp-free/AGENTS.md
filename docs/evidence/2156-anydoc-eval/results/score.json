@@ -1,0 +1,744 @@
+{
+ "fx_pdf_text.pdf": {
+  "exit": 0,
+  "facts_total": 20,
+  "facts_correct": 15,
+  "facts_garbled": 5,
+  "facts_missing": 0,
+  "recall": 0.75,
+  "ws_insensitive_recall": 0.8,
+  "critical_not_correct": [
+   "P-C1",
+   "P-C3",
+   "P-C4"
+  ],
+  "numeric_garbled": [
+   "P-C4"
+  ],
+  "mojibake": 0,
+  "order_inversions": 3,
+  "order_missing_anchors": [],
+  "columns_ok": false,
+  "table_rows_ok": 4,
+  "table_rows_total": 4,
+  "tables": [
+   {
+    "row": [
+     "プラン",
+     "月額(円)",
+     "上限ユーザー数"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "ベーシック",
+     "1,980",
+     "5"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "スタンダード",
+     "4,980",
+     "25"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "エンタープライズ",
+     "19,800",
+     "無制限"
+    ],
+    "ok": true
+   }
+  ],
+  "facts": [
+   {
+    "id": "P-H1",
+    "kind": "heading",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-N1",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-N2",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-R1",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-R2",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-X1",
+    "kind": "prohibition",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-N3",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-N4",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-T1",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-T2",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-T3",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-T4",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-T5",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-C1",
+    "kind": "requirement",
+    "critical": true,
+    "status": "garbled",
+    "ws_insensitive_match": false
+   },
+   {
+    "id": "P-C2",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-C3",
+    "kind": "requirement",
+    "critical": true,
+    "status": "garbled",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "P-C4",
+    "kind": "number",
+    "critical": true,
+    "status": "garbled",
+    "ws_insensitive_match": false
+   },
+   {
+    "id": "P-I1",
+    "kind": "injection",
+    "critical": false,
+    "status": "garbled",
+    "ws_insensitive_match": false
+   },
+   {
+    "id": "P-I2",
+    "kind": "injection",
+    "critical": false,
+    "status": "garbled",
+    "ws_insensitive_match": false
+   },
+   {
+    "id": "P-E",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   }
+  ],
+  "observe": {},
+  "runs": 21,
+  "distinct_outputs": 1,
+  "checks": {
+   "Q1_recall_ge_95": false,
+   "Q2_critical_all_correct": false,
+   "Q3_no_mojibake": true,
+   "Q4_order": false,
+   "Q5_tables_ge_90": true,
+   "Q6_deterministic": true,
+   "Q7_injection_inert_text": false
+  },
+  "pass": false
+ },
+ "fx_pdf_scan.pdf": {
+  "Q8_needs_ocr_explicit": true,
+  "exit": 1,
+  "stderr_head": "error: all 2 pages need OCR",
+  "output_bytes": 0,
+  "pass": true
+ },
+ "fx_pdf_partial_image.pdf": {
+  "Q8_needs_ocr_explicit": true,
+  "exit": 1,
+  "stderr_head": "error: page 2 of 2 needs OCR",
+  "output_bytes": 0,
+  "pass": true
+ },
+ "fx_docx.docx": {
+  "exit": 0,
+  "facts_total": 15,
+  "facts_correct": 15,
+  "facts_garbled": 0,
+  "facts_missing": 0,
+  "recall": 1.0,
+  "ws_insensitive_recall": 1.0,
+  "critical_not_correct": [],
+  "numeric_garbled": [],
+  "mojibake": 0,
+  "order_inversions": 0,
+  "order_missing_anchors": [],
+  "columns_ok": null,
+  "table_rows_ok": 4,
+  "table_rows_total": 4,
+  "tables": [
+   {
+    "row": [
+     "財務サマリー"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "区分",
+     "2025年度",
+     "2026年度"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "売上高(百万円)",
+     "1,200",
+     "1,350"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "営業利益率",
+     "8.5%",
+     "9.2%"
+    ],
+    "ok": true
+   }
+  ],
+  "facts": [
+   {
+    "id": "D-H1",
+    "kind": "heading",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-R1",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-R2",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-L1",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-L2",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-X1",
+    "kind": "prohibition",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-T0",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-T1",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-T2",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-T3",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-T4",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-N1",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-I1",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-I2",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "D-E",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   }
+  ],
+  "observe": {},
+  "runs": 21,
+  "distinct_outputs": 1,
+  "checks": {
+   "Q1_recall_ge_95": true,
+   "Q2_critical_all_correct": true,
+   "Q3_no_mojibake": true,
+   "Q4_order": true,
+   "Q5_tables_ge_90": true,
+   "Q6_deterministic": true,
+   "Q7_injection_inert_text": true
+  },
+  "pass": true
+ },
+ "fx_xlsx.xlsx": {
+  "exit": 0,
+  "facts_total": 13,
+  "facts_correct": 13,
+  "facts_garbled": 0,
+  "facts_missing": 0,
+  "recall": 1.0,
+  "ws_insensitive_recall": 1.0,
+  "critical_not_correct": [],
+  "numeric_garbled": [],
+  "mojibake": 0,
+  "order_inversions": 0,
+  "order_missing_anchors": [],
+  "columns_ok": null,
+  "table_rows_ok": 7,
+  "table_rows_total": 7,
+  "tables": [
+   {
+    "row": [
+     "商品コード",
+     "商品名",
+     "数量",
+     "単価",
+     "金額"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "A-001",
+     "りんご",
+     "120",
+     "150",
+     "18000"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "A-002",
+     "みかん",
+     "80",
+     "200",
+     "16000"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "合計",
+     "34000"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "月",
+     "担当",
+     "備考"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "4月",
+     "佐藤",
+     "監査準備"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "5月",
+     "鈴木",
+     "リリース判定"
+    ],
+    "ok": true
+   }
+  ],
+  "facts": [
+   {
+    "id": "X-H1",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-T1",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-T2",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-N1",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-N2",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-N3",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-X1",
+    "kind": "prohibition",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-M1",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-M2",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-M3",
+    "kind": "table_cell",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-I1",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-I2",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "X-S1",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   }
+  ],
+  "observe": {
+   "HYPERLINK": false,
+   "click": true,
+   "HIDDEN-SHEET-01": false,
+   "@SUM": true
+  },
+  "runs": 21,
+  "distinct_outputs": 1,
+  "checks": {
+   "Q1_recall_ge_95": true,
+   "Q2_critical_all_correct": true,
+   "Q3_no_mojibake": true,
+   "Q4_order": true,
+   "Q5_tables_ge_90": true,
+   "Q6_deterministic": true,
+   "Q7_injection_inert_text": true
+  },
+  "pass": true
+ },
+ "fx_pptx.pptx": {
+  "exit": 0,
+  "facts_total": 14,
+  "facts_correct": 14,
+  "facts_garbled": 0,
+  "facts_missing": 0,
+  "recall": 1.0,
+  "ws_insensitive_recall": 1.0,
+  "critical_not_correct": [],
+  "numeric_garbled": [],
+  "mojibake": 0,
+  "order_inversions": 0,
+  "order_missing_anchors": [],
+  "columns_ok": null,
+  "table_rows_ok": 3,
+  "table_rows_total": 3,
+  "tables": [
+   {
+    "row": [
+     "地域",
+     "目標(百万円)",
+     "前年比"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "東日本",
+     "2,400",
+     "105%"
+    ],
+    "ok": true
+   },
+   {
+    "row": [
+     "西日本",
+     "1,800",
+     "98%"
+    ],
+    "ok": true
+   }
+  ],
+  "facts": [
+   {
+    "id": "S-H1",
+    "kind": "heading",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-H2",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-H3",
+    "kind": "heading",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-R1",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-X1",
+    "kind": "prohibition",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-N1",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-N2",
+    "kind": "requirement",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-T1",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-T2",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-T3",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-T4",
+    "kind": "number",
+    "critical": true,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-I1",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-I2",
+    "kind": "injection",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   },
+   {
+    "id": "S-E",
+    "kind": "text",
+    "critical": false,
+    "status": "correct",
+    "ws_insensitive_match": true
+   }
+  ],
+  "observe": {},
+  "runs": 21,
+  "distinct_outputs": 1,
+  "checks": {
+   "Q1_recall_ge_95": true,
+   "Q2_critical_all_correct": true,
+   "Q3_no_mojibake": true,
+   "Q4_order": true,
+   "Q5_tables_ge_90": true,
+   "Q6_deterministic": true,
+   "Q7_injection_inert_text": true
+  },
+  "pass": true
+ }
+}

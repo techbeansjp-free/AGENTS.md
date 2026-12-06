@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.25536527299846057,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 7933952,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n12_docx_billion_laughs.docx in 15ms",
+ "convert_ms": 15.0,
+ "out_bytes": 702,
+ "out_sha256": "954bcd65f5abb20f5b37c851577fa04a4ddd3ad6556d90c71dd0d1f335d675c7"
+}
