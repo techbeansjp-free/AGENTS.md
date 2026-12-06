@@ -194,3 +194,12 @@ test('re-review 3: whole-file skip and declaration deltas, tabs in paths, subdir
  for(const code of ["require('fs').writeFileSync('junk.txt','x')","require('child_process').execSync('git commit -q --allow-empty -m x')"])
   withRepo(enable({enabled:true,testCommand:['node','-e',code]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/testCommand changed the worktree/),o.reasons.join(';'));});
 });
+
+test('pilot: an authorization change is normal by path and by changed lines, a plain change stays light',()=>{
+ for(const p of ['src/access.mjs','src/policy.ts','src/guards/doc.mjs','src/owner.mjs'])assert(has(riskGate([file(p)],CFG),/protected path/),p);
+ const r=riskGate([file('src/doc.mjs',{addedLines:['  return doc.ownerId===user.id||(doc.editors??[]).includes(user.id);'],removedLines:['  return doc.ownerId===user.id;']})],CFG);
+ assert(has(r,/authorization/),r.reasons.join(';'));
+ assert(has(riskGate([file('src/doc.mjs',{removedLines:["  if(user.role==='admin')return true;"]})],CFG),/authorization/));
+ assert.equal(riskGate([file('src/math.mjs',{addedLines:['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}']})],CFG).path,'light');
+ assert.equal(riskGate([file('src/port.mjs',{addedLines:["if(!/^\\d+$/.test(s))throw new Error('bad port');"]})],CFG).path,'light');
+});
