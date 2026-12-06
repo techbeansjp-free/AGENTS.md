@@ -244,7 +244,9 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const paths=[];for(let i=5;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}
     const created=createWorktree(args[0],{issue:Number(args[1]),type:args[2],slug:args[3],base:args[4]});
     // The start of the new worktree comes with it (#2116): one call instead of worktree-create and start.
-    console.log(JSON.stringify({...created,notice:'Worktree already created. Use repo as the worker working directory and verify its branch. Do not also request automatic worktree creation when starting that worker (for example Claude Code isolation: "worktree"). start holds the result of start in the new worktree; do not run start again until the changed paths grow.',start:startWorktree(created.repo,paths)},null,2));
+    // The worktree exists now: a failing start must not hide it (and the retry would collide with its branch).
+    let start;try{start=startWorktree(created.repo,paths);}catch(error){start={error:error.message};process.exitCode=2;}
+    console.log(JSON.stringify({...created,notice:'Worktree already created. Use repo as the worker working directory and verify its branch. Do not also request automatic worktree creation when starting that worker (for example Claude Code isolation: "worktree"). start holds the result of start in the new worktree; do not run start again until the changed paths grow.',start},null,2));
   } else if(command==='goal-plan' && args.length===1){
     console.log(JSON.stringify(compileGoal(JSON.parse(fs.readFileSync(args[0]))),null,2));
   } else if(command==='assets-inspect' && args.length===1){

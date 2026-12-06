@@ -142,6 +142,8 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  const created=JSON.parse(execFileSync(process.execPath,[cli,'worktree-create',f.source,'43','fix','one-call',head,'--path','src/a.mjs'],{encoding:'utf8'}));
  assert.equal(created.start.repo,created.repo);assert.equal(created.start.head,f.git('rev-parse','HEAD'));assert.deepEqual(created.start.context.paths,['src/a.mjs']);
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
+ assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
+ assert.equal(f.git('branch','--list','fix/44-bad-flag').trim(),'');
 });
 
 

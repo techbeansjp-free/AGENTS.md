@@ -42,7 +42,31 @@ test('test skip markers in test files make it normal',()=>{
  for(const l of ["it.skip('x',()=>{})",'xdescribe("a")','@pytest.mark.skip','t.Skip("x")','@Disabled','#[ignore]','test.todo("a")'])
   assert.equal(riskGate([file('test/a.test.mjs',{addedLines:[l]})],CFG).path,'normal',l);
  assert.equal(riskGate([file('test/a.test.mjs',{addedLines:["it('x',()=>{})"]})],CFG).path,'light');
- assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'light');
+ assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'normal');
+});
+
+test('test weakening: more deletions, a removed declaration, skips anywhere, wider test-file names',()=>{
+ const t=(f,re)=>{const r=riskGate([f],CFG);assert.equal(r.path,'normal',JSON.stringify(f));assert(has(r,re),r.reasons.join(';'));};
+ t(file('test/a.test.mjs',{additions:1,deletions:5}),/removes more test lines than it adds/);
+ for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
+  t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
+ assert.equal(riskGate([file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']})],CFG).path,'light');
+ for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
+  t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
+ assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
+ for(const p of ['src/FooTest.java','src/foo_spec.rb','src/AppSpec.ts','pkg/conftest.py','src/testhelper.js','src/spec_helper.rb','src/setup.mjs','src/setupTests.ts'])
+  t(file(p,{additions:0,deletions:2}),/removes more test lines/);
+ assert.equal(riskGate([file('src/latest.mjs',{additions:0,deletions:2})],CFG).path,'light');
+});
+
+test('wider protected paths and deploy triggers',()=>{
+ for(const p of ['setup.py','a/setup.cfg','Pipfile.lock','pnpm-workspace.yaml','deno.json','deno.jsonc','mix.exs','CMakeLists.txt','Package.swift','Podfile','.nvmrc','.node-version','.tool-versions','.python-version','renovate.json','.dependabot/x','vercel.json','netlify.toml','fly.toml','Procfile','wrangler.toml','serverless.yml','app.yaml','.platform.app.yaml','CODEOWNERS','docs/CODEOWNERS','.gitattributes','.windsurfrules','.clinerules','.github/copilot-instructions.md','.gemini/x.json'])
+  assert.equal(riskGate([file(p)],CFG).path,'normal',p);
+ const d=(text)=>deployWorkflows([{name:'w',text}]).length===1;
+ assert(d('on:\n  workflow_run:\n    workflows: [a]\nrun: deploy'));assert(d('on:\n  release:\n    types: [published]\nrun: x'));assert(d('on: release\nrun: rsync -a'));
+ assert(d('on:\n  pull_request:\n    types: [closed]\nrun: vercel --prod'));assert(d('on:\n  pull_request_target:\n    types: [closed]\nrun: helm upgrade x'));
+ assert(!d('on:\n  pull_request:\n    types: [opened]\nrun: vercel --prod'));assert(!d('on:\n  schedule:\n    - cron: 1\nrun: deploy'));
+ for(const w of ['wrangler publish','netlify deploy','flyctl deploy','semantic-release','s3 sync . s3://b','twine upload dist/*','cargo publish','gem push x','docker push a','actions-gh-pages'])assert(d(`on: push\nrun: ${w}`),w);
 });
 
 test('protected paths name the file and category',()=>{
@@ -94,6 +118,31 @@ test('riskCheck: invalid config, uncommitted changes, rename and failing testCom
 
 test('riskCheck: a deploy workflow at the base is normal',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/d.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
  assert(has(riskCheck(r.dir,'main'),/d\.yml.*deploy on merge/));
+}));
+
+test('riskCheck: mode change, symlink, deletion and binary are normal',()=>{
+ withRepo(r=>{enable()(r);r.put('src/a.sh','a\n');},r=>{fs.chmodSync(path.join(r.dir,'src/a.sh'),0o755);r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/a\.sh: file mode change/),o.reasons.join(';'));});
+ withRepo(r=>{enable()(r);r.put('src/real.mjs','a\n');},r=>{fs.symlinkSync('real.mjs',path.join(r.dir,'src/link.mjs'));r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert(has(o,/src\/link\.mjs: symlink/),o.reasons.join(';'));});
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','a\n');},r=>{fs.unlinkSync(path.join(r.dir,'src/a.mjs'));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\/a\.mjs: status removed/));});
+ withRepo(enable(),r=>{fs.writeFileSync(path.join(r.dir,'src.bin'),Buffer.from([0,1,2,0,255]));r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/src\.bin: binary file/));});
+});
+
+test('riskCheck: two modified files with spaces in names are parsed in pairs, and local test weakening is seen',()=>{
+ withRepo(r=>{enable()(r);r.put('src/a b.mjs','1\n');r.put('src/c d.sh','2\n');r.put('test/x y.test.mjs','it("a",()=>{})\nit("b",()=>{})\n');},r=>{
+  r.put('src/a b.mjs','1\n2\n');fs.chmodSync(path.join(r.dir,'src/c d.sh'),0o755);r.put('test/x y.test.mjs','it("b",()=>{})\n');r.commit('c');
+ },r=>{
+  const o=riskCheck(r.dir,'main');
+  assert(has(o,/src\/c d\.sh: file mode change/),o.reasons.join(';'));assert(!has(o,/src\/a b\.mjs: file mode/));
+  assert(has(o,/test\/x y\.test\.mjs: removes more test lines/));assert(has(o,/removes a test declaration/));
+  assert.deepEqual(o.files.sort(),['src/a b.mjs','src/c d.sh','test/x y.test.mjs']);
+ });
+ withRepo(r=>{enable()(r);r.put('src/a.mjs','1\n');},r=>{r.put('src/a.mjs','1\nit.skip(1)\n');r.commit('c');},r=>{assert(has(riskCheck(r.dir,'main'),/adds a test skip/));});
+});
+
+test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/ok.yml','on: pull_request\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+ assert.equal(riskCheck(r.dir,'main').path,'light');
+ const sub=path.join(r.dir,'sub');fs.mkdirSync(sub);
+ assert.equal(riskCheck(sub,'main').path,'light','run from a subdirectory too');
 }));
 
 test('risk-check CLI help and capabilities list it',()=>{

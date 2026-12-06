@@ -48,9 +48,13 @@ function runner(w,log=[]){
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)\/comments$/.exec(route)))return ok(slice(w.comments[m[2]]??[]));
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
-  if(route===`repos/${REPO}/contents/.github/workflows`)return w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
-  if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
+  // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
+  const onBase=query==='ref=main';
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return !onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
+  // A changed file is read at the PR HEAD for its type (regular file, symlink, submodule).
+  if(query===`ref=${HEAD}`&&(m=/^repos\/o\/r\/contents\/(.+)$/.exec(route)))return (w.prFiles??[]).some(f=>f.filename===decodeURIComponent(m[1]))?ok({type:w.headTypes?.[decodeURIComponent(m[1])]??'file',path:decodeURIComponent(m[1])}):{status:1,stdout:'',stderr:'HTTP 404'};
+  if((m=/^repos\/o\/r\/contents\/\.github\/workflows\/(.+)$/.exec(route)))return !onBase?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(w.workflows[m[1]]).toString('base64')});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
@@ -308,7 +312,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(exec.status,1);
 });
 
-const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.lightConfig=config;return w;};
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',files:w.prFiles};w.lightConfig=config;return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
 test('--light passes for a small change when the base enables it, and reads only GET routes',()=>{
@@ -330,10 +334,39 @@ test('--light fails for a protected path, a missing config, a deploy workflow an
  assert.match(light(k).items.find(i=>i.name==='lightPath').detail,/testCommand/);
 });
 
+test('--light fails for a submodule patch, removed and renamed files, 4 files, and reads the config at ?ref=<base>',()=>{
+ const detail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
+ assert.match(detail(lightWorld([['vendor/lib','-Subproject commit '+'1'.repeat(40)+'\n+Subproject commit '+'2'.repeat(40)]])),/submodule/);
+ assert.match(detail(lightWorld([['src/a.mjs','+x','removed']])),/status removed/);
+ assert.match(detail(lightWorld([['src/a.mjs','+x','renamed']])),/status renamed/);
+ assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 files/);
+ assert.match(detail(lightWorld([['test/a.test.mjs','-it("x",()=>{})\n+y']])),/removes a test declaration/);
+ assert.match(detail(lightWorld([['src/a.mjs','+it.skip(1)']])),/skip or disable/);
+ const ok=light(lightWorld([['src/a.mjs']]));assert.equal(status(ok,'lightPath'),'pass');
+ assert.deepEqual(ok.items.find(i=>i.name==='lightPath').fileStats.map(f=>f.path),['src/a.mjs']);
+ // The config answers only at ?ref=main: a regression reading the default branch finds none and is normal.
+ const log=[],w=lightWorld([['src/a.mjs']]);mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,log),sleep:()=>{}});
+ assert(log.some(a=>a[1]==='repos/o/r/contents/.agent-skill-chain/light-path.json?ref=main'));
+ assert(!log.some(a=>/contents\/\.(agent-skill-chain|github)/.test(a[1])&&!/\?ref=main$/.test(a[1])));
+ // An unreadable (empty) workflow is a deploy.
+ const e=lightWorld([['src/a.mjs']]);e.workflows={'big.yml':''};assert.match(detail(e),/big\.yml.*unreadable/);
+});
+
 test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',()=>{
  assert.throws(()=>mergeCheck({...base,light:true},{runner:runner(world())}),/mutually exclusive/);
  assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main'},{runner:runner(world())}),/--reviewed/);
  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8'});
  assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
  assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
+});
+
+test('--light fails for a symlink or a submodule at the HEAD and for a change without changed lines (mode only)',()=>{
+ for(const [type,re] of [['symlink',/symlink/],['submodule',/submodule/]]){
+  const w=lightWorld([['src/a.mjs']]);w.headTypes={'src/a.mjs':type};
+  const r=mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}});
+  assert.equal(r.items.find(i=>i.name==='lightPath').status,'fail');assert.match(r.items.find(i=>i.name==='lightPath').detail,re);
+ }
+ const w=lightWorld([['bin/run.sh','']]);w.prFiles[0].changes=0;w.prFiles[0].additions=0;delete w.prFiles[0].patch;
+ const r=mergeCheck({...base,reviewed:null,light:true},{runner:runner(w,[]),sleep:()=>{}});
+ assert.equal(r.items.find(i=>i.name==='lightPath').status,'fail');assert.match(r.items.find(i=>i.name==='lightPath').detail,/mode/);
 });

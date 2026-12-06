@@ -12,16 +12,17 @@ export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
  ...rx('public API/wire format','api','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
- ...rx('dependencies/lockfiles','(^|/)package\\.json$','lock','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle'),
- ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc'),
- ...rx('hooks/permissions','^\\.claude/','^\\.codex/','^\\.husky/','\\.githooks','settings\\.json$','\\.env'),
- ...rx('agent instruction files','(^|/)AGENTS\\.md$','(^|/)CLAUDE\\.md$','(^|/)GEMINI\\.md$','(^|/)skills/','^\\.agents/','^\\.agent-skill-chain/','^\\.cursor/','\\.mdc$')
+ ...rx('dependencies/lockfiles','(^|/)package\\.json$','lock','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
+ ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc','(^|/)vercel\\.json$','(^|/)netlify\\.toml$','(^|/)fly\\.toml$','(^|/)Procfile','(^|/)wrangler\\.toml$','(^|/)serverless\\.ya?ml$','(^|/)app\\.ya?ml$','\\.platform\\.app'),
+ ...rx('hooks/permissions','^\\.claude/','^\\.codex/','^\\.husky/','\\.githooks','settings\\.json$','\\.env','(^|/)CODEOWNERS$','(^|/)\\.gitattributes$'),
+ ...rx('agent instruction files','(^|/)AGENTS\\.md$','(^|/)CLAUDE\\.md$','(^|/)GEMINI\\.md$','(^|/)skills/','^\\.agents/','^\\.agent-skill-chain/','^\\.cursor/','\\.mdc$','\\.windsurfrules','\\.clinerules','\\.github/copilot-instructions','(^|/)\\.gemini/')
 ];
-const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i];
-const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\]/;
+const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$/i,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]+$|(^|\/)conftest\.py$|(^|\/)(test|spec)_?helper|(^|\/)setup(Tests)?\.[cm]?[jt]s$/];
+const TEST_DECL=/\b(?:it|test|describe|context)\s*\(|\bdef test_|\bfunc Test|@Test\b|#\[test\]/;
+const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\]|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
 const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 const CONFIG_FILE='.agent-skill-chain/light-path.json';
-const DEPLOY=/\b(deploy|release|publish|npm publish|docker push|terraform apply|kubectl apply|gh release)\b/i;
+const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 const isTest=p=>TEST_FILE.some(r=>r.test(p));
 
@@ -44,7 +45,13 @@ export function riskGate(files,config){
   if(!['added','modified'].includes(f.status))reasons.push(`${f.path}: status ${f.status} (only added or modified files)`);
   if(f.binary)reasons.push(`${f.path}: binary file`);
   if(f.submodule)reasons.push(`${f.path}: submodule`);
-  if(isTest(f.path)&&(f.addedLines??[]).some(l=>SKIP.test(l)))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(f.modeChange)reasons.push(`${f.path}: file mode change`);
+  if(f.symlink)reasons.push(`${f.path}: symlink`);
+  if((f.addedLines??[]).some(l=>SKIP.test(l)))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(isTest(f.path)){
+   if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
+   if((f.removedLines??[]).some(l=>TEST_DECL.test(l)))reasons.push(`${f.path}: removes a test declaration`);
+  }
   const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
@@ -55,8 +62,10 @@ export function riskGate(files,config){
 }
 
 /** Workflows (as {name,text}) that run on push and look like deploy or release: such a merge ships the change. */
+const MERGE_TRIGGER=/^\s*(?:push|workflow_run|release)\s*:|\bon\s*:\s*(?:push|workflow_run|release)\b|\bon\s*:\s*\[[^\]]*\b(?:push|workflow_run|release)\b|^\s*-\s*(?:push|workflow_run|release)\s*$/m;
 export function deployWorkflows(entries){
- return entries.filter(({text})=>(/^\s*push\s*:/m.test(text)||/\bon\s*:\s*push\b/.test(text)||/\bon\s*:\s*\[[^\]]*\bpush\b/.test(text)||/^\s*-\s*push\s*$/m.test(text))&&DEPLOY.test(text)).map(e=>e.name);
+ // Merge-triggered: push, workflow_run, release, or a pull_request(_target) that reacts to `closed` (over-inclusive on purpose).
+ return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
 function git(cwd,args,raw=false){
@@ -73,7 +82,7 @@ export function localFiles(worktree,base){
  const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,'HEAD']).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
-  files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,addedLines:[]});
+  files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
  const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,'HEAD']).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
@@ -82,11 +91,18 @@ export function localFiles(worktree,base){
   const f=files.get(path);if(!f)continue;
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--raw','-z',mb,'HEAD']).split('\0');
- for(let i=0;i<raw.length&&raw[i];i+=2){const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(m&&f&&(m[1]==='160000'||m[2]==='160000'))f.submodule=true;}
+ // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
+ const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,'HEAD']).split('\0');
+ for(let i=0;i<raw.length&&raw[i];i+=2){
+  const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
+  if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
+  if(m[1]==='120000'||m[2]==='120000')f.symlink=true;
+  if(m[1]!==m[2]&&m[1]!=='000000'&&m[2]!=='000000')f.modeChange=true;
+ }
  for(const f of files.values()){
   if(f.binary||f.submodule||f.status==='removed')continue;
-  f.addedLines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',f.path]).split('\n').filter(l=>l.startsWith('+')&&!l.startsWith('+++')).map(l=>l.slice(1));
+  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',f.path]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
  }
  return [...files.values()];
 }
@@ -98,10 +114,15 @@ export function localConfig(worktree,base){
  try{const c=JSON.parse(r.out);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
 }
 
+/** Reasons for the base's workflows that deploy on merge; a workflow that cannot be read counts as a deploy (fail closed). */
 function localDeployWorkflows(wt,base){
- const l=git(wt,['ls-tree','--name-only',base,'.github/workflows/']);
- if(!l.ok)return [];
- return deployWorkflows(l.out.split('\n').filter(Boolean).map(name=>({name,text:git(wt,['show',`${base}:${name}`]).out??''})));
+ const top=git(wt,['rev-parse','--show-toplevel']);
+ if(!top.ok)return ['.github/workflows: repository top is unreadable (treated as deploy on merge)'];
+ const cwd=top.out.trim(),l=git(cwd,['ls-tree','--full-name','--name-only',base,'--','.github/workflows/']);
+ if(!l.ok)return ['.github/workflows: unreadable at the base (treated as deploy on merge)'];
+ const entries=[],bad=[];
+ for(const name of l.out.split('\n').filter(Boolean)){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
+ return [...bad,...deployWorkflows(entries).map(w=>`${w}: runs on push and deploys or releases (deploy on merge)`)];
 }
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
@@ -112,7 +133,7 @@ export function riskCheck(worktree,base){
   if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
   const files=localFiles(worktree,base),gate=riskGate(files,localConfig(worktree,base));
   Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
-  for(const w of localDeployWorkflows(worktree,base))out.reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+  out.reasons.push(...localDeployWorkflows(worktree,base));
   const cfg=localConfig(worktree,base);
   if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});

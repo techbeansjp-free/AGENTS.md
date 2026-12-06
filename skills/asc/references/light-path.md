@@ -11,12 +11,14 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 ```
 
 - `path`が`light`ならexit 0、`normal`ならexit 2で、`reasons`に理由が並ぶ。
-- 未commitの変更があると`normal`になる。commitしてから実行する。
+- `--base`には、PRのマージ先と同じbranchを、最新に更新してから指定する。
+- 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。
 - 判定に使う設定は、baseの`.agent-skill-chain/light-path.json`である。作業中の変更で有効にすることはできない。
 - 軽い道は、プロジェクトが`{"enabled": true}`で有効にした場合だけ使える。既定では無効である。
-- 主な条件：変更file 3以下、test以外の変更行50以下、削除・rename・binary・submoduleが無い、testのskip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
+- 設定のkey：`enabled`（true）、`testCommand`（argvの配列。shellを通さない）、`maxFiles`（既定3）、`maxLines`（test以外、既定50）、`protectedPaths`（正規表現の配列）、`reviewRequired`（trueで常に通常）、`deployOnMerge`（trueで常に通常）。
+- 主な条件：変更file 3以下、test以外の変更行50以下、削除・rename・binary・submodule・modeの変更・symlinkが無い、testの削除・skip化が無い、保護path（認証・権限・秘密・課金・個人情報、schema・永続化、公開API、依存・lockfile、CI・build・deploy・release、hook・権限の設定、Agentへの指示file、プロジェクトが宣言したpath）に触れない。
 - 文書だけの変更でなければ、設定の`testCommand`を`risk-check`が実行し、終了コード0を求める。
-- mergeでrelease・本番反映が起動する構成では`normal`になる。
+- mergeでrelease・本番反映が起動する構成は`normal`にする。workflowからの検出は推測で、漏れがある。外部サービス（Vercel・Netlify等）の自動反映も見えない。mergeで反映が起動する構成なら、プロジェクトが`deployOnMerge: true`を設定する。
 
 ## Agentが通常の道へ上げる条件
 
@@ -29,10 +31,10 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 ## 省いたときの担保
 
-- 実testと、設定された必須CIの成功を確かめる。
+- 実testと、設定された必須CIの成功を確かめる。mergeの時点では`testCommand`を実行しないため、必須CIにtestを含める。
 - 自己確認をする。差分の各行、データの整合、エラー処理、境界条件を見る。testを足したときは[4つの問い](implementation.md#テストを足すとき)に答える。
 - 自己確認を独立レビューと呼ばない。
-- PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`。digestは`risk-check`の`digest`を使う。
+- PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`。digestは`risk-check`の`digest`を使う。HEADが変わったら`risk-check`をやり直し、`head`・`digest`とPRの行を合わせる。
 - 軽い道では、独立レビューの依頼の準備（`review.md`・`review-request.md`・`host-session.md`）を読まない。
 
 ## merge

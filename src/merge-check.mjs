@@ -211,20 +211,35 @@ function contents(gh,route){try{return gh(['api',route]);}catch(error){if(/404/.
 const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
 
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
-function checkLight(gh,repo,pr,base){
+function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
- const files=pages(gh,`repos/${repo}/pulls/${pr}/files`,d=>d).map(f=>({path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:false,addedLines:String(f.patch??'').split('\n').filter(l=>l.startsWith('+')).map(l=>l.slice(1))}));
+ // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files,
+ // and more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
+ const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
+ if(!Array.isArray(cmp.files)||cmp.files.length>=100)throw Error(`compare ${base}...${head} lists no files or reached the page limit`);
+ // The compare API has no file mode. A change without changed lines (a mode-only change) is not light, and each file
+ // of a small change is read at the HEAD for its type (symlink, submodule) when the list is small enough to be light.
+ const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
+ if(files.length<=3)for(const f of files.filter(f=>f.status!=='removed')){
+  const at=contents(gh,`repos/${repo}/contents/${f.path.split('/').map(encodeURIComponent).join('/')}?ref=${head}`);
+  if(at?.type==='submodule')f.submodule=true;else if(!at||Array.isArray(at)||at.type!=='file')f.symlink=true;
+ }
  let config=null;
  const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
  if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
  const gate=riskGate(files,config),reasons=[...gate.reasons];
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
-  const entries=dir.filter(e=>e.type==='file').map(e=>({name:e.path,text:decode(contents(gh,`repos/${repo}/contents/${e.path}${ref}`)??{})}));
+  const entries=[];
+  for(const e of dir.filter(e=>e.type==='file')){
+   const w=contents(gh,`repos/${repo}/contents/${e.path}${ref}`);
+   // Empty content (a file over 1MB, or gone) cannot be read: treated as a deploy (fail closed).
+   if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
+  }
   for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
  }
- const extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path)};
- return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s), ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
+ const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
@@ -349,7 +364,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  items.push(attempt(light?'lightPath':'reviewedHead',()=>light?checkLight(gh,repo,pr,base):checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
+  items.push(attempt(light?'lightPath':'reviewedHead',()=>light?checkLight(gh,repo,head,base):checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){
