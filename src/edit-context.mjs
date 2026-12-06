@@ -177,10 +177,10 @@ const PROMPT_LIMIT=65536,OCCURRENCE_LIMIT=8,CANDIDATE_LIMIT=8,STATUS_LIMIT=65536
 const sameSeparators=p=>p.replaceAll('\\','/');
 export function requestCandidates(prompt){
  const raw=String(prompt??'').slice(0,PROMPT_LIMIT),text=sameSeparators(raw),found=[];
- const opens=i=>i<0||!/[\w.\/:-]/.test(text[i]);
+ const opens=i=>i<0||!/[\w./:-]/.test(text[i]);
  for(let at=text.lastIndexOf('/request.md'),seen=0;at>=0&&seen<OCCURRENCE_LIMIT;at=at?text.lastIndexOf('/request.md',at-1):-1){
   const end=at+'/request.md'.length;
-  if(/[\w\/-]/.test(text[end]??'')||text[end]==='.'&&/\w/.test(text[end+1]??''))continue;
+  if(/[\w/-]/.test(text[end]??'')||text[end]==='.'&&/\w/.test(text[end+1]??''))continue;
   seen++;
   const line=Math.max(text.lastIndexOf('\n',at)+1,at-PATH_LIMIT);
   for(let p=at,n=0;p>=line&&n<CANDIDATE_LIMIT;p--){

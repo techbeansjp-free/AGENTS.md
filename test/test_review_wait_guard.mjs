@@ -92,7 +92,7 @@ test('the path a parent writes last passes after many earlier mentions; links an
  assert(!requestCandidates('C:/Users/x/out/request.md').includes('/Users/x/out/request.md'),'not without its drive letter');
 });
 
-test('other subagent types, other tools, the switch and broken input give no decision',t=>{
+test('other subagent types, other tools, the switch and broken input give no decision',()=>{
  assert.equal(decide(agent('x',{},'Agent','Explore')),null);
  assert.equal(decide(agent('x',{},'Bash')),null);
  assert.equal(decide({tool_name:'Agent'}),null);assert.equal(decide(null),null);
