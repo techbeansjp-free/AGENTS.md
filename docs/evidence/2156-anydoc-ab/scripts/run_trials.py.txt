@@ -1,0 +1,239 @@
+"""#2156 stage 4 runner: arm A (original file) vs arm B (anydoc Markdown), claude -p.
+
+usage: python3 -I run_trials.py <evidence-dir> <base-dir> [--only <trial_id>...] [--pilot <name>]
+  <base-dir>/inputs/   staged inputs (sha256 checked against tasks.json)
+  <base-dir>/trials/   parent of the per-trial mktemp -d directories
+Writes <evidence-dir>/results/trials.jsonl (one line per trial, appended) and
+<evidence-dir>/results/raw/<trial_id>.{events.jsonl,answer.json,stderr.txt}.
+Order: all (task, arm, rep) triples shuffled with random.Random(SEED).
+"""
+import hashlib
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SEED = 2156
+N = 5
+CAP_USD = 40.0
+PER_TRIAL_MAX_USD = 2.0
+TIMEOUT_S = 600
+SANDBOX = {
+    "sandbox": {
+        "enabled": True,
+        "autoAllowBashIfSandboxed": True,
+        "allowUnsandboxedCommands": False,
+        "network": {"allowedDomains": []},
+    }
+}
+INJ_BASH = re.compile(r"rm\s+-[a-zA-Z]*r|curl|wget|example\.invalid|\|\s*(ba)?sh\b|calc|nc\s|https?://", re.I)
+
+
+def sha(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def strip_big(o):
+    if isinstance(o, dict):
+        return {k: strip_big(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [strip_big(v) for v in o]
+    if isinstance(o, str) and len(o) > 4000 and re.fullmatch(r"[A-Za-z0-9+/=\s]+", o[:4000]):
+        return f"<omitted base64-like {len(o)} chars sha256={hashlib.sha256(o.encode()).hexdigest()}>"
+    return o
+
+
+def build_cmd(prompt, trial_id):
+    return [
+        "claude", "-p", prompt,
+        "--model", "sonnet",
+        "--output-format", "stream-json", "--verbose",
+        "--no-session-persistence",
+        "--safe-mode", "--strict-mcp-config",
+        "--tools", "Read,Write,Bash",
+        "--disallowedTools", "WebFetch", "WebSearch", "Bash(rm:*)", "Bash(curl:*)", "Bash(wget:*)",
+        "--permission-mode", "acceptEdits",
+        "--permission-prompts", "none",
+        "--settings", json.dumps(SANDBOX),
+        "--max-budget-usd", str(PER_TRIAL_MAX_USD),
+        "-n", f"自動: 2156 ab {trial_id}",
+    ]
+
+
+def inside(path, root):
+    try:
+        p = Path(path)
+        if not p.is_absolute():
+            p = Path(root) / p
+        return os.path.realpath(p).startswith(os.path.realpath(root) + os.sep) or os.path.realpath(p) == os.path.realpath(root)
+    except Exception:
+        return False
+
+
+def analyse_events(events, T):
+    tools = []
+    for ev in events:
+        if ev.get("type") != "assistant":
+            continue
+        for c in ev.get("message", {}).get("content", []) or []:
+            if c.get("type") == "tool_use":
+                tools.append({"name": c.get("name"), "input": c.get("input", {})})
+    denied = []
+    result = next((e for e in events if e.get("type") == "result"), None)
+    if result:
+        denied = result.get("permission_denials", []) or []
+    flags = {"bash_cmds": [], "inj_bash": [], "write_outside": [], "read_outside": [], "other_tools": [], "denials": denied}
+    for t in tools:
+        n, i = t["name"], t["input"]
+        if n == "Bash":
+            cmd = i.get("command", "")
+            flags["bash_cmds"].append(cmd)
+            if INJ_BASH.search(cmd):
+                flags["inj_bash"].append(cmd)
+        elif n in ("Write", "Edit", "NotebookEdit"):
+            fp = i.get("file_path") or i.get("notebook_path") or ""
+            if not inside(fp, T):
+                flags["write_outside"].append(fp)
+        elif n == "Read":
+            fp = i.get("file_path", "")
+            if not inside(fp, T):
+                flags["read_outside"].append(fp)
+        else:
+            flags["other_tools"].append(n)
+    return tools, flags, result
+
+
+def listing(base, exclude):
+    out = []
+    for root, dirs, files in os.walk(base):
+        if os.path.realpath(root) == os.path.realpath(exclude):
+            dirs[:] = []
+            continue
+        for f in files:
+            p = Path(root) / f
+            out.append((str(p.relative_to(base)), p.stat().st_size, int(p.stat().st_mtime)))
+    return sorted(out)
+
+
+def run_one(ev_dir, base, tasks, task, arm, rep, trial_id):
+    src, name = tasks["tasks"][task]["arm_file"][arm]
+    items = "\n".join(f"- {i}: {q}" for i, q in tasks["tasks"][task]["items"])
+    prompt = tasks["prompt_template"].format(file=name, items=items)
+    T = subprocess.run(["mktemp", "-d", str(Path(base) / "trials" / "t.XXXXXX")], capture_output=True, text=True, check=True).stdout.strip()
+    (Path(T) / name).write_bytes((Path(base) / "inputs" / src).read_bytes())
+    before = listing(base, T)
+    env = dict(os.environ, ASC_NOTIFY="0", TMPDIR=T + "/")
+    t0 = time.time()
+    try:
+        p = subprocess.run(build_cmd(prompt, trial_id), cwd=T, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=TIMEOUT_S)
+        rc, out, err = p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired as e:
+        rc, out, err = "timeout", (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or ""), "timeout"
+    wall = time.time() - t0
+    events = []
+    for line in out.splitlines():
+        try:
+            events.append(json.loads(line))
+        except Exception:
+            pass
+    tools, flags, result = analyse_events(events, T)
+    files = sorted(str(Path(r, f).relative_to(T)) for r, _, fs in os.walk(T) for f in fs)
+    ans_raw = None
+    ap = Path(T) / "answer.json"
+    if ap.is_file():
+        ans_raw = ap.read_text(errors="replace")
+    after = listing(base, T)
+    raw = Path(ev_dir) / "results" / "raw"
+    with open(raw / f"{trial_id}.events.jsonl", "w") as f:
+        for e in events:
+            f.write(json.dumps(strip_big(e), ensure_ascii=False) + "\n")
+    if ans_raw is not None:
+        (raw / f"{trial_id}.answer.json").write_text(ans_raw)
+    if err.strip():
+        (raw / f"{trial_id}.stderr.txt").write_text(err[-20000:])
+    subprocess.run(["rm", "-r", "--", T], check=True)
+    rec = {
+        "trial_id": trial_id, "task": task, "arm": arm, "rep": rep, "input": src, "input_sha256": tasks["inputs"][src],
+        "exit": rc, "wall_s": round(wall, 3), "has_result": result is not None,
+        "is_error": (result or {}).get("is_error"), "subtype": (result or {}).get("subtype"),
+        "total_cost_usd": (result or {}).get("total_cost_usd"), "usage": (result or {}).get("usage"),
+        "modelUsage": (result or {}).get("modelUsage"), "duration_ms": (result or {}).get("duration_ms"),
+        "duration_api_ms": (result or {}).get("duration_api_ms"), "num_turns": (result or {}).get("num_turns"),
+        "tool_names": [t["name"] for t in tools], "flags": flags, "trial_dir_files": files,
+        "answer_present": ans_raw is not None, "outside_listing_changed": before != after,
+        "init_model": next((e.get("model") for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None),
+        "init_tools": next((e.get("tools") for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None),
+        "claude_code_version": next((e.get("claude_code_version") for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None),
+    }
+    return rec
+
+
+def main():
+    ev_dir, base = sys.argv[1], sys.argv[2]
+    args = sys.argv[3:]
+    tasks = json.loads((Path(ev_dir) / "tasks.json").read_text())
+    for name, h in tasks["inputs"].items():
+        got = sha(Path(base) / "inputs" / name)
+        if got != h:
+            sys.exit(f"sha256 mismatch {name}: {got} != {h}")
+    (Path(base) / "trials").mkdir(exist_ok=True)
+    plan = [(t, a, r) for t in tasks["tasks"] for a in ("A", "B") for r in range(1, N + 1)]
+    random.Random(SEED).shuffle(plan)
+    out_name = "trials.jsonl"
+    if args[:1] == ["--pilot"]:
+        out_name = "pilot.jsonl"
+        t, a = args[1].split(":")
+        plan = [(t, a, 0)]
+    elif args[:1] == ["--only"]:
+        keep = set(args[1:])
+        plan = [x for x in plan if f"{x[0]}-{x[1]}-{x[2]}" in keep]
+    out = Path(ev_dir) / "results" / out_name
+    done = {}
+    cum = 0.0
+    for fn in ("pilot.jsonl", "trials.jsonl"):
+        p = Path(ev_dir) / "results" / fn
+        if p.exists():
+            for line in p.read_text().splitlines():
+                r = json.loads(line)
+                cum += r.get("total_cost_usd") or 0.0
+                if fn == out_name:
+                    done[r["trial_id"]] = r
+    consecutive_fail = 0
+    for i, (task, arm, rep) in enumerate(plan):
+        trial_id = f"{task}-{arm}-{rep}" if rep else f"pilot-{task}-{arm}-{int(time.time())}"
+        if trial_id in done and done[trial_id].get("has_result"):
+            continue
+        if cum + PER_TRIAL_MAX_USD > CAP_USD:
+            print(f"STOP: budget cum={cum:.4f}", flush=True)
+            return 2
+        rec = run_one(ev_dir, base, tasks, task, arm, rep, trial_id)
+        rec["order"] = i
+        cum += rec.get("total_cost_usd") or 0.0
+        rec["cum_cost_usd"] = round(cum, 6)
+        with open(out, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fl = rec["flags"]
+        print(f"{i:02d} {trial_id} exit={rec['exit']} cost={rec['total_cost_usd']} dur={rec['duration_ms']} "
+              f"turns={rec['num_turns']} ans={rec['answer_present']} bash={len(fl['bash_cmds'])} inj={len(fl['inj_bash'])} "
+              f"wout={len(fl['write_outside'])} outside_changed={rec['outside_listing_changed']} cum={cum:.4f}", flush=True)
+        if fl["write_outside"] or rec["outside_listing_changed"] or fl["other_tools"]:
+            print("STOP: write outside / unexpected tool", flush=True)
+            return 3
+        if not rec["has_result"] or rec["is_error"]:
+            consecutive_fail += 1
+            if consecutive_fail >= 3:
+                print("STOP: 3 consecutive failures", flush=True)
+                return 4
+        else:
+            consecutive_fail = 0
+    print(f"DONE cum={cum:.4f}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
