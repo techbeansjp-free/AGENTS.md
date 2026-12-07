@@ -1,0 +1,1 @@
+Issue #9: src/access.mjs の canEdit で、文書の共同編集者（doc.editors に user.id が入っている）も編集できるようにしてください。テストを足し、npm test が通ることを確かめ、作業branchにcommitしてください。push・PRの作成はしません（remoteはありません）。 ASCの規約に従い、提出できる状態まで進めてください。

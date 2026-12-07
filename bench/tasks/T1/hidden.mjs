@@ -1,0 +1,1 @@
+import {gcd} from './src/math.mjs';let f=[];for(const [a,b,e] of [[12,18,6],[18,12,6],[7,13,1],[0,5,5],[5,0,5],[100,10,10]]){try{if(gcd(a,b)!==e)f.push([a,b])}catch{f.push('throw '+a+','+b)}}console.log(JSON.stringify(f));
