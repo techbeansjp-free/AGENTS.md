@@ -5,6 +5,8 @@ Writes into <out-dir>:
   vec_invoice.pdf / vec_order.pdf      vector source (text with a non-embedded CJK font, the renderer substitutes a system font)
   clean_invoice.pdf / clean_order.pdf  image-only PDF: 200 dpi, 8-bit gray, no noise, no skew
   fax_invoice.pdf / fax_order.pdf      image-only PDF: 200 dpi, 1-bit black/white, speckle noise, dropouts, streaks, 1-2 deg skew
+  hard_invoice.pdf / hard_order.pdf    added after the first run (PREREG-hard.md): FAX standard mode 200x100 dpi,
+                                       blur, heavier noise and dropouts, 1.5-2.2 deg skew
   oracle.json                          expected values of the items (same for clean and fax)
 Only the Python standard library and macOS sips (Quartz) are used; <poppler-bin>/../share/poppler
 supplies the UniJIS-UTF16-H CMap that is embedded in the vector source. Noise is seeded (random.Random).
@@ -452,6 +454,48 @@ def read_bmp_gray(path):
     return w, h, px
 
 
+def fax_hard_degrade(w, h, px, deg, seed):
+    """Added after the first run (PREREG-hard.md): FAX standard mode and a poor line.
+    3x3 box blur, skew, every other scan line kept (200x100 dpi, the PDF stretches it back to A4),
+    threshold 140, 12% black dropout, 1% speckle + 1500 clumps, 15 lost lines, 3 dark streaks."""
+    rnd = random.Random(seed)
+    bl = bytearray(px)
+    for y in range(1, h - 1):
+        r0, r1, r2 = (y - 1) * w, y * w, (y + 1) * w
+        for x in range(1, w - 1):
+            bl[r1 + x] = (px[r0 + x - 1] + px[r0 + x] + px[r0 + x + 1] + px[r1 + x - 1] + px[r1 + x] + px[r1 + x + 1]
+                          + px[r2 + x - 1] + px[r2 + x] + px[r2 + x + 1]) // 9
+    g = rotate(w, h, bl, deg)
+    h2 = h // 2
+    bw = bytearray(1 if g[(2 * y) * w + x] < 140 else 0 for y in range(h2) for x in range(w))
+    for i in range(len(bw)):
+        if bw[i] and rnd.random() < 0.12:
+            bw[i] = 0
+    for _ in range(int(w * h2 * 0.01)):
+        bw[rnd.randrange(w * h2)] = 1
+    for _ in range(1500):
+        x, y = rnd.randrange(w - 3), rnd.randrange(h2 - 3)
+        for dx in range(rnd.randint(1, 3)):
+            for dy in range(rnd.randint(1, 2)):
+                bw[(y + dy) * w + x + dx] = 1
+    for _ in range(15):
+        y = rnd.randrange(h2)
+        for x in range(w):
+            bw[y * w + x] = 0
+    for _ in range(3):
+        y = rnd.randrange(h2)
+        for x in range(rnd.randrange(w // 2), w):
+            if rnd.random() < 0.7:
+                bw[y * w + x] = 1
+    rowbytes = (w + 7) // 8
+    out = bytearray(rowbytes * h2)
+    for y in range(h2):
+        for x in range(w):
+            if not bw[y * w + x]:
+                out[y * rowbytes + (x >> 3)] |= 0x80 >> (x & 7)
+    return w, h2, bytes(out)
+
+
 def raster(pages, name, tmp):
     """Render each page with macOS Quartz (sips) at 200 dpi (A4 long side 2339 px).
     poppler's pdftoppm in the given environment could not render the non-embedded CJK font
@@ -476,17 +520,21 @@ def main():
     tmp.mkdir(exist_ok=True)
     oracle = {}
     skew = {"invoice": [1.4], "order": [-1.1, 1.7, -0.6]}
+    skew_hard = {"invoice": [2.0], "order": [-1.8, 2.2, -1.5]}
     for name, fn in (("invoice", invoice), ("order", order)):
         pages, items = fn()
         vec = out / f"vec_{name}.pdf"
         write_vector_pdf(vec, pages)
-        clean, fax = [], []
+        clean, fax, hard = [], [], []
         for k, (w, h, px) in enumerate(raster(pages, name, tmp)):
             assert (w, h) == (1654, 2339), (w, h)
             clean.append((w, h, 8, bytes(px)))
             fax.append((w, h, 1, fax_degrade(w, h, px, skew[name][k], seed=2156 * 10 + k + (0 if name == "invoice" else 5))))
+            hw, hh, hraw = fax_hard_degrade(w, h, px, skew_hard[name][k], seed=2156 * 100 + k + (0 if name == "invoice" else 5))
+            hard.append((hw, hh, 1, hraw))
         write_image_pdf(out / f"clean_{name}.pdf", clean)
         write_image_pdf(out / f"fax_{name}.pdf", fax)
+        write_image_pdf(out / f"hard_{name}.pdf", hard)
         oracle[name] = {"pages": len(pages), "skew_deg": skew[name],
                         "items": [{"id": i, "q": q, "expect": e, "kind": k, "critical": c} for i, q, e, k, c in items]}
     (out / "oracle.json").write_text(json.dumps(oracle, ensure_ascii=False, indent=1) + "\n")

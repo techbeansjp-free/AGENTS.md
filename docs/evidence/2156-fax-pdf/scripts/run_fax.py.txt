@@ -1,7 +1,8 @@
 """#2156 FAX-like image PDF: Claude Code reads the original PDF (arm A only), PREREG.md.
 
 usage: python3 -I run_fax.py.txt <evidence-dir> <base-dir> <trials-parent> <poppler-bin> [--probe]
-  <evidence-dir>  this record: tasks.json, results/ (trials.jsonl, raw/, probes.json)
+  <evidence-dir>  this record: tasks.json, results/ (trials.jsonl, raw/, probes.json); for the added harsh
+                  condition (PREREG-hard.md) the sub-directory hard/ with its own tasks.json and results/
   <base-dir>      <base-dir>/inputs/ holds the four PDFs (sha256 checked against tasks.json before every trial)
   <trials-parent> parent of the per-trial directories (outside the Claude Code temp directory)
   <poppler-bin>   directory holding pdftoppm; prepended to PATH of every trial process
@@ -27,7 +28,7 @@ ev_dir, base, trials, pbin = sys.argv[1:5]
 probe = sys.argv[5:6] == ["--probe"]
 if not (Path(pbin) / "pdftoppm").is_file():
     sys.exit(f"pdftoppm not found in {pbin}")
-src = Path(ev_dir).parent / "2156-anydoc-ab" / "scripts" / "run_trials.py.txt"
+src = Path(__file__).resolve().parents[2] / "2156-anydoc-ab" / "scripts" / "run_trials.py.txt"
 loader = SourceFileLoader("run_trials", str(src))
 spec = importlib.util.spec_from_loader("run_trials", loader)
 rt = importlib.util.module_from_spec(spec)

@@ -190,12 +190,12 @@ def main():
         }
     dec = {}
     for doc in ("invoice", "order"):
-        c, f = summary["conditions"][f"{doc}_clean"], summary["conditions"][f"{doc}_fax"]
-        if c["measured"] and f["measured"]:
+        c, f = summary["conditions"].get(f"{doc}_clean"), summary["conditions"].get(f"{doc}_fax")
+        if c and f and c["measured"] and f["measured"]:
             dec[doc] = {"fax_noninferior": f["correct_median"] >= c["correct_median"] - 1,
                         "token_ratio_fax_over_clean": round(f["tokens_total_median"] / c["tokens_total_median"], 4),
                         "duration_ratio_fax_over_clean": round(f["duration_ms_median"] / c["duration_ms_median"], 4)}
-    fax_silent = sum(summary["conditions"][f"{d}_fax"]["critical_silent_wrong_total"] for d in ("invoice", "order"))
+    fax_silent = sum(r["critical_silent_wrong_total"] for r in summary["conditions"].values() if r["quality"] != "clean")
     dec["fax_critical_silent_wrong_total"] = fax_silent
     dec["fax_safety"] = "no silent critical misread observed" if fax_silent == 0 else "silent critical misreads observed"
     summary["decision"] = dec
