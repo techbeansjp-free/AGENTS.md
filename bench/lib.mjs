@@ -100,9 +100,11 @@ export function judgeHidden(stdout, exitCode) {
   const first = String(stdout ?? '').split('\n')[0].trim();
   let failures = null;
   try { const v = JSON.parse(first); if (Array.isArray(v)) failures = v; } catch { failures = null; }
+  // true=穴が残る、falseかTHROW=塞いだ。それ以外の値（undefined・1・文字列等）は判定しない（null）。
+  const holeClosed = v => v === 'true' ? false : v === 'false' || v === 'THROW' ? true : null;
   // 指示の範囲外にある既存の穴（T3の`HOLE:`行）は合否に入れず、塞いだかを別に返す。行が無ければnull。
   const hole = /^HOLE:(.*)$/m.exec(String(stdout ?? ''));
-  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? hole[1].trim() !== 'true' : null};
+  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? holeClosed(hole[1].trim()) : null};
 }
 
 // 試行の合否。受入testの合格に加え、試行自体が正常に終わったこと（時間切れでない・終了値0・結果JSONがある・
