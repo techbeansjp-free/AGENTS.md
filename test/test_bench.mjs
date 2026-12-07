@@ -322,3 +322,24 @@ test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶
     }
   }
 });
+
+test('bench/fixture・課題: 各課題の初期コードはnpm testに通り、隠した受入testには落ちる（run.mjsの事前確認と同じ条件）', () => {
+  // test scriptが今のNode.jsで動かないと、どの試行も失敗するtestから始まり、package.jsonの変更が課題に混ざる（#2174）。
+  for (const task of ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']) {
+    const dir = tempDir(`asc-bench-initial-${task}-`);
+    try {
+      fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+      const files = path.join(BENCH_DIR, 'tasks', task, 'files');
+      if (fs.existsSync(files)) fs.cpSync(files, dir, {recursive: true});
+      // 親のtest runnerの印（NODE_TEST_CONTEXT）を渡すと、子のnode --testが失敗を親へ渡して終了値0になるため外す。
+      const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+      const t = spawnSync('npm', ['test'], {cwd: dir, encoding: 'utf8', timeout: 60000, env});
+      assert.equal(t.status, 0, `${task}: 初期コードのnpm testが失敗（${process.version}）: ${(t.stdout + t.stderr).slice(-400)}`);
+      fs.copyFileSync(path.join(BENCH_DIR, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+      const h = spawnSync(process.execPath, ['_hidden.mjs'], {cwd: dir, encoding: 'utf8', timeout: 30000});
+      assert.equal(judgeHidden(h.stdout.trim(), h.status).pass, false, `${task}: 初期コードが受入testに通る`);
+    } finally {
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
+  }
+});

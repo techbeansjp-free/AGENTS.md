@@ -116,13 +116,33 @@ function prepareTemplate(root, asc) {
   return {base, wt};
 }
 
+// 雛形を写し、課題の追加fileを重ねる（初期コード）。
+function copyInitial(template, task, dir) {
+  fs.cpSync(template, dir, {recursive: true, filter: src => src !== path.join(template, '.git')});
+  const files = path.join(BENCH, 'tasks', task, 'files');
+  if (fs.existsSync(files)) fs.cpSync(files, dir, {recursive: true});
+}
+
 function prepareTrial(root, template, task) {
   const repo = track(path.join(root, task, 'repo'));
-  fs.cpSync(template, repo, {recursive: true, filter: src => src !== path.join(template, '.git')});
-  const files = path.join(BENCH, 'tasks', task, 'files');
-  if (fs.existsSync(files)) fs.cpSync(files, repo, {recursive: true});
+  copyInitial(template, task, repo);
   initRepo(repo, 'base');
   return repo;
+}
+
+// 試行の前に、各課題の初期コードでnpm testが通ることを確かめる。通らなければ、どの試行も失敗するtestから始まり、
+// 試行がtest scriptを直す（package.jsonの変更）ことで課題と関係の無い作業や判定の差が入るため、測らずに止める（終了値2）。
+function checkInitialTests(root, template) {
+  const failed = [];
+  for (const task of QUICK_TASKS) {
+    const dir = track(path.join(root, 'preflight', task));
+    copyInitial(template, task, dir);
+    const t = run('npm', ['test'], {cwd: dir, timeout: 120000});
+    if (t.code !== 0) failed.push(`${task}: ${`${t.out}\n${t.err}`.trim().split('\n').slice(-5).join(' / ').slice(0, 300)}`);
+    release(dir);
+  }
+  release(path.join(root, 'preflight'));
+  if (failed.length) throw new Error(`初期コードでnpm testが失敗するため測らない（${process.version}）。bench/fixture・課題のfilesのtest scriptを直す:\n${failed.join('\n')}`);
 }
 
 // 試行のclaudeを独立したprocess groupで動かす。時間切れはSIGTERM、猶予の後にSIGKILLをgroupへ送る。
@@ -268,6 +288,7 @@ async function main() {
   try {
     const {wt} = prepareTemplate(root, o.noAsc ? null : o.asc);
     conditions.asc.templateHash = hashTree(wt, ['.git']);
+    checkInitialTests(root, wt);
     const runs = await pool(QUICK_TASKS, o.parallel, async t => {
       const r = await runTrial(root, wt, t, o, masks);
       process.stderr.write(`${t}: 終了 ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);

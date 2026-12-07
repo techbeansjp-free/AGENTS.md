@@ -1,1 +1,1 @@
-{"name":"sample","private":true,"type":"module","scripts":{"test":"node --test test/"}}
+{"name":"sample","private":true,"type":"module","scripts":{"test":"node --test"}}
