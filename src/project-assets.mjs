@@ -23,7 +23,7 @@ export const REVIEW_AGENT_NAME='asc-independent-reviewer',REVIEW_AGENT_PATH=`.cl
 export function reviewAgentBytes(){
  return Buffer.from(`---
 name: ${REVIEW_AGENT_NAME}
-description: ASCの独立レビュー専用。先にhost-session claude-subagentで用意したrequest.mdの絶対pathだけを依頼に書き、run_in_backgroundをfalseにして起動する。
+description: ASCの独立レビュー専用。進行役がASCの手順で依頼したときだけ使う。読取りツールだけで対象と差分を確かめ、指摘を返す。
 tools: Read, Glob, Grep
 ---
 
@@ -36,7 +36,6 @@ ASCの独立Reviewerとして、依頼で示されたfile（request.md）を読�
 }
 // Hashes of every definition a release has distributed. A release that changes reviewAgentBytes adds the previous
 // hash here, or updates stop on an ownership conflict for every user of the earlier definition.
-// #2179: the description names the preparation, so the first launch is not refused by the hook (it is what the parent sees when it picks the agent).
 export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
 export const reviewAgentPreimages=()=>[...new Set([...REVIEW_AGENT_RELEASED_SHA256,hash(reviewAgentBytes())])];
 const hostOwned=name=>hostEntry.test(name)||name===REVIEW_AGENT_PATH;

@@ -339,7 +339,7 @@ test('Claude opt-in registers all distributed canonical Skills without copying H
 
 // Every definition a release distributed stays a preimage; otherwise an update stops on an ownership conflict for its users.
 test('a changed review agent definition keeps every released definition as an owned preimage',()=>{
- const released=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4','dd40cca3ab988826b39c631656227ef1c163b17e454fb04296989370044b4af9'];
+ const released=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
  const current=createHash('sha256').update(reviewAgentBytes()).digest('hex');
  assert(released.includes(current),'The definition bytes changed: add the previous hash to REVIEW_AGENT_RELEASED_SHA256 in src/project-assets.mjs and the new one here');
  for(const sha of released)assert(reviewAgentPreimages().includes(sha),`Released definition ${sha} must stay a preimage`);

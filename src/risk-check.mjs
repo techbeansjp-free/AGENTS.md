@@ -187,7 +187,7 @@ export function riskCheck(worktree,base){
 // by host-session claude-subagent. Named here, after the gate, the step comes before the launch; the hook is unchanged.
 // One line right after path (before the authorization rules, whose long guidance lines pushed it past a `| head -15`).
 export function reviewLaunch(worktree,base){
- const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir <新しいdirectory>`;
- return `独立レビューが要る。経路は${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ に従う（Claude Codeでは\`host-session claude ${args} --model <モデル>\`）。`+
-  'サブエージェントasc-independent-reviewerを使う場合は、先に`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意し、status.jsonのrequestのpathだけを依頼に書いて`run_in_background: false`で起動する（用意していない起動はhookが拒否する）。';
+ const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir <未作成のdirectory>`;
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは、依頼fileを書いて\`host-session claude ${args} --model <モデル>\`を実行し、output-dirのresult.txtを読む。`+
+  'サブエージェントasc-independent-reviewerは、これがstatus.jsonのfailure.causeがunsupported-versionかauthenticationで止まったときだけ使い、`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意してから、status.jsonのrequestのpathだけを依頼に書いて`run_in_background: false`で起動する（用意していない起動はhookが拒否する）。';
 }
