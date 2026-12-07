@@ -73,13 +73,13 @@ CI観測は既定では時間上限を持たず、対象PR・commitに拘束さ�
 
 ### PDF・画像を読ませるとき
 
-PDF化した画像・スキャン・FAXを含むPDFは、事前に文字へ変換した出力ではなく、元のPDFをAgentに読ませます。Claude Code（sonnet）と1〜3ページの合成文書での測定では、次の結果でした。PNG・JPGを直接読ませる場合、実機のFAX、他のモデルは測っていません。
+PDF化した画像・スキャン・FAXを含むPDFは、事前に文字へ変換した出力ではなく、元のPDFをAgentに読ませます。Claude Code（sonnet）と1〜3ページの合成文書での測定では、次の結果でした。PNG・JPG等の画像fileも、文字に起こしたものではなく元のfileを読ませます。ただし画像fileを直接読ませる場合、実機のFAX、他のモデルは測っていません。
 
 - 文書変換の道具anydoc（v0.2.5）は、画像の中の値（グラフ・貼り付けた表・印影・手書きの追記）を、落としたことを知らせずに落としました。
 - 文字の層をそのまま返す変換（`pdftotext`で代用して測定）は、スキャンPDFに付いたOCRの誤りをそのまま渡し、Agentはその多くを不確かと申告せずに答えました。
 - 元のPDFを読ませると、画像の値も読み、文字の層と画像の食い違いにも気づきました。
 
-popplerの導入は任意ですが、勧めます。popplerが無いと、ReadがPDFをページ指定で読もうとして失敗し、Bashで自作の解読に回ることがあります（文字のPDFの測定で、tokenが約4.5倍、時間が約2.4倍）。入れ方の例はmacOSの`brew install poppler`、Debian・Ubuntuの`sudo apt-get install poppler-utils`です。systemに入れない場合は、condaで新しいdirectoryにconda-forgeの`poppler`を入れ、その`bin`をClaude Codeを起動するshellの`PATH`に足します。依存packageのcommandがsystemのものを覆わないよう、`PATH`の末尾に足すか、`pdftoppm`・`pdftotext`だけをlinkします。入ったかは`pdftoppm -v`で確かめます。測定では、conda-forgeのpoppler 26.12.0を使い捨てのdirectoryに入れて使いました。他の入れ方では確かめていません。この版は日本語の文字データを見つけられず、日本語のfontを埋め込んでいないPDFはページ画像にできませんでした。
+popplerの導入は任意ですが、勧めます。popplerが無いと、ReadがPDFをページ指定で読もうとして失敗し、Bashで自作の解読に回ることがあります（文字のPDFの測定で、tokenが約4.5倍、時間が約2.4倍）。入れ方の例はmacOSの`brew install poppler`、Debian・Ubuntuの`sudo apt-get install poppler-utils`です。systemに入れない場合は、condaで新しいdirectoryにconda-forgeの`poppler`を入れ、その`bin`をClaude Codeを起動するshellの`PATH`に足します。依存packageのcommandがsystemのものを覆わないよう、`PATH`の末尾に足すか、`pdftoppm`・`pdftotext`だけをlinkします。入ったかは`pdftoppm -v`で確かめます。測定では、conda-forgeのpoppler 26.12.0を使い捨てのdirectoryに入れて使いました。他の入れ方では確かめていません。測定の環境では、この版は日本語の文字データを見つけられず、日本語のfontを埋め込んでいないPDFはページ画像にできませんでした。
 
 元のPDFを読ませても、劣化の強いFAXでは、数量・品番の読み違えを不確かと申告しないことがありました。Agentが「検算した」と書いた回答も誤っていました。重要な値（金額・数量・日付・番号）は、Agentの申告に頼らず、利用者の側で回答の外で確かめます。数量×単価＝金額、明細の合計＝小計のような関係は機械で照合し、行ずれのように照合で見つからない誤りは人が確認します。
 
