@@ -152,10 +152,6 @@ test('CLI: the hook denies in its process, and a non-deletion gives exactly the 
  assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
 });
 
-test('#2186: repositoryRoots ends for a cwd that is not a POSIX absolute path (Windows C:\\...) instead of looping',()=>{
- for(const cwd of ['C:\\Users\\me\\proj','C:/Users/me/proj','relative/dir','.'])assert.ok(Array.isArray(repositoryRoots(cwd)),cwd);
-});
-
 test('#2186: outside any Git repository a non-POSIX cwd still ends (a child process, so a loop fails by timeout, not hang)',t=>{
  const dir=tempDir('asc-delete-roots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const mod=new URL('../src/delete-guard.mjs',import.meta.url).href;

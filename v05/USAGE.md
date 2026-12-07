@@ -758,7 +758,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ### 独立レビューのサブエージェントを待たせる
 
-この判定は既定で無効で、`ASC_REVIEW_WAIT=1`（`on`・`true`・`yes`）を置いたときだけ働く（対話sessionのAgentツールには`run_in_background`が無い版があり、既定のままでは独立レビューを起動できなかった。レビュー結果の採用は`host-session claude-subagent --complete`で照合する）。有効にすると同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
+この判定は既定で無効で、`ASC_REVIEW_WAIT=1`（`on`・`true`・`yes`）を置いたときだけ働く（対話sessionのAgentツールには`run_in_background`が無い版があり、既定のままでは独立レビューを起動できなかった。レビュー結果の採用は`host-session claude-subagent --complete`で照合する）。Agentツールに`run_in_background`が無い版（対話session等）では、有効にすると独立レビューのサブエージェントを起動できなくなる（拒否の条件を満たす手段が無い）。そのときは`ASC_REVIEW_WAIT`を`0`にするか未設定にする。有効にすると同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
 - `run_in_background: false`が無い。背景で起動すると、`claude -p`等の非対話の実行は、結果を待たずに終わる（実Hostの計測では、提出まで進めた9回すべてで、レビューの結果が回収されなかった）。
 - 依頼に、`host-session claude-subagent`で準備した`request.md`（同じdirectoryの`status.json`が`status: prepared`）の絶対pathが無い。
 
