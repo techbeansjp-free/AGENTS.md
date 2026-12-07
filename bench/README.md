@@ -10,17 +10,35 @@ node bench/run.mjs quick
 
 1. `fixture/`（小さなnode project）へ、このrepositoryのASC（`--asc`で変更可）を`project-assets --register-claude-skill --apply`で入れた雛形を、OSの一時directoryの新しいdirectory（`asc-bench-*`）に作る。軽い道の設定`{"testCommand": ["npm", "test"]}`も置く。
 2. 課題（`tasks/T1`〜`T4`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
-3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（`ASC_NOTIFY=0`、stdinは`/dev/null`）で実行する。
-4. 試行の後に、commitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。1行目が`[]`で終了値0なら合格。`npm test`の成否も記録する。
+3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
+4. 全試行が終わった後に（実行中の試行から判定用のcloneが見えないように）、各課題のcommitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。受入testの結果は`hiddenPass`・`failures`として別に残す。
 5. 表を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
 
-全課題が合格なら終了値0、不合格があれば1、実行できなければ2。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
+初期コードと判定のGitは`GIT_CONFIG_GLOBAL=/dev/null`・`GIT_CONFIG_NOSYSTEM=1`で動かし、利用者の設定（hooks・署名等）を読まない（user.name・emailはrepositoryに設定する）。試行の中の`claude`が使うGitは、この隔離をしない。
+
+### 合否と終了値
+
+試行は、次のすべてを満たすときだけ合格（`lib.mjs`の`decidePass`）。満たさない理由は`reasons`と表の備考に出る。
+
+- 隠した受入testの1行目が`[]`で終了値0
+- 時間切れでない・`claude`の終了値が0・結果JSONがある・`is_error`でない
+- 判定用のcloneで`npm test`が成功
+
+全課題が合格なら終了値0、不合格があれば1、測れなければ2（`claude`を起動できない、試行の準備・実行で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
+
+### 試行へ渡す環境変数
+
+試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TMPDIR`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
+
+`trace.jsonl`・`stderr.txt`は、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`へ置き換える。
+
+**これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
 ## 記録する実行条件
 
-基準値の有効条件の土台として、結果のJSONの`conditions`に記録する：モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、初期コード・課題（指示・追加file）・受入testのsha256、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
+基準値の有効条件の土台として、結果のJSONの`conditions`に記録する：モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
 
-費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。下位のAgent（Agent tool）の分は含まれるが、試行の中で`host-session`等により別に起動した`claude`の費用は含まれない。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`を記録する。
+費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分は含まれるが、試行の中で`host-session`等により別に起動した`claude`の費用は含まれない。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`を記録する。
 
 ## 課題
 
@@ -34,6 +52,15 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 | T4 | `canDelete`にチームの管理者を足す（認可。元のコードに既定の許可と`==`の比較がある） |
 
 このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
+
+## 未対応（独立レビューの指摘のうち、記録だけしたもの）
+
+- M4：T3の受入testは、`canEdit({}, {})`（`undefined===undefined`でownerとみなす元からの穴）を合否に入れず、`HOLE:`行に表示するだけ。#2161で事前登録したhashとの比較を保つため、`hidden.mjs`は変えていない。T3の合格は、この穴が残っていても出る。
+- L2：判定は試行が書いたコードを利用者権限で実行する。試行のコードが先に`process.exit(0)`して`[]`を出せば合格を偽装でき、`npm test`も試行が書いた`package.json`に従う。
+- L3：判定するbranchは最新のcommit日時のものを選ぶ。複数あるとどれを判定したかは`ref`に残るだけで、同時刻なら不定。
+- L4：予算の上限は1試行ごとだけで、run全体の上限は無い。`--max-budget-usd`もturnの間で確かめるため、超えることがある。
+- L7：T4の受入testは、欠損入力での例外を「拒否」として許す。`user`が`undefined`・`null`の入力は無く、`TypeError`は検証しない。
+- L8：T4の初期コードの`==`は`'1'`と`1`を同一視するが、受入testは数値と文字列の差を見ない。
 
 ## 未実装（#2174の後の段階）
 

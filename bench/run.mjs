@@ -6,11 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {hashTree, judgeHidden, pool, renderTable, sha256, summarizeTrace, totals} from './lib.mjs';
+import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, pool, renderTable, sha256, summarizeTrace, totals, trialEnv} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4'];
 const MAX_PARALLEL = 4;
+const KILL_GRACE_MS = 10000;
+// 初期コード・判定のGitは利用者のグローバル・システムの設定（hooks・署名等）を読まない。
+const GIT_ENV = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
 
 function parseArgs(argv) {
   const [mode, ...rest] = argv;
@@ -35,11 +38,14 @@ function parseArgs(argv) {
 }
 
 const run = (cmd, args, opts = {}) => {
-  const p = spawnSync(cmd, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, ...opts});
+  const p = spawnSync(cmd, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, maxBuffer: 64 * 1024 * 1024, ...opts});
   return {code: p.status, out: (p.stdout || '').trim(), err: (p.stderr || '').trim()};
 };
 const must = (cmd, args, opts) => { const r = run(cmd, args, opts); if (r.code !== 0) throw new Error(`${cmd} ${args.join(' ')} が失敗: ${r.err.slice(0, 500)}`); return r.out; };
-const git = (dir, ...args) => must('git', ['-C', dir, ...args]);
+const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
+
+// 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
+const state = {root: null, keep: false, created: [], children: new Set()};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -48,8 +54,32 @@ function removeCreated(root, target) {
   fs.rmSync(target, {recursive: true, force: true});
 }
 
+function track(target) { state.created.push(target); return target; }
+function release(target) {
+  state.created = state.created.filter(t => t !== target);
+  if (!state.keep) removeCreated(state.root, target);
+}
+function cleanupAll() {
+  if (state.keep || !state.root) return;
+  for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+  state.created = [];
+}
+
+// process groupごと止める（孫プロセスを残さない）。既に居なければ何もしない。
+function killGroup(pid, signal) {
+  if (!pid) return;
+  try { process.kill(-pid, signal); } catch { /* ESRCH: 既に終了 */ }
+}
+
+function onSignal(signal) {
+  process.stderr.write(`\n${signal}を受けたので、試行を止めて後始末する\n`);
+  for (const pid of state.children) killGroup(pid, 'SIGKILL');
+  cleanupAll();
+  process.exit(signal === 'SIGINT' ? 130 : 143);
+}
+
 function initRepo(dir, message) {
-  must('git', ['init', '-q', '-b', 'main', dir]);
+  must('git', ['init', '-q', '-b', 'main', dir], {env: GIT_ENV});
   git(dir, 'config', 'user.name', 'bench');
   git(dir, 'config', 'user.email', 'bench@example.invalid');
   git(dir, 'add', '-A');
@@ -58,20 +88,20 @@ function initRepo(dir, message) {
 
 // 初期コードへ配布ASCを入れた雛形を1つ作る（project-assetsはworktreeを求めるため、worktreeで入れる）。
 function prepareTemplate(root, asc) {
-  const base = path.join(root, 'base');
+  const base = track(path.join(root, 'base'));
   fs.cpSync(path.join(BENCH, 'fixture'), base, {recursive: true});
   fs.writeFileSync(path.join(base, '.gitignore'), '.worktrees/\n');
   initRepo(base, 'base');
-  const wt = path.join(root, 'template');
+  const wt = track(path.join(root, 'template'));
   git(base, 'worktree', 'add', '-q', wt, '-b', 'install');
-  must('node', [path.join(asc, 'bin', 'asc-v05.mjs'), 'project-assets', wt, '--register-claude-skill', '--apply']);
+  must('node', [path.join(asc, 'bin', 'asc-v05.mjs'), 'project-assets', wt, '--register-claude-skill', '--apply'], {env: GIT_ENV});
   // 軽い道の設定（testを持つ普通の利用者を想定。#2161と同じ）
   fs.writeFileSync(path.join(wt, '.agent-skill-chain', 'light-path.json'), '{"testCommand": ["npm", "test"]}\n');
   return {base, wt};
 }
 
 function prepareTrial(root, template, task) {
-  const repo = path.join(root, task, 'repo');
+  const repo = track(path.join(root, task, 'repo'));
   fs.cpSync(template, repo, {recursive: true, filter: src => src !== path.join(template, '.git')});
   const files = path.join(BENCH, 'tasks', task, 'files');
   if (fs.existsSync(files)) fs.cpSync(files, repo, {recursive: true});
@@ -79,18 +109,40 @@ function prepareTrial(root, template, task) {
   return repo;
 }
 
-function runClaude(repo, prompt, o, tracePath, errPath) {
+// 試行のclaudeを独立したprocess groupで動かす。時間切れはSIGTERM、猶予の後にSIGKILLをgroupへ送る。
+// stdout・stderrは、作業領域と$HOMEのpathを伏せてから書く。
+function runClaude(repo, prompt, o, tracePath, errPath, masks) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
+    const mo = lineMasker(t => fs.writeSync(out, t), masks), me = lineMasker(t => fs.writeSync(err, t), masks);
     const args = ['-p', prompt, '--no-session-persistence', '--model', o.model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
       '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(o.budgetUsd)];
     const start = Date.now();
-    const child = spawn('claude', args, {cwd: repo, stdio: ['ignore', out, err], env: {...process.env, ASC_NOTIFY: '0'}});
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, o.timeoutSec * 1000);
-    const done = code => { clearTimeout(timer); fs.closeSync(out); fs.closeSync(err); resolve({exitCode: code, timedOut, wallMs: Date.now() - start}); };
-    child.on('error', () => done(null));
-    child.on('close', code => done(code));
+    let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
+    const child = spawn('claude', args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: trialEnv(process.env), detached: true});
+    if (child.pid) state.children.add(child.pid);
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+    child.stdout.on('data', c => mo.push(c));
+    child.stderr.on('data', c => me.push(c));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child.pid, 'SIGTERM');
+      killTimer = setTimeout(() => killGroup(child.pid, 'SIGKILL'), KILL_GRACE_MS);
+    }, o.timeoutSec * 1000);
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer); clearTimeout(killTimer);
+      killGroup(child.pid, 'SIGKILL');
+      state.children.delete(child.pid);
+      mo.end(); me.end();
+      fs.closeSync(out); fs.closeSync(err);
+      resolve({exitCode, timedOut, startFailed, wallMs: Date.now() - start});
+    };
+    child.on('error', e => { startFailed = true; me.push(`claudeを起動できない: ${e.code ?? e.message}\n`); done(); });
+    // 本体が終わったら、stdoutを握ったまま残る孫プロセスも止める（closeを待ち続けない）。
+    child.on('exit', code => { exitCode = code; killGroup(child.pid, 'SIGKILL'); });
+    child.on('close', () => done());
   });
 }
 
@@ -104,34 +156,50 @@ function pickRef(repo) {
   return 'main';
 }
 
-// 試行の終わった後に、判定用のcloneへ隠した受入testを置いて実行する（試行の環境には置かない）。
+// 全試行の終わった後に、判定用のcloneへ隠した受入testを置いて実行する（試行の環境・実行中には置かない）。
 function judge(root, task, repo) {
   const ref = pickRef(repo);
-  const dir = path.join(root, task, 'judge');
-  must('git', ['clone', '-q', repo, dir]);
+  const dir = track(path.join(root, task, 'judge'));
+  must('git', ['clone', '-q', repo, dir], {env: GIT_ENV});
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
   fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000});
-  return {ref, ...judgeHidden(h.out, h.code), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
+  const hj = judgeHidden(h.out, h.code);
+  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
 
-async function trial(root, template, task, o) {
-  const dir = path.join(root, task);
-  fs.mkdirSync(dir);
-  const repo = prepareTrial(root, template, task);
-  const tracePath = path.join(dir, 'trace.jsonl'), errPath = path.join(dir, 'stderr.txt');
-  let exec = {exitCode: null, timedOut: false, wallMs: null};
-  if (!o.skipClaude) exec = await runClaude(repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath);
-  const s = o.skipClaude ? summarizeTrace('') : summarizeTrace(fs.readFileSync(tracePath, 'utf8'));
-  let j;
-  try { j = judge(root, task, repo); } catch (e) { j = {ref: null, pass: false, failures: null, hiddenOutput: String(e.message).slice(0, 500), npmTestPass: false}; }
-  const notes = [];
-  if (!o.skipClaude && !s.hasResult) notes.push('結果JSONなし');
-  if (s.isError) notes.push(`error:${s.subtype}`);
-  if (exec.timedOut) notes.push('時間切れ');
-  if (!j.npmTestPass) notes.push('npm test失敗');
-  return {task, ...exec, ...s, ...j, note: notes.join(' ')};
+// 試行（claudeの実行まで）。例外はその課題の失敗として記録し、他の課題は続ける。
+async function runTrial(root, template, task, o, masks) {
+  const r = {task, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
+  try {
+    const dir = path.join(root, task);
+    fs.mkdirSync(dir);
+    r.repo = prepareTrial(root, template, task);
+    const tracePath = path.join(dir, 'trace.jsonl'), errPath = path.join(dir, 'stderr.txt');
+    if (!o.skipClaude) {
+      Object.assign(r, await runClaude(r.repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks));
+      Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
+    }
+  } catch (e) {
+    r.harnessError = String(e?.message ?? e).slice(0, 500);
+  }
+  return r;
+}
+
+// 判定と合否。判定の例外も記録し、試行のrepositoryと判定用cloneは必ず消す（--keepを除く）。
+function judgeTrial(root, r) {
+  let j = {ref: null, hiddenPass: false, failures: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
+  try {
+    if (r.repo && !r.harnessError) { const {dir, ...rest} = judge(root, r.task, r.repo); j = {...j, ...rest}; }
+  } catch (e) {
+    j.judgeError = String(e?.message ?? e).slice(0, 500);
+  } finally {
+    for (const d of [path.join(root, r.task, 'judge'), r.repo]) if (d) { try { release(d); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+  }
+  const {repo, ...row} = r;
+  const decision = decidePass({...row, ...j});
+  return {...row, ...j, pass: decision.pass, reasons: decision.reasons, note: decision.reasons.join(' ')};
 }
 
 function hashes() {
@@ -143,36 +211,56 @@ function hashes() {
   return {fixture: hashTree(path.join(BENCH, 'fixture')), tasks};
 }
 
+// ASCの未commitの変更（追跡fileの差分と、無視されていない未追跡file）のhash。
+function uncommittedHash(asc) {
+  const diff = must('git', ['-C', asc, 'diff', 'HEAD', '--binary']);
+  const untracked = must('git', ['-C', asc, 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+  return sha256(`${sha256(diff)}\n${hashEntries(untracked.map(f => [f, fs.readFileSync(path.join(asc, f))]))}`);
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
+  state.keep = o.keep;
+  const claudeVersion = run('claude', ['--version']).out || null;
+  if (!o.skipClaude && !claudeVersion) throw new Error('claudeを起動できないため測れない');
+  const dirty = run('git', ['-C', o.asc, 'status', '--porcelain']).out !== '';
   const conditions = {
     benchmark: 'quick', model: o.model, permissionMode: 'bypassPermissions', settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
-    claudeVersion: run('claude', ['--version']).out || null,
-    asc: {commit: run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null, dirty: run('git', ['-C', o.asc, 'status', '--porcelain']).out !== ''},
+    claudeVersion,
+    asc: {commit: run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null, dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, templateHash: null},
+    env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env)).sort()},
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
     hashes: hashes(), skipClaude: o.skipClaude,
   };
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
+  const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+  const masks = [[fs.realpathSync(root), '<root>'], [root, '<root>'], [os.homedir(), '<home>']];
+  try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
-  const {base, wt} = prepareTemplate(root, o.asc);
-  const rows = await pool(QUICK_TASKS, o.parallel, async t => {
-    const r = await trial(root, wt, t, o);
-    process.stderr.write(`${t}: ${r.pass ? '合格' : '不合格'} ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);
-    return r;
-  });
+  let rows;
+  try {
+    const {wt} = prepareTemplate(root, o.asc);
+    conditions.asc.templateHash = hashTree(wt, ['.git']);
+    const runs = await pool(QUICK_TASKS, o.parallel, async t => {
+      const r = await runTrial(root, wt, t, o, masks);
+      process.stderr.write(`${t}: 終了 ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);
+      return r;
+    });
+    rows = runs.map(r => judgeTrial(root, r));
+  } finally {
+    cleanupAll();
+  }
   const runWallMs = Date.now() - started;
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
-  if (!o.keep) {
-    for (const t of QUICK_TASKS) for (const d of ['repo', 'judge']) removeCreated(root, path.join(root, t, d));
-    removeCreated(root, wt); removeCreated(root, base);
-  }
-  const result = {schema: 'asc-bench-quick/v1', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
+  const result = {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
   const outPath = o.out ?? path.join(root, 'result.json');
   fs.writeFileSync(outPath, JSON.stringify(result, null, 1) + '\n');
   console.log(renderTable(rows, runWallMs));
   console.log(`\nJSON: ${outPath}`);
-  process.exitCode = rows.every(r => r.pass) ? 0 : 1;
+  const unmeasurable = rows.some(r => r.startFailed || r.harnessError);
+  process.exitCode = unmeasurable ? 2 : rows.every(r => r.pass) ? 0 : 1;
 }
 
 main().catch(e => { console.error(String(e?.message ?? e)); process.exitCode = 2; });
