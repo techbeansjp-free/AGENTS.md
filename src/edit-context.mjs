@@ -164,8 +164,8 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
 // (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
-const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。';
-const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
+const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。Agentツールに`run_in_background`が無い版（対話session等）ではこの条件を満たせず起動できない。その場合は設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え、レビューは`host-session claude`で行う。';
+const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'`run_in_background`がある版では、同じ依頼文のまま`run_in_background: false`を付けて起動し直す。';
 const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
@@ -222,7 +222,7 @@ export function reviewWaitDecision(input,options={}){
  const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
  if(foreground&&prepared)return null;
  if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
- return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
+ return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
 }
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
@@ -232,6 +232,9 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
+ // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
+ // a wrong stop there leaves the user unable to implement at all.
+ if(EDIT_TOOLS.has(input?.tool_name))return null;
  const asks=[];
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
@@ -250,7 +253,17 @@ function onceGiven(input,stateDir,mark=true){
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
-const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+// #2186: with the refusal off (the default), a reviewer launched without a prepared request is not stopped; this short note
+// (once per session or subagent) says that its result is no review evidence (`--complete` accepts only a prepared
+// directory, src/host-session.mjs) and how to prepare one. It reaches the model with the subagent's result.
+const REVIEW_UNPREPARED_NOTE=`ASCの案内：このasc-independent-reviewerの起動は、\`host-session claude-subagent\`で用意した依頼（status.jsonがpreparedのrequest.md）を示していないため、結果は\`--complete\`で照合できず、独立レビューの証拠にしない。証拠にするには、依頼fileを書いて\`host-session claude-subagent <worktree> --name '<Issue> 独立レビュー' --diff-base <base> --prompt-file <依頼file> --output-dir <新しいdirectory>\`で用意し（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`）、status.jsonのrequestの絶対pathだけを依頼文に書いて起動し、終わったら\`host-session claude-subagent --complete <directory> --agent-id <agentId>\`を実行する（${REVIEW_DOC}）。`;
+export function reviewUnpreparedGuidance(input,options={}){
+ if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return '';
+ const t=input.tool_input;
+ if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
+ return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
+}
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewUnpreparedGuidance];
 function operationText(input,options,mark=true){
  const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
