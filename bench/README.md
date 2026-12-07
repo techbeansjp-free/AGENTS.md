@@ -12,7 +12,7 @@ node bench/run.mjs quick
 `--no-asc`では、ASCを入れず（`project-assets`も軽い道の設定も無い）同じ初期コードを雛形にする（ASCなしの基準値用。指示文は同じ）。
 2. 課題（`tasks/T1`〜`T6`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
    試行の前に、課題ごとの初期コード（雛形＋`files/`）で`npm test`を実行し、1つでも失敗すれば測らずに終了値2で止める（失敗する課題とtestの出力の末尾を示す）。初期コードのtestが失敗すると、どの試行も壊れたtestから始まり、試行がtest scriptを直す（`package.json`の変更。ASCではrisk-checkが依存の変更とみなし、軽い道を使えない）ため、課題と関係の無い作業が結果に混ざる。`fixture/package.json`のtest scriptは`node --test`（引数なし）とする。`node --test test/`はNode.js 24でdirectoryをfileとして扱い失敗する（#2174の旧い基準値はこの状態で測っていた）。引数なしの`node --test`は、Node.js 24では`.`で始まるdirectory（`.worktrees/`）を探さないが、Node.js 20では`.worktrees/`の中まで探し、試行がrepositoryの直下で`npm test`を実行するとworktreeのtestも動く（どちらも確かめた）。Node.js 22での探索範囲は確かめていない。判定用のcloneには`.worktrees/`が無いため、合否には影響しない。事前確認と判定の`npm test`・受入testには、親が`node --test`のときに入る`NODE_TEST_CONTEXT`を渡さない（渡すと子の失敗が親へ回り、終了値0になる）。
-3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
+3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。本体の`claude`は、実行前に`PATH`から決めた本物の実行fileで起動する（下の「試行の中で起動したclaude」のshimを通さない）。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
 4. 全試行が終わった後に（実行中の試行から判定用のcloneが見えないように）、各課題のcommitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。受入testの結果は`hiddenPass`・`failures`として別に残す。
 5. 表と、保存した基準値（`baselines/*.json`、`--baseline <名前>`で絞る）との比較を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
 
@@ -30,9 +30,20 @@ node bench/run.mjs quick
 
 ### 試行へ渡す環境変数
 
-試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TMPDIR`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
+試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
 
 `trace.jsonl`・`stderr.txt`・結果JSONは、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`、試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数）の値を`<redacted>`へ置き換える。
+
+### 試行の中で起動したclaude（子session）
+
+ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI）が別の`claude -p`として起動することがある。その費用・tokenは試行の本体のtraceに入らないため、数えないとレビューを別sessionで行う試行が安く見える。そこで、試行ごとに作業領域の`<試行>/bin/claude`へshim（Node.jsのscript。shebangは`run.mjs`を実行したNode.js）を作り、試行の`PATH`の先頭に置く。shimは本物の`claude`（shimを足す前に決めたpath）を同じ引数・stdinで起動し、stdout・stderr・終了値をそのまま返し、stdoutの写し（`<試行>/claude-ledger/<id>.out`）と起動の記録（引数（1つ300字まで）・終了値・時間。`<id>.json`、起動の直後と終了時に書く）を残す（`lib.mjs`の`claudeShimSource`）。記録はtraceと同じくpath・秘密を伏せて作業領域に残る。shimを通した`host-session claude`（`--help`の確認・`--output-format json`のレビュー・`--resume`での改名）が成功することを実際に確かめた。
+
+- `-p`・`--print`のある起動を子sessionとし、出力（`--output-format json`の1つのobject、`--verbose`の配列、`stream-json`の行）の結果のeventから費用・token・`duration_api_ms`を取る（`summarizeChildren`）。それ以外の起動（`--help`・`--version`等）は数えるだけ（`otherInvocations`）。
+- 試行の費用・token（`costUsd`・`tokens`）と、API時間（`apiMs`）は本体と子sessionの合計（`withChildren`）。本体だけの値は`top`、子sessionの回数・費用・token・API時間・model・起動ごとの値は`children`に残す。合計（`totals`）・Standardの中央値・基準値との差はこの合計を使う。合否（`decidePass`）には使わない。
+- 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。**`host-session claude`の改名（`--resume … -n '済: …'`）はtext出力で費用を出さないため、host-sessionで命名して独立レビューを行った試行は、常に下限になる**（stdoutを変えないため、shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
+- 子sessionのmodelは`conditions.childModelsObserved`に記録し、比べる条件（`modelsObserved`）に入れない（ASCが選ぶレビューのmodelは比べたい対象のため）。
+- 試行の中のshellの設定（`~/.zshrc`等）が`PATH`の先頭に別の`claude`を足すと、shimを通らず数えられない。shimを通らなかったことは機械では検出しない。
+- 保存した基準値（`baselines/*.json`・`baselines/standard/*.json`）はshimの前に測った。それらの試行のレビューは同じsessionのサブエージェント（Agent tool）で行われ、費用は本体の`modelUsage`に入っているため、子sessionは無く、値はそのまま比べられる（比べる条件は変えていない）。
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
@@ -69,7 +80,7 @@ Node.jsのmajorは比較の条件なので、この基準値と比べるにはNo
 node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--out <file>]
 ```
 
-変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・費用・tokenの中央値と最小〜最大を出す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
+変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
 
 - 測れない試行（起動失敗・実行の例外・判定の例外）は、合格数・合格率・中央値・範囲から除き、課題の備考に件数を出す（警告）。合格数の分母は測れた試行の数で、実行した数と違えば`2/3（実行4）`のように示す。費用・tokenの無い測れた試行は、その指標の中央値から除き、欠測の件数を出す。
 - 中央値は、偶数個なら中央の2つの平均（`lib.mjs`の`stats`・`aggregateStandard`）。
@@ -80,7 +91,7 @@ node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [-
 
 `save-baseline`は結果のschemaを見て、Standardの結果を`baselines/standard/<名前>.json`（`asc-bench-standard-baseline/v1`）に保存する。`--overwrite`・`--allow-incomplete`の意味と、保存しない理由はQuickと同じで（試行は`T1#2`のように課題#回で示す）、加えて測れた試行の無い課題がある結果は、`--allow-incomplete`でも保存しない。基準値には回数（`runs`）、課題ごとの集計（`summary`）、試行ごとの値（回の番号付き）を入れる。
 
-Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・費用・tokenの中央値の差、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出す。測れた試行がN回（`runs`）に満たない課題は中央値の差を出さず（合格率の差は、測れた試行が1回以上あれば出す）、測れない試行が一方にでもあれば全体の時間・費用・tokenの合計の差も出さない（`-`）。
+Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・API時間・費用・tokenの中央値の差（API時間は子sessionの計測より前の基準値には無く`-`）、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出す。測れた試行がN回（`runs`）に満たない課題は中央値の差を出さず（合格率の差は、測れた試行が1回以上あれば出す）、測れない試行が一方にでもあれば全体の時間・費用・tokenの合計の差も出さない（`-`）。
 
 **Quickの基準値（各課題1回）とは比べない。** 1回の値は中央値でも合格率でもなく、N回の中央値と並べると差がばらつきか変化か分からないため。Quickの基準値を`baselines/standard/`へ写して指定しても、`compareStandard`はschemaで見分けて「比べない」と示す。逆にQuickへStandardの基準値を渡すと、schemaの違いとして無効と示す。
 
@@ -101,7 +112,9 @@ ASCありのT3は3回とも既存の穴（`canEdit({}, {})`）も塞ぎ、ASCな
 
 結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
 
-費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分は含まれるが、試行の中で`host-session`等により別に起動した`claude`の費用は含まれない。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`を記録する。
+費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分と、試行の中で起動した`claude`（子session、上の節）の分を含む。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`（本体）、子sessionを足したAPIの時間（`apiMs`）を記録し、表では実時間の隣にAPI時間を出す。
+
+機械の負荷は`conditions.load`に記録する（CPU数、開始時と終了時の`os.loadavg()`、実行中に10秒ごとに見た1分平均の最大）。比べる条件ではない。1分平均がCPU数を超えたら、開始時と表の後に「時間の比較は当てにならない。API時間で比べる」と警告する（#2179の計測では負荷が95〜260で、実時間が歪んだ）。API時間はAPIの応答を待った時間で、機械の負荷の影響は実時間より小さいが、レート制限・APIの混雑の影響は受ける。
 
 ## 課題
 

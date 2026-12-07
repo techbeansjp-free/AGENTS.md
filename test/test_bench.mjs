@@ -7,6 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
+import {claudeShimSource, loadWarnings, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -109,15 +110,15 @@ test('totals・median・renderTable: 合格数と合計を出し、費用・toke
   ];
   const t = totals(rows);
   assert.deepEqual([t.trials, t.passed, t.costUsd, t.tokens, t.wallMsMedian, t.rateLimitWaitMs], [2, 1, 0.2, 100, 40000, 2000]);
-  assert.deepEqual(t.unmeasured, {cost: 1, tokens: 1});
+  assert.deepEqual(t.unmeasured, {cost: 1, tokens: 1, childCost: 0, childTokens: 0});
   assert.deepEqual(t.lowerBound, {cost: true, tokens: true});
   const table = renderTable(rows, 60000);
-  assert.match(table, /\| T1 \| 合格 \| 30 \| 0\.200 \| 100 \| 10 /);
-  assert.match(table, /\| T2 \| 不合格 \| 50 \| - \| - \| - .*結果JSONなし/);
-  assert.match(table, /\| 計 \| 1\/2 \| 全体60 \| ≥0\.200 \| ≥100 \| ≥10 .*費用の欠測1件・tokenの欠測1件（合計は下限）/);
+  assert.match(table, /\| T1 \| 合格 \| 30 \| - \| 0\.200 \| 100 \| 10 /);
+  assert.match(table, /\| T2 \| 不合格 \| 50 \| - \| - \| - \| - .*結果JSONなし/);
+  assert.match(table, /\| 計 \| 1\/2 \| 全体60 \| 中央値- \| ≥0\.200 \| ≥100 \| ≥10 .*費用の欠測1件・tokenの欠測1件（合計は下限）/);
   const full = totals([rows[0]]);
-  assert.deepEqual([full.unmeasured, full.lowerBound], [{cost: 0, tokens: 0}, {cost: false, tokens: false}]);
-  assert.match(renderTable([rows[0]], 1000), /\| 計 \| 1\/1 \| 全体1 \| 0\.200 \| 100 \| 10 /);
+  assert.deepEqual([full.unmeasured, full.lowerBound], [{cost: 0, tokens: 0, childCost: 0, childTokens: 0}, {cost: false, tokens: false}]);
+  assert.match(renderTable([rows[0]], 1000), /\| 計 \| 1\/1 \| 全体1 \| 中央値- \| 0\.200 \| 100 \| 10 /);
 });
 
 test('hashEntries: 名前か内容が変われば変わり、順序に依存しない', () => {
@@ -305,8 +306,8 @@ test('stats・aggregateStandard: 奇数・偶数の中央値、欠測と測れ�
   assert.deepEqual([t2.measured, t2.passRate, t2.wallMs.median], [0, null, null]);
   const table = renderStandardTable([t1, t2], 65000, 4);
   assert.match(table, /各課題4回、全体65s/);
-  assert.match(table, /\| T1 \| 2\/3（実行4） \| 20（10〜30） \| 0\.200（0\.100〜0\.300） \| 200（100〜300） \| 測れない試行1件を除いた・費用の欠測1件・tokenの欠測1件 \|/);
-  assert.match(table, /\| T2 \| 0\/0（実行1） \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
+  assert.match(table, /\| T1 \| 2\/3（実行4） \| 20（10〜30） \| - \| 0\.200（0\.100〜0\.300） \| 200（100〜300） \| - \| 測れない試行1件を除いた・費用の欠測1件・tokenの欠測1件 \|/);
+  assert.match(table, /\| T2 \| 0\/0（実行1） \| - \| - \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
 });
 
 test('standardBaselineProblems・saveStandardBaselineFile: Quickと同じ理由で拒否し、試行を課題#回で示し、回数と集計を保存する', () => {
@@ -346,11 +347,11 @@ test('compareStandard: 条件・回数・課題が一致すれば合格率と中
   const cur = stdRun([...threeEach([40000, 20000, 60000], [0.5, 0.2, 0.4]).map(r => ({...r, pass: true}))]);
   const c = compareStandard(base, cur);
   assert.equal(c.valid, true);
-  assert.deepEqual(c.tasks[0], {task: 'T1', base: {passed: 2, measured: 3}, cur: {passed: 3, measured: 3}, dPassRate: 1 - 2 / 3, dWallMs: 20000, dCostUsd: 0.4 - 0.2, dTokens: 0, warnings: []});
+  assert.deepEqual(c.tasks[0], {task: 'T1', base: {passed: 2, measured: 3}, cur: {passed: 3, measured: 3}, dPassRate: 1 - 2 / 3, dWallMs: 20000, dApiMs: null, dCostUsd: 0.4 - 0.2, dTokens: 0, warnings: []});
   assert.deepEqual([c.total.basePassed, c.total.baseMeasured, c.total.passed, c.total.measured], [4, 6, 6, 6]);
   const text = renderStandardComparison(c);
   assert.match(text, /Standardの基準値「std-no-asc」（ASCなし）との比較（今回はASCあり）：条件は一致/);
-  assert.match(text, /\| T1 \| 2\/3 \| 3\/3 \| \+33pt \| \+20 \| \+0\.200 \| 0 \|/);
+  assert.match(text, /\| T1 \| 2\/3 \| 3\/3 \| \+33pt \| \+20 \| - \| \+0\.200 \| 0 \|/);
   assert.match(text, /\| 計 \| 4\/6 \| 6\/6 \|/);
   // 今回に測れない試行がある課題は中央値の差を出さず、合計の差も出さない（#2174 Standardのレビュー）。
   const partial = stdRun([...threeEach().slice(0, 5), {...threeEach()[5], startFailed: true}]);
@@ -391,7 +392,7 @@ test('compareStandard: 測れない試行は中央値と合格率から除いて
   assert.equal(c.valid, true);
   assert.deepEqual([c.tasks[0].dWallMs, c.tasks[0].dPassRate, c.tasks[0].warnings], [0, 0, ['測れない試行1件を除いた']]);
   assert.deepEqual([c.tasks[1].dWallMs, c.tasks[1].dCostUsd, c.tasks[1].dPassRate], [null, null, null]);
-  assert.match(renderStandardComparison(c), /\| T2 \| 2\/3 \| 0\/0 \| - \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
+  assert.match(renderStandardComparison(c), /\| T2 \| 2\/3 \| 0\/0 \| - \| - \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
   const throwing = {schema: 'asc-bench-standard-baseline/v1', name: 'boom', conditions: cond(), get summary() { throw new Error('壊れた基準値'); }};
   assert.deepEqual([safeCompareStandard(throwing, cur).valid, safeCompareStandard(throwing, cur).error], [false, '壊れた基準値']);
 });
@@ -493,4 +494,101 @@ test('bench/fixture・課題: 各課題の初期コードはnpm testに通り、
       fs.rmSync(dir, {recursive: true, force: true});
     }
   }
+});
+
+// ---- 試行の中で起動したclaude（子session）・一時directory・負荷 ----
+const resultEv = (cost, total = 100, api = 1000) => ({type: 'result', is_error: false, subtype: 'success', total_cost_usd: cost, duration_api_ms: api,
+  modelUsage: {'claude-x': {inputTokens: total, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0}}});
+const rec = (args, stdout, meta = {}) => ({id: 'x', meta: {args, exitCode: 0, signal: null, finished: true, ...meta}, stdout});
+
+test('trialEnv: TMPDIR・TMP・TEMPを試行のdirectoryにし、shimのdirectoryをPATHの先頭に置く', () => {
+  const env = trialEnv({PATH: '/bin', TMPDIR: '/tmp/x/', TMP: '/t', TEMP: '/t'}, {tmpDir: '/r/T1-1/tmp', shimDir: '/r/T1-1/bin'});
+  assert.deepEqual([env.TMPDIR, env.TMP, env.TEMP], ['/r/T1-1/tmp', '/r/T1-1/tmp', '/r/T1-1/tmp']);
+  assert.equal(env.PATH, `/r/T1-1/bin${path.delimiter}/bin`);
+  assert.equal(trialEnv({TMP: '/t'}).TMP, undefined, '指定しなければTMP・TEMPは渡さない（従来どおり）');
+});
+
+test('resultEventOf: json・--verboseの配列・stream-jsonのどれでも結果のeventを取り、textや結果の無い出力はnull', () => {
+  const ev = resultEv(0.1);
+  assert.equal(resultEventOf(JSON.stringify(ev)).total_cost_usd, 0.1);
+  assert.equal(resultEventOf(JSON.stringify([{type: 'system'}, ev])).total_cost_usd, 0.1);
+  assert.equal(resultEventOf(`${JSON.stringify({type: 'assistant'})}\nbroken\n${JSON.stringify(ev)}\n`).total_cost_usd, 0.1);
+  assert.equal(resultEventOf('OK\n'), null);
+  assert.equal(resultEventOf(''), null);
+  assert.equal(resultEventOf(JSON.stringify({type: 'assistant'})), null);
+});
+
+test('summarizeChildren・withChildren: 子sessionの費用・token・API時間を足し、測れない子sessionは0にせず下限と示す', () => {
+  const records = [
+    rec(['--help'], 'usage'),
+    rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000))),
+    rec(['--print', '--output-format', 'stream-json', '--verbose'], JSON.stringify(resultEv(0.02, 50, 1000)) + '\n'),
+  ];
+  const c = summarizeChildren(records);
+  assert.deepEqual([c.sessions, c.otherInvocations, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [2, 1, 0.07, 250, 4000, {cost: 0, tokens: 0, apiMs: 0}]);
+  assert.deepEqual(c.models, ['claude-x']);
+  const top = {costUsd: 0.1, tokens: {input: 10, output: 5, cacheRead: 0, cacheCreation: 0, total: 15}, durationApiMs: 2000};
+  const w = withChildren(top, c);
+  assert.deepEqual([w.costUsd, w.tokens.total, w.tokens.input, w.apiMs, w.costLowerBound, w.tokensLowerBound], [0.17, 265, 260, 6000, false, false]);
+  assert.deepEqual(w.top, {costUsd: 0.1, tokens: 15, durationApiMs: 2000});
+  // text出力（host-sessionの改名）・止められて記録の無い起動・stdoutの無い起動は、費用を0にせず欠測として数える。
+  const missing = summarizeChildren([...records, rec(['-p', '--resume', 's'], 'OK\n'), {id: 'y', meta: null, stdout: ''}]);
+  assert.deepEqual([missing.sessions, missing.costUsd, missing.unmeasured], [4, 0.07, {cost: 2, tokens: 2, apiMs: 2}]);
+  assert.deepEqual(missing.items.map(i => i.format), ['json', 'stream-json', 'text', null]);
+  const lw = withChildren(top, missing);
+  assert.deepEqual([lw.costUsd, lw.costLowerBound, lw.tokensLowerBound, lw.apiLowerBound], [0.17, true, true, true]);
+  assert.equal(withChildren({costUsd: null, tokens: null, durationApiMs: null}, c).costUsd, null, '本体が測れなければ欠測のまま');
+  const none = withChildren(top, summarizeChildren([]));
+  assert.deepEqual([none.costUsd, none.children.sessions, none.costLowerBound], [0.1, 0, false]);
+});
+
+test('totals・aggregateStandard・baselineProblems・renderTable: 子sessionを合計と中央値に入れ、下限の試行は基準値にしない', () => {
+  const top = {costUsd: 0.1, tokens: {input: 10, output: 5, cacheRead: 0, cacheCreation: 0, total: 15}, durationApiMs: 2000};
+  const ok = withChildren(top, summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000)))]));
+  const lower = withChildren(top, summarizeChildren([rec(['-p'], 'OK\n')]));
+  const row = (run, w) => ({task: 'T1', run, pass: true, wallMs: 10000 * run, numTurns: 1, waits: {rateLimitWaitMs: 0}, exitCode: 0, ...w});
+  const rows = [row(1, ok), row(2, lower)];
+  const t = totals(rows);
+  assert.deepEqual([t.costUsd, t.tokens, t.unmeasured.childCost, t.lowerBound.cost, t.children.sessions, t.children.costUsd, t.apiMsMedian], [0.25, 230, 1, true, 2, 0.05, 3500]);
+  const [s] = aggregateStandard(rows, ['T1']);
+  assert.deepEqual([s.costUsd.median, s.apiMs.median, s.lowerBound, s.children.sessions, s.children.trialsWith], [0.125, 3500, {cost: 1, tokens: 1, apiMs: 1}, 2, 2]);
+  assert.match(renderStandardTable([s], 30000, 2), /\| T1 \| 2\/2 \| 15（10〜20） \| ≥4（2〜5） \| ≥0\.125（0\.100〜0\.150） \| ≥115（15〜215） \| 2回（2試行） 0\.050USD 200tok \| 子sessionの費用の欠測1件（下限）・子sessionのtokenの欠測1件（下限） \|/);
+  assert.match(renderTable(rows, 1000), /\| T1 \| 合格 \| 20 \| ≥2 \| ≥0\.100 \| ≥15 .*\| 1回 ≥0\.000USD 0tok \|/);
+  const result = {schema: STANDARD_SCHEMA, conditions: cond({benchmark: 'standard', runs: 2}), totals: t, summary: [s], trials: rows};
+  assert.ok(standardBaselineProblems(result).some(x => x.startsWith('子sessionの費用・tokenの欠測がある試行（値は下限）: T1#2')));
+  assert.deepEqual(standardBaselineProblems({...result, trials: [rows[0]], totals: totals([rows[0]])}), []);
+  const b = baselineOf({...result, trials: [rows[0]]}, 'n', 'now');
+  assert.deepEqual([b.trials[0].apiMs, b.trials[0].children.sessions, b.trials[0].children.costUsd], [5000, 1, 0.05]);
+});
+
+test('loadWarnings: 1分平均の負荷がCPU数を超えたときだけ、時間の比較が当てにならないと警告する', () => {
+  assert.deepEqual(loadWarnings({cpus: 8, start: [2, 1, 1], end: [7.9, 1, 1], max1m: 7.9}), []);
+  const [w] = loadWarnings({cpus: 8, start: [95, 1, 1], end: [3, 1, 1], max1m: 260});
+  assert.match(w, /開始時95\.0・実行中の最大260\.0）がCPU数8を超えた.*API時間で比べる/);
+  assert.deepEqual(loadWarnings(null), []);
+});
+
+test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
+  const d = tempDir('bench-shim-');
+  try {
+    const real = path.join(d, 'real-claude'), shimDir = path.join(d, 'bin'), ledger = path.join(d, 'ledger');
+    fs.mkdirSync(shimDir); fs.mkdirSync(ledger);
+    // 本物の代わり：引数・stdinを結果のeventに入れて出し、stderrにも書き、終了値3で終わる。
+    fs.writeFileSync(real, `#!${process.execPath}\nlet i='';process.stdin.on('data',c=>i+=c).on('end',()=>{process.stdout.write(JSON.stringify({type:'result',total_cost_usd:0.01,duration_api_ms:5,usage:{input_tokens:1,output_tokens:2},result:process.argv.slice(2).join(' ')+'|'+i})+'\\n');process.stderr.write('E');process.exitCode=3;});\n`, {mode: 0o755});
+    fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
+    fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: real, ledgerDir: ledger}), {mode: 0o755});
+    assert.equal(resolveExecutable('claude', `${shimDir}${path.delimiter}/nonexistent`), path.join(shimDir, 'claude'));
+    assert.equal(resolveExecutable('claude', '/nonexistent'), null);
+    const p = spawnSync('claude', ['-p', '--output-format', 'json'], {input: 'IN', encoding: 'utf8', env: {PATH: `${shimDir}${path.delimiter}${process.env.PATH}`}});
+    assert.equal(p.status, 3);
+    assert.equal(p.stderr, 'E');
+    assert.equal(JSON.parse(p.stdout).result, '-p --output-format json|IN');
+    const records = readLedger(ledger);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].stdout, p.stdout, 'stdoutの写しは渡した出力と同じ');
+    assert.deepEqual([records[0].meta.args, records[0].meta.exitCode, records[0].meta.finished], [['-p', '--output-format', 'json'], 3, true]);
+    const c = summarizeChildren(records);
+    assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs], [1, 0.01, 3, 5]);
+    assert.throws(() => claudeShimSource({node: '/a b/node', realClaude: real, ledgerDir: ledger}), /shebang/);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
