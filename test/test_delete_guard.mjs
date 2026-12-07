@@ -149,3 +149,16 @@ test('CLI: the hook denies in its process, and a non-deletion gives exactly the 
  const plain=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'ls -la'}});
  assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
 });
+
+test('#2186: repositoryRoots ends for a cwd that is not a POSIX absolute path (Windows C:\\...) instead of looping',()=>{
+ for(const cwd of ['C:\\Users\\me\\proj','C:/Users/me/proj','relative/dir','.'])assert.ok(Array.isArray(repositoryRoots(cwd)),cwd);
+});
+
+test('#2186: outside any Git repository a non-POSIX cwd still ends (a child process, so a loop fails by timeout, not hang)',t=>{
+ const dir=tempDir('asc-delete-roots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const mod=new URL('../src/delete-guard.mjs',import.meta.url).href;
+ const code=`import {repositoryRoots} from ${JSON.stringify(mod)};for(const c of ['C:\\\\Users\\\\me\\\\proj','C:/Users/me/proj','relative/dir','.'])process.stdout.write(JSON.stringify(repositoryRoots(c))+'\\n');`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8',timeout:10000});
+ assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
+ assert.deepEqual(r.stdout.trim().split('\n').map(l=>JSON.parse(l)),[[],[],[],[]]);
+});

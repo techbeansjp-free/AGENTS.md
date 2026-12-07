@@ -40,7 +40,9 @@ export function repositoryRoots(cwd){
    if(st.isFile()){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(dir,'.git'),'utf8'));const main=m&&/^(\/.+)\/\.git\/worktrees\/[^/]+$/.exec(P.normalize(m[1]));if(main)roots.push(main[1]);}
    return roots;
   }
-  if(dir==='/')return roots;
+  // #2186: stop where the parent no longer changes. A cwd that is not a POSIX absolute path (Windows C:\...) reaches
+  // '.', whose parent is itself; ending only at '/' looped there until the hook's timeout.
+  if(dir==='/'||P.dirname(dir)===dir)return roots;
  }
 }
 // The context of a decision. options: home, projectDir (CLAUDE_PROJECT_DIR), tempDirs (the OS temp directory), roots.

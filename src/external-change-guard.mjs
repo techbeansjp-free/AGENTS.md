@@ -217,6 +217,8 @@ export function checkExternal(command,ctx,depth=0){
 
 /** Whether an ASC environment switch is turned off: 0, off, false or no, in any case. */
 export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
+// #2186: a refusal that is not a safety rail is opt-in: only 1, on, true or yes turns it on.
+export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
  * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
@@ -286,12 +288,13 @@ const SESSION_REASON={
 };
 /** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
  * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default
- * process.env); ASC_SESSION_NAMING_DENY=0 (or off, false, no) turns it off. */
+ * process.env); off by default since #2186; ASC_SESSION_NAMING_DENY=1 (or on, true, yes) turns it on. */
 export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
- if(switchedOff((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
+ // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
+ if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
  return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
 }

@@ -15,7 +15,8 @@ function prepared(t,status={status:'prepared',request:'self'},write=true,sub='')
  return request;
 }
 const agent=(prompt,extra={},tool='Agent',type='asc-independent-reviewer')=>({session_id:'s',cwd:'/r',tool_name:tool,tool_input:{subagent_type:type,prompt,...extra}});
-const decide=(input,env={})=>reviewWaitDecision(input,{env});
+// The refusal is opt-in since #2186; these tests turn it on unless they pass their own env.
+const decide=(input,env={ASC_REVIEW_WAIT:'1'})=>reviewWaitDecision(input,{env});
 
 test('a reviewer not run in the foreground is refused, Agent and Task alike, with the same prompt kept',t=>{
  const req=prepared(t);
@@ -127,8 +128,14 @@ test('other subagent types, other tools, the switch and broken input give no dec
 test('hook: the decision reaches the output through toolDecision and preToolUse',()=>{
  assert(DECISIONS.includes(reviewWaitDecision));
  const input=agent('x');
- assert.equal(toolDecision(input,{env:{}}).decision,'deny');
- const out=JSON.parse(preToolUse(input,{decision:{env:{}}}));
+ assert.equal(toolDecision(input,{env:{ASC_REVIEW_WAIT:'1'}}).decision,'deny');
+ const out=JSON.parse(preToolUse(input,{decision:{env:{ASC_REVIEW_WAIT:'1'}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
  assert.equal(preToolUse(agent('x',{},'Agent','Explore')),'');
+});
+
+test('#2186: by default the reviewer launch is never refused (interactive sessions cannot set run_in_background)',()=>{
+ for(const input of [{tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'review this'}},{tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:true}},{tool_name:'Task',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}}])
+  assert.equal(reviewWaitDecision(input,{env:{}}),null);
+ for(const v of ['1','on','true','yes'])assert.equal(reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:{ASC_REVIEW_WAIT:v}})?.decision,'deny',v);
 });
