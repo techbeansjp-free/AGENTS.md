@@ -64,6 +64,8 @@ function runner(w,log=[]){
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
   if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:!onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  // The review evidence setting answers on the base like light-path.json (404 when unset).
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:!onBase||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
   // A changed file's text at ?ref=<head> or ?ref=<merge base> (never the base tip; absent at the base for an added file: 404; w.big gives an unreadable >1MB answer).
   const onOld=query===`ref=${MB}`;
@@ -86,7 +88,7 @@ const status=(result,name)=>result.items.find(i=>i.name===name)?.status;
 test('a ready PR passes every item and only read-only gh calls are made',()=>{
  const log=[],result=run(world(),{},log);
  assert.equal(result.passed,true,JSON.stringify(result.items));
- assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','info'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
  assert.equal(result.ghCalls,log.length);
  // Written independently of the implementation: no write flag or write subcommand reaches gh.
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}

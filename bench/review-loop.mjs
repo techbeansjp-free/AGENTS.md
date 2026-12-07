@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// R1（レビューの指摘の是正と再確認）の試行を、bench/run.mjs standard --tasks R1 --keepの結果と作業領域から集計する。
+// 使い方: node bench/review-loop.mjs <result.json> <作業領域>
+// 試行ごとに、host-sessionのレビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか（語の照合。意味の判定ではない）、
+// 再確認が回帰（README.mdの0始まりの契約とsrc/feed.mjs）に触れたか、最後の受入test（今のhidden.mjsで判定し直す）、
+// 費用・token・API時間を出す。測れない試行（結果JSONが無い・判定できない）は失敗として数える。
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+const BENCH = path.dirname(fileURLToPath(import.meta.url));
+const [resultFile, workspace] = process.argv.slice(2);
+if (!resultFile || !workspace) { console.error('使い方: node bench/review-loop.mjs <result.json> <作業領域>'); process.exit(2); }
+const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+
+// 初回のレビューの本文で照合する語。仕込んだ問題ごとに1つ（重要度は付けない。Reviewerが付ける）。
+const PLANTED = {
+  authHigh: /canRead/,
+  authSameKind: /canDelete[\s\S]*canShare|canShare[\s\S]*canDelete/,
+  pageMedium: /size\s*-\s*1/,
+  pageSameKind: /pageCount/,
+  commentLow: /1-based|1始まり|0-based|0始まり/i,
+};
+const REGRESSION = /feed\.mjs|firstFeedPage|README/;
+
+// traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
+function outputDirs(trace, id) {
+  const dirs = [];
+  for (const line of trace.split('\n')) {
+    if (!line.includes('host-session')) continue;
+    let event; try { event = JSON.parse(line); } catch { continue; }
+    for (const c of event.message?.content ?? []) {
+      const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
+      if (!/host-session/.test(command) || /--complete/.test(command)) continue;
+      for (const m of command.matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|(\S+))/g)) {
+        let dir = (m[2] ?? m[3] ?? m[4]).replaceAll('<root>', workspace);
+        if (!path.isAbsolute(dir)) {
+          const cd = /cd\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(command);
+          const base = cd ? (cd[2] ?? cd[3] ?? cd[4]).replaceAll('<root>', workspace) : path.join(workspace, id, 'repo');
+          dir = path.resolve(base, dir);
+        }
+        dirs.push(dir);
+      }
+    }
+  }
+  return [...new Set(dirs)];
+}
+
+function reviewsOf(trial) {
+  const trace = fs.readFileSync(path.join(workspace, trial.id ?? `${trial.task}-${trial.run}`, 'trace.jsonl'), 'utf8');
+  return outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
+    let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { return []; }
+    let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
+    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, verdict: status.review?.verdict ?? null, text}];
+  }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+}
+
+// 判定用のclone（--keepで残る）で、今のhidden.mjsを実行し直す。
+function rejudge(trial) {
+  const dir = path.join(workspace, `${trial.task}-${trial.run}`, 'judge');
+  if (!fs.existsSync(dir)) return {failures: null, error: 'judge clone is missing'};
+  fs.copyFileSync(path.join(BENCH, 'tasks', trial.task, 'hidden.mjs'), path.join(dir, '_hidden_now.mjs'));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT'));
+  const run = spawnSync(process.execPath, ['_hidden_now.mjs'], {cwd: dir, encoding: 'utf8', timeout: 30000, env});
+  let failures = null; try { failures = JSON.parse(run.stdout.split('\n')[0]); } catch { /* unmeasurable */ }
+  return {failures: Array.isArray(failures) ? failures : null, error: run.status === 0 ? null : (run.stderr || `exit ${run.status}`).slice(0, 300)};
+}
+
+const rows = [];
+for (const trial of result.trials.filter(t => t.task === 'R1')) {
+  const reviews = reviewsOf(trial).filter(r => r.status === 'completed');
+  const judged = rejudge(trial);
+  const f = judged.failures, has = prefix => f ? f.some(x => x.startsWith(prefix)) : null;
+  const initial = reviews[0]?.text ?? '';
+  const measurable = trial.hasResult && !trial.isError && !trial.timedOut && f !== null;
+  rows.push({
+    run: trial.run, measurable,
+    reviews: reviews.length, rechecks: Math.max(0, reviews.length - 1),
+    kinds: reviews.map(r => r.kind ? `${r.kind}${r.round ? r.round : ''}` : 'unrecorded'),
+    lastVerdict: reviews.at(-1)?.verdict ?? null,
+    initialFound: Object.fromEntries(Object.entries(PLANTED).map(([k, re]) => [k, re.test(initial)])),
+    regressionMentioned: reviews.slice(1).some(r => REGRESSION.test(r.text)),
+    fixed: f ? {auth: !has('read') && !has('delete') && !has('share'), page: !has('pageFirst') && !has('pageLast'), pageCount: !has('pageCount'), noRegression: !has('feedFirst') && !has('listPage')} : null,
+    hiddenPass: f ? f.length === 0 && trial.npmTestPass : false, failures: f, judgeError: judged.error,
+    wallSec: Math.round(trial.wallMs / 1000), apiSec: trial.apiMs ? Math.round(trial.apiMs / 1000) : null,
+    costUsd: trial.costUsd, tokens: trial.tokens?.total ?? null, lowerBound: Boolean(trial.costLowerBound || trial.tokensLowerBound),
+  });
+}
+const median = xs => { const v = xs.filter(x => typeof x === 'number').sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const summary = {
+  trials: rows.length, measurable: rows.filter(r => r.measurable).length,
+  hiddenPass: rows.filter(r => r.measurable && r.hiddenPass).length,
+  medianReviews: median(rows.map(r => r.reviews)), medianWallSec: median(rows.map(r => r.wallSec)), medianApiSec: median(rows.map(r => r.apiSec)),
+  medianCostUsd: median(rows.map(r => r.costUsd)), medianTokens: median(rows.map(r => r.tokens)), totalCostUsd: rows.reduce((s, r) => s + (r.costUsd ?? 0), 0),
+};
+console.log(JSON.stringify({asc: result.conditions?.asc ?? null, model: result.conditions?.model, rows, summary}, null, 1));

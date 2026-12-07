@@ -485,7 +485,9 @@ export function benchHashes(benchDir, tasks) {
   const out = {};
   for (const t of tasks) {
     const d = path.join(benchDir, 'tasks', t);
-    out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs')))};
+    out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs'))),
+      // レビュー対象のbranchを持つ課題だけ（既存の課題の条件は変えない）。
+      ...(fs.existsSync(path.join(d, 'branch')) ? {branch: hashTree(path.join(d, 'branch')), branchMeta: sha256(fs.readFileSync(path.join(d, 'branch.json')))} : {})};
   }
   return {fixture: hashTree(path.join(benchDir, 'fixture')), tasks: out};
 }

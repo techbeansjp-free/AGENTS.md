@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas} from './risk-check.mjs';
+import {verifyEvidenceChain} from './review-evidence.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -205,6 +206,41 @@ function checkReviewed(gh,repo,head,reviewed,base){
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
+}
+
+/**
+ * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
+ * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
+ * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
+ */
+function checkEvidence(gh,repo,head,base,entries){
+ const chain=verifyEvidenceChain(entries);
+ if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
+ const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
+ const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
+ if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
+ if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
+ const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+}
+
+/**
+ * Without --review-status the reviewed HEAD is only claimed (--reviewed). A base whose
+ * .agent-skill-chain/review-evidence.json has "required": true fails that; otherwise it is reported as legacy-unverified.
+ * The setting is read from the base branch (a PR cannot turn it off for itself); unreadable or invalid fails closed.
+ */
+export const REVIEW_EVIDENCE_CONFIG='.agent-skill-chain/review-evidence.json';
+function legacyEvidence(gh,repo,base){
+ const found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(base)}`);
+ let required=false;
+ if(found){
+  let config;try{config=JSON.parse(decode(found));}catch{config=null;}
+  if(!config||typeof config!=='object'||Array.isArray(config)||typeof config.required!=='boolean')return item('reviewEvidence','fail',`${REVIEW_EVIDENCE_CONFIG} on ${base} is not {"required": true|false}`);
+  required=config.required;
+ }
+ const how='pass every host-session review of this PR in order with --review-status <output-dir>/status.json (first review, then each re-check) instead of --reviewed (merge-grant.md)';
+ return required?item('reviewEvidence','fail',`legacy-unverified: ${base} requires review evidence (${REVIEW_EVIDENCE_CONFIG}); --reviewed alone does not show that the review completed or covered the PR; ${how}`,{legacy:true})
+  :item('reviewEvidence','info',`legacy-unverified: --reviewed is taken as given; whether that review completed, covered the whole PR and left no High or Medium is not checked. To verify it, ${how}`,{legacy:true});
 }
 
 const GH_STATUS={added:'added',modified:'modified',removed:'removed',renamed:'renamed',copied:'copied'};
@@ -447,18 +483,21 @@ function issuesAfterMerge(gh,repo,number,pr){
 }
 
 /**
- * options: {repo, pr, head, base, reviewed, requireChecks, grantAt, scopes, afterMerge}
+ * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
- const {repo,pr,head,base,reviewed=null,requireChecks=[],grantAt=null,scopes=[],afterMerge=false,light=false}=options;
+ const {repo,pr,head,base,requireChecks=[],grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
+ let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
  if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
- if(light&&reviewed)throw Error('--light and --reviewed are mutually exclusive');
- if(afterMerge&&(light||reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
- if(!afterMerge&&!light&&!SHA.test(reviewed??''))throw Error('--reviewed (or --light) must be the full SHA of the HEAD the independent review and remediation covered');
+ if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
+ if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
+ if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(reviewStatus&&(!Array.isArray(reviewStatus)||!reviewStatus.length))throw Error('--review-status needs at least one status.json');
+ if(!afterMerge&&!light&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, or --light) is required: the evidence of the independent review and its re-checks');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
@@ -487,9 +526,19 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
   const ms=prData.mergeStateStatus;
-  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed or --light (clean merges of the base on it are accepted)']}:{};
+  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  items.push(attempt(light?'lightPath':'reviewedHead',()=>light?checkLight(gh,repo,head,base):checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
+  if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
+  else{
+   if(reviewStatus){
+    let evidence;try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    items.push(evidence);
+   }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
+   // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
+   const after=reviewStatus?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again':'';
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
+   else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
+  }
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){
