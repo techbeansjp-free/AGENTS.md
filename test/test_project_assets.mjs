@@ -480,6 +480,18 @@ test('a record from a release with a larger bound is read for rollback, keeping 
  refused(newerRecord(known+extra-1),/Invalid asset inventory/);
  for(const limit of ['400',0,-1,1.5,null])refused(newerRecord(limit),/Invalid distribution record/);
  refused(JSON.stringify({schema:'asc-project-assets/v1',assetLimit:100000,files:Object.fromEntries(Array.from({length:4097},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))}),/Invalid asset inventory/);
+ // Host entries are bounded by the writer's bound, not this release's: over it the list is refused before any entry is read.
+ const withEntries=count=>JSON.stringify({...JSON.parse(newerRecord(bound+400)),hostEntries:Array.from({length:count},(_,i)=>`.agents/skills/fake-${i}/SKILL.md`)});
+ refused(withEntries(bound+401),/Invalid Host entry inventory/);
+ refused(withEntries(bound+1),/Invalid Host entry ownership/);
+ // Rollback where this release's own assets, added to the record, exceed the writer's bound: stops and changes nothing.
+ const assetBytes=fs.readFileSync(path.join(f.work,asset));fs.rmSync(path.join(f.work,asset));
+ const short=JSON.parse(newerRecord(undefined));delete short.files[asset];short.assetLimit=Object.keys(short.files).length;
+ const shortValue=JSON.stringify(short);f.write(record,shortValue);
+ assert.throws(()=>projectAssets(f.work,options),/Invalid asset inventory/);assert.throws(()=>projectAssets(f.work,{...options,apply:true}),/Invalid asset inventory/);
+ assert.equal(fs.readFileSync(path.join(f.work,record),'utf8'),shortValue);assert.equal(fs.existsSync(path.join(f.work,asset)),false);
+ for(const name of newer)assert(fs.existsSync(path.join(f.work,name)));
+ fs.writeFileSync(path.join(f.work,asset),assetBytes);
  // Rollback: the plan reads the record, keeps every asset it does not know, and deletes no file.
  f.write(record,newerRecord(bound+20));
  const plan=projectAssets(f.work,options);assert.deepEqual(plan.conflicts,[]);assert.deepEqual([...plan.retained].sort(),[...newer].sort());
@@ -491,6 +503,9 @@ test('a record from a release with a larger bound is read for rollback, keeping 
  // Uninstall reads it too, but stops on the assets it does not know instead of deleting them.
  const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(removal.applied,false);
  for(const name of newer){assert(removal.conflicts.includes(name));assert(fs.existsSync(path.join(f.work,name)));}
+ // A writer's bound above the fixed ceiling is read only up to that ceiling, and the ceiling is what is written back.
+ f.write(record,newerRecord(100000));assert.equal(projectAssets(f.work,{...options,apply:true}).applied,true);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.work,record))).assetLimit,4096);
 });
 
 test('the deliberation reference reaches both Hosts through engineering-judgment; the retired optional Skill is removed on update (#2065)',t=>{
