@@ -36,8 +36,8 @@ function gitPath(header){
  const q=new RegExp(`^${QUOTED} (${QUOTED})$`).exec(s);if(q)return gitUnquote(q[1]).replace(/^b\//,'');
  return s.length%2===1&&s.startsWith('a/')&&s.slice(2,(s.length-1)/2)===s.slice((s.length+5)/2)?s.slice(2,(s.length-1)/2):s.replace(/^a\//,'');
 }
-// The new side's name from `rename to P` or `+++ b/P` (not /dev/null). git ends a `+++` name that has a space with a TAB
-// (for GNU patch); the TAB separates, so it is left out while the spaces of the name are kept.
+// The new side's name from `rename to P` or `+++ b/P` (a deleted file has no b/ side). git ends a `+++` name that has
+// a space with a TAB (for GNU patch); the TAB separates, so it is left out while the spaces of the name are kept.
 function namedPath(line){
  const r=/^rename to (.+)$/.exec(line);if(r)return gitUnquote(r[1]);
  const plus=/^\+\+\+ (.+?)\t?$/.exec(line);if(!plus)return null;
