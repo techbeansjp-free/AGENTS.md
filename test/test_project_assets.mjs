@@ -459,6 +459,40 @@ test('the inventory bound includes retained preimages as well as all seventeen r
  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(f.work,record))).files).length,bound);
 });
 
+test('a record from a release with a larger bound is read for rollback, keeping its unknown assets; broken records are still refused (#2166)',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=341;
+ const sha=value=>createHash('sha256').update(value).digest('hex');
+ projectAssets(f.work,{...options,apply:true});
+ const written=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(written.assetLimit,bound);
+ // A newer release distributed assets this release does not know, beyond this release's bound.
+ const known=Object.keys(written.files).length,extra=bound-known+5,newer=Array.from({length:extra},(_,i)=>`.agent-skill-chain/managed-runtime/src/future-${i}.mjs`);
+ for(const name of newer)f.write(name,`export const future='${name}';\n`);
+ f.write('docs/owner.md','Owner file');
+ const newerRecord=limit=>JSON.stringify({...written,...(limit===undefined?{assetLimit:undefined}:{assetLimit:limit}),files:{...written.files,...Object.fromEntries(newer.map(name=>[name,sha(`export const future='${name}';\n`)]))}});
+ const refused=(value,pattern)=>{
+  f.write(record,value);assert.throws(()=>projectAssets(f.work,{...options,apply:true}),pattern);
+  assert.throws(()=>uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}),pattern);
+  assert.equal(fs.readFileSync(path.join(f.work,record),'utf8'),value);for(const name of newer)assert(fs.existsSync(path.join(f.work,name)));
+ };
+ // Records without the writer's bound (before #2166), or whose bound does not cover them, stay refused.
+ refused(newerRecord(undefined),/Invalid asset inventory/);
+ refused(newerRecord(bound),/Invalid asset inventory/);
+ refused(newerRecord(known+extra-1),/Invalid asset inventory/);
+ for(const limit of ['400',0,-1,1.5,null])refused(newerRecord(limit),/Invalid distribution record/);
+ refused(JSON.stringify({schema:'asc-project-assets/v1',assetLimit:100000,files:Object.fromEntries(Array.from({length:4097},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))}),/Invalid asset inventory/);
+ // Rollback: the plan reads the record, keeps every asset it does not know, and deletes no file.
+ f.write(record,newerRecord(bound+20));
+ const plan=projectAssets(f.work,options);assert.deepEqual(plan.conflicts,[]);assert.deepEqual([...plan.retained].sort(),[...newer].sort());
+ assert.equal(projectAssets(f.work,{...options,apply:true}).applied,true);
+ for(const name of newer)assert.equal(fs.readFileSync(path.join(f.work,name),'utf8'),`export const future='${name}';\n`);
+ assert.equal(fs.readFileSync(path.join(f.work,'docs/owner.md'),'utf8'),'Owner file');
+ const rolled=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(rolled.assetLimit,bound+20);assert.equal(Object.keys(rolled.files).length,known+extra);
+ const again=projectAssets(f.work,options);assert.deepEqual(again.changes,[]);assert.equal(again.recordChanged,false);
+ // Uninstall reads it too, but stops on the assets it does not know instead of deleting them.
+ const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(removal.applied,false);
+ for(const name of newer){assert(removal.conflicts.includes(name));assert(fs.existsSync(path.join(f.work,name)));}
+});
+
 test('the deliberation reference reaches both Hosts through engineering-judgment; the retired optional Skill is removed on update (#2065)',t=>{
  const f=fixture(t);
  projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
