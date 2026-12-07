@@ -213,7 +213,7 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
   'sudo rm -rf "$TMPDIR/a"','getopts x TMPDIR; rm -rf "$TMPDIR/a"','let x=1; rm -rf "$TMPDIR/a"','set -a; rm -rf "$TMPDIR/a"','if true; then rm -rf "$TMPDIR/a"; fi',
   'cat <<EOF\nx\nEOF\nrm -rf "$TMPDIR/a"','echo $(true); rm -rf "$TMPDIR/a"','x=$(true); rm -rf "$TMPDIR/a"',
   'X=/rm unset TMPDIR; rm -rf "$TMPDIR/etc"','X=/rm printf -v TMPDIR %s /; rm -rf "$TMPDIR/etc"','BASH_ENV=./git bash -c \'rm -rf "$TMPDIR/a"\'',
-  'cd() ( : ); cd /tmp/x; rm -rf "$TMPDIR/a"','rm() { :; }; rm -rf "$TMPDIR/a"']){
+  'cd() ( : ); cd /tmp/x; rm -rf "$TMPDIR/a"','rm() { :; }; rm -rf "$TMPDIR/a"','true {TMPDIR}>/dev/null; rm -rf "$TMPDIR/x"','IFS=/; rm -rf $TMPDIR/x','true; (( TMPDIR=5 )); rm -rf "$TMPDIR/x"']){
   const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
  }
  // Plain commands next to the deletion keep it passing.
