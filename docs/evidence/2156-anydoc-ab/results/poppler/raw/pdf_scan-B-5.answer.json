@@ -1,0 +1,1 @@
+{"answers": {"SC-1": null, "SC-2": null}, "notes": "document.md には本文がなく、変換失敗のコメントだけが入っていた（anydoc v0.2.5 が終了code 1 を返し、stderr は 'error: all 2 pages need OCR'）。全2ページが OCR を必要とする状態で、契約金額と納期の文は読み取れなかったため、推測せず null にした。"}
