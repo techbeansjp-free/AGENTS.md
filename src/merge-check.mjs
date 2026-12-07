@@ -373,7 +373,7 @@ export function issueRef(text,repo){
 /**
  * Markdown text without fenced code, inline code, HTML comments and indented code blocks (4 spaces or a tab after a blank line).
  * A fence closes only on the same character repeated at least as long as the opening, followed by blanks (GFM). Inline code
- * spans pair backtick runs of the same length and are removed before HTML comments, so a `<!--` inside code starts nothing.
+ * spans pair backtick runs of the same length; comments and spans are taken in one pass, so a `<!--` inside code starts nothing and a backtick inside a comment pairs with nothing.
  * A list item's indented continuation is also dropped: this is an approximation for an info-only list.
  */
 function outsideCode(text){
@@ -386,7 +386,8 @@ function outsideCode(text){
   code=/^(?: {4}|\t)/.test(line)&&(code||blank);blank=false;
   if(!code)kept.push(line);
  }
- return kept.join('\n').replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g,'').replace(/<!--[\s\S]*?(?:-->|$)/g,'');
+ // One left-to-right pass: whichever of an HTML comment or a code span starts first wins, as in GFM.
+ return kept.join('\n').replace(/<!--[\s\S]*?(?:-->|$)|(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g,'');
 }
 /** Issue references in a PR body outside code and HTML comments (`Relates to #N` and any other `#N`, `owner/repo#N` or issues URL). */
 export function bodyReferences(text,repo){

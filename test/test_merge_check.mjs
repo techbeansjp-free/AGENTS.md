@@ -333,9 +333,12 @@ test('after merge the Issue reads are capped at 30, PRs are counted apart and no
  assert.deepEqual(bodyReferences('````\n```\n#5\n```\n#6\n````\n#7','o/r'),['o/r#7']);
  assert.deepEqual(bodyReferences('例: ``#4`` and `#5` and ``a ` #6`` then #7','o/r'),['o/r#7']);
  assert.deepEqual(bodyReferences('```js\n#8\n','o/r'),[]);
+ assert.deepEqual(bodyReferences('<!-- a ` b -->\n#5 `x`','o/r'),['o/r#5']);
  // A keyword only in the merge (squash) commit message is bound too.
  const sq=merged();sq.pr.body='no keyword';sq.commitInfo[MERGE]={commit:{tree:{sha:'t1'},message:'Squash (#7)\n\nFixes #42'}};sq.issues[42]={state:'closed',state_reason:'completed'};
  assert.deepEqual(run(sq).issues.closing.map(e=>[e.issue,e.via.join(),e.state]),[['o/r#42','merge-commit','closed']]);
+ const mf=merged();mf.pr.body='Relates to #4';mf.issues[4]={state:'open'};mf.fail=args=>args[1]===`repos/o/r/commits/${MERGE}`;
+ const mfi=run(mf).issues;assert.equal(mfi.status,'info');assert(mfi.unreadable.some(u=>u.startsWith('merge commit message:')));assert.match(mfi.detail,/unreadable: merge commit message/);
  assert.deepEqual(bodyReferences('see #1\n<!-- e.g. #2 -->\n<!--\n#3\n-->\n\n    #4\n\n    #5\ntext #6\n    #7\n<!-- #8','o/r'),['o/r#1','o/r#6','o/r#7']);
 });
 
