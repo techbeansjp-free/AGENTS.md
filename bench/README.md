@@ -158,7 +158,7 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 
 ### 子sessionの計測の独立レビューで残したLow
 
-- `host-session`は子を`detached`で起動するため、本体のprocess groupへのSIGKILLが届かない。試行の後に残ったshimが記録を書いている途中で、記録を伏せる書換えと重なると、その記録が壊れ得る（合否には影響しない）。
+- 子sessionが別のprocess groupで動いていると、本体のprocess groupへのSIGKILLが届かない（`host-session`自体は子を同じprocess groupで起動する）。試行の後に残ったshimが記録を書いている途中で、記録を伏せる書換えと重なると、その記録が壊れ得る（合否には影響しない）。
 - `TMPDIR`が`<作業領域>/<試行>/tmp`と深くなり、macOSのunix socketのpathの上限（104 bytes）に近づく。
 
 ### Standardの独立レビューで残したLow
