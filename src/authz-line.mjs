@@ -23,10 +23,17 @@ const AUTHZ_EDIT_WORDS=new Set(['permission','permissions','role','roles','acl',
 const NOT_AUTHZ_POLICY=new Set(['retry','cache','caching','eviction','backoff','restart','referrer','security','password','retention','rotation','lifecycle','scaling','update','pull','rate','naming','merge','error']);
 const authzEditPart=(parts,i)=>AUTHZ_EDIT_WORDS.has(parts[i])&&!(/^polic(?:y|ies)$/.test(parts[i])&&i>0&&NOT_AUTHZ_POLICY.has(parts[i-1]));
 const COMMENT_LINE=/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*|<!--)/;
-const ROLE_ATTRIBUTE=/\brole\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|\{[^}\n]*\})/g,HEADER_NAME=/\b[A-Za-z]+(?:-[A-Za-z]+)*-Policy\b/g;
-/** The first identifier (or `.can(`) of the text that names authorization by the narrow set, or null. */
+// A header name is cut at its last word before -Policy (Content-Security-Policy leaves Content-, no authorization word).
+const ROLE_ATTRIBUTE=/\brole\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|\{[^}\n]*\})/g,HEADER_NAME=/\b[A-Za-z]+-Policy\b/g;
+// A line longer than this is not read (minified code, generated data): the patterns stay fast on any input (#2179 review
+// L4: a 65,536-character line of a-a-a- took 28 s with the earlier header pattern).
+export const AUTHZ_LINE_MAX=4000;
+/** The first identifier (or `.can(`) of the text that names authorization by the narrow set, or null. Known extra hits,
+ * accepted (one more guidance of about 0.8 KB in the session): can-compounds outside authorization (canUndo, can_retry)
+ * and a chat message's role ({role: 'assistant'}). */
 export function authzEditWord(text){
  for(const line of String(text).split('\n')){
+  if(line.length>AUTHZ_LINE_MAX)continue;
   const code=line.replace(/\/\*.*?\*\//g,' ');
   if(COMMENT_LINE.test(code))continue;
   const rest=code.replace(ROLE_ATTRIBUTE,' ').replace(HEADER_NAME,' ');

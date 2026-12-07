@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {authzEditWord,authzPathName} from '../src/authz-line.mjs';
+import {AUTHZ_LINE_MAX,authzEditWord,authzPathName} from '../src/authz-line.mjs';
 import {isAuthzPath,sectionText,sectionsFor} from '../src/guidance-section.mjs';
 import {editAuthzWord,editContext,preToolUse} from '../src/edit-context.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
@@ -30,6 +30,14 @@ test('the narrow words: can-compounds, .can( and the authorization words hit; wo
  for(const text of ['const canvas=getCanvas();cancel();scan(x);scanner.canonical()','oracle miracle obstacle','can()','// canEdit changes here','# role check','  * permission of the user','/* roles */',
   'x(1 /* role */)','<div role="button" aria-label="x">','<Box role={kind}/>',"res.setHeader('Content-Security-Policy', v)",'Permissions-Policy: x','retryPolicy cachePolicy','user.account.access allow auth'])
   assert.equal(authzEditWord(text),null,text);
+ // Accepted extra hits (#2179 review L3): one more guidance in the session, never a decision.
+ for(const [text,word] of [['if(canUndo())','canUndo'],["messages.push({role:'assistant',content})",'role']])assert.equal(authzEditWord(text),word,text);
+ // A line over AUTHZ_LINE_MAX is not read, and the patterns stay fast on the worst lines (review L4).
+ assert.equal(authzEditWord('x'.repeat(AUTHZ_LINE_MAX)+' canEdit()'),null);
+ assert.equal(authzEditWord('x'.repeat(AUTHZ_LINE_MAX-12)+' canEdit()'),'canEdit');
+ const t0=Date.now();
+ for(const text of ['a-'.repeat(32768),('a-'.repeat(1999)+'\n').repeat(16),('/*'.repeat(1999)+'\n').repeat(16),('role={'.repeat(666)+'\n').repeat(16)])authzEditWord(text);
+ assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
 });
 
 test('the authorization path: narrow words in a code path (tests too), access.<ext> and access-control; not documents, data-access or other code',()=>{
@@ -59,8 +67,10 @@ test('an edit whose own text names authorization gives the rules once per sessio
  assert(write.sections.includes('authz'),'Write content');
  const multi=editContext(edit('m','src/doc.mjs',{edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:'if(!hasRole(user))return false;'}]},'MultiEdit'),opts);
  assert(multi.sections.includes('authz'),'MultiEdit edits');
- const nb=editContext({session_id:'n',cwd:'/w',tool_name:'NotebookEdit',tool_input:{notebook_path:'/w/nb/a.py',new_source:'can_edit(u)'}},opts);
- assert(nb.sections.includes('authz'),'NotebookEdit new_source');
+ const nb=editContext({session_id:'n',cwd:'/w',tool_name:'NotebookEdit',tool_input:{notebook_path:'/w/nb/permissions.ipynb',new_source:'x = 1'}},opts);
+ assert(nb.sections.includes('authz'),'a notebook path that names authorization');
+ const nbText=editContext({session_id:'n2',cwd:'/w',tool_name:'NotebookEdit',tool_input:{notebook_path:'/w/nb/analysis.ipynb',new_source:'can_edit(u)'}},opts);
+ assert(nbText.sections.includes('authz'),'NotebookEdit new_source');
  // A later edit naming authorization after the other sections were given: the rules alone.
  editContext(edit('l','src/a.mjs',{old_string:'a',new_string:'b'}),opts);
  const later=editContext(edit('l','src/a.mjs',{old_string:'b',new_string:'if(user.can("edit"))'}),opts);
@@ -74,6 +84,9 @@ test('an edit whose own text names authorization gives the rules once per sessio
  assert(bash('b2',"sed -i '' 's/canEdit/mayEdit/' src/doc.mjs").sections.includes('authz'),'sed -i');
  assert(!(bash('b3',"cat > README.md <<'E'\ncanEdit\nE").sections??[]).includes('authz'),'a document');
  assert.equal(bash('b4','grep -n canEdit src/doc.mjs').output,'','no write: nothing');
+ // The whole command is read (review L2, accepted): a word elsewhere in a command that writes code counts too.
+ assert(bash('b5',"sed -i '' 's/a/b/' src/a.mjs && git commit -m 'fix permission check'").sections.includes('authz'));
+ assert(!(bash('b6',"cat > src/doc.mjs <<'E'\n"+'x'.repeat(65536)+'\ncanEdit()\nE').sections??[]).includes('authz'),'a command over the cap');
  // A subagent gets them once itself.
  assert(editContext({...edit('s','src/doc.mjs',{old_string:'a',new_string:'canEdit()'}),agent_id:'sub'},opts).sections.includes('authz'));
 });
@@ -86,7 +99,9 @@ test('no rules for an edit without the words, a document, an ASC/Host file, or o
  assert.equal(editContext(edit('c','.claude/hooks/x.mjs',{old_string:'a',new_string:'canEdit()'}),opts).output,'','an ASC/Host file');
  const big='x'.repeat(65536)+'\ncanEdit(u,d)';
  assert(!editContext(edit('d','src/doc.mjs',{content:big},'Write'),opts).sections.includes('authz'),'over the cap: not read');
- assert.equal(editAuthzWord({tool_input:{content:'canEdit()'+' '.repeat(65536)}},['src/doc.mjs']),null);
+ assert.equal(editAuthzWord({tool_input:{content:'canEdit()\n'+'\n'.repeat(65536-9)}},['src/doc.mjs']),null);
+ assert.equal(editAuthzWord({tool_input:{content:'canEdit()\n'+'\n'.repeat(65536-10)}},['src/doc.mjs']),'canEdit','exactly at the cap: read');
+ assert.equal(editAuthzWord({tool_input:{old_string:'canEdit()',new_string:'\n'.repeat(65536-8)}},['src/doc.mjs']),null,'the cap is over all texts together');
  assert.equal(editAuthzWord({tool_input:{content:'canEdit()'}},['src/doc.mjs']),'canEdit');
  // start --path of an authorization path gives the rules at the start; an edit naming it later does not repeat them.
  const start=editContext({session_id:'e',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start /w --path src/access.mjs'}},opts);
