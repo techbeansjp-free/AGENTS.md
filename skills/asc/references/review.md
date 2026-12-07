@@ -42,7 +42,7 @@ ASCでは次の契約を維持する。
 
 依頼にはこのファイルの所在と冒頭に挙げた項目を渡す。観点本文は複製しない。Hostの版・設定と実際の制限を確認してから、独立Contextを起動する。別Hostを必須にしない。
 
-一覧に残す別セッションは[命名と結果保存](host-session.md)の`host-session`を使い、開始時・正常終了時の命名と結果保存をまとめて実行する。一覧に残る直接の`claude -p`には`-n '自動: <Issue・内容>'`が要り、`codex exec`には`--ephemeral`が要る（Claude Codeでは配布hookが、これらの無い起動を拒否する）。
+一覧に残す別セッションは[命名と結果保存](host-session.md)の`host-session`を使い、開始時・正常終了時の命名と結果保存をまとめて実行する。一覧に残る直接の`claude -p`には`-n '自動: <Issue・内容>'`が要り、`codex exec`には`--ephemeral`が要る。
 
 直接`claude -p`・`codex exec`で起動する場合の例と注意は[直接起動する例](host-session-details.md#直接起動する例)にある。
 
