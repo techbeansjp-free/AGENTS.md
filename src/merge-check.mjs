@@ -362,6 +362,60 @@ function closingInfo(gh,repo,number,pr){
  return item('closing','info',body.length||messages.length||linked.length?'closing keyword or linked Issue candidates were found; compare them with the completion criteria (review.md「完了の基準の照合」)':'no closing keyword or linked Issue',{body,commits:messages,linked});
 }
 
+const RELATED_LIMIT=30;
+/** `owner/repo#N` for a closing keyword's target or a body reference (`#N`, `owner/repo#N`, an issues/pull URL); null if not one. */
+export function issueRef(text,repo){
+ const m=/(?:https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(?:issues|pull)\/|(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#)(\d+)\s*$/.exec(String(text));
+ if(!m)return null;
+ const r=m[1]??m[2]??repo;return REPO.test(r)?`${r}#${m[3]}`:null;
+}
+/** Issue references in a PR body outside code (`Relates to #N` and any other `#N`, `owner/repo#N` or issues URL). */
+export function bodyReferences(text,repo){
+ const plain=String(text??'').replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*\s*$|(?![\s\S]))/gm,'').replace(/`[^`\n]*`/g,'');
+ const found=plain.matchAll(/(?<![\w/&#-])(?:https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/\d+|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)(?![\w/])/g);
+ return [...new Set([...found].map(m=>issueRef(m[0],repo)).filter(Boolean))];
+}
+/** The state of one Issue by REST GET; a pull request is reported as such, a failed read as unreadable (never absent). */
+function issueState(gh,ref){
+ const [r,n]=ref.split('#');
+ try{const d=gh(['api',`repos/${r}/issues/${n}`]);
+  if(!['open','closed'].includes(d?.state))return {state:'unreadable',why:'no state in the answer'};
+  return {state:d.pull_request?'pull-request':d.state,...(d.state_reason?{stateReason:d.state_reason}:{})};
+ }catch(error){return {state:'unreadable',why:error.message};}
+}
+
+/**
+ * After merge (#2173; post-merge.md): did the Issues bound by a closing keyword (PR body, commits) or a link actually close,
+ * and which Issues the body refers to otherwise (Relates to #N...) are still open. Information only: it never fails the
+ * check (the merge already happened), and a read that fails is listed as unreadable, not as absent or closed.
+ */
+function issuesAfterMerge(gh,repo,number,pr){
+ const key=r=>r.toLowerCase(),self=key(`${repo}#${number}`),closing=new Map(),unreadable=[];
+ const add=(ref,via)=>{if(!ref||key(ref)===self)return;const e=closing.get(key(ref))??{issue:ref,via:[]};if(!e.via.includes(via))e.via.push(via);closing.set(key(ref),e);};
+ for(const t of closingReferences(pr.body))add(issueRef(t,repo),'body');
+ try{
+  const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
+  if(commits.length>=250)throw Error('the PR has 250 or more commits, which the API cannot list in full');
+  for(const c of commits)for(const t of closingReferences(c.commit?.message))add(issueRef(t,repo),'commit');
+ }catch(error){unreadable.push(`commit messages: ${error.message}`);}
+ const refs=pr.closingIssuesReferences;
+ if(!refs||!Array.isArray(refs.nodes)||refs.nodes.length!==refs.totalCount)unreadable.push('linked Issues: closingIssuesReferences could not be read in full');
+ for(const n of refs?.nodes??[]){const r=n?.repository?.nameWithOwner;if(r&&Number.isSafeInteger(n.number))add(`${r}#${n.number}`,'linked');else unreadable.push('linked Issues: a node without its repository or number');}
+ const closed=[...closing.values()].map(e=>({...e,...issueState(gh,e.issue)}));
+ const candidates=bodyReferences(pr.body,repo).filter(r=>key(r)!==self&&!closing.has(key(r)));
+ const related=candidates.slice(0,RELATED_LIMIT).map(issue=>({issue,...issueState(gh,issue)})).filter(e=>e.state==='open'||e.state==='unreadable');
+ const notRead=candidates.slice(RELATED_LIMIT);
+ const list=(xs,s)=>xs.filter(e=>e.state===s).map(e=>e.issue);
+ const parts=[];
+ if(closed.length)parts.push(`${closed.length} Issue(s) bound by a closing keyword or a link: closed ${list(closed,'closed').length}, still open [${list(closed,'open').join(', ')}], unreadable [${list(closed,'unreadable').join(', ')}]`);
+ if(related.length)parts.push(`Issue(s) referred to in the body and not closed: open [${list(related,'open').join(', ')}], unreadable [${list(related,'unreadable').join(', ')}]`);
+ if(notRead.length)parts.push(`${notRead.length} more body reference(s) not read: [${notRead.join(', ')}]`);
+ if(unreadable.length)parts.push(`unreadable: ${unreadable.join('; ')}`);
+ const open=list(closed,'open').length+related.length+notRead.length+unreadable.length;
+ const detail=parts.length?`${parts.join('; ')}${open?'. Check each open or unreadable one against its completion criteria (review.md「完了の基準の照合」); close it only with a close permission, otherwise report the unmet items to the decision owner (post-merge.md)':''}`:'no Issue is bound by a closing keyword or a link, or referred to in the PR body';
+ return item('issues','info',detail,{closing:closed,related,...(notRead.length?{notRead}:{}),...(unreadable.length?{unreadable}:{})});
+}
+
 /**
  * options: {repo, pr, head, base, reviewed, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
@@ -397,6 +451,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    if(!a||!b)return item('mergeTree','unreadable',`the tree of ${a?head:oid} could not be read`);
    return a&&a===b?item('mergeTree','pass',`the merge commit tree is the PR HEAD tree ${a}`):item('mergeTree','info',`the merge commit tree ${a} differs from the PR HEAD tree ${b}; a result reused from the PR HEAD (for example a release) does not cover it`);}));
   if(oid)items.push(attempt('mergeCommitOnBase',()=>{const c=gh(['api',`repos/${repo}/compare/${oid}...${encodeURIComponent(base)}`]);return ['identical','ahead'].includes(c.status)?item('mergeCommitOnBase','pass',`${base} contains ${oid}`):item('mergeCommitOnBase','fail',`${base} does not contain ${oid} (${c.status})`);}));
+  // Information only, so a failure here never turns an after-merge check that passed before #2173 into a failure.
+  try{items.push(issuesAfterMerge(gh,repo,pr,prData));}catch(error){items.push(item('issues','info',`unreadable: ${error.message}; do not treat the Issues as closed or absent`,{unreadable:[error.message]}));}
  }else{
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
