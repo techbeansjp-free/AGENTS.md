@@ -2,7 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {worktreeFixture as fixture} from './helpers/worktree-fixture.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
-import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
+import {startWorktree,verifyWorktree,quotePath} from '../src/worktree-execution.mjs';
 test('standard worktree verifies actual project with large pnpm-shaped dependencies without inventory or copies',t=>{
  const f=fixture(t),store=path.join(f.work,'node_modules/.pnpm/pkg/node_modules/pkg'),frontend=path.join(f.work,'src/frontend/node_modules');fs.mkdirSync(store,{recursive:true});fs.mkdirSync(frontend,{recursive:true});
  fs.writeFileSync(path.join(store,'index.js'),'module.exports=42;');fs.symlinkSync(process.platform==='win32'?store:path.relative(frontend,store),path.join(frontend,'pkg'),process.platform==='win32'?'junction':'dir');
@@ -138,6 +138,8 @@ test('start on the main checkout names the worktree-create call for this reposit
  const f=fixture(t),repo=fs.realpathSync.native(f.repo);
  const branch=spawnSync('git',['symbolic-ref','--short','HEAD'],{cwd:repo,encoding:'utf8'}).stdout.trim();
  assert.throws(()=>startWorktree(f.repo),e=>e.message.startsWith('Use a dedicated Git worktree, or explicitly select isolated-clone. ')
-  &&e.message.includes(`worktree-create ${JSON.stringify(repo)} <issue> <type> <slug> ${branch} `)&&e.message.includes('feature|fix|refactor|test|docs|chore')
-  &&e.message.includes('references/workspace.md'));
+  &&e.message.includes(`worktree-create ${quotePath(repo)} <issue> <type> <slug> ${branch} `)&&e.message.includes('feature|fix|refactor|test|docs|chore')
+  &&/references[\\/]workspace\.md/.test(e.message));
+ assert.equal(quotePath('C:\\a b\\repo','win32'),'"C:\\a b\\repo"');
+ assert.equal(quotePath('/a b/repo','linux'),'"/a b/repo"');
 });

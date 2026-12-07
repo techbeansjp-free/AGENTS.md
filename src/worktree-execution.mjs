@@ -29,13 +29,15 @@ export function startWorktree(directory,paths=[]){
 // #2179: `start` on the main checkout names the exact worktree-create call, so the Agent does not look up its usage
 // (--help, references/workspace.md) on the common path. The original message stays first; other errors pass unchanged.
 const MAIN_CHECKOUT='Use a dedicated Git worktree, or explicitly select isolated-clone';
+// Windows paths cannot contain a double quote, and JSON escaping would double every backslash in the shown path.
+export const quotePath=(file,platform=process.platform)=>platform==='win32'?`"${file}"`:JSON.stringify(file);
 export function mainCheckoutHint(directory,error){
  if(error?.message!==MAIN_CHECKOUT)return error;
  let repo,branch='';
  try{repo=fs.realpathSync.native(directory);}catch{return error;}
  try{branch=gitRaw(repo,['symbolic-ref','--quiet','--short','HEAD'],'utf8').trim();}catch{/* detached HEAD: no branch to suggest */}
  const base=branch&&!branch.startsWith('-')?branch:'<base>';
- return Object.assign(Error(`${MAIN_CHECKOUT}. Create one with the same CLI: worktree-create ${JSON.stringify(repo)} <issue> <type> <slug> ${base} `+
+ return Object.assign(Error(`${MAIN_CHECKOUT}. Create one with the same CLI: worktree-create ${quotePath(repo)} <issue> <type> <slug> ${base} `+
   `(type: feature|fix|refactor|test|docs|chore; slug: lowercase letters, digits and hyphens; base: the revision to start from${branch?'; the current branch is shown, so confirm it is the intended start':''}). `+
   'It makes .worktrees/<YYYYMMDD_HHMMSS>-<issue>-<slug> on branch <type>/<issue>-<slug> and its output includes the start of that worktree. '+
   `Read ${skillFile('skills/asc/references/workspace.md')} first only if the project has its own naming rule, there is no Issue number, or worktree-create stops.`),{cause:error});
