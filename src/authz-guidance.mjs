@@ -50,5 +50,6 @@ export function riskAuthorization(files,packageRoot=defaultPackageRoot()){
  const paths=authorizationPaths(files);
  if(!paths.length)return undefined;
  const g=given([AUTHZ_IMPLEMENTATION_SECTION,AUTHZ_REVIEW_SECTION],packageRoot);
- return {paths,note:'This change touches authorization: before the independent review, follow these rules (they are also sent to the Reviewer).',guidance:g.map(x=>`${x.source}\n${x.text}`)};
+ // The note and the rules come first, so an output cut after a few lines (grep -A, head) still shows them.
+ return {note:'This change touches authorization: before the independent review, follow these rules (they are also sent to the Reviewer).',guidance:g.map(x=>`${x.source}\n${x.text}`),paths};
 }
