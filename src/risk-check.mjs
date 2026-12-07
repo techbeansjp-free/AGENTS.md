@@ -1,6 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskAuthorization} from './authz-guidance.mjs';
+import fs from 'node:fs';
+import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile} from './guidance-section.mjs';
@@ -155,20 +156,60 @@ function localDeployWorkflows(wt,base){
  return [...bad,...deployWorkflows(entries).map(w=>`${w}: runs on push and deploys or releases (deploy on merge)`)];
 }
 
+const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
+// #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
+// to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
+export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
+ '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。動かしたfileと移した先は報告に書く。'+
+ '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
+
+/** The uncommitted entries of the worktree as `XY path` (`git status`, the same check as before), or null for a clean tree. */
+export function uncommittedOf(worktree){
+ const fields=must(worktree,['status','--porcelain=v1','-z']).split('\0'),entries=[];
+ for(let i=0;i<fields.length;i++){
+  const f=fields[i];if(!f)continue;
+  entries.push(`${f.slice(0,2).trim()} ${f.slice(3)}`);
+  if(/[RC]/.test(f.slice(0,2)))i++;// the source path of a rename or copy
+ }
+ if(!entries.length)return null;
+ return {count:entries.length,listed:entries.slice(0,MAX_LISTED),next:UNCOMMITTED_NEXT};
+}
+
+/** The uncommitted lines of a dirty worktree as files (tracked changes against HEAD, untracked text files as added). */
+function pendingFiles(worktree){
+ const top=must(worktree,['rev-parse','--show-toplevel']).trim();
+ const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0','HEAD']));
+ const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean).slice(0,MAX_READ_FILES);
+ for(const p of others){
+  try{
+   const st=fs.lstatSync(path.join(top,p));if(!st.isFile()||st.size>MAX_READ_BYTES)continue;
+   const b=fs.readFileSync(path.join(top,p));if(b.includes(0))continue;
+   files.push({path:p,addedLines:b.toString('utf8').split('\n'),removedLines:[]});
+  }catch{/* unreadable: the gate is normal anyway, and risk-check after the commit reads it from the diff */}
+ }
+ return files;
+}
+
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
-  if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
+  const dirty=uncommittedOf(worktree);
+  // #2179: a dirty tree is still normal (no testCommand, never light), but the refusal names the files and the next step,
+  // and the rest of the output (files, authorization, review) is still given: a refusal used to end here with files []
+  // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
+  const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check`]:[];
+  if(dirty){out.uncommitted=dirty;out.reasons.push(...dirtyReasons);}
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
-  out.authorization=riskAuthorization(files);
+  // A dirty tree adds its uncommitted lines, so the rules reach a change that is not committed yet (over-inclusive).
+  out.authorization=riskAuthorization(dirty?[...files,...pendingFiles(worktree)]:files);
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
-  Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
+  Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
-  if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
+  if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`})`);
    else{
