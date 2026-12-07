@@ -63,6 +63,27 @@ Quickは、保存した基準値ごとに、条件が一致するかを機械で
 
 Node.jsのmajorは比較の条件なので、この基準値と比べるにはNode.js 24で`bench/run.mjs`を実行する（`package.json`の要件はNode.js 22.13以上。22で実行すると比較は無効と示される）。別のmajorで比べたい場合は、その版で測り直して基準値を保存する。
 
+## Standard
+
+```text
+node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--out <file>]
+```
+
+変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・費用・tokenの中央値と最小〜最大を出す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
+
+- 測れない試行（起動失敗・実行の例外・判定の例外）は、合格数・合格率・中央値・範囲から除き、課題の備考に件数を出す（警告）。合格数の分母は測れた試行の数で、実行した数と違えば`2/3（実行4）`のように示す。費用・tokenの無い測れた試行は、その指標の中央値から除き、欠測の件数を出す。
+- 中央値は、偶数個なら中央の2つの平均（`lib.mjs`の`stats`・`aggregateStandard`）。
+- 結果のJSONは`asc-bench-standard/v1`で、Quickの項目に加え`conditions.runs`と課題ごとの集計`summary`を持ち、試行に回（`run`）が付く。
+- 終了値はQuickと同じ（全試行が合格なら0、不合格があれば1、測れない試行・初期コードの`npm test`の失敗・比較の例外があれば2）。
+
+### Standardの基準値と比較
+
+`save-baseline`は結果のschemaを見て、Standardの結果を`baselines/standard/<名前>.json`（`asc-bench-standard-baseline/v1`）に保存する。`--overwrite`・`--allow-incomplete`の意味と、保存しない理由はQuickと同じで（試行は`T1#2`のように課題#回で示す）、加えて測れた試行の無い課題がある結果も保存しない。基準値には回数（`runs`）、課題ごとの集計（`summary`）、試行ごとの値（回の番号付き）を入れる。
+
+Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・費用・tokenの中央値の差、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出し、測れた試行が無い課題は差を出さない。
+
+**Quickの基準値（各課題1回）とは比べない。** 1回の値は中央値でも合格率でもなく、N回の中央値と並べると差がばらつきか変化か分からないため。Quickの基準値を`baselines/standard/`へ写して指定しても、`compareStandard`はschemaで見分けて「比べない」と示す。逆にQuickへStandardの基準値を渡すと、schemaの違いとして無効と示す。
+
 ## 記録する実行条件
 
 結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
@@ -97,7 +118,7 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 
 ## 未実装（#2174の後の段階）
 
-Standard（課題の指定・反復・中央値の比較）、過学習の対策（派生課題・未公開課題）。
+過学習の対策（派生課題・未公開課題）。
 
 ### 2回目の独立レビューで残したLow
 
