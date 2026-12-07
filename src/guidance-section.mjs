@@ -1,6 +1,6 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
- * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model, no file contents
- * of the project). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
+ * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model; the project's files
+ * are never read. The edit-context hook also reads the edit tool's own input for the authorization section, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
  * of documents only (#2076: build, tests and Docker say nothing to a change of documents); tests, stored-data shapes
  * and UI/API/persistence boundaries add theirs. The
  * writing sections (#2076, of skills/work-coordination/SKILL.md) apply to documents and to the text of a commit or a PR
@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {authzPathName} from './authz-line.mjs';
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
@@ -59,6 +60,11 @@ const code=p=>!isDocument(p)&&!isTest(p);
 const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_NAME.test(p));
 // Page templates are UI; a template of a config or source file (config/database.yml.erb, package.json.ejs) is not.
 const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|sh|toml|ini|env|properties|xml|txt|[cm]?[jt]s|py)\.(?:erb|ejs|hbs)$/i.test(p);
+// Code whose path names authorization (#2179: src/permissions.mjs, app/policies/, src/access.mjs; authzPathName). The
+// edit-context hook also gives the section when an edit's own text names it (src/doc.mjs with canEdit).
+// Tests count: the rules ask for tests of the counterexamples.
+export const isCodePath=p=>!isDocument(p)&&CODE_EXT.test(p);
+export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
@@ -73,6 +79,7 @@ export const SECTIONS=[
  {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
+ {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
  {id:'implementation',heading:'実装と検証の実行',match:changesCode},
  {id:'writing',heading:'人に読ませる文章を書く',file:WRITING,writing:true,match:writes},
  {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
