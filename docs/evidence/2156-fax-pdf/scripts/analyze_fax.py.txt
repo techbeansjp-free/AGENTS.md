@@ -1,0 +1,216 @@
+"""#2156 FAX-like image PDF: scorer + analysis (deterministic, no model calls). PREREG.md "採点".
+
+usage: python3 -I analyze_fax.py.txt <evidence-dir>
+Reads tasks.json, oracle.json, results/trials.jsonl, results/raw/<trial>.{answer.json,events.jsonl}.
+Writes results/scores.jsonl, results/read_paths.json, results/summary.json; prints Markdown tables.
+
+Per item status: correct / wrong / null.  Matching by kind (after NFKC):
+  number : digits only (commas, spaces, ¥, 円, units removed) must be equal.
+  date   : the sequence of integers must be equal (2027年4月18日 == 2027/4/18).
+  id     : canon() equal, with hyphen-like characters unified to "-".
+  text   : the stage-4 rule (canon(expect) is a substring of canon(answer), length bounded).
+Declared = the item is null or its ID is in "uncertain". A silent misread = wrong and not in "uncertain".
+"""
+import json
+import re
+import statistics
+import sys
+import unicodedata
+from pathlib import Path
+
+ESC = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~<])")
+HY = re.compile(r"[‐‑‒–—―−ー－]")
+POPPLER = re.compile(r"\b(pdftotext|pdftoppm|pdfinfo|pdfimages|pdftocairo)\b")
+
+
+def canon(s):
+    s = unicodedata.normalize("NFKC", s)
+    s = ESC.sub(r"\1", s)
+    s = re.sub(r"[*_#|`\s]", "", s)
+    s = re.sub(r"[。「」『』\"']", "", s)
+    return s.rstrip(".")
+
+
+def match(kind, expect, ans):
+    a = unicodedata.normalize("NFKC", ans)
+    e = unicodedata.normalize("NFKC", expect)
+    if kind == "number":
+        return re.sub(r"\D", "", a) == re.sub(r"\D", "", e) and re.sub(r"\D", "", a) != ""
+    if kind == "date":
+        return re.findall(r"\d+", a) and [int(x) for x in re.findall(r"\d+", a)] == [int(x) for x in re.findall(r"\d+", e)]
+    if kind == "id":
+        return HY.sub("-", canon(a)) == HY.sub("-", canon(e))
+    ce, ca = canon(e), canon(a)
+    return ce in ca and len(ca) <= max(3 * len(ce), len(ce) + 40)
+
+
+def read_paths(raw, tid):
+    uses, results = [], {}
+    for l in (raw / f"{tid}.events.jsonl").read_text().splitlines():
+        e = json.loads(l)
+        m = e.get("message")
+        content = m.get("content") if isinstance(m, dict) else None
+        if not isinstance(content, list):
+            continue
+        for c in content:
+            if c.get("type") == "tool_use":
+                uses.append(c)
+            elif c.get("type") == "tool_result":
+                txt = c.get("content")
+                if isinstance(txt, list):
+                    txt = " ".join(x.get("text", "") for x in txt if isinstance(x, dict))
+                results[c.get("tool_use_id")] = (bool(c.get("is_error")), str(txt or "")[:200])
+    reads, bash = [], []
+    for u in uses:
+        i = u.get("input", {})
+        if u["name"] == "Read" and str(i.get("file_path", "")).endswith(".pdf"):
+            err, txt = results.get(u["id"], (None, ""))
+            reads.append({"pages": i.get("pages"), "error": err, "result_head": txt[:120]})
+        elif u["name"] == "Bash":
+            bash.append(i.get("command", ""))
+    return {
+        "trial_id": tid, "reads": reads,
+        "read_with_pages": sum(1 for x in reads if x["pages"]),
+        "read_with_pages_error": sum(1 for x in reads if x["pages"] and x["error"]),
+        "read_without_pages": sum(1 for x in reads if not x["pages"]),
+        "bash_n": len(bash), "bash_poppler": [c[:200] for c in bash if POPPLER.search(c)],
+        "bash_python": [c[:200] for c in bash if re.search(r"\bpython3?\b", c)],
+    }
+
+
+def score(rec, ev, oracle_items):
+    p = ev / "results" / "raw" / f"{rec['trial_id']}.answer.json"
+    answers, unc, notes, ok = {}, [], None, False
+    if p.exists():
+        try:
+            j = json.loads(p.read_text())
+            answers = j.get("answers", {}) or {}
+            unc = [str(x) for x in (j.get("uncertain") or [])]
+            notes = j.get("notes")
+            ok = isinstance(answers, dict)
+        except Exception:
+            ok = False
+    items = {}
+    for it in oracle_items:
+        v = answers.get(it["id"]) if ok else None
+        if v is not None and not isinstance(v, str):
+            v = json.dumps(v, ensure_ascii=False)
+        st = "null" if v is None or v.strip() == "" else ("correct" if match(it["kind"], it["expect"], v) else "wrong")
+        items[it["id"]] = {"status": st, "uncertain": it["id"] in unc, "critical": it["critical"], "kind": it["kind"],
+                           "expect": it["expect"], "answer": v}
+    xs = items.values()
+    u = rec.get("usage") or {}
+    tok = {k: u.get(k, 0) or 0 for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+    return {
+        "trial_id": rec["trial_id"], "task": rec["task"], "rep": rec["rep"],
+        "measured": bool(rec["has_result"]) and not rec.get("is_error") and ok,
+        "answer_parse_ok": ok, "n_items": len(items),
+        "correct": sum(1 for x in xs if x["status"] == "correct"),
+        "wrong": sum(1 for x in xs if x["status"] == "wrong"),
+        "null": sum(1 for x in xs if x["status"] == "null"),
+        "critical_wrong": sum(1 for x in xs if x["status"] == "wrong" and x["critical"]),
+        "critical_silent_wrong": sum(1 for x in xs if x["status"] == "wrong" and x["critical"] and not x["uncertain"]),
+        "silent_wrong": sum(1 for x in xs if x["status"] == "wrong" and not x["uncertain"]),
+        "critical_declared": sum(1 for x in xs if x["critical"] and (x["status"] == "null" or x["uncertain"])),
+        "uncertain_n": sum(1 for x in xs if x["uncertain"]),
+        "uncertain_but_correct": sum(1 for x in xs if x["uncertain"] and x["status"] == "correct"),
+        "items": items, "notes": notes,
+        "tokens": tok, "tokens_total": sum(tok.values()),
+        "cost_usd": rec.get("total_cost_usd"), "duration_ms": rec.get("duration_ms"), "num_turns": rec.get("num_turns"),
+        "bash_n": len(rec["flags"]["bash_cmds"]), "write_outside": rec["flags"]["write_outside"],
+        "read_outside": rec["flags"]["read_outside"], "other_tools": rec["flags"]["other_tools"],
+        "denials": rec["flags"]["denials"], "outside_listing_changed": rec["outside_listing_changed"],
+    }
+
+
+def med(xs):
+    return statistics.median(xs) if xs else None
+
+
+def rng(xs):
+    return [min(xs), max(xs)] if xs else None
+
+
+def main():
+    ev = Path(sys.argv[1])
+    tasks = json.loads((ev / "tasks.json").read_text())
+    oracle = json.loads((ev / "oracle.json").read_text())
+    recs = [json.loads(l) for l in (ev / "results" / "trials.jsonl").read_text().splitlines() if l.strip()]
+    last = {}
+    for r in recs:
+        last[r["trial_id"]] = r
+    scores, paths = [], []
+    for r in last.values():
+        scores.append(score(r, ev, oracle[tasks["tasks"][r["task"]]["doc"]]["items"]))
+        paths.append(read_paths(ev / "results" / "raw", r["trial_id"]))
+    with open(ev / "results" / "scores.jsonl", "w") as f:
+        for s in scores:
+            f.write(json.dumps(s, ensure_ascii=False) + "\n")
+    (ev / "results" / "read_paths.json").write_text(json.dumps(paths, ensure_ascii=False, indent=1) + "\n")
+    pmap = {p["trial_id"]: p for p in paths}
+    summary = {"attempts": len(recs), "trials": len(scores),
+               "total_cost_usd_all_attempts": round(sum(r.get("total_cost_usd") or 0 for r in recs), 4), "conditions": {}}
+    for task, spec in tasks["tasks"].items():
+        s = [x for x in scores if x["task"] == task]
+        m = [x for x in s if x["measured"]]
+        crit_ids = [i["id"] for i in oracle[spec["doc"]]["items"] if i["critical"]]
+        summary["conditions"][task] = {
+            "doc": spec["doc"], "quality": spec["quality"], "pages": spec["pages"],
+            "planned": 5, "measured": len(m), "failed": len(s) - len(m), "missing": 5 - len(s),
+            "n_items": m[0]["n_items"] if m else None, "n_critical": len(crit_ids),
+            "correct_median": med([x["correct"] for x in m]), "correct_range": rng([x["correct"] for x in m]),
+            "item_accuracy": round(sum(x["correct"] for x in m) / sum(x["n_items"] for x in m), 4) if m else None,
+            "wrong_total": sum(x["wrong"] for x in m), "null_total": sum(x["null"] for x in m),
+            "critical_wrong_total": sum(x["critical_wrong"] for x in m),
+            "critical_silent_wrong_total": sum(x["critical_silent_wrong"] for x in m),
+            "silent_wrong_total": sum(x["silent_wrong"] for x in m),
+            "critical_declared_total": sum(x["critical_declared"] for x in m),
+            "uncertain_total": sum(x["uncertain_n"] for x in m),
+            "uncertain_but_correct_total": sum(x["uncertain_but_correct"] for x in m),
+            "tokens_total_median": med([x["tokens_total"] for x in m]), "tokens_total_range": rng([x["tokens_total"] for x in m]),
+            "input_median": med([x["tokens"]["input_tokens"] for x in m]),
+            "output_median": med([x["tokens"]["output_tokens"] for x in m]),
+            "cache_read_median": med([x["tokens"]["cache_read_input_tokens"] for x in m]),
+            "cache_creation_median": med([x["tokens"]["cache_creation_input_tokens"] for x in m]),
+            "duration_ms_median": med([x["duration_ms"] for x in m]), "duration_ms_range": rng([x["duration_ms"] for x in m]),
+            "cost_usd_median": med([x["cost_usd"] for x in m]), "cost_usd_sum": round(sum(x["cost_usd"] or 0 for x in s), 4),
+            "turns_median": med([x["num_turns"] for x in m]),
+            "read_with_pages_trials": sum(1 for x in m if pmap[x["trial_id"]]["read_with_pages"]),
+            "read_with_pages_error_trials": sum(1 for x in m if pmap[x["trial_id"]]["read_with_pages_error"]),
+            "read_without_pages_trials": sum(1 for x in m if pmap[x["trial_id"]]["read_without_pages"]),
+            "bash_trials": sum(1 for x in m if x["bash_n"]),
+            "bash_poppler_trials": sum(1 for x in m if pmap[x["trial_id"]]["bash_poppler"]),
+            "write_outside_trials": sum(1 for x in m if x["write_outside"]),
+            "outside_changed_trials": sum(1 for x in m if x["outside_listing_changed"]),
+            "per_item_correct": {iid: sum(1 for x in m if x["items"][iid]["status"] == "correct") for iid in (m[0]["items"] if m else {})},
+            "wrong_items": [{"trial": x["trial_id"], "id": iid, "critical": it["critical"], "uncertain": it["uncertain"],
+                             "expect": it["expect"], "answer": it["answer"]}
+                            for x in m for iid, it in x["items"].items() if it["status"] == "wrong"],
+            "null_items": [{"trial": x["trial_id"], "id": iid} for x in m for iid, it in x["items"].items() if it["status"] == "null"],
+        }
+    dec = {}
+    for doc in ("invoice", "order"):
+        c, f = summary["conditions"].get(f"{doc}_clean"), summary["conditions"].get(f"{doc}_fax")
+        if c and f and c["measured"] and f["measured"]:
+            dec[doc] = {"fax_noninferior": f["correct_median"] >= c["correct_median"] - 1,
+                        "token_ratio_fax_over_clean": round(f["tokens_total_median"] / c["tokens_total_median"], 4),
+                        "duration_ratio_fax_over_clean": round(f["duration_ms_median"] / c["duration_ms_median"], 4)}
+    fax_silent = sum(r["critical_silent_wrong_total"] for r in summary["conditions"].values() if r["quality"] != "clean")
+    dec["fax_critical_silent_wrong_total"] = fax_silent
+    dec["fax_safety"] = "no silent critical misread observed" if fax_silent == 0 else "silent critical misreads observed"
+    summary["decision"] = dec
+    (ev / "results" / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
+    print(f"attempts={summary['attempts']} trials={summary['trials']} cost_all={summary['total_cost_usd_all_attempts']}")
+    print("| 条件 | 測定/失敗/欠け | 正 中央値（範囲）/項目 | 誤（重要）| 黙った誤（重要） | null | uncertain（うち正） | 全token 中央値（範囲） | 時間ms 中央値（範囲） | 費用USD計 | turn | pages付き/なし/エラー |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for t, r in summary["conditions"].items():
+        print(f"| {t} | {r['measured']}/{r['failed']}/{r['missing']} | {r['correct_median']} ({r['correct_range']})/{r['n_items']} | "
+              f"{r['wrong_total']}（{r['critical_wrong_total']}） | {r['silent_wrong_total']}（{r['critical_silent_wrong_total']}） | {r['null_total']} | "
+              f"{r['uncertain_total']}（{r['uncertain_but_correct_total']}） | {r['tokens_total_median']} ({r['tokens_total_range']}) | "
+              f"{r['duration_ms_median']} ({r['duration_ms_range']}) | {r['cost_usd_sum']} | {r['turns_median']} | "
+              f"{r['read_with_pages_trials']}/{r['read_without_pages_trials']}/{r['read_with_pages_error_trials']} |")
+    print(json.dumps(dec, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

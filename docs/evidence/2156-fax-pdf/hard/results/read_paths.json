@@ -1,0 +1,167 @@
+[
+ {
+  "trial_id": "order_hard-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.kIPbQG/document.pdf (130.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 3,
+  "bash_poppler": [
+   "cd $TMPDIR && pdftoppm -r 200 -f 1 -l 1 -png <trials>/t.kIPbQG/document.pdf p && python3 -I -c \"\nfrom PIL import Image\nim=Image.open('p-1.png');print(im.size)\nw,h=im.size\nim.crop((int(w*.55),int(h*.28"
+  ],
+  "bash_python": [
+   "cd $TMPDIR && pdftoppm -r 200 -f 1 -l 1 -png <trials>/t.kIPbQG/document.pdf p && python3 -I -c \"\nfrom PIL import Image\nim=Image.open('p-1.png');print(im.size)\nw,h=im.size\nim.crop((int(w*.55),int(h*.28",
+   "cat > answer.json <<'EOF'\n{\"answers\":{\"O-01\":\"PO-27-05213\",\"O-02\":\"2027年6月3日\",\"O-03\":\"2027年7月15日\",\"O-04\":\"052-000-3921\",\"O-05\":\"試験県見本市港南町3丁目14番7号 第2倉庫\",\"O-06\":\"HB-1102\",\"O-07\":\"3,000\",\"O-08\":\"3,860\",\""
+  ]
+ },
+ {
+  "trial_id": "order_hard-A-3",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.zShPHc/document.pdf (130.4KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_hard-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.BImN0C/document.pdf (47.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_hard-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.PT0p58/document.pdf (47.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_hard-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.sg1Egl/document.pdf (47.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_hard-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.zrXMvC/document.pdf (47.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_hard-A-1",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.7gaeZI/document.pdf (130.4KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_hard-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.D3c6q0/document.pdf (130.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_hard-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.g1gDHs/document.pdf (47.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_hard-A-2",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.HBdbjB/document.pdf (130.4KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ }
+]

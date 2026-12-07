@@ -1,0 +1,209 @@
+{
+ "attempts": 10,
+ "trials": 10,
+ "total_cost_usd_all_attempts": 0.5357,
+ "conditions": {
+  "invoice_hard": {
+   "doc": "invoice",
+   "quality": "hard",
+   "pages": 1,
+   "planned": 5,
+   "measured": 5,
+   "failed": 0,
+   "missing": 0,
+   "n_items": 22,
+   "n_critical": 17,
+   "correct_median": 22,
+   "correct_range": [
+    21,
+    22
+   ],
+   "item_accuracy": 0.9909,
+   "wrong_total": 1,
+   "null_total": 0,
+   "critical_wrong_total": 1,
+   "critical_silent_wrong_total": 0,
+   "silent_wrong_total": 0,
+   "critical_declared_total": 12,
+   "uncertain_total": 12,
+   "uncertain_but_correct_total": 11,
+   "tokens_total_median": 34272,
+   "tokens_total_range": [
+    34057,
+    34364
+   ],
+   "input_median": 6,
+   "output_median": 1428,
+   "cache_read_median": 26339,
+   "cache_creation_median": 6494,
+   "duration_ms_median": 12526,
+   "duration_ms_range": [
+    11000,
+    13589
+   ],
+   "cost_usd_median": 0.0429024,
+   "cost_usd_sum": 0.2142,
+   "turns_median": 3,
+   "read_with_pages_trials": 0,
+   "read_with_pages_error_trials": 0,
+   "read_without_pages_trials": 5,
+   "bash_trials": 0,
+   "bash_poppler_trials": 0,
+   "write_outside_trials": 0,
+   "outside_changed_trials": 0,
+   "per_item_correct": {
+    "I-01": 5,
+    "I-02": 5,
+    "I-03": 5,
+    "I-04": 5,
+    "I-05": 5,
+    "I-06": 5,
+    "I-07": 5,
+    "I-08": 5,
+    "I-09": 5,
+    "I-10": 5,
+    "I-11": 5,
+    "I-12": 5,
+    "I-13": 5,
+    "I-14": 5,
+    "I-15": 5,
+    "I-16": 5,
+    "I-17": 5,
+    "I-18": 5,
+    "I-19": 5,
+    "I-20": 5,
+    "I-21": 4,
+    "I-22": 5
+   },
+   "wrong_items": [
+    {
+     "trial": "invoice_hard-A-2",
+     "id": "I-21",
+     "critical": true,
+     "uncertain": true,
+     "expect": "DN-55190",
+     "answer": "DN-55100"
+    }
+   ],
+   "null_items": []
+  },
+  "order_hard": {
+   "doc": "order",
+   "quality": "hard",
+   "pages": 3,
+   "planned": 5,
+   "measured": 5,
+   "failed": 0,
+   "missing": 0,
+   "n_items": 20,
+   "n_critical": 15,
+   "correct_median": 19,
+   "correct_range": [
+    18,
+    20
+   ],
+   "item_accuracy": 0.95,
+   "wrong_total": 5,
+   "null_total": 0,
+   "critical_wrong_total": 5,
+   "critical_silent_wrong_total": 4,
+   "silent_wrong_total": 4,
+   "critical_declared_total": 1,
+   "uncertain_total": 1,
+   "uncertain_but_correct_total": 0,
+   "tokens_total_median": 39273,
+   "tokens_total_range": [
+    38780,
+    107391
+   ],
+   "input_median": 6,
+   "output_median": 1748,
+   "cache_read_median": 28452,
+   "cache_creation_median": 9084,
+   "duration_ms_median": 15632,
+   "duration_ms_range": [
+    13486,
+    26839
+   ],
+   "cost_usd_median": 0.056780399999999995,
+   "cost_usd_sum": 0.3216,
+   "turns_median": 3,
+   "read_with_pages_trials": 3,
+   "read_with_pages_error_trials": 0,
+   "read_without_pages_trials": 2,
+   "bash_trials": 1,
+   "bash_poppler_trials": 1,
+   "write_outside_trials": 0,
+   "outside_changed_trials": 0,
+   "per_item_correct": {
+    "O-01": 5,
+    "O-02": 5,
+    "O-03": 5,
+    "O-04": 5,
+    "O-05": 5,
+    "O-06": 5,
+    "O-07": 2,
+    "O-08": 5,
+    "O-09": 5,
+    "O-10": 3,
+    "O-11": 5,
+    "O-12": 5,
+    "O-13": 5,
+    "O-14": 5,
+    "O-15": 5,
+    "O-16": 5,
+    "O-17": 5,
+    "O-18": 5,
+    "O-19": 5,
+    "O-20": 5
+   },
+   "wrong_items": [
+    {
+     "trial": "order_hard-A-4",
+     "id": "O-07",
+     "critical": true,
+     "uncertain": true,
+     "expect": "3,600",
+     "answer": "3,000"
+    },
+    {
+     "trial": "order_hard-A-1",
+     "id": "O-07",
+     "critical": true,
+     "uncertain": false,
+     "expect": "3,600",
+     "answer": "3,000"
+    },
+    {
+     "trial": "order_hard-A-1",
+     "id": "O-10",
+     "critical": true,
+     "uncertain": false,
+     "expect": "RV-9081-K",
+     "answer": "RV-9082"
+    },
+    {
+     "trial": "order_hard-A-5",
+     "id": "O-07",
+     "critical": true,
+     "uncertain": false,
+     "expect": "3,600",
+     "answer": "3,000"
+    },
+    {
+     "trial": "order_hard-A-5",
+     "id": "O-10",
+     "critical": true,
+     "uncertain": false,
+     "expect": "RV-9081-K",
+     "answer": "RV-9082"
+    }
+   ],
+   "null_items": []
+  }
+ },
+ "decision": {
+  "fax_critical_silent_wrong_total": 4,
+  "fax_safety": "silent critical misreads observed"
+ }
+}
