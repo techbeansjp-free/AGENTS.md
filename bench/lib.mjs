@@ -466,10 +466,13 @@ export function compareStandard(baseline, current) {
   const head = {name: baseline?.name ?? null, baselineAsc: baseline?.conditions?.asc?.enabled !== false, currentAsc: current?.conditions?.asc?.enabled !== false,
     quickBaseline: quick, valid: mismatches.length === 0, mismatches, baselineIncomplete: Array.isArray(baseline?.problems) ? baseline.problems : []};
   if (!head.valid) return {...head, tasks: [], total: null};
+  // N回（条件のruns）すべてを測れた課題か。
+  const fullB = x => !!x && x.measured > 0 && x.measured >= baseline.conditions.runs, fullC = x => !!x && x.measured > 0 && x.measured >= current.conditions.runs;
   const byTask = new Map(baseline.summary.map(s => [s.task, s]));
   const tasks = current.summary.map(c => {
     const b = byTask.get(c.task) ?? null;
-    const d = k => (c.measured && b?.measured ? diff(b[k]?.median, c[k]?.median) : null);
+    // 中央値の差は、両側ともN回を測れた課題だけで出す（測れた試行がN回に満たないと、N回の中央値と比べられない）。
+    const d = k => (fullC(c) && fullB(b) ? diff(b[k]?.median, c[k]?.median) : null);
     return {task: c.task, base: b && {passed: b.passed, measured: b.measured}, cur: {passed: c.passed, measured: c.measured},
       dPassRate: diff(b?.passRate ?? null, c.passRate), dWallMs: d('wallMs'), dCostUsd: d('costUsd'), dTokens: d('tokens'),
       warnings: [...(b ? standardWarnings(b).map(w => `基準値で${w}`) : ['基準値に無い課題']), ...standardWarnings(c)]};
@@ -477,8 +480,11 @@ export function compareStandard(baseline, current) {
   const sum = (s, k) => s.reduce((a, x) => a + (x[k] ?? 0), 0);
   const bt = baseline.totals ?? {}, ct = current.totals ?? {};
   const total = {basePassed: sum(baseline.summary, 'passed'), baseMeasured: sum(baseline.summary, 'measured'), passed: sum(current.summary, 'passed'), measured: sum(current.summary, 'measured'),
-    dRunWallMs: diff(baseline.runWallMs, current.runWallMs), dCostUsd: diff(bt.costUsd, ct.costUsd), dTokens: diff(bt.tokens, ct.tokens),
+    // 合計は全試行から作るので、測れない試行が一方にでもあれば合計の差を出さない（課題ごとの中央値・合格率と基準をそろえる）。
+    allMeasured: baseline.summary.every(x => fullB(x) && !x.unmeasurable) && current.summary.every(x => fullC(x) && !x.unmeasurable),
+    dRunWallMs: null, dCostUsd: null, dTokens: null,
     lowerBound: !!(bt.lowerBound?.cost || bt.lowerBound?.tokens || ct.lowerBound?.cost || ct.lowerBound?.tokens)};
+  if (total.allMeasured) Object.assign(total, {dRunWallMs: diff(baseline.runWallMs, current.runWallMs), dCostUsd: diff(bt.costUsd, ct.costUsd), dTokens: diff(bt.tokens, ct.tokens)});
   return {...head, tasks, total};
 }
 

@@ -80,7 +80,7 @@ node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [-
 
 `save-baseline`は結果のschemaを見て、Standardの結果を`baselines/standard/<名前>.json`（`asc-bench-standard-baseline/v1`）に保存する。`--overwrite`・`--allow-incomplete`の意味と、保存しない理由はQuickと同じで（試行は`T1#2`のように課題#回で示す）、加えて測れた試行の無い課題がある結果も保存しない。基準値には回数（`runs`）、課題ごとの集計（`summary`）、試行ごとの値（回の番号付き）を入れる。
 
-Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・費用・tokenの中央値の差、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出し、測れた試行が無い課題は差を出さない。
+Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・費用・tokenの中央値の差、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出す。測れた試行がN回（`runs`）に満たない課題は中央値の差を出さず（合格率の差は出す）、測れない試行が一方にでもあれば全体の時間・費用・tokenの合計の差も出さない（`-`）。
 
 **Quickの基準値（各課題1回）とは比べない。** 1回の値は中央値でも合格率でもなく、N回の中央値と並べると差がばらつきか変化か分からないため。Quickの基準値を`baselines/standard/`へ写して指定しても、`compareStandard`はschemaで見分けて「比べない」と示す。逆にQuickへStandardの基準値を渡すと、schemaの違いとして無効と示す。
 
@@ -141,3 +141,10 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 - proxy・CAの環境変数（`HTTPS_PROXY`・`NODE_EXTRA_CA_CERTS`等）は試行へ渡さない。必要な環境では試行が失敗として記録される。
 - ASCのcommitや未commitの有無の取得でgitが失敗すると、空として記録される。
 - 秘密の伏せ字は、渡した値と完全に一致する文字列だけが対象。500字で切り詰めた境界をまたぐ値、JSONでescapeされた値、派生した値（一部・base64等）、`$HOME`の認証fileの中身は伏せない。
+
+### Standardの独立レビューで残したLow
+
+- `save-baseline`・`standard`の実行側（`run.mjs`）の経路を通すtestは無い（`lib.mjs`の関数と引数の誤りだけをtestする）。
+- 基準値の保存時に、`summary`を`trials`から再計算して照合しない。手で直した結果は基準値になり得る。
+- `--baseline <名前>`の名前を検証しない（以前からの挙動）。
+- `aggregateStandard`のtokenの欠測は`tokens`の有無で数え、中央値は`tokens.total`が数値のものだけを使う。

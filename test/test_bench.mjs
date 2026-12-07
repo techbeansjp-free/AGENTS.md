@@ -347,6 +347,13 @@ test('compareStandard: 条件・回数・課題が一致すれば合格率と中
   assert.match(text, /Standardの基準値「std-no-asc」（ASCなし）との比較（今回はASCあり）：条件は一致/);
   assert.match(text, /\| T1 \| 2\/3 \| 3\/3 \| \+33pt \| \+20 \| \+0\.200 \| 0 \|/);
   assert.match(text, /\| 計 \| 4\/6 \| 6\/6 \|/);
+  // 今回に測れない試行がある課題は中央値の差を出さず、合計の差も出さない（#2174 Standardのレビュー）。
+  const partial = stdRun([...threeEach().slice(0, 5), {...threeEach()[5], startFailed: true}]);
+  const pc = compareStandard(base, partial);
+  assert.equal(pc.valid, true);
+  const t3 = pc.tasks.find(t => t.task === 'T2');
+  assert.deepEqual([t3.dWallMs, t3.dCostUsd, t3.dTokens], [null, null, null]);
+  assert.deepEqual([pc.total.allMeasured, pc.total.dRunWallMs, pc.total.dCostUsd, pc.total.dTokens], [false, null, null, null]);
 
   // 条件の食い違い：回数、課題の一覧、Quickと同じ条件、benchmarkの欠落
   const fields = run => compareStandard(base, run).mismatches.map(m => m.field);
