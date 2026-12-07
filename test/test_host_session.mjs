@@ -705,6 +705,9 @@ test('claude: the first review asks for other places of the same kind and record
 test('claude: --previous-review sends the previous findings, the fix diff since its HEAD and the limited scope, once per round',async t=>{
  const f=recheckFixture(t);
  const first=await f.review('H1 marker is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ // Before the fix is committed there is nothing to re-check: an edit that failed does not spend a round.
+ fs.writeFileSync(path.join(f.target,'marker.txt'),'UNCOMMITTED FIX\n');
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/Nothing was committed since the previous review/);
  const fixed=f.commit('marker.txt','FIXED\n');
  const second=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[first.outputDir]});
  assert.equal(second.result.status,'completed',second.result.error);
@@ -717,7 +720,7 @@ test('claude: --previous-review sends the previous findings, the fix diff since 
  // The last re-check left no High or Medium: its Low is recorded, and no further re-check runs.
  f.commit('marker.txt','LOW FIX\n');
  await assert.rejects(f.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]}),/left no High or Medium/);
- assert.equal(fs.existsSync(path.join(f.root,'review-3')),false,'Nothing is written for a refused re-check');
+ assert.equal(fs.existsSync(path.join(f.root,'review-2'))||fs.existsSync(path.join(f.root,'review-4')),false,'Nothing is written for a refused re-check');
 });
 test('claude: a re-check after a Low-only first review runs once, and a third re-check is refused',async t=>{
  const f=recheckFixture(t);

@@ -33,7 +33,11 @@ function outputDirs(trace, id) {
     for (const c of event.message?.content ?? []) {
       const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
       if (!/host-session/.test(command) || /--complete/.test(command)) continue;
-      for (const m of command.matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|(\S+))/g)) {
+      // 同じcommandの中の単純な代入（NAME=value）だけを展開する（R=<root>/R1-2; … --output-dir $R/rev/r1）。
+      const vars = {};
+      for (const m of command.matchAll(/(?:^|[;&\n]\s*)([A-Za-z_]\w*)=("([^"]*)"|'([^']*)'|([^\s;&]+))/g)) vars[m[1]] = (m[3] ?? m[4] ?? m[5]).replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
+      const expand = text => text.replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
+      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|(\S+))/g)) {
         let dir = (m[2] ?? m[3] ?? m[4]).replaceAll('<root>', workspace);
         if (!path.isAbsolute(dir)) {
           const cd = /cd\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(command);

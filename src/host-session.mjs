@@ -153,6 +153,9 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
  try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review`);}
+ // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
+ // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
+ if(previousHead===targetHead)throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
  const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
  const merges=commits.filter(parts=>parts.length>2);
  if(!merges.length)return {diffBase:previousHead,paths:[],merges:0,note:null};

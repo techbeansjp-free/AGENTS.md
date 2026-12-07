@@ -20,7 +20,7 @@ ASCでは次の契約を維持する。
 5. **最後の再確認のLow**：同じPRで直さず、PRへ記録する。直すと、独立レビューを受けていないcommitが最後の再確認の後に残り、`merge-check`が失敗する。`host-session`は、High・Mediumの無い再確認に続く再確認を起動しない。
 
 - 認可の過剰な許可の指摘は、重要度の表記によらずMedium以上として扱い、[認可を変える差分](#認可を変える差分)のとおり是正する。5の記録で残さない。
-- 最後の再確認より後のcommitは、baseのclean mergeだけにする。`merge-check --review-status`に初回から最後の再確認までの`status.json`を順に渡すと、各レビューの完了、判定行、前回への連結、PRのHEADを照合する（[直前確認](merge-grant.md#許可されたmergeの直前)）。
+- 最後の再確認より後のcommitは、baseのclean mergeだけにする。CI・外部の自動レビュー・threadの指摘は再確認の前に集め、同じ是正にまとめる。`merge-check --review-status`に初回から最後の再確認までの`status.json`を順に渡すと、各レビューの完了、判定行、前回への連結、PRのHEADを照合する（[直前確認](merge-grant.md#許可されたmergeの直前)）。
 - Lowやblockingでない指摘の記録先は、同手順の記録先（既存のレビュー結果やPR）か、そのPRが閉じるIssueとする。新しいIssueは、そのPRで直せない実在の欠陥に限り、起票が許可されている場合に起票する。許可がなければ欠陥と根拠を報告に添える。残りの記録や後続作業の置き場のためだけに起票しない。
 - commitが許可されたGit作業では、1回の是正を1 commitにまとめる。Git未管理なら1変更単位にまとめ、Git導入を強制しない。
 

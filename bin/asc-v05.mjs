@@ -22,12 +22,13 @@ function mergeCheckArgs(rest){
   const flag=rest[i];
   if(flag==='--after-merge'&&!options.afterMerge){options.afterMerge=true;continue;}
   if(flag==='--light'&&!options.light){options.light=true;continue;}
+  // --review-status takes one or more status.json paths (repeat the flag, or list them after one flag).
+  if(flag==='--review-status'){let n=0;while(i+1<rest.length&&!rest[i+1].startsWith('--')){(options.reviewStatusPaths??=[]).push(rest[++i]);n++;}if(!n)return null;continue;}
   if(i+1>=rest.length)return null;
   const value=rest[++i];
   if(['--head','--base','--reviewed','--review-status','--grant-at','--require-check','--revocation-repo','--revocation-owner','--after-merge','--light'].includes(value))return null;
   if(Object.hasOwn(once,flag)&&!Object.hasOwn(options,once[flag]))options[once[flag]]=value;
   else if(flag==='--require-check')options.requireChecks.push(value);
-  else if(flag==='--review-status')(options.reviewStatusPaths??=[]).push(value);
   else if(flag==='--revocation-repo'||flag==='--revocation-owner')options.scopes.push({kind:flag==='--revocation-repo'?'repo':'owner',value});
   else return null;
  }

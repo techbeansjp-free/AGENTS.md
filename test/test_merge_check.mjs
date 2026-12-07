@@ -651,5 +651,10 @@ test('CLI: --review-status reads status.json and result.txt beside it, and --rev
  const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8'});
  assert.notEqual(both.status,0);assert.match(both.stderr,/mutually exclusive/);
  const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8'});
- assert.notEqual(dangling.status,0);
+ assert.notEqual(dangling.status,0);assert.match(dangling.stderr,/Usage/);
+ // Both forms reach the check (it then fails on gh, which this test does not fake): repeated flags and one flag with a list.
+ for(const form of [['--review-status',files[0],'--review-status',files[1]],['--review-status',files[0],files[1]]]){
+  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir}});
+  assert.equal(exec.status,2,exec.stderr);assert.equal(JSON.parse(exec.stdout).items[0].name,'pullRequest');
+ }
 });
