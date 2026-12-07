@@ -132,3 +132,12 @@ test('worktree verification names a base that is not a commit or not an ancestor
  const unrelated=f.git(f.work,'rev-parse','HEAD');f.git(f.work,'checkout','-q',head);
  assert.throws(()=>verifyWorktree(f.work,unrelated,f.owner),{message:'Base is not an ancestor of HEAD (exit status 1)'});
 });
+// #2179: start on the main checkout still refuses it, and names the exact worktree-create call (repo root, current
+// branch as base, the types and slug form), so the Agent does not look up the usage on the common path.
+test('start on the main checkout names the worktree-create call for this repository',t=>{
+ const f=fixture(t),repo=fs.realpathSync.native(f.repo);
+ const branch=spawnSync('git',['symbolic-ref','--short','HEAD'],{cwd:repo,encoding:'utf8'}).stdout.trim();
+ assert.throws(()=>startWorktree(f.repo),e=>e.message.startsWith('Use a dedicated Git worktree, or explicitly select isolated-clone. ')
+  &&e.message.includes(`worktree-create ${JSON.stringify(repo)} <issue> <type> <slug> ${branch} `)&&e.message.includes('feature|fix|refactor|test|docs|chore')
+  &&e.message.includes('references/workspace.md'));
+});

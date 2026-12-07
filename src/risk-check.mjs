@@ -2,6 +2,8 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {riskAuthorization} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
+import path from 'node:path';
+import {skillFile} from './guidance-section.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -155,7 +157,7 @@ function localDeployWorkflows(wt,base){
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',authorization:undefined,review:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
@@ -176,5 +178,15 @@ export function riskCheck(worktree,base){
   }
  }catch(error){out.reasons.push(error.message);}
  out.path=out.reasons.length?'normal':'light';
+ if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
+}
+
+// #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed
+// reviewer subagent was refused by the edit-context hook in every review trial, because the request had not been prepared
+// by host-session claude-subagent. Named here, after the gate, the step comes before the launch; the hook is unchanged.
+export function reviewLaunch(worktree,base){
+ const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir <新しいdirectory>`;
+ return `独立レビューが要る。経路は${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ に従う（Claude Codeでは\`host-session claude ${args} --model <モデル>\`）。`+
+  'サブエージェントasc-independent-reviewerを使う場合は、先に`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意し、status.jsonのrequestのpathだけを依頼に書いて`run_in_background: false`で起動する（用意していない起動はhookが拒否する）。';
 }
