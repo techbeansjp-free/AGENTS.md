@@ -18,6 +18,8 @@ const MAX_PARALLEL = 4;
 const KILL_GRACE_MS = 10000;
 // 初期コード・判定のGitは利用者のグローバル・システムの設定（hooks・署名等）を読まない。
 const GIT_ENV = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+// 事前確認と判定のnpm test・受入test。親がnode --testのとき入るNODE_TEST_CONTEXTを外す（残すと子の失敗が親へ回り、終了値0になる）。
+const { NODE_TEST_CONTEXT: _nodeTestContext, ...TEST_ENV } = process.env;
 
 function parseArgs(argv) {
   const [mode, ...rest] = argv;
@@ -137,7 +139,7 @@ function checkInitialTests(root, template) {
   for (const task of QUICK_TASKS) {
     const dir = track(path.join(root, 'preflight', task));
     copyInitial(template, task, dir);
-    const t = run('npm', ['test'], {cwd: dir, timeout: 120000});
+    const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
     if (t.code !== 0) failed.push(`${task}: ${`${t.out}\n${t.err}`.trim().split('\n').slice(-5).join(' / ').slice(0, 300)}`);
     release(dir);
   }
@@ -199,8 +201,8 @@ function judge(root, task, repo) {
   must('git', ['clone', '-q', repo, dir], {env: GIT_ENV});
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
   fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
-  const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000});
-  const t = run('npm', ['test'], {cwd: dir, timeout: 120000});
+  const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
+  const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);
   return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
