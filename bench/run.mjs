@@ -306,7 +306,9 @@ async function main() {
   const baselines = readBaselines(o.baselines, standard ? STANDARD_BASELINES : BASELINES);
   state.keep = o.keep;
   // 試行の本体と、試行の中のshimが起動する本物のclaude。PATHの先頭にshimを足す前に決める。
-  state.claude = resolveExecutable('claude', process.env.PATH) ?? 'claude';
+  // 絶対pathで決められなければ測らない（shimが本物として自分自身を起動しないように）。
+  state.claude = resolveExecutable('claude', process.env.PATH) ?? (o.skipClaude ? 'claude' : null);
+  if (!state.claude) throw new Error('PATHの絶対pathのdirectoryにclaudeが無いため測れない');
   const claudeVersion = run(state.claude, ['--version']).out || null;
   if (!o.skipClaude && !claudeVersion) throw new Error('claudeを起動できないため測れない');
   const load = {cpus: os.cpus().length, start: os.loadavg(), end: null, max1m: os.loadavg()[0]};

@@ -155,34 +155,46 @@ export function resolveExecutable(name, pathValue) {
 export const LEDGER_SCHEMA = 'asc-bench-claude-ledger/v1';
 
 // 試行のPATHの先頭に置く`claude`（Nodeのscript）。本物のclaudeを同じ引数・stdinで起動し、stdout・stderr・終了値はそのまま返し、
-// stdoutの写しと起動の記録（引数・終了値・時間）をledgerDirへ書く。記録はstdoutを<id>.out、記録を<id>.jsonに置き、
-// 起動の直後にも<id>.jsonを書く（止められて終了の記録が無くても、起動したことは残る）。
+// stdoutの写しと起動の記録（引数・終了値・時間）をledgerDirへ書く。stdoutの写しは<id>.out、記録は<id>.jsonに置き、
+// 起動の直後にも<id>.jsonを書く（止められて終了の記録が無くても、起動したことは残る）。引数は切り詰めない（伏せ字の置換が一致するように）。
+// 本物のclaudeが終わった後は、stdoutを握る孫が残っても待ち続けず、出力の吸い出しを最大SHIM_DRAIN_MS待って終わる。
+// 記録に失敗しても、claudeの起動と出力は止めない。
+export const SHIM_DRAIN_MS = 2000;
 export function claudeShimSource({node, realClaude, ledgerDir}) {
   if (!path.isAbsolute(node) || /\s/.test(node)) throw new Error(`shimのshebangに使えないNode.jsのpath: ${node}`);
+  // 本物のclaudeが絶対pathでないと、PATHの先頭のshim自身を起動し続ける。
+  if (typeof realClaude !== 'string' || !path.isAbsolute(realClaude)) throw new Error(`本物のclaudeの絶対pathが要る: ${realClaude}`);
   return `#!${node}
 'use strict';
 // #2174 日常ベンチマークが試行ごとに作るshim。試行の中で起動したclaudeの費用・tokenを数えるため、stdoutの写しを残す。
 const fs = require('fs'), path = require('path'), {spawn} = require('child_process');
-const REAL = ${JSON.stringify(realClaude)}, LEDGER = ${JSON.stringify(ledgerDir)};
+const REAL = ${JSON.stringify(realClaude)}, LEDGER = ${JSON.stringify(ledgerDir)}, DRAIN_MS = ${SHIM_DRAIN_MS};
 const args = process.argv.slice(2), started = Date.now();
 const id = \`\${started}-\${process.pid}\`, base = path.join(LEDGER, id);
-const meta = {schema: ${JSON.stringify(LEDGER_SCHEMA)}, args: args.map(a => (a.length > 300 ? a.slice(0, 300) + '…' : a)), cwd: process.cwd(), startedAt: new Date(started).toISOString(), exitCode: null, signal: null, error: null, wallMs: null, finished: false};
+const meta = {schema: ${JSON.stringify(LEDGER_SCHEMA)}, args, cwd: process.cwd(), startedAt: new Date(started).toISOString(), exitCode: null, signal: null, error: null, wallMs: null, finished: false};
 const save = () => { try { fs.writeFileSync(base + '.json', JSON.stringify(meta) + '\\n'); } catch {} };
 save();
-const out = fs.openSync(base + '.out', 'w');
+let out = null;
+try { out = fs.openSync(base + '.out', 'w'); } catch {}
+process.stdout.on('error', () => {});
 const child = spawn(REAL, args, {stdio: ['inherit', 'pipe', 'inherit']});
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch {} });
-child.stdout.on('data', c => { try { fs.writeSync(out, c); } catch {} process.stdout.write(c); });
-child.on('error', e => { meta.error = String(e.code || e.message); });
-child.on('close', (code, signal) => {
-  try { fs.closeSync(out); } catch {}
+child.stdout.on('data', c => { if (out !== null) { try { fs.writeSync(out, c); } catch {} } process.stdout.write(c); });
+let done = false, exited = null;
+const finish = (code, signal) => {
+  if (done) return;
+  done = true;
+  if (out !== null) { try { fs.closeSync(out); } catch {} }
   Object.assign(meta, {exitCode: code, signal, wallMs: Date.now() - started, finished: true});
   save();
   process.stdout.write('', () => {
-    if (signal) { process.removeAllListeners(signal); process.kill(process.pid, signal); }
-    else process.exitCode = meta.error ? 127 : code ?? 1;
+    if (signal) { process.removeAllListeners(signal); process.kill(process.pid, signal); return; }
+    process.exit(meta.error ? 127 : code ?? 1);
   });
-});
+};
+child.on('error', e => { meta.error = String(e.code || e.message); finish(null, null); });
+child.on('exit', (code, signal) => { exited = [code, signal]; setTimeout(() => finish(code, signal), DRAIN_MS); });
+child.on('close', (code, signal) => finish(...(exited ?? [code, signal])));
 `;
 }
 
@@ -313,18 +325,26 @@ export function totals(rows) {
     costUsd: +sum(r => r.costUsd).toFixed(4),
     tokens: sum(r => r.tokens?.total),
     outputTokens: sum(r => r.tokens?.output),
-    unmeasured: {cost: costUnmeasured, tokens: tokensUnmeasured, childCost, childTokens},
+    unmeasured: {cost: costUnmeasured, tokens: tokensUnmeasured, childCost, childTokens, childApi: rows.filter(r => r.apiLowerBound).length},
     lowerBound: {cost: costUnmeasured + childCost > 0, tokens: tokensUnmeasured + childTokens > 0},
     wallMsMedian: median(rows.map(r => r.wallMs)),
     apiMsMedian: median(rows.map(r => r.apiMs ?? r.durationApiMs)),
     rateLimitWaitMs: sum(r => r.waits?.rateLimitWaitMs),
     // 試行の中で起動したclaude（子session）。費用・tokenは上の合計に含まれる。
-    children: {sessions: sum(r => r.children?.sessions), costUsd: +sum(r => r.children?.costUsd).toFixed(4), tokens: sum(r => r.children?.tokens)},
+    children: {sessions: sum(r => r.children?.sessions), costUsd: +sum(r => r.children?.costUsd).toFixed(4), tokens: sum(r => r.children?.tokens),
+      unmeasured: {cost: sum(r => r.children?.unmeasured?.cost), tokens: sum(r => r.children?.unmeasured?.tokens), apiMs: sum(r => r.children?.unmeasured?.apiMs)}},
   };
 }
 
 // 子sessionの欄（回数・費用・token）。子sessionが無ければ0、記録の無い（旧い）試行は-。
-const childCell = c => (!c ? '-' : !c.sessions ? '0' : `${c.sessions}回 ${c.unmeasured?.cost ? '≥' : ''}${(c.costUsd ?? 0).toFixed(3)}USD ${c.tokens ?? 0}tok`);
+// 費用・tokenは、欠測の子sessionがあれば下限（≥）、全部が欠測なら-とする（0と表示しない）。
+export function childCell(c) {
+  if (!c) return '-';
+  if (!c.sessions) return '0';
+  const v = (n, text) => (n >= c.sessions ? '-' : n > 0 ? `≥${text}` : text);
+  const u = c.unmeasured ?? {};
+  return `${c.sessions}回${c.trialsWith === undefined ? '' : `（${c.trialsWith}試行）`} ${v(u.cost ?? 0, (c.costUsd ?? 0).toFixed(3))}USD ${v(u.tokens ?? 0, String(c.tokens ?? 0))}tok`;
+}
 
 const sec = ms => (typeof ms === 'number' ? (ms / 1000).toFixed(0) : '-');
 
@@ -336,7 +356,7 @@ export function renderTable(rows, runWallMs) {
   const lb = (flag, v) => (flag ? `≥${v}` : `${v}`);
   const missing = [t.unmeasured.cost && `費用の欠測${t.unmeasured.cost}件`, t.unmeasured.tokens && `tokenの欠測${t.unmeasured.tokens}件`,
     t.unmeasured.childCost && `子sessionの費用の欠測${t.unmeasured.childCost}件`, t.unmeasured.childTokens && `子sessionのtokenの欠測${t.unmeasured.childTokens}件`].filter(Boolean);
-  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${sec(t.apiMsMedian)} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${t.children.sessions}回 ${t.children.costUsd.toFixed(3)}USD ${t.children.tokens}tok | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''} |`;
+  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${lb(t.unmeasured.childApi > 0, sec(t.apiMsMedian))} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${childCell(t.children)} | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''} |`;
   return [head, ...rows.map(line), foot].join('\n');
 }
 
@@ -541,7 +561,8 @@ export function aggregateStandard(trials, tasks) {
       // 子sessionの費用・tokenが測れず、値が下限の試行の数（中央値には下限の値のまま入る）。
       lowerBound: {cost: measured.filter(r => r.costLowerBound).length, tokens: measured.filter(r => r.tokensLowerBound).length, apiMs: measured.filter(r => r.apiLowerBound).length},
       children: !measured.some(r => r.children) ? null : {sessions: measured.reduce((a, r) => a + num(r.children?.sessions), 0), costUsd: +measured.reduce((a, r) => a + num(r.children?.costUsd), 0).toFixed(4),
-        tokens: measured.reduce((a, r) => a + num(r.children?.tokens), 0), trialsWith: measured.filter(r => r.children?.sessions > 0).length},
+        tokens: measured.reduce((a, r) => a + num(r.children?.tokens), 0), trialsWith: measured.filter(r => r.children?.sessions > 0).length,
+        unmeasured: Object.fromEntries(['cost', 'tokens', 'apiMs'].map(k => [k, measured.reduce((a, r) => a + num(r.children?.unmeasured?.[k]), 0)]))},
     };
   });
 }
@@ -549,7 +570,7 @@ export function aggregateStandard(trials, tasks) {
 // 課題ごとの警告（測れない試行・欠測）。
 export function standardWarnings(s) {
   return [s.unmeasurable && `測れない試行${s.unmeasurable}件を除いた`, s.missing?.cost && `費用の欠測${s.missing.cost}件`, s.missing?.tokens && `tokenの欠測${s.missing.tokens}件`,
-    s.lowerBound?.cost && `子sessionの費用の欠測${s.lowerBound.cost}件（下限）`, s.lowerBound?.tokens && `子sessionのtokenの欠測${s.lowerBound.tokens}件（下限）`,
+    s.lowerBound?.cost && `子sessionの費用の欠測${s.lowerBound.cost}件（下限）`, s.lowerBound?.tokens && `子sessionのtokenの欠測${s.lowerBound.tokens}件（下限）`, s.lowerBound?.apiMs && `子sessionのAPI時間の欠測${s.lowerBound.apiMs}件（下限）`,
     s.measured === 0 && '測れた試行が無い'].filter(Boolean);
 }
 
@@ -560,8 +581,7 @@ const usd = v => v.toFixed(3);
 export function renderStandardTable(summary, runWallMs, runs) {
   const head = `| 課題 | 合格 | 時間(s) 中央値（最小〜最大） | API時間(s) | 費用(USD) | token | 子session（合計） | 備考 |\n| --- | --- | --- | --- | --- | --- | --- | --- |`;
   const lb = (n, v) => (n && v !== '-' ? `≥${v}` : v);
-  const child = c => (!c ? '-' : `${c.sessions}回（${c.trialsWith}試行） ${c.costUsd.toFixed(3)}USD ${c.tokens}tok`);
-  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${child(s.children)} | ${standardWarnings(s).join('・')} |`);
+  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${standardWarnings(s).join('・')} |`);
   return [`Standard：各課題${runs}回、全体${secs(runWallMs)}s。中央値は測れた試行だけから求める。費用・token・API時間は試行の中で起動したclaude（子session）を含む。`, head, ...lines].join('\n');
 }
 

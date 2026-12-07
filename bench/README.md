@@ -36,11 +36,12 @@ node bench/run.mjs quick
 
 ### 試行の中で起動したclaude（子session）
 
-ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI）が別の`claude -p`として起動することがある。その費用・tokenは試行の本体のtraceに入らないため、数えないとレビューを別sessionで行う試行が安く見える。そこで、試行ごとに作業領域の`<試行>/bin/claude`へshim（Node.jsのscript。shebangは`run.mjs`を実行したNode.js）を作り、試行の`PATH`の先頭に置く。shimは本物の`claude`（shimを足す前に決めたpath）を同じ引数・stdinで起動し、stdout・stderr・終了値をそのまま返し、stdoutの写し（`<試行>/claude-ledger/<id>.out`）と起動の記録（引数（1つ300字まで）・終了値・時間。`<id>.json`、起動の直後と終了時に書く）を残す（`lib.mjs`の`claudeShimSource`）。記録はtraceと同じくpath・秘密を伏せて作業領域に残る。shimを通した`host-session claude`（`--help`の確認・`--output-format json`のレビュー・`--resume`での改名）が成功することを実際に確かめた。
+ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI）が別の`claude -p`として起動することがある。その費用・tokenは試行の本体のtraceに入らないため、数えないとレビューを別sessionで行う試行が安く見える。そこで、試行ごとに作業領域の`<試行>/bin/claude`へshim（Node.jsのscript。shebangは`run.mjs`を実行したNode.js）を作り、試行の`PATH`の先頭に置く。shimは本物の`claude`（shimを足す前に`PATH`の絶対pathのdirectoryから決めたpath。決められなければ測らずに終了値2で止める）を同じ引数・stdinで起動し、stdout・stderr・終了値をそのまま返し、stdoutの写し（`<試行>/claude-ledger/<id>.out`）と起動の記録（引数（伏せ字の置換が一致するよう切り詰めない）・終了値・時間。`<id>.json`、起動の直後と終了時に書く）を残す（`lib.mjs`の`claudeShimSource`）。本物の`claude`が終わった後にstdoutを握る孫が残っても、出力の吸い出しを最大2秒（`SHIM_DRAIN_MS`）待って終わる。記録の書込みに失敗しても、`claude`の起動と出力は止めない。記録はtraceと同じくpath・秘密を伏せて作業領域に残る。shimを通した`host-session claude`（`--help`の確認・`--output-format json`のレビュー・`--resume`での改名）が成功することを実際に確かめた。
 
 - `-p`・`--print`のある起動を子sessionとし、出力（`--output-format json`の1つのobject、`--verbose`の配列、`stream-json`の行）の結果のeventから費用・token・`duration_api_ms`を取る（`summarizeChildren`）。それ以外の起動（`--help`・`--version`等）は数えるだけ（`otherInvocations`）。
 - 試行の費用・token（`costUsd`・`tokens`）と、API時間（`apiMs`）は本体と子sessionの合計（`withChildren`）。本体だけの値は`top`、子sessionの回数・費用・token・API時間・model・起動ごとの値は`children`に残す。合計（`totals`）・Standardの中央値・基準値との差はこの合計を使う。合否（`decidePass`）には使わない。
 - 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。**`host-session claude`の改名（`--resume … -n '済: …'`）はtext出力で費用を出さないため、host-sessionで命名して独立レビューを行った試行は、常に下限になる**（stdoutを変えないため、shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
+- 表の子sessionの欄は、回数・費用・tokenの合計で、欠測の子sessionがあれば`≥`、全部が欠測なら`-`とする（0と出さない）。
 - 子sessionのmodelは`conditions.childModelsObserved`に記録し、比べる条件（`modelsObserved`）に入れない（ASCが選ぶレビューのmodelは比べたい対象のため）。
 - 試行の中のshellの設定（`~/.zshrc`等）が`PATH`の先頭に別の`claude`を足すと、shimを通らず数えられない。shimを通らなかったことは機械では検出しない。
 - 保存した基準値（`baselines/*.json`・`baselines/standard/*.json`）はshimの前に測った。それらの試行のレビューは同じsessionのサブエージェント（Agent tool）で行われ、費用は本体の`modelUsage`に入っているため、子sessionは無く、値はそのまま比べられる（比べる条件は変えていない）。
@@ -154,6 +155,11 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 - proxy・CAの環境変数（`HTTPS_PROXY`・`NODE_EXTRA_CA_CERTS`等）は試行へ渡さない。必要な環境では試行が失敗として記録される。
 - ASCのcommitや未commitの有無の取得でgitが失敗すると、空として記録される。
 - 秘密の伏せ字は、渡した値と完全に一致する文字列だけが対象。500字で切り詰めた境界をまたぐ値、JSONでescapeされた値、派生した値（一部・base64等）、`$HOME`の認証fileの中身は伏せない。
+
+### 子sessionの計測の独立レビューで残したLow
+
+- `host-session`は子を`detached`で起動するため、本体のprocess groupへのSIGKILLが届かない。試行の後に残ったshimが記録を書いている途中で、記録を伏せる書換えと重なると、その記録が壊れ得る（合否には影響しない）。
+- `TMPDIR`が`<作業領域>/<試行>/tmp`と深くなり、macOSのunix socketのpathの上限（104 bytes）に近づく。
 
 ### Standardの独立レビューで残したLow
 
