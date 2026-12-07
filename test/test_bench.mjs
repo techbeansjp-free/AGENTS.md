@@ -951,7 +951,8 @@ test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの�
     const b = JSON.parse(fs.readFileSync(path.join(d, 'b.json'), 'utf8'));
     assert.equal(b.conditions.derived.seed, 123);
     const vs = b.comparisons.find(c => c.name === 'a');
-    assert.deepEqual(vs.mismatches.map(m => m.field), ['modelsObserved'], '--skip-claudeでmodelが無いことだけが食い違う');
+    // claudeの無い環境（CI）では版も取れず、null同士は不一致になるので、claudeVersionは環境によって加わる。
+    assert.deepEqual(vs.mismatches.map(m => m.field).filter(f => f !== 'claudeVersion'), ['modelsObserved'], '--skip-claudeでmodel（と、claudeの無い環境では版）が無いことだけが食い違う');
     assert.ok(vs.baselineIncomplete.length > 0);
     // 種を指定しなければ新しく選ぶ。
     const third = runCli('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
