@@ -47,9 +47,9 @@ node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名
 #   --allow-incomplete 不完全な結果も保存し、その理由を基準値のproblemsに残す（上書きは許さない）
 ```
 
-`--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
+`--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等。結果のエラーか、`claude`の終了値が0でない・記録されていない）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印と`claude`の終了値（`exitCode`）が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
 
-Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
+Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
 
 ### 保存した基準値
 

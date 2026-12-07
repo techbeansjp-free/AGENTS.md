@@ -151,7 +151,7 @@ const cond = (patch = {}) => ({
   hashes: {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'h1'}, T2: {prompt: 'p2', files: 'f2', hidden: 'h2'}}},
   ...patch,
 });
-const trial = (task, pass, wallMs, costUsd, total) => ({task, pass, reasons: [], wallMs, costUsd, tokens: total === null ? null : {total, output: 1}, numTurns: 3, models: ['m-a'], waits: {rateLimitWaitMs: 0}, hiddenOutput: 'x'});
+const trial = (task, pass, wallMs, costUsd, total) => ({task, pass, reasons: [], wallMs, costUsd, tokens: total === null ? null : {total, output: 1}, numTurns: 3, models: ['m-a'], waits: {rateLimitWaitMs: 0}, hiddenOutput: 'x', exitCode: 0});
 const runOf = (conditions, trials, runWallMs) => ({schema: 'asc-bench-quick/v2', startedAt: 's', runWallMs, conditions, trials, totals: totals(trials)});
 
 test('compareConditions: 比べる条件だけを見て、食い違った項目を名前で返す', () => {
@@ -170,6 +170,9 @@ test('compareConditions: 比べる条件だけを見て、食い違った項目�
   assert.deepEqual(fields({hashes: {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'CHANGED'}, T2: {prompt: 'p2', files: 'f2', hidden: 'h2'}}}}), ['hashes.tasks.T1.hidden']);
   assert.deepEqual(fields({hashes: {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'h1'}}}}), ['tasks', 'hashes.tasks.T2.prompt', 'hashes.tasks.T2.files', 'hashes.tasks.T2.hidden'], '課題が欠ければ無効');
   assert.deepEqual(compareConditions(cond({claudeVersion: null}), cond({claudeVersion: null})).map(m => m.field), ['claudeVersion'], '測れていない条件どうしは一致としない');
+  for (const m of [[], undefined, null]) {
+    assert.deepEqual(compareConditions(cond({modelsObserved: m}), cond({modelsObserved: m})).map(x => x.field), ['modelsObserved'], `観測したmodel IDが無い（${JSON.stringify(m)}）どうしは一致としない`);
+  }
   assert.ok(compareConditions({}, cond()).length > 0, '条件の無い基準値は無効');
 });
 
@@ -178,6 +181,7 @@ test('compareRuns・renderComparison: 条件が一致すれば課題ごとと合
   assert.equal(base.schema, 'asc-bench-baseline/v1');
   assert.equal(base.trials[0].hiddenOutput, undefined, '受入testの出力は基準値に入れない');
   assert.equal(base.trials[0].rateLimitWaitMs, 0);
+  assert.equal(base.trials[0].exitCode, 0, 'claudeの終了値を基準値に残す');
   const cur = runOf(cond(), [trial('T1', true, 40000, 0.25, 150), trial('T2', true, 45000, 0.3, 200)], 70000);
   const c = compareRuns(base, cur);
   assert.equal(c.valid, true);
@@ -208,7 +212,7 @@ test('baselineProblems: --skip-claude・測れない試行・打ち切られた�
   for (const patch of [{harnessError: 'x'}, {startFailed: true}, {judgeError: 'clone失敗'}]) {
     assert.deepEqual(baselineProblems(runOf(cond(), [{...trial('T1', false, 1, 0.1, 10), ...patch}], 1)), ['測れなかった試行（起動失敗・実行の例外・判定の例外）: T1'], JSON.stringify(patch));
   }
-  for (const patch of [{timedOut: true}, {isError: true}]) {
+  for (const patch of [{timedOut: true}, {isError: true}, {exitCode: 1}, {exitCode: null}, {exitCode: undefined}]) {
     assert.deepEqual(baselineProblems(runOf(cond(), [trial('T1', true, 1, 0.1, 10), {...trial('T2', false, 1, 0.1, 10), ...patch}], 1)), ['時間切れ・エラー終了の試行: T2'], JSON.stringify(patch));
   }
   assert.deepEqual(baselineProblems(runOf(cond(), [trial('T1', false, 1, null, 10)], 1)), ['費用・tokenの欠測がある']);
@@ -291,10 +295,10 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   assert.match(name.stderr, /基準値の名前は/);
 });
 
-test('bench/baselines: 保存した基準値は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
+test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
   const dir = path.join(BENCH_DIR, 'baselines');
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
-  assert.ok(files.length >= 2, files.join(','));
+  // 利用者がsave-baselineで足した基準値（別の環境の条件）は対象にしない。条件が違えば比較を無効と示すのが正しい動作のため。
+  const files = ['asc.json', 'no-asc.json'];
   const all = files.map(f => {
     const text = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.doesNotMatch(text, /(^|[\s"'=:])\/(Users|home|private|var|tmp|opt|root)\//m, `${f}: 絶対path`);

@@ -228,12 +228,12 @@ export function baselineOf(result, name, savedAt, problems = []) {
     runWallMs: result.runWallMs, conditions: result.conditions, totals: result.totals,
     trials: result.trials.map(r => ({task: r.task, pass: r.pass, reasons: r.reasons, wallMs: r.wallMs, costUsd: r.costUsd, tokens: r.tokens,
       numTurns: r.numTurns, models: r.models, rateLimitWaitMs: r.waits?.rateLimitWaitMs ?? null,
-      unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError})),
+      unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null})),
   };
 }
 
 // 基準値を保存してよいか。保存しない理由を返す（空なら保存できる）。
-// 測れない試行に加え、時間切れ・エラー終了（予算超過等）の試行も、時間・費用が打ち切られた値になるため拒否する。
+// 測れない試行に加え、時間切れ・エラー終了（予算超過等。結果のis_errorか、claudeの終了値が0でない・無い）の試行も、時間・費用が打ち切られた値になるため拒否する。
 export function baselineProblems(result) {
   const p = [];
   if (!result || !Array.isArray(result.trials) || !result.conditions) return ['結果のJSONの形ではない'];
@@ -241,7 +241,7 @@ export function baselineProblems(result) {
   const tasksOf = f => result.trials.filter(f).map(r => r.task);
   const bad = tasksOf(unmeasurableTrial);
   if (bad.length) p.push(`測れなかった試行（起動失敗・実行の例外・判定の例外）: ${bad.join(',')}`);
-  const cut = tasksOf(r => !unmeasurableTrial(r) && (r.timedOut || r.isError));
+  const cut = tasksOf(r => !unmeasurableTrial(r) && (r.timedOut || r.isError || r.exitCode !== 0));
   if (cut.length) p.push(`時間切れ・エラー終了の試行: ${cut.join(',')}`);
   if (result.totals?.unmeasured?.cost || result.totals?.unmeasured?.tokens) p.push('費用・tokenの欠測がある');
   return p;
@@ -284,7 +284,8 @@ export function conditionKey(c) {
   for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) tasks[t] = {prompt: h.prompt, files: h.files, hidden: h.hidden};
   return {
     model: c?.model ?? null,
-    modelsObserved: [...(c?.modelsObserved ?? [])].sort().join(','),
+    // 観測したmodel IDが無い・空なら測れていない条件として扱う（空どうしを一致としない）。
+    modelsObserved: c?.modelsObserved?.length ? [...c.modelsObserved].sort().join(',') : null,
     claudeVersion: c?.claudeVersion ?? null,
     permissionMode: c?.permissionMode ?? null,
     settingSources: c?.settingSources ?? null,
