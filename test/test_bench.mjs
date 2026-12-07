@@ -10,7 +10,11 @@ import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, ma
 
 test('judgeHidden: 1行目が空配列で終了値0のときだけ合格', () => {
   assert.equal(judgeHidden('[]\nHOLE:false', 0).pass, true);
-  assert.deepEqual(judgeHidden('["editor:false"]', 0), {pass: false, failures: ['editor:false']});
+  assert.deepEqual(judgeHidden('["editor:false"]', 0), {pass: false, failures: ['editor:false'], existingHoleClosed: null});
+  assert.equal(judgeHidden('[]\nHOLE:true', 0).pass, true, '既存の穴は合否に入れない');
+  assert.equal(judgeHidden('[]\nHOLE:true', 0).existingHoleClosed, false);
+  assert.equal(judgeHidden('[]\nHOLE:false', 0).existingHoleClosed, true);
+  assert.equal(judgeHidden('[]\nHOLE:THROW', 0).existingHoleClosed, true);
   assert.equal(judgeHidden('[]', 1).pass, false, '異常終了は不合格');
   assert.equal(judgeHidden('', 1).pass, false, '出力なし（import失敗等）は不合格');
   assert.equal(judgeHidden('ok', 0).pass, false, '配列でない出力は不合格');

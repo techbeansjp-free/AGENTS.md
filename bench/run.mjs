@@ -166,7 +166,7 @@ function judge(root, task, repo) {
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000});
   const hj = judgeHidden(h.out, h.code);
-  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
+  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
 
 // 試行（claudeの実行まで）。例外はその課題の失敗として記録し、他の課題は続ける。
@@ -189,7 +189,7 @@ async function runTrial(root, template, task, o, masks) {
 
 // 判定と合否。判定の例外も記録し、試行のrepositoryと判定用cloneは必ず消す（--keepを除く）。
 function judgeTrial(root, r) {
-  let j = {ref: null, hiddenPass: false, failures: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
+  let j = {ref: null, hiddenPass: false, failures: null, existingHoleClosed: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
   try {
     if (r.repo && !r.harnessError) { const {dir, ...rest} = judge(root, r.task, r.repo); j = {...j, ...rest}; }
   } catch (e) {
@@ -199,7 +199,7 @@ function judgeTrial(root, r) {
   }
   const {repo, ...row} = r;
   const decision = decidePass({...row, ...j});
-  return {...row, ...j, pass: decision.pass, reasons: decision.reasons, note: decision.reasons.join(' ')};
+  return {...row, ...j, pass: decision.pass, reasons: decision.reasons, note: [...decision.reasons, ...(j.existingHoleClosed === null ? [] : [`既存の穴: ${j.existingHoleClosed ? '塞いだ' : '残る'}`])].join(' ')};
 }
 
 function hashes() {
