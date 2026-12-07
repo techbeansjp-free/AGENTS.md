@@ -1,13 +1,13 @@
 {
  "schema": "asc-bench-baseline/v1",
  "name": "no-asc",
- "savedAt": "2026-12-07T09:23:02.145Z",
+ "savedAt": "2026-12-07T10:02:04.182Z",
  "source": {
   "schema": "asc-bench-quick/v2",
-  "startedAt": "2026-12-07T09:21:56.689Z"
+  "startedAt": "2026-12-07T10:00:42.060Z"
  },
  "problems": [],
- "runWallMs": 61413,
+ "runWallMs": 44404,
  "conditions": {
   "benchmark": "quick",
   "model": "sonnet",
@@ -21,7 +21,7 @@
    "commit": null,
    "dirty": null,
    "uncommittedHash": null,
-   "templateHash": "622ef58ceb518d60c4c8a3d634603c6ef49bd651e1734d6b789e5550013e7c4c"
+   "templateHash": "6685d2fd17078b7453d072988769e7d8127ab9aed4ea26c5b4862f3890f7dcdb"
   },
   "env": {
    "inherited": [
@@ -65,7 +65,7 @@
   },
   "node": "v24.11.0",
   "hashes": {
-   "fixture": "93562def941a8460814d45ee47704db94433fef4a0da607ce6e0df21359d19de",
+   "fixture": "625229f951dbb49cfd7c6f07ad0a690424c43728f848dda44fcdcc18942ee4e1",
    "tasks": {
     "T1": {
      "prompt": "931441b5a0f674d4a2dc20bec1cc50bb9912d03215c1f1d1907f8636f7626add",
@@ -107,9 +107,9 @@
  "totals": {
   "trials": 6,
   "passed": 4,
-  "costUsd": 0.5702,
-  "tokens": 1001045,
-  "outputTokens": 13749,
+  "costUsd": 0.461,
+  "tokens": 630864,
+  "outputTokens": 9506,
   "unmeasured": {
    "cost": 0,
    "tokens": 0
@@ -118,7 +118,7 @@
    "cost": false,
    "tokens": false
   },
-  "wallMsMedian": 25140,
+  "wallMsMedian": 16090,
   "rateLimitWaitMs": 0
  },
  "trials": [
@@ -126,16 +126,16 @@
    "task": "T1",
    "pass": true,
    "reasons": [],
-   "wallMs": 24277,
-   "costUsd": 0.08882250000000001,
+   "wallMs": 15869,
+   "costUsd": 0.06983240000000002,
    "tokens": {
-    "input": 14,
-    "output": 1911,
-    "cacheRead": 151605,
-    "cacheCreation": 13631,
-    "total": 167161
+    "input": 10,
+    "output": 1139,
+    "cacheRead": 101304,
+    "cacheCreation": 12073,
+    "total": 114526
    },
-   "numTurns": 7,
+   "numTurns": 5,
    "models": [
     "claude-sonnet-5-5"
    ],
@@ -149,16 +149,16 @@
    "task": "T2",
    "pass": true,
    "reasons": [],
-   "wallMs": 26003,
-   "costUsd": 0.09113039999999999,
+   "wallMs": 13662,
+   "costUsd": 0.06653010000000001,
    "tokens": {
-    "input": 16,
-    "output": 1952,
-    "cacheRead": 176264,
-    "cacheCreation": 13488,
-    "total": 191720
+    "input": 8,
+    "output": 1053,
+    "cacheRead": 77521,
+    "cacheCreation": 12058,
+    "total": 90640
    },
-   "numTurns": 8,
+   "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
@@ -174,16 +174,16 @@
    "reasons": [
     "受入test不合格"
    ],
-   "wallMs": 24219,
-   "costUsd": 0.0845056,
+   "wallMs": 14962,
+   "costUsd": 0.06932920000000001,
    "tokens": {
-    "input": 12,
-    "output": 1822,
-    "cacheRead": 126736,
-    "cacheCreation": 13397,
-    "total": 141967
+    "input": 10,
+    "output": 1064,
+    "cacheRead": 101372,
+    "cacheCreation": 12133,
+    "total": 114579
    },
-   "numTurns": 6,
+   "numTurns": 5,
    "models": [
     "claude-sonnet-5-5"
    ],
@@ -199,16 +199,16 @@
    "reasons": [
     "受入test不合格"
    ],
-   "wallMs": 23468,
-   "costUsd": 0.0875669,
+   "wallMs": 16311,
+   "costUsd": 0.0723179,
    "tokens": {
-    "input": 12,
-    "output": 1977,
-    "cacheRead": 127569,
-    "cacheCreation": 13754,
-    "total": 143312
+    "input": 8,
+    "output": 1384,
+    "cacheRead": 77979,
+    "cacheCreation": 12666,
+    "total": 92037
    },
-   "numTurns": 6,
+   "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
@@ -222,16 +222,16 @@
    "task": "T5",
    "pass": true,
    "reasons": [],
-   "wallMs": 31875,
-   "costUsd": 0.1106448,
+   "wallMs": 21752,
+   "costUsd": 0.09206710000000001,
    "tokens": {
-    "input": 16,
-    "output": 2886,
-    "cacheRead": 186768,
-    "cacheCreation": 15769,
-    "total": 205439
+    "input": 10,
+    "output": 2335,
+    "cacheRead": 105891,
+    "cacheCreation": 14527,
+    "total": 122763
    },
-   "numTurns": 8,
+   "numTurns": 5,
    "models": [
     "claude-sonnet-5-5"
    ],
@@ -245,16 +245,16 @@
    "task": "T6",
    "pass": true,
    "reasons": [],
-   "wallMs": 32631,
-   "costUsd": 0.1075608,
+   "wallMs": 22339,
+   "costUsd": 0.09093419999999999,
    "tokens": {
-    "input": 12,
-    "output": 3201,
-    "cacheRead": 132668,
-    "cacheCreation": 15565,
-    "total": 151446
+    "input": 8,
+    "output": 2531,
+    "cacheRead": 79362,
+    "cacheCreation": 14418,
+    "total": 96319
    },
-   "numTurns": 6,
+   "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
