@@ -36,7 +36,7 @@ export function mainCheckoutHint(directory,error){
  try{branch=gitRaw(repo,['symbolic-ref','--quiet','--short','HEAD'],'utf8').trim();}catch{/* detached HEAD: no branch to suggest */}
  const base=branch&&!branch.startsWith('-')?branch:'<base>';
  return Object.assign(Error(`${MAIN_CHECKOUT}. Create one with the same CLI: worktree-create ${JSON.stringify(repo)} <issue> <type> <slug> ${base} `+
-  `(type: feature|fix|refactor|test|docs|chore; slug: lowercase letters, digits and hyphens; base: the revision to start from${branch?', here the current branch':''}). `+
+  `(type: feature|fix|refactor|test|docs|chore; slug: lowercase letters, digits and hyphens; base: the revision to start from${branch?'; the current branch is shown, so confirm it is the intended start':''}). `+
   'It makes .worktrees/<YYYYMMDD_HHMMSS>-<issue>-<slug> on branch <type>/<issue>-<slug> and its output includes the start of that worktree. '+
   `Read ${skillFile('skills/asc/references/workspace.md')} first only if the project has its own naming rule, there is no Issue number, or worktree-create stops.`),{cause:error});
 }
