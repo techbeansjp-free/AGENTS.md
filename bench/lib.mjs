@@ -182,12 +182,13 @@ process.stdout.on('error', () => {});
 process.stderr.on('error', () => {});
 const child = spawn(REAL, args, {stdio: ['inherit', 'pipe', 'pipe']});
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch {} });
-// shimだけがSIGKILLされた（host-sessionの時間切れ）ときも本物を止める：見張りはshimとのpipeが閉じたら本物を止める。
+// shimだけがSIGKILLされた（host-sessionの時間切れ）ときも本物を止める：見張りはshimとのpipeが閉じたら本物へSIGTERMを送り、
+// 100msごとに終了を確かめ、2秒で終わらなければSIGKILLを送る（SIGTERMを無視する本物も止める。終了を見たら送らない）。
 // shimが正常に終わるときは先に1byte送り、見張りは何もせずに終わる（終了済みのpidを止めない）。
 let guard = null;
 if (child.pid) {
   try {
-    guard = spawn(process.execPath, ['-e', "const p=+process.argv[1];let ok=false;process.stdin.on('data',()=>{ok=true;process.exit(0);});process.stdin.on('end',()=>{if(ok)return;try{process.kill(p,'SIGTERM');}catch{}setTimeout(()=>{try{process.kill(p,'SIGKILL');}catch{}process.exit(0);},2000).unref();});process.stdin.resume();", String(child.pid)], {stdio: ['pipe', 'ignore', 'ignore']});
+    guard = spawn(process.execPath, ['-e', "const p=+process.argv[1];let ok=false;process.stdin.on('data',()=>{ok=true;process.exit(0);});process.stdin.on('end',()=>{if(ok)return;const alive=()=>{try{process.kill(p,0);return true;}catch{return false;}};try{process.kill(p,'SIGTERM');}catch{process.exit(0);}const t0=Date.now();const tick=setInterval(()=>{if(!alive())process.exit(0);if(Date.now()-t0>=2000){try{process.kill(p,'SIGKILL');}catch{}process.exit(0);}},100);});process.stdin.resume();", String(child.pid)], {stdio: ['pipe', 'ignore', 'ignore']});
     guard.on('error', () => {});
     guard.stdin.on('error', () => {});
   } catch { guard = null; }

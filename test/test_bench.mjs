@@ -700,7 +700,8 @@ test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても�
     // 本物の代わり：stderrとstdoutに書き、出力を止めたまま待つ（host-sessionの改名で無出力のまま待つclaudeに当たる）。
     const real = path.join(d, 'real-claude'), ledger = path.join(d, 'ledger');
     fs.mkdirSync(ledger);
-    fs.writeFileSync(real, `#!${process.execPath}\nprocess.stderr.write('E1');process.stdout.write(process.pid + '\\n');setInterval(() => {}, 1000);\n`, {mode: 0o755});
+    // SIGTERMを無視する（見張りはSIGKILLまで送る必要がある）。
+    fs.writeFileSync(real, `#!${process.execPath}\nprocess.on('SIGTERM', () => {});process.stderr.write('E1');process.stdout.write(process.pid + '\\n');setInterval(() => {}, 1000);\n`, {mode: 0o755});
     fs.writeFileSync(path.join(d, 'package.json'), '{"type": "commonjs"}\n');
     fs.writeFileSync(path.join(d, 'claude'), claudeShimSource({node: process.execPath, realClaude: real, ledgerDir: ledger}), {mode: 0o755});
     // host-sessionと同じく、stdin・stdout・stderrをpipeにして起動する（試行のprocess groupに当たるよう、独立したgroupにする）。
