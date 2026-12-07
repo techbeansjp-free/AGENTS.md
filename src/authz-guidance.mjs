@@ -13,15 +13,36 @@ export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',fi
 /** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them). */
 export const authorizationPaths=files=>files.filter(changesAuthorization).map(f=>f.path);
 
+// A path as git prints it in a diff header (core.quotePath): a name with a byte that needs it is in double quotes, with C
+// escapes (\" \\ \t \n ...) and every other byte (non-ASCII UTF-8 included) as a 3-digit octal escape. The escapes are
+// bytes, so they are collected and read as UTF-8 together; an unquoted path is returned as is.
+const C_ESCAPES={a:7,b:8,t:9,n:10,v:11,f:12,r:13,'"':34,'\\':92};
+function gitUnquote(p){
+ const m=/^"((?:[^"\\]|\\.)*)"$/s.exec(p);if(!m)return p;
+ const bytes=[];
+ for(const part of m[1].match(/\\[0-7]{3}|\\.|[^\\]+/gs)??[]){
+  if(part[0]!=='\\')bytes.push(...Buffer.from(part,'utf8'));
+  else if(/^\\[0-7]{3}$/.test(part))bytes.push(parseInt(part.slice(1),8)&255);
+  else bytes.push(C_ESCAPES[part[1]]??part.charCodeAt(1));
+ }
+ return Buffer.from(bytes).toString('utf8');
+}
+const QUOTED='"(?:[^"\\\\]|\\\\.)*"';
 // The path from `diff --git a/P b/P`, used until a later header line names it. Without a rename both sides are the same,
 // so P is the first half; a quoted pair ("a/x y" "b/x y") is read by its quotes. host-session's diffs keep git's rename
 // detection, so a renamed file has unequal sides (a/old b/new): its path comes from `rename to` or `+++ b/` instead.
 function gitPath(header){
  const s=header.slice('diff --git '.length);
- const q=/^"a\/(.*)" "b\/(.*)"$/.exec(s);if(q)return q[2];
+ const q=new RegExp(`^${QUOTED} (${QUOTED})$`).exec(s);if(q)return gitUnquote(q[1]).replace(/^b\//,'');
  return s.length%2===1&&s.startsWith('a/')&&s.slice(2,(s.length-1)/2)===s.slice((s.length+5)/2)?s.slice(2,(s.length-1)/2):s.replace(/^a\//,'');
 }
-const unquote=p=>/^".*"$/.test(p)?p.slice(1,-1):p;
+// The new side's name from `rename to P` or `+++ b/P` (not /dev/null). git ends a `+++` name that has a space with a TAB
+// (for GNU patch); the TAB separates, so it is left out while the spaces of the name are kept.
+function namedPath(line){
+ const r=/^rename to (.+)$/.exec(line);if(r)return gitUnquote(r[1]);
+ const plus=/^\+\+\+ (.+?)\t?$/.exec(line);if(!plus)return null;
+ const p=gitUnquote(plus[1]);return p.startsWith('b/')?p.slice(2):null;
+}
 /** The files of a unified git diff text (also several diffs one after another) with their added and removed lines. */
 export function diffFiles(text){
  const files=[];let cur=null,inHunk=false;
@@ -30,8 +51,8 @@ export function diffFiles(text){
   if(line.startsWith('@@')){inHunk=!!cur;continue;}
   if(!inHunk){
    // The new side's name (rename, or any file not deleted) is the path the Reviewer reads.
-   const named=cur&&(/^rename to (.+)$/.exec(line)?.[1]??/^\+\+\+ (?:"b\/(.+)"|b\/(.+))$/.exec(line)?.slice(1).find(Boolean));
-   if(named)cur.path=unquote(named);
+   const named=cur&&namedPath(line);
+   if(named)cur.path=named;
    continue;
   }
   if(line.startsWith('+'))cur.addedLines.push(line.slice(1));

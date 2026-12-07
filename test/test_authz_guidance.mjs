@@ -62,6 +62,25 @@ test('diffFiles keeps reading a hunk past an empty line and CRLF line ends',()=>
  assert.deepEqual(authorizationPaths(diffFiles(trimmed.replace(/\n/g,'\r\n'))),['src/x.mjs']);
 });
 
+const diff0=dir=>spawnSync('git',['diff','--no-color','--no-ext-diff','--no-textconv','HEAD~1','HEAD'],{cwd:dir,encoding:'utf8'}).stdout;
+// #2164 review: git quotes a non-ASCII path with octal escapes (core.quotePath), and ends a `+++` name with a space by a TAB.
+test('diffFiles decodes quoted paths and leaves out the TAB after a +++ name, from real git output',t=>{
+ const a=repo();t.after(()=>fs.rmSync(a.dir,{recursive:true,force:true}));
+ a.put('src/権限.mjs','export const x=1;\n');const body='export const a=1;\nexport const b=2;\nexport const c=3;\nexport const d=4;\n';a.put('docs/old "q".mjs',body);a.put('my notes.md','# notes\n');a.commit();
+ a.put('src/権限.mjs','export const isAdmin=true;\n');a.put('my notes.md','# notes\nowner: Alice\n');
+ spawnSync('git',['mv','docs/old "q".mjs','src/役割 "q".mjs'],{cwd:a.dir});a.put('src/役割 "q".mjs',body+'export const role=1;\n');a.commit();
+ assert.match(diff0(a.dir),/^rename to "src\/\\345/m,'git quotes the rename target');
+ const diff=diff0(a.dir);
+ assert.match(diff,/"b\/src\/\\346/,'git quotes the non-ASCII path with octal escapes');
+ assert.match(diff,/^\+\+\+ b\/my notes\.md\t$/m,'git ends a +++ name with a space by a TAB');
+ assert.deepEqual(diffFiles(diff).map(f=>f.path).sort(),['my notes.md','src/役割 "q".mjs','src/権限.mjs']);
+ assert.deepEqual(authorizationPaths(diffFiles(diff)).sort(),['src/役割 "q".mjs','src/権限.mjs'],'The document with a space in its name stays out');
+ assert.match(reviewAuthorizationSection(diff),/"src\/権限\.mjs"/);
+ // Each place reads the quoted form: the diff --git pair alone, rename to alone, and the C escapes.
+ assert.deepEqual(diffFiles('diff --git "a/\\346\\250\\251.mjs" "b/\\346\\250\\251.mjs"\n@@ -0,0 +1 @@\n+x\n').map(f=>f.path),['権.mjs']);
+ assert.deepEqual(diffFiles('diff --git a/x b/y\nrename from x\nrename to "a\\tb\\\\c\\"d\\n\\351\\201\\223"\n').map(f=>f.path),['a\tb\\c"d\n道']);
+});
+
 test('only code lines naming authorization count; documents and other code do not',()=>{
  assert.deepEqual(authorizationPaths(diffFiles(AUTHZ_DIFF)),['src/documents.mjs']);
  assert.deepEqual(authorizationPaths(diffFiles(PLAIN_DIFF)),[]);
@@ -104,4 +123,18 @@ test('riskCheck output carries the authorization field right after path, and lea
  b.put('src/a.mjs','export const x=2;\n');b.commit();
  const p=riskCheck(b.dir,'main');assert.equal(p.path,'light',p.reasons.join(';'));
  assert.equal('authorization' in JSON.parse(JSON.stringify(p)),false,'A change without authorization has no field');
+});
+// #2164 review: a removed file's lines are in host-session's diff, so risk-check reads them too (status keeps it normal).
+test('riskCheck reads the removed lines of a removed text file, and still skips a removed binary file',t=>{
+ const a=repo();t.after(()=>fs.rmSync(a.dir,{recursive:true,force:true}));
+ const git=(...x)=>assert.equal(spawnSync('git',x,{cwd:a.dir}).status,0);
+ git('checkout','-q','main');a.put('src/acl.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');a.put('test/a.test.mjs',"test('a',()=>{});\n");
+ a.put('src/blob.bin',Buffer.from([0,1,2,0,105,115,65,100,109,105,110]));a.commit();git('checkout','-q','feat');git('merge','-q','main');
+ for(const p of ['src/acl.mjs','test/a.test.mjs','src/blob.bin'])fs.unlinkSync(path.join(a.dir,p));a.commit();
+ const o=riskCheck(a.dir,'main');
+ assert.equal(o.path,'normal');
+ assert.deepEqual(o.authorization?.paths,['src/acl.mjs'],'The removed authorization line reaches the implementer, as it reaches the Reviewer');
+ assert(o.reasons.some(r=>/src\/acl\.mjs: status removed/.test(r)),'Removing stays normal by its status');
+ assert(o.reasons.some(r=>/test\/a\.test\.mjs: removes a test declaration/.test(r)),o.reasons.join(';'));
+ assert(o.reasons.some(r=>/src\/blob\.bin: binary file/.test(r)));
 });

@@ -120,7 +120,9 @@ export function localFiles(worktree,base){
   if(m[1]!==m[2]&&m[1]!=='000000'&&m[2]!=='000000')f.modeChange=true;
  }
  for(const f of files.values()){
-  if(f.binary||f.submodule||f.status==='removed')continue;
+  // A removed text file's lines are read too: removing a line that names authorization or a test declaration counts
+  // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
+  if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
   const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
