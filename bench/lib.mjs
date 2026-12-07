@@ -133,6 +133,11 @@ export function trialEnv(env) {
   return out;
 }
 
+// 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
+export function secretMasks(env) {
+  return Object.entries(trialEnv(env)).filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD/.test(k) && String(v).length >= 8).map(([, v]) => [String(v), '<redacted>']);
+}
+
 // 結果に影響し得る環境変数の名前（値は記録しない）。
 export const envNames = env => Object.keys(env).filter(k => /^(ANTHROPIC_|CLAUDE_)/.test(k)).sort();
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, pool, renderTable, retryWaits, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderTable, retryWaits, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
 
@@ -127,4 +127,10 @@ test('pool: 並列数を超えず、入力の順に結果を返す', async () =>
   });
   assert.deepEqual(out, [30, 10, 20, 5, 1]);
   assert.equal(peak, 2);
+});
+
+test('secretMasks: 試行へ渡す秘密の値だけを伏せ、渡さないものや短い値は対象にしない', () => {
+  const env = {ANTHROPIC_API_KEY: 'sk-abcdefgh123', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-xyz-12345', GITHUB_TOKEN: 'ghp_notpassed1', ANTHROPIC_MODEL: 'sonnet-model-x', ANTHROPIC_AUTH_TOKEN: 'short'};
+  assert.deepEqual(secretMasks(env).sort(), [['oauth-xyz-12345', '<redacted>'], ['sk-abcdefgh123', '<redacted>']]);
+  assert.equal(maskText('key=sk-abcdefgh123 tok=oauth-xyz-12345', secretMasks(env)), 'key=<redacted> tok=<redacted>');
 });

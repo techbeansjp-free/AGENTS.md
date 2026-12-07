@@ -30,7 +30,7 @@ node bench/run.mjs quick
 
 試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TMPDIR`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
 
-`trace.jsonl`・`stderr.txt`は、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`へ置き換える。
+`trace.jsonl`・`stderr.txt`・結果JSONは、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`、試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数）の値を`<redacted>`へ置き換える。
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
@@ -65,3 +65,12 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 ## 未実装（#2174の後の段階）
 
 T5・T6、ASCなしと現行ASCの基準値の保存と比較、Standard（課題の指定・反復・中央値の比較）。
+
+### 2回目の独立レビューで残したLow
+
+- 試行の孫が別のprocess groupへ逃げてpipeを握ると、`close`を待ち続け得る。
+- `SIGHUP`や親のSIGKILLでは、detachedの試行が残り得る（`SIGINT`・`SIGTERM`は止める）。
+- 判定（`node`・`npm test`）は環境変数の許可リストとprocess groupの停止の対象外。
+- proxy・CAの環境変数（`HTTPS_PROXY`・`NODE_EXTRA_CA_CERTS`等）は試行へ渡さない。必要な環境では試行が失敗として記録される。
+- ASCのcommitや未commitの有無の取得でgitが失敗すると、空として記録される。
+- 判定の例外（`judgeError`）は終了値1（不合格）として数え、2（測れない）にはしない。

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, pool, renderTable, sha256, summarizeTrace, totals, trialEnv} from './lib.mjs';
+import {decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderTable, secretMasks, sha256, summarizeTrace, totals, trialEnv} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4'];
@@ -237,6 +237,7 @@ async function main() {
   process.once('SIGTERM', onSignal);
   const masks = [[fs.realpathSync(root), '<root>'], [root, '<root>'], [os.homedir(), '<home>']];
   try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
+  masks.push(...secretMasks(process.env));
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
   let rows;
@@ -256,7 +257,8 @@ async function main() {
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
   const result = {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
   const outPath = o.out ?? path.join(root, 'result.json');
-  fs.writeFileSync(outPath, JSON.stringify(result, null, 1) + '\n');
+  // 結果JSONの文字列（受入testの出力・エラー文）にも、traceと同じ置換をかける。
+  fs.writeFileSync(outPath, maskText(JSON.stringify(result, null, 1), masks) + '\n');
   console.log(renderTable(rows, runWallMs));
   console.log(`\nJSON: ${outPath}`);
   const unmeasurable = rows.some(r => r.startFailed || r.harnessError);
