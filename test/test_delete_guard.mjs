@@ -149,3 +149,7 @@ test('CLI: the hook denies in its process, and a non-deletion gives exactly the 
  const plain=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'ls -la'}});
  assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
 });
+
+test('#2186: repositoryRoots ends for a cwd that is not a POSIX absolute path (Windows C:\\...) instead of looping',()=>{
+ for(const cwd of ['C:\\Users\\me\\proj','C:/Users/me/proj','relative/dir','.'])assert.ok(Array.isArray(repositoryRoots(cwd)),cwd);
+});

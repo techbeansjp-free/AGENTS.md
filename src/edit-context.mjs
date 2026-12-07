@@ -19,7 +19,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOff} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOff,switchedOn} from './external-change-guard.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -162,7 +162,7 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 }
 // #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
-// (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
+// (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
 const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。';
 const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
@@ -214,7 +214,10 @@ export function reviewWaitDecision(input,options={}){
  if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
  const t=input.tool_input;
  if(t?.subagent_type!==REVIEWER)return null;
- if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
+ // #2186: off by default. In interactive sessions (fork mode, Claude Code v2.1.302+) the Agent tool has no
+ // run_in_background, so the condition could not be met and every review launch was refused; the review is held to
+ // its prepared request by `host-session claude-subagent --complete` instead. ASC_REVIEW_WAIT=1 turns it on.
+ if(!switchedOn((options.env??process.env).ASC_REVIEW_WAIT))return null;
  // Both conditions are checked before refusing, so one refusal names every fix (real runs refused twice in a row, #2116).
  const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
  if(foreground&&prepared)return null;

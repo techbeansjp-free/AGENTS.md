@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認、名前の無い別セッションの起動の拒否も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、委任の記録が許可した起票を利用者に委ねて終える応答を一度だけ止めるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`で辞退できる。確認待ち・入力待ちをOSの通知で知らせるhookは既定では登録せず、`--notify-hook`を付けた`--apply`だけが登録する（opt-in）。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[委任された起票を聞いて終える応答の停止](#委任された起票を聞いて終える応答を止める)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認、外部を変える操作の確認も行う。名前の無い別セッションの起動の拒否は既定で無効）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookと、compaction・`/clear`の直後に現在地と委任の記録の手掛かりを差し込むhook（新しいsessionの開始時は委任の行だけ）も登録する。秘密らしい文字列を含む入力を送信前に止めるhookと、委任の記録が許可した起票を利用者に委ねて終える応答を一度だけ止めるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`・`--no-resume-hook`・`--no-secret-guard-hook`・`--no-notify-hook`・`--no-delegation-stop-hook`で辞退できる。確認待ち・入力待ちをOSの通知で知らせるhookは既定では登録せず、`--notify-hook`を付けた`--apply`だけが登録する（opt-in）。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)・[compaction後の現在地](#compaction後に現在地を差し込む)・[委任された起票を聞いて終える応答の停止](#委任された起票を聞いて終える応答を止める)・[止まったことの通知](#止まったことを通知する)・[秘密の値の送信前の停止](#秘密の値を送らない読ませない)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -758,11 +758,11 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ### 独立レビューのサブエージェントを待たせる
 
-同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
+この判定は既定で無効で、`ASC_REVIEW_WAIT=1`（`on`・`true`・`yes`）を置いたときだけ働く（#2186：対話sessionのAgentツールには`run_in_background`が無い版があり、既定のままでは独立レビューを起動できなかった。レビュー結果の採用は`host-session claude-subagent --complete`で照合する）。有効にすると同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
 - `run_in_background: false`が無い。背景で起動すると、`claude -p`等の非対話の実行は、結果を待たずに終わる（実Hostの計測では、提出まで進めた9回すべてで、レビューの結果が回収されなかった）。
 - 依頼に、`host-session claude-subagent`で準備した`request.md`（同じdirectoryの`status.json`が`status: prepared`）の絶対pathが無い。
 
-他のサブエージェント（general-purpose・Explore等）の起動と、それ以外のtoolには何もしない。hookの入力が読めない等の失敗では拒否しない。`ASC_REVIEW_WAIT=0`（`off`・`false`・`no`）でこの判定だけを外せる。matcherに`Agent|Task`を足したため、Agent・Taskの呼出しごとにhookの起動の分の遅延が足される（macOSでの計測で約0.28秒）。既に導入した利用先では、`project-assets`の差分表示が、登録済みの1項目のmatcherの更新を`editHook`の`upgrade`として示す。`--no-edit-hook`で辞退でき、辞退は記録される。手で登録した項目（配布記録が`present`）は、二重に起動しないようASCは足さず書き換えもしないため、この判定を使うならmatcherに`Agent|Task`を手で足す。
+他のサブエージェント（general-purpose・Explore等）の起動と、それ以外のtoolには何もしない。hookの入力が読めない等の失敗では拒否しない。`ASC_REVIEW_WAIT=0`または未設定でこの判定は働かない。matcherに`Agent|Task`を足したため、Agent・Taskの呼出しごとにhookの起動の分の遅延が足される（macOSでの計測で約0.28秒）。既に導入した利用先では、`project-assets`の差分表示が、登録済みの1項目のmatcherの更新を`editHook`の`upgrade`として示す。`--no-edit-hook`で辞退でき、辞退は記録される。手で登録した項目（配布記録が`present`）は、二重に起動しないようASCは足さず書き換えもしないため、この判定を使うならmatcherに`Agent|Task`を手で足す。
 
 ### 外部を変える操作を確認つきにする
 
@@ -780,12 +780,12 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ### 名前の無い別セッションの起動を止める
 
-同じhookは、Agentが独立レビュー・協議・確認のためにBashから直接起動する別セッションのうち、利用者のセッション一覧に人のセッションとして並ぶものを拒否（`permissionDecision: "deny"`）する。理由には書き直し方（`host-session`での起動、または名前・非永続の付け方）が入り、Agentは書き直して続ける。
+この判定は既定で無効で、`ASC_SESSION_NAMING_DENY=1`（`on`・`true`・`yes`）を置いたときだけ働く（#2186：利用者自身の`claude -p`・`codex exec`まで止めていた）。有効にすると同じhookは、Agentが独立レビュー・協議・確認のためにBashから直接起動する別セッションのうち、利用者のセッション一覧に人のセッションとして並ぶものを拒否（`permissionDecision: "deny"`）する。理由には書き直し方（`host-session`での起動、または名前・非永続の付け方）が入り、Agentは書き直して続ける。
 
 - `claude -p`・`claude --print`で、`-n`・`--name`の値が`自動: `か`済: 自動: `で始まらないもの（`-n`が無いものを含む）。`--no-session-persistence`、`--resume`・`--continue`での再開（`--fork-session`を除く）、`--help`・`--version`、`-p`の無い起動（`claude setup-token`等）は通す。
 - `codex exec`（`codex e`）で`--ephemeral`の無いもの。`codex exec resume`と`--help`は通す。
 
-前置き（`npm exec`・`pnpm dlx`・`npx`等を含む）・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。二重引用符の中の`$(…)`・backtickは実行されるため、PR本文等に書くときは単一引用符か引用したhere-documentを使う。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。外すには、環境変数`ASC_SESSION_NAMING_DENY=0`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
+前置き（`npm exec`・`pnpm dlx`・`npx`等を含む）・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。二重引用符の中の`$(…)`・backtickは実行されるため、PR本文等に書くときは単一引用符か引用したhere-documentを使う。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。有効にするには、環境変数`ASC_SESSION_NAMING_DENY=1`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
 
 ### mergeの直前に期待HEADの拘束を確かめる
 
