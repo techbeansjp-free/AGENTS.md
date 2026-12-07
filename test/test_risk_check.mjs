@@ -259,7 +259,7 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
  assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --model/);
- assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/run_in_background: false/);
+ assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/`run_in_background`があれば`false`/);
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
 }));

@@ -2,7 +2,7 @@
  * #2098: the PreToolUse hook denies a Bash command that starts an unnamed separate session (claude -p without
  * -n '自動: …', codex exec without --ephemeral), so a review or deliberation an Agent starts is not listed with the
  * person's own sessions. The reason says how to rewrite (host-session first); mentions in quotes, commit messages and
- * here-documents pass; ASC_SESSION_NAMING_DENY=0 turns it off; host-session itself starts its Hosts without Bash.
+ * here-documents pass; off by default, ASC_SESSION_NAMING_DENY=1 turns it on; host-session itself starts its Hosts without Bash.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,8 @@ import {sessionNamingDecision,externalChangeDecision} from '../src/external-chan
 import {DECISIONS,preToolUse,toolDecision} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
-const decide=(command,env={})=>sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env});
+// The refusal is opt-in since #2186; these tests turn it on unless they pass their own env.
+const decide=(command,env={ASC_SESSION_NAMING_DENY:'1'})=>sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env});
 
 const DENY_CLAUDE=[
  'claude -p --model claude-fable-5-2 < prompt.txt','claude --print "review this"','claude -p -n "Issue 12 協議" < p',
@@ -55,7 +56,7 @@ test('the reason says how to rewrite and go on: host-session first, else the nam
  // The rewrites the reason gives pass.
  for(const c of ["claude -p -n '自動: #1 協議' x","claude -p --resume id -n '済: 自動: #1 協議' --model haiku --max-turns 1 --tools ''",'claude -p --no-session-persistence x','codex exec --ephemeral x'])assert.equal(decide(c),null,c);
 });
-test('ASC_SESSION_NAMING_DENY=0 turns it off; other tools, non-strings and errors give no decision',()=>{
+test('0, off, false and no keep it off; other tools, non-strings and errors give no decision',()=>{
  for(const v of ['0','off','false','no','OFF'])assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:v}),null,v);
  assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:'1'})?.decision,'deny');
  assert.equal(sessionNamingDecision({tool_name:'Edit',tool_input:{command:'claude -p x'}}),null);
@@ -68,11 +69,17 @@ test('ASC_SESSION_NAMING_DENY=0 turns it off; other tools, non-strings and error
 test('is one of the hook decisions: a deny before the external-change ask, the guidance kept for the rewritten call',t=>{
  assert.ok(DECISIONS.includes(sessionNamingDecision));
  assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(externalChangeDecision));
- const dir=tempDir('asc-session-naming-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const dir=tempDir('asc-session-naming-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const o={stateDir:path.join(dir,'state'),decision:{env:{ASC_SESSION_NAMING_DENY:'1'}}};
  const call=command=>({session_id:'s',tool_name:'Bash',cwd:'/r/repo',tool_input:{command}});
  const out=JSON.parse(preToolUse(call('claude -p x && terraform apply'),o)).hookSpecificOutput;
  assert.equal(out.permissionDecision,'deny');assert.match(out.permissionDecisionReason,/^ASCの別セッションの命名/);
  assert.equal(fs.existsSync(o.stateDir),false,'a denied call gives no guidance and makes no marker');
  assert.equal(JSON.parse(preToolUse(call("claude -p -n '自動: #1 x' x && terraform apply"),o)).hookSpecificOutput.permissionDecision,'ask');
  assert.equal(preToolUse(call("claude -p -n '自動: #1 x' x"),o),'');
+});
+
+test('#2186: by default an unnamed claude -p or codex exec is never refused; ASC_SESSION_NAMING_DENY=1 turns it on',()=>{
+ for(const command of ['claude -p "summarize README"','echo "$(claude -p hi)"','codex exec "fix the test"'])
+  assert.equal(sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env:{}}),null,command);
+ assert.equal(sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command:'claude -p x'}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision,'deny');
 });

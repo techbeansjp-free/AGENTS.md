@@ -235,5 +235,5 @@ export function riskCheck(worktree,base){
 export function reviewLaunch(worktree,base){
  const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir <未作成のdirectory>`;
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは、依頼fileを書いて\`host-session claude ${args} --model <モデル>\`を実行し、output-dirのresult.txtを読む。`+
-  'サブエージェントasc-independent-reviewerは、これがstatus.jsonのfailure.causeがunsupported-versionかauthenticationで止まったときだけ使い、`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意してから、status.jsonのrequestのpathだけを依頼に書いて`run_in_background: false`で起動する（用意していない起動はhookが拒否する）。';
+  'サブエージェントasc-independent-reviewerは、これがstatus.jsonのfailure.causeがunsupported-versionかauthenticationで止まったときだけ使い、`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意してから、status.jsonのrequestのpathだけを依頼に書いて起動する（Agentツールに`run_in_background`があれば`false`）（`--complete`で照合できない結果は採用しない）。';
 }
