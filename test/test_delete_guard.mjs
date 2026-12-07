@@ -17,6 +17,8 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/Users/u',SP='/private/tmp/claude-502/x/scratchpad';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO]};
+// env: {} keeps $TMPDIR and $HOME unset here (the inherited values are tested apart, #2186).
+options.env={};
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options);
 
 const DENY=[
@@ -103,7 +105,7 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
  fs.writeFileSync(path.join(dir,'main/.worktrees/w/.git'),`gitdir: ${dir}/main/.git/worktrees/w\n`);
  assert.deepEqual(repositoryRoots(`${dir}/main/.worktrees/w/src`),[`${dir}/main/.worktrees/w`,`${dir}/main`]);
  assert.deepEqual(repositoryRoots(`${dir}/main`),[`${dir}/main`]);
- const o={home:HOME,projectDir:null,tempDirs:[]};
+ const o={home:HOME,projectDir:null,tempDirs:[],env:{}};
  const at=(command,cwd)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},o);
  assert.equal(at(`rm -rf ${dir}/main/.worktrees/other`,`${dir}/main/.worktrees/w`),null,'another worktree of the same repository');
  assert.equal(at('rm -rf node_modules',`${dir}/main/.worktrees/w`),null);
@@ -161,4 +163,27 @@ test('#2186: outside any Git repository a non-POSIX cwd still ends (a child proc
  const r=spawnSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8',timeout:10000});
  assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
  assert.deepEqual(r.stdout.trim().split('\n').map(l=>JSON.parse(l)),[[],[],[],[]]);
+});
+test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolute and not the root; the rest stays refused',()=>{
+ const T=options.tempDirs[0];
+ const at=(command,env)=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
+ const env={TMPDIR:`${T}/`,HOME};
+ // Passes: an entry of the temp directory.
+ for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $TMPDIR/asc-work','rm -rf "${TMPDIR}x"','rm -rf "${TMPDIR}/y"','find "$TMPDIR/w" -delete','T2="$TMPDIR/a"; rm -rf "$T2"'])assert.equal(at(c,env),null,c);
+ // Asked (was refused): a path below home but not right under it.
+ for(const c of ['rm -rf $HOME/.npm/_cacache','rm -rf "$HOME/Library/Caches"','rm -rf "${HOME}/.cache/x"',`rm -rf "$HOME/r/repo/dist"`]){
+  const r=at(c,env);assert.equal(r?.decision,'ask',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の確認：/,c);
+ }
+ // Still refused: the roots, home itself and entries right under it, outside home, unknown or unset variables,
+ // modifiers, command substitution, xargs, and a value that is not absolute, is the root or holds white space.
+ const denied=['rm -rf "$TMPDIR"','rm -rf $TMPDIR/*','rm -rf "$TMPDIR/.."','rm -rf "$HOME"','rm -rf $HOME/','rm -rf $HOME/*','rm -rf "$HOME/Documents"',
+  'rm -rf "$HOME/../x"','rm -rf "${HOME%/*}/x"','rm -rf "$OTHER/x"','rm -rf "$TMP/x"','rm -rf "$(echo $TMPDIR)/x"','ls | xargs rm -rf',
+  'sh -c \'rm -rf "$HOME"\'','bash -c "rm -rf \\$TMPDIR"'];
+ for(const c of denied){const r=at(c,env);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);}
+ for(const bad of [{},{TMPDIR:'',HOME:''},{TMPDIR:'/',HOME:'/'},{TMPDIR:'tmp',HOME:'home/u'},{TMPDIR:'/a b',HOME:'/home/a b'},{TMPDIR:'//',HOME:'/./'}]){
+  for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $HOME/.npm/_cacache'])assert.equal(at(c,bad)?.decision,'deny',`${c} ${JSON.stringify(bad)}`);
+ }
+ // A value assigned in the command still wins over the inherited one.
+ assert.equal(at('TMPDIR=/; rm -rf "$TMPDIR/x"',env)?.decision,'ask');
+ assert.equal(at('HOME=/tmp/h; rm -rf "$HOME/x"',env),null);
 });

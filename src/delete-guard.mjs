@@ -50,9 +50,15 @@ function contextOf(input,options){
  const cwd=strip(P.normalize(typeof input?.cwd==='string'&&P.isAbsolute(input.cwd)?input.cwd:process.cwd()));
  const home=strip(P.normalize(options.home??os.homedir()));
  const projectDir=options.projectDir!==undefined?options.projectDir:process.env.CLAUDE_PROJECT_DIR;
- const temps=(options.tempDirs??[os.tmpdir(),process.env.TMPDIR]).filter(t=>typeof t==='string'&&P.isAbsolute(t)).map(t=>strip(P.normalize(t)));
+ const env=options.env??process.env;
+ const temps=(options.tempDirs??[os.tmpdir(),env?.TMPDIR]).filter(t=>typeof t==='string'&&P.isAbsolute(t)).map(t=>strip(P.normalize(t)));
  let roots=null;
- const ctx={cwd,home,temps,
+ // #2186: $TMPDIR and $HOME not assigned in the command take the hook's own value (the Bash tool inherits the same
+ // environment from the Host), only when it is an absolute path other than the root without white space. The value is
+ // used as the shell has it (a trailing slash kept for ${TMPDIR}x); the checks use its normalised directory.
+ const inherited=new Map();
+ for(const n of ['TMPDIR','HOME']){const v=env?.[n];if(typeof v==='string'&&P.isAbsolute(v)&&!/\s/.test(v)&&strip(P.normalize(v))!=='/')inherited.set(n,{value:v,dir:strip(P.normalize(v))});}
+ const ctx={cwd,home,temps,inherited,
   // Lazily: only a recursive deletion with a target needs the repository (a few stats upwards).
   get roots(){
    if(roots===null){
@@ -98,7 +104,7 @@ function expand(w,vars,ctx){
  if(/(?:^|[^$])\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(text))return {unknown:`brace展開 ${text} を使う`};
  if(/^~[^/]/.test(text))return {unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};
  if(!w.expand)return {values:[tilde(text,ctx)]};
- let values=[''];let unknown=null;
+ let values=[''];let unknown=null,fromHome=null;
  // More than 64 combinations are not judged one by one: the value is read as not static.
  const add=list=>{values=values.flatMap(v=>list.map(x=>v+x));if(values.length>64)unknown=`値の組合せが多すぎる ${text} を使う`;};
  for(let i=0;i<text.length&&!unknown;){
@@ -114,7 +120,10 @@ function expand(w,vars,ctx){
    if(!m){add(['$']);i++;continue;}
    const n=m[1]??m[3];
    if(n==='$'){add(['1']);i+=m[0].length;continue;}
-   const v=vars.get(n);
+   let v=vars.get(n);
+   // An inherited $TMPDIR or $HOME (#2186). A target from $HOME is asked at the least (checkDelete): it is not judged
+   // a working area even inside a repository.
+   if(!v&&ctx.inherited?.has(n)){const e=ctx.inherited.get(n);v={values:[e.value]};if(n==='HOME')fromHome=e.dir;}
    if(!v||v.unknown){unknown=v?.unknown??`このcommandの中で値を入れていない変数 $${n} を使う（引き継いだTMPDIR・HOME等はsystemや利用者のdirを指すことがある）`;break;}
    // A modifier (${X%/*}, ${X:0:4}, ${X/a/b}, ${#X}) changes the value; only a default of a set variable keeps it.
    if(m[2]&&!/^:?[-=]/.test(m[2])){unknown=`値を変える展開 ${m[0]} を使う`;break;}
@@ -125,7 +134,7 @@ function expand(w,vars,ctx){
   let j=i;while(j<text.length&&text[j]!=='$'&&text[j]!=='`')j++;
   add([text.slice(i,j)]);i=j;
  }
- return unknown?{unknown}:{values:values.map(v=>tilde(v,ctx))};
+ return unknown?{unknown}:{values:values.map(v=>tilde(v,ctx)),...(fromHome?{home:fromHome}:{})};
 }
 function matchParen(s,i){let d=0;for(;i<s.length;i++){if(s[i]==='(')d++;else if(s[i]===')'&&--d===0)return i;}return -1;}
 const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
@@ -295,10 +304,13 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    for(const v of r.values){
     if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
     const abs=absolute(v,base);
+    // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
+    // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
+    if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // From the root of a repository (or above), a -name test also reaches into .git.
     if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>abs===r||under(r,abs)))
      return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
-    const j=judgePath(abs,ctx,{selective});
+    const j=judgePath(abs,ctx,{selective})??(r.home?{level:'ask',why:`${abs}は引き継いだ$HOMEの下である`}:null);
     if(j?.level==='deny')return deny(`対象 ${t.v} は、${j.why}`,j.kind);
     if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
    }
