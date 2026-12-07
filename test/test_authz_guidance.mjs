@@ -41,8 +41,9 @@ test('diffFiles reads every file of a diff with its added and removed lines',()=
   {path:'src/documents.mjs',addedLines:['  if (doc.ownerId == user.id) return true;','  return user.teamAdminOf?.includes(doc.teamId);'],removedLines:['  return doc.ownerId == user.id;']},
   {path:'notes.md',addedLines:['the owner may grant access'],removedLines:[]},
  ]);
- assert.deepEqual(diffFiles('diff --git a/x b/x\ndeleted file mode 100644\n--- a/src/gone.mjs\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const role=1;\n').map(f=>[f.path,f.removedLines]),[['src/gone.mjs',['export const role=1;']]]);
+ assert.deepEqual(diffFiles('diff --git a/src/gone.mjs b/src/gone.mjs\ndeleted file mode 100644\n--- a/src/gone.mjs\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const role=1;\n').map(f=>[f.path,f.removedLines]),[['src/gone.mjs',['export const role=1;']]]);
  assert.deepEqual(diffFiles(''),[]);
+ assert.deepEqual(diffFiles('diff --git "a/src/my role.mjs" "b/src/my role.mjs"\n@@ -0,0 +1 @@\n+x\n').map(f=>f.path),['src/my role.mjs']);
 });
 
 test('only code lines naming authorization count; documents and other code do not',()=>{

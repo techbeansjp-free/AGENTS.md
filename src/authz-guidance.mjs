@@ -13,17 +13,18 @@ export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',fi
 /** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them). */
 export const authorizationPaths=files=>files.filter(changesAuthorization).map(f=>f.path);
 
-const unquote=p=>p.startsWith('"')&&p.endsWith('"')?p.slice(1,-1):p;
-/** The files of a unified diff text (git diff, also several diffs one after another) with their added and removed lines. */
+// `diff --git a/P b/P`: without renames (host-session diffs with --no-renames, also for a new or deleted file) both
+// sides name the same path, so P is the first half; a quoted pair ("a/x y" "b/x y") is read by its quotes.
+function gitPath(header){
+ const s=header.slice('diff --git '.length);
+ const q=/^"a\/(.*)" "b\/(.*)"$/.exec(s);if(q)return q[2];
+ return s.length%2===1&&s.startsWith('a/')?s.slice(2,(s.length-1)/2):s.replace(/^a\//,'');
+}
+/** The files of a unified git diff text (also several diffs one after another) with their added and removed lines. */
 export function diffFiles(text){
- const files=[];let cur=null,inHunk=false,from=null;
+ const files=[];let cur=null,inHunk=false;
  for(const line of String(text).split('\n')){
-  if(line.startsWith('diff --git ')){cur=null;inHunk=false;from=null;continue;}
-  if(!inHunk&&line.startsWith('--- ')){from=unquote(line.slice(4).trim()).replace(/^a\//,'');continue;}
-  if(!inHunk&&line.startsWith('+++ ')){
-   const to=unquote(line.slice(4).trim()),p=to==='/dev/null'?from:to.replace(/^b\//,'');
-   cur={path:p??'',addedLines:[],removedLines:[]};files.push(cur);continue;
-  }
+  if(line.startsWith('diff --git ')){cur={path:gitPath(line),addedLines:[],removedLines:[]};files.push(cur);inHunk=false;continue;}
   if(line.startsWith('@@')){inHunk=!!cur;continue;}
   if(!inHunk)continue;
   if(line.startsWith('+'))cur.addedLines.push(line.slice(1));
