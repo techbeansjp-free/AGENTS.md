@@ -205,3 +205,17 @@ test('#2186 review: an assignment, env, unset, eval, source or a function that m
  for(const TMPDIR of ['/h/u','/h/u/tmp','/r/repo','/opt/t'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME})?.decision,'deny',TMPDIR);
  for(const TMPDIR of ['/tmp','/tmp/claude-1/','/private'+T+'/','/var/tmp/u'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME}),null,TMPDIR);
 });
+test('#2186 re-review: the inherited values are used only in a plain command (allowlisted names, no substitution or here-document)',()=>{
+ const T=options.tempDirs[0];
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env:{TMPDIR:`${T}/`,HOME}});
+ for(const c of ['unset TMP""DIR; rm -rf "$TMPDIR/etc"','printf -v TM\'\'PDIR %s /; rm -rf "$TMPDIR/etc"','a=TMP; b=DIR; printf -v "$a$b" %s /; rm -rf "$TMPDIR/etc"',
+  'sh -c \'. ./x.sh; rm -rf "$TMPDIR/a"\'','bash -c ". ./x.sh && rm -rf \\"\\$TMPDIR/a\\""','BASH_ENV=./x.sh bash -c \'rm -rf "$TMPDIR/a"\'','sudo sh -c \'rm -rf "$TMPDIR/etc"\'',
+  'sudo rm -rf "$TMPDIR/a"','getopts x TMPDIR; rm -rf "$TMPDIR/a"','let x=1; rm -rf "$TMPDIR/a"','set -a; rm -rf "$TMPDIR/a"','if true; then rm -rf "$TMPDIR/a"; fi',
+  'cat <<EOF\nx\nEOF\nrm -rf "$TMPDIR/a"','echo $(true); rm -rf "$TMPDIR/a"','x=$(true); rm -rf "$TMPDIR/a"']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ // Plain commands next to the deletion keep it passing.
+ for(const c of ['git add . && rm -rf "$TMPDIR/x"','mkdir -p "$TMPDIR/x" && rm -rf "$TMPDIR/x"','cd "$TMPDIR" && rm -rf x','ls; rm -rf "$TMPDIR/x"','find . -name "*.log" -print; rm -rf "$TMPDIR/x"'])assert.equal(at(c),null,c);
+ // cd without an argument goes to the $HOME the command assigned.
+ assert.equal(at('HOME=/; cd; rm -rf etc')?.decision,'deny');
+});

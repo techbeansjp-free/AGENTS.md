@@ -27,10 +27,22 @@ const MAC_USER=/^(?:\/private)?\/var\/folders(?:\/[^/]+){1,2}(?:\/[TC0X])?$/;
 const MAC_TEMP_ENTRY=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T\/./;
 const TEMP_AREAS=['/tmp','/private/tmp','/var/tmp','/private/var/tmp'];
 const MAC_USER_TEMP=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T$/;
-// A command that names TMPDIR or HOME other than as an expansion (an assignment, also before a command or through env,
-// unset, export -n, read, a nameref, printf -v) or that runs code the lexer does not follow into (eval, source, ., env,
-// a function) may change them: the inherited values are not used for it, and the variables are unknown as before.
-const SHADOWS=/(?<![$\w{])(?:TMPDIR|HOME)\b|\b(?:eval|source|env|function)\b|(?:^|[\s;&|(){}])\.\s|\(\s*\)\s*\{/;
+// #2186: the inherited $TMPDIR and $HOME are used only in a plain command: every simple command starts with one of
+// these names or holds assignments only (no assignment before a command, wrapper such as sudo or env, keyword, function, eval, source, unset, printf -v, inner shell
+// or xargs), and there is no command or process substitution and no here-document. Anything else may change or not
+// share the values (sudo resets them; sh -c, BASH_ENV, a sourced file or a quoted name can set them), so the variables
+// stay unknown and are refused as before.
+const PLAIN=new Set(['rm','rmdir','mkdir','ls','echo','cd','pushd','popd','pwd','true','false',':','test','[','find','touch','cp','mv','cat','du','git','npm','pnpm','yarn','node','mktemp']);
+function plainCommand(command){
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  if(cmd.redirs.some(r=>r.heredoc!==undefined||r.op==='<<<'))return false;
+  if([...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].some(w=>w.subs?.length||/[`]|\$\(/.test(w.v)))return false;
+  // A command of assignments only (X=value; read by the lexer as the shell does) is followed through vars.
+  if(cmd.words.length&&!cmd.words.every(w=>/^[A-Za-z_]\w*=/.test(w.v))&&!PLAIN.has(name(cmd.words[0])))return false;
+ }
+ return true;
+}
 const strip=p=>p.length>1?p.replace(/\/+$/,''):p;
 const under=(p,dir)=>dir==='/'?p!=='/':p.startsWith(dir+'/');
 const name=w=>w.v.split('/').at(-1);
@@ -285,7 +297,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   const n=name(cw[0]);
   if(n==='cd'||n==='pushd'){
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
-   if(!a){base=ctx.home;continue;}
+   // Without an argument cd goes to $HOME: the value the command assigned, if any.
+   if(!a){const h=vars.get('HOME');base=!h?ctx.home:h.unknown||h.values.length!==1?null:absolute(tilde(h.values[0],ctx),base??'/');continue;}
    const r=a.v==='-'?{unknown:true}:expand(a,vars,ctx);
    // A cd into the inherited $HOME (or a path from it) leaves the directory unknown, as before #2186: relative targets
    // after it would escape the home checks.
@@ -344,6 +357,6 @@ export function deleteDecision(input,options={}){
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!HINT.test(command))return null;
  const ctx=contextOf(input,options);
- if(SHADOWS.test(command))ctx.inherited=new Map();
+ if(!plainCommand(command))ctx.inherited=new Map();
  return checkDelete(command,ctx);
 }
