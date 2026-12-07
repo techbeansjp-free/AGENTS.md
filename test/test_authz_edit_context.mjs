@@ -52,7 +52,7 @@ test('an edit whose own text names authorization gives the rules once per sessio
  assert.deepEqual(first.sections,['precheck','authz','implementation']);
  const c=ctx(first.output);
  assert.equal(c.permissionDecision,undefined);
- assert(c.additionalContext.includes(`ASCの案内（skills/asc/references/implementation.md#認可を変えるとき。編集する内容に認可の語（\`canEdit\`）があるので示す節。この案内はその編集の後に届く。`));
+ assert(c.additionalContext.includes(`ASCの案内（skills/asc/references/implementation.md#認可を変えるとき。書き込む内容に認可の語（\`canEdit\`）があるので示す節。この案内はその編集の後に届く。`));
  assert(c.additionalContext.includes('\n'+rules),'the whole section');
  assert.equal(editContext(edit('s','src/doc.mjs',{old_string:'a',new_string:'canEdit(u,d)'}),opts).output,'','once per session');
  const write=editContext(edit('w','src/doc.mjs',{content:'export const canEdit=(u,d)=>u.id===d.ownerId;\n'},'Write'),opts);
@@ -65,6 +65,15 @@ test('an edit whose own text names authorization gives the rules once per sessio
  editContext(edit('l','src/a.mjs',{old_string:'a',new_string:'b'}),opts);
  const later=editContext(edit('l','src/a.mjs',{old_string:'b',new_string:'if(user.can("edit"))'}),opts);
  assert.deepEqual(later.sections,['authz']);
+ // A Bash command that statically writes code (a here-document, as a real-host run did) is read the same way; one that
+ // writes a document, or that writes nothing, is not.
+ const heredoc="cat > src/doc.mjs <<'E'\nexport function canEdit(user,doc){return false;}\nE";
+ const bash=(sid,command)=>editContext({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
+ const b=bash('b',heredoc);assert(b.sections.includes('authz'),'heredoc');
+ assert(ctx(b.output).additionalContext.includes('書き込む内容に認可の語（`canEdit`）'));
+ assert(bash('b2',"sed -i '' 's/canEdit/mayEdit/' src/doc.mjs").sections.includes('authz'),'sed -i');
+ assert(!(bash('b3',"cat > README.md <<'E'\ncanEdit\nE").sections??[]).includes('authz'),'a document');
+ assert.equal(bash('b4','grep -n canEdit src/doc.mjs').output,'','no write: nothing');
  // A subagent gets them once itself.
  assert(editContext({...edit('s','src/doc.mjs',{old_string:'a',new_string:'canEdit()'}),agent_id:'sub'},opts).sections.includes('authz'));
 });

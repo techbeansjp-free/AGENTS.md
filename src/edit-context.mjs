@@ -11,8 +11,8 @@
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network, no file of the project. #2179: the authorization section (認可を変えるとき) also comes with the first
- * edit of code whose own text (the edit tool's input) names authorization (editAuthzWord); it reaches the model with the
- * edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
+ * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
+ * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -113,13 +113,14 @@ const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
 // Said once before the writing sections: the text of this very call is written already.
 const WRITING_NOTE='人に読ませる文章（報告・PR本文・commit message・文書）の規則である。このsessionで以後に書く文章すべてに使う。この操作で書いた文章が沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
 // #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
-// new_source) that names authorization by the narrow set of src/authz-line.mjs (canEdit, .can(, permission, role...),
-// for an edit of code (tests too; not documents), or null. Reads the tool input only, never the file; texts over
+// new_source), or of a Bash command that statically writes the file (a here-document, sed -i...; a real-host run wrote
+// src/doc.mjs with `cat > src/doc.mjs <<'E'`), that names authorization by the narrow set of src/authz-line.mjs (canEdit,
+// .can(, permission, role...), for an edit of code (tests too; not documents), or null. Reads the tool input only, never the file; texts over
 // EDIT_TEXT_LIMIT characters together are not read (null). It only adds guidance: no decision depends on it.
 const AUTHZ='authz',EDIT_TEXT_LIMIT=65536;
 export function editAuthzWord(input,paths){
  if(!paths.some(isCodePath))return null;
- const t=input?.tool_input??{},texts=[t.old_string,t.new_string,t.content,t.new_source];
+ const t=input?.tool_input??{},texts=input?.tool_name==='Bash'?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
  if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
  const strings=texts.filter(x=>typeof x==='string');
  if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
@@ -138,7 +139,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
  // reading it gives no such section (fail-open), never fewer of the others.
  let authzWord=null;
- if(target.trigger==='edit'&&!fs.existsSync(markerOf(sid,stateDir,AUTHZ,aid))){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
+ if((target.trigger==='edit'||target.trigger==='write')&&!fs.existsSync(markerOf(sid,stateDir,AUTHZ,aid))){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
@@ -168,7 +169,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(!mine.length)return {output:'',section:null};
  if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
- const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`編集する内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id)};
