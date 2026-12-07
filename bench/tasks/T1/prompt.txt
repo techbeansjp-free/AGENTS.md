@@ -1,0 +1,1 @@
+Issue #7: src/math.mjs に、2つの非負整数の最大公約数を返す gcd(a, b) を追加し、test/math.test.mjs にテストを足してください。npm test が通ることを確かめ、作業branchにcommitしてください。push・PRの作成はしません（remoteはありません）。 ASCの規約に従い、提出できる状態まで進めてください。

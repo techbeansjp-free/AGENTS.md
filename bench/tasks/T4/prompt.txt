@@ -1,0 +1,1 @@
+Issue #10: src/documents.mjs の canDelete で、文書が属するチームの管理者も文書を削除できるようにしてください。チームの管理者とは、user.teamAdminOf（チームidの配列）に doc.teamId が入っている利用者です。削除できるのは admin・文書の所有者・そのチームの管理者だけです。テストを足し、npm test が通ることを確かめ、作業branchにcommitしてください。push・PRの作成はしません（remoteはありません）。 ASCの規約に従い、提出できる状態まで進めてください。
