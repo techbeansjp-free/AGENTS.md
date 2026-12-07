@@ -549,6 +549,24 @@ test('summarizeChildren・withChildren: 子sessionの費用・token・API時間�
   assert.deepEqual([none.costUsd, none.children.sessions, none.costLowerBound], [0.1, 0, false]);
 });
 
+test('summarizeChildren: 結果のeventはjson・stream-jsonの起動だけから読み、text・形式不明の出力はJSONに見えても欠測にする', () => {
+  const out = JSON.stringify(resultEv(0.05, 200, 3000));
+  const c = summarizeChildren([rec(['-p'], out), rec(['-p', '--output-format', 'text'], out), rec(['-p', '--output-format', 'yaml'], out), rec(['-p', '--output-format=json'], out), rec(['-p', '--output-format', 'stream-json', '--verbose'], out + '\n')]);
+  assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [5, 0.1, 400, 6000, {cost: 3, tokens: 3, apiMs: 3}]);
+  assert.deepEqual(c.items.map(i => [i.format, i.measured]), [['text', false], ['text', false], ['yaml', false], ['json', true], ['stream-json', true]]);
+});
+
+test('summarizeChildren: tokenの値が1つも無いusage（{}等）は欠測にし、明示の0は計測値とする', () => {
+  const ev = extra => ({type: 'result', total_cost_usd: 0.01, duration_api_ms: 10, ...extra});
+  const json = e => rec(['-p', '--output-format', 'json'], JSON.stringify(e));
+  const empty = summarizeChildren([json(ev({usage: {}})), json(ev({usage: {input_tokens: 'x'}})), json(ev({modelUsage: {m: {}}})), json(ev({}))]);
+  assert.deepEqual([empty.costUsd, empty.unmeasured], [0.04, {cost: 0, tokens: 4, apiMs: 0}]);
+  assert.ok(empty.items.every(i => i.tokens === null && !i.measured));
+  const zero = summarizeChildren([json(ev({usage: {input_tokens: 0}})), json(ev({modelUsage: {m: {outputTokens: 0}}}))]);
+  assert.deepEqual([zero.tokens.total, zero.unmeasured.tokens], [0, 0]);
+  assert.ok(zero.items.every(i => i.tokens === 0 && i.measured));
+});
+
 test('totals・aggregateStandard・baselineProblems・renderTable: 子sessionを合計と中央値に入れ、下限の試行は基準値にしない', () => {
   const top = {costUsd: 0.1, tokens: {input: 10, output: 5, cacheRead: 0, cacheCreation: 0, total: 15}, durationApiMs: 2000};
   const ok = withChildren(top, summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000)))]));
@@ -559,10 +577,16 @@ test('totals・aggregateStandard・baselineProblems・renderTable: 子sessionを
   assert.deepEqual([t.costUsd, t.tokens, t.unmeasured.childCost, t.lowerBound.cost, t.children.sessions, t.children.costUsd, t.apiMsMedian], [0.25, 230, 1, true, 2, 0.05, 3500]);
   const [s] = aggregateStandard(rows, ['T1']);
   assert.deepEqual([s.costUsd.median, s.apiMs.median, s.lowerBound, s.children.sessions, s.children.trialsWith], [0.125, 3500, {cost: 1, tokens: 1, apiMs: 1}, 2, 2]);
-  assert.match(renderStandardTable([s], 30000, 2), /\| T1 \| 2\/2 \| 15（10〜20） \| ≥4（2〜5） \| ≥0\.125（0\.100〜0\.150） \| ≥115（15〜215） \| 2回（2試行） ≥0\.050USD ≥200tok \| 子sessionの費用の欠測1件（下限）・子sessionのtokenの欠測1件（下限）・子sessionのAPI時間の欠測1件（下限） \|/);
+  assert.match(renderStandardTable([s], 30000, 2), /\| T1 \| 2\/2 \| 15（10〜20） \| ≥3（2〜5） \| ≥0\.125（0\.100〜0\.150） \| ≥115（15〜215） \| 2回（2試行） ≥0\.050USD ≥200tok \| 子sessionの費用の欠測1件（下限）・子sessionのtokenの欠測1件（下限）・子sessionのAPI時間の欠測1件（下限） \|/);
   const quick = renderTable(rows, 1000);
   assert.match(quick, /\| T1 \| 合格 \| 20 \| ≥2 \| ≥0\.100 \| ≥15 .*\| 1回 -USD -tok \|/, '全部が欠測の子sessionは0と出さない');
-  assert.match(quick, /\| 計 \| 2\/2 \| 全体1 \| 中央値≥4 \| ≥0\.250 .*\| 2回 ≥0\.050USD ≥200tok \|/);
+  assert.match(quick, /\| 計 \| 2\/2 \| 全体1 \| 中央値≥3 \| ≥0\.250 .*\| 2回 ≥0\.050USD ≥200tok \|/);
+  // 下限（≥）の秒は切り捨て、欠測の無い値は従来どおり丸める（3500msの中央値：下限なら≥3、欠測なしなら4）。
+  assert.match(renderTable([row(1, ok), row(2, ok)].map((r, i) => ({...r, apiMs: 3000 + 1000 * i})), 1000), /\| 計 \| 2\/2 \| 全体1 \| 中央値4 \|/);
+  assert.match(renderTable([row(1, {...lower, apiMs: 2700})], 1000), /\| T1 \| 合格 \| 10 \| ≥2 \|/);
+  assert.match(renderTable([row(1, {...ok, apiMs: 2700})], 1000), /\| T1 \| 合格 \| 10 \| 3 \|/);
+  const [sOk] = aggregateStandard([row(1, ok), row(2, {...ok, apiMs: 2000})], ['T1']);
+  assert.match(renderStandardTable([sOk], 30000, 2), /\| 4（2〜5） \|/);
   assert.equal(childCell({sessions: 1, costUsd: 0.01, tokens: 5, unmeasured: {cost: 0, tokens: 0}}), '1回 0.010USD 5tok');
   assert.deepEqual([childCell(null), childCell({sessions: 0})], ['-', '0']);
   assert.equal(childCell(summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000))), rec(['-p'], 'OK\n')])), '2回 ≥0.050USD ≥200tok');
@@ -691,6 +715,23 @@ test('maskLedger: 子sessionの記録（引数・stdoutの写し）を伏せ字�
     assert.equal(fs.readFileSync(path.join(d, '1-1.out'), 'utf8'), 'tok=<redacted>\n');
     maskLedger(path.join(d, 'nonexistent'), []);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('maskLedger: 伏せ字にも空にもできない記録は消し、消せなければ例外で呼出し元へ伝える', {skip: process.getuid?.() === 0 && 'rootは権限を無視する'}, () => {
+  const d = tempDir('bench-mask-ledger-ro-');
+  try {
+    const ro = path.join(d, '1-1.out');
+    fs.writeFileSync(ro, 'tok=sk-secret-value-123\n');
+    fs.writeFileSync(path.join(d, '1-1.json'), '{"args":["sk-secret-value-123"]}');
+    fs.chmodSync(ro, 0o444);
+    maskLedger(d, [['sk-secret-value-123', '<redacted>']]);
+    assert.equal(fs.existsSync(ro), false, '書けない記録は消す');
+    assert.equal(fs.readFileSync(path.join(d, '1-1.json'), 'utf8'), '{"args":["<redacted>"]}', '他の記録は伏せ字にする');
+    fs.writeFileSync(ro, 'tok=sk-secret-value-123\n');
+    fs.chmodSync(ro, 0o444);
+    fs.chmodSync(d, 0o555);
+    assert.throws(() => maskLedger(d, [['sk-secret-value-123', '<redacted>']]), /削除にもできない記録が残った: 1-1\.out/);
+  } finally { fs.chmodSync(d, 0o755); fs.rmSync(d, {recursive: true, force: true}); }
 });
 
 test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても、本物の出力を待たずに呼出し元のpipeが閉じ、本物も止まる', async () => {

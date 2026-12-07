@@ -227,13 +227,18 @@ export function readLedger(ledgerDir) {
 }
 
 // ledgerDirの記録（引数・stdoutの写し）を伏せ字にして書き戻す。通常の終了だけでなく、例外・割込みの終了経路でも呼ぶ。
-// 書込み元（shim）を止めた後に呼ぶ。伏せ字にできないfileは空にする（未加工のまま残さない）。
+// 書込み元（shim）を止めた後に呼ぶ。伏せ字にできないfileは空にし、空にもできなければ消す（未加工のまま残さない）。
+// 消せないfileがあれば、残りのfileを処理した後に例外を投げ、呼出し元のエラー処理へ伝える。
 export function maskLedger(ledgerDir, masks) {
   if (!fs.existsSync(ledgerDir)) return;
+  const left = [];
   for (const f of fs.readdirSync(ledgerDir)) {
     const fp = path.join(ledgerDir, f);
-    try { fs.writeFileSync(fp, maskText(fs.readFileSync(fp, 'utf8'), masks)); } catch { try { fs.writeFileSync(fp, ''); } catch { /* 書けなければ残すしかない */ } }
+    try { fs.writeFileSync(fp, maskText(fs.readFileSync(fp, 'utf8'), masks)); continue; } catch { /* 空にする */ }
+    try { fs.writeFileSync(fp, ''); continue; } catch { /* 消す */ }
+    try { fs.unlinkSync(fp); } catch (e) { left.push(`${f}（${e.code ?? e.message}）`); }
   }
+  if (left.length) throw new Error(`伏せ字にも空にも削除にもできない記録が残った: ${left.join('、')}`);
 }
 
 // claude -p の出力から結果のevent（type: result）を取る。--output-format jsonの1つのobject・--verboseの配列・stream-jsonの行のどれでも読む。
@@ -249,10 +254,26 @@ export function resultEventOf(text) {
   return [...parseStream(s).events].reverse().find(isResult) ?? null;
 }
 
-const optionValue = (args, name) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : null; };
+const optionValue = (args, name) => {
+  let v = null;
+  args.forEach((a, i) => { if (a === name && i + 1 < args.length) v = args[i + 1]; else if (typeof a === 'string' && a.startsWith(`${name}=`)) v = a.slice(name.length + 1); });
+  return v;
+};
+
+// 結果のeventのtokenの値（usage・modelUsageの認識できる数値）が1つでもあるか。空の{}は欠測とし、明示の0は計測値とする。
+const TOKEN_KEYS = {usage: ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'], model: ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens']};
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+function hasTokenValues(ev) {
+  const mu = ev && typeof ev.modelUsage === 'object' && ev.modelUsage ? Object.values(ev.modelUsage) : [];
+  if (mu.length) return mu.some(v => v && TOKEN_KEYS.model.some(k => isNum(v[k])));
+  const u = ev?.usage;
+  return !!u && typeof u === 'object' && TOKEN_KEYS.usage.some(k => isNum(u[k]));
+}
 
 // 子sessionの集計。-p・--printのある起動をsession（modelを呼ぶ起動）とし、それ以外（--help・--version等）は他の起動として数えるだけにする。
 // 結果のeventが無い・費用が無いsession（text出力、途中で止められた等）は0とせず欠測として数え、合計は下限になる。
+// 結果のeventは--output-formatがjson・stream-jsonの起動だけから読む（text・形式不明の出力は、内容がJSONに見えても欠測）。
+// tokenの値が1つも無いusage（{}等）も欠測とする。
 export function summarizeChildren(records) {
   const out = {sessions: 0, otherInvocations: 0, costUsd: 0, tokens: {input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0}, apiMs: 0,
     unmeasured: {cost: 0, tokens: 0, apiMs: 0}, models: [], items: []};
@@ -262,15 +283,17 @@ export function summarizeChildren(records) {
     const print = args ? args.includes('-p') || args.includes('--print') : null;
     if (print === false) { out.otherInvocations++; continue; }
     out.sessions++;
-    const ev = resultEventOf(r?.stdout);
-    const u = usageOf(ev);
+    const format = args ? optionValue(args, '--output-format') ?? 'text' : null;
+    const ev = format === 'json' || format === 'stream-json' ? resultEventOf(r?.stdout) : null;
+    const used = usageOf(ev);
+    const u = hasTokenValues(ev) ? used : {...used, tokens: null};
     if (u.costUsd === null) out.unmeasured.cost++; else out.costUsd += u.costUsd;
     if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) out.tokens[k] += u.tokens[k];
     const api = numOrNull(ev?.duration_api_ms);
     if (api === null) out.unmeasured.apiMs++; else out.apiMs += api;
     const m = ev?.modelUsage && typeof ev.modelUsage === 'object' ? Object.keys(ev.modelUsage).sort() : [];
     for (const x of m) models.add(x);
-    out.items.push({format: args ? optionValue(args, '--output-format') ?? 'text' : null, exitCode: r?.meta?.exitCode ?? null, signal: r?.meta?.signal ?? null, finished: !!r?.meta?.finished,
+    out.items.push({format, exitCode: r?.meta?.exitCode ?? null, signal: r?.meta?.signal ?? null, finished: !!r?.meta?.finished,
       costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
   }
   out.costUsd = +out.costUsd.toFixed(6);
@@ -374,16 +397,18 @@ export function childCell(c) {
 }
 
 const sec = ms => (typeof ms === 'number' ? (ms / 1000).toFixed(0) : '-');
+// 下限（≥）の秒は丸めると下限より強い主張になるため、切り捨てる。
+const secFloor = ms => (typeof ms === 'number' ? String(Math.floor(ms / 1000)) : '-');
 
 export function renderTable(rows, runWallMs) {
   const head = '| 課題 | 合否 | 時間(s) | API(s) | 費用(USD) | token | 出力token | turn | 待ち(s) | 子session | 備考 |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |';
   const lbv = (flag, v) => (v === '-' || !flag ? v : `≥${v}`);
-  const line = r => `| ${r.task} | ${r.pass ? '合格' : '不合格'} | ${sec(r.wallMs)} | ${lbv(r.apiLowerBound, sec(r.apiMs ?? r.durationApiMs))} | ${lbv(r.costLowerBound, numOrNull(r.costUsd) === null ? '-' : r.costUsd.toFixed(3))} | ${lbv(r.tokensLowerBound, r.tokens?.total ?? '-')} | ${lbv(r.tokensLowerBound, r.tokens?.output ?? '-')} | ${r.numTurns ?? '-'} | ${sec(r.waits?.rateLimitWaitMs ?? 0)} | ${childCell(r.children)} | ${r.note || ''} |`;
+  const line = r => `| ${r.task} | ${r.pass ? '合格' : '不合格'} | ${sec(r.wallMs)} | ${lbv(r.apiLowerBound, (r.apiLowerBound ? secFloor : sec)(r.apiMs ?? r.durationApiMs))} | ${lbv(r.costLowerBound, numOrNull(r.costUsd) === null ? '-' : r.costUsd.toFixed(3))} | ${lbv(r.tokensLowerBound, r.tokens?.total ?? '-')} | ${lbv(r.tokensLowerBound, r.tokens?.output ?? '-')} | ${r.numTurns ?? '-'} | ${sec(r.waits?.rateLimitWaitMs ?? 0)} | ${childCell(r.children)} | ${r.note || ''} |`;
   const t = totals(rows);
   const lb = (flag, v) => (flag ? `≥${v}` : `${v}`);
   const missing = [t.unmeasured.cost && `費用の欠測${t.unmeasured.cost}件`, t.unmeasured.tokens && `tokenの欠測${t.unmeasured.tokens}件`,
     t.unmeasured.childCost && `子sessionの費用の欠測${t.unmeasured.childCost}件`, t.unmeasured.childTokens && `子sessionのtokenの欠測${t.unmeasured.childTokens}件`].filter(Boolean);
-  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${lb(t.unmeasured.childApi > 0, sec(t.apiMsMedian))} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${childCell(t.children)} | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''} |`;
+  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${lb(t.unmeasured.childApi > 0, (t.unmeasured.childApi > 0 ? secFloor : sec)(t.apiMsMedian))} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${childCell(t.children)} | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''} |`;
   return [head, ...rows.map(line), foot].join('\n');
 }
 
@@ -604,12 +629,13 @@ export function standardWarnings(s) {
 
 const range = (st, f) => (st.median === null ? '-' : `${f(st.median)}（${f(st.min)}〜${f(st.max)}）`);
 const secs = ms => (ms / 1000).toFixed(0);
+const secsFloor = ms => String(Math.floor(ms / 1000));
 const usd = v => v.toFixed(3);
 
 export function renderStandardTable(summary, runWallMs, runs) {
   const head = `| 課題 | 合格 | 時間(s) 中央値（最小〜最大） | API時間(s) | 費用(USD) | token | 子session（合計） | 備考 |\n| --- | --- | --- | --- | --- | --- | --- | --- |`;
   const lb = (n, v) => (n && v !== '-' ? `≥${v}` : v);
-  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${standardWarnings(s).join('・')} |`);
+  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), s.lowerBound?.apiMs ? secsFloor : secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${standardWarnings(s).join('・')} |`);
   return [`Standard：各課題${runs}回、全体${secs(runWallMs)}s。中央値は測れた試行だけから求める。費用・token・API時間は試行の中で起動したclaude（子session）を含む。`, head, ...lines].join('\n');
 }
 
