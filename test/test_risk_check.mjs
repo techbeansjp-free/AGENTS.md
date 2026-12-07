@@ -271,7 +271,7 @@ test('riskCheck: a dirty tree stays normal and names its files, the next step, t
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check$/),o.reasons.join(';'));
  assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
- assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから.*`git restore <path>`/);
+ assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから、`git restore --source=HEAD --staged --worktree -- <path>`/);
  assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  assert(!has(o,/testCommand/),o.reasons.join(';'));
@@ -279,6 +279,15 @@ test('riskCheck: a dirty tree stays normal and names its files, the next step, t
  fs.mkdirSync(path.join(r.dir,'.asc-local'));fs.writeFileSync(path.join(r.dir,'.asc-local/.gitignore'),'*\n');fs.renameSync(path.join(r.dir,'HANDOFF.md'),path.join(r.dir,'.asc-local/HANDOFF.md'));
  const c=riskCheck(r.dir,'main');assert.equal(c.path,'light',c.reasons.join(';'));assert.equal(c.uncommitted,undefined);
  assert.equal(fs.existsSync(path.join(r.dir,'.git/info/exclude'))?fs.readFileSync(path.join(r.dir,'.git/info/exclude'),'utf8').includes('HANDOFF'):false,false);
+}));
+
+// The step for a tracked file (a staged and a further unstaged change) leaves a clean tree, so the same change is light.
+test('riskCheck: the restore step for a tracked file clears both its staged and unstaged changes',()=>withRepo(enable(),r=>{r.put('NOTES.md','base\n');r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('NOTES.md','staged\n');r.git('add','NOTES.md');r.put('NOTES.md','working\n');
+ assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','NOTES.md');assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','--source=HEAD','--staged','--worktree','--','NOTES.md');
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
 }));
 
 test('riskCheck: the dirty list is capped, tracked changes keep their status, a rename lists its new path once',()=>withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.put('src/b.mjs','b\n');r.commit('c');},r=>{
