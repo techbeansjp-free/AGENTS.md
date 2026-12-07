@@ -222,7 +222,7 @@ export function reviewWaitDecision(input,options={}){
  const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
  if(foreground&&prepared)return null;
  if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
- return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
+ return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
 }
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
