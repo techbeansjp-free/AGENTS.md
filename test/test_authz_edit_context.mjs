@@ -23,12 +23,12 @@ const edit=(sid,file,tool_input,tool_name='Edit')=>({session_id:sid,cwd:'/w',too
 test('the narrow words: can-compounds, .can( and the authorization words hit; words inside other words, comments, role attributes and header names do not',()=>{
  for(const [text,word] of [['export function canEdit(user,doc){','canEdit'],['def can_delete(user):','can_delete'],['if(userCanEdit)','userCanEdit'],['ability.can("edit", doc)','.can('],
   ['hasPermission(u,"x")','hasPermission'],['user.roles.includes("admin")','roles'],['import {rbac} from "./x"','rbac'],['authorize(req)','authorize'],['class PostPolicy','PostPolicy'],
-  ['const privileged=true','privileged'],['x(); // permission','permission'],['const acl=[]','acl']])
+  ['const privileged=true','privileged'],['x(); // permission','permission'],['const acl=[]','acl'],["user.role = 'admin'",'role'],["if(u.role==='admin')",'role'],["<a href='x'>{user.role='y'}</a>",'role']])
   assert.equal(authzEditWord(text),word,text);
  // Decided misses (pinned): words inside a longer word, comment lines (as risk-check's authzLine), an inline /* */ comment,
  // an HTML/JSX role attribute, hyphenated HTTP header names and policy after a word that names no authorization.
  for(const text of ['const canvas=getCanvas();cancel();scan(x);scanner.canonical()','oracle miracle obstacle','can()','// canEdit changes here','# role check','  * permission of the user','/* roles */',
-  'x(1 /* role */)','<div role="button" aria-label="x">','<Box role={kind}/>',"res.setHeader('Content-Security-Policy', v)",'Permissions-Policy: x','retryPolicy cachePolicy','user.account.access allow auth'])
+  'x(1 /* role */)','<div role="button" aria-label="x">','<Box role={kind}/>','<li class="a" role="tab">',"res.setHeader('Content-Security-Policy', v)",'Permissions-Policy: x','retryPolicy cachePolicy','user.account.access allow auth'])
   assert.equal(authzEditWord(text),null,text);
  // Accepted extra hits (#2179 review L3): one more guidance in the session, never a decision.
  for(const [text,word] of [['if(canUndo())','canUndo'],["messages.push({role:'assistant',content})",'role']])assert.equal(authzEditWord(text),word,text);
@@ -41,7 +41,7 @@ test('the narrow words: can-compounds, .can( and the authorization words hit; wo
 });
 
 test('the authorization path: narrow words in a code path (tests too), access.<ext> and access-control; not documents, data-access or other code',()=>{
- for(const p of ['src/access.mjs','src/permissions.mjs','app/policies/post_policy.rb','src/auth/rbac.ts','src/accessControl.ts','src/access/check.ts','app/Policies/UserPolicy.php','test/permissions.test.mjs'])
+ for(const p of ['src/access.mjs','src/permissions.mjs','app/policies/post_policy.rb','src/auth/rbac.ts','src/accessControl.ts','src/access/check.ts','app/Policies/UserPolicy.php','test/permissions.test.mjs','docs/permissions.ipynb'])
   assert(isAuthzPath(p),p);
  for(const p of ['src/doc.mjs','src/data-access/repo.ts','src/accessibility.ts','src/retry-policy.ts','docs/permissions.md','roles/web/tasks/main.yml','src/canvas.ts'])
   assert(!isAuthzPath(p),p);
@@ -71,6 +71,7 @@ test('an edit whose own text names authorization gives the rules once per sessio
  assert(nb.sections.includes('authz'),'a notebook path that names authorization');
  const nbText=editContext({session_id:'n2',cwd:'/w',tool_name:'NotebookEdit',tool_input:{notebook_path:'/w/nb/analysis.ipynb',new_source:'can_edit(u)'}},opts);
  assert(nbText.sections.includes('authz'),'NotebookEdit new_source');
+ assert(editContext({session_id:'n3',cwd:'/w',tool_name:'NotebookEdit',tool_input:{notebook_path:'/w/docs/analysis.ipynb',new_source:'can_edit(u)'}},opts).sections.includes('authz'),'a notebook under docs/');
  // A later edit naming authorization after the other sections were given: the rules alone.
  editContext(edit('l','src/a.mjs',{old_string:'a',new_string:'b'}),opts);
  const later=editContext(edit('l','src/a.mjs',{old_string:'b',new_string:'if(user.can("edit"))'}),opts);

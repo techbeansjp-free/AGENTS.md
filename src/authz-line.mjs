@@ -24,7 +24,8 @@ const NOT_AUTHZ_POLICY=new Set(['retry','cache','caching','eviction','backoff','
 const authzEditPart=(parts,i)=>AUTHZ_EDIT_WORDS.has(parts[i])&&!(/^polic(?:y|ies)$/.test(parts[i])&&i>0&&NOT_AUTHZ_POLICY.has(parts[i-1]));
 const COMMENT_LINE=/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*|<!--)/;
 // A header name is cut at its last word before -Policy (Content-Security-Policy leaves Content-, no authorization word).
-const ROLE_ATTRIBUTE=/\brole\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|\{[^}\n]*\})/g,HEADER_NAME=/\b[A-Za-z]+-Policy\b/g;
+// The role attribute only inside a tag (<div role="button">); an assignment (user.role = 'admin') is read (#2195 review).
+const ROLE_ATTRIBUTE=/(<[A-Za-z][^<>]*?\s)role\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|\{[^}\n]*\})/g,HEADER_NAME=/\b[A-Za-z]+-Policy\b/g;
 // A line longer than this is not read (minified code, generated data): the patterns stay fast on any input (#2179 review
 // L4: a 65,536-character line of a-a-a- took 28 s with the earlier header pattern).
 export const AUTHZ_LINE_MAX=4000;
@@ -36,7 +37,7 @@ export function authzEditWord(text){
   if(line.length>AUTHZ_LINE_MAX)continue;
   const code=line.replace(/\/\*.*?\*\//g,' ');
   if(COMMENT_LINE.test(code))continue;
-  const rest=code.replace(ROLE_ATTRIBUTE,' ').replace(HEADER_NAME,' ');
+  const rest=code.replace(ROLE_ATTRIBUTE,'$1 ').replace(HEADER_NAME,' ');
   if(/\.can\s*\(/.test(rest))return '.can(';
   for(const id of rest.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]){
    const parts=words(id);

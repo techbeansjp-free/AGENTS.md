@@ -62,9 +62,9 @@ const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_
 const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|sh|toml|ini|env|properties|xml|txt|[cm]?[jt]s|py)\.(?:erb|ejs|hbs)$/i.test(p);
 // Code whose path names authorization (#2179: src/permissions.mjs, app/policies/, src/access.mjs; authzPathName). The
 // edit-context hook also gives the section when an edit's own text names it (src/doc.mjs with canEdit).
-// Tests count: the rules ask for tests of the counterexamples. A notebook (.ipynb) counts: NotebookEdit writes its code
-// cells. Other languages outside CODE_EXT (.rego, .cedar, .lua, .dart...) are not read.
-export const isCodePath=p=>!isDocument(p)&&(CODE_EXT.test(p)||/\.ipynb$/i.test(p));
+// Tests count: the rules ask for tests of the counterexamples. A notebook (.ipynb) counts, also under docs/: NotebookEdit
+// writes its code cells. Other languages outside CODE_EXT (.rego, .cedar, .lua, .dart...) are not read.
+export const isCodePath=p=>/\.ipynb$/i.test(p)||!isDocument(p)&&CODE_EXT.test(p);
 export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
