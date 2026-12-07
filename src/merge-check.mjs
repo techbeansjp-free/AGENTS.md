@@ -370,20 +370,27 @@ export function issueRef(text,repo){
  if(!m)return null;
  const r=m[1]??m[2]??repo;return REPO.test(r)?`${r}#${m[3]}`:null;
 }
-/** Markdown text without fenced code, HTML comments and indented code blocks (4 spaces or a tab after a blank line). A list item's indented continuation is also dropped: this is an approximation for an info-only list. */
+/**
+ * Markdown text without fenced code, inline code, HTML comments and indented code blocks (4 spaces or a tab after a blank line).
+ * A fence closes only on the same character repeated at least as long as the opening, followed by blanks (GFM). Inline code
+ * spans pair backtick runs of the same length and are removed before HTML comments, so a `<!--` inside code starts nothing.
+ * A list item's indented continuation is also dropped: this is an approximation for an info-only list.
+ */
 function outsideCode(text){
- const lines=String(text??'').replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*\s*$|(?![\s\S]))/gm,'').replace(/<!--[\s\S]*?(?:-->|$)/g,'').split('\n');
- const kept=[];let blank=true,code=false;
- for(const line of lines){
+ const kept=[];let fence=null,blank=true,code=false;
+ for(const line of String(text??'').split('\n')){
+  if(fence){if(new RegExp(`^ {0,3}${fence[0]==='`'?'`':'~'}{${fence.length},}\\s*$`).test(line))fence=null;continue;}
+  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if(open&&!(open[1][0]==='`'&&line.slice(open[0].length).includes('`'))){fence=open[1];continue;}
   if(!line.trim()){blank=true;kept.push(line);continue;}
   code=/^(?: {4}|\t)/.test(line)&&(code||blank);blank=false;
   if(!code)kept.push(line);
  }
- return kept.join('\n');
+ return kept.join('\n').replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g,'').replace(/<!--[\s\S]*?(?:-->|$)/g,'');
 }
 /** Issue references in a PR body outside code and HTML comments (`Relates to #N` and any other `#N`, `owner/repo#N` or issues URL). */
 export function bodyReferences(text,repo){
- const plain=outsideCode(text).replace(/`[^`\n]*`/g,'');
+ const plain=outsideCode(text);
  const found=plain.matchAll(/(?<![\w/&#-])(?:https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/\d+|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)(?![\w/])/g);
  return [...new Set([...found].map(m=>issueRef(m[0],repo)).filter(Boolean))];
 }
@@ -410,6 +417,9 @@ function issuesAfterMerge(gh,repo,number,pr){
   if(commits.length>=250)throw Error('the PR has 250 or more commits, which the API cannot list in full');
   for(const c of commits)for(const t of closingReferences(c.commit?.message))add(issueRef(t,repo),'commit');
  }catch(error){unreadable.push(`commit messages: ${error.message}`);}
+ // A keyword typed only into the merge (squash) commit message closes the Issue but is not a link (CodeRabbit on #2175).
+ try{const oid=pr.mergeCommit?.oid;if(oid)for(const t of closingReferences(gh(['api',`repos/${repo}/commits/${oid}`])?.commit?.message))add(issueRef(t,repo),'merge-commit');}
+ catch(error){unreadable.push(`merge commit message: ${error.message}`);}
  const refs=pr.closingIssuesReferences;
  if(!refs||!Array.isArray(refs.nodes)||refs.nodes.length!==refs.totalCount)unreadable.push('linked Issues: closingIssuesReferences could not be read in full');
  for(const n of refs?.nodes??[]){const r=n?.repository?.nameWithOwner;if(r&&Number.isSafeInteger(n.number))add(`${r}#${n.number}`,'linked');else unreadable.push('linked Issues: a node without its repository or number');}

@@ -327,6 +327,15 @@ test('after merge the Issue reads are capped at 30, PRs are counted apart and no
  const u=merged();u.pr.body='Closes #3';u.fail=args=>args[1]==='repos/o/r/issues/3';
  const lone=run(u);assert.deepEqual(lone.issues.closing.map(e=>e.state),['unreadable']);assert.match(lone.issues.detail,/unreadable \[o\/r#3\]/);assert.match(lone.issues.detail,/完了の基準の照合/);
  const failed=run(f);assert.deepEqual(failed.issues.related.map(e=>[e.issue,e.state]),[['o/r#4','unreadable']]);assert.doesNotMatch(failed.issues.detail,/closed Issues/);
+ // CodeRabbit on #2175: a `<!--` inside inline code starts no comment; fences close only on the same character and length; multi-backtick spans.
+ assert.deepEqual(bodyReferences('`<!--`\nRelates to #43','o/r'),['o/r#43']);
+ assert.deepEqual(bodyReferences('~~~\nexample\n~~~`\nRelates to #42\n~~~\nRelates to #43','o/r'),['o/r#43']);
+ assert.deepEqual(bodyReferences('````\n```\n#5\n```\n#6\n````\n#7','o/r'),['o/r#7']);
+ assert.deepEqual(bodyReferences('例: ``#4`` and `#5` and ``a ` #6`` then #7','o/r'),['o/r#7']);
+ assert.deepEqual(bodyReferences('```js\n#8\n','o/r'),[]);
+ // A keyword only in the merge (squash) commit message is bound too.
+ const sq=merged();sq.pr.body='no keyword';sq.commitInfo[MERGE]={commit:{tree:{sha:'t1'},message:'Squash (#7)\n\nFixes #42'}};sq.issues[42]={state:'closed',state_reason:'completed'};
+ assert.deepEqual(run(sq).issues.closing.map(e=>[e.issue,e.via.join(),e.state]),[['o/r#42','merge-commit','closed']]);
  assert.deepEqual(bodyReferences('see #1\n<!-- e.g. #2 -->\n<!--\n#3\n-->\n\n    #4\n\n    #5\ntext #6\n    #7\n<!-- #8','o/r'),['o/r#1','o/r#6','o/r#7']);
 });
 
