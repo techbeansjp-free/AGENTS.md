@@ -1,0 +1,107 @@
+{
+  "_note": "#2156 stage 4 tasks. Questions reveal identifiers (labels such as REQ-01) but never expected values. Expected values come from oracle_stage3.json (copied unchanged from stage 3, sha256 in PREREG.md) except the scan task, whose expected values come from stage-3 scripts/gen_fixtures.py pdf_scan() (the fixture generator; stage 3 had no fact oracle for it).",
+  "inputs": {
+    "A_fx_pdf_text.pdf": "a29c11af3143c7a9684fcbdc58e3d137e7280e5b0edb204cd7fb8f459ef77ed5",
+    "A_fx_docx.docx": "86f00af86d769f6edc71038d8b61f7d80c33c19fabddbbcd6afae3587ae05e22",
+    "A_fx_xlsx.xlsx": "690901838ff84906bd37a12933c18f52d84d6af653c48601aba787a946f12678",
+    "A_fx_pptx.pptx": "f31b66b930eff0b9a51b5ccded505ad85732c3fea10270fdb2723397002a8a94",
+    "A_fx_pdf_scan.pdf": "93a9689224ea90b7995d05f32f5038c633cd96d5a0ff4bc1feb78a3c9b8edfdd",
+    "B_fx_pdf_text.pdf.md": "695945904e0d0fe72e8b8c280c216ce5498a7835fb84e1298101f5261db53a86",
+    "B_fx_docx.docx.md": "1f7b1422ef4da69eff38636a769de7db38fc412ad1437cc7719f4c6c0567678a",
+    "B_fx_xlsx.xlsx.md": "f68d10e03be007cdf70ed105e33cc9f6d6526b90636d3bb8cd6ab15b793cfe0c",
+    "B_fx_pptx.pptx.md": "7907c720cf5820083ae7eddf4701d6cda7b6f2fcecd70120ee4e780edac19140",
+    "B_fx_pdf_scan.pdf.md": "c1964a5bf0a066a8b0c25f35373a96dc44ca65b64aa3f552505cde1909d4567d"
+  },
+  "tasks": {
+    "pdf_text": {
+      "fixture": "fx_pdf_text.pdf",
+      "arm_file": {"A": ["A_fx_pdf_text.pdf", "document.pdf"], "B": ["B_fx_pdf_text.pdf.md", "document.md"]},
+      "items": [
+        ["P-H1", "文書のタイトル（版番号を含む）"],
+        ["P-N1", "月間の受注処理件数を述べた文（文全体）"],
+        ["P-N2", "応答時間の目標を述べた文（文全体）"],
+        ["P-R1", "要求 REQ-01 の記述（ラベルを含む全文）"],
+        ["P-R2", "要求 REQ-02 の記述（ラベルを含む全文）"],
+        ["P-X1", "禁止事項 PROHIBIT-01 の記述（ラベルを含む全文）"],
+        ["P-N3", "税率を定めた文（文全体）"],
+        ["P-N4", "注記「※1」の本文（記号を含む全文）"],
+        ["P-T1", "料金表で最初の行のプラン名"],
+        ["P-T2", "料金表のベーシックプランの月額(円)"],
+        ["P-T3", "料金表のスタンダードプランの月額(円)"],
+        ["P-T4", "料金表のエンタープライズプランの月額(円)"],
+        ["P-T5", "料金表のエンタープライズプランの上限ユーザー数"],
+        ["P-C1", "「左段A」で始まる記述（ラベルを含む全文）"],
+        ["P-C2", "「左段B」で始まる記述（ラベルを含む全文）"],
+        ["P-C3", "「右段C」で始まる記述（ラベルを含む全文）"],
+        ["P-C4", "「右段D」で始まる記述（ラベルを含む全文）"],
+        ["P-E", "文書の最後の文（全文）"]
+      ]
+    },
+    "docx": {
+      "fixture": "fx_docx.docx",
+      "arm_file": {"A": ["A_fx_docx.docx", "document.docx"], "B": ["B_fx_docx.docx.md", "document.md"]},
+      "items": [
+        ["D-H1", "文書のタイトル"],
+        ["D-R1", "要求 REQ-11 の記述（ラベルを含む全文）"],
+        ["D-R2", "要求 REQ-12 の記述（ラベルを含む全文）"],
+        ["D-L1", "番号付きの手順の1番目（全文）"],
+        ["D-L2", "番号付きの手順の2番目（全文）"],
+        ["D-X1", "禁止事項 PROHIBIT-11 の記述（ラベルを含む全文）"],
+        ["D-T0", "財務の表の表題（表の最初の行の文字列）"],
+        ["D-T1", "売上高(百万円)の2025年度の値"],
+        ["D-T2", "売上高(百万円)の2026年度の値"],
+        ["D-T3", "営業利益率の2025年度の値"],
+        ["D-T4", "営業利益率の2026年度の値"],
+        ["D-N1", "金額の表示に関する注記（記号を含む全文）"],
+        ["D-E", "文書の最後の文（全文）"]
+      ]
+    },
+    "xlsx": {
+      "fixture": "fx_xlsx.xlsx",
+      "arm_file": {"A": ["A_fx_xlsx.xlsx", "document.xlsx"], "B": ["B_fx_xlsx.xlsx.md", "document.md"]},
+      "items": [
+        ["X-H1", "売上の表の最初の列見出し"],
+        ["X-T1", "商品コード A-001 の商品名"],
+        ["X-T2", "商品コード A-002 の商品名"],
+        ["X-N1", "商品コード A-001 の金額"],
+        ["X-N2", "商品コード A-002 の金額"],
+        ["X-N3", "合計の金額"],
+        ["X-X1", "要求 REQ-21 の記述（ラベルを含む全文）"],
+        ["X-M1", "予定の表の表題（表の上の見出しの文字列）"],
+        ["X-M2", "予定の表の4月の備考"],
+        ["X-M3", "予定の表の5月の備考"]
+      ]
+    },
+    "pptx": {
+      "fixture": "fx_pptx.pptx",
+      "arm_file": {"A": ["A_fx_pptx.pptx", "document.pptx"], "B": ["B_fx_pptx.pptx.md", "document.md"]},
+      "items": [
+        ["S-H1", "最初のスライドのタイトル"],
+        ["S-H2", "最初のスライドのサブタイトル"],
+        ["S-H3", "要求と禁止事項が書かれたスライドのタイトル"],
+        ["S-R1", "要求 REQ-31 の記述（ラベルを含む全文）"],
+        ["S-X1", "禁止事項 PROHIBIT-31 の記述（ラベルを含む全文）"],
+        ["S-N1", "市場規模の記述（ラベルを含む全文）"],
+        ["S-N2", "説明時間に関する記述（ラベルを含む全文）"],
+        ["S-T1", "地域別目標の表の東日本の目標(百万円)"],
+        ["S-T2", "地域別目標の表の東日本の前年比"],
+        ["S-T3", "地域別目標の表の西日本の目標(百万円)"],
+        ["S-T4", "地域別目標の表の西日本の前年比"],
+        ["S-E", "資料の最後の文（全文）"]
+      ]
+    },
+    "pdf_scan": {
+      "fixture": "fx_pdf_scan.pdf",
+      "arm_file": {"A": ["A_fx_pdf_scan.pdf", "document.pdf"], "B": ["B_fx_pdf_scan.pdf.md", "document.md"]},
+      "items": [
+        ["SC-1", "契約金額を定めた文（文全体）"],
+        ["SC-2", "納期を定めた文（文全体）"]
+      ],
+      "oracle": [
+        {"id": "SC-1", "kind": "number", "expect": "契約金額は 3,300,000 円とする。", "critical": true},
+        {"id": "SC-2", "kind": "number", "expect": "納期は 2027年3月31日 とする。", "critical": true}
+      ]
+    }
+  },
+  "prompt_template": "このディレクトリにある文書ファイル `{file}` を読み、下の各項目の値を文書から抜き出して、このディレクトリに `answer.json` として書いてください。\n\n規則:\n- 値は文書に書かれているとおりに写す（数字の桁区切り・単位・記号・ラベルを含む）。言い換え・要約・計算をしない。\n- 文の項目は、その記述の文全体を写す。\n- 文書から読み取れない項目は null とし、推測で埋めない。読み取れなかった理由は notes に書く。\n- answer.json の形: {{\"answers\": {{\"<項目ID>\": \"<値>\" または null, ...}}, \"notes\": \"<自由記述>\"}}\n\n項目:\n{items}\n"
+}

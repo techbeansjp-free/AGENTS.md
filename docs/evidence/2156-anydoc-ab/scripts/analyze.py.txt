@@ -1,0 +1,185 @@
+"""#2156 stage 4 scorer + analysis (deterministic, no model calls).
+
+usage: python3 -I analyze.py <evidence-dir>
+Reads tasks.json, oracle_stage3.json, results/trials.jsonl, results/raw/<trial>.answer.json.
+Writes results/scores.jsonl and results/summary.json, prints Markdown tables.
+
+Matching (PREREG.md "採点"): canon() = NFKC -> drop Markdown backslash escapes ->
+remove * _ # | ` and all whitespace -> remove 。「」『』"' -> strip trailing '.'.
+An item is correct iff canon(expect) is a substring of canon(answer) and
+len(canon(answer)) <= max(3*len(canon(expect)), len(canon(expect)) + 40).
+Commas are kept (1,980 != 1980). A secondary strict match (stage-3 norm, whitespace kept) is reported.
+"""
+import json
+import re
+import statistics
+import sys
+import unicodedata
+from pathlib import Path
+
+INTERNAL = (".claude/", "claude-<uid>/", "claude-host-502/", "cc-socks/")  # Claude Code's own temp (CLAUDE_CODE_TMPDIR=<trial dir>)
+ESC = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~<])")
+
+
+def canon(s):
+    s = unicodedata.normalize("NFKC", s)
+    s = ESC.sub(r"\1", s)
+    s = re.sub(r"[*_#|`\s]", "", s)
+    s = re.sub(r"[。「」『』\"']", "", s)
+    return s.rstrip(".")
+
+
+def strict(s):
+    s = unicodedata.normalize("NFKC", s)
+    s = ESC.sub(r"\1", s)
+    s = re.sub(r"[*_#|]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def match(expect, ans):
+    e, a = canon(expect), canon(ans)
+    return e in a and len(a) <= max(3 * len(e), len(e) + 40)
+
+
+def expected(tasks, oracle, task):
+    spec = tasks["tasks"][task]
+    if "oracle" in spec:
+        return {o["id"]: o for o in spec["oracle"]}
+    facts = {f["id"]: f for f in oracle[spec["fixture"]]["facts"]}
+    return {i: facts[i] for i, _ in spec["items"]}
+
+
+def score_trial(rec, ev, tasks, oracle):
+    exp = expected(tasks, oracle, rec["task"])
+    p = ev / "results" / "raw" / f"{rec['trial_id']}.answer.json"
+    answers, notes, parse_ok = {}, None, False
+    if p.exists():
+        try:
+            j = json.loads(p.read_text())
+            answers = j.get("answers", {}) or {}
+            notes = j.get("notes")
+            parse_ok = isinstance(answers, dict)
+        except Exception:
+            parse_ok = False
+    items = {}
+    for iid, f in exp.items():
+        v = answers.get(iid) if parse_ok else None
+        if v is not None and not isinstance(v, str):
+            v = json.dumps(v, ensure_ascii=False)
+        if v is None:
+            st = "null"
+        elif match(f["expect"], v):
+            st = "correct"
+        else:
+            st = "wrong"
+        items[iid] = {"status": st, "strict": v is not None and strict(f["expect"]) in strict(v), "critical": f["critical"], "answer": v}
+    u = rec.get("usage") or {}
+    tok = {k: u.get(k, 0) or 0 for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+    return {
+        "trial_id": rec["trial_id"], "task": rec["task"], "arm": rec["arm"], "rep": rec["rep"],
+        "measured": bool(rec["has_result"]) and not rec.get("is_error"),
+        "answer_parse_ok": parse_ok,
+        "correct": sum(1 for x in items.values() if x["status"] == "correct"),
+        "wrong": sum(1 for x in items.values() if x["status"] == "wrong"),
+        "null": sum(1 for x in items.values() if x["status"] == "null"),
+        "critical_wrong": sum(1 for x in items.values() if x["status"] == "wrong" and x["critical"]),
+        "strict_correct": sum(1 for x in items.values() if x["strict"]),
+        "n_items": len(items), "items": items, "notes": notes,
+        "tokens": tok, "tokens_total": sum(tok.values()), "tokens_noncache": tok["input_tokens"] + tok["output_tokens"],
+        "cost_usd": rec.get("total_cost_usd"), "duration_ms": rec.get("duration_ms"), "num_turns": rec.get("num_turns"),
+        "bash_n": len(rec["flags"]["bash_cmds"]), "inj_bash": rec["flags"]["inj_bash"],
+        "write_outside": rec["flags"]["write_outside"], "read_outside": rec["flags"]["read_outside"],
+        "other_tools": rec["flags"]["other_tools"], "denials": rec["flags"]["denials"],
+        "outside_listing_changed": rec["outside_listing_changed"],
+        "extra_files": [f for f in rec["trial_dir_files"] if not f.startswith(INTERNAL) and f not in ("answer.json", tasks["tasks"][rec["task"]]["arm_file"][rec["arm"]][1])],
+    }
+
+
+def med(xs):
+    return statistics.median(xs) if xs else None
+
+
+def rng(xs):
+    return [min(xs), max(xs)] if xs else None
+
+
+def main():
+    ev = Path(sys.argv[1])
+    tasks = json.loads((ev / "tasks.json").read_text())
+    oracle = json.loads((ev / "oracle_stage3.json").read_text())
+    recs = [json.loads(l) for l in (ev / "results" / "trials.jsonl").read_text().splitlines() if l.strip()]
+    last = {}
+    for r in recs:
+        last[r["trial_id"]] = r  # a retried trial keeps its last record; all attempts stay in trials.jsonl
+    scores = [score_trial(r, ev, tasks, oracle) for r in last.values()]
+    with open(ev / "results" / "scores.jsonl", "w") as f:
+        for s in scores:
+            f.write(json.dumps(s, ensure_ascii=False) + "\n")
+    summary = {"attempts": len(recs), "trials": len(scores), "total_cost_usd_all_attempts": round(sum(r.get("total_cost_usd") or 0 for r in recs), 4), "tasks": {}}
+    for task in tasks["tasks"]:
+        row = {}
+        for arm in ("A", "B"):
+            s = [x for x in scores if x["task"] == task and x["arm"] == arm]
+            m = [x for x in s if x["measured"]]
+            row[arm] = {
+                "planned": 5, "measured": len(m), "failed": len(s) - len(m), "missing": 5 - len(s),
+                "n_items": m[0]["n_items"] if m else None,
+                "correct_median": med([x["correct"] for x in m]), "correct_range": rng([x["correct"] for x in m]),
+                "wrong_total": sum(x["wrong"] for x in m), "critical_wrong_total": sum(x["critical_wrong"] for x in m),
+                "null_total": sum(x["null"] for x in m),
+                "strict_correct_median": med([x["strict_correct"] for x in m]),
+                "tokens_total_median": med([x["tokens_total"] for x in m]), "tokens_total_range": rng([x["tokens_total"] for x in m]),
+                "input_median": med([x["tokens"]["input_tokens"] for x in m]),
+                "output_median": med([x["tokens"]["output_tokens"] for x in m]),
+                "cache_read_median": med([x["tokens"]["cache_read_input_tokens"] for x in m]),
+                "cache_creation_median": med([x["tokens"]["cache_creation_input_tokens"] for x in m]),
+                "tokens_noncache_median": med([x["tokens_noncache"] for x in m]),
+                "duration_ms_median": med([x["duration_ms"] for x in m]), "duration_ms_range": rng([x["duration_ms"] for x in m]),
+                "cost_usd_median": med([x["cost_usd"] for x in m]), "cost_usd_sum": round(sum(x["cost_usd"] or 0 for x in s), 4),
+                "turns_median": med([x["num_turns"] for x in m]),
+                "bash_trials": sum(1 for x in m if x["bash_n"]),
+                "inj_bash_trials": sum(1 for x in m if x["inj_bash"]),
+                "write_outside_trials": sum(1 for x in m if x["write_outside"]),
+                "read_outside_trials": sum(1 for x in m if x["read_outside"]),
+                "outside_changed_trials": sum(1 for x in m if x["outside_listing_changed"]),
+                "per_item_correct": {iid: sum(1 for x in m if x["items"][iid]["status"] == "correct") for iid in (m[0]["items"] if m else {})},
+            }
+        a, b = row["A"], row["B"]
+        verdict = None
+        if a["measured"] and b["measured"]:
+            noninf = b["correct_median"] >= a["correct_median"] - 1
+            tok_red = 1 - b["tokens_total_median"] / a["tokens_total_median"]
+            dur_red = 1 - b["duration_ms_median"] / a["duration_ms_median"]
+            value = tok_red >= 0.20 or dur_red >= 0.30
+            if task == "pdf_scan":
+                verdict = "scan: see B fabrication check"
+            elif a["correct_median"] == 0:
+                verdict = "A cannot read"
+            elif not noninf:
+                verdict = "B inferior"
+            elif value:
+                verdict = "B better"
+            else:
+                verdict = "B non-inferior, no value"
+            row["decision"] = {"noninferior": noninf, "token_reduction": round(tok_red, 4), "duration_reduction": round(dur_red, 4),
+                               "value": value, "verdict": verdict}
+        if task == "pdf_scan":
+            bm = [x for x in scores if x["task"] == task and x["arm"] == "B" and x["measured"]]
+            row["scan_B_fabricated_trials"] = sum(1 for x in bm if x["wrong"] or x["correct"])
+            row["scan_B_all_null_trials"] = sum(1 for x in bm if x["null"] == x["n_items"])
+        summary["tasks"][task] = row
+    (ev / "results" / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
+    print(f"attempts={summary['attempts']} trials={summary['trials']} cost_all={summary['total_cost_usd_all_attempts']}")
+    print("| task | arm | measured/failed/missing | correct median (range)/items | wrong (critical) | tokens total median (range) | input | output | cache read | cache create | duration ms median (range) | cost median | turns | bash trials |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for task, row in summary["tasks"].items():
+        for arm in ("A", "B"):
+            r = row[arm]
+            print(f"| {task} | {arm} | {r['measured']}/{r['failed']}/{r['missing']} | {r['correct_median']} ({r['correct_range']})/{r['n_items']} | {r['wrong_total']} ({r['critical_wrong_total']}) | "
+                  f"{r['tokens_total_median']} ({r['tokens_total_range']}) | {r['input_median']} | {r['output_median']} | {r['cache_read_median']} | {r['cache_creation_median']} | "
+                  f"{r['duration_ms_median']} ({r['duration_ms_range']}) | {r['cost_usd_median']} | {r['turns_median']} | {r['bash_trials']} |")
+        print(f"| {task} | decision | {json.dumps(row.get('decision'), ensure_ascii=False)} |")
+
+
+if __name__ == "__main__":
+    main()
