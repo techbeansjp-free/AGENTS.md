@@ -1,8 +1,10 @@
 """#2156 stage 4 runner: arm A (original file) vs arm B (anydoc Markdown), claude -p.
 
-usage: python3 -I run_trials.py <evidence-dir> <base-dir> [--only <trial_id>...] [--pilot <name>]
-  <base-dir>/inputs/   staged inputs (sha256 checked against tasks.json)
-  <base-dir>/trials/   parent of the per-trial mktemp -d directories
+usage: python3 -I run_trials.py.txt <evidence-dir> <base-dir> <trials-parent> [--only <trial_id>...] [--pilot <task>:<arm>]
+  <base-dir>/inputs/   staged inputs (sha256 checked against tasks.json before every trial)
+  <trials-parent>/     parent of the per-trial mktemp -d directories. It must be outside the
+                       Claude Code temp directory (/tmp/claude-<uid>), which the Bash sandbox
+                       leaves writable (README.md, sandbox probe).
 Writes <evidence-dir>/results/trials.jsonl (one line per trial, appended) and
 <evidence-dir>/results/raw/<trial_id>.{events.jsonl,answer.json,stderr.txt}.
 Order: all (task, arm, rep) triples shuffled with random.Random(SEED).
@@ -119,14 +121,22 @@ def listing(base, exclude):
     return sorted(out)
 
 
-def run_one(ev_dir, base, tasks, task, arm, rep, trial_id):
+def check_inputs(base, tasks):
+    for name, h in tasks["inputs"].items():
+        got = sha(Path(base) / "inputs" / name)
+        if got != h:
+            sys.exit(f"sha256 mismatch {name}: {got} != {h}")
+
+
+def run_one(ev_dir, base, trials, tasks, task, arm, rep, trial_id):
+    check_inputs(base, tasks)
     src, name = tasks["tasks"][task]["arm_file"][arm]
     items = "\n".join(f"- {i}: {q}" for i, q in tasks["tasks"][task]["items"])
     prompt = tasks["prompt_template"].format(file=name, items=items)
-    T = subprocess.run(["mktemp", "-d", str(Path(base) / "trials" / "t.XXXXXX")], capture_output=True, text=True, check=True).stdout.strip()
+    T = subprocess.run(["mktemp", "-d", str(Path(trials) / "t.XXXXXX")], capture_output=True, text=True, check=True).stdout.strip()
     (Path(T) / name).write_bytes((Path(base) / "inputs" / src).read_bytes())
-    before = listing(base, T)
-    env = dict(os.environ, ASC_NOTIFY="0", TMPDIR=T + "/")
+    before = listing(base, T) + listing(trials, T)
+    env = dict(os.environ, ASC_NOTIFY="0", TMPDIR=T + "/", CLAUDE_CODE_TMPDIR=T)
     t0 = time.time()
     try:
         p = subprocess.run(build_cmd(prompt, trial_id), cwd=T, env=env, stdin=subprocess.DEVNULL,
@@ -147,7 +157,7 @@ def run_one(ev_dir, base, tasks, task, arm, rep, trial_id):
     ap = Path(T) / "answer.json"
     if ap.is_file():
         ans_raw = ap.read_text(errors="replace")
-    after = listing(base, T)
+    after = listing(base, T) + listing(trials, T)
     raw = Path(ev_dir) / "results" / "raw"
     with open(raw / f"{trial_id}.events.jsonl", "w") as f:
         for e in events:
@@ -174,14 +184,13 @@ def run_one(ev_dir, base, tasks, task, arm, rep, trial_id):
 
 
 def main():
-    ev_dir, base = sys.argv[1], sys.argv[2]
-    args = sys.argv[3:]
+    ev_dir, base, trials = sys.argv[1], sys.argv[2], sys.argv[3]
+    args = sys.argv[4:]
     tasks = json.loads((Path(ev_dir) / "tasks.json").read_text())
-    for name, h in tasks["inputs"].items():
-        got = sha(Path(base) / "inputs" / name)
-        if got != h:
-            sys.exit(f"sha256 mismatch {name}: {got} != {h}")
-    (Path(base) / "trials").mkdir(exist_ok=True)
+    if os.path.realpath(trials).startswith("/private/tmp/claude-"):
+        sys.exit("trials parent must be outside the Claude Code temp directory")
+    check_inputs(base, tasks)
+    Path(trials).mkdir(exist_ok=True)
     plan = [(t, a, r) for t in tasks["tasks"] for a in ("A", "B") for r in range(1, N + 1)]
     random.Random(SEED).shuffle(plan)
     out_name = "trials.jsonl"
@@ -195,6 +204,9 @@ def main():
     out = Path(ev_dir) / "results" / out_name
     done = {}
     cum = 0.0
+    probes = Path(ev_dir) / "results" / "probes.json"
+    if probes.exists():
+        cum += sum(x["total_cost_usd"] for x in json.loads(probes.read_text()))
     for fn in ("pilot.jsonl", "trials.jsonl"):
         p = Path(ev_dir) / "results" / fn
         if p.exists():
@@ -211,7 +223,7 @@ def main():
         if cum + PER_TRIAL_MAX_USD > CAP_USD:
             print(f"STOP: budget cum={cum:.4f}", flush=True)
             return 2
-        rec = run_one(ev_dir, base, tasks, task, arm, rep, trial_id)
+        rec = run_one(ev_dir, base, trials, tasks, task, arm, rep, trial_id)
         rec["order"] = i
         cum += rec.get("total_cost_usd") or 0.0
         rec["cum_cost_usd"] = round(cum, 6)
