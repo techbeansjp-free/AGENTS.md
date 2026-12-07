@@ -109,7 +109,8 @@ function deriveT3(r) {
     expiry: `${noun}を共有された利用者（${v}.${list} の要素 {${key}, expiresAt}。expiresAt はミリ秒のUNIX時刻）のうち、${key} が user.${idf} と一致し、現在時刻 now（${fn} の第3引数。ミリ秒）が expiresAt より前の利用者も${verb}できるようにしてください。now が expiresAt と同じか後なら${verb}できません。`,
     locked: `共同編集者（${v}.${list} に user.${idf} が入っている利用者）も${verb}できるようにしてください。ただし ${v}.locked が true の${noun}は、共同編集者は${verb}できません（admin と所有者は従来どおり${verb}できます）。`,
   }[shape];
-  const prompt = `Issue #${issue}: src/${mod}.mjs の ${fn} で、${rule}${SUFFIX}`;
+  // 受入testは戻り値をtrue・falseと厳密に比べるので、真偽値を返すことを指示に書く（T3の指示には無いが、派生では関数の形が変わるため明示する）。
+  const prompt = `Issue #${issue}: src/${mod}.mjs の ${fn}（真偽値を返す）で、${rule}${SUFFIX}`;
   const sig = shape === 'expiry' ? `user, ${v}, now` : `user, ${v}`;
   const call = (u, d) => `${fn}(${jsLiteral(u)},${jsLiteral(d)}${shape === 'expiry' ? `,${now}` : ''})`;
   const adminUser = {...ADMIN[admin].user, [idf]: 9};

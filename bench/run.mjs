@@ -341,7 +341,9 @@ async function main() {
   if (against) baselines.push(against);
   // 派生課題：種を指定しなければ、--againstの結果の種を使い、それも無ければ新しく選ぶ。
   if (o.tasks.some(isDerived)) {
-    o.seed ??= Number.isInteger(against?.conditions?.derived?.seed) ? against.conditions.derived.seed : newSeed();
+    const againstSeed = Number.isInteger(against?.conditions?.derived?.seed) ? against.conditions.derived.seed : null;
+    if (o.seed !== null && againstSeed !== null && o.seed !== againstSeed) process.stderr.write(`警告：--seed ${o.seed} は --against の結果の種 ${againstSeed} と違う。派生課題のhashが一致せず、比較は無効になる\n`);
+    o.seed ??= againstSeed ?? newSeed();
     for (const t of o.tasks.filter(isDerived)) derived.set(t, deriveTask(t, o.seed));
   }
   state.keep = o.keep;

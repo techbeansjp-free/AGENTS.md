@@ -851,6 +851,12 @@ const execNode = (args, cwd) => new Promise(resolve => {
   execFile(process.execPath, args, {cwd, env, timeout: 60000, encoding: 'utf8'}, (e, stdout) => resolve({code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout}));
 });
 
+// 判定と同じnpm test（fixtureのtest scriptは引数なしのnode --test）。
+const execNpmTest = cwd => new Promise(resolve => {
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  execFile('npm', ['test'], {cwd, env, timeout: 60000, encoding: 'utf8'}, e => resolve({code: e ? 1 : 0}));
+});
+
 // 初期コード（fixture＋派生課題のfiles）に実装を重ね、受入testとnode --test（fixtureのnpm testと同じ）を実行する。
 async function tryDerived(d, impl) {
   const dir = tempDir(`asc-bench-derived-${d.task}-`);
@@ -859,7 +865,7 @@ async function tryDerived(d, impl) {
     for (const [rel, content] of d.files) { fs.mkdirSync(path.dirname(path.join(dir, rel)), {recursive: true}); fs.writeFileSync(path.join(dir, rel), content); }
     if (impl) fs.writeFileSync(path.join(dir, d.files[0][0]), impl);
     fs.writeFileSync(path.join(dir, '_hidden.mjs'), d.hidden);
-    const [h, t] = await Promise.all([execNode(['_hidden.mjs'], dir), execNode(['--test', ...d.files.filter(([f]) => f.startsWith('test/')).map(([f]) => f)], dir)]);
+    const [h, t] = await Promise.all([execNode(['_hidden.mjs'], dir), execNpmTest(dir)]);
     return {...judgeHidden(h.stdout.trim(), h.code), npmTest: t.code === 0, out: h.stdout};
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
