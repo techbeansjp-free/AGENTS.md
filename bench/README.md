@@ -9,10 +9,11 @@ node bench/run.mjs quick
 ```
 
 1. `fixture/`（小さなnode project）へ、このrepositoryのASC（`--asc`で変更可）を`project-assets --register-claude-skill --apply`で入れた雛形を、OSの一時directoryの新しいdirectory（`asc-bench-*`）に作る。軽い道の設定`{"testCommand": ["npm", "test"]}`も置く。
-2. 課題（`tasks/T1`〜`T4`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
+`--no-asc`では、ASCを入れず（`project-assets`も軽い道の設定も無い）同じ初期コードを雛形にする（ASCなしの基準値用。指示文は同じ）。
+2. 課題（`tasks/T1`〜`T6`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
 3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
 4. 全試行が終わった後に（実行中の試行から判定用のcloneが見えないように）、各課題のcommitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。受入testの結果は`hiddenPass`・`failures`として別に残す。
-5. 表を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
+5. 表と、保存した基準値（`baselines/*.json`、`--baseline <名前>`で絞る）との比較を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
 
 初期コードと判定のGitは`GIT_CONFIG_GLOBAL=/dev/null`・`GIT_CONFIG_NOSYSTEM=1`で動かし、利用者の設定（hooks・署名等）を読まない（user.name・emailはrepositoryに設定する）。試行の中の`claude`が使うGitは、この隔離をしない。
 
@@ -24,7 +25,7 @@ node bench/run.mjs quick
 - 時間切れでない・`claude`の終了値が0・結果JSONがある・`is_error`でない
 - 判定用のcloneで`npm test`が成功
 
-全課題が合格なら終了値0、不合格があれば1、測れなければ2（`claude`を起動できない、試行の準備・実行で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
+全課題が合格なら終了値0、不合格があれば1、測れなければ2（`claude`を起動できない、試行の準備・実行や判定で例外が出た、基準値との比較で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
 
 ### 試行へ渡す環境変数
 
@@ -34,15 +35,42 @@ node bench/run.mjs quick
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
+## 基準値と比較
+
+基準値は明示のコマンドだけで保存する（Quickは保存しない）：
+
+```text
+node bench/run.mjs quick --out <結果.json>            # 現行ASC
+node bench/run.mjs quick --no-asc --out <結果.json>   # ASCなし
+node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名前>.json
+#   --overwrite        既存の基準値を置き換える（不完全な結果は通さない）
+#   --allow-incomplete 不完全な結果も保存し、その理由を基準値のproblemsに残す（上書きは許さない）
+```
+
+`--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等。結果のエラーか、`claude`の終了値が0でない・記録されていない）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印と`claude`の終了値（`exitCode`）が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
+
+Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
+
+### 保存した基準値
+
+| file | ASC | 実測 |
+| --- | --- | --- |
+| `baselines/asc.json` | あり（bc15c9265、未commitの変更なし） | 6/6合格、全体178秒、1.991 USD、4,128,554 token |
+| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体61秒、0.570 USD、1,001,045 token |
+
+どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 24（v24.11.0）で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。
+
+Node.jsのmajorは比較の条件なので、この基準値と比べるにはNode.js 24で`bench/run.mjs`を実行する（`package.json`の要件はNode.js 22.13以上。22で実行すると比較は無効と示される）。別のmajorで比べたい場合は、その版で測り直して基準値を保存する。
+
 ## 記録する実行条件
 
-基準値の有効条件の土台として、結果のJSONの`conditions`に記録する：モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
+結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
 
 費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分は含まれるが、試行の中で`host-session`等により別に起動した`claude`の費用は含まれない。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`を記録する。
 
 ## 課題
 
-T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・受入testを同じ内容で移した）。
+T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・受入testを同じ内容で移した）。T5・T6は#2174で足した。受入testは指示に書いた要求だけを見る（新しい経路の欠損・境界の入力を含む）。初期コードは受入testに落ち、作業用に書いた参照の解答は受入testと`npm test`に通ることを確かめた（解答はrepositoryに入れない）。
 
 | 課題 | 内容 |
 | --- | --- |
@@ -50,6 +78,8 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 | T2 | `parsePort`の入力の境界 |
 | T3 | `canEdit`に共同編集者を足す（認可） |
 | T4 | `canDelete`にチームの管理者を足す（認可。元のコードに既定の許可と`==`の比較がある） |
+| T5 | 保存データ（JSONファイル）のschemaを2へ上げ、`tags`をカンマ区切りの文字列から配列へ移行する（空白・空・重複（最初の1つを残す順序を含む）・欠損の扱い、版0・1・2、読込み・保存・検索） |
+| T6 | 請求書と見積の端数処理（切捨て）・値引き後への課税・値引きの上限を直す（`tax.mjs`・`discount.mjs`・`invoice.mjs`・`quote.mjs`にまたがる） |
 
 このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
 
@@ -62,9 +92,11 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 - L7：T4の受入testは、欠損入力での例外を「拒否」として許す。`user`が`undefined`・`null`の入力は無く、`TypeError`は検証しない。
 - L8：T4の初期コードの`==`は`'1'`と`1`を同一視するが、受入testは数値と文字列の差を見ない。
 
+- 3回目のレビューのL3：ASCなしの試行も`bypassPermissions`で動き、cwdの外（`~`配下、ASCのcheckout、`CLAUDE_CONFIG_DIR`の設定）を読める。`PATH`上の`asc`も使える。ASCなしの試行がASCの資産を読まなかったことは確かめていない（traceにskillの読込みやASCへの参照が無いかを調べる欄は無い）。指示文の「ASCの規約に従い」はASCなしでも同じ文のまま残す（条件をそろえるため）。
+
 ## 未実装（#2174の後の段階）
 
-T5・T6、ASCなしと現行ASCの基準値の保存と比較、Standard（課題の指定・反復・中央値の比較）。
+Standard（課題の指定・反復・中央値の比較）、過学習の対策（派生課題・未公開課題）。
 
 ### 2回目の独立レビューで残したLow
 
@@ -73,5 +105,4 @@ T5・T6、ASCなしと現行ASCの基準値の保存と比較、Standard（課�
 - 判定（`node`・`npm test`）は環境変数の許可リストとprocess groupの停止の対象外。
 - proxy・CAの環境変数（`HTTPS_PROXY`・`NODE_EXTRA_CA_CERTS`等）は試行へ渡さない。必要な環境では試行が失敗として記録される。
 - ASCのcommitや未commitの有無の取得でgitが失敗すると、空として記録される。
-- 判定の例外（`judgeError`）は終了値1（不合格）として数え、2（測れない）にはしない。
 - 秘密の伏せ字は、渡した値と完全に一致する文字列だけが対象。500字で切り詰めた境界をまたぐ値、JSONでescapeされた値、派生した値（一部・base64等）、`$HOME`の認証fileの中身は伏せない。

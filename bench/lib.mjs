@@ -212,3 +212,159 @@ export async function pool(items, limit, fn) {
   await Promise.all(Array.from({length: Math.max(1, Math.min(limit, items.length))}, worker));
   return out;
 }
+
+// ---- 基準値（#2174の実装順序4） ----
+export const BASELINE_SCHEMA = 'asc-bench-baseline/v1';
+
+// 測れない試行（起動失敗・実行の例外・判定の例外）。合否・時間・費用が課題の結果を表さない。
+export const unmeasurableTrial = r => !!(r?.startFailed || r?.harnessError || r?.judgeError);
+
+// 基準値として保存する、試行ごとの値。traceや受入testの出力は入れない。
+// problems は保存を許した不完全さ（--allow-incomplete）。完全な基準値では空。
+export function baselineOf(result, name, savedAt, problems = []) {
+  return {
+    schema: BASELINE_SCHEMA, name, savedAt, source: {schema: result.schema, startedAt: result.startedAt},
+    problems: [...problems],
+    runWallMs: result.runWallMs, conditions: result.conditions, totals: result.totals,
+    trials: result.trials.map(r => ({task: r.task, pass: r.pass, reasons: r.reasons, wallMs: r.wallMs, costUsd: r.costUsd, tokens: r.tokens,
+      numTurns: r.numTurns, models: r.models, rateLimitWaitMs: r.waits?.rateLimitWaitMs ?? null,
+      unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null})),
+  };
+}
+
+// 基準値を保存してよいか。保存しない理由を返す（空なら保存できる）。
+// 測れない試行に加え、時間切れ・エラー終了（予算超過等。結果のis_errorか、claudeの終了値が0でない・無い）の試行も、時間・費用が打ち切られた値になるため拒否する。
+export function baselineProblems(result) {
+  const p = [];
+  if (!result || !Array.isArray(result.trials) || !result.conditions) return ['結果のJSONの形ではない'];
+  if (result.conditions.skipClaude) p.push('--skip-claudeの結果');
+  const tasksOf = f => result.trials.filter(f).map(r => r.task);
+  const bad = tasksOf(unmeasurableTrial);
+  if (bad.length) p.push(`測れなかった試行（起動失敗・実行の例外・判定の例外）: ${bad.join(',')}`);
+  const cut = tasksOf(r => !unmeasurableTrial(r) && (r.timedOut || r.isError || r.exitCode !== 0));
+  if (cut.length) p.push(`時間切れ・エラー終了の試行: ${cut.join(',')}`);
+  if (result.totals?.unmeasured?.cost || result.totals?.unmeasured?.tokens) p.push('費用・tokenの欠測がある');
+  return p;
+}
+
+export function checkBaselineName(name) {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`基準値の名前は英数字・.・_・-だけ: ${name}`);
+  return name;
+}
+
+// 結果のJSONを dir/<name>.json へ基準値として保存する。
+// overwrite は既存の基準値の置換えだけを、allowIncomplete は不完全な結果の保存だけを許す（互いに兼ねない）。
+export function saveBaselineFile({resultPath, name, dir, overwrite = false, allowIncomplete = false, now = new Date().toISOString()}) {
+  checkBaselineName(name);
+  const result = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+  const problems = baselineProblems(result);
+  if (problems.length && !allowIncomplete) throw new Error(`基準値にしない（--allow-incompleteで不完全と記録して保存できる）: ${problems.join('、')}`);
+  if (problems.includes('結果のJSONの形ではない')) throw new Error('結果のJSONの形ではない');
+  const target = path.join(dir, `${name}.json`);
+  if (fs.existsSync(target) && !overwrite) throw new Error(`既にあります（置き換えは--overwrite）: ${name}.json`);
+  fs.mkdirSync(dir, {recursive: true});
+  fs.writeFileSync(target, JSON.stringify(baselineOf(result, name, now, problems), null, 1) + '\n');
+  return {target, problems};
+}
+
+// 初期コードと課題（指示・追加file・受入test）のhash。基準値との条件の照合に使う。
+export function benchHashes(benchDir, tasks) {
+  const out = {};
+  for (const t of tasks) {
+    const d = path.join(benchDir, 'tasks', t);
+    out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs')))};
+  }
+  return {fixture: hashTree(path.join(benchDir, 'fixture')), tasks: out};
+}
+
+// 比較を有効とする条件。ここに無い項目（ASCのcommit・雛形のhash・ASCの有無・OSのrelease）は記録するが比較を無効にしない。
+// ASCの有無と版は、比べたい対象そのものだから。
+export function conditionKey(c) {
+  const tasks = {};
+  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) tasks[t] = {prompt: h.prompt, files: h.files, hidden: h.hidden};
+  return {
+    model: c?.model ?? null,
+    // 観測したmodel IDが無い・空なら測れていない条件として扱う（空どうしを一致としない）。
+    modelsObserved: c?.modelsObserved?.length ? [...c.modelsObserved].sort().join(',') : null,
+    claudeVersion: c?.claudeVersion ?? null,
+    permissionMode: c?.permissionMode ?? null,
+    settingSources: c?.settingSources ?? null,
+    budgetUsdPerTrial: c?.budgetUsdPerTrial ?? null,
+    timeoutSec: c?.timeoutSec ?? null,
+    parallel: c?.parallel ?? null,
+    'os.platform': c?.os?.platform ?? null,
+    'os.arch': c?.os?.arch ?? null,
+    nodeMajor: /^v?(\d+)/.exec(String(c?.node ?? ''))?.[1] ?? null,
+    skipClaude: !!c?.skipClaude,
+    'hashes.fixture': c?.hashes?.fixture ?? null,
+    tasks: Object.keys(tasks).sort().join(','),
+    ...Object.fromEntries(Object.entries(tasks).flatMap(([t, h]) => Object.entries(h).map(([k, v]) => [`hashes.tasks.${t}.${k}`, v ?? null]))),
+  };
+}
+
+// 条件の食い違い。値が無い（null）同士も一致とはみなさない（測れていない条件で有効と言わない）。
+export function compareConditions(baseline, current) {
+  const b = conditionKey(baseline), c = conditionKey(current);
+  const out = [];
+  for (const field of [...new Set([...Object.keys(b), ...Object.keys(c)])]) {
+    const bv = b[field] ?? null, cv = c[field] ?? null;
+    if (bv === null || cv === null || bv !== cv) out.push({field, baseline: bv, current: cv});
+  }
+  return out;
+}
+
+const diff = (b, c) => (typeof b === 'number' && typeof c === 'number' ? c - b : null);
+
+// 基準値と今回の結果の差。次のどれかなら valid=false とし、差は出さない（tasksを空、totalをnull）。
+// - 基準値のschemaや形が違う（mismatchesにschemaを出す）
+// - 条件が食い違う（mismatches）
+// - 今回に測れない試行がある（unmeasurable。起動失敗の短い時間等で差が良く見えるのを防ぐ）
+// 基準値が不完全と記録されていれば（--allow-incomplete）、baselineIncompleteに理由を載せて警告する。
+export function compareRuns(baseline, current) {
+  const schemaOk = baseline?.schema === BASELINE_SCHEMA && Array.isArray(baseline?.trials) && !!baseline?.conditions && Array.isArray(current?.trials);
+  const mismatches = schemaOk ? compareConditions(baseline.conditions, current.conditions)
+    : [{field: 'schema', baseline: baseline?.schema ?? null, current: BASELINE_SCHEMA}];
+  const unmeasurable = Array.isArray(current?.trials) ? current.trials.filter(unmeasurableTrial).map(r => r.task) : [];
+  const baselineIncomplete = Array.isArray(baseline?.problems) ? baseline.problems : [];
+  const valid = mismatches.length === 0 && unmeasurable.length === 0;
+  const head = {name: baseline?.name ?? null, baselineAsc: baseline?.conditions?.asc?.enabled !== false, currentAsc: current?.conditions?.asc?.enabled !== false,
+    valid, mismatches, unmeasurable, baselineIncomplete};
+  if (!valid) return {...head, tasks: [], total: null};
+  const byTask = new Map(baseline.trials.map(r => [r.task, r]));
+  const tasks = current.trials.map(c => {
+    const b = byTask.get(c.task) ?? {};
+    return {task: c.task, basePass: b.pass ?? null, pass: c.pass, dWallMs: diff(b.wallMs, c.wallMs), dCostUsd: diff(b.costUsd, c.costUsd), dTokens: diff(b.tokens?.total, c.tokens?.total)};
+  });
+  const bt = baseline.totals ?? {}, ct = current.totals ?? {};
+  const total = {basePassed: bt.passed ?? null, passed: ct.passed ?? null, dRunWallMs: diff(baseline.runWallMs, current.runWallMs), dWallMsMedian: diff(bt.wallMsMedian, ct.wallMsMedian),
+    dCostUsd: diff(bt.costUsd, ct.costUsd), dTokens: diff(bt.tokens, ct.tokens), lowerBound: !!(bt.lowerBound?.cost || bt.lowerBound?.tokens || ct.lowerBound?.cost || ct.lowerBound?.tokens)};
+  return {...head, tasks, total};
+}
+
+const signed = (v, f = x => String(x)) => (v === null ? '-' : `${v > 0 ? '+' : ''}${f(v)}`);
+const passText = p => (p === null ? '-' : p ? '合格' : '不合格');
+const ascLabel = on => (on ? 'ASCあり' : 'ASCなし');
+
+export function renderComparison(cmp) {
+  if (cmp.error) return `基準値「${cmp.name}」との比較：失敗（${cmp.error}）。結果のJSONは保存した。`;
+  const title = `基準値「${cmp.name}」（${ascLabel(cmp.baselineAsc)}）との比較（今回は${ascLabel(cmp.currentAsc)}）`;
+  const warn = cmp.baselineIncomplete?.length ? [`警告：この基準値は不完全なまま保存された（${cmp.baselineIncomplete.join('、')}）。差は参考にとどめる。`] : [];
+  if (!cmp.valid) {
+    if (cmp.mismatches.length) {
+      return [`${title}：無効。条件が基準値と一致しないため、差を出さない。測り直して基準値を保存し直す。`,
+        ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...warn].join('\n');
+    }
+    return [`${title}：無効。今回に測れない試行（${cmp.unmeasurable.join(',')}）があるため、時間・費用・tokenの差を出さない。測り直す。`, ...warn].join('\n');
+  }
+  const head = '| 課題 | 基準値 | 今回 | 時間差(s) | 費用差(USD) | token差 |\n| --- | --- | --- | ---: | ---: | ---: |';
+  const s = ms => signed(ms === null ? null : Math.round(ms / 1000));
+  const lines = cmp.tasks.map(t => `| ${t.task} | ${passText(t.basePass)} | ${passText(t.pass)} | ${s(t.dWallMs)} | ${signed(t.dCostUsd, v => v.toFixed(3))} | ${signed(t.dTokens)} |`);
+  const T = cmp.total;
+  const foot = `| 計 | ${T.basePassed ?? '-'} | ${T.passed ?? '-'} | 全体${s(T.dRunWallMs)}・中央値${s(T.dWallMsMedian)} | ${signed(T.dCostUsd, v => v.toFixed(3))} | ${signed(T.dTokens)} |`;
+  return [`${title}：条件は一致${T.lowerBound ? '（欠測があり、費用・tokenの合計の差は下限どうしの差）' : ''}`, ...warn, head, ...lines, foot].join('\n');
+}
+
+// 比較の例外は、結果のJSONを書く前の中断にしない。例外を項目として返す。
+export function safeCompare(baseline, current) {
+  try { return compareRuns(baseline, current); } catch (e) { return {name: baseline?.name ?? null, valid: false, error: String(e?.message ?? e).slice(0, 300), tasks: [], total: null}; }
+}
