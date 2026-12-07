@@ -7,9 +7,9 @@ description: Issue・タスクの開発の開始・再開、実装・修正・�
 
 Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を使う。利用者の明示選択なしに別Hostを必須にしない。工程ごとのAgent起動や毎回の要求・設計・ADR生成は行わない。相対リンクはこの`SKILL.md`のディレクトリ基準で解決する。このSkillは配布パッケージ内の場所で使用する。HostのNodeで`../../bin/asc-v05.mjs`を起動し、解決不能なら停止して導入先を確認し、PATH上の別版へ切り替えない。
 
-変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。新規worktreeの作成・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
+変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・Issue番号なし・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
 
-新規worktreeの標準は`.worktrees/<YYYYMMDD_HHMMSS>-<Issue番号>-<slug>`、branchは`<type>/<Issue番号>-<slug>`で、`worktree-create`で作る（プロジェクト独自規約を優先）。結果の`start`がそのworktreeの`start`を兼ねる。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む（作成手順は読み直さない）。
+新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む。
 
 ## 進め方の原則
 
@@ -35,13 +35,13 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 進行役が現在のHostの新規Contextへ独立レビューを依頼する。既定は1系統とし、経路・起動・結果の回収は[独立レビューの手順](references/review.md#独立レビューの経路を選ぶ)に従う。別セッションでレビュー・相談を起動するなら`host-session`で命名する（[命名と結果保存](references/host-session.md)）。Claude Codeでは読取りツールへの限定等、契約が求める制限を起動設定で付け、プロンプトの「読取り専用」だけで必須設定を代用しない。満たせなければ独立レビューは未完了とし、別Hostへ切り替えない。実装者の会話履歴・自己評価を引き継がず、Codexで`fork_turns`を選べる場合は`none`を指定する。依頼文には次を含める：手順・要求・対象（worktree・base/完全HEAD・実差分・検証結果）・独立確認（[依頼文と提出](references/review-request.md#依頼文と提出)）。独立性はContextで確保し、レビュー用worktreeやsnapshotは作らない。指摘の是正と再レビューの要否は[重要度別の是正](references/review.md#重要度別の是正と再レビュー)に従う。
 
-小さく低リスクな変更では、レビューの前に`risk-check <worktree> --base <base>`を実行し、`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。
+小さく低リスクな変更では、レビューの前に`risk-check <worktree> --base <base>`を実行し、`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`は出力の`review`に従う。
 
 許可されたDraft PR提出とCI確認を行い、要求・対象commit・実コマンドと結果・指摘と是正・費用の1行をPR等に残す（[提出の記録](references/review-request.md#依頼文と提出)）。Issueを閉じるkeyword（`Closes #N`等）は、[完了の基準の照合](references/review.md#完了の基準の照合)で基準をすべて満たす場合だけ使う（commitの件名・本文を含む）。keywordを使わずにIssueを閉じるのは、closeが許可されている場合だけとし、mergeの許可から推定しない。
 
 ## 専門作業の選択
 
-ASCは作業場所・契約・レビュー・提出をつなぐ。基盤整備・移行・検証高速化・Web実操作受入・監査証跡・調査から実装・停滞復旧・規約検査・作業調整・レビュー是正は[目的別一覧](../README.md)から対応するSkillを読む（登録されていなくても配布本文を直接参照できる）。全Skillを読み込まず、専門Skillで依頼範囲や権限を増やさない。
+基盤整備・移行・検証高速化・Web実操作受入・監査証跡・調査から実装・停滞復旧・規約検査・作業調整・レビュー是正は[目的別一覧](../README.md)から対応するSkillを読む（登録されていなくても配布本文を直接参照できる）。全Skillを読み込まず、専門Skillで依頼範囲や権限を増やさない。
 
 ## 業務操作を単位にした実装と完了
 
