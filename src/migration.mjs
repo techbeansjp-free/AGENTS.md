@@ -376,8 +376,8 @@ function refreshIndexStat(destination){
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
- demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required');
- demand(['feature','fix','refactor','test','docs','chore'].includes(type),'Unsupported standard branch type');
+ demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required: lowercase letters and digits, single hyphens between them, at most 80 characters');
+ demand(['feature','fix','refactor','test','docs','chore'].includes(type),`Unsupported standard branch type ${JSON.stringify(type)}: use feature, fix, refactor, test, docs or chore`);
  demand(typeof base==='string'&&base&&!base.startsWith('-'),'Explicit base revision required');
  const origin=fs.realpathSync.native(source);
  demand(gitPath(origin,'rev-parse','--show-toplevel')===origin,'Repository root required');

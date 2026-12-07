@@ -118,7 +118,8 @@ test('riskCheck output carries the authorization field right after path, and lea
  a.put('src/a.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');a.commit();
  const o=riskCheck(a.dir,'main');assert.equal(o.path,'normal');assert.deepEqual(o.authorization.paths,['src/a.mjs']);
  const out=spawnSync(process.execPath,[cli,'risk-check',a.dir,'--base','main'],{encoding:'utf8'}).stdout;
- const keys=JSON.parse(out);assert.deepEqual(Object.keys(keys).slice(5,7),['path','authorization'],'Seen with the path even when the output is cut');assert.deepEqual(Object.keys(keys.authorization),['note','guidance','paths']);
+ // #2179: the one-line review launch sits between them, so the rules still come within two lines of the path.
+ const keys=JSON.parse(out);assert.deepEqual(Object.keys(keys).slice(5,8),['path','review','authorization'],'Seen with the path even when the output is cut');assert.deepEqual(Object.keys(keys.authorization),['note','guidance','paths']);
  const b=repo();t.after(()=>fs.rmSync(b.dir,{recursive:true,force:true}));
  b.put('src/a.mjs','export const x=2;\n');b.commit();
  const p=riskCheck(b.dir,'main');assert.equal(p.path,'light',p.reasons.join(';'));

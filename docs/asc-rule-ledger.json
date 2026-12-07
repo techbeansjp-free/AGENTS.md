@@ -111,7 +111,7 @@
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "entry": "指摘の是正と再レビューの要否は",
           "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "light-path", "summary": "小さく低リスクな変更はrisk-checkがlightなら独立レビューを省ける（Agentは上げるだけ）", "entry": "小さく低リスクな変更では",
-          "machine": [{"file": "src/risk-check.mjs", "export": "riskCheck", "does": "差分と設定で軽い道の可否を判定する（fail-closed）"}],
+          "machine": [{"file": "src/risk-check.mjs", "export": "riskCheck", "does": "差分と設定で軽い道の可否を判定する（fail-closed）"}, {"file": "src/risk-check.mjs", "export": "reviewLaunch", "does": "normalの出力のreviewで独立レビューの起動の手順（経路とサブエージェントの依頼の用意）を示す"}],
           "reference": ["skills/asc/references/light-path.md"]},
         {"id": "submission-record", "summary": "提出の記録（要求・対象commit・検証・費用の1行）", "entry": "許可されたDraft PR提出とCI確認を行い",
           "injection": [{"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い"}],
@@ -129,7 +129,7 @@
       "heading": "専門作業の選択",
       "level": 2,
       "rules": [
-        {"id": "skill-routing", "summary": "専門作業は目的別Skillを読む", "entry": "ASCは作業場所・契約・レビュー・提出をつなぐ",
+        {"id": "skill-routing", "summary": "専門作業は目的別Skillを読む", "entry": "から対応するSkillを読む",
           "reference": ["skills/README.md"]}
       ]
     },

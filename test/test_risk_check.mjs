@@ -251,3 +251,15 @@ test('review 2: derived words, acronyms, digits, can compounds anywhere, comment
  for(const l of ['# the admin decides','/* owner */','cancel(timer);','const scanner=1;'])
   assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
 });
+
+// #2179: the normal path names how to launch the review (route 1, and the subagent only on a request prepared by
+// host-session claude-subagent, in the foreground), right after path so a cut output (| head) keeps it; the light path does not.
+test('riskCheck: normal names the review launch; light does not',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ assert.equal(riskCheck(r.dir,'main').review,undefined);
+ r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
+ assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --model/);
+ assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/run_in_background: false/);
+ assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
+ const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
+}));
