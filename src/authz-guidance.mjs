@@ -1,0 +1,85 @@
+/** #2161: the authorization rules, given only to a change that touches authorization. A change whose changed lines name
+ * authorization (authzLine in src/authz-line.mjs, outside documents) gets the review rules (skills/asc/references/review.md
+ * 認可を変える差分) appended to the independent review request that host-session writes, and the implementation and
+ * review rules in risk-check's output. Other changes get nothing (no text, no cost). The rule text is read from the
+ * packaged references (one source); a missing reference or heading gives nothing for it. Detection is by words, so it
+ * is over-inclusive on purpose and never decides that a change is safe. */
+import {changesAuthorization} from './authz-line.mjs';
+import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
+
+export const AUTHZ_REVIEW_SECTION={heading:'認可を変える差分',file:'skills/asc/references/review.md'};
+export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',file:'skills/asc/references/implementation.md'};
+
+/** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them). */
+export const authorizationPaths=files=>files.filter(changesAuthorization).map(f=>f.path);
+
+// A path as git prints it in a diff header (core.quotePath): a name with a byte that needs it is in double quotes, with C
+// escapes (\" \\ \t \n ...) and every other byte (non-ASCII UTF-8 included) as a 3-digit octal escape. The escapes are
+// bytes, so they are collected and read as UTF-8 together; an unquoted path is returned as is.
+const C_ESCAPES={a:7,b:8,t:9,n:10,v:11,f:12,r:13,'"':34,'\\':92};
+function gitUnquote(p){
+ const m=/^"((?:[^"\\]|\\.)*)"$/s.exec(p);if(!m)return p;
+ const bytes=[];
+ for(const part of m[1].match(/\\[0-7]{3}|\\.|[^\\]+/gs)??[]){
+  if(part[0]!=='\\')bytes.push(...Buffer.from(part,'utf8'));
+  else if(/^\\[0-7]{3}$/.test(part))bytes.push(parseInt(part.slice(1),8)&255);
+  else bytes.push(C_ESCAPES[part[1]]??part.charCodeAt(1));
+ }
+ return Buffer.from(bytes).toString('utf8');
+}
+const QUOTED='"(?:[^"\\\\]|\\\\.)*"';
+// The path from `diff --git a/P b/P`, used until a later header line names it. Without a rename both sides are the same,
+// so P is the first half; a quoted pair ("a/x y" "b/x y") is read by its quotes. host-session's diffs keep git's rename
+// detection, so a renamed file has unequal sides (a/old b/new): its path comes from `rename to` or `+++ b/` instead.
+function gitPath(header){
+ const s=header.slice('diff --git '.length);
+ const q=new RegExp(`^${QUOTED} (${QUOTED})$`).exec(s);if(q)return gitUnquote(q[1]).replace(/^b\//,'');
+ return s.length%2===1&&s.startsWith('a/')&&s.slice(2,(s.length-1)/2)===s.slice((s.length+5)/2)?s.slice(2,(s.length-1)/2):s.replace(/^a\//,'');
+}
+// The new side's name from `rename to P` or `+++ b/P` (a deleted file has no b/ side). git ends a `+++` name that has
+// a space with a TAB (for GNU patch); the TAB separates, so it is left out while the spaces of the name are kept.
+function namedPath(line){
+ const r=/^rename to (.+)$/.exec(line);if(r)return gitUnquote(r[1]);
+ const plus=/^\+\+\+ (.+?)\t?$/.exec(line);if(!plus)return null;
+ const p=gitUnquote(plus[1]);return p.startsWith('b/')?p.slice(2):null;
+}
+/** The files of a unified git diff text (also several diffs one after another) with their added and removed lines. */
+export function diffFiles(text){
+ const files=[];let cur=null,inHunk=false;
+ for(const line of String(text).split(/\r?\n/)){
+  if(line.startsWith('diff --git ')){cur={path:gitPath(line),addedLines:[],removedLines:[]};files.push(cur);inHunk=false;continue;}
+  if(line.startsWith('@@')){inHunk=!!cur;continue;}
+  if(!inHunk){
+   // The new side's name (rename, or any file not deleted) is the path the Reviewer reads.
+   const named=cur&&namedPath(line);
+   if(named)cur.path=named;
+   continue;
+  }
+  if(line.startsWith('+'))cur.addedLines.push(line.slice(1));
+  else if(line.startsWith('-'))cur.removedLines.push(line.slice(1));
+  // An empty line is a context line whose space was stripped (trimmed patch, CRLF conversion); it does not end the hunk,
+  // so the changed lines after it are still read (closing here would miss authorization: fail-open).
+  else if(line!==''&&!line.startsWith(' ')&&!line.startsWith('\\'))inHunk=false;
+ }
+ return files;
+}
+
+const given=(sections,packageRoot)=>sections.map(s=>guidanceOf(s,packageRoot)).filter(Boolean);
+
+/** The block appended to a review request for a diff that touches authorization, or ''. */
+export function reviewAuthorizationSection(diffText,packageRoot=defaultPackageRoot()){
+ const paths=authorizationPaths(diffFiles(diffText));
+ if(!paths.length)return '';
+ const g=given([AUTHZ_REVIEW_SECTION],packageRoot);
+ if(!g.length)return '';
+ return `\n\n## ASC authorization review\nThe diff changes lines that name authorization in ${JSON.stringify(paths)}. Apply these rules (${g[0].source}) to every authorization function the diff changes, and report each path that returns allow with its verdict.\n\n${g[0].text}\n`;
+}
+
+/** risk-check's authorization field for files that touch authorization, or undefined. */
+export function riskAuthorization(files,packageRoot=defaultPackageRoot()){
+ const paths=authorizationPaths(files);
+ if(!paths.length)return undefined;
+ const g=given([AUTHZ_IMPLEMENTATION_SECTION,AUTHZ_REVIEW_SECTION],packageRoot);
+ // The note and the rules come first, so an output cut after a few lines (grep -A, head) still shows them.
+ return {note:'This change touches authorization: before the independent review, follow these rules (they are also sent to the Reviewer).',guidance:g.map(x=>`${x.source}\n${x.text}`),paths};
+}
