@@ -758,7 +758,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ### 独立レビューのサブエージェントを待たせる
 
-この判定は既定で無効で、`ASC_REVIEW_WAIT=1`（`on`・`true`・`yes`）を置いたときだけ働く（#2186：対話sessionのAgentツールには`run_in_background`が無い版があり、既定のままでは独立レビューを起動できなかった。レビュー結果の採用は`host-session claude-subagent --complete`で照合する）。有効にすると同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
+この判定は既定で無効で、`ASC_REVIEW_WAIT=1`（`on`・`true`・`yes`）を置いたときだけ働く（対話sessionのAgentツールには`run_in_background`が無い版があり、既定のままでは独立レビューを起動できなかった。レビュー結果の採用は`host-session claude-subagent --complete`で照合する）。有効にすると同じhookは、Agentツール（旧名Task）でASCの独立レビュー用サブエージェント（`asc-independent-reviewer`）を起動する呼出しを、次の2つの場合だけ拒否し、直し方を返す。
 - `run_in_background: false`が無い。背景で起動すると、`claude -p`等の非対話の実行は、結果を待たずに終わる（実Hostの計測では、提出まで進めた9回すべてで、レビューの結果が回収されなかった）。
 - 依頼に、`host-session claude-subagent`で準備した`request.md`（同じdirectoryの`status.json`が`status: prepared`）の絶対pathが無い。
 
@@ -780,7 +780,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 ### 名前の無い別セッションの起動を止める
 
-この判定は既定で無効で、`ASC_SESSION_NAMING_DENY=1`（`on`・`true`・`yes`）を置いたときだけ働く（#2186：利用者自身の`claude -p`・`codex exec`まで止めていた）。有効にすると同じhookは、Agentが独立レビュー・協議・確認のためにBashから直接起動する別セッションのうち、利用者のセッション一覧に人のセッションとして並ぶものを拒否（`permissionDecision: "deny"`）する。理由には書き直し方（`host-session`での起動、または名前・非永続の付け方）が入り、Agentは書き直して続ける。
+この判定は既定で無効で、`ASC_SESSION_NAMING_DENY=1`（`on`・`true`・`yes`）を置いたときだけ働く（利用者自身の`claude -p`・`codex exec`まで止めていた）。有効にすると同じhookは、Agentが独立レビュー・協議・確認のためにBashから直接起動する別セッションのうち、利用者のセッション一覧に人のセッションとして並ぶものを拒否（`permissionDecision: "deny"`）する。理由には書き直し方（`host-session`での起動、または名前・非永続の付け方）が入り、Agentは書き直して続ける。
 
 - `claude -p`・`claude --print`で、`-n`・`--name`の値が`自動: `か`済: 自動: `で始まらないもの（`-n`が無いものを含む）。`--no-session-persistence`、`--resume`・`--continue`での再開（`--fork-session`を除く）、`--help`・`--version`、`-p`の無い起動（`claude setup-token`等）は通す。
 - `codex exec`（`codex e`）で`--ephemeral`の無いもの。`codex exec resume`と`--help`は通す。

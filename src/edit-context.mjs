@@ -19,7 +19,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOff,switchedOn} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
