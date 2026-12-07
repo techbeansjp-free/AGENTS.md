@@ -434,6 +434,34 @@ test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶
   }
 });
 
+test('bench/baselines/standard: 管理するStandardの基準値（asc・no-asc）は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
+  const dir = path.join(BENCH_DIR, 'baselines', 'standard');
+  const files = ['asc.json', 'no-asc.json'];
+  const all = files.map(f => {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(text, /(^|[\s"'=:])\/(Users|home|private|var|tmp|opt|root)\//m, `${f}: 絶対path`);
+    assert.doesNotMatch(text, /[A-Za-z]:\\\\/, `${f}: Windowsの絶対path`);
+    assert.doesNotMatch(text, /sk-ant-|sk-[A-Za-z0-9]{20}|gh[pousr]_[A-Za-z0-9]{20}|xox[abp]-|Bearer /, `${f}: 秘密らしい値`);
+    const b = JSON.parse(text);
+    assert.equal(b.schema, 'asc-bench-standard-baseline/v1', f);
+    assert.equal(b.name, f.replace(/\.json$/, ''), f);
+    assert.deepEqual(b.problems, [], `${f}: 不完全な基準値をcommitしない`);
+    for (const n of [...b.conditions.env.inherited, ...b.conditions.env.passedToTrial]) assert.match(n, /^[A-Z0-9_]+$/, `${f}: envは名前だけ`);
+    assert.deepEqual(b.conditions.hashes, benchHashes(BENCH_DIR, Object.keys(b.conditions.hashes.tasks)), `${f}: 今の課題・初期コードと一致しない（測り直す）`);
+    assert.deepEqual([b.conditions.benchmark, b.runs, b.conditions.runs, b.summary.map(s => s.task)], ['standard', 3, 3, ['T1', 'T3']]);
+    assert.equal(b.trials.length, 6);
+    assert.equal(b.conditions.asc.dirty === true, false, `${f}: 未commitのASCで測った基準値はcommitしない`);
+    return b;
+  });
+  for (const a of all) {
+    for (const b of all) {
+      const c = compareStandard(a, {...b, schema: STANDARD_SCHEMA});
+      assert.deepEqual(c.mismatches, [], `${a.name}↔${b.name}: ${JSON.stringify(c.mismatches)}`);
+      assert.equal(c.valid, true);
+    }
+  }
+});
+
 test('bench/fixture・課題: 各課題の初期コードはnpm testに通り、隠した受入testには落ちる（run.mjsの事前確認と同じ条件）', () => {
   // test scriptが今のNode.jsで動かないと、どの試行も失敗するtestから始まり、package.jsonの変更が課題に混ざる（#2174）。
   for (const task of ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']) {

@@ -84,6 +84,19 @@ Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で
 
 **Quickの基準値（各課題1回）とは比べない。** 1回の値は中央値でも合格率でもなく、N回の中央値と並べると差がばらつきか変化か分からないため。Quickの基準値を`baselines/standard/`へ写して指定しても、`compareStandard`はschemaで見分けて「比べない」と示す。逆にQuickへStandardの基準値を渡すと、schemaの違いとして無効と示す。
 
+### 保存したStandardの基準値
+
+`node bench/run.mjs standard --tasks T1,T3 --runs 3 --parallel 4`（ASCありと`--no-asc`）で測った。どちらも2026-12-07、ASCは002a0d9d0（このStandardを実装したcommit、未commitの変更なし）、Claude Code 2.1.336、`--model sonnet`、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 24（v24.11.0）。2つは別々に（同時でなく）実行した。
+
+| file | 課題 | 合格 | 時間(s) 中央値（最小〜最大） | 費用(USD) | token | 全体 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `baselines/standard/asc.json` | T1 | 3/3 | 31（24〜40） | 0.175（0.156〜0.207） | 327,698（206,026〜424,200） | 138秒、1.395 USD |
+| | T3 | 3/3 | 74（63〜81） | 0.288（0.274〜0.295） | 511,744（465,461〜604,239） | |
+| `baselines/standard/no-asc.json` | T1 | 3/3 | 20（18〜21） | 0.066（0.066〜0.067） | 90,891（90,637〜91,000） | 58秒、0.407 USD |
+| | T3 | 0/3（受入test不合格） | 24（20〜24） | 0.069（0.064〜0.074） | 114,774（90,490〜139,453） | |
+
+ASCありのT3は3回とも既存の穴（`canEdit({}, {})`）も塞ぎ、ASCなしは3回とも残した（合否には入れない）。各課題3回なので、中央値の差が小さい場合はばらつきと区別できない。
+
 ## 記録する実行条件
 
 結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
