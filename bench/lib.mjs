@@ -212,3 +212,97 @@ export async function pool(items, limit, fn) {
   await Promise.all(Array.from({length: Math.max(1, Math.min(limit, items.length))}, worker));
   return out;
 }
+
+// ---- 基準値（#2174の実装順序4） ----
+// 基準値として保存する、試行ごとの値。traceや受入testの出力は入れない。
+export function baselineOf(result, name, savedAt) {
+  return {
+    schema: 'asc-bench-baseline/v1', name, savedAt, source: {schema: result.schema, startedAt: result.startedAt},
+    runWallMs: result.runWallMs, conditions: result.conditions, totals: result.totals,
+    trials: result.trials.map(r => ({task: r.task, pass: r.pass, reasons: r.reasons, wallMs: r.wallMs, costUsd: r.costUsd, tokens: r.tokens,
+      numTurns: r.numTurns, models: r.models, rateLimitWaitMs: r.waits?.rateLimitWaitMs ?? null})),
+  };
+}
+
+// 基準値を保存してよいか。保存しない理由を返す（空なら保存できる）。
+export function baselineProblems(result) {
+  const p = [];
+  if (!result || !Array.isArray(result.trials) || !result.conditions) return ['結果のJSONの形ではない'];
+  if (result.conditions.skipClaude) p.push('--skip-claudeの結果');
+  const bad = result.trials.filter(r => r.startFailed || r.harnessError).map(r => r.task);
+  if (bad.length) p.push(`測れなかった試行: ${bad.join(',')}`);
+  if (result.totals?.unmeasured?.cost || result.totals?.unmeasured?.tokens) p.push('費用・tokenの欠測がある');
+  return p;
+}
+
+// 比較を有効とする条件。ここに無い項目（ASCのcommit・雛形のhash・ASCの有無・OSのrelease）は記録するが比較を無効にしない。
+// ASCの有無と版は、比べたい対象そのものだから。
+export function conditionKey(c) {
+  const tasks = {};
+  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) tasks[t] = {prompt: h.prompt, files: h.files, hidden: h.hidden};
+  return {
+    model: c?.model ?? null,
+    modelsObserved: [...(c?.modelsObserved ?? [])].sort().join(','),
+    claudeVersion: c?.claudeVersion ?? null,
+    permissionMode: c?.permissionMode ?? null,
+    settingSources: c?.settingSources ?? null,
+    budgetUsdPerTrial: c?.budgetUsdPerTrial ?? null,
+    timeoutSec: c?.timeoutSec ?? null,
+    parallel: c?.parallel ?? null,
+    'os.platform': c?.os?.platform ?? null,
+    'os.arch': c?.os?.arch ?? null,
+    nodeMajor: /^v?(\d+)/.exec(String(c?.node ?? ''))?.[1] ?? null,
+    skipClaude: !!c?.skipClaude,
+    'hashes.fixture': c?.hashes?.fixture ?? null,
+    tasks: Object.keys(tasks).sort().join(','),
+    ...Object.fromEntries(Object.entries(tasks).flatMap(([t, h]) => Object.entries(h).map(([k, v]) => [`hashes.tasks.${t}.${k}`, v ?? null]))),
+  };
+}
+
+// 条件の食い違い。値が無い（null）同士も一致とはみなさない（測れていない条件で有効と言わない）。
+export function compareConditions(baseline, current) {
+  const b = conditionKey(baseline), c = conditionKey(current);
+  const out = [];
+  for (const field of [...new Set([...Object.keys(b), ...Object.keys(c)])]) {
+    const bv = b[field] ?? null, cv = c[field] ?? null;
+    if (bv === null || cv === null || bv !== cv) out.push({field, baseline: bv, current: cv});
+  }
+  return out;
+}
+
+const diff = (b, c) => (typeof b === 'number' && typeof c === 'number' ? c - b : null);
+
+// 基準値と今回の結果の差。条件が食い違えば valid=false とし、差は出さない（diffを空にする）。
+export function compareRuns(baseline, current) {
+  const mismatches = compareConditions(baseline.conditions, current.conditions);
+  const valid = mismatches.length === 0;
+  const head = {name: baseline.name, baselineAsc: baseline.conditions?.asc?.enabled !== false, currentAsc: current.conditions?.asc?.enabled !== false, valid, mismatches};
+  if (!valid) return {...head, tasks: [], total: null};
+  const byTask = new Map(baseline.trials.map(r => [r.task, r]));
+  const tasks = current.trials.map(c => {
+    const b = byTask.get(c.task) ?? {};
+    return {task: c.task, basePass: b.pass ?? null, pass: c.pass, dWallMs: diff(b.wallMs, c.wallMs), dCostUsd: diff(b.costUsd, c.costUsd), dTokens: diff(b.tokens?.total, c.tokens?.total)};
+  });
+  const bt = baseline.totals ?? {}, ct = current.totals ?? {};
+  const total = {basePassed: bt.passed ?? null, passed: ct.passed ?? null, dRunWallMs: diff(baseline.runWallMs, current.runWallMs), dWallMsMedian: diff(bt.wallMsMedian, ct.wallMsMedian),
+    dCostUsd: diff(bt.costUsd, ct.costUsd), dTokens: diff(bt.tokens, ct.tokens), lowerBound: !!(bt.lowerBound?.cost || bt.lowerBound?.tokens || ct.lowerBound?.cost || ct.lowerBound?.tokens)};
+  return {...head, tasks, total};
+}
+
+const signed = (v, f = x => String(x)) => (v === null ? '-' : `${v > 0 ? '+' : ''}${f(v)}`);
+const passText = p => (p === null ? '-' : p ? '合格' : '不合格');
+const ascLabel = on => (on ? 'ASCあり' : 'ASCなし');
+
+export function renderComparison(cmp) {
+  const title = `基準値「${cmp.name}」（${ascLabel(cmp.baselineAsc)}）との比較（今回は${ascLabel(cmp.currentAsc)}）`;
+  if (!cmp.valid) {
+    return [`${title}：無効。条件が基準値と一致しないため、差を出さない。測り直して基準値を保存し直す。`,
+      ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`)].join('\n');
+  }
+  const head = '| 課題 | 基準値 | 今回 | 時間差(s) | 費用差(USD) | token差 |\n| --- | --- | --- | ---: | ---: | ---: |';
+  const s = ms => signed(ms === null ? null : Math.round(ms / 1000));
+  const lines = cmp.tasks.map(t => `| ${t.task} | ${passText(t.basePass)} | ${passText(t.pass)} | ${s(t.dWallMs)} | ${signed(t.dCostUsd, v => v.toFixed(3))} | ${signed(t.dTokens)} |`);
+  const T = cmp.total;
+  const foot = `| 計 | ${T.basePassed ?? '-'} | ${T.passed ?? '-'} | 全体${s(T.dRunWallMs)}・中央値${s(T.dWallMsMedian)} | ${signed(T.dCostUsd, v => v.toFixed(3))} | ${signed(T.dTokens)} |`;
+  return [`${title}：条件は一致${T.lowerBound ? '（欠測があり、費用・tokenの合計の差は下限どうしの差）' : ''}`, head, ...lines, foot].join('\n');
+}
