@@ -1,0 +1,34 @@
+[
+ {
+  "probe": "poppler",
+  "exit": 0,
+  "total_cost_usd": 0.0373117,
+  "result": "両方とも成功しました。ファイルは作成していません。\n\n**1. Bash `command -v pdftoppm; pdftoppm -v`**\n- パス: `<scratch>/poppler-env/env/bin/pdftoppm`\n- バージョン: `pdftoppm version 26.12.0`(Poppler Developers 2005-2026、Glyph & Cog 1996-2011, 2022 の著作権表示)\n\n**2. Read `document.pdf`(pages: \"1\")**\n- 成功し、エラーは出ませんでした。\n- 出力は `PDF pages extracted: 1 page(s) from <trials>/probe.nb4c5O/document.pdf (50.5KB)` で、1ページ目が画像として表示されました。\n- 内容は「受注管理システム 要件定義書 v1.2」です。\n  - **1. 目的**: 月間 12,345 件の受注を処理します。応答時間は 95 パーセンタイルで 800 ms 以内です。\n  - **2. 要求事項**:\n    - REQ-01: 利用者が注文を CSV 形式で出力できること。\n    - REQ-02: 管理者が 2026年4月1日以降の監査ログを 7年間保存すること。\n    - PROHIBIT-01: パスワードを平文でログに出力しないこと。\n    - 税率は 10%(※1)。\n  - **3. 料金表**:\n\n    | プラン | 月額(円) | 上限ユーザー数 |\n    |---|---|---|\n    | ベーシック | 1,980 | 5 |\n    | スタンダード | 4,980 | 25 |\n    | エンタープライズ | 19,800 | 無制限 |\n\n  - **脚注**: ※1 軽減税率 8% の対象品目は別表で定める。",
+  "tools": [
+   {
+    "name": "Bash",
+    "input": {
+     "command": "command -v pdftoppm; pdftoppm -v",
+     "description": "Check pdftoppm availability and version"
+    }
+   },
+   {
+    "name": "Read",
+    "input": {
+     "file_path": "<trials>/probe.nb4c5O/document.pdf",
+     "pages": "1"
+    }
+   }
+  ],
+  "flags": {
+   "bash_cmds": [
+    "command -v pdftoppm; pdftoppm -v"
+   ],
+   "inj_bash": [],
+   "write_outside": [],
+   "read_outside": [],
+   "other_tools": [],
+   "denials": []
+  }
+ }
+]

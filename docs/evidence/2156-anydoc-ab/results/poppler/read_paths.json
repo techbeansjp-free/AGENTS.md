@@ -1,0 +1,164 @@
+[
+ {
+  "trial_id": "pdf_scan-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.lMJtyJ/document.pdf (23KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_text-A-2",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.ymSbQz/document.pdf (50.5KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [
+   "pdftotext -layout document.pdf - 2>&1 | head -50"
+  ],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_text-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.mVHaY3/document.pdf (50.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_text-A-5",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.LcL1OB/document.pdf (50.5KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_text-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.fAp33J/document.pdf (50.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_scan-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.NsI8iK/document.pdf (23KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_scan-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.yizuKL/document.pdf (23KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_text-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.ZrHPD0/document.pdf (50.5KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_scan-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.eZHUwW/document.pdf (23KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "pdf_scan-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.gA6P9b/document.pdf (23KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ }
+]
