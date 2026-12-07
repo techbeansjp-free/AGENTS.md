@@ -160,7 +160,7 @@ const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
 export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
- '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者はmerge後の`post-merge-check`が無視されたfileとして示すので、残す中身を外へ移してから片付ける。動かしたfileと移した先は報告に書く。'+
+ '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。動かしたfileと移した先は報告に書く。'+
  '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
 
 /** The uncommitted entries of the worktree as `XY path` (`git status`, the same check as before), or null for a clean tree. */

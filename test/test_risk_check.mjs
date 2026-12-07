@@ -271,7 +271,7 @@ test('riskCheck: a dirty tree stays normal and names its files, the next step, t
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check$/),o.reasons.join(';'));
  assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
- assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);
+ assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);
  assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  assert(!has(o,/testCommand/),o.reasons.join(';'));
