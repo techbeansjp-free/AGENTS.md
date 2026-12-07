@@ -16,6 +16,7 @@
   "src/approval.mjs",
   "src/authority-command.mjs",
   "src/authz-guidance.mjs",
+  "src/authz-line.mjs",
   "src/candidate.mjs",
   "src/codex-runtime.mjs",
   "src/controller.mjs",

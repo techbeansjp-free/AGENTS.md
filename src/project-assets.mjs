@@ -55,8 +55,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2116 adds src/merge-guard.mjs: 325. #2116 stage 3 adds three references (review-request.md, merge-grant.md,
 // project-rules.md), distributed twice (runtime and canonical): 331. Stage 4 adds host-session-details.md: 333.
 // #2125 adds src/delegation-stop.mjs: 334. #2116 adds asc-update.md and light-path.md, distributed twice, and src/risk-check.mjs: 339.
-// #2161 adds src/authz-guidance.mjs: 340.
-const maxAssets=340;
+// #2161 adds src/authz-guidance.mjs and src/authz-line.mjs: 341.
+const maxAssets=341;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.

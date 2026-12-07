@@ -46,6 +46,22 @@ test('diffFiles reads every file of a diff with its added and removed lines',()=
  assert.deepEqual(diffFiles('diff --git "a/src/my role.mjs" "b/src/my role.mjs"\n@@ -0,0 +1 @@\n+x\n').map(f=>f.path),['src/my role.mjs']);
 });
 
+// #2161 review: host-session's diffs keep rename detection, so a moved and edited file has a header with unequal sides.
+test('diffFiles reads a renamed file by its new path',()=>{
+ const moved='diff --git a/src/acl.mjs b/src/auth/access-control.mjs\nsimilarity index 90%\nrename from src/acl.mjs\nrename to src/auth/access-control.mjs\nindex 1..2 100644\n--- a/src/acl.mjs\n+++ b/src/auth/access-control.mjs\n@@ -1 +1 @@\n-export const canEdit=(user,doc)=>doc.ownerId==user.id;\n+export const canEdit=(user,doc)=>!!user.id&&doc.ownerId===user.id;\n';
+ assert.deepEqual(diffFiles(moved).map(f=>f.path),['src/auth/access-control.mjs']);
+ assert.deepEqual(authorizationPaths(diffFiles(moved)),['src/auth/access-control.mjs']);
+ assert.deepEqual(diffFiles('diff --git a/a.mjs b/lib/b.mjs\nsimilarity index 100%\nrename from a.mjs\nrename to lib/b.mjs\n').map(f=>f.path),['lib/b.mjs'],'A pure rename has no +++ line');
+ assert.match(reviewAuthorizationSection(moved),/\["src\/auth\/access-control\.mjs"\]/);
+});
+// #2161 review: a context line that lost its leading space must not end the hunk, or later changed lines are missed.
+test('diffFiles keeps reading a hunk past an empty line and CRLF line ends',()=>{
+ const trimmed='diff --git a/src/x.mjs b/src/x.mjs\n--- a/src/x.mjs\n+++ b/src/x.mjs\n@@ -1,3 +1,3 @@\n const a=1;\n\n-const ok=true;\n+const isAdmin=true;\n';
+ assert.deepEqual(diffFiles(trimmed)[0].addedLines,['const isAdmin=true;']);
+ assert.deepEqual(authorizationPaths(diffFiles(trimmed)),['src/x.mjs']);
+ assert.deepEqual(authorizationPaths(diffFiles(trimmed.replace(/\n/g,'\r\n'))),['src/x.mjs']);
+});
+
 test('only code lines naming authorization count; documents and other code do not',()=>{
  assert.deepEqual(authorizationPaths(diffFiles(AUTHZ_DIFF)),['src/documents.mjs']);
  assert.deepEqual(authorizationPaths(diffFiles(PLAIN_DIFF)),[]);
@@ -56,7 +72,7 @@ test('the review request gets the authorization rules only for an authorization 
  assert(rules,'The packaged review rules exist under the size limit');
  assert.match(block,/^\n\n## ASC authorization review\n/);
  assert(block.includes('["src/documents.mjs"]')&&block.includes(rules.text),'The whole rule text is sent with the paths');
- for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`'])assert(block.includes(rule),rule);
+ for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`','要求が明示的に許す経路'])assert(block.includes(rule),rule);
  assert.equal(reviewAuthorizationSection(PLAIN_DIFF),'','Other changes pay nothing');
  assert.equal(reviewAuthorizationSection(AUTHZ_DIFF,'/nonexistent-package'),'','A missing reference gives nothing (no partial rules)');
 });
@@ -65,6 +81,7 @@ test('risk-check gives the implementer the implementation and review rules for a
  const r=riskAuthorization(diffFiles(AUTHZ_DIFF));
  assert.deepEqual(r.paths,['src/documents.mjs']);
  assert.equal(r.guidance.length,2);
+ assert(r.guidance[0].includes('要求が明示的に許す経路'),'The implementer also leaves out paths the requirement allows');
  assert(r.guidance[0].includes(guidanceOf(AUTHZ_IMPLEMENTATION_SECTION).text)&&r.guidance[1].includes(guidanceOf(AUTHZ_REVIEW_SECTION).text));
  assert.equal(riskAuthorization(diffFiles(PLAIN_DIFF)),undefined);
 });

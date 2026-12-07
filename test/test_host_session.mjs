@@ -418,6 +418,18 @@ for(const host of ['claude','codex'])test(`${host}: --diff-base attaches committ
  assert(sent.startsWith('Review the specified worktree.'));assert(sent.includes(patch)&&sent.includes(result.diff.sha256),'The Reviewer receives the exact recorded diff');
  assert.equal(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).diff.sha256,result.diff.sha256);
 });
+// #2161 review: the claude route sends the same request; the rules (with their own backticks) come before the diff and
+// the diff's fence still closes on the exact recorded diff.
+test('claude: an authorization diff sends the rules before an intact diff block',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ fs.writeFileSync(path.join(target,'access.mjs'),'export const canEdit=(user,doc)=>`${doc.ownerId}`===`${user.id}`;\n');
+ const result=await runHostSession(options);assert.equal(result.status,'completed');
+ const sent=fs.readFileSync(path.join(root,'input'),'utf8'),patch=fs.readFileSync(path.join(options.outputDir,'diff.patch'),'utf8');
+ const rules=sent.indexOf('## ASC authorization review'),diffAt=sent.indexOf('## ASC review diff');
+ assert(rules>0&&rules<diffAt&&sent.includes('["access.mjs"]'),'The rules come before the diff');
+ const fence=/\n(`{3,})diff\n/.exec(sent.slice(diffAt));assert(fence,'The diff block opens');
+ assert(sent.endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
+});
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
  const whole=reviewDiff({targetDirectory:target,targetHead:head,base});
