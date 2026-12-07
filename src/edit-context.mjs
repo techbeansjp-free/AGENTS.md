@@ -165,7 +165,7 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 // (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
 const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。Agentツールに`run_in_background`が無い版（対話session等）ではこの条件を満たせず起動できない。その場合は設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え、レビューは`host-session claude`で行う。';
-const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'同じ依頼文のまま、`run_in_background: false`を付けて起動し直す。';
+const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'`run_in_background`がある版では、同じ依頼文のまま`run_in_background: false`を付けて起動し直す。';
 const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
