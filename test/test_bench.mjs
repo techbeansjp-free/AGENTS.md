@@ -6,6 +6,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
 import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -280,6 +281,121 @@ test('compareRuns・safeCompare: 基準値のschema・形を確かめ、例外�
   assert.match(renderComparison(c), /基準値「boom」との比較：失敗（壊れた基準値）。結果のJSONは保存した/);
 });
 
+// ---- Standard ----
+const strial = (task, run, pass, wallMs, costUsd, total, patch = {}) => ({...trial(task, pass, wallMs, costUsd, total), run, ...patch});
+const stdRun = (trials, {runs = 3, tasks = ['T1', 'T2'], c = {}, runWallMs = 100000} = {}) => ({schema: STANDARD_SCHEMA, startedAt: 's', runWallMs,
+  conditions: cond({benchmark: 'standard', runs, ...c}), totals: totals(trials), summary: aggregateStandard(trials, tasks), trials});
+const threeEach = (wall = [30000, 10000, 20000], cost = [0.3, 0.1, 0.2]) => ['T1', 'T2'].flatMap(t => wall.map((w, i) => strial(t, i + 1, i !== 2, w, cost[i], 100 * (i + 1))));
+
+test('stats・aggregateStandard: 奇数・偶数の中央値、欠測と測れない試行を中央値から除き、件数と合格率を数える', () => {
+  assert.deepEqual(stats([30, 10, 20]), {n: 3, median: 20, min: 10, max: 30});
+  assert.deepEqual(stats([40, 10, 20, 30]), {n: 4, median: 25, min: 10, max: 40});
+  assert.deepEqual(stats([null, undefined, NaN, 5]), {n: 1, median: 5, min: 5, max: 5});
+  assert.deepEqual(stats([]), {n: 0, median: null, min: null, max: null});
+  const rows = [
+    strial('T1', 1, true, 30000, 0.3, 300), strial('T1', 2, false, 10000, null, null), strial('T1', 3, true, 20000, 0.1, 100),
+    strial('T1', 4, false, 1, 0.001, 1, {startFailed: true}),
+    strial('T2', 1, false, 5, null, null, {harnessError: 'x'}),
+  ];
+  const [t1, t2] = aggregateStandard(rows, ['T1', 'T2']);
+  assert.deepEqual([t1.runs, t1.measured, t1.unmeasurable, t1.passed, t1.passRate], [4, 3, 1, 2, 2 / 3]);
+  assert.deepEqual(t1.wallMs, {n: 3, median: 20000, min: 10000, max: 30000}, '測れない試行（1ms）は中央値・範囲に入れない');
+  assert.deepEqual(t1.costUsd, {n: 2, median: 0.2, min: 0.1, max: 0.3}, '費用の欠測は0とせず除く');
+  assert.deepEqual(t1.missing, {cost: 1, tokens: 1});
+  assert.deepEqual([t2.measured, t2.passRate, t2.wallMs.median], [0, null, null]);
+  const table = renderStandardTable([t1, t2], 65000, 4);
+  assert.match(table, /各課題4回、全体65s/);
+  assert.match(table, /\| T1 \| 2\/3（実行4） \| 20（10〜30） \| 0\.200（0\.100〜0\.300） \| 200（100〜300） \| 測れない試行1件を除いた・費用の欠測1件・tokenの欠測1件 \|/);
+  assert.match(table, /\| T2 \| 0\/0（実行1） \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
+});
+
+test('standardBaselineProblems・saveStandardBaselineFile: Quickと同じ理由で拒否し、試行を課題#回で示し、回数と集計を保存する', () => {
+  const ok = stdRun(threeEach());
+  assert.deepEqual(standardBaselineProblems(ok), []);
+  assert.deepEqual(standardBaselineProblems(stdRun([...threeEach(), strial('T2', 4, false, 1, 0.1, 10, {judgeError: 'x'})])), ['測れなかった試行（起動失敗・実行の例外・判定の例外）: T2#4']);
+  assert.deepEqual(standardBaselineProblems(stdRun([strial('T1', 1, false, 1, 0.1, 10, {timedOut: true})], {tasks: ['T1', 'T2']})), ['時間切れ・エラー終了の試行: T1#1', '測れた試行の無い課題: T2']);
+  assert.deepEqual(standardBaselineProblems(runOf(cond(), [trial('T1', true, 1, 0.1, 10)], 1)), ['結果のJSONの形ではない'], 'Quickの結果はStandardの基準値にしない');
+  const d = tempDir('bench-std-save-');
+  try {
+    const good = path.join(d, 'good.json'), bad = path.join(d, 'bad.json'), quick = path.join(d, 'quick.json'), dir = path.join(d, 'standard');
+    fs.writeFileSync(good, JSON.stringify(ok));
+    fs.writeFileSync(bad, JSON.stringify(stdRun([...threeEach(), strial('T1', 4, false, 1, null, 10, {startFailed: true})])));
+    fs.writeFileSync(quick, JSON.stringify(runOf(cond(), [trial('T1', true, 1, 0.1, 10)], 1)));
+    assert.throws(() => saveStandardBaselineFile({resultPath: good, name: '../x', dir}), /基準値の名前は/);
+    assert.throws(() => saveStandardBaselineFile({resultPath: quick, name: 'q', dir}), /Standardの結果のJSONの形ではない/);
+    saveStandardBaselineFile({resultPath: good, name: 's1', dir, now: 't1'});
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 's1.json'), 'utf8'));
+    assert.deepEqual([saved.schema, saved.runs, saved.summary.length, saved.trials[0].run, saved.trials[0].hiddenOutput], ['asc-bench-standard-baseline/v1', 3, 2, 1, undefined]);
+    assert.deepEqual(saved, standardBaselineOf(ok, 's1', 't1'));
+    assert.throws(() => saveStandardBaselineFile({resultPath: good, name: 's1', dir}), /既にあります（置き換えは--overwrite）/);
+    assert.throws(() => saveStandardBaselineFile({resultPath: bad, name: 's2', dir, overwrite: true}), /基準値にしない（--allow-incomplete/);
+    const {problems} = saveStandardBaselineFile({resultPath: bad, name: 's2', dir, allowIncomplete: true});
+    assert.deepEqual(problems, ['測れなかった試行（起動失敗・実行の例外・判定の例外）: T1#4', '費用・tokenの欠測がある']);
+    const cmp = compareStandard(JSON.parse(fs.readFileSync(path.join(dir, 's2.json'), 'utf8')), ok);
+    assert.match(renderStandardComparison(cmp), /警告：この基準値は不完全なまま保存された/);
+    // 測れた試行の無い課題がある結果は、--allow-incompleteでも保存しない（CodeRabbit on #2180）。
+    const empty = path.join(d, 'empty.json');
+    fs.writeFileSync(empty, JSON.stringify(stdRun([...threeEach().filter(r => r.task === 'T1'), strial('T2', 1, false, 1, null, null, {startFailed: true})])));
+    assert.throws(() => saveStandardBaselineFile({resultPath: empty, name: 's3', dir, allowIncomplete: true}), /--allow-incompleteでも保存しない.*測れた試行の無い課題: T2/);
+    assert.equal(fs.existsSync(path.join(dir, 's3.json')), false);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('compareStandard: 条件・回数・課題が一致すれば合格率と中央値の差を出し、一致しなければ差を出さない。Quickの基準値とは比べない', () => {
+  const base = standardBaselineOf(stdRun(threeEach(), {c: {asc: {enabled: false}}}), 'std-no-asc', 'now');
+  const cur = stdRun([...threeEach([40000, 20000, 60000], [0.5, 0.2, 0.4]).map(r => ({...r, pass: true}))]);
+  const c = compareStandard(base, cur);
+  assert.equal(c.valid, true);
+  assert.deepEqual(c.tasks[0], {task: 'T1', base: {passed: 2, measured: 3}, cur: {passed: 3, measured: 3}, dPassRate: 1 - 2 / 3, dWallMs: 20000, dCostUsd: 0.4 - 0.2, dTokens: 0, warnings: []});
+  assert.deepEqual([c.total.basePassed, c.total.baseMeasured, c.total.passed, c.total.measured], [4, 6, 6, 6]);
+  const text = renderStandardComparison(c);
+  assert.match(text, /Standardの基準値「std-no-asc」（ASCなし）との比較（今回はASCあり）：条件は一致/);
+  assert.match(text, /\| T1 \| 2\/3 \| 3\/3 \| \+33pt \| \+20 \| \+0\.200 \| 0 \|/);
+  assert.match(text, /\| 計 \| 4\/6 \| 6\/6 \|/);
+  // 今回に測れない試行がある課題は中央値の差を出さず、合計の差も出さない（#2174 Standardのレビュー）。
+  const partial = stdRun([...threeEach().slice(0, 5), {...threeEach()[5], startFailed: true}]);
+  const pc = compareStandard(base, partial);
+  assert.equal(pc.valid, true);
+  const t3 = pc.tasks.find(t => t.task === 'T2');
+  assert.deepEqual([t3.dWallMs, t3.dCostUsd, t3.dTokens], [null, null, null]);
+  assert.deepEqual([pc.total.allMeasured, pc.total.dRunWallMs, pc.total.dCostUsd, pc.total.dTokens], [false, null, null, null]);
+
+  // 条件の食い違い：回数、課題の一覧、Quickと同じ条件、benchmarkの欠落
+  const fields = run => compareStandard(base, run).mismatches.map(m => m.field);
+  assert.deepEqual(fields(stdRun(cur.trials, {runs: 5})), ['runs']);
+  assert.deepEqual(fields(stdRun(cur.trials, {c: {parallel: 2}})), ['parallel']);
+  const onlyT1 = {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'h1'}}};
+  assert.deepEqual(fields(stdRun(cur.trials.filter(r => r.task === 'T1'), {tasks: ['T1'], c: {hashes: onlyT1}})), ['tasks', 'hashes.tasks.T2.prompt', 'hashes.tasks.T2.files', 'hashes.tasks.T2.hidden']);
+  assert.deepEqual(compareStandardConditions({...base.conditions, benchmark: 'quick'}, cur.conditions).map(m => m.field), ['benchmark']);
+  assert.deepEqual(compareStandardConditions({...base.conditions, runs: undefined}, {...cur.conditions, runs: undefined}).map(m => m.field), ['runs'], '回数が無いどうしは一致としない');
+  const bad = compareStandard(base, stdRun(cur.trials, {runs: 5}));
+  assert.deepEqual([bad.valid, bad.tasks, bad.total], [false, [], null]);
+  assert.match(renderStandardComparison(bad), /：無効。条件が基準値と一致しないため、差を出さない。[\s\S]*- runs: 基準値=3 今回=5/);
+
+  // Quickの基準値（各課題1回）とは比べない
+  const quickBase = baselineOf(runOf(cond(), [trial('T1', true, 1, 0.1, 10), trial('T2', true, 1, 0.1, 10)], 1), 'asc', 'now');
+  const q = compareStandard(quickBase, cur);
+  assert.deepEqual([q.valid, q.quickBaseline, q.tasks], [false, true, []]);
+  assert.match(renderStandardComparison(q), /：比べない。Quickの基準値（各課題1回）は中央値と合格率を比べられない/);
+  // 逆に、Quickの比較（compareRuns）はStandardの基準値をschemaの違いとして無効にする
+  assert.deepEqual(compareRuns(base, runOf(cond(), quickBase.trials, 1)).mismatches.map(m => m.field), ['schema']);
+});
+
+test('compareStandard: 測れない試行は中央値と合格率から除いて警告し、測れた試行の無い課題は差を出さない', () => {
+  const base = standardBaselineOf(stdRun(threeEach()), 'b', 'now');
+  const cur = stdRun([
+    ...threeEach().filter(r => r.task === 'T1'), strial('T1', 4, false, 1, 0.001, 1, {startFailed: true}),
+    strial('T2', 1, false, 1, null, null, {harnessError: 'x'}),
+  ]);
+  const c = compareStandard(base, cur);
+  assert.equal(c.valid, true);
+  assert.deepEqual([c.tasks[0].dWallMs, c.tasks[0].dPassRate, c.tasks[0].warnings], [0, 0, ['測れない試行1件を除いた']]);
+  assert.deepEqual([c.tasks[1].dWallMs, c.tasks[1].dCostUsd, c.tasks[1].dPassRate], [null, null, null]);
+  assert.match(renderStandardComparison(c), /\| T2 \| 2\/3 \| 0\/0 \| - \| - \| - \| - \| 測れない試行1件を除いた・測れた試行が無い \|/);
+  const throwing = {schema: 'asc-bench-standard-baseline/v1', name: 'boom', conditions: cond(), get summary() { throw new Error('壊れた基準値'); }};
+  assert.deepEqual([safeCompareStandard(throwing, cur).valid, safeCompareStandard(throwing, cur).error], [false, '壊れた基準値']);
+});
+
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 const runCli = (...args) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
 
@@ -293,6 +409,13 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   const name = runCli('save-baseline', 'x.json', '../n');
   assert.equal(name.status, 2);
   assert.match(name.stderr, /基準値の名前は/);
+  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6 から重複なく選ぶ/],
+    [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
+    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
+    const r = runCli(...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, re, args.join(' '));
+  }
 });
 
 test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
@@ -317,6 +440,34 @@ test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶
   for (const a of all) {
     for (const b of all) {
       const c = compareRuns(a, {...b, schema: 'asc-bench-quick/v2'});
+      assert.deepEqual(c.mismatches, [], `${a.name}↔${b.name}: ${JSON.stringify(c.mismatches)}`);
+      assert.equal(c.valid, true);
+    }
+  }
+});
+
+test('bench/baselines/standard: 管理するStandardの基準値（asc・no-asc）は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
+  const dir = path.join(BENCH_DIR, 'baselines', 'standard');
+  const files = ['asc.json', 'no-asc.json'];
+  const all = files.map(f => {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(text, /(^|[\s"'=:])\/(Users|home|private|var|tmp|opt|root)\//m, `${f}: 絶対path`);
+    assert.doesNotMatch(text, /[A-Za-z]:\\\\/, `${f}: Windowsの絶対path`);
+    assert.doesNotMatch(text, /sk-ant-|sk-[A-Za-z0-9]{20}|gh[pousr]_[A-Za-z0-9]{20}|xox[abp]-|Bearer /, `${f}: 秘密らしい値`);
+    const b = JSON.parse(text);
+    assert.equal(b.schema, 'asc-bench-standard-baseline/v1', f);
+    assert.equal(b.name, f.replace(/\.json$/, ''), f);
+    assert.deepEqual(b.problems, [], `${f}: 不完全な基準値をcommitしない`);
+    for (const n of [...b.conditions.env.inherited, ...b.conditions.env.passedToTrial]) assert.match(n, /^[A-Z0-9_]+$/, `${f}: envは名前だけ`);
+    assert.deepEqual(b.conditions.hashes, benchHashes(BENCH_DIR, Object.keys(b.conditions.hashes.tasks)), `${f}: 今の課題・初期コードと一致しない（測り直す）`);
+    assert.deepEqual([b.conditions.benchmark, b.runs, b.conditions.runs, b.summary.map(s => s.task)], ['standard', 3, 3, ['T1', 'T3']]);
+    assert.equal(b.trials.length, 6);
+    assert.equal(b.conditions.asc.dirty === true, false, `${f}: 未commitのASCで測った基準値はcommitしない`);
+    return b;
+  });
+  for (const a of all) {
+    for (const b of all) {
+      const c = compareStandard(a, {...b, schema: STANDARD_SCHEMA});
       assert.deepEqual(c.mismatches, [], `${a.name}↔${b.name}: ${JSON.stringify(c.mismatches)}`);
       assert.equal(c.valid, true);
     }

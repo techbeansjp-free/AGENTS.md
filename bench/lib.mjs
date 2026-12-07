@@ -368,3 +368,148 @@ export function renderComparison(cmp) {
 export function safeCompare(baseline, current) {
   try { return compareRuns(baseline, current); } catch (e) { return {name: baseline?.name ?? null, valid: false, error: String(e?.message ?? e).slice(0, 300), tasks: [], total: null}; }
 }
+
+// ---- Standard（#2174の実装順序5）：指定した課題をN回実行し、中央値で比べる ----
+export const STANDARD_SCHEMA = 'asc-bench-standard/v1';
+export const STANDARD_BASELINE_SCHEMA = 'asc-bench-standard-baseline/v1';
+
+// 数値だけの件数・中央値・最小・最大。数値が無ければ中央値・最小・最大はnull。
+export function stats(values) {
+  const a = values.filter(v => typeof v === 'number' && Number.isFinite(v));
+  return {n: a.length, median: median(a), min: a.length ? Math.min(...a) : null, max: a.length ? Math.max(...a) : null};
+}
+
+// 試行の名前（課題#回）。基準値の不完全さや警告で、どの回かを示す。
+export const trialLabel = r => `${r.task}#${r.run ?? '?'}`;
+
+// 課題ごとの集計。測れない試行（起動失敗・実行の例外・判定の例外）は合否・中央値から除き、件数（unmeasurable）だけ数える。
+// 合格率は測れた試行（measured）に対する割合。費用・tokenの無い測れた試行は中央値から除き、欠測（missing）として数える。
+export function aggregateStandard(trials, tasks) {
+  return tasks.map(task => {
+    const all = trials.filter(r => r.task === task);
+    const measured = all.filter(r => !unmeasurableTrial(r));
+    const passed = measured.filter(r => r.pass).length;
+    return {
+      task, runs: all.length, measured: measured.length, unmeasurable: all.length - measured.length, passed,
+      passRate: measured.length ? passed / measured.length : null,
+      wallMs: stats(measured.map(r => r.wallMs)),
+      costUsd: stats(measured.map(r => r.costUsd)),
+      tokens: stats(measured.map(r => r.tokens?.total)),
+      missing: {cost: measured.filter(r => numOrNull(r.costUsd) === null).length, tokens: measured.filter(r => !r.tokens).length},
+    };
+  });
+}
+
+// 課題ごとの警告（測れない試行・欠測）。
+export function standardWarnings(s) {
+  return [s.unmeasurable && `測れない試行${s.unmeasurable}件を除いた`, s.missing?.cost && `費用の欠測${s.missing.cost}件`, s.missing?.tokens && `tokenの欠測${s.missing.tokens}件`,
+    s.measured === 0 && '測れた試行が無い'].filter(Boolean);
+}
+
+const range = (st, f) => (st.median === null ? '-' : `${f(st.median)}（${f(st.min)}〜${f(st.max)}）`);
+const secs = ms => (ms / 1000).toFixed(0);
+const usd = v => v.toFixed(3);
+
+export function renderStandardTable(summary, runWallMs, runs) {
+  const head = `| 課題 | 合格 | 時間(s) 中央値（最小〜最大） | 費用(USD) | token | 備考 |\n| --- | --- | --- | --- | --- | --- |`;
+  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${range(s.costUsd, usd)} | ${range(s.tokens, String)} | ${standardWarnings(s).join('・')} |`);
+  return [`Standard：各課題${runs}回、全体${secs(runWallMs)}s。中央値は測れた試行だけから求める。`, head, ...lines].join('\n');
+}
+
+// Standardの結果を基準値にしてよいか。Quickと同じ理由（試行は課題#回で示す）に加え、測れた試行の無い課題を拒否する。
+export function standardBaselineProblems(result) {
+  if (!result || result.schema !== STANDARD_SCHEMA || !Array.isArray(result.trials) || !result.conditions || !Array.isArray(result.summary)) return ['結果のJSONの形ではない'];
+  const p = baselineProblems({...result, trials: result.trials.map(r => ({...r, task: trialLabel(r)}))});
+  const empty = result.summary.filter(s => !s.measured).map(s => s.task);
+  if (empty.length) p.push(`測れた試行の無い課題: ${empty.join(',')}`);
+  return p;
+}
+
+// Standardの基準値。課題ごとの集計（summary）と、試行ごとの値（回の番号付き）を入れる。
+export function standardBaselineOf(result, name, savedAt, problems = []) {
+  const b = baselineOf(result, name, savedAt, problems);
+  return {...b, schema: STANDARD_BASELINE_SCHEMA, runs: result.conditions.runs, summary: result.summary, trials: b.trials.map((t, i) => ({run: result.trials[i].run ?? null, ...t}))};
+}
+
+// Standardの結果をdir/<name>.jsonへ基準値として保存する。--overwrite・--allow-incompleteの意味はQuickと同じ。
+export function saveStandardBaselineFile({resultPath, name, dir, overwrite = false, allowIncomplete = false, now = new Date().toISOString()}) {
+  checkBaselineName(name);
+  const result = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+  const problems = standardBaselineProblems(result);
+  if (problems.includes('結果のJSONの形ではない')) throw new Error('Standardの結果のJSONの形ではない');
+  // 測れた試行の無い課題は比べる値が無いので、--allow-incompleteでも保存しない。
+  const empty = problems.find(x => x.startsWith('測れた試行の無い課題'));
+  if (empty) throw new Error(`基準値にしない（--allow-incompleteでも保存しない）: ${empty}`);
+  if (problems.length && !allowIncomplete) throw new Error(`基準値にしない（--allow-incompleteで不完全と記録して保存できる）: ${problems.join('、')}`);
+  const target = path.join(dir, `${name}.json`);
+  if (fs.existsSync(target) && !overwrite) throw new Error(`既にあります（置き換えは--overwrite）: ${name}.json`);
+  fs.mkdirSync(dir, {recursive: true});
+  fs.writeFileSync(target, JSON.stringify(standardBaselineOf(result, name, now, problems), null, 1) + '\n');
+  return {target, problems};
+}
+
+// Standardの条件の食い違い。Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardであることと回数（runs）を比べる。
+export function compareStandardConditions(baseline, current) {
+  const out = compareConditions(baseline, current);
+  const runsOf = c => (Number.isInteger(c?.runs) ? c.runs : null);
+  for (const [field, b, c] of [['benchmark', baseline?.benchmark ?? null, current?.benchmark ?? null], ['runs', runsOf(baseline), runsOf(current)]]) {
+    if (b === null || c === null || b !== c || (field === 'benchmark' && b !== 'standard')) out.push({field, baseline: b, current: c});
+  }
+  return out;
+}
+
+// Standardの基準値との比較。課題ごとの合格率と、時間・費用・tokenの中央値の差を出す。
+// Quickの基準値（各課題1回）・schemaの違う基準値・条件の食い違いでは valid=false とし、差を出さない。
+// 測れない試行は中央値と合格率から除き（警告）、比較を無効にはしない。測れた試行の無い課題は差をnullにする。
+export function compareStandard(baseline, current) {
+  const quick = baseline?.schema === BASELINE_SCHEMA;
+  const schemaOk = baseline?.schema === STANDARD_BASELINE_SCHEMA && Array.isArray(baseline?.summary) && !!baseline?.conditions && Array.isArray(current?.summary);
+  const mismatches = schemaOk ? compareStandardConditions(baseline.conditions, current.conditions)
+    : [{field: 'schema', baseline: baseline?.schema ?? null, current: STANDARD_BASELINE_SCHEMA}];
+  const head = {name: baseline?.name ?? null, baselineAsc: baseline?.conditions?.asc?.enabled !== false, currentAsc: current?.conditions?.asc?.enabled !== false,
+    quickBaseline: quick, valid: mismatches.length === 0, mismatches, baselineIncomplete: Array.isArray(baseline?.problems) ? baseline.problems : []};
+  if (!head.valid) return {...head, tasks: [], total: null};
+  // N回（条件のruns）すべてを測れた課題か。
+  const fullB = x => !!x && x.measured > 0 && x.measured >= baseline.conditions.runs, fullC = x => !!x && x.measured > 0 && x.measured >= current.conditions.runs;
+  const byTask = new Map(baseline.summary.map(s => [s.task, s]));
+  const tasks = current.summary.map(c => {
+    const b = byTask.get(c.task) ?? null;
+    // 中央値の差は、両側ともN回を測れた課題だけで出す（測れた試行がN回に満たないと、N回の中央値と比べられない）。
+    const d = k => (fullC(c) && fullB(b) ? diff(b[k]?.median, c[k]?.median) : null);
+    return {task: c.task, base: b && {passed: b.passed, measured: b.measured}, cur: {passed: c.passed, measured: c.measured},
+      dPassRate: diff(b?.passRate ?? null, c.passRate), dWallMs: d('wallMs'), dCostUsd: d('costUsd'), dTokens: d('tokens'),
+      warnings: [...(b ? standardWarnings(b).map(w => `基準値で${w}`) : ['基準値に無い課題']), ...standardWarnings(c)]};
+  });
+  const sum = (s, k) => s.reduce((a, x) => a + (x[k] ?? 0), 0);
+  const bt = baseline.totals ?? {}, ct = current.totals ?? {};
+  const total = {basePassed: sum(baseline.summary, 'passed'), baseMeasured: sum(baseline.summary, 'measured'), passed: sum(current.summary, 'passed'), measured: sum(current.summary, 'measured'),
+    // 合計は全試行から作るので、測れない試行が一方にでもあれば合計の差を出さない（課題ごとの中央値・合格率と基準をそろえる）。
+    allMeasured: baseline.summary.every(x => fullB(x) && !x.unmeasurable) && current.summary.every(x => fullC(x) && !x.unmeasurable),
+    dRunWallMs: null, dCostUsd: null, dTokens: null,
+    lowerBound: !!(bt.lowerBound?.cost || bt.lowerBound?.tokens || ct.lowerBound?.cost || ct.lowerBound?.tokens)};
+  if (total.allMeasured) Object.assign(total, {dRunWallMs: diff(baseline.runWallMs, current.runWallMs), dCostUsd: diff(bt.costUsd, ct.costUsd), dTokens: diff(bt.tokens, ct.tokens)});
+  return {...head, tasks, total};
+}
+
+export function safeCompareStandard(baseline, current) {
+  try { return compareStandard(baseline, current); } catch (e) { return {name: baseline?.name ?? null, valid: false, error: String(e?.message ?? e).slice(0, 300), tasks: [], total: null}; }
+}
+
+export function renderStandardComparison(cmp) {
+  if (cmp.error) return `基準値「${cmp.name}」との比較：失敗（${cmp.error}）。結果のJSONは保存した。`;
+  const title = `Standardの基準値「${cmp.name}」（${ascLabel(cmp.baselineAsc)}）との比較（今回は${ascLabel(cmp.currentAsc)}）`;
+  const warn = cmp.baselineIncomplete?.length ? [`警告：この基準値は不完全なまま保存された（${cmp.baselineIncomplete.join('、')}）。差は参考にとどめる。`] : [];
+  if (!cmp.valid) {
+    if (cmp.quickBaseline) return `${title}：比べない。Quickの基準値（各課題1回）は中央値と合格率を比べられない。Standardの結果をsave-baselineで保存して比べる。`;
+    return [`${title}：無効。条件が基準値と一致しないため、差を出さない。同じ課題・回数で測り直して基準値を保存し直す。`,
+      ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...warn].join('\n');
+  }
+  const s = ms => signed(ms === null ? null : Math.round(ms / 1000));
+  const pct = v => signed(v === null ? null : Math.round(v * 100), x => `${x}pt`);
+  const kn = x => (x ? `${x.passed}/${x.measured}` : '-');
+  const head = '| 課題 | 基準値の合格 | 今回の合格 | 合格率差 | 時間の中央値差(s) | 費用の中央値差(USD) | tokenの中央値差 | 備考 |\n| --- | --- | --- | ---: | ---: | ---: | ---: | --- |';
+  const lines = cmp.tasks.map(t => `| ${t.task} | ${kn(t.base)} | ${kn(t.cur)} | ${pct(t.dPassRate)} | ${s(t.dWallMs)} | ${signed(t.dCostUsd, v => v.toFixed(3))} | ${signed(t.dTokens)} | ${t.warnings.join('・')} |`);
+  const T = cmp.total;
+  const foot = `| 計 | ${T.basePassed}/${T.baseMeasured} | ${T.passed}/${T.measured} | | 全体${s(T.dRunWallMs)} | 合計${signed(T.dCostUsd, v => v.toFixed(3))} | 合計${signed(T.dTokens)} | |`;
+  return [`${title}：条件は一致${T.lowerBound ? '（欠測があり、費用・tokenの合計の差は下限どうしの差）' : ''}`, ...warn, head, ...lines, foot].join('\n');
+}

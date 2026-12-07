@@ -1,0 +1,320 @@
+{
+ "schema": "asc-bench-standard-baseline/v1",
+ "name": "no-asc",
+ "savedAt": "2026-12-07T10:48:10.496Z",
+ "source": {
+  "schema": "asc-bench-standard/v1",
+  "startedAt": "2026-12-07T10:46:56.627Z"
+ },
+ "problems": [],
+ "runWallMs": 58203,
+ "conditions": {
+  "benchmark": "standard",
+  "runs": 3,
+  "model": "sonnet",
+  "permissionMode": "bypassPermissions",
+  "settingSources": "project",
+  "budgetUsdPerTrial": 1,
+  "timeoutSec": 600,
+  "claudeVersion": "2.1.336 (Claude Code)",
+  "asc": {
+   "enabled": false,
+   "commit": null,
+   "dirty": null,
+   "uncommittedHash": null,
+   "templateHash": "6685d2fd17078b7453d072988769e7d8127ab9aed4ea26c5b4862f3890f7dcdb"
+  },
+  "env": {
+   "inherited": [
+    "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+    "CLAUDE_CODE_ENABLE_TASKS",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+    "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID"
+   ],
+   "passedToTrial": [
+    "ASC_NOTIFY",
+    "CLAUDE_CONFIG_DIR",
+    "HOME",
+    "LANG",
+    "LOGNAME",
+    "PATH",
+    "SHELL",
+    "TMPDIR",
+    "USER"
+   ]
+  },
+  "parallel": 4,
+  "os": {
+   "platform": "darwin",
+   "release": "25.6.0",
+   "arch": "x64"
+  },
+  "node": "v24.11.0",
+  "hashes": {
+   "fixture": "625229f951dbb49cfd7c6f07ad0a690424c43728f848dda44fcdcc18942ee4e1",
+   "tasks": {
+    "T1": {
+     "prompt": "931441b5a0f674d4a2dc20bec1cc50bb9912d03215c1f1d1907f8636f7626add",
+     "files": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "hidden": "a5305c21cdf0ca99488b516a974456741b555c32a3176c6109ab1cc93ea4c068"
+    },
+    "T3": {
+     "prompt": "3aa32209d91366d84616076b707318ec530c3052c8374a289bb60c566cd23f3c",
+     "files": "e18ddf6b331f0a259ceb564429e17d2104f9863029ebc23f632edfb75806dd57",
+     "hidden": "5bb6a550af6d085a46f4e0a55d255d153663d09d537093b9c11fe8cb7e90302c"
+    }
+   }
+  },
+  "skipClaude": false,
+  "modelsObserved": [
+   "claude-sonnet-5-5"
+  ]
+ },
+ "totals": {
+  "trials": 6,
+  "passed": 3,
+  "costUsd": 0.4065,
+  "tokens": 617245,
+  "outputTokens": 6187,
+  "unmeasured": {
+   "cost": 0,
+   "tokens": 0
+  },
+  "lowerBound": {
+   "cost": false,
+   "tokens": false
+  },
+  "wallMsMedian": 20088.5,
+  "rateLimitWaitMs": 0
+ },
+ "trials": [
+  {
+   "run": 1,
+   "task": "T1",
+   "pass": true,
+   "reasons": [],
+   "wallMs": 19611,
+   "costUsd": 0.0658554,
+   "tokens": {
+    "input": 8,
+    "output": 1008,
+    "cacheRead": 77994,
+    "cacheCreation": 11990,
+    "total": 91000
+   },
+   "numTurns": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  },
+  {
+   "run": 1,
+   "task": "T3",
+   "pass": false,
+   "reasons": [
+    "受入test不合格"
+   ],
+   "wallMs": 19566,
+   "costUsd": 0.06435690000000001,
+   "tokens": {
+    "input": 8,
+    "output": 861,
+    "cacheRead": 77629,
+    "cacheCreation": 11992,
+    "total": 90490
+   },
+   "numTurns": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  },
+  {
+   "run": 2,
+   "task": "T1",
+   "pass": true,
+   "reasons": [],
+   "wallMs": 20566,
+   "costUsd": 0.0671448,
+   "tokens": {
+    "input": 8,
+    "output": 1110,
+    "cacheRead": 77448,
+    "cacheCreation": 12071,
+    "total": 90637
+   },
+   "numTurns": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  },
+  {
+   "run": 2,
+   "task": "T3",
+   "pass": false,
+   "reasons": [
+    "受入test不合格"
+   ],
+   "wallMs": 24238,
+   "costUsd": 0.0694915,
+   "tokens": {
+    "input": 10,
+    "output": 1054,
+    "cacheRead": 101515,
+    "cacheCreation": 12195,
+    "total": 114774
+   },
+   "numTurns": 5,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  },
+  {
+   "run": 3,
+   "task": "T1",
+   "pass": true,
+   "reasons": [],
+   "wallMs": 18407,
+   "costUsd": 0.065975,
+   "tokens": {
+    "input": 8,
+    "output": 1046,
+    "cacheRead": 77910,
+    "cacheCreation": 11927,
+    "total": 90891
+   },
+   "numTurns": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  },
+  {
+   "run": 3,
+   "task": "T3",
+   "pass": false,
+   "reasons": [
+    "受入test不合格"
+   ],
+   "wallMs": 23584,
+   "costUsd": 0.07369510000000001,
+   "tokens": {
+    "input": 12,
+    "output": 1108,
+    "cacheRead": 125831,
+    "cacheCreation": 12502,
+    "total": 139453
+   },
+   "numTurns": 6,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false,
+   "exitCode": 0
+  }
+ ],
+ "runs": 3,
+ "summary": [
+  {
+   "task": "T1",
+   "runs": 3,
+   "measured": 3,
+   "unmeasurable": 0,
+   "passed": 3,
+   "passRate": 1,
+   "wallMs": {
+    "n": 3,
+    "median": 19611,
+    "min": 18407,
+    "max": 20566
+   },
+   "costUsd": {
+    "n": 3,
+    "median": 0.065975,
+    "min": 0.0658554,
+    "max": 0.0671448
+   },
+   "tokens": {
+    "n": 3,
+    "median": 90891,
+    "min": 90637,
+    "max": 91000
+   },
+   "missing": {
+    "cost": 0,
+    "tokens": 0
+   }
+  },
+  {
+   "task": "T3",
+   "runs": 3,
+   "measured": 3,
+   "unmeasurable": 0,
+   "passed": 0,
+   "passRate": 0,
+   "wallMs": {
+    "n": 3,
+    "median": 23584,
+    "min": 19566,
+    "max": 24238
+   },
+   "costUsd": {
+    "n": 3,
+    "median": 0.0694915,
+    "min": 0.06435690000000001,
+    "max": 0.07369510000000001
+   },
+   "tokens": {
+    "n": 3,
+    "median": 114774,
+    "min": 90490,
+    "max": 139453
+   },
+   "missing": {
+    "cost": 0,
+    "tokens": 0
+   }
+  }
+ ]
+}
