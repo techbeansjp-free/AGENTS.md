@@ -299,6 +299,12 @@ test('riskCheck: authorization rules reach an uncommitted change (tracked or unt
   r.put('src/access.mjs','export const allowed=(user)=>user.role===\'admin\';\n');r.put('notes.txt','owner said ok\n');
   assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/access.mjs']);
  });
+ // Untracked files under a new directory are listed by name; an untracked file not read for authorization is named.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  r.put('notes/a/HANDOFF.md','x\n');fs.writeFileSync(path.join(r.dir,'blob.bin'),Buffer.from([0,1,2]));
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.deepEqual(u.listed,['?? blob.bin','?? notes/a/HANDOFF.md']);assert.deepEqual(u.notReadForAuthorization,['blob.bin']);assert.equal(u.notReadCount,1);
+ });
  // A clean change without authorization still gets nothing.
  withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{r.put('scratch.txt','x\n');assert.equal(riskCheck(r.dir,'main').authorization,undefined);});
 });

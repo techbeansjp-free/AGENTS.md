@@ -160,12 +160,12 @@ const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
 export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
- '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。動かしたfileと移した先は報告に書く。'+
+ '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者はmerge後の`post-merge-check`が無視されたfileとして示すので、残す中身を外へ移してから片付ける。動かしたfileと移した先は報告に書く。'+
  '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
 
 /** The uncommitted entries of the worktree as `XY path` (`git status`, the same check as before), or null for a clean tree. */
 export function uncommittedOf(worktree){
- const fields=must(worktree,['status','--porcelain=v1','-z']).split('\0'),entries=[];
+ const fields=must(worktree,['status','--porcelain=v1','-z','--untracked-files=all']).split('\0'),entries=[];
  for(let i=0;i<fields.length;i++){
   const f=fields[i];if(!f)continue;
   entries.push(`${f.slice(0,2).trim()} ${f.slice(3)}`);
@@ -175,17 +175,20 @@ export function uncommittedOf(worktree){
  return {count:entries.length,listed:entries.slice(0,MAX_LISTED),next:UNCOMMITTED_NEXT};
 }
 
-/** The uncommitted lines of a dirty worktree as files (tracked changes against HEAD, untracked text files as added). */
-function pendingFiles(worktree){
+/** The uncommitted lines of a dirty worktree as files (tracked changes against HEAD, untracked text files as added);
+ * `unread` holds the untracked paths not read (over the limits, binary, not a regular file, unreadable). */
+function pendingFiles(worktree,unread){
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();
  const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0','HEAD']));
- const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean).slice(0,MAX_READ_FILES);
- for(const p of others){
+ const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
+ unread.push(...others.slice(MAX_READ_FILES));
+ for(const p of others.slice(0,MAX_READ_FILES)){
+  // Not read: the gate is normal anyway, and risk-check after the commit reads it from the diff; the path is shown.
   try{
-   const st=fs.lstatSync(path.join(top,p));if(!st.isFile()||st.size>MAX_READ_BYTES)continue;
-   const b=fs.readFileSync(path.join(top,p));if(b.includes(0))continue;
+   const st=fs.lstatSync(path.join(top,p));if(!st.isFile()||st.size>MAX_READ_BYTES){unread.push(p);continue;}
+   const b=fs.readFileSync(path.join(top,p));if(b.includes(0)){unread.push(p);continue;}
    files.push({path:p,addedLines:b.toString('utf8').split('\n'),removedLines:[]});
-  }catch{/* unreadable: the gate is normal anyway, and risk-check after the commit reads it from the diff */}
+  }catch{unread.push(p);}
  }
  return files;
 }
@@ -204,7 +207,9 @@ export function riskCheck(worktree,base){
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
   // A dirty tree adds its uncommitted lines, so the rules reach a change that is not committed yet (over-inclusive).
-  out.authorization=riskAuthorization(dirty?[...files,...pendingFiles(worktree)]:files);
+  const unread=[];
+  out.authorization=riskAuthorization(dirty?[...files,...pendingFiles(worktree,unread)]:files);
+  if(unread.length)Object.assign(out.uncommitted,{notReadForAuthorization:unread.slice(0,MAX_LISTED),notReadCount:unread.length});
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
