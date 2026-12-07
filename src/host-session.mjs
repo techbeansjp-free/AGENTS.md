@@ -8,6 +8,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
+import {reviewAuthorizationSection} from './authz-guidance.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -480,7 +481,8 @@ export async function runHostSession(options){
  if(host!=='codex'&&targetHead&&options.diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
  if(options.diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
  const diff=options.diffBase===undefined?null:reviewDiff({targetDirectory,targetHead,base:options.diffBase,paths:options.diffPaths??[]});
- const request=prompt+(diff?reviewDiffSection(diff):'');
+ // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
+ const request=prompt+(diff?reviewAuthorizationSection(diff.text)+reviewDiffSection(diff):'');
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});

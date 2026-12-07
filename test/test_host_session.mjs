@@ -497,6 +497,17 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'prepared');assert.equal(JSON.parse(cli.stdout).parentCwd,f.primary,'The CLI takes the parent location from its own cwd');
 });
+// #2161: the authorization review rules go into the request only when the diff changes authorization lines.
+test('claude-subagent: an authorization diff carries the authorization review rules, other diffs do not',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const plain=fs.readFileSync((await runHostSession(f.options)).request,'utf8');
+ assert(!plain.includes('## ASC authorization review'),'A change without authorization gets no rules');
+ fs.mkdirSync(path.join(f.target,'src'));fs.writeFileSync(path.join(f.target,'src','access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+ const request=fs.readFileSync((await runHostSession({...f.options,outputDir:f.options.outputDir+'-authz'})).request,'utf8');
+ const at=request.indexOf('## ASC authorization review');
+ assert(at>0&&at<request.indexOf('## ASC review diff'),'The rules come before the diff');
+ assert(request.includes('["src/access.mjs"]')&&request.includes('Medium以上・blocking'));
+});
 for(const mode of ['missing','edited','target-edited','symlink','parent-in-target','user-definition','user-renamed','project-duplicate'])test(`claude-subagent: a ${mode} definition stops the route`,async t=>{
  const f=subagentFixture(t);
  if(mode!=='missing')f.install(f.primary);
