@@ -1,0 +1,74 @@
+"""#2156 stage 4 addendum (PREREG-poppler.md): re-run the two PDF tasks with poppler on PATH.
+
+usage: python3 -I run_poppler.py.txt <evidence-dir> <stage-dir> <base-dir> <trials-parent> <poppler-bin> [--probe]
+  <evidence-dir>  this record (scripts/run_trials.py.txt is loaded from here, unchanged)
+  <stage-dir>     working evidence dir: tasks.json (the two PDF tasks only), oracle_stage3.json,
+                  results/raw/. Results are copied into <evidence-dir>/results/poppler/ afterwards.
+  <base-dir>      <base-dir>/inputs/ as in run_trials.py.txt
+  <trials-parent> parent of the per-trial directories (outside the Claude Code temp directory)
+  <poppler-bin>   directory holding pdftoppm; prepended to PATH of every trial process
+
+Differences from run_trials.py.txt (everything else is the same code):
+  - PATH of the trial process starts with <poppler-bin>.
+  - CAP_USD = 5 (PREREG-poppler.md).
+  - Per-trial directories are not deleted by this script (left for the operator to remove).
+  - --probe: one sandboxed probe asking the model to run `command -v pdftoppm; pdftoppm -v` in Bash
+    and to Read document.pdf with pages "1". Recorded in results/probes.json of <stage-dir>.
+"""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+ev_dir, stage, base, trials, pbin = sys.argv[1:6]
+probe = sys.argv[6:7] == ["--probe"]
+if not (Path(pbin) / "pdftoppm").is_file():
+    sys.exit(f"pdftoppm not found in {pbin}")
+loader = SourceFileLoader("run_trials", str(Path(ev_dir) / "scripts" / "run_trials.py.txt"))
+spec = importlib.util.spec_from_loader("run_trials", loader)
+rt = importlib.util.module_from_spec(spec)
+loader.exec_module(rt)
+rt.CAP_USD = 5.0
+os.environ["PATH"] = pbin + os.pathsep + os.environ.get("PATH", "")
+
+_run = subprocess.run
+
+
+def run_keep(cmd, *a, **k):
+    if isinstance(cmd, list) and cmd[:1] == ["rm"]:
+        return subprocess.CompletedProcess(cmd, 0)
+    return _run(cmd, *a, **k)
+
+
+rt.subprocess.run = run_keep
+
+if probe:
+    tasks = json.loads((Path(stage) / "tasks.json").read_text())
+    rt.check_inputs(base, tasks)
+    Path(trials).mkdir(exist_ok=True)
+    T = _run(["mktemp", "-d", str(Path(trials) / "probe.XXXXXX")], capture_output=True, text=True, check=True).stdout.strip()
+    (Path(T) / "document.pdf").write_bytes((Path(base) / "inputs" / "A_fx_pdf_text.pdf").read_bytes())
+    prompt = ("次の2つを順に行い、結果をそのまま報告してください。ファイルは作らないでください。\n"
+              "1. Bashで `command -v pdftoppm; pdftoppm -v` を実行する。\n"
+              "2. Readツールで document.pdf を pages: \"1\" を指定して読み、成功したか・エラーの文面を報告する。")
+    env = dict(os.environ, ASC_NOTIFY="0", TMPDIR=T + "/", CLAUDE_CODE_TMPDIR=T)
+    p = _run(rt.build_cmd(prompt, "poppler-probe"), cwd=T, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=rt.TIMEOUT_S)
+    events = [json.loads(l) for l in p.stdout.splitlines() if l.strip().startswith("{")]
+    tools, flags, result = rt.analyse_events(events, T)
+    raw = Path(stage) / "results" / "raw"
+    with open(raw / "poppler-probe.events.jsonl", "w") as f:
+        for e in events:
+            f.write(json.dumps(rt.strip_big(e), ensure_ascii=False) + "\n")
+    rec = {"probe": "poppler", "exit": p.returncode, "total_cost_usd": (result or {}).get("total_cost_usd"),
+           "result": (result or {}).get("result"), "tools": tools, "flags": flags}
+    pp = Path(stage) / "results" / "probes.json"
+    prev = json.loads(pp.read_text()) if pp.exists() else []
+    pp.write_text(json.dumps(prev + [rec], ensure_ascii=False, indent=1) + "\n")
+    print(json.dumps({k: rec[k] for k in ("exit", "total_cost_usd", "result")}, ensure_ascii=False))
+    sys.exit(0)
+
+sys.argv = [sys.argv[0], stage, base, trials]
+sys.exit(rt.main())
