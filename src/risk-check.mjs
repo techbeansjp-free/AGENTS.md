@@ -1,5 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {riskAuthorization} from './authz-guidance.mjs';
+import {DOCS,changesAuthorization} from './authz-line.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -24,15 +26,6 @@ const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_te
 const TEST_INFRA=[...TEST_FILE,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]+$|(^|\/)conftest\.py$|(^|\/)(test|spec)_?helper|(^|\/)setup(Tests)?\.[cm]?[jt]s$/];
 const TEST_DECL=/\b(?:it|test|describe|context)\s*\(|\bdef test_|\bfunc Test|@Test\b|#\[test\]/;
 const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\b|\bx(?:it|describe|context)\s+['"]|^\s*(?:skip|pending)\s+['"]|\bf(?:it|describe)\s*\(|\.fixme\s*\(|\[Ignore\b|\bSkip\s*=\s*"|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
-const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
-// Authorization logic can live in any file (src/doc.mjs with canEdit): a changed line naming it makes the change normal
-// (#2116 pilot: an authorization change in src/access.mjs passed the path list). Over-inclusive on purpose.
-const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
-// Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
-// starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
-const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
-const authzLine=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code))return false;
- return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
 const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
@@ -70,7 +63,7 @@ export function riskGate(files,config){
   if(f.modeChange)reasons.push(`${f.path}: file mode change`);
   if(f.symlink)reasons.push(`${f.path}: symlink`);
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
-  if(!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
@@ -127,7 +120,9 @@ export function localFiles(worktree,base){
   if(m[1]!==m[2]&&m[1]!=='000000'&&m[2]!=='000000')f.modeChange=true;
  }
  for(const f of files.values()){
-  if(f.binary||f.submodule||f.status==='removed')continue;
+  // A removed text file's lines are read too: removing a line that names authorization or a test declaration counts
+  // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
+  if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
   const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
@@ -160,11 +155,13 @@ function localDeployWorkflows(wt,base){
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
+  // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
+  out.authorization=riskAuthorization(files);
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});

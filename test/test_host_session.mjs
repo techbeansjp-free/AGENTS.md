@@ -418,6 +418,18 @@ for(const host of ['claude','codex'])test(`${host}: --diff-base attaches committ
  assert(sent.startsWith('Review the specified worktree.'));assert(sent.includes(patch)&&sent.includes(result.diff.sha256),'The Reviewer receives the exact recorded diff');
  assert.equal(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).diff.sha256,result.diff.sha256);
 });
+// #2161 review: the claude route sends the same request; the rules (with their own backticks) come before the diff and
+// the diff's fence still closes on the exact recorded diff.
+test('claude: an authorization diff sends the rules before an intact diff block',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ fs.writeFileSync(path.join(target,'access.mjs'),'export const canEdit=(user,doc)=>`${doc.ownerId}`===`${user.id}`;\n');
+ const result=await runHostSession(options);assert.equal(result.status,'completed');
+ const sent=fs.readFileSync(path.join(root,'input'),'utf8'),patch=fs.readFileSync(path.join(options.outputDir,'diff.patch'),'utf8');
+ const rules=sent.indexOf('## ASC authorization review'),diffAt=sent.indexOf('## ASC review diff');
+ assert(rules>0&&rules<diffAt&&sent.includes('["access.mjs"]'),'The rules come before the diff');
+ const fence=/\n(`{3,})diff\n/.exec(sent.slice(diffAt));assert(fence,'The diff block opens');
+ assert(sent.endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
+});
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
  const whole=reviewDiff({targetDirectory:target,targetHead:head,base});
@@ -496,6 +508,17 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  assert.equal(fs.existsSync(path.join(f.root,'calls')),false);
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'prepared');assert.equal(JSON.parse(cli.stdout).parentCwd,f.primary,'The CLI takes the parent location from its own cwd');
+});
+// #2161: the authorization review rules go into the request only when the diff changes authorization lines.
+test('claude-subagent: an authorization diff carries the authorization review rules, other diffs do not',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const plain=fs.readFileSync((await runHostSession(f.options)).request,'utf8');
+ assert(!plain.includes('## ASC authorization review'),'A change without authorization gets no rules');
+ fs.mkdirSync(path.join(f.target,'src'));fs.writeFileSync(path.join(f.target,'src','access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+ const request=fs.readFileSync((await runHostSession({...f.options,outputDir:f.options.outputDir+'-authz'})).request,'utf8');
+ const at=request.indexOf('## ASC authorization review');
+ assert(at>0&&at<request.indexOf('## ASC review diff'),'The rules come before the diff');
+ assert(request.includes('["src/access.mjs"]')&&request.includes('Medium以上・blocking'));
 });
 for(const mode of ['missing','edited','target-edited','symlink','parent-in-target','user-definition','user-renamed','project-duplicate'])test(`claude-subagent: a ${mode} definition stops the route`,async t=>{
  const f=subagentFixture(t);
