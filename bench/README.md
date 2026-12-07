@@ -11,7 +11,7 @@ node bench/run.mjs quick
 1. `fixture/`（小さなnode project）へ、このrepositoryのASC（`--asc`で変更可）を`project-assets --register-claude-skill --apply`で入れた雛形を、OSの一時directoryの新しいdirectory（`asc-bench-*`）に作る。軽い道の設定`{"testCommand": ["npm", "test"]}`も置く。
 `--no-asc`では、ASCを入れず（`project-assets`も軽い道の設定も無い）同じ初期コードを雛形にする（ASCなしの基準値用。指示文は同じ）。
 2. 課題（`tasks/T1`〜`T6`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
-   試行の前に、課題ごとの初期コード（雛形＋`files/`）で`npm test`を実行し、1つでも失敗すれば測らずに終了値2で止める（失敗する課題とtestの出力の末尾を示す）。初期コードのtestが失敗すると、どの試行も壊れたtestから始まり、試行がtest scriptを直す（`package.json`の変更。ASCではrisk-checkが依存の変更とみなし、軽い道を使えない）ため、課題と関係の無い作業が結果に混ざる。`fixture/package.json`のtest scriptは`node --test`（引数なし）とする。`node --test test/`はNode.js 24でdirectoryをfileとして扱い失敗する（#2174の旧い基準値はこの状態で測っていた）。
+   試行の前に、課題ごとの初期コード（雛形＋`files/`）で`npm test`を実行し、1つでも失敗すれば測らずに終了値2で止める（失敗する課題とtestの出力の末尾を示す）。初期コードのtestが失敗すると、どの試行も壊れたtestから始まり、試行がtest scriptを直す（`package.json`の変更。ASCではrisk-checkが依存の変更とみなし、軽い道を使えない）ため、課題と関係の無い作業が結果に混ざる。`fixture/package.json`のtest scriptは`node --test`（引数なし）とする。`node --test test/`はNode.js 24でdirectoryをfileとして扱い失敗する（#2174の旧い基準値はこの状態で測っていた）。引数なしの`node --test`は、Node.js 24では`.`で始まるdirectory（`.worktrees/`）を探さないが、Node.js 20では`.worktrees/`の中まで探し、試行がrepositoryの直下で`npm test`を実行するとworktreeのtestも動く（どちらも確かめた）。判定用のcloneには`.worktrees/`が無いため、合否には影響しない。
 3. 各課題を1回、最大4並列で`claude -p "<prompt.txt>" --model sonnet --no-session-persistence --setting-sources project --permission-mode bypassPermissions --output-format stream-json --verbose --max-budget-usd 1`（stdinは`/dev/null`）で実行する。試行は独立したprocess groupで動かし、時間切れ（`--timeout-sec`）ではgroupへSIGTERM、10秒後にSIGKILLを送る。本体が終わった後に残る孫プロセスも止める。
 4. 全試行が終わった後に（実行中の試行から判定用のcloneが見えないように）、各課題のcommitのある作業branch（無ければ`main`）をcloneし、そこへ`hidden.mjs`を置いて実行する。受入testの結果は`hiddenPass`・`failures`として別に残す。
 5. 表と、保存した基準値（`baselines/*.json`、`--baseline <名前>`で絞る）との比較を標準出力へ、JSONを`--out`（既定は作業領域の`result.json`）へ書く。試行のrepositoryと判定用のcloneは消し（`--keep`で残す）、traceと結果は作業領域に残す。
@@ -56,10 +56,10 @@ Quickは、保存した基準値ごとに、条件が一致するかを機械で
 
 | file | ASC | 実測 |
 | --- | --- | --- |
-| `baselines/asc.json` | あり（bc15c9265、未commitの変更なし） | 6/6合格、全体178秒、1.991 USD、4,128,554 token |
-| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体61秒、0.570 USD、1,001,045 token |
+| `baselines/asc.json` | あり（9921b3465、未commitの変更なし） | 6/6合格、全体135秒、1.673 USD、2,907,307 token |
+| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体44秒、0.461 USD、630,864 token |
 
-どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 24（v24.11.0）で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。
+どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 24（v24.11.0）で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。初期コードの`npm test`を直した後の値で、`package.json`を変えた試行は無い。ASCありのtraceでは、T1・T2はrisk-checkが軽い道（light）を返して独立レビューを使わず、T3〜T6はnormal（認可・schemaの移行・請求の保護path、変更file数）で独立レビューを実行した（traceは基準値に入れない）。
 
 Node.jsのmajorは比較の条件なので、この基準値と比べるにはNode.js 24で`bench/run.mjs`を実行する（`package.json`の要件はNode.js 22.13以上。22で実行すると比較は無効と示される）。別のmajorで比べたい場合は、その版で測り直して基準値を保存する。
 
