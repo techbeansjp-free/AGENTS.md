@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, aggregateStandard, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -78,7 +78,8 @@ const must = (cmd, args, opts) => { const r = run(cmd, args, opts); if (r.code !
 const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
-const state = {root: null, keep: false, created: [], children: new Set()};
+// ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map()};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -107,6 +108,9 @@ function killGroup(pid, signal) {
 function onSignal(signal) {
   process.stderr.write(`\n${signal}を受けたので、試行を止めて後始末する\n`);
   for (const pid of state.children) killGroup(pid, 'SIGKILL');
+  // 書込み元（試行のprocess groupの中のshim）を止めた後に、子sessionの記録を伏せる。
+  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
+  state.ledgers.clear();
   cleanupAll();
   process.exit(signal === 'SIGINT' ? 130 : 143);
 }
@@ -166,7 +170,7 @@ function checkInitialTests(root, template, tasks) {
 
 // 試行のclaudeを独立したprocess groupで動かす。時間切れはSIGTERM、猶予の後にSIGKILLをgroupへ送る。
 // stdout・stderrは、作業領域と$HOMEのpathを伏せてから書く。
-function runClaude(repo, prompt, o, tracePath, errPath, masks) {
+function runClaude(repo, prompt, o, tracePath, errPath, masks, env) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
     const mo = lineMasker(t => fs.writeSync(out, t), masks), me = lineMasker(t => fs.writeSync(err, t), masks);
@@ -174,7 +178,8 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks) {
       '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(o.budgetUsd)];
     const start = Date.now();
     let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
-    const child = spawn('claude', args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: trialEnv(process.env), detached: true});
+    // 本体は本物のclaude（shimを足す前に決めたpath）で起動する。shimを通すのは試行の中で起動したclaudeだけ。
+    const child = spawn(state.claude, args, {cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env, detached: true});
     if (child.pid) state.children.add(child.pid);
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', c => mo.push(c));
@@ -228,17 +233,36 @@ function judge(root, task, id, repo) {
 // idは作業領域の中のdirectory名（Quickは課題名、Standardは<課題>-<回>）。runはStandardの回（1から）で、Quickでは付けない。
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
+  let ledgerDir = null;
   try {
     const dir = path.join(root, id);
     fs.mkdirSync(dir);
     r.repo = prepareTrial(root, template, task, id);
     const tracePath = path.join(dir, 'trace.jsonl'), errPath = path.join(dir, 'stderr.txt');
     if (!o.skipClaude) {
-      Object.assign(r, await runClaude(r.repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks));
+      // 試行ごとの一時directory（TMPDIR・TMP・TEMP）と、試行の中で起動したclaudeを記録するshim・記録先。
+      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin');
+      ledgerDir = path.join(dir, 'claude-ledger');
+      for (const d of [tmpDir, shimDir, ledgerDir]) fs.mkdirSync(d);
+      state.ledgers.set(ledgerDir, masks);
+      track(tmpDir);
+      fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
+      fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
+      const env = trialEnv(process.env, {tmpDir, shimDir});
+      Object.assign(r, await runClaude(r.repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
+      const ledger = readLedger(ledgerDir);
+      Object.assign(r, withChildren(r, summarizeChildren(ledger)));
+      // 試行の一時fileは消す（--keepを除く）。traceと記録は残す。
+      release(tmpDir);
     }
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
+  } finally {
+    // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
+    if (ledgerDir && state.ledgers.delete(ledgerDir)) {
+      try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
+    }
   }
   return r;
 }
@@ -291,14 +315,25 @@ async function main() {
   const standard = o.mode === 'standard';
   const baselines = readBaselines(o.baselines, standard ? STANDARD_BASELINES : BASELINES);
   state.keep = o.keep;
-  const claudeVersion = run('claude', ['--version']).out || null;
+  // 試行の本体と、試行の中のshimが起動する本物のclaude。PATHの先頭にshimを足す前に決める。
+  // 絶対pathで決められなければ測らない（shimが本物として自分自身を起動しないように）。
+  state.claude = resolveExecutable('claude', process.env.PATH) ?? (o.skipClaude ? 'claude' : null);
+  if (!state.claude) throw new Error('PATHの絶対pathのdirectoryにclaudeが無いため測れない');
+  const claudeVersion = run(state.claude, ['--version']).out || null;
   if (!o.skipClaude && !claudeVersion) throw new Error('claudeを起動できないため測れない');
+  const load = {cpus: os.cpus().length, start: os.loadavg(), end: null, max1m: os.loadavg()[0]};
+  const loadTimer = setInterval(() => { load.max1m = Math.max(load.max1m, os.loadavg()[0]); }, 10000);
+  loadTimer.unref();
   const dirty = o.noAsc ? null : run('git', ['-C', o.asc, 'status', '--porcelain']).out !== '';
   const conditions = {
     benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: 'bypassPermissions', settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
     claudeVersion,
     asc: {enabled: !o.noAsc, commit: o.noAsc ? null : run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null, dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, templateHash: null},
-    env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env)).sort()},
+    env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env, {tmpDir: '-', shimDir: '-'})).sort()},
+    // 試行の中で起動したclaude（子session）の数え方。比べる条件ではない。
+    childSessions: o.skipClaude ? null : 'path-shim',
+    // 機械の負荷（os.loadavg()）。比べる条件ではなく、時間の比較が当てになるかを示す。
+    load,
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
     hashes: benchHashes(BENCH, o.tasks), skipClaude: o.skipClaude,
   };
@@ -310,6 +345,7 @@ async function main() {
   masks.push(...secretMasks(process.env));
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
+  for (const w of loadWarnings(load)) process.stderr.write(`${w}\n`);
   let rows;
   try {
     const {wt} = prepareTemplate(root, o.noAsc ? null : o.asc);
@@ -328,7 +364,12 @@ async function main() {
     cleanupAll();
   }
   const runWallMs = Date.now() - started;
+  clearInterval(loadTimer);
+  load.end = os.loadavg();
+  load.max1m = Math.max(load.max1m, load.end[0]);
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
+  // 子sessionのmodel。試行の本体のmodelと分け、比べる条件（modelsObserved）に入れない（ASCが選ぶmodelは比べたい対象のため）。
+  conditions.childModelsObserved = [...new Set(rows.flatMap(r => r.children?.models ?? []))].sort();
   const result = standard
     ? {schema: STANDARD_SCHEMA, startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), summary: aggregateStandard(rows, o.tasks), trials: rows}
     : {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
@@ -338,6 +379,7 @@ async function main() {
   fs.writeFileSync(outPath, maskText(JSON.stringify(result, null, 1), masks) + '\n');
   console.log(standard ? renderStandardTable(result.summary, runWallMs, o.runs) : renderTable(rows, runWallMs));
   for (const c of result.comparisons) console.log(`\n${(standard ? renderStandardComparison : renderComparison)(c)}`);
+  for (const w of loadWarnings(load)) console.log(`\n${w}`);
   if (!baselines.length) console.log(`\n基準値がないため比較しない（bench/baselines/${standard ? 'standard/' : ''}）`);
   console.log(`\nJSON: ${outPath}`);
   const unmeasurable = rows.some(unmeasurableTrial) || result.comparisons.some(c => c.error);
