@@ -323,6 +323,9 @@ test('after merge the Issue reads are capped at 30, PRs are counted apart and no
  const pw=merged();pw.pr.body='Relates to #8';pw.issues[8]={state:'open',pull_request:{}};assert.doesNotMatch(run(pw).issues.detail,/closed/);
  // A body reference whose read fails is related and unreadable, never closed.
  const f=merged();f.pr.body='Relates to #4';f.fail=args=>args[1]==='repos/o/r/issues/4';
+ // A bound Issue that alone is unreadable still gets the instruction to check it by hand.
+ const u=merged();u.pr.body='Closes #3';u.fail=args=>args[1]==='repos/o/r/issues/3';
+ const lone=run(u);assert.deepEqual(lone.issues.closing.map(e=>e.state),['unreadable']);assert.match(lone.issues.detail,/unreadable \[o\/r#3\]/);assert.match(lone.issues.detail,/完了の基準の照合/);
  const failed=run(f);assert.deepEqual(failed.issues.related.map(e=>[e.issue,e.state]),[['o/r#4','unreadable']]);assert.doesNotMatch(failed.issues.detail,/closed Issues/);
  assert.deepEqual(bodyReferences('see #1\n<!-- e.g. #2 -->\n<!--\n#3\n-->\n\n    #4\n\n    #5\ntext #6\n    #7\n<!-- #8','o/r'),['o/r#1','o/r#6','o/r#7']);
 });

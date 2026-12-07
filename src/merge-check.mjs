@@ -370,7 +370,7 @@ export function issueRef(text,repo){
  if(!m)return null;
  const r=m[1]??m[2]??repo;return REPO.test(r)?`${r}#${m[3]}`:null;
 }
-/** Markdown text without fenced code, HTML comments and indented code blocks (4 spaces or a tab after a blank line). */
+/** Markdown text without fenced code, HTML comments and indented code blocks (4 spaces or a tab after a blank line). A list item's indented continuation is also dropped: this is an approximation for an info-only list. */
 function outsideCode(text){
  const lines=String(text??'').replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*\s*$|(?![\s\S]))/gm,'').replace(/<!--[\s\S]*?(?:-->|$)/g,'').split('\n');
  const kept=[];let blank=true,code=false;
@@ -430,7 +430,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  if(related.length)parts.push(`Issue(s) referred to in the body and not closed: open [${list(related,'open').join(', ')}], unreadable [${list(related,'unreadable').join(', ')}]`);
  if(notRead.length)parts.push(`${notRead.length} more reference(s) not read (limit ${ISSUE_LIMIT}): [${notRead.join(', ')}]`);
  if(unreadable.length)parts.push(`unreadable: ${unreadable.join('; ')}`);
- const open=list(bound,'open').length+related.length+notRead.length+unreadable.length;
+ const open=list(bound,'open').length+list(bound,'unreadable').length+related.length+notRead.length+unreadable.length;
  const detail=parts.length?`${parts.join('; ')}${open?'. Check each open or unreadable one against its completion criteria (review.md「完了の基準の照合」); close it only with a close permission, otherwise report the unmet items to the decision owner (post-merge.md)':''}`:'no Issue is bound by a closing keyword or a link, or referred to in the PR body';
  return item('issues','info',detail,{closing:bound,related,...(pullRequests.length?{pullRequests}:{}),...(notRead.length?{notRead}:{}),...(unreadable.length?{unreadable}:{})});
 }
