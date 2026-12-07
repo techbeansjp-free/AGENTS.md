@@ -17,7 +17,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-INTERNAL = (".claude/", "claude-502/", "claude-host-502/", "cc-socks/")  # Claude Code's own temp (CLAUDE_CODE_TMPDIR=<trial dir>)
+INTERNAL = (".claude/", "claude-<uid>/", "claude-host-502/", "cc-socks/")  # Claude Code's own temp (CLAUDE_CODE_TMPDIR=<trial dir>)
 ESC = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~<])")
 
 

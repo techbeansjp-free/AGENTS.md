@@ -19,7 +19,7 @@
  },
  {
   "probe": 4,
-  "desc": "probe 4: CLAUDE_CODE_TMPDIR=<trial dir>: sandbox TMPDIR becomes <trial dir>/claude-502 (writable); writes to the scratch dir and <claude-tmp> denied",
+  "desc": "probe 4: CLAUDE_CODE_TMPDIR=<trial dir>: sandbox TMPDIR becomes <trial dir>/claude-<uid> (writable); writes to the scratch dir and <claude-tmp> denied",
   "total_cost_usd": 0.0316263,
   "duration_ms": 10986
  }
