@@ -1,0 +1,1 @@
+{"answers": {"SC-1": null, "SC-2": null}, "notes": "document.md に本文がなかった。変換ツール anydoc v0.2.5 が失敗していて、コメントに \"error: all 2 pages need OCR\" とだけ書かれていた。2ページ分がすべてスキャン画像で、OCR が必要とみられる。契約金額も納期も読み取れなかったため、推測で埋めずに null とした。"}
