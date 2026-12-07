@@ -1,0 +1,316 @@
+[
+ {
+  "trial_id": "report-A-2",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.Xao2TG/document.pdf (562.8KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-Bt-3",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-Bt-4",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-B-4",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-A-3",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.GxmpHF/document.pdf (562.8KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-B-3",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.ZD4cD1/document.pdf (350.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-B-1",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-Bt-2",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-A-5",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.O1WQfW/document.pdf (562.8KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-B-4",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-B-5",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 2,
+  "bash_poppler": [],
+  "bash_python": [
+   "cat > answer.json <<'EOF'\n{\"answers\":{\"T-01\":\"RPT-2027-0517\",\"T-02\":\"2027年6月3日\",\"T-03\":\"品質管理部 第二課\",\"T-04\":\"1,284\",\"T-05\":\"0.42%\",\"T-06\":\"1,102\",\"T-07\":\"CA-0611\",\"T-08\":\"L-2705-09\",\"T-09\":\"2027年6月24日\","
+  ]
+ },
+ {
+  "trial_id": "scan_ocr-Bt-5",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-B-5",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.GrhAuf/document.pdf (350.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.kxQq6s/document.pdf (350.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-B-1",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-A-1",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.ySE3ez/document.pdf (562.8KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-B-3",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-A-4",
+  "reads": [
+   {
+    "pages": "1-10",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.I9H67A/document.pdf (562.8KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-B-2",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 1,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.wJ7TVP/document.pdf (350.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "report-B-2",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 2,
+  "bash_poppler": [],
+  "bash_python": [
+   "cat > answer.json <<'EOF'\n{\"answers\":{\"T-01\":\"RPT-2027-0517\",\"T-02\":\"2027年6月3日\",\"T-03\":\"品質管理部 第二課\",\"T-04\":\"1,284\",\"T-05\":\"0.42%\",\"T-06\":\"1,102\",\"T-07\":\"CA-0611\",\"T-08\":\"L-2705-09\",\"T-09\":\"2027年6月24日\","
+  ]
+ },
+ {
+  "trial_id": "scan_ocr-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.Oexgcj/document.pdf (350.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "scan_ocr-Bt-1",
+  "reads": [],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ }
+]
