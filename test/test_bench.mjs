@@ -693,7 +693,7 @@ test('maskLedger: 子sessionの記録（引数・stdoutの写し）を伏せ字�
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
-test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても、本物の出力を待たずに呼出し元のpipeが閉じ、残った本物はprocess groupの停止で止まる', async () => {
+test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても、本物の出力を待たずに呼出し元のpipeが閉じ、本物も止まる', async () => {
   const d = tempDir('bench-shim-kill-');
   let pgid = null;
   try {
@@ -718,12 +718,10 @@ test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても�
     assert.ok(Date.now() - t0 < 5000, `closeを待ち続けない: ${Date.now() - t0}ms`);
     for (let i = 0; i < 50 && !err.includes('E1'); i++) await sleep(20);
     assert.equal(err, 'E1', '本物のstderrはshimを通して届く');
-    assert.doesNotThrow(() => process.kill(realPid, 0), '止めたのはshimだけで、本物は残る');
-    process.kill(-pgid, 'SIGKILL');
-    pgid = null;
+    // 見張りが本物を止める（process groupを止めなくても、時間切れで本物が動き続けない）。
     let gone = false;
-    for (let i = 0; i < 100 && !gone; i++) { try { process.kill(realPid, 0); await sleep(20); } catch { gone = true; } }
-    assert.ok(gone, '残った本物はprocess groupの停止で止まる');
+    for (let i = 0; i < 250 && !gone; i++) { try { process.kill(realPid, 0); await sleep(20); } catch { gone = true; } }
+    assert.ok(gone, 'shimだけが止められても、本物は見張りが止める');
   } finally {
     if (pgid) { try { process.kill(-pgid, 'SIGKILL'); } catch { /* 既に終了 */ } }
     fs.rmSync(d, {recursive: true, force: true});

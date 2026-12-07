@@ -182,12 +182,23 @@ process.stdout.on('error', () => {});
 process.stderr.on('error', () => {});
 const child = spawn(REAL, args, {stdio: ['inherit', 'pipe', 'pipe']});
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch {} });
+// shimだけがSIGKILLされた（host-sessionの時間切れ）ときも本物を止める：見張りはshimとのpipeが閉じたら本物を止める。
+// shimが正常に終わるときは先に1byte送り、見張りは何もせずに終わる（終了済みのpidを止めない）。
+let guard = null;
+if (child.pid) {
+  try {
+    guard = spawn(process.execPath, ['-e', "const p=+process.argv[1];let ok=false;process.stdin.on('data',()=>{ok=true;process.exit(0);});process.stdin.on('end',()=>{if(ok)return;try{process.kill(p,'SIGTERM');}catch{}setTimeout(()=>{try{process.kill(p,'SIGKILL');}catch{}process.exit(0);},2000).unref();});process.stdin.resume();", String(child.pid)], {stdio: ['pipe', 'ignore', 'ignore']});
+    guard.on('error', () => {});
+    guard.stdin.on('error', () => {});
+  } catch { guard = null; }
+}
 child.stdout.on('data', c => { if (out !== null) { try { fs.writeSync(out, c); } catch {} } process.stdout.write(c); });
 child.stderr.on('data', c => process.stderr.write(c));
 let done = false, exited = null;
 const finish = (code, signal) => {
   if (done) return;
   done = true;
+  if (guard) { try { guard.stdin.end('x'); } catch {} }
   if (out !== null) { try { fs.closeSync(out); } catch {} }
   Object.assign(meta, {exitCode: code, signal, wallMs: Date.now() - started, finished: true});
   save();
