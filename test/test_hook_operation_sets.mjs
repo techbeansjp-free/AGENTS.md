@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
+import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
 import {preToolUse,toolDecision,DECISIONS} from '../src/edit-context.mjs';
 import {detectSecrets} from '../src/secret-guard.mjs';
@@ -52,6 +53,8 @@ const PASS_BASH=[
  'gh pr view 1 --json state','gh pr checks 1',
  // a user's own script that starts claude -p inside it (the hook sees only the script)
  'bash scripts/summarize.sh','npm run ask-claude','node scripts/review.mjs',
+ // a user's own claude -p or codex exec run directly (the naming refusal is off by default)
+ 'claude -p "summarize README"','codex exec "review this diff"',
 ];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
