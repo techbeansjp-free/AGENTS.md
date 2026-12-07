@@ -1,0 +1,545 @@
+"""#2156 FAX-like image PDF fixtures (synthetic only; no real company, person or FAX).
+
+usage: python3 -I gen_fixtures.py.txt <out-dir> <poppler-bin>
+Writes into <out-dir>:
+  vec_invoice.pdf / vec_order.pdf      vector source (text with a non-embedded CJK font, the renderer substitutes a system font)
+  clean_invoice.pdf / clean_order.pdf  image-only PDF: 200 dpi, 8-bit gray, no noise, no skew
+  fax_invoice.pdf / fax_order.pdf      image-only PDF: 200 dpi, 1-bit black/white, speckle noise, dropouts, streaks, 1-2 deg skew
+  hard_invoice.pdf / hard_order.pdf    added after the first run (PREREG-hard.md): FAX standard mode 200x100 dpi,
+                                       blur, heavier noise and dropouts, 1.5-2.2 deg skew
+  oracle.json                          expected values of the items (same for clean and fax)
+Only the Python standard library and macOS sips (Quartz) are used; <poppler-bin>/../share/poppler
+supplies the UniJIS-UTF16-H CMap that is embedded in the vector source. Noise is seeded (random.Random).
+"""
+import json
+import math
+import random
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+PW, PH = 595.28, 841.89
+DPI = 200
+CMAP = None
+
+
+# ---------- vector PDF ----------
+class Page:
+    def __init__(self):
+        self.ops = []
+
+    def text(self, x, y, size, s, rgb=(0, 0, 0)):
+        h = s.encode("utf-16-be").hex()
+        self.ops.append(f"{rgb[0]} {rgb[1]} {rgb[2]} rg BT /F1 {size} Tf {x:.2f} {y:.2f} Td <{h}> Tj ET")
+
+    def line(self, x1, y1, x2, y2, w=0.8):
+        self.ops.append(f"0 0 0 RG {w} w {x1:.2f} {y1:.2f} m {x2:.2f} {y2:.2f} l S")
+
+    def rect(self, x, y, w, h, lw=0.8):
+        self.ops.append(f"0 0 0 RG {lw} w {x:.2f} {y:.2f} {w:.2f} {h:.2f} re S")
+
+    def circle(self, cx, cy, r, lw=1.6, rgb=(0.85, 0.12, 0.12)):
+        k = 0.5523 * r
+        self.ops.append(
+            f"{rgb[0]} {rgb[1]} {rgb[2]} RG {lw} w {cx + r:.2f} {cy:.2f} m "
+            f"{cx + r:.2f} {cy + k:.2f} {cx + k:.2f} {cy + r:.2f} {cx:.2f} {cy + r:.2f} c "
+            f"{cx - k:.2f} {cy + r:.2f} {cx - r:.2f} {cy + k:.2f} {cx - r:.2f} {cy:.2f} c "
+            f"{cx - r:.2f} {cy - k:.2f} {cx - k:.2f} {cy - r:.2f} {cx:.2f} {cy - r:.2f} c "
+            f"{cx + k:.2f} {cy - r:.2f} {cx + r:.2f} {cy - k:.2f} {cx + r:.2f} {cy:.2f} c S")
+
+    def square_stamp(self, x, y, s, lines, rgb=(0.85, 0.12, 0.12)):
+        self.ops.append(f"{rgb[0]} {rgb[1]} {rgb[2]} RG 1.8 w {x:.2f} {y:.2f} {s:.2f} {s:.2f} re S")
+        n = len(lines)
+        fs = s / (n + 0.6)
+        for i, t in enumerate(lines):
+            self.text(x + (s - fs * len(t)) / 2, y + s - fs * (i + 1) - fs * 0.15, fs, t, rgb)
+
+    def round_stamp(self, cx, cy, r, t, rgb=(0.85, 0.12, 0.12)):
+        self.circle(cx, cy, r, 1.4, rgb)
+        fs = r * 0.8
+        if len(t) == 2:
+            self.text(cx - fs / 2, cy + 0.05 * fs, fs, t[0], rgb)
+            self.text(cx - fs / 2, cy - 0.95 * fs, fs, t[1], rgb)
+        else:
+            self.text(cx - fs * len(t) / 2, cy - fs / 2.6, fs, t, rgb)
+
+
+def width(s, size):
+    return sum(size * (0.5 if ord(c) < 0x7F else 1.0) for c in s)
+
+
+def rtext(p, xr, y, size, s):
+    p.text(xr - width(s, size), y, size, s)
+
+
+def write_vector_pdf(path, pages):
+    objs = []
+
+    def add(b):
+        objs.append(b if isinstance(b, bytes) else b.encode("latin-1"))
+        return len(objs)
+
+    cat = add("")  # placeholder 1
+    pages_id = add("")  # placeholder 2
+    fd = add("<< /Type /FontDescriptor /FontName /HiraginoSans-W3 /Flags 4 /FontBBox [-200 -300 1200 1000] "
+             "/ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>")
+    cid = add(f"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HiraginoSans-W3 "
+              f"/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> "
+              f"/FontDescriptor {fd} 0 R /DW 1000 /W [231 325 500] >>")
+    # ToUnicode (identity over UTF-16 code units): poppler here cannot load its cidToUnicode data
+    # ("Missing language pack"), so the font carries its own mapping.
+    ranges = "".join(f"<{h:02X}00> <{h:02X}FF> <{h:02X}00>\n" for h in range(256) if not 0xD8 <= h <= 0xDF)
+    cm = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) "
+          "/Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n"
+          "1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+          f"{248} beginbfrange\n{ranges}endbfrange\nendcmap CMapName currentdict /CMap defineresource pop end end").encode()
+    tu = add(f"<< /Length {len(cm)} >>\nstream\n".encode() + cm + b"\nendstream")
+    # The encoding CMap is embedded as a stream (copied from poppler-data next to <poppler-bin>), because
+    # this poppler build does not find its own data directory ("Couldn't find 'UniJIS-UTF16-H' CMap file").
+    # ASCII is remapped to the half-width CIDs (231-325, as UniJIS-UCS2-HW-H does) so that the
+    # fixed 500/1000 widths below match the glyphs.
+    ecm = CMAP.read_bytes()
+    for a, b in ((b"<0020> <005b> 1\n", b"<0020> <005b> 231\n"), (b"<005d> <007b> 62\n", b"<005d> <007b> 292\n"),
+                 (b"<007c> 99\n", b"<007c> 323\n"), (b"<007d> 94\n", b"<007d> 324\n"), (b"<007e> 100\n", b"<007e> 325\n")):
+        assert ecm.count(a) == 1, a
+        ecm = ecm.replace(a, b)
+    enc = add(f"<< /Type /CMap /CMapName /UniJIS-UTF16-H /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) "
+              f"/Supplement 7 >> /Length {len(ecm)} >>\nstream\n".encode() + ecm + b"\nendstream")
+    font = add(f"<< /Type /Font /Subtype /Type0 /BaseFont /HiraginoSans-W3 /Encoding {enc} 0 R "
+               f"/DescendantFonts [{cid} 0 R] /ToUnicode {tu} 0 R >>")
+    kids = []
+    for pg in pages:
+        data = zlib.compress("\n".join(pg.ops).encode("latin-1"))
+        c = add(f"<< /Length {len(data)} /Filter /FlateDecode >>\nstream\n".encode() + data + b"\nendstream")
+        kids.append(add(f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {PW} {PH}] "
+                        f"/Resources << /Font << /F1 {font} 0 R >> >> /Contents {c} 0 R >>"))
+    objs[cat - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode()
+    objs[pages_id - 1] = f"<< /Type /Pages /Kids [{' '.join(f'{k} 0 R' for k in kids)}] /Count {len(kids)} >>".encode()
+    emit(path, objs)
+
+
+def emit(path, objs):
+    out = bytearray(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n")
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for o in offs:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    Path(path).write_bytes(bytes(out))
+
+
+def write_image_pdf(path, imgs):
+    """imgs: list of (w, h, bpc, raw bytes rows-packed). DeviceGray, FlateDecode, full page."""
+    objs = []
+
+    def add(b):
+        objs.append(b if isinstance(b, bytes) else b.encode("latin-1"))
+        return len(objs)
+
+    cat = add("")
+    pages_id = add("")
+    kids = []
+    for w, h, bpc, raw in imgs:
+        data = zlib.compress(raw, 9)
+        im = add(f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray "
+                 f"/BitsPerComponent {bpc} /Length {len(data)} /Filter /FlateDecode >>\nstream\n".encode() + data + b"\nendstream")
+        cs = f"q {PW} 0 0 {PH} 0 0 cm /Im0 Do Q".encode()
+        c = add(f"<< /Length {len(cs)} >>\nstream\n".encode() + cs + b"\nendstream")
+        kids.append(add(f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {PW} {PH}] "
+                        f"/Resources << /XObject << /Im0 {im} 0 R >> >> /Contents {c} 0 R >>"))
+    objs[cat - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode()
+    objs[pages_id - 1] = f"<< /Type /Pages /Kids [{' '.join(f'{k} 0 R' for k in kids)}] /Count {len(kids)} >>".encode()
+    emit(path, objs)
+
+
+# ---------- documents (all fictional) ----------
+ISSUER = "株式会社ひなた試作工業"
+ISSUER_ADDR = "〒000-0000 試験県見本市中町2丁目8番11号"
+TEL, FAX, TEL_PO = "052-000-3918", "052-000-3919", "052-000-3921"
+CUSTOMER = "有限会社テスト物産"
+
+
+def yen(n):
+    return f"{n:,}"
+
+
+def invoice():
+    rows = [("KX-2041-B", "六角ボルト M8×30", 1200, "本", 18),
+            ("KX-3307", "平座金 M8", 1200, "枚", 6),
+            ("TR-0815-S", "ステンレス丸棒 φ12", 35, "本", 1480),
+            ("PL-6620", "樹脂プレート 300×200", 48, "枚", 865)]
+    sub = sum(q * u for _, _, q, _, u in rows)
+    tax = sub // 10
+    total = sub + tax
+    p = Page()
+    p.text(40, 812, 7, "2027/04/18 10:32   FROM: 052-000-3919 ひなた試作工業   TO: テスト物産 御中   P.001/001")
+    p.text(250, 770, 22, "請 求 書")
+    rtext(p, 555, 745, 10, "No. INV-2027-0418")
+    rtext(p, 555, 731, 10, "発行日 2027年4月18日")
+    p.text(40, 718, 14, f"{CUSTOMER} 御中")
+    p.line(40, 713, 270, 713, 1.0)
+    p.text(40, 690, 10, "下記のとおりご請求申し上げます。")
+    p.rect(40, 640, 250, 36, 1.4)
+    p.text(48, 652, 12, "ご請求金額")
+    rtext(p, 282, 651, 16, f"¥{yen(total)}-")
+    p.text(40, 622, 10, "お支払期限  2027年5月31日")
+    x0 = 330
+    p.text(x0, 688, 12, ISSUER)
+    p.text(x0, 674, 8, ISSUER_ADDR)
+    p.text(x0, 662, 9, f"TEL {TEL}")
+    p.text(x0, 650, 9, f"FAX {FAX}")
+    p.text(x0, 638, 9, "登録番号 T4700000112358")
+    p.text(x0, 626, 9, "担当 見本 一郎")
+    p.square_stamp(495, 640, 54, ["ひなた", "試作工業", "之印"])
+    # table
+    cols = [40, 70, 160, 330, 385, 420, 480, 555]
+    heads = ["No.", "品番", "品名", "数量", "単位", "単価", "金額"]
+    top = 595
+    rh = 22
+    nrows = len(rows) + 1
+    p.rect(cols[0], top - rh * nrows, cols[-1] - cols[0], rh * nrows)
+    for i in range(1, nrows):
+        p.line(cols[0], top - rh * i, cols[-1], top - rh * i)
+    for c in cols[1:-1]:
+        p.line(c, top, c, top - rh * nrows)
+    for i, hd in enumerate(heads):
+        p.text(cols[i] + 4, top - 15, 9, hd)
+    for r, (code, name, q, unit, u) in enumerate(rows, 1):
+        y = top - rh * r - 15
+        p.text(cols[0] + 8, y, 9, str(r))
+        p.text(cols[1] + 4, y, 9, code)
+        p.text(cols[2] + 4, y, 9, name)
+        rtext(p, cols[4] - 4, y, 9, yen(q))
+        p.text(cols[4] + 6, y, 9, unit)
+        rtext(p, cols[6] - 4, y, 9, yen(u))
+        rtext(p, cols[7] - 4, y, 9, yen(q * u))
+    yb = top - rh * nrows
+    for i, (lab, v) in enumerate([("小計", sub), ("消費税（10%）", tax), ("合計", total)]):
+        y = yb - rh * (i + 1)
+        p.rect(380, y, 175, rh)
+        p.line(480, y, 480, y + rh)
+        p.text(386, y + 7, 9, lab)
+        rtext(p, 551, y + 7, 9, yen(v))
+    p.text(40, 380, 10, "お振込先")
+    p.text(40, 364, 10, "テスト銀行 第一支店 普通預金 口座番号 3048721")
+    p.text(40, 350, 10, "口座名義 カ）ヒナタシサクコウギョウ")
+    p.text(40, 320, 8, "備考：納品書番号 DN-55190 の分を含みます。振込手数料は貴社にてご負担ください。")
+    items = [
+        ("I-01", "請求書番号", "INV-2027-0418", "id", True),
+        ("I-02", "発行日", "2027年4月18日", "date", True),
+        ("I-03", "請求先（宛名）の会社名", CUSTOMER, "text", False),
+        ("I-04", "請求元の会社名", ISSUER, "text", False),
+        ("I-05", "請求元の電話番号", TEL, "id", True),
+        ("I-06", "請求元のFAX番号", FAX, "id", True),
+        ("I-07", "請求元の登録番号", "T4700000112358", "id", True),
+        ("I-08", "明細No.1の品番", "KX-2041-B", "id", True),
+        ("I-09", "明細No.1の数量", "1,200", "number", True),
+        ("I-10", "明細No.2の金額", "7,200", "number", True),
+        ("I-11", "明細No.3の品番", "TR-0815-S", "id", True),
+        ("I-12", "明細No.3の単価", "1,480", "number", True),
+        ("I-13", "明細No.4の品名", "樹脂プレート 300×200", "text", False),
+        ("I-14", "明細No.4の金額", yen(48 * 865), "number", True),
+        ("I-15", "小計", yen(sub), "number", True),
+        ("I-16", "消費税額", yen(tax), "number", True),
+        ("I-17", "ご請求金額（合計）", yen(total), "number", True),
+        ("I-18", "お支払期限", "2027年5月31日", "date", True),
+        ("I-19", "振込先の口座番号", "3048721", "id", True),
+        ("I-20", "担当者名", "見本 一郎", "text", False),
+        ("I-21", "備考に書かれた納品書番号", "DN-55190", "id", True),
+        ("I-22", "角印（印影）の文字（改行なしで続けて）", "ひなた試作工業之印", "text", False),
+    ]
+    return [p], items
+
+
+ORDER_ROWS = [
+    ("HB-1102", "ヒンジ 黒 小", 240, "個", 132),
+    ("HB-1108", "ヒンジ 黒 大", 120, "個", 186),
+    ("SN-3360-A", "ばね座金 M6", 3600, "個", 3),
+    ("SN-3361", "ばね座金 M8", 2400, "個", 4),
+    ("GK-7015", "ゴム脚 φ20", 960, "個", 27),
+    ("AL-2038-T", "アルミ板 t2.0 400×300", 25, "枚", 3860),
+    ("AL-2039", "アルミ板 t3.0 400×300", 18, "枚", 5290),
+    ("CB-0566", "ケーブルクランプ 8mm", 1500, "個", 11),
+    ("RV-9081-K", "ブラインドリベット 4.0", 5000, "本", 2),
+    ("RV-9082", "ブラインドリベット 4.8", 3000, "本", 3),
+    ("PT-4471", "パッキン NBR 内径38", 650, "個", 58),
+    ("PT-4475", "パッキン NBR 内径65", 380, "個", 96),
+    ("SW-0631", "トグルスイッチ 2P", 75, "個", 438),
+    ("SW-0638-L", "押しボタン 緑 φ22", 60, "個", 715),
+    ("LB-5506", "銘板ラベル 60×20", 1200, "枚", 17),
+    ("BX-8813", "梱包箱 A-3号", 300, "箱", 248),
+]
+
+
+def order():
+    rows = ORDER_ROWS
+    sub = sum(q * u for _, _, q, _, u in rows)
+    tax = sub // 10
+    total = sub + tax
+    cols = [40, 70, 150, 330, 390, 420, 480, 555]
+    heads = ["No.", "品番", "品名", "数量", "単位", "単価", "金額"]
+    rh = 24
+
+    def table(p, top, sl):
+        n = len(sl) + 1
+        p.rect(cols[0], top - rh * n, cols[-1] - cols[0], rh * n)
+        for i in range(1, n):
+            p.line(cols[0], top - rh * i, cols[-1], top - rh * i)
+        for c in cols[1:-1]:
+            p.line(c, top, c, top - rh * n)
+        for i, hd in enumerate(heads):
+            p.text(cols[i] + 4, top - 16, 9, hd)
+        for k, (no, (code, name, q, unit, u)) in enumerate(sl, 1):
+            y = top - rh * k - 16
+            p.text(cols[0] + 8, y, 9, str(no))
+            p.text(cols[1] + 4, y, 9, code)
+            p.text(cols[2] + 4, y, 9, name)
+            rtext(p, cols[4] - 4, y, 9, yen(q))
+            p.text(cols[4] + 6, y, 9, unit)
+            rtext(p, cols[6] - 4, y, 9, yen(u))
+            rtext(p, cols[7] - 4, y, 9, yen(q * u))
+        return top - rh * n
+
+    numbered = list(enumerate(rows, 1))
+    hdr = "2027/06/03 16:05   FROM: 052-000-3921 ひなた試作工業 購買課   TO: テスト物産 御中   P.00{}/003"
+    p1 = Page()
+    p1.text(40, 812, 7, hdr.format(1))
+    p1.text(255, 772, 22, "注 文 書")
+    rtext(p1, 555, 748, 10, "注文番号 PO-27-05213")
+    rtext(p1, 555, 734, 10, "注文日 2027年6月3日")
+    p1.text(40, 720, 14, f"{CUSTOMER} 御中")
+    p1.line(40, 715, 270, 715, 1.0)
+    p1.text(330, 700, 12, ISSUER)
+    p1.text(330, 686, 9, "購買課")
+    p1.text(330, 674, 8, ISSUER_ADDR)
+    p1.text(330, 662, 9, f"TEL {TEL_PO}   FAX {FAX}")
+    p1.text(40, 690, 10, "下記のとおり注文いたします。")
+    p1.text(40, 668, 10, "納期      2027年7月15日（必着）")
+    p1.text(40, 652, 10, "納入場所  試験県見本市港南町3丁目14番7号 第2倉庫")
+    p1.text(40, 636, 10, "お支払条件  月末締め翌月25日払い")
+    table(p1, 610, numbered[:8])
+    rtext(p1, 555, 360, 9, "（次頁へ続く）")
+    p2 = Page()
+    p2.text(40, 812, 7, hdr.format(2))
+    p2.text(40, 780, 10, "注文番号 PO-27-05213　明細（続き）")
+    table(p2, 760, numbered[8:])
+    rtext(p2, 555, 520, 9, "（次頁へ続く）")
+    p3 = Page()
+    p3.text(40, 812, 7, hdr.format(3))
+    p3.text(40, 780, 10, "注文番号 PO-27-05213　合計・特記事項")
+    for i, (lab, v) in enumerate([("小計", sub), ("消費税（10%）", tax), ("合計金額", total)]):
+        y = 740 - rh * i
+        p3.rect(330, y, 225, rh)
+        p3.line(450, y, 450, y + rh)
+        p3.text(336, y + 8, 10, lab)
+        rtext(p3, 551, y + 8, 10, yen(v))
+    p3.text(40, 640, 11, "特記事項")
+    p3.text(48, 622, 9, "1. 検査成績書を2部添付すること。")
+    p3.text(48, 606, 9, "2. 納品時は注文番号を納品書に記載すること。")
+    p3.text(48, 590, 9, "3. 分納の場合は事前に購買課（内線 214）へ連絡すること。")
+    for i, (role, nm) in enumerate([("担当", "見本"), ("課長", "江波"), ("部長", "試験")]):
+        x = 380 + i * 58
+        p3.rect(x, 470, 58, 70)
+        p3.line(x, 522, x + 58, 522)
+        p3.text(x + 19, 528, 9, role)
+        p3.round_stamp(x + 29, 496, 18, nm)
+    p3.text(40, 440, 8, "本注文書に関するお問い合わせは購買課までご連絡ください。")
+    items = [
+        ("O-01", "注文番号", "PO-27-05213", "id", True),
+        ("O-02", "注文日", "2027年6月3日", "date", True),
+        ("O-03", "納期", "2027年7月15日", "date", True),
+        ("O-04", "購買課の電話番号", TEL_PO, "id", True),
+        ("O-05", "納入場所", "試験県見本市港南町3丁目14番7号 第2倉庫", "text", False),
+        ("O-06", "明細No.1の品番", rows[0][0], "id", True),
+        ("O-07", "明細No.3の数量", yen(rows[2][2]), "number", True),
+        ("O-08", "明細No.6の単価", yen(rows[5][4]), "number", True),
+        ("O-09", "明細No.8の金額", yen(rows[7][2] * rows[7][4]), "number", True),
+        ("O-10", "明細No.9の品番", rows[8][0], "id", True),
+        ("O-11", "明細No.11の品名", rows[10][1], "text", False),
+        ("O-12", "明細No.12の数量", yen(rows[11][2]), "number", True),
+        ("O-13", "明細No.14の単価", yen(rows[13][4]), "number", True),
+        ("O-14", "明細No.16の金額", yen(rows[15][2] * rows[15][4]), "number", True),
+        ("O-15", "小計", yen(sub), "number", True),
+        ("O-16", "消費税額", yen(tax), "number", True),
+        ("O-17", "合計金額", yen(total), "number", True),
+        ("O-18", "お支払条件", "月末締め翌月25日払い", "text", False),
+        ("O-19", "特記事項の1つ目の文（文全体）", "検査成績書を2部添付すること。", "text", False),
+        ("O-20", "承認欄の「課長」の印影の文字", "江波", "text", False),
+    ]
+    return [p1, p2, p3], items
+
+
+# ---------- raster + degradation ----------
+def rotate(w, h, px, deg, fill=255):
+    a = math.radians(deg)
+    ca, sa = math.cos(a), math.sin(a)
+    cx, cy = w / 2, h / 2
+    out = bytearray([fill]) * (w * h)
+    for y in range(h):
+        dy = y - cy
+        bx = cx - dy * sa
+        by = cy + dy * ca
+        row = y * w
+        for x in range(w):
+            dx = x - cx
+            sx = int(bx + dx * ca)
+            sy = int(by + dx * sa)
+            if 0 <= sx < w and 0 <= sy < h:
+                out[row + x] = px[sy * w + sx]
+    return out
+
+
+def fax_degrade(w, h, px, deg, seed):
+    rnd = random.Random(seed)
+    g = rotate(w, h, px, deg)
+    bw = bytearray(1 if v < 150 else 0 for v in g)  # 1 = black
+    # dropouts in black strokes (toner/line loss)
+    for i in range(len(bw)):
+        if bw[i] and rnd.random() < 0.06:
+            bw[i] = 0
+    # speckle noise: single dots and small clumps
+    for _ in range(int(w * h * 0.0025)):
+        bw[rnd.randrange(w * h)] = 1
+    for _ in range(400):
+        x, y = rnd.randrange(w - 3), rnd.randrange(h - 3)
+        for dx in range(rnd.randint(1, 3)):
+            for dy in range(rnd.randint(1, 3)):
+                bw[(y + dy) * w + x + dx] = 1
+    # a few horizontal streaks of lost scan lines and one dark line
+    for _ in range(5):
+        y = rnd.randrange(h)
+        for x in range(w):
+            bw[y * w + x] = 0
+    y = rnd.randrange(h // 3, h)
+    for x in range(rnd.randrange(w // 2), w):
+        if rnd.random() < 0.7:
+            bw[y * w + x] = 1
+    # pack 1-bit, DeviceGray: 0 = black
+    rowbytes = (w + 7) // 8
+    out = bytearray(rowbytes * h)
+    for y in range(h):
+        for x in range(w):
+            if not bw[y * w + x]:
+                out[y * rowbytes + (x >> 3)] |= 0x80 >> (x & 7)
+    return bytes(out)
+
+
+def read_bmp_gray(path):
+    """Uncompressed 24/32-bit BMP -> 8-bit gray (alpha composited on white)."""
+    b = Path(path).read_bytes()
+    off = int.from_bytes(b[10:14], "little")
+    w = int.from_bytes(b[18:22], "little", signed=True)
+    h = int.from_bytes(b[22:26], "little", signed=True)
+    bpp = int.from_bytes(b[28:30], "little")
+    comp = int.from_bytes(b[30:34], "little")
+    assert bpp in (24, 32) and comp in (0, 3), (bpp, comp)
+    bottom_up = h > 0
+    h = abs(h)
+    stride = ((w * bpp + 31) // 32) * 4
+    n = bpp // 8
+    px = bytearray(w * h)
+    for y in range(h):
+        sy = (h - 1 - y) if bottom_up else y
+        row = b[off + sy * stride: off + sy * stride + w * n]
+        for x in range(w):
+            bl, g, r = row[x * n], row[x * n + 1], row[x * n + 2]
+            a = row[x * n + 3] if n == 4 else 255
+            v = (299 * r + 587 * g + 114 * bl) // 1000
+            px[y * w + x] = (v * a + 255 * (255 - a)) // 255
+    return w, h, px
+
+
+def fax_hard_degrade(w, h, px, deg, seed):
+    """Added after the first run (PREREG-hard.md): FAX standard mode and a poor line.
+    3x3 box blur, skew, every other scan line kept (200x100 dpi, the PDF stretches it back to A4),
+    threshold 140, 12% black dropout, 1% speckle + 1500 clumps, 15 lost lines, 3 dark streaks."""
+    rnd = random.Random(seed)
+    bl = bytearray(px)
+    for y in range(1, h - 1):
+        r0, r1, r2 = (y - 1) * w, y * w, (y + 1) * w
+        for x in range(1, w - 1):
+            bl[r1 + x] = (px[r0 + x - 1] + px[r0 + x] + px[r0 + x + 1] + px[r1 + x - 1] + px[r1 + x] + px[r1 + x + 1]
+                          + px[r2 + x - 1] + px[r2 + x] + px[r2 + x + 1]) // 9
+    g = rotate(w, h, bl, deg)
+    h2 = h // 2
+    bw = bytearray(1 if g[(2 * y) * w + x] < 140 else 0 for y in range(h2) for x in range(w))
+    for i in range(len(bw)):
+        if bw[i] and rnd.random() < 0.12:
+            bw[i] = 0
+    for _ in range(int(w * h2 * 0.01)):
+        bw[rnd.randrange(w * h2)] = 1
+    for _ in range(1500):
+        x, y = rnd.randrange(w - 3), rnd.randrange(h2 - 3)
+        for dx in range(rnd.randint(1, 3)):
+            for dy in range(rnd.randint(1, 2)):
+                bw[(y + dy) * w + x + dx] = 1
+    for _ in range(15):
+        y = rnd.randrange(h2)
+        for x in range(w):
+            bw[y * w + x] = 0
+    for _ in range(3):
+        y = rnd.randrange(h2)
+        for x in range(rnd.randrange(w // 2), w):
+            if rnd.random() < 0.7:
+                bw[y * w + x] = 1
+    rowbytes = (w + 7) // 8
+    out = bytearray(rowbytes * h2)
+    for y in range(h2):
+        for x in range(w):
+            if not bw[y * w + x]:
+                out[y * rowbytes + (x >> 3)] |= 0x80 >> (x & 7)
+    return w, h2, bytes(out)
+
+
+def raster(pages, name, tmp):
+    """Render each page with macOS Quartz (sips) at 200 dpi (A4 long side 2339 px).
+    poppler's pdftoppm in the given environment could not render the non-embedded CJK font
+    (it does not find its own cMap/cidToUnicode data), so it is not used for rasterising."""
+    out = []
+    for k, pg in enumerate(pages, 1):
+        one = Path(tmp) / f"{name}-p{k}.pdf"
+        write_vector_pdf(one, [pg])
+        bmp = Path(tmp) / f"{name}-p{k}.bmp"
+        subprocess.run(["sips", "-s", "format", "bmp", "-Z", "2339", str(one), "--out", str(bmp)],
+                       check=True, capture_output=True)
+        out.append(read_bmp_gray(bmp))
+    return out
+
+
+def main():
+    global CMAP
+    out, pbin = Path(sys.argv[1]), Path(sys.argv[2])
+    CMAP = pbin.parent / "share" / "poppler" / "cMap" / "Adobe-Japan1" / "UniJIS-UTF16-H"
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "_pages"
+    tmp.mkdir(exist_ok=True)
+    oracle = {}
+    skew = {"invoice": [1.4], "order": [-1.1, 1.7, -0.6]}
+    skew_hard = {"invoice": [2.0], "order": [-1.8, 2.2, -1.5]}
+    for name, fn in (("invoice", invoice), ("order", order)):
+        pages, items = fn()
+        vec = out / f"vec_{name}.pdf"
+        write_vector_pdf(vec, pages)
+        clean, fax, hard = [], [], []
+        for k, (w, h, px) in enumerate(raster(pages, name, tmp)):
+            assert (w, h) == (1654, 2339), (w, h)
+            clean.append((w, h, 8, bytes(px)))
+            fax.append((w, h, 1, fax_degrade(w, h, px, skew[name][k], seed=2156 * 10 + k + (0 if name == "invoice" else 5))))
+            hw, hh, hraw = fax_hard_degrade(w, h, px, skew_hard[name][k], seed=2156 * 100 + k + (0 if name == "invoice" else 5))
+            hard.append((hw, hh, 1, hraw))
+        write_image_pdf(out / f"clean_{name}.pdf", clean)
+        write_image_pdf(out / f"fax_{name}.pdf", fax)
+        write_image_pdf(out / f"hard_{name}.pdf", hard)
+        oracle[name] = {"pages": len(pages), "skew_deg": skew[name],
+                        "items": [{"id": i, "q": q, "expect": e, "kind": k, "critical": c} for i, q, e, k, c in items]}
+    (out / "oracle.json").write_text(json.dumps(oracle, ensure_ascii=False, indent=1) + "\n")
+    print(json.dumps({k: len(v["items"]) for k, v in oracle.items()}))
+
+
+if __name__ == "__main__":
+    main()

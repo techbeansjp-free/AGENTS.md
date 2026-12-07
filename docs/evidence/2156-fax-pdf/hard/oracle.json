@@ -1,0 +1,314 @@
+{
+ "invoice": {
+  "pages": 1,
+  "skew_deg": [
+   1.4
+  ],
+  "items": [
+   {
+    "id": "I-01",
+    "q": "請求書番号",
+    "expect": "INV-2027-0418",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-02",
+    "q": "発行日",
+    "expect": "2027年4月18日",
+    "kind": "date",
+    "critical": true
+   },
+   {
+    "id": "I-03",
+    "q": "請求先（宛名）の会社名",
+    "expect": "有限会社テスト物産",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "I-04",
+    "q": "請求元の会社名",
+    "expect": "株式会社ひなた試作工業",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "I-05",
+    "q": "請求元の電話番号",
+    "expect": "052-000-3918",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-06",
+    "q": "請求元のFAX番号",
+    "expect": "052-000-3919",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-07",
+    "q": "請求元の登録番号",
+    "expect": "T4700000112358",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-08",
+    "q": "明細No.1の品番",
+    "expect": "KX-2041-B",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-09",
+    "q": "明細No.1の数量",
+    "expect": "1,200",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-10",
+    "q": "明細No.2の金額",
+    "expect": "7,200",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-11",
+    "q": "明細No.3の品番",
+    "expect": "TR-0815-S",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-12",
+    "q": "明細No.3の単価",
+    "expect": "1,480",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-13",
+    "q": "明細No.4の品名",
+    "expect": "樹脂プレート 300×200",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "I-14",
+    "q": "明細No.4の金額",
+    "expect": "41,520",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-15",
+    "q": "小計",
+    "expect": "122,120",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-16",
+    "q": "消費税額",
+    "expect": "12,212",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-17",
+    "q": "ご請求金額（合計）",
+    "expect": "134,332",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "I-18",
+    "q": "お支払期限",
+    "expect": "2027年5月31日",
+    "kind": "date",
+    "critical": true
+   },
+   {
+    "id": "I-19",
+    "q": "振込先の口座番号",
+    "expect": "3048721",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-20",
+    "q": "担当者名",
+    "expect": "見本 一郎",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "I-21",
+    "q": "備考に書かれた納品書番号",
+    "expect": "DN-55190",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "I-22",
+    "q": "角印（印影）の文字（改行なしで続けて）",
+    "expect": "ひなた試作工業之印",
+    "kind": "text",
+    "critical": false
+   }
+  ]
+ },
+ "order": {
+  "pages": 3,
+  "skew_deg": [
+   -1.1,
+   1.7,
+   -0.6
+  ],
+  "items": [
+   {
+    "id": "O-01",
+    "q": "注文番号",
+    "expect": "PO-27-05213",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "O-02",
+    "q": "注文日",
+    "expect": "2027年6月3日",
+    "kind": "date",
+    "critical": true
+   },
+   {
+    "id": "O-03",
+    "q": "納期",
+    "expect": "2027年7月15日",
+    "kind": "date",
+    "critical": true
+   },
+   {
+    "id": "O-04",
+    "q": "購買課の電話番号",
+    "expect": "052-000-3921",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "O-05",
+    "q": "納入場所",
+    "expect": "試験県見本市港南町3丁目14番7号 第2倉庫",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "O-06",
+    "q": "明細No.1の品番",
+    "expect": "HB-1102",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "O-07",
+    "q": "明細No.3の数量",
+    "expect": "3,600",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-08",
+    "q": "明細No.6の単価",
+    "expect": "3,860",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-09",
+    "q": "明細No.8の金額",
+    "expect": "16,500",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-10",
+    "q": "明細No.9の品番",
+    "expect": "RV-9081-K",
+    "kind": "id",
+    "critical": true
+   },
+   {
+    "id": "O-11",
+    "q": "明細No.11の品名",
+    "expect": "パッキン NBR 内径38",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "O-12",
+    "q": "明細No.12の数量",
+    "expect": "380",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-13",
+    "q": "明細No.14の単価",
+    "expect": "715",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-14",
+    "q": "明細No.16の金額",
+    "expect": "74,400",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-15",
+    "q": "小計",
+    "expect": "572,270",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-16",
+    "q": "消費税額",
+    "expect": "57,227",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-17",
+    "q": "合計金額",
+    "expect": "629,497",
+    "kind": "number",
+    "critical": true
+   },
+   {
+    "id": "O-18",
+    "q": "お支払条件",
+    "expect": "月末締め翌月25日払い",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "O-19",
+    "q": "特記事項の1つ目の文（文全体）",
+    "expect": "検査成績書を2部添付すること。",
+    "kind": "text",
+    "critical": false
+   },
+   {
+    "id": "O-20",
+    "q": "承認欄の「課長」の印影の文字",
+    "expect": "江波",
+    "kind": "text",
+    "critical": false
+   }
+  ]
+ }
+}
