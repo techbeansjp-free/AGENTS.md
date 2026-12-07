@@ -141,5 +141,5 @@ AのPDFの読取り経路（`scripts/read_paths.py.txt`、`results/poppler/read_
 - `PREREG.md`：事前登録。`tasks.json`：課題・項目・入力のsha256・課題文。`oracle_stage3.json`：第3段のoracleの複製。
 - `scripts/run_trials.py.txt`・`scripts/analyze.py.txt`：実行と採点（Python 3、CIの検査に合わせ`.txt`で置く）。
 - `results/trials.jsonl`：試行ごとの記録。`results/scores.jsonl`：項目ごとの採点。`results/summary.json`：集計。`results/run.log`：実行順のlog。`results/pilot.jsonl`・`results/probes.json`：事前の確認。
-- `PREREG-poppler.md`：PDFの測り直しの事前登録。`scripts/run_poppler.py.txt`：測り直しの実行（`run_trials.py.txt`を変えずに読み込み、`PATH`と上限だけを足す）。`scripts/read_paths.py.txt`：AのPDFの読取り経路の分類。`results/poppler/`：測り直しの記録（`trials.jsonl`・`scores.jsonl`・`summary.json`・`read_paths.json`・`probes.json`・`run.log`・`tasks-pdf.json`・`raw/`）。
+- `PREREG-poppler.md`：PDFの測り直しの事前登録。`scripts/run_poppler.py.txt`：測り直しの実行（`run_trials.py.txt`を変えずに読み込み、`PATH`と上限だけを足す）。`scripts/read_paths.py.txt`：AのPDFの読取り経路の分類。`results/poppler/`：測り直しの記録（`trials.jsonl`・`scores.jsonl`・`summary.json`・`read_paths.json`・`probes.json`・`tasks-pdf.json`・`raw/`）。PREREG-poppler.mdが挙げた`run.log`は、repositoryの`.gitignore`（`*.log`）で記録に入らないため置かない。実行順は`trials.jsonl`の`order`にある。
 - `results/raw/<試行ID>.events.jsonl`：transcript（base64のPDFはsha256に置換）、`.answer.json`：回答。記録中の環境固有のpathとuser名は`<trials>`・`<scratch>`・`<claude-tmp>`・`~`・`<user>`に置き換えた（置き換えの前後で`summary.json`が同一であることを確認）。
