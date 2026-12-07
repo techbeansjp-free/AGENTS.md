@@ -37,7 +37,7 @@ function runner(w,log=[]){
   let m;
   if(route===`repos/${REPO}/rules/branches/main`)return ok(slice(w.rules));
   if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protection:w.protection});
-  if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({strict:w.classicStrict});
+  if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
@@ -185,10 +185,26 @@ test('under a strict base the PR HEAD must contain the base; otherwise it is rep
  assert.equal(status(run(behind),'upToDate'),'fail');assert.equal(run(behind).passed,false);
  behind.rules[1].parameters.strict_required_status_checks_policy=false;
  assert.equal(status(run(behind),'upToDate'),'info');assert.equal(run(behind).passed,true);
- // Branch protection: the summary has no strict flag, so it is read from the protection endpoint; unreadable counts as strict.
+ // Branch protection: the summary has no strict flag, so it is read from the protection endpoint.
  Object.assign(behind.protection,{enabled:true,required_status_checks:{checks:[],contexts:['linux']}});
- assert.equal(status(run(behind),'upToDate'),'fail');
+ behind.classicStrict=true;assert.equal(status(run(behind),'upToDate'),'fail');
  behind.classicStrict=false;assert.equal(status(run(behind),'upToDate'),'info');
+ // Without admin rights the endpoint answers 403 or 404: strict is unknown and GitHub's mergeStateStatus decides.
+ delete behind.classicStrict;
+ for(const error of ['HTTP 404','HTTP 403']){
+  behind.protectionError=error;
+  behind.pr.mergeStateStatus='CLEAN';
+  const clean=run(behind),up=clean.items.find(i=>i.name==='upToDate');
+  assert.equal(up.status,'info',error);assert.equal(clean.passed,true,error);
+  assert.match(up.detail,/strict setting could not be read, so mergeStateStatus CLEAN decided this/);
+  behind.pr.mergeStateStatus='BEHIND';
+  const late=run(behind),lateUp=late.items.find(i=>i.name==='upToDate');
+  assert.equal(lateUp.status,'fail',error);assert.equal(late.passed,false,error);
+  assert.match(lateUp.detail,/mergeStateStatus BEHIND decided this: GitHub requires/);
+ }
+ // A strict ruleset still requires the base, whatever the unreadable protection and mergeStateStatus say.
+ behind.pr.mergeStateStatus='CLEAN';behind.rules[1].parameters.strict_required_status_checks_policy=true;
+ assert.equal(status(run(behind),'upToDate'),'fail');
  const hidden=world();hidden.branch={protected:true};assert.equal(status(run(hidden),'requiredChecks'),'unreadable');
 });
 

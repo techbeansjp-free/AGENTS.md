@@ -108,10 +108,11 @@ function baseRules(gh,repo,base,extra){
  const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
  if(branch.protected===true&&!branch.protection)throw Error(`${base} is protected but its protection could not be read`);
  const classic=branch.protection?.required_status_checks??{};
- // The branch summary has no strict flag; read it from the protection endpoint and treat an unreadable one as strict.
+ // The branch summary has no strict flag; read it from the protection endpoint. That endpoint needs admin rights,
+ // so an unreadable one leaves strict unknown (null) and upToDate falls back to the PR's mergeStateStatus.
  let classicStrict=false;
  if(branch.protection?.enabled===true&&((classic.contexts??[]).length||(classic.checks??[]).length)){
-  try{classicStrict=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]).strict!==false;}catch{classicStrict=true;}
+  try{classicStrict=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]).strict!==false;}catch{classicStrict=null;}
  }
  const fromClassic=[...(classic.checks??[]).map(c=>({context:c.context,integrationId:c.app_id??null})),...(classic.contexts??[]).map(context=>({context,integrationId:null}))].map(c=>({...c,source:'branch-protection'}));
  const fromOption=extra.map(context=>({context,integrationId:null,source:'--require-check'}));
@@ -409,7 +410,12 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules)));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
-    return ok?item('upToDate','pass',`${head} contains ${base}`):item('upToDate',rules.strict?'fail':'info',`${head} does not contain ${base} (${c.status})${rules.strict?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`);}));
+    if(ok)return item('upToDate','pass',`${head} contains ${base}`);
+    // strict null: the branch protection's strict could not be read (it needs admin rights); GitHub's BEHIND says it is required.
+    const required=rules.strict===null?ms==='BEHIND':rules.strict;
+    const why=rules.strict===null?`; the branch protection's strict setting could not be read, so mergeStateStatus ${ms} decided this: ${required?'GitHub requires branches to be up to date':'GitHub does not report the branch as behind, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`
+     :required?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)';
+    return item('upToDate',required?'fail':'info',`${head} does not contain ${base} (${c.status})${why}`);}));
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
