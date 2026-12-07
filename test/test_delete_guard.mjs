@@ -211,7 +211,9 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
  for(const c of ['unset TMP""DIR; rm -rf "$TMPDIR/etc"','printf -v TM\'\'PDIR %s /; rm -rf "$TMPDIR/etc"','a=TMP; b=DIR; printf -v "$a$b" %s /; rm -rf "$TMPDIR/etc"',
   'sh -c \'. ./x.sh; rm -rf "$TMPDIR/a"\'','bash -c ". ./x.sh && rm -rf \\"\\$TMPDIR/a\\""','BASH_ENV=./x.sh bash -c \'rm -rf "$TMPDIR/a"\'','sudo sh -c \'rm -rf "$TMPDIR/etc"\'',
   'sudo rm -rf "$TMPDIR/a"','getopts x TMPDIR; rm -rf "$TMPDIR/a"','let x=1; rm -rf "$TMPDIR/a"','set -a; rm -rf "$TMPDIR/a"','if true; then rm -rf "$TMPDIR/a"; fi',
-  'cat <<EOF\nx\nEOF\nrm -rf "$TMPDIR/a"','echo $(true); rm -rf "$TMPDIR/a"','x=$(true); rm -rf "$TMPDIR/a"']){
+  'cat <<EOF\nx\nEOF\nrm -rf "$TMPDIR/a"','echo $(true); rm -rf "$TMPDIR/a"','x=$(true); rm -rf "$TMPDIR/a"',
+  'X=/rm unset TMPDIR; rm -rf "$TMPDIR/etc"','X=/rm printf -v TMPDIR %s /; rm -rf "$TMPDIR/etc"','BASH_ENV=./git bash -c \'rm -rf "$TMPDIR/a"\'',
+  'cd() ( : ); cd /tmp/x; rm -rf "$TMPDIR/a"','rm() { :; }; rm -rf "$TMPDIR/a"']){
   const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
  }
  // Plain commands next to the deletion keep it passing.

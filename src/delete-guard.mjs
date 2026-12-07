@@ -34,12 +34,17 @@ const MAC_USER_TEMP=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T$/;
 // stay unknown and are refused as before.
 const PLAIN=new Set(['rm','rmdir','mkdir','ls','echo','cd','pushd','popd','pwd','true','false',':','test','[','find','touch','cp','mv','cat','du','git','npm','pnpm','yarn','node','mktemp']);
 function plainCommand(command){
+ // A function definition (name() …) can replace a listed command.
+ if(/[\w:.[-]\s*\(\s*\)/.test(command))return false;
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;
   if(cmd.redirs.some(r=>r.heredoc!==undefined||r.op==='<<<'))return false;
   if([...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].some(w=>w.subs?.length||/[`]|\$\(/.test(w.v)))return false;
   // A command of assignments only (X=value; read by the lexer as the shell does) is followed through vars.
-  if(cmd.words.length&&!cmd.words.every(w=>/^[A-Za-z_]\w*=/.test(w.v))&&!PLAIN.has(name(cmd.words[0])))return false;
+  // An assignment before a command (X=/rm unset TMPDIR) is not plain: its word is never read as the command name.
+  const assigns=cmd.words.filter(w=>/^[A-Za-z_]\w*=/.test(w.v)).length;
+  if(assigns===cmd.words.length)continue;
+  if(assigns||!PLAIN.has(name(cmd.words[0])))return false;
  }
  return true;
 }
