@@ -39,7 +39,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/wo
 
 このコマンドは親セッションと同じdirectory（親のBashのcwd）で実行する。CLIはそこから親のproject root（Gitのtop level）を求め、そこに配布どおりの定義があることを要求する。主要checkout・対象worktree・親のcwdからrootまでの間にある定義は、あれば配布どおりであることを確かめる。同じ名前（`name: asc-independent-reviewer`）を持つ別のfileがprojectの`.claude/agents/`やuserの定義（Claude Codeの設定directoryの`agents/`。既定は`~/.claude/agents/`）にあれば止まる。projectに定義が無い場所では同名のuser定義が使われ、user定義は`tools`を限らないこともあるためである。確かめた後、追加指示・依頼・差分をまとめた`request.md`を出力先に書き、`status: prepared`（終了コード0）を返す。条件を満たさなければ`failed`で止まり、サブエージェントを起動しない。Claude Codeはセッションの開始時に定義を読み込むため、定義を登録・復元した後は新しいセッションでこの経路を使う。
 
-続けて親がAgentツールで`subagent_type: asc-independent-reviewer`と`run_in_background: false`を指定し（結果をこのturnで受け取る。背景で起動すると、`claude -p`等の非対話の実行は結果を待たずに終わる）、依頼には`status.json`の`request`（`request.md`の絶対path）と、そのfileを読んで従うことだけを書く（本文を貼らない）。`--complete`で照合できない結果はレビューとして採用しない（配布hookによる起動の拒否は`ASC_REVIEW_WAIT=1`のときだけ）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
+続けて親がAgentツールで`subagent_type: asc-independent-reviewer`を指定し、Agentツールに`run_in_background`があれば`false`を付けて（無い版では省く。結果をこのturnで受け取る。背景で起動すると、`claude -p`等の非対話の実行は結果を待たずに終わる）、依頼には`status.json`の`request`（`request.md`の絶対path）と、そのfileを読んで従うことだけを書く（本文を貼らない）。`--complete`で照合できない結果はレビューとして採用しない（配布hookによる起動の拒否は`ASC_REVIEW_WAIT`が`1`・`on`・`true`・`yes`のときだけ）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
 
 サブエージェントが終わったら、Agentツールが返した`agentId`で完了処理を行う。親は応答を書き写さない。
 
