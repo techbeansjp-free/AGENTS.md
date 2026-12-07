@@ -1,0 +1,365 @@
+{
+ "exit": 0,
+ "stderr": "converted /in/report.pdf in 5.39ms",
+ "sha256_all": [
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741",
+  "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+ ],
+ "cold": {
+  "watchdog_killed": false,
+  "wall_s": 0.2795233860015287,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 12816384,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/report.pdf in 5.39ms",
+  "convert_ms": 5.39,
+  "out_bytes": 1499,
+  "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+ },
+ "warm": [
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.28691614100534935,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7753728,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 8.94ms",
+   "convert_ms": 8.94,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.216027258997201,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7479296,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 5.76ms",
+   "convert_ms": 5.76,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2477756180014694,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9928704,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 5.75ms",
+   "convert_ms": 5.75,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2801791579986457,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7262208,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 7.65ms",
+   "convert_ms": 7.65,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2304544700018596,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7229440,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.31ms",
+   "convert_ms": 6.31,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23022259100252995,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9584640,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.58ms",
+   "convert_ms": 6.58,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23220229399885284,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7495680,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 4.37ms",
+   "convert_ms": 4.37,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2466074319963809,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 8323072,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 4.39ms",
+   "convert_ms": 4.39,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23589882200030843,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7229440,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.29ms",
+   "convert_ms": 6.29,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2899055040034,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7745536,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 8.33ms",
+   "convert_ms": 8.33,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.21066084499761928,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7782400,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 4.75ms",
+   "convert_ms": 4.75,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.24773802600248018,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7557120,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.40ms",
+   "convert_ms": 6.4,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.3101075899976422,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7798784,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.76ms",
+   "convert_ms": 6.76,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22829983099654783,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7217152,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.63ms",
+   "convert_ms": 6.63,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.24903325600462267,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 9572352,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.58ms",
+   "convert_ms": 6.58,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.21542801599571249,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7229440,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 4.45ms",
+   "convert_ms": 4.45,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22466177599562798,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7491584,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 6.06ms",
+   "convert_ms": 6.06,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.28528794900194043,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7847936,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 5.70ms",
+   "convert_ms": 5.7,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.3204122169991024,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7569408,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 7.33ms",
+   "convert_ms": 7.33,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22135522500320803,
+   "docker_exit": 0,
+   "exit": 0,
+   "peak_bytes": 7270400,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/report.pdf in 5.70ms",
+   "convert_ms": 5.7,
+   "out_bytes": 1499,
+   "out_sha256": "6f4b73f95c1efd1c118fff95d3e83ac81bcfa747089da0a26d4a9386883ef741"
+  }
+ ]
+}

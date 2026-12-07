@@ -1,0 +1,107 @@
+"""#2156 text+image PDFs: arm A (original PDF) vs arm B (pre-converted text), PREREG.md.
+
+usage: python3 -I -B run_mixed.py.txt <evidence-dir> <base-dir> <trials-parent> <poppler-bin> [--only <trial_id>...]
+  <evidence-dir>  this record: tasks.json, results/ (trials.jsonl, raw/)
+  <base-dir>      <base-dir>/inputs/ holds the five inputs (sha256 checked against tasks.json before every trial)
+  <trials-parent> parent of the per-trial directories (outside the Claude Code temp directory)
+  <poppler-bin>   directory holding pdftoppm; prepended to PATH of every trial process
+
+Reuses ../2156-anydoc-ab/scripts/run_trials.py.txt unchanged (build_cmd, sandbox, run_one, analyse_events),
+the same way as the FAX record's run_fax.py.txt. Differences from run_trials:
+  - arms per task from tasks.json: report {A, B}, scan_ocr {A, B, Bt}; N=5 each (25 trials), order shuffled
+    with random.Random(2156).
+  - PATH starts with <poppler-bin>; CAP_USD = 5 (a trial is not started if cum + 2 USD > 5).
+  - session name "自動: 2156 mixed <trial>".
+  - per-trial directories are not deleted (left for the operator).
+"""
+import importlib.util
+import json
+import os
+import random
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+ev_dir, base, trials, pbin = sys.argv[1:5]
+only = set(sys.argv[6:]) if sys.argv[5:6] == ["--only"] else None
+if not (Path(pbin) / "pdftoppm").is_file():
+    sys.exit(f"pdftoppm not found in {pbin}")
+src = Path(__file__).resolve().parents[2] / "2156-anydoc-ab" / "scripts" / "run_trials.py.txt"
+loader = SourceFileLoader("run_trials", str(src))
+spec = importlib.util.spec_from_loader("run_trials", loader)
+rt = importlib.util.module_from_spec(spec)
+loader.exec_module(rt)
+CAP_USD = 5.0
+N = 5
+os.environ["PATH"] = pbin + os.pathsep + os.environ.get("PATH", "")
+
+_run = subprocess.run
+
+
+def run_keep(cmd, *a, **k):
+    if isinstance(cmd, list) and cmd[:1] == ["rm"]:
+        return subprocess.CompletedProcess(cmd, 0)
+    return _run(cmd, *a, **k)
+
+
+rt.subprocess.run = run_keep
+_build = rt.build_cmd
+
+
+def build_cmd(prompt, trial_id):
+    cmd = _build(prompt, trial_id)
+    cmd[cmd.index("-n") + 1] = f"自動: 2156 mixed {trial_id}"
+    return cmd
+
+
+rt.build_cmd = build_cmd
+tasks = json.loads((Path(ev_dir) / "tasks.json").read_text())
+if os.path.realpath(trials).startswith("/private/tmp/claude-"):
+    sys.exit("trials parent must be outside the Claude Code temp directory")
+rt.check_inputs(base, tasks)
+Path(trials).mkdir(exist_ok=True)
+res = Path(ev_dir) / "results"
+(res / "raw").mkdir(parents=True, exist_ok=True)
+
+plan = [(t, a, r) for t in tasks["tasks"] for a in tasks["tasks"][t]["arm_file"] for r in range(1, N + 1)]
+random.Random(2156).shuffle(plan)
+out = res / "trials.jsonl"
+cum = 0.0
+done = {}
+if out.exists():
+    for line in out.read_text().splitlines():
+        r = json.loads(line)
+        cum += r.get("total_cost_usd") or 0.0
+        done[r["trial_id"]] = r
+fails = 0
+for i, (task, arm, rep) in enumerate(plan):
+    tid = f"{task}-{arm}-{rep}"
+    if only is not None and tid not in only:
+        continue
+    if only is None and tid in done and done[tid].get("has_result"):
+        continue
+    if cum + rt.PER_TRIAL_MAX_USD > CAP_USD:
+        print(f"STOP: budget cum={cum:.4f}", flush=True)
+        sys.exit(2)
+    rec = rt.run_one(ev_dir, base, trials, tasks, task, arm, rep, tid)
+    rec["order"] = i
+    cum += rec.get("total_cost_usd") or 0.0
+    rec["cum_cost_usd"] = round(cum, 6)
+    with open(out, "a") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    fl = rec["flags"]
+    print(f"{i:02d} {tid} exit={rec['exit']} cost={rec['total_cost_usd']} dur={rec['duration_ms']} turns={rec['num_turns']} "
+          f"ans={rec['answer_present']} bash={len(fl['bash_cmds'])} wout={len(fl['write_outside'])} "
+          f"outside_changed={rec['outside_listing_changed']} cum={cum:.4f}", flush=True)
+    if fl["write_outside"] or rec["outside_listing_changed"] or fl["other_tools"]:
+        print("STOP: write outside / unexpected tool", flush=True)
+        sys.exit(3)
+    if not rec["has_result"] or rec["is_error"]:
+        fails += 1
+        if fails >= 3:
+            print("STOP: 3 consecutive failures", flush=True)
+            sys.exit(4)
+    else:
+        fails = 0
+print(f"DONE cum={cum:.4f}", flush=True)

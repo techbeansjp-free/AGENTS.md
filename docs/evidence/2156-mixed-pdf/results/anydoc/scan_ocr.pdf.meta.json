@@ -1,0 +1,344 @@
+{
+ "exit": 1,
+ "stderr": "error: page 1 of 1 needs OCR",
+ "sha256_all": [
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ],
+ "cold": {
+  "watchdog_killed": false,
+  "wall_s": 0.23225294399890117,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7274496,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: page 1 of 1 needs OCR",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ "warm": [
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.24261717100307578,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 9678848,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2175708009963273,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7573504,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22571304100711131,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7536640,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2772296409966657,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 9576448,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.3750185499957297,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7221248,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.36937804000626784,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7266304,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.25391902399860555,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7299072,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22566052699403372,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7491584,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.24152389299706556,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7499776,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2181661670038011,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7311360,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.22739243300020462,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 9330688,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2302499009965686,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7561216,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23980250000022352,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7491584,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.26549862600222696,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7225344,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2491294309947989,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 8069120,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.24967214500065893,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7229440,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23961885800235905,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 9314304,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.23790685499989195,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7213056,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.2873356950003654,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7249920,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "watchdog_killed": false,
+   "wall_s": 0.21390091600187588,
+   "docker_exit": 1,
+   "exit": 1,
+   "peak_bytes": 7532544,
+   "oom_kill": 0,
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR",
+   "convert_ms": null,
+   "out_bytes": 0,
+   "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ ]
+}

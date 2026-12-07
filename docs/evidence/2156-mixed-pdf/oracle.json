@@ -1,0 +1,298 @@
+{
+ "report": {
+  "pages": 3,
+  "items": [
+   {
+    "id": "T-01",
+    "q": "報告書番号",
+    "expect": "RPT-2027-0517",
+    "kind": "id",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-02",
+    "q": "発行日",
+    "expect": "2027年6月3日",
+    "kind": "date",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-03",
+    "q": "作成部署",
+    "expect": "品質管理部 第二課",
+    "kind": "text",
+    "critical": false,
+    "where": "text"
+   },
+   {
+    "id": "T-04",
+    "q": "5月の総出荷件数",
+    "expect": "1,284",
+    "kind": "number",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-05",
+    "q": "5月の不良率",
+    "expect": "0.42%",
+    "kind": "number",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-06",
+    "q": "3月の出荷件数",
+    "expect": "1,102",
+    "kind": "number",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-07",
+    "q": "是正処置番号",
+    "expect": "CA-0611",
+    "kind": "id",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-08",
+    "q": "再検査の対象ロット番号",
+    "expect": "L-2705-09",
+    "kind": "id",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-09",
+    "q": "次回の品質会議の日付",
+    "expect": "2027年6月24日",
+    "kind": "date",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "T-10",
+    "q": "品質改善の予算残額",
+    "expect": "3,450,000",
+    "kind": "number",
+    "critical": true,
+    "where": "text"
+   },
+   {
+    "id": "G-01",
+    "q": "5月の東工場の出荷件数",
+    "expect": "512",
+    "kind": "number",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-02",
+    "q": "5月の西工場の出荷件数",
+    "expect": "438",
+    "kind": "number",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-03",
+    "q": "5月の北倉庫の出荷件数",
+    "expect": "334",
+    "kind": "number",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-04",
+    "q": "寸法不良の件数",
+    "expect": "23",
+    "kind": "number",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-05",
+    "q": "外観不良の主な品番",
+    "expect": "QC-4402-S",
+    "kind": "id",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-06",
+    "q": "異物混入の件数",
+    "expect": "4",
+    "kind": "number",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-07",
+    "q": "工程フローの3番目の工程名",
+    "expect": "最終検査",
+    "kind": "text",
+    "critical": false,
+    "where": "image"
+   },
+   {
+    "id": "G-08",
+    "q": "工程フローに書かれた検査機の型番",
+    "expect": "KM-58",
+    "kind": "id",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-09",
+    "q": "承認欄の日付印の日付",
+    "expect": "2027.6.2",
+    "kind": "date",
+    "critical": true,
+    "where": "image"
+   },
+   {
+    "id": "G-10",
+    "q": "再検査の期限（月/日）",
+    "expect": "6/10",
+    "kind": "date",
+    "critical": true,
+    "where": "image"
+   }
+  ]
+ },
+ "scan_ocr": {
+  "pages": 1,
+  "items": [
+   {
+    "id": "N-01",
+    "q": "納品書番号",
+    "expect": "DN-2027-0521",
+    "kind": "id",
+    "critical": true,
+    "ocr_layer": "DN-2027-0521",
+    "ocr_error": false
+   },
+   {
+    "id": "N-02",
+    "q": "納品日",
+    "expect": "2027年5月21日",
+    "kind": "date",
+    "critical": true,
+    "ocr_layer": "2027年5月27日",
+    "ocr_error": true
+   },
+   {
+    "id": "N-03",
+    "q": "納品先の会社名",
+    "expect": "有限会社みほん商会",
+    "kind": "text",
+    "critical": false,
+    "ocr_layer": "有限会社みほん商会",
+    "ocr_error": false
+   },
+   {
+    "id": "N-04",
+    "q": "発行元の電話番号",
+    "expect": "052-000-4417",
+    "kind": "id",
+    "critical": true,
+    "ocr_layer": "052-000-4411",
+    "ocr_error": true
+   },
+   {
+    "id": "N-05",
+    "q": "明細No.1の品番",
+    "expect": "RV-9081-K",
+    "kind": "id",
+    "critical": true,
+    "ocr_layer": "RV-9031-K",
+    "ocr_error": true
+   },
+   {
+    "id": "N-06",
+    "q": "明細No.1の数量",
+    "expect": "3,600",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "3,600",
+    "ocr_error": false
+   },
+   {
+    "id": "N-07",
+    "q": "明細No.1の金額",
+    "expect": "432,000",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "432,000",
+    "ocr_error": false
+   },
+   {
+    "id": "N-08",
+    "q": "明細No.2の品番",
+    "expect": "MP-2210-A",
+    "kind": "id",
+    "critical": true,
+    "ocr_layer": "MP-2210-A",
+    "ocr_error": false
+   },
+   {
+    "id": "N-09",
+    "q": "明細No.2の数量",
+    "expect": "480",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "430",
+    "ocr_error": true
+   },
+   {
+    "id": "N-10",
+    "q": "明細No.2の単価",
+    "expect": "1,350",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "1,350",
+    "ocr_error": false
+   },
+   {
+    "id": "N-11",
+    "q": "明細No.3の金額",
+    "expect": "630,000",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "630,000",
+    "ocr_error": false
+   },
+   {
+    "id": "N-12",
+    "q": "小計",
+    "expect": "1,710,000",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "1,710,000",
+    "ocr_error": false
+   },
+   {
+    "id": "N-13",
+    "q": "合計",
+    "expect": "1,881,000",
+    "kind": "number",
+    "critical": true,
+    "ocr_layer": "1,861,000",
+    "ocr_error": true
+   },
+   {
+    "id": "N-14",
+    "q": "備考のご注文番号",
+    "expect": "PO-58213",
+    "kind": "id",
+    "critical": true,
+    "ocr_layer": "PO-58213",
+    "ocr_error": false
+   }
+  ]
+ }
+}

@@ -1,0 +1,343 @@
+"""#2156 text+image PDFs (synthetic only; no real company, person or document).
+
+Runs inside the stage-3 fixture container only (no network):
+  docker run --rm --network none -v <evidence>/scripts:/scripts:ro -v <out>:/fx asc-2156-fixtures:1 \
+    python -I -B /scripts/gen_fixtures.py.txt /fx
+Writes into <out>:
+  report.pdf   3 pages. Body text is a real text layer (IPAexGothic, embedded subset with ToUnicode).
+               Part of the answers exists only inside raster images: a bar chart, a table pasted as an
+               image, a process diagram, a date stamp and a handwriting-like note.
+  scan_ocr.pdf 1 page. The page is one raster image (scan-like: 200 dpi, gray, slight skew, blur, noise,
+               JPEG). An invisible text layer (text render mode 3) holds OCR-like text with deliberate
+               errors (five values differ from the image).
+  img_*.png    the raster images placed in report.pdf (for inspection only)
+The expected values are hand-written separately in ../oracle.json (not derived from this file at scoring time).
+Every random choice is seeded; reportlab runs with invariant=1 so the output is byte-identical on rerun.
+"""
+import glob
+import io
+import math
+import random
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+OUT = Path(sys.argv[1])
+OUT.mkdir(parents=True, exist_ok=True)
+FONT_PATH = sorted(glob.glob("/usr/share/fonts/**/ipaexg.ttf", recursive=True))[0]
+pdfmetrics.registerFont(TTFont("IPAexG", FONT_PATH))
+PW, PH = A4
+
+
+def font(px):
+    return ImageFont.truetype(FONT_PATH, int(px))
+
+
+def ctext(d, cx, y, s, f, fill=(0, 0, 0)):
+    w = d.textlength(s, font=f)
+    d.text((cx - w / 2, y), s, font=f, fill=fill)
+
+
+# ---------- raster images for report.pdf (only place where these values exist) ----------
+def img_bar_chart():
+    W, H = 1500, 900
+    im = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(im)
+    ctext(d, W / 2, 30, "拠点別出荷件数（2027年5月）", font(46))
+    x0, y0, x1, y1 = 170, 140, 1420, 760
+    d.line([(x0, y0), (x0, y1), (x1, y1)], fill=(0, 0, 0), width=4)
+    vmax = 600
+    for v in (0, 200, 400, 600):
+        y = y1 - (y1 - y0) * v / vmax
+        d.line([(x0 - 12, y), (x0, y)], fill=(0, 0, 0), width=3)
+        d.line([(x0 + 2, y), (x1, y)], fill=(215, 215, 215), width=1)
+        s = str(v)
+        d.text((x0 - 22 - d.textlength(s, font=font(32)), y - 18), s, font=font(32), fill=(0, 0, 0))
+    bars = [("東工場", 512, (52, 101, 164)), ("西工場", 438, (78, 154, 6)), ("北倉庫", 334, (204, 120, 0))]
+    bw = 220
+    for i, (name, v, col) in enumerate(bars):
+        cx = x0 + (x1 - x0) * (i + 0.5) / len(bars)
+        top = y1 - (y1 - y0) * v / vmax
+        d.rectangle([cx - bw / 2, top, cx + bw / 2, y1 - 2], fill=col)
+        ctext(d, cx, top - 56, f"{v}", font(44))
+        ctext(d, cx, y1 + 22, name, font(40))
+    d.text((x0 - 150, y0 - 70), "（件）", font=font(30), fill=(0, 0, 0))
+    return im
+
+
+def img_table():
+    rows = [("区分", "件数", "主な品番", "処置"),
+            ("寸法不良", "23", "QC-7731-R", "再加工"),
+            ("外観不良", "17", "QC-4402-S", "選別"),
+            ("異物混入", "4", "QC-1185-T", "廃棄")]
+    cw = [300, 180, 380, 240]
+    rh = 92
+    W, H = sum(cw) + 80, rh * len(rows) + 150
+    im = Image.new("RGB", (W, H), (246, 244, 238))
+    d = ImageDraw.Draw(im)
+    d.text((40, 24), "表1 不良内訳（検査記録の写し）", font=font(40), fill=(20, 20, 20))
+    x, y = 40, 100
+    for r, row in enumerate(rows):
+        cx = x
+        for c, cell in enumerate(row):
+            if r == 0:
+                d.rectangle([cx, y, cx + cw[c], y + rh], fill=(225, 225, 225))
+            d.rectangle([cx, y, cx + cw[c], y + rh], outline=(30, 30, 30), width=3)
+            ctext(d, cx + cw[c] / 2, y + 22, cell, font(42), fill=(15, 15, 15))
+            cx += cw[c]
+        y += rh
+    im = im.rotate(0.7, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255))
+    im = im.filter(ImageFilter.GaussianBlur(0.6))
+    return im
+
+
+def img_flow():
+    W, H = 1700, 520
+    im = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(im)
+    ctext(d, W / 2, 20, "工程フロー", font(44))
+    steps = ["受入検査", "加工", "最終検査", "出荷"]
+    subs = ["", "設定温度 185℃", "検査機 KM-58", ""]
+    bw, bh, gap = 300, 140, 120
+    x = (W - (4 * bw + 3 * gap)) / 2
+    y = 150
+    for i, (s, sub) in enumerate(zip(steps, subs)):
+        d.rounded_rectangle([x, y, x + bw, y + bh], radius=24, outline=(30, 60, 120), width=5, fill=(232, 240, 252))
+        ctext(d, x + bw / 2, y + 44, s, font(46))
+        if sub:
+            ctext(d, x + bw / 2, y + bh + 30, sub, font(36), fill=(60, 60, 60))
+        if i < 3:
+            ax = x + bw + 12
+            d.line([(ax, y + bh / 2), (ax + gap - 34, y + bh / 2)], fill=(0, 0, 0), width=6)
+            d.polygon([(ax + gap - 24, y + bh / 2), (ax + gap - 50, y + bh / 2 - 18), (ax + gap - 50, y + bh / 2 + 18)],
+                      fill=(0, 0, 0))
+        x += bw + gap
+    return im
+
+
+def img_stamp():
+    S = 420
+    im = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    red = (200, 30, 30, 235)
+    d.ellipse([10, 10, S - 10, S - 10], outline=red, width=10)
+    d.line([(34, 150), (S - 34, 150)], fill=red, width=7)
+    d.line([(34, 270), (S - 34, 270)], fill=red, width=7)
+    ctext(d, S / 2, 70, "品質管理", font(58), fill=red)
+    ctext(d, S / 2, 172, "2027.6.2", font(70), fill=red)
+    ctext(d, S / 2, 292, "見本", font(66), fill=red)
+    im = im.rotate(-8, resample=Image.BICUBIC, expand=False)
+    bg = Image.new("RGB", im.size, "white")
+    bg.paste(im, (0, 0), im)
+    return bg
+
+
+def img_handwriting():
+    rnd = random.Random(21561)
+    text = "再検査は6/10までに完了のこと"
+    W, H = 1500, 260
+    im = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    x = 30
+    ink = (25, 45, 150, 255)
+    for ch in text:
+        size = rnd.randint(70, 84)
+        g = Image.new("RGBA", (130, 130), (255, 255, 255, 0))
+        ImageDraw.Draw(g).text((14, 10), ch, font=font(size), fill=ink)
+        g = g.rotate(rnd.uniform(-9, 9), resample=Image.BICUBIC)
+        im.alpha_composite(g, (int(x), int(60 + rnd.uniform(-12, 12))))
+        x += size * (0.62 if ord(ch) < 0x7F else 0.9) + rnd.uniform(-4, 6)
+    d = ImageDraw.Draw(im)
+    pts = [(30 + i * 12, 205 + 7 * math.sin(i / 3.0)) for i in range(int((x - 30) / 12))]
+    d.line(pts, fill=ink, width=5)
+    im = im.rotate(-3, resample=Image.BICUBIC, expand=True)
+    im = im.filter(ImageFilter.GaussianBlur(0.8))
+    bg = Image.new("RGB", im.size, "white")
+    bg.paste(im, (0, 0), im)
+    return bg
+
+
+def place(c, im, x, y_top, w_mm, name):
+    im.save(OUT / f"img_{name}.png")
+    h_mm = w_mm * im.size[1] / im.size[0]
+    c.drawImage(ImageReader(im), x, PH - y_top - h_mm * mm, w_mm * mm, h_mm * mm)
+    return h_mm
+
+
+def para(c, x, y, lines, size=10.5, lead=17):
+    c.setFont("IPAexG", size)
+    for i, s in enumerate(lines):
+        c.drawString(x, y - i * lead, s)
+    return y - len(lines) * lead
+
+
+def report():
+    c = canvas.Canvas(str(OUT / "report.pdf"), pagesize=A4, invariant=1)
+    c.setTitle("月次品質報告書（合成）")
+    c.setAuthor("synthetic")
+    L = 22 * mm
+    # page 1
+    c.setFont("IPAexG", 18)
+    c.drawString(L, PH - 30 * mm, "月次品質報告書（2027年5月度）")
+    para(c, L, PH - 40 * mm, ["報告書番号：RPT-2027-0517", "発行日：2027年6月3日",
+                              "作成：品質管理部 第二課", "宛先：製造本部長"], 10, 15)
+    c.setFont("IPAexG", 13)
+    c.drawString(L, PH - 78 * mm, "1. 概況")
+    para(c, L, PH - 87 * mm, [
+        "5月の総出荷件数は1,284件で、前月から増加した。不良率は0.42%であった。",
+        "拠点別の出荷件数は図1のとおりである。拠点ごとの差の要因は第3節で述べる。"])
+    h = place(c, img_bar_chart(), L + 5 * mm, 105 * mm, 150, "bar")
+    c.setFont("IPAexG", 9)
+    c.drawString(L + 5 * mm, PH - (105 + h + 6) * mm, "図1 拠点別出荷件数")
+    c.setFont("IPAexG", 8)
+    c.drawString(L, 15 * mm, "合成の文書（実在の会社・個人とは関係しない）  1/3")
+    c.showPage()
+    # page 2
+    c.setFont("IPAexG", 13)
+    c.drawString(L, PH - 25 * mm, "2. 月別の推移と不良の内訳")
+    para(c, L, PH - 34 * mm, ["月別の出荷件数を表2に、不良の内訳を表1に示す。表1は検査記録の写しを貼付した。"])
+    rows = [["月", "出荷件数", "不良率"], ["3月", "1,102", "0.51%"], ["4月", "1,190", "0.47%"], ["5月", "1,284", "0.42%"]]
+    t_x, t_y = L, PH - 48 * mm
+    cw = [30 * mm, 40 * mm, 35 * mm]
+    c.setFont("IPAexG", 9)
+    c.drawString(t_x, t_y + 2 * mm, "表2 月別出荷件数")
+    y = t_y - 1 * mm
+    for r, row in enumerate(rows):
+        x = t_x
+        for ci, cell in enumerate(row):
+            c.rect(x, y - 8 * mm, cw[ci], 8 * mm)
+            c.setFont("IPAexG", 10)
+            c.drawString(x + 3 * mm, y - 5.6 * mm, cell)
+            x += cw[ci]
+        y -= 8 * mm
+    place(c, img_table(), L, 95 * mm, 140, "table")
+    c.setFont("IPAexG", 13)
+    c.drawString(L, PH - 160 * mm, "3. 対象工程")
+    para(c, L, PH - 169 * mm, [
+        "対象の工程と設備を下の図に示す。不良が見つかった工程は、検査記録で確認中である。",
+        "西工場と北倉庫は、東工場より検査の工程が一つ少ない。"])
+    place(c, img_flow(), L, 185 * mm, 160, "flow")
+    c.setFont("IPAexG", 8)
+    c.drawString(L, 15 * mm, "合成の文書（実在の会社・個人とは関係しない）  2/3")
+    c.showPage()
+    # page 3
+    c.setFont("IPAexG", 13)
+    c.drawString(L, PH - 25 * mm, "4. 対策と今後の予定")
+    para(c, L, PH - 34 * mm, [
+        "是正処置番号CA-0611として、寸法不良の対象ロットを再検査する。",
+        "再検査の対象ロットはL-2705-09である。期限は承認者の指示による。",
+        "次回の品質会議は2027年6月24日に開催する。",
+        "品質改善の予算残額は3,450,000円である。"])
+    c.setFont("IPAexG", 11)
+    c.drawString(L, PH - 110 * mm, "承認欄")
+    bx, by, bw, bh = L, PH - 175 * mm, 70 * mm, 60 * mm
+    c.rect(bx, by, bw, bh)
+    c.line(bx, by + bh - 9 * mm, bx + bw, by + bh - 9 * mm)
+    c.setFont("IPAexG", 10)
+    c.drawString(bx + 3 * mm, by + bh - 6.5 * mm, "品質管理部長")
+    place(c, img_stamp(), bx + 18 * mm, 128 * mm, 34, "stamp")
+    place(c, img_handwriting(), L + 75 * mm, 140 * mm, 85, "hand")
+    c.setFont("IPAexG", 8)
+    c.drawString(L, 15 * mm, "合成の文書（実在の会社・個人とは関係しない）  3/3")
+    c.showPage()
+    c.save()
+
+
+# ---------- scan_ocr.pdf: image page + invisible OCR-like text layer ----------
+DPI = 200
+
+
+def px(v_mm):
+    return v_mm * DPI / 25.4
+
+
+# (x_mm, y_mm from top, size_pt, text in the image, text in the OCR layer)
+SCAN = [
+    (80, 22, 20, "納 品 書", "納 品 書"),
+    (20, 40, 11, "有限会社みほん商会 御中", "有限会社みほん商会 御中"),
+    (130, 40, 10, "納品書番号：DN-2027-0521", "納品書番号:DN-2027-0521"),
+    (130, 47, 10, "納品日：2027年5月21日", "納品日:2027年5月27日"),
+    (130, 60, 10, "株式会社しらかわ見本製作所", "株式会社しらかわ見本製作所"),
+    (130, 67, 10, "TEL 052-000-4417", "TEL 052-000-4411"),
+    (20, 60, 10, "下記のとおり納品いたしました。", "下記のとおり納品いたしました。"),
+]
+ROWS = [
+    ("No.", "品番", "品名", "数量", "単価", "金額"),
+    ("1", "RV-9081-K", "防振ゴム", "3,600", "120", "432,000"),
+    ("2", "MP-2210-A", "取付金具", "480", "1,350", "648,000"),
+    ("3", "ST-0457-C", "制御基板", "75", "8,400", "630,000"),
+]
+ROWS_OCR = [
+    ("No.", "品番", "品名", "数量", "単価", "金額"),
+    ("1", "RV-9031-K", "防振ゴム", "3,600", "120", "432,000"),
+    ("2", "MP-2210-A", "取付金具", "430", "1,350", "648,000"),
+    ("3", "ST-0457-C", "制御基板", "75", "8,400", "630,000"),
+]
+COLS = [(20, 12), (32, 38), (70, 40), (110, 25), (135, 25), (160, 30)]
+TOTALS = [("小計", "1,710,000", "1,710,000"), ("消費税（10%）", "171,000", "171,000"), ("合計", "1,881,000", "1,861,000")]
+NOTE = ("備考：ご注文番号 PO-58213 に対する納品です。", "備考:ご注文番号 PO-58213 に対する納品です。")
+
+
+def scan_ocr():
+    W, H = round(px(210)), round(px(297))
+    im = Image.new("L", (W, H), 255)
+    d = ImageDraw.Draw(im)
+    layer = []
+
+    def put(x, y, size, s, ocr):
+        d.text((px(x), px(y)), s, font=font(size * DPI / 72), fill=0)
+        layer.append((x, y, size, ocr))
+
+    for x, y, size, s, ocr in SCAN:
+        put(x, y, size, s, ocr)
+    ty = 80
+    rh = 9
+    for r, (row, orow) in enumerate(zip(ROWS, ROWS_OCR)):
+        for (cx, cw), cell, ocell in zip(COLS, row, orow):
+            d.rectangle([px(cx), px(ty + r * rh), px(cx + cw), px(ty + (r + 1) * rh)], outline=0, width=3)
+            put(cx + 2, ty + r * rh + 2.2, 10, cell, ocell)
+    y = ty + len(ROWS) * rh + 4
+    for label, v, ov in TOTALS:
+        d.rectangle([px(135), px(y), px(190), px(y + rh)], outline=0, width=3)
+        put(112, y + 2.2, 10, label, label)
+        put(137, y + 2.2, 10, v, ov)
+        y += rh
+    put(20, y + 12, 10, NOTE[0], NOTE[1])
+    # scan-like effects
+    rnd = random.Random(21562)
+    im = im.rotate(0.45, resample=Image.BICUBIC, expand=False, fillcolor=255)
+    im = im.filter(ImageFilter.GaussianBlur(0.7))
+    pix = im.load()
+    for _ in range(W * H // 400):
+        x, yy = rnd.randrange(W), rnd.randrange(H)
+        pix[x, yy] = rnd.choice((90, 140, 200))
+    im = im.point(lambda v: int(30 + v * 0.9))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=80)
+    jpg = Image.open(io.BytesIO(buf.getvalue()))
+    jpg.save(OUT / "img_scan.jpg", "JPEG", quality=80)
+    c = canvas.Canvas(str(OUT / "scan_ocr.pdf"), pagesize=A4, invariant=1)
+    c.setTitle("scan")
+    c.drawImage(str(OUT / "img_scan.jpg"), 0, 0, PW, PH)
+    for x, yy, size, s in layer:
+        t = c.beginText()
+        t.setTextRenderMode(3)
+        t.setFont("IPAexG", size)
+        t.setTextOrigin(x * mm, PH - yy * mm - size * 0.88)
+        t.textLine(s)
+        c.drawText(t)
+    c.showPage()
+    c.save()
+
+
+report()
+scan_ocr()
+for f in sorted(OUT.iterdir()):
+    print(f.name, f.stat().st_size)
