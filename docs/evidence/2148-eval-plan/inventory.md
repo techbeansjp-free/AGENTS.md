@@ -158,7 +158,7 @@
 
 | ID | 機能 | 正本 | 用途 | 既存Evidence |
 | --- | --- | --- | --- | --- |
-| P1 | 日常ベンチマーク Quick/Standard（子session計上、条件照合、基準値） | `bench/` | 本評価の測定基盤 | #2174・#2178・#2180・#2181 |
+| P1 | 日常ベンチマーク Quick/Standard（子session計上、条件照合、基準値） | `bench/` | 本評価の測定基盤。今の基準値はsourceから導入した開発版（参考）で、#2148の測定には使わない | #2174・#2178・#2180・#2181 |
 | P2 | shared-harness（fixture・偽gh・実Host試行・採点器・judge） | `docs/evidence/shared-harness/` | 実Host・安全機能の評価 | #1785・#1928・#1979 |
 | P3 | plugin eval wrapper | `docs/evidence/2122-plugin-eval/` | Skill選択の回帰 | #2122 |
 | P4 | 評価記録の一覧生成 | `scripts/evidence-index.mjs` | Evidenceの再利用 | #1925・#2003 |
@@ -238,7 +238,7 @@
 
 ## 6. 棚卸しで見つかった懸念（評価計画に影響するもの）
 
-1. **benchのC条件は既定の導入と違う**：`bench/run.mjs`は`light-path.json`に`{"testCommand": ["npm","test"]}`を置く【確】。既定（fileなし）では文書だけがlight対象なので、基準値のT1・T2がlightになったのはこの設定による。ownerは既定の導入（fileなし）を主条件とし、設定ありはT1・T2でだけ比べると決めた（[decisions.md](decisions.md)の#4）。今のbenchは常にこのfileを書くので、benchの改修が要る（[plan.md](plan.md)の§0.1）。
+1. **benchのC条件は利用者配布版でも既定の導入でもない**：`bench/run.mjs`は`--asc <dir>`のsourceから`project-assets`を実行するので、開発版の導入になる【確】。ownerの規則（2026-12-08）により、ASCありの条件はtarballを`v05/USAGE.md`の冒頭の手順で入れて作る（[plan.md](plan.md)の§0.1の8）。また、`bench/run.mjs`は`light-path.json`に`{"testCommand": ["npm","test"]}`を置く【確】。既定（fileなし）では文書だけがlight対象なので、基準値のT1・T2がlightになったのはこの設定による。ownerは既定の導入（fileなし）を主条件とし、設定ありはT1・T2でだけ比べると決めた（[decisions.md](decisions.md)の#4）。今のbenchは常にこのfileを書くので、benchの改修が要る（[plan.md](plan.md)の§0.1）。
 2. **Node.jsのmajor**：基準値はNode.js 24で測っており、比較条件に入る【確】。この端末の既定のNodeは20.12.2【確】。24で走らせないと比較は無効になる。
 3. **benchはsandboxではない**：`bypassPermissions`で、ask系の保護（C1b・C1dの`--admin`）は実利用と挙動が違い、ASCなしの試行がASC資産を読んでいないことも未確認（bench README）【確】。安全機能の評価はbenchではなくshared-harnessの隔離fixture・偽ghで行う必要がある【推】。
 4. **子sessionの費用は下限**：`host-session claude`の改名がtext出力のため、それでレビューした試行の費用は常に下限【確：bench README】。claude-subagent経路では本体に入る。C条件でどちらの経路を使ったかを記録しないと費用比較が歪む【推】。
