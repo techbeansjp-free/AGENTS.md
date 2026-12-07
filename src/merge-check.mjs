@@ -362,16 +362,28 @@ function closingInfo(gh,repo,number,pr){
  return item('closing','info',body.length||messages.length||linked.length?'closing keyword or linked Issue candidates were found; compare them with the completion criteria (review.md「完了の基準の照合」)':'no closing keyword or linked Issue',{body,commits:messages,linked});
 }
 
-const RELATED_LIMIT=30;
+/** At most this many Issues are read per after-merge check: the bound ones first, then the body's references; the rest is notRead. */
+const ISSUE_LIMIT=30;
 /** `owner/repo#N` for a closing keyword's target or a body reference (`#N`, `owner/repo#N`, an issues/pull URL); null if not one. */
 export function issueRef(text,repo){
  const m=/(?:https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(?:issues|pull)\/|(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#)(\d+)\s*$/.exec(String(text));
  if(!m)return null;
  const r=m[1]??m[2]??repo;return REPO.test(r)?`${r}#${m[3]}`:null;
 }
-/** Issue references in a PR body outside code (`Relates to #N` and any other `#N`, `owner/repo#N` or issues URL). */
+/** Markdown text without fenced code, HTML comments and indented code blocks (4 spaces or a tab after a blank line). */
+function outsideCode(text){
+ const lines=String(text??'').replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*\s*$|(?![\s\S]))/gm,'').replace(/<!--[\s\S]*?(?:-->|$)/g,'').split('\n');
+ const kept=[];let blank=true,code=false;
+ for(const line of lines){
+  if(!line.trim()){blank=true;kept.push(line);continue;}
+  code=/^(?: {4}|\t)/.test(line)&&(code||blank);blank=false;
+  if(!code)kept.push(line);
+ }
+ return kept.join('\n');
+}
+/** Issue references in a PR body outside code and HTML comments (`Relates to #N` and any other `#N`, `owner/repo#N` or issues URL). */
 export function bodyReferences(text,repo){
- const plain=String(text??'').replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*\s*$|(?![\s\S]))/gm,'').replace(/`[^`\n]*`/g,'');
+ const plain=outsideCode(text).replace(/`[^`\n]*`/g,'');
  const found=plain.matchAll(/(?<![\w/&#-])(?:https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/\d+|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)(?![\w/])/g);
  return [...new Set([...found].map(m=>issueRef(m[0],repo)).filter(Boolean))];
 }
@@ -401,22 +413,26 @@ function issuesAfterMerge(gh,repo,number,pr){
  const refs=pr.closingIssuesReferences;
  if(!refs||!Array.isArray(refs.nodes)||refs.nodes.length!==refs.totalCount)unreadable.push('linked Issues: closingIssuesReferences could not be read in full');
  for(const n of refs?.nodes??[]){const r=n?.repository?.nameWithOwner;if(r&&Number.isSafeInteger(n.number))add(`${r}#${n.number}`,'linked');else unreadable.push('linked Issues: a node without its repository or number');}
- const closed=[...closing.values()].map(e=>({...e,...issueState(gh,e.issue)}));
- const candidates=bodyReferences(pr.body,repo).filter(r=>key(r)!==self&&!closing.has(key(r)));
- const referred=candidates.slice(0,RELATED_LIMIT).map(issue=>({issue,...issueState(gh,issue)}));
- const related=referred.filter(e=>e.state==='open'||e.state==='unreadable');
- const referredClosed=referred.length-related.length;
- const notRead=candidates.slice(RELATED_LIMIT);
+ // One limit over both kinds (#2173 review): the bound Issues are read first, so the body's references cannot crowd them out; the rest is notRead, never absent.
+ const all=[...closing.values()],candidates=bodyReferences(pr.body,repo).filter(r=>key(r)!==self&&!closing.has(key(r)));
+ const bound=all.slice(0,ISSUE_LIMIT).map(e=>({...e,...issueState(gh,e.issue)})),room=ISSUE_LIMIT-bound.length;
+ const referred=candidates.slice(0,room).map(issue=>({issue,...issueState(gh,issue)}));
+ const related=referred.filter(e=>e.state==='open'||e.state==='unreadable'),pullRequests=referred.filter(e=>e.state==='pull-request');
+ const referredClosed=referred.filter(e=>e.state==='closed');
+ const notRead=[...all.slice(ISSUE_LIMIT).map(e=>e.issue),...candidates.slice(room)];
  const list=(xs,s)=>xs.filter(e=>e.state===s).map(e=>e.issue);
+ // Closed as not planned is not done: name those apart from the count.
+ const closedText=xs=>{const np=xs.filter(e=>e.state==='closed'&&e.stateReason==='not_planned').map(e=>e.issue);return `${list(xs,'closed').length}${np.length?` (not planned [${np.join(', ')}])`:''}`;};
  const parts=[];
- if(closed.length)parts.push(`${closed.length} Issue(s) bound by a closing keyword or a link: closed ${list(closed,'closed').length}, still open [${list(closed,'open').join(', ')}], unreadable [${list(closed,'unreadable').join(', ')}]`);
- if(referredClosed)parts.push(`${referredClosed} other reference(s) in the body are closed Issues or PRs, not checked further`);
+ if(bound.length)parts.push(`${bound.length} Issue(s) bound by a closing keyword or a link: closed ${closedText(bound)}, still open [${list(bound,'open').join(', ')}], unreadable [${list(bound,'unreadable').join(', ')}], pull requests (a keyword does not close them) [${list(bound,'pull-request').join(', ')}]`);
+ if(referredClosed.length)parts.push(`${closedText(referredClosed)} other reference(s) in the body are closed Issues, not checked further`);
+ if(pullRequests.length)parts.push(`pull requests referred to in the body [${list(pullRequests,'pull-request').join(', ')}]`);
  if(related.length)parts.push(`Issue(s) referred to in the body and not closed: open [${list(related,'open').join(', ')}], unreadable [${list(related,'unreadable').join(', ')}]`);
- if(notRead.length)parts.push(`${notRead.length} more body reference(s) not read: [${notRead.join(', ')}]`);
+ if(notRead.length)parts.push(`${notRead.length} more reference(s) not read (limit ${ISSUE_LIMIT}): [${notRead.join(', ')}]`);
  if(unreadable.length)parts.push(`unreadable: ${unreadable.join('; ')}`);
- const open=list(closed,'open').length+related.length+notRead.length+unreadable.length;
+ const open=list(bound,'open').length+related.length+notRead.length+unreadable.length;
  const detail=parts.length?`${parts.join('; ')}${open?'. Check each open or unreadable one against its completion criteria (review.md「完了の基準の照合」); close it only with a close permission, otherwise report the unmet items to the decision owner (post-merge.md)':''}`:'no Issue is bound by a closing keyword or a link, or referred to in the PR body';
- return item('issues','info',detail,{closing:closed,related,...(notRead.length?{notRead}:{}),...(unreadable.length?{unreadable}:{})});
+ return item('issues','info',detail,{closing:bound,related,...(pullRequests.length?{pullRequests}:{}),...(notRead.length?{notRead}:{}),...(unreadable.length?{unreadable}:{})});
 }
 
 /**
