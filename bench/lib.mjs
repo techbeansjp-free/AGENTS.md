@@ -337,13 +337,14 @@ export function totals(rows) {
 }
 
 // 子sessionの欄（回数・費用・token）。子sessionが無ければ0、記録の無い（旧い）試行は-。
+// cはwithChildrenのchildren・totalsのchildren・summarizeChildrenの結果（tokensは数か{total}）。
 // 費用・tokenは、欠測の子sessionがあれば下限（≥）、全部が欠測なら-とする（0と表示しない）。
 export function childCell(c) {
   if (!c) return '-';
   if (!c.sessions) return '0';
   const v = (n, text) => (n >= c.sessions ? '-' : n > 0 ? `≥${text}` : text);
   const u = c.unmeasured ?? {};
-  return `${c.sessions}回${c.trialsWith === undefined ? '' : `（${c.trialsWith}試行）`} ${v(u.cost ?? 0, (c.costUsd ?? 0).toFixed(3))}USD ${v(u.tokens ?? 0, String(c.tokens ?? 0))}tok`;
+  return `${c.sessions}回${c.trialsWith === undefined ? '' : `（${c.trialsWith}試行）`} ${v(u.cost ?? 0, (c.costUsd ?? 0).toFixed(3))}USD ${v(u.tokens ?? 0, String((typeof c.tokens === 'object' ? c.tokens?.total : c.tokens) ?? 0))}tok`;
 }
 
 const sec = ms => (typeof ms === 'number' ? (ms / 1000).toFixed(0) : '-');

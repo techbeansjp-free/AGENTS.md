@@ -565,6 +565,7 @@ test('totals・aggregateStandard・baselineProblems・renderTable: 子sessionを
   assert.match(quick, /\| 計 \| 2\/2 \| 全体1 \| 中央値≥4 \| ≥0\.250 .*\| 2回 ≥0\.050USD ≥200tok \|/);
   assert.equal(childCell({sessions: 1, costUsd: 0.01, tokens: 5, unmeasured: {cost: 0, tokens: 0}}), '1回 0.010USD 5tok');
   assert.deepEqual([childCell(null), childCell({sessions: 0})], ['-', '0']);
+  assert.equal(childCell(summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000))), rec(['-p'], 'OK\n')])), '2回 ≥0.050USD ≥200tok');
   const result = {schema: STANDARD_SCHEMA, conditions: cond({benchmark: 'standard', runs: 2}), totals: t, summary: [s], trials: rows};
   assert.ok(standardBaselineProblems(result).some(x => x.startsWith('子sessionの費用・tokenの欠測がある試行（値は下限）: T1#2')));
   assert.deepEqual(standardBaselineProblems({...result, trials: [rows[0]], totals: totals([rows[0]])}), []);
