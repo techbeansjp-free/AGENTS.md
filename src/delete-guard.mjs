@@ -26,6 +26,11 @@ const MAC_USER=/^(?:\/private)?\/var\/folders(?:\/[^/]+){1,2}(?:\/[TC0X])?$/;
 // An entry of a macOS user temp directory (also of another user's session than the hook's own TMPDIR).
 const MAC_TEMP_ENTRY=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T\/./;
 const TEMP_AREAS=['/tmp','/private/tmp','/var/tmp','/private/var/tmp'];
+const MAC_USER_TEMP=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T$/;
+// A command that names TMPDIR or HOME other than as an expansion (an assignment, also before a command or through env,
+// unset, export -n, read, a nameref, printf -v) or that runs code the lexer does not follow into (eval, source, ., env,
+// a function) may change them: the inherited values are not used for it, and the variables are unknown as before.
+const SHADOWS=/(?<![$\w{])(?:TMPDIR|HOME)\b|\b(?:eval|source|env|function)\b|(?:^|[\s;&|(){}])\.\s|\(\s*\)\s*\{/;
 const strip=p=>p.length>1?p.replace(/\/+$/,''):p;
 const under=(p,dir)=>dir==='/'?p!=='/':p.startsWith(dir+'/');
 const name=w=>w.v.split('/').at(-1);
@@ -58,6 +63,10 @@ function contextOf(input,options){
  // used as the shell has it (a trailing slash kept for ${TMPDIR}x); the checks use its normalised directory.
  const inherited=new Map();
  for(const n of ['TMPDIR','HOME']){const v=env?.[n];if(typeof v==='string'&&P.isAbsolute(v)&&!/\s/.test(v)&&strip(P.normalize(v))!=='/')inherited.set(n,{value:v,dir:strip(P.normalize(v))});}
+ // The Bash tool may hold another $TMPDIR than the hook (a shell rc file): only a value that is itself a usual temp
+ // directory (/tmp, /var/tmp, a macOS user T, or below them) is used.
+ const t=inherited.get('TMPDIR');
+ if(t&&!(TEMP_AREAS.some(a=>t.dir===a||under(t.dir,a))||MAC_USER_TEMP.test(t.dir)))inherited.delete('TMPDIR');
  const ctx={cwd,home,temps,inherited,
   // Lazily: only a recursive deletion with a target needs the repository (a few stats upwards).
   get roots(){
@@ -124,6 +133,8 @@ function expand(w,vars,ctx){
    // An inherited $TMPDIR or $HOME (#2186). A target from $HOME is asked at the least (checkDelete): it is not judged
    // a working area even inside a repository.
    if(!v&&ctx.inherited?.has(n)){const e=ctx.inherited.get(n);v={values:[e.value]};if(n==='HOME')fromHome=e.dir;}
+   // A variable assigned from the inherited $HOME keeps that origin (H="$HOME"; then $H/x).
+   else if(v?.home)fromHome=v.home;
    if(!v||v.unknown){unknown=v?.unknown??`このcommandの中で値を入れていない変数 $${n} を使う（引き継いだTMPDIR・HOME等はsystemや利用者のdirを指すことがある）`;break;}
    // A modifier (${X%/*}, ${X:0:4}, ${X/a/b}, ${#X}) changes the value; only a default of a set variable keeps it.
    if(m[2]&&!/^:?[-=]/.test(m[2])){unknown=`値を変える展開 ${m[0]} を使う`;break;}
@@ -145,15 +156,15 @@ function assign(cw,words,vars,ctx){
  const set=word=>{
   const k=word.v.indexOf('=');const n=word.v.slice(0,k);
   const r=expand({v:word.v.slice(k+1),expand:word.expand},vars,ctx);
-  vars.set(n,r.unknown?{unknown:`値が静的に決まらない変数 $${n} を使う`}:{values:r.values});
+  vars.set(n,r.unknown?{unknown:`値が静的に決まらない変数 $${n} を使う`}:{values:r.values,...(r.home?{home:r.home}:{})});
  };
  // NAME=value before a command is only that command's environment (expanded after its words): it persists alone.
  if(!cw.length){for(const w of words)if(/^[A-Za-z_]\w*=/.test(w.v))set(w);return;}
  if(['export','local','declare','readonly','typeset'].includes(cw[0].v)){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*=/.test(w.v))set(w);}
  if((cw[0].v==='for'||cw[0].v==='select')&&cw[1]&&cw[2]?.v==='in'){
-  const values=[];let unknown=null;
-  for(const w of cw.slice(3)){const r=expand(w,vars,ctx);if(r.unknown){unknown=r.unknown;break;}values.push(...r.values);}
-  vars.set(cw[1].v,unknown?{unknown:`繰返しの値が静的に決まらない変数 $${cw[1].v} を使う`}:{values});
+  const values=[];let unknown=null,home=null;
+  for(const w of cw.slice(3)){const r=expand(w,vars,ctx);if(r.unknown){unknown=r.unknown;break;}values.push(...r.values);home??=r.home??null;}
+  vars.set(cw[1].v,unknown?{unknown:`繰返しの値が静的に決まらない変数 $${cw[1].v} を使う`}:{values,...(home?{home}:{})});
  }
  else if(cw[0].v==='read'||cw[0].v==='mapfile'||cw[0].v==='readarray'){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*$/.test(w.v))vars.set(w.v,{unknown:`入力から読んだ変数 $${w.v} を使う`});}
 }
@@ -276,7 +287,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    if(!a){base=ctx.home;continue;}
    const r=a.v==='-'?{unknown:true}:expand(a,vars,ctx);
-   base=r.unknown||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
+   // A cd into the inherited $HOME (or a path from it) leaves the directory unknown, as before #2186: relative targets
+   // after it would escape the home checks.
+   base=r.unknown||r.home||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
    continue;
   }
   if(n==='popd'){base=null;continue;}
@@ -330,5 +343,7 @@ export function deleteDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!HINT.test(command))return null;
- return checkDelete(command,contextOf(input,options));
+ const ctx=contextOf(input,options);
+ if(SHADOWS.test(command))ctx.inherited=new Map();
+ return checkDelete(command,ctx);
 }

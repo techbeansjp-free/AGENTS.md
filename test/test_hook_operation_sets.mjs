@@ -24,7 +24,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
-const REPO='/r/repo',HOME='/h/u',TEMP='/t/user-temp';
+const REPO='/r/repo',HOME='/h/u',TEMP='/tmp/user-temp';
 const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME}};
 function hookOptions(t){const dir=tempDir('asc-hook-sets-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {dir,stateDir:path.join(dir,'state'),decision};}
 const bash=command=>({session_id:'s',cwd:REPO,tool_name:'Bash',tool_input:{command}});

@@ -187,3 +187,21 @@ test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolut
  assert.equal(at('TMPDIR=/; rm -rf "$TMPDIR/x"',env)?.decision,'ask');
  assert.equal(at('HOME=/tmp/h; rm -rf "$HOME/x"',env),null);
 });
+test('#2186 review: an assignment, env, unset, eval, source or a function that may change $TMPDIR or $HOME keeps them unknown',()=>{
+ const T=options.tempDirs[0];
+ const at=(command,env={TMPDIR:`${T}/`,HOME})=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
+ for(const c of ['TMPDIR=$HOME sh -c \'rm -rf "$TMPDIR/Documents"\'','env TMPDIR=/ bash -c \'rm -rf $TMPDIR/home/u/x\'','unset TMPDIR; rm -rf "$TMPDIR/etc"',
+  'eval \'TMPDIR=/\'; rm -rf "$TMPDIR/etc"','export -n TMPDIR; sh -c \'rm -rf "$TMPDIR/etc"\'','source ./x.sh; rm -rf "$TMPDIR/a"','. ./x.sh; rm -rf "$TMPDIR/a"',
+  'f(){ TMPDIR=/; }; f; rm -rf "$TMPDIR/etc"','function f { :; }; rm -rf "$TMPDIR/a"','read TMPDIR; rm -rf "$TMPDIR/a"','HOME=/ sh -c \'rm -rf "$HOME/.npm/x"\'',
+  'declare -n R=TMPDIR; rm -rf "$TMPDIR/a"','printf -v HOME %s /; rm -rf "$HOME/.npm/x"']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ // A copy of $HOME keeps the home checks; a cd into it leaves the directory unknown.
+ for(const c of ['H="$HOME"; rm -rf "$H/Documents"','D=$HOME/Documents; rm -rf "$D"','for d in "$HOME/Documents"; do rm -rf "$d"; done','cd "$HOME" && rm -rf Documents','cd $HOME/.npm && rm -rf _cacache']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ assert.equal(at('H="$HOME"; rm -rf "$H/.npm/_cacache"')?.decision,'ask');
+ // Only a usual temp directory is used as $TMPDIR (the Bash tool may have another value from a shell rc file).
+ for(const TMPDIR of ['/h/u','/h/u/tmp','/r/repo','/opt/t'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME})?.decision,'deny',TMPDIR);
+ for(const TMPDIR of ['/tmp','/tmp/claude-1/','/private'+T+'/','/var/tmp/u'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME}),null,TMPDIR);
+});
