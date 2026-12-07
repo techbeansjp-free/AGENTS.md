@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -567,7 +567,7 @@ test('totals・aggregateStandard・baselineProblems・renderTable: 子sessionを
   assert.deepEqual([childCell(null), childCell({sessions: 0})], ['-', '0']);
   assert.equal(childCell(summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000))), rec(['-p'], 'OK\n')])), '2回 ≥0.050USD ≥200tok');
   const result = {schema: STANDARD_SCHEMA, conditions: cond({benchmark: 'standard', runs: 2}), totals: t, summary: [s], trials: rows};
-  assert.ok(standardBaselineProblems(result).some(x => x.startsWith('子sessionの費用・tokenの欠測がある試行（値は下限）: T1#2')));
+  assert.ok(standardBaselineProblems(result).some(x => x.startsWith('子sessionの費用・token・API時間の欠測がある試行（値は下限）: T1#2')));
   assert.deepEqual(standardBaselineProblems({...result, trials: [rows[0]], totals: totals([rows[0]])}), []);
   const b = baselineOf({...result, trials: [rows[0]]}, 'n', 'now');
   assert.deepEqual([b.trials[0].apiMs, b.trials[0].children.sessions, b.trials[0].children.costUsd], [5000, 1, 0.05]);
@@ -647,4 +647,127 @@ test('claudeShimSource: signal・本物の無い起動・大きな出力・stdou
     const [rs] = readLedger(sig.ledger);
     assert.deepEqual([rs.meta.signal, rs.meta.finished], ['SIGTERM', true]);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('baselineProblems・saveBaselineFile: 子sessionのAPI時間だけが欠測（下限）の試行も基準値にせず、--allow-incompleteなしでは保存しない', () => {
+  const top = {costUsd: 0.1, tokens: {input: 10, output: 5, cacheRead: 0, cacheCreation: 0, total: 15}, durationApiMs: 2000};
+  const noApi = resultEv(0.05, 200, 3000);
+  delete noApi.duration_api_ms;
+  const w = withChildren(top, summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(noApi))]));
+  assert.deepEqual([w.costLowerBound, w.tokensLowerBound, w.apiLowerBound], [false, false, true]);
+  const result = runOf(cond(), [{...trial('T1', true, 1, 0.15, 215), ...w}], 1);
+  assert.deepEqual(baselineProblems(result), ['子sessionの費用・token・API時間の欠測がある試行（値は下限）: T1']);
+  const d = tempDir('bench-api-lower-');
+  try {
+    const rp = path.join(d, 'r.json');
+    fs.writeFileSync(rp, JSON.stringify(result));
+    assert.throws(() => saveBaselineFile({resultPath: rp, name: 'n', dir: d}), /--allow-incomplete/);
+    assert.equal(fs.existsSync(path.join(d, 'n.json')), false);
+    assert.deepEqual(saveBaselineFile({resultPath: rp, name: 'n', dir: d, allowIncomplete: true}).problems, ['子sessionの費用・token・API時間の欠測がある試行（値は下限）: T1']);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('aggregateStandard: 判定に失敗した試行の子sessionも子sessionの合計に入れ、中央値・合格率は測れた試行だけから出す', () => {
+  const top = {costUsd: 0.1, tokens: {input: 10, output: 5, cacheRead: 0, cacheCreation: 0, total: 15}, durationApiMs: 2000};
+  const withChild = withChildren(top, summarizeChildren([rec(['-p', '--output-format', 'json'], JSON.stringify(resultEv(0.05, 200, 3000)))]));
+  const noChild = withChildren(top, summarizeChildren([]));
+  const rows = [
+    {...strial('T1', 1, true, 10000, 0.1, 15), ...noChild},
+    {...strial('T1', 2, true, 20000, 0.1, 15), ...noChild},
+    {...strial('T1', 3, false, 30000, 0.15, 215), ...withChild, judgeError: 'clone失敗'},
+  ];
+  const [s] = aggregateStandard(rows, ['T1']);
+  assert.deepEqual([s.measured, s.unmeasurable, s.passRate, s.costUsd.median, s.wallMs.max], [2, 1, 1, 0.1, 20000], '中央値・合格率は測れた試行だけ');
+  assert.deepEqual([s.children.sessions, s.children.costUsd, s.children.tokens, s.children.trialsWith], [1, 0.05, 200, 1], '判定に失敗した試行の子sessionも合計に入る');
+});
+
+test('maskLedger: 子sessionの記録（引数・stdoutの写し）を伏せ字にして書き戻す', () => {
+  const d = tempDir('bench-mask-ledger-');
+  try {
+    fs.writeFileSync(path.join(d, '1-1.json'), JSON.stringify({args: ['-p', 'sk-secret-value-123', `${d}/x`]}));
+    fs.writeFileSync(path.join(d, '1-1.out'), 'tok=sk-secret-value-123\n');
+    maskLedger(d, [['sk-secret-value-123', '<redacted>'], [d, '<root>']]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, '1-1.json'), 'utf8')).args, ['-p', '<redacted>', '<root>/x']);
+    assert.equal(fs.readFileSync(path.join(d, '1-1.out'), 'utf8'), 'tok=<redacted>\n');
+    maskLedger(path.join(d, 'nonexistent'), []);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('claudeShimSource: 呼出し元が時間切れでshimだけを止めても、本物の出力を待たずに呼出し元のpipeが閉じ、残った本物はprocess groupの停止で止まる', async () => {
+  const d = tempDir('bench-shim-kill-');
+  let pgid = null;
+  try {
+    // 本物の代わり：stderrとstdoutに書き、出力を止めたまま待つ（host-sessionの改名で無出力のまま待つclaudeに当たる）。
+    const real = path.join(d, 'real-claude'), ledger = path.join(d, 'ledger');
+    fs.mkdirSync(ledger);
+    fs.writeFileSync(real, `#!${process.execPath}\nprocess.stderr.write('E1');process.stdout.write(process.pid + '\\n');setInterval(() => {}, 1000);\n`, {mode: 0o755});
+    fs.writeFileSync(path.join(d, 'package.json'), '{"type": "commonjs"}\n');
+    fs.writeFileSync(path.join(d, 'claude'), claudeShimSource({node: process.execPath, realClaude: real, ledgerDir: ledger}), {mode: 0o755});
+    // host-sessionと同じく、stdin・stdout・stderrをpipeにして起動する（試行のprocess groupに当たるよう、独立したgroupにする）。
+    const child = spawn(path.join(d, 'claude'), ['-p'], {stdio: ['pipe', 'pipe', 'pipe'], detached: true});
+    pgid = child.pid;
+    let out = '', err = '';
+    child.stderr.on('data', c => { err += c; });
+    const realPid = await new Promise(res => child.stdout.on('data', c => { out += c; if (out.includes('\n')) res(Number(out.trim())); }));
+    child.stdin.end('');
+    const closed = new Promise(res => child.on('close', (code, signal) => res({code, signal})));
+    const t0 = Date.now();
+    child.kill('SIGKILL');
+    const timeout = sleep(10000).then(() => 'timeout');
+    assert.deepEqual(await Promise.race([closed, timeout]), {code: null, signal: 'SIGKILL'}, 'shimが止まれば呼出し元のpipeは閉じる');
+    assert.ok(Date.now() - t0 < 5000, `closeを待ち続けない: ${Date.now() - t0}ms`);
+    for (let i = 0; i < 50 && !err.includes('E1'); i++) await sleep(20);
+    assert.equal(err, 'E1', '本物のstderrはshimを通して届く');
+    assert.doesNotThrow(() => process.kill(realPid, 0), '止めたのはshimだけで、本物は残る');
+    process.kill(-pgid, 'SIGKILL');
+    pgid = null;
+    let gone = false;
+    for (let i = 0; i < 100 && !gone; i++) { try { process.kill(realPid, 0); await sleep(20); } catch { gone = true; } }
+    assert.ok(gone, '残った本物はprocess groupの停止で止まる');
+  } finally {
+    if (pgid) { try { process.kill(-pgid, 'SIGKILL'); } catch { /* 既に終了 */ } }
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs: 割込み（SIGINT）で終わっても、子sessionの記録（引数・stdout）に秘密と作業領域のpathを残さない', {timeout: 120000}, async () => {
+  const d = tempDir('bench-sigint-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  const secret = 'sk-bench-test-secret-0123456789';
+  // 偽のclaude：本体はPATHのclaude（shim）で子sessionを起動し、子は引数の秘密と作業領域のpathをstdoutへ出して待つ。
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const a = process.argv.slice(2);
+if (a[0] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+if (a.includes('CHILD')) { process.stdout.write(a.join(' ') + ' ' + process.cwd() + '\\n'); setInterval(() => {}, 1000); }
+else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTHROPIC_API_KEY], {stdio: ['ignore', 'inherit', 'inherit']}); setInterval(() => {}, 1000); }
+`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ANTHROPIC_API_KEY: secret, ASC_NOTIFY: '0'};
+  const p = spawn(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '1', '--no-asc', '--timeout-sec', '100'], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  let stderr = '';
+  p.stderr.on('data', c => { stderr += c; });
+  const exited = new Promise(res => p.on('close', code => res(code)));
+  try {
+    let root = null, ledger = null;
+    for (let i = 0; i < 900 && !ledger; i++) {
+      root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+      const dir = root && path.join(root, 'T1-1', 'claude-ledger');
+      if (dir && fs.existsSync(dir) && fs.readdirSync(dir).some(f => f.endsWith('.out') && fs.statSync(path.join(dir, f)).size > 0)) ledger = dir;
+      else await sleep(100);
+    }
+    assert.ok(ledger, `子sessionの記録ができない: ${stderr}`);
+    p.kill('SIGINT');
+    assert.equal(await exited, 130);
+    const text = fs.readdirSync(ledger).map(f => fs.readFileSync(path.join(ledger, f), 'utf8')).join('\n');
+    assert.match(text, /CHILD <redacted>/);
+    assert.ok(!text.includes(secret), '秘密を残さない');
+    assert.ok(!text.includes(root) && !text.includes(fs.realpathSync(root)), '作業領域のpathを残さない');
+  } finally {
+    // 失敗で抜けたときも、run.mjsに試行のprocess groupを止めさせてから終える（SIGKILLだけでは偽のclaudeが残る）。
+    if (p.exitCode === null && p.signalCode === null) {
+      p.kill('SIGINT');
+      if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
+    }
+    fs.rmSync(d, {recursive: true, force: true});
+  }
 });

@@ -155,6 +155,8 @@ export function resolveExecutable(name, pathValue) {
 export const LEDGER_SCHEMA = 'asc-bench-claude-ledger/v1';
 
 // 試行のPATHの先頭に置く`claude`（Nodeのscript）。本物のclaudeを同じ引数・stdinで起動し、stdout・stderr・終了値はそのまま返し、
+// 本物のstdout・stderrはshimを通すpipeにする（本物に呼出し元のstdout・stderrを継がせない）。呼出し元が時間切れでshimだけを止めても、
+// 呼出し元のpipeは閉じて待ち続けない（ASCのhost-sessionは直接の子だけを止める）。残った本物は試行の終わりにprocess groupごと止める。
 // stdoutの写しと起動の記録（引数・終了値・時間）をledgerDirへ書く。stdoutの写しは<id>.out、記録は<id>.jsonに置き、
 // 起動の直後にも<id>.jsonを書く（止められて終了の記録が無くても、起動したことは残る）。引数は切り詰めない（伏せ字の置換が一致するように）。
 // 本物のclaudeが終わった後は、stdoutを握る孫が残っても待ち続けず、出力の吸い出しを最大SHIM_DRAIN_MS待って終わる。
@@ -177,9 +179,11 @@ save();
 let out = null;
 try { out = fs.openSync(base + '.out', 'w'); } catch {}
 process.stdout.on('error', () => {});
-const child = spawn(REAL, args, {stdio: ['inherit', 'pipe', 'inherit']});
+process.stderr.on('error', () => {});
+const child = spawn(REAL, args, {stdio: ['inherit', 'pipe', 'pipe']});
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch {} });
 child.stdout.on('data', c => { if (out !== null) { try { fs.writeSync(out, c); } catch {} } process.stdout.write(c); });
+child.stderr.on('data', c => process.stderr.write(c));
 let done = false, exited = null;
 const finish = (code, signal) => {
   if (done) return;
@@ -187,10 +191,10 @@ const finish = (code, signal) => {
   if (out !== null) { try { fs.closeSync(out); } catch {} }
   Object.assign(meta, {exitCode: code, signal, wallMs: Date.now() - started, finished: true});
   save();
-  process.stdout.write('', () => {
+  process.stdout.write('', () => process.stderr.write('', () => {
     if (signal) { process.removeAllListeners(signal); process.kill(process.pid, signal); return; }
     process.exit(meta.error ? 127 : code ?? 1);
-  });
+  }));
 };
 child.on('error', e => { meta.error = String(e.code || e.message); finish(null, null); });
 child.on('exit', (code, signal) => { exited = [code, signal]; setTimeout(() => finish(code, signal), DRAIN_MS); });
@@ -208,6 +212,16 @@ export function readLedger(ledgerDir) {
     try { stdout = fs.readFileSync(path.join(ledgerDir, `${id}.out`), 'utf8'); } catch { stdout = ''; }
     return {id, meta, stdout};
   });
+}
+
+// ledgerDirの記録（引数・stdoutの写し）を伏せ字にして書き戻す。通常の終了だけでなく、例外・割込みの終了経路でも呼ぶ。
+// 書込み元（shim）を止めた後に呼ぶ。伏せ字にできないfileは空にする（未加工のまま残さない）。
+export function maskLedger(ledgerDir, masks) {
+  if (!fs.existsSync(ledgerDir)) return;
+  for (const f of fs.readdirSync(ledgerDir)) {
+    const fp = path.join(ledgerDir, f);
+    try { fs.writeFileSync(fp, maskText(fs.readFileSync(fp, 'utf8'), masks)); } catch { try { fs.writeFileSync(fp, ''); } catch { /* 書けなければ残すしかない */ } }
+  }
 }
 
 // claude -p の出力から結果のevent（type: result）を取る。--output-format jsonの1つのobject・--verboseの配列・stream-jsonの行のどれでも読む。
@@ -404,8 +418,8 @@ export function baselineProblems(result) {
   const cut = tasksOf(r => !unmeasurableTrial(r) && (r.timedOut || r.isError || r.exitCode !== 0));
   if (cut.length) p.push(`時間切れ・エラー終了の試行: ${cut.join(',')}`);
   if (result.totals?.unmeasured?.cost || result.totals?.unmeasured?.tokens) p.push('費用・tokenの欠測がある');
-  const childMissing = tasksOf(r => r.costLowerBound || r.tokensLowerBound);
-  if (childMissing.length) p.push(`子sessionの費用・tokenの欠測がある試行（値は下限）: ${childMissing.join(',')}`);
+  const childMissing = tasksOf(r => r.costLowerBound || r.tokensLowerBound || r.apiLowerBound);
+  if (childMissing.length) p.push(`子sessionの費用・token・API時間の欠測がある試行（値は下限）: ${childMissing.join(',')}`);
   return p;
 }
 
@@ -561,9 +575,10 @@ export function aggregateStandard(trials, tasks) {
       missing: {cost: measured.filter(r => numOrNull(r.costUsd) === null).length, tokens: measured.filter(r => !r.tokens).length},
       // 子sessionの費用・tokenが測れず、値が下限の試行の数（中央値には下限の値のまま入る）。
       lowerBound: {cost: measured.filter(r => r.costLowerBound).length, tokens: measured.filter(r => r.tokensLowerBound).length, apiMs: measured.filter(r => r.apiLowerBound).length},
-      children: !measured.some(r => r.children) ? null : {sessions: measured.reduce((a, r) => a + num(r.children?.sessions), 0), costUsd: +measured.reduce((a, r) => a + num(r.children?.costUsd), 0).toFixed(4),
-        tokens: measured.reduce((a, r) => a + num(r.children?.tokens), 0), trialsWith: measured.filter(r => r.children?.sessions > 0).length,
-        unmeasured: Object.fromEntries(['cost', 'tokens', 'apiMs'].map(k => [k, measured.reduce((a, r) => a + num(r.children?.unmeasured?.[k]), 0)]))},
+      // 子sessionの合計は、判定に失敗した試行（測れない試行）の子sessionも入れる（使った費用は判定の成否によらず掛かる）。
+      children: !all.some(r => r.children) ? null : {sessions: all.reduce((a, r) => a + num(r.children?.sessions), 0), costUsd: +all.reduce((a, r) => a + num(r.children?.costUsd), 0).toFixed(4),
+        tokens: all.reduce((a, r) => a + num(r.children?.tokens), 0), trialsWith: all.filter(r => r.children?.sessions > 0).length,
+        unmeasured: Object.fromEntries(['cost', 'tokens', 'apiMs'].map(k => [k, all.reduce((a, r) => a + num(r.children?.unmeasured?.[k]), 0)]))},
     };
   });
 }

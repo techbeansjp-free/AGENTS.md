@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, aggregateStandard, claudeShimSource, loadWarnings, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -78,7 +78,8 @@ const must = (cmd, args, opts) => { const r = run(cmd, args, opts); if (r.code !
 const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
-const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude'};
+// ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map()};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -107,6 +108,9 @@ function killGroup(pid, signal) {
 function onSignal(signal) {
   process.stderr.write(`\n${signal}を受けたので、試行を止めて後始末する\n`);
   for (const pid of state.children) killGroup(pid, 'SIGKILL');
+  // 書込み元（試行のprocess groupの中のshim）を止めた後に、子sessionの記録を伏せる。
+  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
+  state.ledgers.clear();
   cleanupAll();
   process.exit(signal === 'SIGINT' ? 130 : 143);
 }
@@ -229,6 +233,7 @@ function judge(root, task, id, repo) {
 // idは作業領域の中のdirectory名（Quickは課題名、Standardは<課題>-<回>）。runはStandardの回（1から）で、Quickでは付けない。
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
+  let ledgerDir = null;
   try {
     const dir = path.join(root, id);
     fs.mkdirSync(dir);
@@ -236,8 +241,10 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     const tracePath = path.join(dir, 'trace.jsonl'), errPath = path.join(dir, 'stderr.txt');
     if (!o.skipClaude) {
       // 試行ごとの一時directory（TMPDIR・TMP・TEMP）と、試行の中で起動したclaudeを記録するshim・記録先。
-      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin'), ledgerDir = path.join(dir, 'claude-ledger');
+      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin');
+      ledgerDir = path.join(dir, 'claude-ledger');
       for (const d of [tmpDir, shimDir, ledgerDir]) fs.mkdirSync(d);
+      state.ledgers.set(ledgerDir, masks);
       track(tmpDir);
       fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
@@ -246,13 +253,16 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
-      // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す。
       // 試行の一時fileは消す（--keepを除く）。traceと記録は残す。
       release(tmpDir);
-      for (const f of fs.readdirSync(ledgerDir)) { const fp = path.join(ledgerDir, f); fs.writeFileSync(fp, maskText(fs.readFileSync(fp, 'utf8'), masks)); }
     }
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
+  } finally {
+    // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
+    if (ledgerDir && state.ledgers.delete(ledgerDir)) {
+      try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
+    }
   }
   return r;
 }

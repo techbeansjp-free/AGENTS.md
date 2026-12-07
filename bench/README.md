@@ -36,7 +36,7 @@ node bench/run.mjs quick
 
 ### 試行の中で起動したclaude（子session）
 
-ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI）が別の`claude -p`として起動することがある。その費用・tokenは試行の本体のtraceに入らないため、数えないとレビューを別sessionで行う試行が安く見える。そこで、試行ごとに作業領域の`<試行>/bin/claude`へshim（Node.jsのscript。shebangは`run.mjs`を実行したNode.js）を作り、試行の`PATH`の先頭に置く。shimは本物の`claude`（shimを足す前に`PATH`の絶対pathのdirectoryから決めたpath。決められなければ測らずに終了値2で止める）を同じ引数・stdinで起動し、stdout・stderr・終了値をそのまま返し、stdoutの写し（`<試行>/claude-ledger/<id>.out`）と起動の記録（引数（伏せ字の置換が一致するよう切り詰めない）・終了値・時間。`<id>.json`、起動の直後と終了時に書く）を残す（`lib.mjs`の`claudeShimSource`）。本物の`claude`が終わった後にstdoutを握る孫が残っても、出力の吸い出しを最大2秒（`SHIM_DRAIN_MS`）待って終わる。記録の書込みに失敗しても、`claude`の起動と出力は止めない。記録はtraceと同じくpath・秘密を伏せて作業領域に残る。shimを通した`host-session claude`（`--help`の確認・`--output-format json`のレビュー・`--resume`での改名）が成功することを実際に確かめた。
+ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI）が別の`claude -p`として起動することがある。その費用・tokenは試行の本体のtraceに入らないため、数えないとレビューを別sessionで行う試行が安く見える。そこで、試行ごとに作業領域の`<試行>/bin/claude`へshim（Node.jsのscript。shebangは`run.mjs`を実行したNode.js）を作り、試行の`PATH`の先頭に置く。shimは本物の`claude`（shimを足す前に`PATH`の絶対pathのdirectoryから決めたpath。決められなければ測らずに終了値2で止める）を同じ引数・stdinで起動し、stdout・stderr・終了値をそのまま返し（本物のstdout・stderrはshimを通すpipeにし、呼出し元のものを継がせない。`host-session`は時間切れで直接の子（shim）だけを止めるが、shimが止まれば呼出し元のpipeは閉じて待ち続けず、残った本物は試行の終わりにprocess groupごと止める）、stdoutの写し（`<試行>/claude-ledger/<id>.out`）と起動の記録（引数（伏せ字の置換が一致するよう切り詰めない）・終了値・時間。`<id>.json`、起動の直後と終了時に書く）を残す（`lib.mjs`の`claudeShimSource`）。本物の`claude`が終わった後にstdoutを握る孫が残っても、出力の吸い出しを最大2秒（`SHIM_DRAIN_MS`）待って終わる。記録の書込みに失敗しても、`claude`の起動と出力は止めない。記録はtraceと同じくpath・秘密を伏せて作業領域に残る（試行の例外・割込み（SIGINT・SIGTERM）で終わる経路でも、書込み元を止めた後に伏せる）。shimを通した`host-session claude`（`--help`の確認・`--output-format json`のレビュー・`--resume`での改名）が成功することを実際に確かめた。
 
 - `-p`・`--print`のある起動を子sessionとし、出力（`--output-format json`の1つのobject、`--verbose`の配列、`stream-json`の行）の結果のeventから費用・token・`duration_api_ms`を取る（`summarizeChildren`）。それ以外の起動（`--help`・`--version`等）は数えるだけ（`otherInvocations`）。
 - 試行の費用・token（`costUsd`・`tokens`）と、API時間（`apiMs`）は本体と子sessionの合計（`withChildren`）。本体だけの値は`top`、子sessionの回数・費用・token・API時間・model・起動ごとの値は`children`に残す。合計（`totals`）・Standardの中央値・基準値との差はこの合計を使う。合否（`decidePass`）には使わない。
@@ -81,7 +81,7 @@ Node.jsのmajorは比較の条件なので、この基準値と比べるにはNo
 node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--out <file>]
 ```
 
-変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
+変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token。判定に失敗した等の測れない試行の子sessionも含める）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
 
 - 測れない試行（起動失敗・実行の例外・判定の例外）は、合格数・合格率・中央値・範囲から除き、課題の備考に件数を出す（警告）。合格数の分母は測れた試行の数で、実行した数と違えば`2/3（実行4）`のように示す。費用・tokenの無い測れた試行は、その指標の中央値から除き、欠測の件数を出す。
 - 中央値は、偶数個なら中央の2つの平均（`lib.mjs`の`stats`・`aggregateStandard`）。
