@@ -78,7 +78,7 @@ node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [-
 
 ### Standardの基準値と比較
 
-`save-baseline`は結果のschemaを見て、Standardの結果を`baselines/standard/<名前>.json`（`asc-bench-standard-baseline/v1`）に保存する。`--overwrite`・`--allow-incomplete`の意味と、保存しない理由はQuickと同じで（試行は`T1#2`のように課題#回で示す）、加えて測れた試行の無い課題がある結果も保存しない。基準値には回数（`runs`）、課題ごとの集計（`summary`）、試行ごとの値（回の番号付き）を入れる。
+`save-baseline`は結果のschemaを見て、Standardの結果を`baselines/standard/<名前>.json`（`asc-bench-standard-baseline/v1`）に保存する。`--overwrite`・`--allow-incomplete`の意味と、保存しない理由はQuickと同じで（試行は`T1#2`のように課題#回で示す）、加えて測れた試行の無い課題がある結果は、`--allow-incomplete`でも保存しない。基準値には回数（`runs`）、課題ごとの集計（`summary`）、試行ごとの値（回の番号付き）を入れる。
 
 Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で絞る）、Quickは`baselines/*.json`だけを読む。置き場所を分けたので、Quickの動作と基準値は変わらない。比べる条件は、Quickと同じ条件（課題の一覧と各課題のhashを含む）に加え、Standardの結果であること（`benchmark`）と回数（`runs`）。どれかが食い違えば無効とし、差を出さない（`lib.mjs`の`compareStandardConditions`）。一致すれば、課題ごとの合格数（基準値→今回）と合格率の差（pt）、時間・費用・tokenの中央値の差、合計の合格数と、全体の時間・費用・tokenの合計の差を出す。測れない試行はQuickと違い比較を無効にせず、中央値・合格率から除いて備考に出す。測れた試行がN回（`runs`）に満たない課題は中央値の差を出さず（合格率の差は、測れた試行が1回以上あれば出す）、測れない試行が一方にでもあれば全体の時間・費用・tokenの合計の差も出さない（`-`）。
 
@@ -146,5 +146,4 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 
 - `save-baseline`・`standard`の実行側（`run.mjs`）の経路を通すtestは無い（`lib.mjs`の関数と引数の誤りだけをtestする）。
 - 基準値の保存時に、`summary`を`trials`から再計算して照合しない。手で直した結果は基準値になり得る。
-- `--baseline <名前>`の名前を検証しない（以前からの挙動）。
 - `aggregateStandard`のtokenの欠測は`tokens`の有無で数え、中央値は`tokens.total`が数値のものだけを使う。

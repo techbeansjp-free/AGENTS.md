@@ -437,6 +437,9 @@ export function saveStandardBaselineFile({resultPath, name, dir, overwrite = fal
   const result = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
   const problems = standardBaselineProblems(result);
   if (problems.includes('結果のJSONの形ではない')) throw new Error('Standardの結果のJSONの形ではない');
+  // 測れた試行の無い課題は比べる値が無いので、--allow-incompleteでも保存しない。
+  const empty = problems.find(x => x.startsWith('測れた試行の無い課題'));
+  if (empty) throw new Error(`基準値にしない（--allow-incompleteでも保存しない）: ${empty}`);
   if (problems.length && !allowIncomplete) throw new Error(`基準値にしない（--allow-incompleteで不完全と記録して保存できる）: ${problems.join('、')}`);
   const target = path.join(dir, `${name}.json`);
   if (fs.existsSync(target) && !overwrite) throw new Error(`既にあります（置き換えは--overwrite）: ${name}.json`);

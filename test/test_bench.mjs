@@ -333,6 +333,11 @@ test('standardBaselineProblems・saveStandardBaselineFile: Quickと同じ理由�
     assert.deepEqual(problems, ['測れなかった試行（起動失敗・実行の例外・判定の例外）: T1#4', '費用・tokenの欠測がある']);
     const cmp = compareStandard(JSON.parse(fs.readFileSync(path.join(dir, 's2.json'), 'utf8')), ok);
     assert.match(renderStandardComparison(cmp), /警告：この基準値は不完全なまま保存された/);
+    // 測れた試行の無い課題がある結果は、--allow-incompleteでも保存しない（CodeRabbit on #2180）。
+    const empty = path.join(d, 'empty.json');
+    fs.writeFileSync(empty, JSON.stringify(stdRun([...threeEach().filter(r => r.task === 'T1'), strial('T2', 1, false, 1, null, null, {startFailed: true})])));
+    assert.throws(() => saveStandardBaselineFile({resultPath: empty, name: 's3', dir, allowIncomplete: true}), /--allow-incompleteでも保存しない.*測れた試行の無い課題: T2/);
+    assert.equal(fs.existsSync(path.join(dir, 's3.json')), false);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
