@@ -55,10 +55,12 @@ Quickは、保存した基準値ごとに、条件が一致するかを機械で
 
 | file | ASC | 実測 |
 | --- | --- | --- |
-| `baselines/asc.json` | あり（eec825b8d、未commitの変更なし） | 6/6合格、全体132秒、1.608 USD、3,053,526 token |
-| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体46秒、0.454 USD、557,285 token |
+| `baselines/asc.json` | あり（bc15c9265、未commitの変更なし） | 6/6合格、全体178秒、1.991 USD、4,128,554 token |
+| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体61秒、0.570 USD、1,001,045 token |
 
-どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 20で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。
+どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 24（v24.11.0）で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。
+
+Node.jsのmajorは比較の条件なので、この基準値と比べるにはNode.js 24で`bench/run.mjs`を実行する（`package.json`の要件はNode.js 22.13以上。22で実行すると比較は無効と示される）。別のmajorで比べたい場合は、その版で測り直して基準値を保存する。
 
 ## 記録する実行条件
 
