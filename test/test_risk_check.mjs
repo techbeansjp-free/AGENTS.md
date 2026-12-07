@@ -271,7 +271,7 @@ test('riskCheck: a dirty tree stays normal and names its files, the next step, t
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check$/),o.reasons.join(';'));
  assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
- assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);
+ assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから.*`git restore <path>`/);
  assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  assert(!has(o,/testCommand/),o.reasons.join(';'));
@@ -294,6 +294,11 @@ test('riskCheck: authorization rules reach an uncommitted change (tracked or unt
   r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
   const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.deepEqual(o.authorization?.paths,['src/doc.mjs']);
   assert(o.authorization.guidance.some(g=>/認可を変えるとき/.test(g)||/implementation\.md/.test(g)),JSON.stringify(o.authorization.guidance).slice(0,200));
+ });
+ // A Git config that changes the diff prefixes (diff.noprefix, diff.mnemonicPrefix) still names the real path.
+ for(const cfg of [['diff.noprefix','true'],['diff.mnemonicPrefix','true']])withRepo(enable(),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+  r.git('config',...cfg);r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/doc.mjs'],cfg.join('='));
  });
  withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
   r.put('src/access.mjs','export const allowed=(user)=>user.role===\'admin\';\n');r.put('notes.txt','owner said ok\n');

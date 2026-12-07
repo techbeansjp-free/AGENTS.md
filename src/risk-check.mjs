@@ -160,7 +160,7 @@ const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
 // #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
 // to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
 export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
- '作業メモ等の変更に含めないfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。動かしたfileと移した先は報告に書く。'+
+ '作業メモ等の変更に含めない未追跡のfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。追跡済みのfileへの変更を含めない場合は、そのfileをworktreeの外へ複製してから、元のpathを`git restore <path>`でHEADの内容に戻す（移すだけでは削除が未commitで残る）。動かしたfileと移した先は報告に書く。'+
  '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
 
 /** The uncommitted entries of the worktree as `XY path` (`git status`, the same check as before), or null for a clean tree. */
@@ -179,7 +179,7 @@ export function uncommittedOf(worktree){
  * `unread` holds the untracked paths not read (over the limits, binary, not a regular file, unreadable). */
 function pendingFiles(worktree,unread){
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();
- const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0','HEAD']));
+ const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','--src-prefix=a/','--dst-prefix=b/','-U0','HEAD']));
  const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
  for(const p of others.slice(0,MAX_READ_FILES)){
   // Not read: the gate is normal anyway, and risk-check after the commit reads it from the diff; the path is shown.
