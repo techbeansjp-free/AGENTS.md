@@ -403,11 +403,14 @@ function issuesAfterMerge(gh,repo,number,pr){
  for(const n of refs?.nodes??[]){const r=n?.repository?.nameWithOwner;if(r&&Number.isSafeInteger(n.number))add(`${r}#${n.number}`,'linked');else unreadable.push('linked Issues: a node without its repository or number');}
  const closed=[...closing.values()].map(e=>({...e,...issueState(gh,e.issue)}));
  const candidates=bodyReferences(pr.body,repo).filter(r=>key(r)!==self&&!closing.has(key(r)));
- const related=candidates.slice(0,RELATED_LIMIT).map(issue=>({issue,...issueState(gh,issue)})).filter(e=>e.state==='open'||e.state==='unreadable');
+ const referred=candidates.slice(0,RELATED_LIMIT).map(issue=>({issue,...issueState(gh,issue)}));
+ const related=referred.filter(e=>e.state==='open'||e.state==='unreadable');
+ const referredClosed=referred.length-related.length;
  const notRead=candidates.slice(RELATED_LIMIT);
  const list=(xs,s)=>xs.filter(e=>e.state===s).map(e=>e.issue);
  const parts=[];
  if(closed.length)parts.push(`${closed.length} Issue(s) bound by a closing keyword or a link: closed ${list(closed,'closed').length}, still open [${list(closed,'open').join(', ')}], unreadable [${list(closed,'unreadable').join(', ')}]`);
+ if(referredClosed)parts.push(`${referredClosed} other reference(s) in the body are closed Issues or PRs, not checked further`);
  if(related.length)parts.push(`Issue(s) referred to in the body and not closed: open [${list(related,'open').join(', ')}], unreadable [${list(related,'unreadable').join(', ')}]`);
  if(notRead.length)parts.push(`${notRead.length} more body reference(s) not read: [${notRead.join(', ')}]`);
  if(unreadable.length)parts.push(`unreadable: ${unreadable.join('; ')}`);
