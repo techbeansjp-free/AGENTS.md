@@ -1,0 +1,50 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.25267479100148194,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7225344,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n13_docm_macro_extref.docm in 12ms",
+  "convert_ms": 12.0,
+  "out_bytes": 104,
+  "out_sha256": "9d007e690a44da040e5444181c504cdfdf45a4a60767d04f31b1b55d70e626a2"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2509429990022909,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7532544,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n13_docm_macro_extref.docm in 11ms",
+  "convert_ms": 11.0,
+  "out_bytes": 104,
+  "out_sha256": "9d007e690a44da040e5444181c504cdfdf45a4a60767d04f31b1b55d70e626a2"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2376272749970667,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7307264,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n13_docm_macro_extref.docm in 13ms",
+  "convert_ms": 13.0,
+  "out_bytes": 104,
+  "out_sha256": "9d007e690a44da040e5444181c504cdfdf45a4a60767d04f31b1b55d70e626a2"
+ }
+]

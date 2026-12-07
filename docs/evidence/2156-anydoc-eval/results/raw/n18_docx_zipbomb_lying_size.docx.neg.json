@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.24101898100343533,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7806976,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document (word/document.xml): corrupt archive entry: File is larger than its declared uncompressed size",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.25705668000591686,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9633792,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document (word/document.xml): corrupt archive entry: File is larger than its declared uncompressed size",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2772519630016177,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 7229440,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: malformed document (word/document.xml): corrupt archive entry: File is larger than its declared uncompressed size",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

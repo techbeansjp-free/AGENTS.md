@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.26831171700177947,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 9392128,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n04_pdf_encrypted_owneronly.pdf in 2.19ms",
+ "convert_ms": 2.19,
+ "out_bytes": 708,
+ "out_sha256": "91b309ffb492307f6b9109dc308ee51d2ccdc282f8f1633d61397076231aead3"
+}

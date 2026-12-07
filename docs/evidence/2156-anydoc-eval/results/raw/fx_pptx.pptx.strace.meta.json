@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.3004746119986521,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 7274496,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/fx_pptx.pptx in 1.83ms",
+ "convert_ms": 1.83,
+ "out_bytes": 670,
+ "out_sha256": "ba1f21d46d59f9695dca81990bb2a52184f580bf58d4003e9cbde67846d640a4"
+}

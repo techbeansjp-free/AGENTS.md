@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2408209179993719,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 7856128,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: malformed document: not a readable zip archive: invalid Zip archive: Could not find EOCD",
+ "convert_ms": null,
+ "out_bytes": 610,
+ "out_sha256": "2a29f0c1e882e1adb6dc2b183514b303293e16b3dc1e969c5c8d338b4f569f6d"
+}

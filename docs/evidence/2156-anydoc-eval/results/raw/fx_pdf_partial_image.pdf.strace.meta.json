@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.23375750300328946,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 7278592,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: page 2 of 2 needs OCR",
+ "convert_ms": null,
+ "out_bytes": 1317,
+ "out_sha256": "86831d355454cf3b344810f79723b89d2c5287601cb276599d8fc1eb02601925"
+}

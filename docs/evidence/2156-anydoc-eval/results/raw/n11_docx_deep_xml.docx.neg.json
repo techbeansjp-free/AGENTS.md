@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2212792660066043,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9580544,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_xml_depth): element nesting exceeds 256",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.27009495500533376,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9576448,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_xml_depth): element nesting exceeds 256",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.23116130699781934,
+  "docker_exit": 1,
+  "exit": 1,
+  "peak_bytes": 9326592,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "error: resource limit exceeded (max_xml_depth): element nesting exceeds 256",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

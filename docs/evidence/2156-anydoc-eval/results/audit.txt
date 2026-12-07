@@ -1,0 +1,40 @@
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1617 security advisories (from /ah/advisory-db)
+    Updating crates.io index
+    Scanning /src/Cargo.lock for vulnerabilities (191 crate dependencies)
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Solution:  No fixed upgrade is available!
+
+Crate:     ttf-parser
+Version:   0.25.1
+Warning:   unmaintained
+Title:     `ttf-parser` is unmaintained
+Date:      2026-06-28
+ID:        RUSTSEC-2026-0192
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0192
+Solution:  No fixed upgrade is available!
+
+Crate:     rustix
+Version:   1.1.4
+Warning:   unsound
+Title:     xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+Date:      2026-10-27
+ID:        RUSTSEC-2026-0486
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0486
+Solution:  Upgrade to >=1.1.6 (patched)
+
+Crate:     chacha20
+Version:   0.10.1
+Warning:   yanked
+
+Crate:     pin-project-lite
+Version:   0.2.17
+Warning:   yanked
+
+warning: 5 allowed warnings found

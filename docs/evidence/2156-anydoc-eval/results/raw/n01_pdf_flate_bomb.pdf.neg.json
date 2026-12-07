@@ -1,0 +1,47 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.4499383639995358,
+  "docker_exit": 1,
+  "exit": 137,
+  "peak_bytes": 536870912,
+  "oom_kill": 1,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "Killed",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.34232269899803214,
+  "docker_exit": 1,
+  "exit": 137,
+  "peak_bytes": 536870912,
+  "oom_kill": 1,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "Killed",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.33758228599617723,
+  "docker_exit": 1,
+  "exit": 137,
+  "peak_bytes": 536870912,
+  "oom_kill": 1,
+  "out_files": [
+   "/out/err.txt"
+  ],
+  "stderr": "Killed",
+  "convert_ms": null,
+  "out_bytes": 0,
+  "out_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ }
+]

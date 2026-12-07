@@ -1,0 +1,53 @@
+[
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.2720871179990354,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7794688,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/assets",
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n14_docx_path_traversal.docx in 12ms\nwrote 0 assets to /out/assets",
+  "convert_ms": 12.0,
+  "out_bytes": 31,
+  "out_sha256": "1e2c8e4b29063223528a1086b67ac0a269cc487b0bf21acc206a83dcac7bcdee"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.23258666100446135,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7819264,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/assets",
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n14_docx_path_traversal.docx in 11ms\nwrote 0 assets to /out/assets",
+  "convert_ms": 11.0,
+  "out_bytes": 31,
+  "out_sha256": "1e2c8e4b29063223528a1086b67ac0a269cc487b0bf21acc206a83dcac7bcdee"
+ },
+ {
+  "watchdog_killed": false,
+  "wall_s": 0.24819436899997527,
+  "docker_exit": 0,
+  "exit": 0,
+  "peak_bytes": 7274496,
+  "oom_kill": 0,
+  "out_files": [
+   "/out/assets",
+   "/out/err.txt",
+   "/out/o.md"
+  ],
+  "stderr": "converted /in/n14_docx_path_traversal.docx in 11ms\nwrote 0 assets to /out/assets",
+  "convert_ms": 11.0,
+  "out_bytes": 31,
+  "out_sha256": "1e2c8e4b29063223528a1086b67ac0a269cc487b0bf21acc206a83dcac7bcdee"
+ }
+]

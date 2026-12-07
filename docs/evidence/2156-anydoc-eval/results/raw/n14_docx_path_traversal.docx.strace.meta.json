@@ -1,0 +1,18 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2674824770001578,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 7655424,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/assets",
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n14_docx_path_traversal.docx in 15ms\nwrote 0 assets to /out/assets",
+ "convert_ms": 15.0,
+ "out_bytes": 773,
+ "out_sha256": "87e34383354df4dccfecd7e0389c9c5829d83a522750584acc9e8f558ae8be57"
+}

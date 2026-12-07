@@ -1,0 +1,16 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2429507570050191,
+ "docker_exit": 0,
+ "exit": 1,
+ "peak_bytes": 10059776,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/strace.txt"
+ ],
+ "stderr": "error: resource limit exceeded (max_xml_depth): element nesting exceeds 256",
+ "convert_ms": null,
+ "out_bytes": 608,
+ "out_sha256": "ae637e7753e87caa3b11e401bd7d9be2e7d8051f3b44dba26de194196dabf1b4"
+}

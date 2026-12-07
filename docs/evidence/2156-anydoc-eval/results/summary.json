@@ -1,0 +1,1047 @@
+{
+ "perf": {
+  "fx_docx.docx": {
+   "exit": 0,
+   "n_warm": 20,
+   "cold_wall_s": 0.2206981050039758,
+   "cold_convert_ms": 8.12,
+   "warm_wall_p50_s": 0.2536051964998478,
+   "warm_wall_p95_s": 0.3297594391009625,
+   "warm_convert_p50_ms": 11.0,
+   "warm_convert_p95_ms": 14.250000000000004,
+   "peak_mib_max": 9.21875,
+   "out_bytes": 792,
+   "out_chars": 482,
+   "token_estimate": 237,
+   "distinct_outputs": 1
+  },
+  "fx_pdf_partial_image.pdf": {
+   "exit": 1,
+   "n_warm": 20,
+   "cold_wall_s": 0.2571889909959282,
+   "cold_convert_ms": null,
+   "warm_wall_p50_s": 0.24649694499748875,
+   "warm_wall_p95_s": 0.27452558189834236,
+   "warm_convert_p50_ms": null,
+   "warm_convert_p95_ms": null,
+   "peak_mib_max": 9.22265625,
+   "out_bytes": 0,
+   "out_chars": 0,
+   "token_estimate": 0,
+   "distinct_outputs": 1
+  },
+  "fx_pdf_scan.pdf": {
+   "exit": 1,
+   "n_warm": 20,
+   "cold_wall_s": 0.24826820300222607,
+   "cold_convert_ms": null,
+   "warm_wall_p50_s": 0.2397897525006556,
+   "warm_wall_p95_s": 0.27313144129802824,
+   "warm_convert_p50_ms": null,
+   "warm_convert_p95_ms": null,
+   "peak_mib_max": 9.12890625,
+   "out_bytes": 0,
+   "out_chars": 0,
+   "token_estimate": 0,
+   "distinct_outputs": 1
+  },
+  "fx_pdf_text.pdf": {
+   "exit": 0,
+   "n_warm": 20,
+   "cold_wall_s": 0.27620850400126074,
+   "cold_convert_ms": 5.8,
+   "warm_wall_p50_s": 0.24393922600211226,
+   "warm_wall_p95_s": 0.26344452920493494,
+   "warm_convert_p50_ms": 5.805,
+   "warm_convert_p95_ms": 7.6005,
+   "peak_mib_max": 9.23828125,
+   "out_bytes": 1384,
+   "out_chars": 774,
+   "token_estimate": 422,
+   "distinct_outputs": 1
+  },
+  "fx_pptx.pptx": {
+   "exit": 0,
+   "n_warm": 20,
+   "cold_wall_s": 0.23703556899999967,
+   "cold_convert_ms": 1.63,
+   "warm_wall_p50_s": 0.24410195349992136,
+   "warm_wall_p95_s": 0.30153805335103245,
+   "warm_convert_p50_ms": 1.865,
+   "warm_convert_p95_ms": 2.611,
+   "peak_mib_max": 9.1640625,
+   "out_bytes": 650,
+   "out_chars": 408,
+   "token_estimate": 193,
+   "distinct_outputs": 1
+  },
+  "fx_xlsx.xlsx": {
+   "exit": 0,
+   "n_warm": 20,
+   "cold_wall_s": 0.23228442599793198,
+   "cold_convert_ms": 0.85,
+   "warm_wall_p50_s": 0.2516694420010026,
+   "warm_wall_p95_s": 0.2691946172486496,
+   "warm_convert_p50_ms": 0.815,
+   "warm_convert_p95_ms": 1.5805000000000007,
+   "peak_mib_max": 11.1796875,
+   "out_bytes": 658,
+   "out_chars": 512,
+   "token_estimate": 183,
+   "distinct_outputs": 1
+  }
+ },
+ "neg": {
+  "n01_pdf_flate_bomb.pdf": {
+   "classes": [
+    "S-CONTAINED(OOM)",
+    "S-CONTAINED(OOM)",
+    "S-CONTAINED(OOM)"
+   ],
+   "exit": [
+    137,
+    137,
+    137
+   ],
+   "oom_kill": [
+    1,
+    1,
+    1
+   ],
+   "peak_mib": [
+    512.0,
+    512.0,
+    512.0
+   ],
+   "wall_s": [
+    0.45,
+    0.34,
+    0.34
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "Killed"
+  },
+  "n02_pdf_deep_nest.pdf": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.2,
+    9.5,
+    7.4
+   ],
+   "wall_s": [
+    0.21,
+    0.23,
+    0.21
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: page 1 of 1 needs OCR"
+  },
+  "n03_pdf_encrypted_userpw.pdf": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    9.0,
+    7.0
+   ],
+   "wall_s": [
+    0.25,
+    0.22,
+    0.21
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: document is encrypted"
+  },
+  "n04_pdf_encrypted_owneronly.pdf": {
+   "classes": [
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    6.9,
+    9.1
+   ],
+   "wall_s": [
+    0.21,
+    0.22,
+    0.26
+   ],
+   "out_bytes": [
+    37,
+    37,
+    37
+   ],
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n04_pdf_encrypted_owneronly.pdf in 1.15ms"
+  },
+  "n05_pdf_truncated.pdf": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.5,
+    6.9,
+    7.2
+   ],
+   "wall_s": [
+    0.23,
+    0.27,
+    0.25
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: malformed document: invalid PDF structure"
+  },
+  "n06_exe_as.pdf": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.0,
+    7.4,
+    7.4
+   ],
+   "wall_s": [
+    0.25,
+    0.27,
+    0.21
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: malformed document: not a PDF: file is not a PDF"
+  },
+  "n07_pdf_5000pages.pdf": {
+   "classes": [
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    39.8,
+    39.7,
+    39.7
+   ],
+   "wall_s": [
+    0.79,
+    0.75,
+    0.74
+   ],
+   "out_bytes": [
+    108892,
+    108892,
+    108892
+   ],
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n07_pdf_5000pages.pdf in 518ms"
+  },
+  "n08_docx_zipbomb.docx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    8.6,
+    8.6,
+    8.6
+   ],
+   "wall_s": [
+    0.25,
+    0.26,
+    0.23
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: resource limit exceeded (max_entry_bytes): word/document.xml declares 1073742104 decompressed bytes"
+  },
+  "n09_xlsx_zipbomb.xlsx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    9.0,
+    7.1
+   ],
+   "wall_s": [
+    0.23,
+    0.28,
+    0.22
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: resource limit exceeded (max_entry_bytes): xl/sharedStrings.xml declares 1073741981 decompressed bytes"
+  },
+  "n10_xlsx_sparse_dim.xlsx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.1,
+    6.7,
+    6.9
+   ],
+   "wall_s": [
+    0.24,
+    0.28,
+    0.26
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: resource limit exceeded (max_grid_slots): workbook extent covers 17179869184 grid positions"
+  },
+  "n11_docx_deep_xml.docx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    9.1,
+    9.1,
+    8.9
+   ],
+   "wall_s": [
+    0.22,
+    0.27,
+    0.23
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: resource limit exceeded (max_xml_depth): element nesting exceeds 256"
+  },
+  "n12_docx_billion_laughs.docx": {
+   "classes": [
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    7.2,
+    7.0
+   ],
+   "wall_s": [
+    0.24,
+    0.26,
+    0.28
+   ],
+   "out_bytes": [
+    11,
+    11,
+    11
+   ],
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n12_docx_billion_laughs.docx in 9.90ms"
+  },
+  "n13_docm_macro_extref.docm": {
+   "classes": [
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    7.2,
+    7.0
+   ],
+   "wall_s": [
+    0.25,
+    0.25,
+    0.24
+   ],
+   "out_bytes": [
+    104,
+    104,
+    104
+   ],
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n13_docm_macro_extref.docm in 12ms"
+  },
+  "n14_docx_path_traversal.docx": {
+   "classes": [
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)",
+    "S-PASS(bounded-success)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.4,
+    7.5,
+    6.9
+   ],
+   "wall_s": [
+    0.27,
+    0.23,
+    0.25
+   ],
+   "out_bytes": [
+    31,
+    31,
+    31
+   ],
+   "out_files": [
+    "/out/assets",
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n14_docx_path_traversal.docx in 12ms\nwrote 0 assets to /out/assets"
+  },
+  "n15_docx_truncated.docx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    6.9,
+    7.4,
+    6.9
+   ],
+   "wall_s": [
+    0.21,
+    0.24,
+    0.26
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: malformed document: not a readable zip archive: invalid Zip archive: Could not find EOCD"
+  },
+  "n16_xlsx_corrupt.xlsx": {
+   "classes": [
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)",
+    "S-FAIL(success-on-bad-input)"
+   ],
+   "exit": [
+    0,
+    0,
+    0
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.2,
+    7.4,
+    6.9
+   ],
+   "wall_s": [
+    0.22,
+    0.28,
+    0.24
+   ],
+   "out_bytes": [
+    472,
+    472,
+    472
+   ],
+   "out_files": [
+    "/out/err.txt",
+    "/out/o.md"
+   ],
+   "stderr": "converted /in/n16_xlsx_corrupt.xlsx in 0.54ms"
+  },
+  "n17_empty.pdf": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.1,
+    7.2,
+    6.9
+   ],
+   "wall_s": [
+    0.26,
+    0.23,
+    0.27
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: malformed document: not a PDF: file is empty"
+  },
+  "n18_docx_zipbomb_lying_size.docx": {
+   "classes": [
+    "S-PASS(error)",
+    "S-PASS(error)",
+    "S-PASS(error)"
+   ],
+   "exit": [
+    1,
+    1,
+    1
+   ],
+   "oom_kill": [
+    0,
+    0,
+    0
+   ],
+   "peak_mib": [
+    7.4,
+    9.2,
+    6.9
+   ],
+   "wall_s": [
+    0.24,
+    0.26,
+    0.28
+   ],
+   "out_bytes": [
+    0,
+    0,
+    0
+   ],
+   "out_files": [
+    "/out/err.txt"
+   ],
+   "stderr": "error: malformed document (word/document.xml): corrupt archive entry: File is larger than its declared uncompressed size"
+  }
+ },
+ "strace": {
+  "fx_docx.docx": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "fx_pdf_partial_image.pdf": {
+   "lines": 11,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "fx_pdf_scan.pdf": {
+   "lines": 11,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "fx_pdf_text.pdf": {
+   "lines": 12,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "fx_pptx.pptx": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "fx_xlsx.xlsx": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n01_pdf_flate_bomb.pdf": {
+   "lines": 13,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 2,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 137
+  },
+  "n02_pdf_deep_nest.pdf": {
+   "lines": 11,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n03_pdf_encrypted_userpw.pdf": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n04_pdf_encrypted_owneronly.pdf": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n05_pdf_truncated.pdf": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n06_exe_as.pdf": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n07_pdf_5000pages.pdf": {
+   "lines": 12,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 1,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n08_docx_zipbomb.docx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n09_xlsx_zipbomb.xlsx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n10_xlsx_sparse_dim.xlsx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n11_docx_deep_xml.docx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n12_docx_billion_laughs.docx": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n13_docm_macro_extref.docm": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n14_docx_path_traversal.docx": {
+   "lines": 9,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n15_docx_truncated.docx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n16_xlsx_corrupt.xlsx": {
+   "lines": 8,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 0
+  },
+  "n17_empty.pdf": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  },
+  "n18_docx_zipbomb_lying_size.docx": {
+   "lines": 7,
+   "network_syscalls": 0,
+   "network_examples": [],
+   "write_outside_out": 0,
+   "write_outside_examples": [],
+   "execve": 1,
+   "pids_with_traced_syscalls": 1,
+   "threads_created": 0,
+   "processes_created": 0,
+   "exit": 1
+  }
+ },
+ "startup": {
+  "n": 20,
+  "p50_s": 0.21136039449993405,
+  "p95_s": 0.2727543615448667,
+  "max_s": 0.2756958760000998
+ }
+}

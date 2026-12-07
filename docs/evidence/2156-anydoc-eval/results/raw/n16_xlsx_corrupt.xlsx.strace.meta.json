@@ -1,0 +1,17 @@
+{
+ "watchdog_killed": false,
+ "wall_s": 0.2365022140002111,
+ "docker_exit": 0,
+ "exit": 0,
+ "peak_bytes": 9396224,
+ "oom_kill": 0,
+ "out_files": [
+  "/out/err.txt",
+  "/out/o.md",
+  "/out/strace.txt"
+ ],
+ "stderr": "converted /in/n16_xlsx_corrupt.xlsx in 0.51ms",
+ "convert_ms": 0.51,
+ "out_bytes": 688,
+ "out_sha256": "6427faa03a4e35f2d7659bb9eee1349ab219b447a13343dc082bf67885a5384f"
+}
