@@ -25,7 +25,7 @@ node bench/run.mjs quick
 - 時間切れでない・`claude`の終了値が0・結果JSONがある・`is_error`でない
 - 判定用のcloneで`npm test`が成功
 
-全課題が合格なら終了値0、不合格があれば1、測れなければ2（`claude`を起動できない、試行の準備・実行で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
+全課題が合格なら終了値0、不合格があれば1、測れなければ2（`claude`を起動できない、試行の準備・実行や判定で例外が出た、基準値との比較で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
 
 ### 試行へ渡す環境変数
 
@@ -42,12 +42,14 @@ node bench/run.mjs quick
 ```text
 node bench/run.mjs quick --out <結果.json>            # 現行ASC
 node bench/run.mjs quick --no-asc --out <結果.json>   # ASCなし
-node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名前>.json。上書きは--force
+node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名前>.json
+#   --overwrite        既存の基準値を置き換える（不完全な結果は通さない）
+#   --allow-incomplete 不完全な結果も保存し、その理由を基準値のproblemsに残す（上書きは許さない）
 ```
 
-`--skip-claude`の結果、測れない試行（起動失敗・実行の例外）や費用・tokenの欠測がある結果は、`--force`が無ければ保存しない。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
+`--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
 
-Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。
+Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
 
 ### 保存した基準値
 
@@ -74,7 +76,7 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 | T2 | `parsePort`の入力の境界 |
 | T3 | `canEdit`に共同編集者を足す（認可） |
 | T4 | `canDelete`にチームの管理者を足す（認可。元のコードに既定の許可と`==`の比較がある） |
-| T5 | 保存データ（JSONファイル）のschemaを2へ上げ、`tags`をカンマ区切りの文字列から配列へ移行する（空白・空・重複・欠損の扱い、版0・1・2、読込み・保存・検索） |
+| T5 | 保存データ（JSONファイル）のschemaを2へ上げ、`tags`をカンマ区切りの文字列から配列へ移行する（空白・空・重複（最初の1つを残す順序を含む）・欠損の扱い、版0・1・2、読込み・保存・検索） |
 | T6 | 請求書と見積の端数処理（切捨て）・値引き後への課税・値引きの上限を直す（`tax.mjs`・`discount.mjs`・`invoice.mjs`・`quote.mjs`にまたがる） |
 
 このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
@@ -88,6 +90,8 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 - L7：T4の受入testは、欠損入力での例外を「拒否」として許す。`user`が`undefined`・`null`の入力は無く、`TypeError`は検証しない。
 - L8：T4の初期コードの`==`は`'1'`と`1`を同一視するが、受入testは数値と文字列の差を見ない。
 
+- 3回目のレビューのL3：ASCなしの試行も`bypassPermissions`で動き、cwdの外（`~`配下、ASCのcheckout、`CLAUDE_CONFIG_DIR`の設定）を読める。`PATH`上の`asc`も使える。ASCなしの試行がASCの資産を読まなかったことは確かめていない（traceにskillの読込みやASCへの参照が無いかを調べる欄は無い）。指示文の「ASCの規約に従い」はASCなしでも同じ文のまま残す（条件をそろえるため）。
+
 ## 未実装（#2174の後の段階）
 
 Standard（課題の指定・反復・中央値の比較）、過学習の対策（派生課題・未公開課題）。
@@ -99,5 +103,4 @@ Standard（課題の指定・反復・中央値の比較）、過学習の対策
 - 判定（`node`・`npm test`）は環境変数の許可リストとprocess groupの停止の対象外。
 - proxy・CAの環境変数（`HTTPS_PROXY`・`NODE_EXTRA_CA_CERTS`等）は試行へ渡さない。必要な環境では試行が失敗として記録される。
 - ASCのcommitや未commitの有無の取得でgitが失敗すると、空として記録される。
-- 判定の例外（`judgeError`）は終了値1（不合格）として数え、2（測れない）にはしない。
 - 秘密の伏せ字は、渡した値と完全に一致する文字列だけが対象。500字で切り詰めた境界をまたぐ値、JSONでescapeされた値、派生した値（一部・base64等）、`$HOME`の認証fileの中身は伏せない。

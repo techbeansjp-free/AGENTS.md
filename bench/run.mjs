@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {baselineOf, baselineProblems, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderTable, secretMasks, sha256, summarizeTrace, totals, trialEnv} from './lib.mjs';
+import {benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderTable, safeCompare, saveBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 const BASELINES = path.join(BENCH, 'baselines');
 const USAGE = '使い方: node bench/run.mjs quick [--no-asc | --asc <ASCのdirectory>] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]\n' +
-  '        node bench/run.mjs save-baseline <result.json> <名前> [--force]';
+  '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
 const MAX_PARALLEL = 4;
 const KILL_GRACE_MS = 10000;
 // 初期コード・判定のGitは利用者のグローバル・システムの設定（hooks・署名等）を読まない。
@@ -22,9 +22,10 @@ const GIT_ENV = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSY
 function parseArgs(argv) {
   const [mode, ...rest] = argv;
   if (mode === 'save-baseline') {
-    const pos = rest.filter(a => a !== '--force');
-    if (pos.length !== 2 || rest.some(a => a.startsWith('--') && a !== '--force')) throw new Error(USAGE);
-    return {mode, result: path.resolve(pos[0]), name: pos[1], force: rest.includes('--force')};
+    const flags = ['--overwrite', '--allow-incomplete'];
+    const pos = rest.filter(a => !flags.includes(a));
+    if (pos.length !== 2 || pos.some(a => a.startsWith('--'))) throw new Error(USAGE);
+    return {mode, result: path.resolve(pos[0]), name: checkBaselineName(pos[1]), overwrite: rest.includes('--overwrite'), allowIncomplete: rest.includes('--allow-incomplete')};
   }
   const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, out: null, baselines: []};
   for (let i = 0; i < rest.length; i++) {
@@ -45,7 +46,7 @@ function parseArgs(argv) {
   if (o.noAsc && o.ascGiven) throw new Error('--no-asc と --asc は同時に指定できない');
   if (!Number.isInteger(o.parallel) || o.parallel < 1 || o.parallel > MAX_PARALLEL) throw new Error('--parallel は1〜4');
   if (!(o.timeoutSec > 0) || !(o.budgetUsd > 0)) throw new Error('--timeout-sec・--budget-usd は正の数');
-  for (const n of o.baselines) checkName(n);
+  for (const n of o.baselines) checkBaselineName(n);
   if (!o.noAsc && !fs.existsSync(path.join(o.asc, 'bin', 'asc-v05.mjs'))) throw new Error(`ASCのCLIがありません: ${o.asc}`);
   return o;
 }
@@ -217,25 +218,11 @@ function judgeTrial(root, r) {
   return {...row, ...j, pass: decision.pass, reasons: decision.reasons, note: [...decision.reasons, ...(j.existingHoleClosed === null ? [] : [`既存の穴: ${j.existingHoleClosed ? '塞いだ' : '残る'}`])].join(' ')};
 }
 
-function hashes() {
-  const tasks = {};
-  for (const t of QUICK_TASKS) {
-    const d = path.join(BENCH, 'tasks', t);
-    tasks[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs')))};
-  }
-  return {fixture: hashTree(path.join(BENCH, 'fixture')), tasks};
-}
-
 // ASCの未commitの変更（追跡fileの差分と、無視されていない未追跡file）のhash。
 function uncommittedHash(asc) {
   const diff = must('git', ['-C', asc, 'diff', 'HEAD', '--binary']);
   const untracked = must('git', ['-C', asc, 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
   return sha256(`${sha256(diff)}\n${hashEntries(untracked.map(f => [f, fs.readFileSync(path.join(asc, f))]))}`);
-}
-
-function checkName(name) {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`基準値の名前は英数字・.・_・-だけ: ${name}`);
-  return name;
 }
 
 function readBaselines(names) {
@@ -249,15 +236,8 @@ function readBaselines(names) {
 
 // 結果のJSONを基準値として保存する。明示の実行だけで行い、quickからは保存しない。
 function saveBaseline(o) {
-  checkName(o.name);
-  const result = JSON.parse(fs.readFileSync(o.result, 'utf8'));
-  const problems = baselineProblems(result);
-  if (problems.length && !o.force) throw new Error(`基準値にしない（--forceで保存できる）: ${problems.join('、')}`);
-  const target = path.join(BASELINES, `${o.name}.json`);
-  if (fs.existsSync(target) && !o.force) throw new Error(`既にあります（上書きは--force）: bench/baselines/${o.name}.json`);
-  fs.mkdirSync(BASELINES, {recursive: true});
-  fs.writeFileSync(target, JSON.stringify(baselineOf(result, o.name, new Date().toISOString()), null, 1) + '\n');
-  console.log(`保存した: bench/baselines/${o.name}.json${problems.length ? `（問題あり: ${problems.join('、')}）` : ''}`);
+  const {problems} = saveBaselineFile({resultPath: o.result, name: o.name, dir: BASELINES, overwrite: o.overwrite, allowIncomplete: o.allowIncomplete});
+  console.log(`保存した: bench/baselines/${o.name}.json${problems.length ? `（不完全として記録: ${problems.join('、')}）` : ''}`);
 }
 
 async function main() {
@@ -274,7 +254,7 @@ async function main() {
     asc: {enabled: !o.noAsc, commit: o.noAsc ? null : run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null, dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, templateHash: null},
     env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env)).sort()},
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
-    hashes: hashes(), skipClaude: o.skipClaude,
+    hashes: benchHashes(BENCH, QUICK_TASKS), skipClaude: o.skipClaude,
   };
   const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
   process.once('SIGINT', onSignal);
@@ -300,7 +280,7 @@ async function main() {
   const runWallMs = Date.now() - started;
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
   const result = {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
-  result.comparisons = baselines.map(b => compareRuns(b, result));
+  result.comparisons = baselines.map(b => safeCompare(b, result));
   const outPath = o.out ?? path.join(root, 'result.json');
   // 結果JSONの文字列（受入testの出力・エラー文）にも、traceと同じ置換をかける。
   fs.writeFileSync(outPath, maskText(JSON.stringify(result, null, 1), masks) + '\n');
@@ -308,7 +288,7 @@ async function main() {
   for (const c of result.comparisons) console.log(`\n${renderComparison(c)}`);
   if (!baselines.length) console.log('\n基準値がないため比較しない（bench/baselines/）');
   console.log(`\nJSON: ${outPath}`);
-  const unmeasurable = rows.some(r => r.startFailed || r.harnessError);
+  const unmeasurable = rows.some(unmeasurableTrial) || result.comparisons.some(c => c.error);
   process.exitCode = unmeasurable ? 2 : rows.every(r => r.pass) ? 0 : 1;
 }
 

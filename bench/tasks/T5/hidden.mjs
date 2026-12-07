@@ -24,6 +24,8 @@ t('v1', () => migrate(v1), {schemaVersion: 2, notes: [
 ]});
 t('v0', () => migrate({notes: [{id: 1, title: 'a', tags: 'p,q'}]}), {schemaVersion: 2, notes: [{id: 1, title: 'a', tags: ['p', 'q']}]});
 t('v0empty', () => migrate({}), {schemaVersion: 2, notes: []});
+// 同じタグは最初の1つだけを残す（順序で最初と最後を区別する）。
+t('dupFirst', () => migrate({schemaVersion: 1, notes: [{id: 1, title: 'a', tags: 'a,b,a'}, {id: 2, title: 'b', tags: 'b, a ,b'}]}).notes.map(n => n.tags), [['a', 'b'], ['b', 'a']]);
 const v2 = {schemaVersion: 2, notes: [{id: 1, title: 'a', tags: ['a, b', 'c']}, {id: 2, title: 'b', tags: []}]};
 t('v2', () => migrate(structuredClone(v2)), v2);
 const m = (() => { try { return migrate(v1); } catch { return null; } })();

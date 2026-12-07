@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {baselineOf, baselineProblems, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
 
@@ -199,11 +201,120 @@ test('compareRuns・renderComparison: 条件が一致すれば課題ごとと合
   assert.doesNotMatch(badText, /\| T1 /);
 });
 
-test('baselineProblems: --skip-claude・測れない試行・欠測のある結果を基準値にしない', () => {
+test('baselineProblems: --skip-claude・測れない試行・打ち切られた試行・欠測のある結果を基準値にしない', () => {
   const ok = runOf(cond(), [trial('T1', true, 1, 0.1, 10)], 1);
   assert.deepEqual(baselineProblems(ok), []);
   assert.deepEqual(baselineProblems(runOf(cond({skipClaude: true}), ok.trials, 1)), ['--skip-claudeの結果']);
-  assert.deepEqual(baselineProblems(runOf(cond(), [{...trial('T1', false, 1, 0.1, 10), harnessError: 'x'}], 1)), ['測れなかった試行: T1']);
+  for (const patch of [{harnessError: 'x'}, {startFailed: true}, {judgeError: 'clone失敗'}]) {
+    assert.deepEqual(baselineProblems(runOf(cond(), [{...trial('T1', false, 1, 0.1, 10), ...patch}], 1)), ['測れなかった試行（起動失敗・実行の例外・判定の例外）: T1'], JSON.stringify(patch));
+  }
+  for (const patch of [{timedOut: true}, {isError: true}]) {
+    assert.deepEqual(baselineProblems(runOf(cond(), [trial('T1', true, 1, 0.1, 10), {...trial('T2', false, 1, 0.1, 10), ...patch}], 1)), ['時間切れ・エラー終了の試行: T2'], JSON.stringify(patch));
+  }
   assert.deepEqual(baselineProblems(runOf(cond(), [trial('T1', false, 1, null, 10)], 1)), ['費用・tokenの欠測がある']);
   assert.deepEqual(baselineProblems({}), ['結果のJSONの形ではない']);
+});
+
+test('saveBaselineFile: 名前を検査し、--overwriteは置換えだけ、--allow-incompleteは不完全の保存だけを許し、不完全さを記録する', () => {
+  const d = tempDir('bench-save-');
+  try {
+    const good = path.join(d, 'good.json'), bad = path.join(d, 'bad.json'), dir = path.join(d, 'baselines');
+    fs.writeFileSync(good, JSON.stringify(runOf(cond(), [trial('T1', true, 1, 0.1, 10)], 1)));
+    fs.writeFileSync(bad, JSON.stringify(runOf(cond(), [{...trial('T1', false, 1, 0.1, 10), judgeError: 'x'}], 1)));
+    for (const name of ['', '../x', '.hidden', 'a/b', 'a b', 'x.json/..']) {
+      assert.throws(() => saveBaselineFile({resultPath: good, name, dir}), /基準値の名前は/, name);
+    }
+    assert.throws(() => checkBaselineName(undefined), /基準値の名前は/);
+    assert.equal(fs.existsSync(dir), false, '名前が不正なら何も作らない');
+
+    saveBaselineFile({resultPath: good, name: 'b1', dir, now: 't1'});
+    const first = JSON.parse(fs.readFileSync(path.join(dir, 'b1.json'), 'utf8'));
+    assert.deepEqual([first.schema, first.name, first.savedAt, first.problems], ['asc-bench-baseline/v1', 'b1', 't1', []]);
+    assert.throws(() => saveBaselineFile({resultPath: good, name: 'b1', dir, now: 't2'}), /既にあります（置き換えは--overwrite）/);
+    assert.throws(() => saveBaselineFile({resultPath: good, name: 'b1', dir, allowIncomplete: true, now: 't2'}), /既にあります/, '--allow-incompleteは上書きを許さない');
+    saveBaselineFile({resultPath: good, name: 'b1', dir, overwrite: true, now: 't2'});
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'b1.json'), 'utf8')).savedAt, 't2');
+
+    assert.throws(() => saveBaselineFile({resultPath: bad, name: 'b2', dir, overwrite: true}), /基準値にしない（--allow-incomplete/, '--overwriteは不完全な結果を通さない');
+    assert.equal(fs.existsSync(path.join(dir, 'b2.json')), false);
+    const {problems} = saveBaselineFile({resultPath: bad, name: 'b2', dir, allowIncomplete: true});
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'b2.json'), 'utf8'));
+    assert.deepEqual(saved.problems, problems);
+    assert.equal(saved.problems.length, 1);
+    assert.equal(saved.trials[0].unmeasurable, true, '測れない試行の印を基準値に残す');
+
+    const cmp = compareRuns(saved, runOf(cond(), [trial('T1', true, 2, 0.2, 20)], 2));
+    assert.deepEqual(cmp.baselineIncomplete, problems);
+    assert.match(renderComparison(cmp), /警告：この基準値は不完全なまま保存された（測れなかった試行/);
+    assert.doesNotMatch(renderComparison(compareRuns(first, runOf(cond(), [trial('T1', true, 2, 0.2, 20)], 2))), /警告/);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('compareRuns: 今回に測れない試行があれば差を有効として出さない', () => {
+  const base = baselineOf(runOf(cond(), [trial('T1', true, 30000, 0.2, 100), trial('T2', true, 30000, 0.2, 100)], 60000), 'b', 'now');
+  for (const patch of [{startFailed: true}, {harnessError: 'x'}, {judgeError: 'y'}]) {
+    const c = compareRuns(base, runOf(cond(), [trial('T1', true, 1000, 0.01, 5), {...trial('T2', false, 10, null, null), ...patch}], 2000));
+    assert.equal(c.valid, false, JSON.stringify(patch));
+    assert.deepEqual([c.mismatches, c.unmeasurable, c.tasks, c.total], [[], ['T2'], [], null]);
+    const text = renderComparison(c);
+    assert.match(text, /：無効。今回に測れない試行（T2）があるため、時間・費用・tokenの差を出さない/);
+    assert.doesNotMatch(text, /\| T1 /);
+  }
+});
+
+test('compareRuns・safeCompare: 基準値のschema・形を確かめ、例外でも結果を書く前に落ちない', () => {
+  const cur = runOf(cond(), [trial('T1', true, 1, 0.1, 10)], 1);
+  for (const b of [{}, {schema: 'other/v1', name: 'x', conditions: cond(), trials: []}, {schema: 'asc-bench-baseline/v1', name: 'x', conditions: cond()}, null]) {
+    const c = compareRuns(b, cur);
+    assert.equal(c.valid, false, JSON.stringify(b));
+    assert.equal(c.mismatches[0].field, 'schema');
+    assert.match(renderComparison(c), /：無効。.*\n- schema: /);
+  }
+  const throwing = {schema: 'asc-bench-baseline/v1', name: 'boom', conditions: cond(), get trials() { throw new Error('壊れた基準値'); }};
+  const c = safeCompare(throwing, cur);
+  assert.deepEqual([c.valid, c.error], [false, '壊れた基準値']);
+  assert.match(renderComparison(c), /基準値「boom」との比較：失敗（壊れた基準値）。結果のJSONは保存した/);
+});
+
+const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
+const runCli = (...args) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
+
+test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-ascと--ascの併用、save-baselineの旧--force・名前）', () => {
+  const both = runCli('quick', '--no-asc', '--asc', BENCH_DIR);
+  assert.equal(both.status, 2);
+  assert.match(both.stderr, /--no-asc と --asc は同時に指定できない/);
+  const force = runCli('save-baseline', 'x.json', 'n', '--force');
+  assert.equal(force.status, 2);
+  assert.match(force.stderr, /使い方/);
+  const name = runCli('save-baseline', 'x.json', '../n');
+  assert.equal(name.status, 2);
+  assert.match(name.stderr, /基準値の名前は/);
+});
+
+test('bench/baselines: 保存した基準値は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
+  const dir = path.join(BENCH_DIR, 'baselines');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
+  assert.ok(files.length >= 2, files.join(','));
+  const all = files.map(f => {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(text, /(^|[\s"'=:])\/(Users|home|private|var|tmp|opt|root)\//m, `${f}: 絶対path`);
+    assert.doesNotMatch(text, /[A-Za-z]:\\\\/, `${f}: Windowsの絶対path`);
+    assert.doesNotMatch(text, /sk-ant-|sk-[A-Za-z0-9]{20}|gh[pousr]_[A-Za-z0-9]{20}|xox[abp]-|Bearer /, `${f}: 秘密らしい値`);
+    const b = JSON.parse(text);
+    assert.equal(b.schema, 'asc-bench-baseline/v1', f);
+    assert.equal(b.name, f.replace(/\.json$/, ''), f);
+    assert.deepEqual(b.problems, [], `${f}: 不完全な基準値をcommitしない`);
+    for (const n of [...b.conditions.env.inherited, ...b.conditions.env.passedToTrial]) assert.match(n, /^[A-Z0-9_]+$/, `${f}: envは名前だけ`);
+    assert.deepEqual(b.conditions.hashes, benchHashes(BENCH_DIR, Object.keys(b.conditions.hashes.tasks)), `${f}: 今の課題・初期コードと一致しない（測り直す）`);
+    assert.deepEqual(Object.keys(b.conditions.hashes.tasks), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
+    assert.equal(b.conditions.asc.dirty === true, false, `${f}: 未commitのASCで測った基準値はcommitしない`);
+    return b;
+  });
+  for (const a of all) {
+    for (const b of all) {
+      const c = compareRuns(a, {...b, schema: 'asc-bench-quick/v2'});
+      assert.deepEqual(c.mismatches, [], `${a.name}↔${b.name}: ${JSON.stringify(c.mismatches)}`);
+      assert.equal(c.valid, true);
+    }
+  }
 });
