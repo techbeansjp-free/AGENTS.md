@@ -1,12 +1,13 @@
 {
  "schema": "asc-bench-baseline/v1",
  "name": "no-asc",
- "savedAt": "2026-12-07T08:32:48.501Z",
+ "savedAt": "2026-12-07T08:56:01.606Z",
  "source": {
   "schema": "asc-bench-quick/v2",
-  "startedAt": "2026-12-07T08:31:52.779Z"
+  "startedAt": "2026-12-07T08:55:11.243Z"
  },
- "runWallMs": 43341,
+ "problems": [],
+ "runWallMs": 45586,
  "conditions": {
   "benchmark": "quick",
   "model": "sonnet",
@@ -89,7 +90,7 @@
     "T5": {
      "prompt": "57a92155f639161de7c0e7a5daebfbc4d3d4cbd5892a5841f776903f3d08fd4a",
      "files": "b391e7f4ebaafd2a1596b44e5c11a8a62ce7a97990fb83a66ab2999d35432838",
-     "hidden": "837addda752c00d21fb9989d6238d84babddb28913eb4667e5307c9d2aecf155"
+     "hidden": "5e8a3bd4a7244337c1838913bb2d5df704e80c7ab4f90544c1c7049f839a42fd"
     },
     "T6": {
      "prompt": "6d05c8cd117c94c56e75a2f1f1905ad959c7fcd2083b975bdd8015fb80ccb5b7",
@@ -106,9 +107,9 @@
  "totals": {
   "trials": 6,
   "passed": 4,
-  "costUsd": 0.453,
-  "tokens": 557292,
-  "outputTokens": 9599,
+  "costUsd": 0.4537,
+  "tokens": 557285,
+  "outputTokens": 9576,
   "unmeasured": {
    "cost": 0,
    "tokens": 0
@@ -117,7 +118,7 @@
    "cost": false,
    "tokens": false
   },
-  "wallMsMedian": 16477.5,
+  "wallMsMedian": 17056.5,
   "rateLimitWaitMs": 0
  },
  "trials": [
@@ -125,39 +126,45 @@
    "task": "T1",
    "pass": true,
    "reasons": [],
-   "wallMs": 14791,
-   "costUsd": 0.0664706,
+   "wallMs": 16247,
+   "costUsd": 0.0671124,
    "tokens": {
     "input": 8,
-    "output": 1082,
-    "cacheRead": 77466,
-    "cacheCreation": 11972,
-    "total": 90528
+    "output": 1133,
+    "cacheRead": 77504,
+    "cacheCreation": 12004,
+    "total": 90649
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T2",
    "pass": true,
    "reasons": [],
-   "wallMs": 15625,
-   "costUsd": 0.06648509999999999,
+   "wallMs": 15522,
+   "costUsd": 0.06582,
    "tokens": {
     "input": 8,
-    "output": 1085,
-    "cacheRead": 77511,
-    "cacheCreation": 11967,
-    "total": 90571
+    "output": 1026,
+    "cacheRead": 77520,
+    "cacheCreation": 11948,
+    "total": 90502
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T3",
@@ -165,20 +172,23 @@
    "reasons": [
     "受入test不合格"
    ],
-   "wallMs": 13900,
-   "costUsd": 0.0662858,
+   "wallMs": 16376,
+   "costUsd": 0.06791849999999999,
    "tokens": {
     "input": 8,
-    "output": 995,
-    "cacheRead": 77718,
-    "cacheCreation": 12137,
-    "total": 90858
+    "output": 1158,
+    "cacheRead": 77785,
+    "cacheCreation": 12136,
+    "total": 91087
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T4",
@@ -186,58 +196,67 @@
    "reasons": [
     "受入test不合格"
    ],
-   "wallMs": 17330,
-   "costUsd": 0.07497300000000001,
+   "wallMs": 17737,
+   "costUsd": 0.0750847,
    "tokens": {
     "input": 8,
-    "output": 1622,
-    "cacheRead": 78130,
-    "cacheCreation": 12731,
-    "total": 92491
+    "output": 1606,
+    "cacheRead": 78167,
+    "cacheCreation": 12798,
+    "total": 92579
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T5",
    "pass": true,
    "reasons": [],
-   "wallMs": 22321,
-   "costUsd": 0.0884533,
+   "wallMs": 20285,
+   "costUsd": 0.08697850000000001,
    "tokens": {
     "input": 8,
-    "output": 2304,
-    "cacheRead": 80013,
-    "cacheCreation": 14349,
-    "total": 96674
+    "output": 2098,
+    "cacheRead": 79545,
+    "cacheCreation": 14507,
+    "total": 96158
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T6",
    "pass": true,
    "reasons": [],
-   "wallMs": 22880,
-   "costUsd": 0.09031180000000001,
+   "wallMs": 23928,
+   "costUsd": 0.09074580000000002,
    "tokens": {
     "input": 8,
-    "output": 2511,
-    "cacheRead": 79338,
-    "cacheCreation": 14313,
-    "total": 96170
+    "output": 2555,
+    "cacheRead": 79438,
+    "cacheCreation": 14309,
+    "total": 96310
    },
    "numTurns": 4,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   }
  ]
 }

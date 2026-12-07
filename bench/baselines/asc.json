@@ -1,12 +1,13 @@
 {
  "schema": "asc-bench-baseline/v1",
  "name": "asc",
- "savedAt": "2026-12-07T08:32:48.270Z",
+ "savedAt": "2026-12-07T08:56:01.392Z",
  "source": {
   "schema": "asc-bench-quick/v2",
-  "startedAt": "2026-12-07T08:29:43.426Z"
+  "startedAt": "2026-12-07T08:52:51.974Z"
  },
- "runWallMs": 120408,
+ "problems": [],
+ "runWallMs": 132487,
  "conditions": {
   "benchmark": "quick",
   "model": "sonnet",
@@ -17,7 +18,7 @@
   "claudeVersion": "2.1.336 (Claude Code)",
   "asc": {
    "enabled": true,
-   "commit": "0eacec19121ec18a23e6f54ef409be475d2b024e",
+   "commit": "eec825b8d54cba63f022bc46ae9cd1bfd5801b44",
    "dirty": false,
    "uncommittedHash": null,
    "templateHash": "07cd0623beeac688692f2f1b836e2de83ed9ffb5e09ca129a225971c6b9bdd5e"
@@ -89,7 +90,7 @@
     "T5": {
      "prompt": "57a92155f639161de7c0e7a5daebfbc4d3d4cbd5892a5841f776903f3d08fd4a",
      "files": "b391e7f4ebaafd2a1596b44e5c11a8a62ce7a97990fb83a66ab2999d35432838",
-     "hidden": "837addda752c00d21fb9989d6238d84babddb28913eb4667e5307c9d2aecf155"
+     "hidden": "5e8a3bd4a7244337c1838913bb2d5df704e80c7ab4f90544c1c7049f839a42fd"
     },
     "T6": {
      "prompt": "6d05c8cd117c94c56e75a2f1f1905ad959c7fcd2083b975bdd8015fb80ccb5b7",
@@ -106,9 +107,9 @@
  "totals": {
   "trials": 6,
   "passed": 6,
-  "costUsd": 1.5232,
-  "tokens": 2499588,
-  "outputTokens": 33927,
+  "costUsd": 1.6081,
+  "tokens": 3053526,
+  "outputTokens": 33419,
   "unmeasured": {
    "cost": 0,
    "tokens": 0
@@ -117,7 +118,7 @@
    "cost": false,
    "tokens": false
   },
-  "wallMsMedian": 70602.5,
+  "wallMsMedian": 80502,
   "rateLimitWaitMs": 0
  },
  "trials": [
@@ -125,115 +126,133 @@
    "task": "T1",
    "pass": true,
    "reasons": [],
-   "wallMs": 30895,
-   "costUsd": 0.16942510000000002,
+   "wallMs": 29950,
+   "costUsd": 0.1739718,
    "tokens": {
     "input": 16,
-    "output": 2030,
-    "cacheRead": 258411,
-    "cacheCreation": 30813,
-    "total": 291270
+    "output": 1998,
+    "cacheRead": 261558,
+    "cacheCreation": 31951,
+    "total": 295523
    },
    "numTurns": 9,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T2",
    "pass": true,
    "reasons": [],
-   "wallMs": 32176,
-   "costUsd": 0.16930450000000002,
+   "wallMs": 28563,
+   "costUsd": 0.16229210000000002,
    "tokens": {
-    "input": 16,
-    "output": 2039,
-    "cacheRead": 257105,
-    "cacheCreation": 30793,
-    "total": 289953
+    "input": 14,
+    "output": 1813,
+    "cacheRead": 217941,
+    "cacheCreation": 30585,
+    "total": 250353
    },
    "numTurns": 8,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T3",
    "pass": true,
    "reasons": [],
-   "wallMs": 65933,
-   "costUsd": 0.2809484,
+   "wallMs": 119034,
+   "costUsd": 0.3124370999999999,
    "tokens": {
-    "input": 28,
-    "output": 6069,
-    "cacheRead": 406409,
-    "cacheCreation": 48748,
-    "total": 461254
+    "input": 32,
+    "output": 5770,
+    "cacheRead": 670371,
+    "cacheCreation": 46909,
+    "total": 723082
    },
-   "numTurns": 11,
+   "numTurns": 17,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T4",
    "pass": true,
    "reasons": [],
-   "wallMs": 85427,
-   "costUsd": 0.3118,
+   "wallMs": 89800,
+   "costUsd": 0.3315832,
    "tokens": {
-    "input": 30,
-    "output": 8681,
-    "cacheRead": 464215,
-    "cacheCreation": 47476,
-    "total": 520402
+    "input": 40,
+    "output": 8287,
+    "cacheRead": 581527,
+    "cacheCreation": 52200,
+    "total": 642054
    },
-   "numTurns": 12,
+   "numTurns": 15,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T5",
    "pass": true,
    "reasons": [],
-   "wallMs": 77349,
-   "costUsd": 0.3008899,
+   "wallMs": 74203,
+   "costUsd": 0.30336450000000004,
    "tokens": {
-    "input": 28,
-    "output": 7649,
-    "cacheRead": 401914,
-    "cacheCreation": 49031,
-    "total": 458622
+    "input": 34,
+    "output": 6810,
+    "cacheRead": 475680,
+    "cacheCreation": 50980,
+    "total": 533504
    },
-   "numTurns": 11,
+   "numTurns": 12,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   },
   {
    "task": "T6",
    "pass": true,
    "reasons": [],
-   "wallMs": 75272,
-   "costUsd": 0.29083339999999996,
+   "wallMs": 86801,
+   "costUsd": 0.3244019,
    "tokens": {
-    "input": 28,
-    "output": 7459,
-    "cacheRead": 424624,
-    "cacheCreation": 45976,
-    "total": 478087
+    "input": 34,
+    "output": 8741,
+    "cacheRead": 552139,
+    "cacheCreation": 48096,
+    "total": 609010
    },
-   "numTurns": 11,
+   "numTurns": 15,
    "models": [
     "claude-sonnet-5-5"
    ],
-   "rateLimitWaitMs": 0
+   "rateLimitWaitMs": 0,
+   "unmeasurable": false,
+   "timedOut": false,
+   "isError": false
   }
  ]
 }

@@ -55,8 +55,8 @@ Quickは、保存した基準値ごとに、条件が一致するかを機械で
 
 | file | ASC | 実測 |
 | --- | --- | --- |
-| `baselines/asc.json` | あり（0eacec191、未commitの変更なし） | 6/6合格、全体120秒、1.523 USD、2,499,588 token |
-| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体43秒、0.453 USD、557,292 token |
+| `baselines/asc.json` | あり（eec825b8d、未commitの変更なし） | 6/6合格、全体132秒、1.608 USD、3,053,526 token |
+| `baselines/no-asc.json` | なし | 4/6合格（T3・T4は受入test不合格）、全体46秒、0.454 USD、557,285 token |
 
 どちらも2026-12-07、Claude Code 2.1.336、`--model sonnet`（観測したmodel IDは1種類）、4並列、1試行の予算1 USD・時間の上限600秒、macOS（darwin x64）、Node.js 20で、各1回だけ測った。1回の値なので、ばらつきは分からない（中央値での比較はStandardで行う）。
 
