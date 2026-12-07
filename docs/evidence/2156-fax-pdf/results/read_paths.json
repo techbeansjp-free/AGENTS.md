@@ -1,0 +1,322 @@
+[
+ {
+  "trial_id": "order_clean-A-2",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.5E07FR/document.pdf (213.3KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_clean-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.lBoLRw/document.pdf (100.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_fax-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.bK1JO0/document.pdf (50.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_clean-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.6ujzKD/document.pdf (100.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_clean-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.axqPUD/document.pdf (100.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_fax-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.fmGbFR/document.pdf (50.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_fax-A-4",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.XsPGJa/document.pdf (129.2KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_fax-A-3",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.FI1eD0/document.pdf (129.2KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_fax-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.HHHiM8/document.pdf (50.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_fax-A-3",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.VRs3hV/document.pdf (50.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_clean-A-1",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.N3hwBe/document.pdf (100.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_clean-A-1",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.i5CoVy/document.pdf (213.3KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_fax-A-1",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.0Rfpz0/document.pdf (129.2KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_clean-A-5",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.5zTTrY/document.pdf (213.3KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_fax-A-5",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.7YLrS4/document.pdf (129.2KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_clean-A-4",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.yxwO2j/document.pdf (100.4KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_fax-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.AqJRtN/document.pdf (129.2KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_clean-A-3",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.JLM6cd/document.pdf (213.3KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "invoice_fax-A-2",
+  "reads": [
+   {
+    "pages": null,
+    "error": false,
+    "result_head": "PDF file read: <trials>/t.Z1QoQz/document.pdf (50.9KB) "
+   }
+  ],
+  "read_with_pages": 0,
+  "read_with_pages_error": 0,
+  "read_without_pages": 1,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ },
+ {
+  "trial_id": "order_clean-A-4",
+  "reads": [
+   {
+    "pages": "1-5",
+    "error": false,
+    "result_head": "PDF pages extracted: 3 page(s) from <trials>/t.sX4lU3/document.pdf (213.3KB)   "
+   }
+  ],
+  "read_with_pages": 1,
+  "read_with_pages_error": 0,
+  "read_without_pages": 0,
+  "bash_n": 0,
+  "bash_poppler": [],
+  "bash_python": []
+ }
+]

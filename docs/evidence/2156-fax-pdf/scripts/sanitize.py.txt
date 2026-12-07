@@ -1,0 +1,52 @@
+"""#2156 FAX: replace environment-specific paths and the user name in the published records.
+
+usage: python3 -I -B sanitize.py.txt <results-dir> <home> <config-dir-name> <claude-tmp> <scratch> <base> <user>
+Rewrites every text file under <results-dir> in place. Order: longest first.
+  <home>/<config-dir-name>  -> ~/.claude-<config>
+  <scratch>                 -> <scratch>
+  <claude-tmp> (+ /private) -> <claude-tmp>
+  <base>/trials             -> <trials>
+  <base>                    -> <base>
+  <home>                    -> ~
+  claude-<uid digits>       -> claude-<uid>
+  <user>                    -> <user>
+  -Users-... (Claude Code's per-project directory names, e.g. in an `ls` of $TMPDIR) -> -<home-project>
+  /var/folders/...          -> <var-tmp>
+  "signature": "<base64>"   -> "signature": "<omitted>" (opaque thinking signatures)
+"""
+import re
+import sys
+from pathlib import Path
+
+res, home, cfg, ctmp, scratch, base, user = sys.argv[1:8]
+uid = re.search(r"claude-(\d+)", ctmp).group(1)
+pairs = [
+    (f"{home}/{cfg}", "~/.claude-<config>"),
+    (scratch, "<scratch>"),
+    ("/private" + ctmp if not ctmp.startswith("/private") else ctmp, "<claude-tmp>"),
+    (ctmp.removeprefix("/private"), "<claude-tmp>"),
+    ("/private" + base + "/trials" if not base.startswith("/private") else base + "/trials", "<trials>"),
+    (base.removeprefix("/private") + "/trials", "<trials>"),
+    ("/private" + base if not base.startswith("/private") else base, "<base>"),
+    (base.removeprefix("/private"), "<base>"),
+    (home, "~"),
+    (cfg, ".claude-<config>"),
+    (f"claude-{uid}", "claude-<uid>"),
+    (user, "<user>"),
+]
+pairs.sort(key=lambda p: -len(p[0]))
+n = 0
+for p in sorted(Path(res).rglob("*")):
+    if not p.is_file():
+        continue
+    t = p.read_text()
+    u = t
+    for a, b in pairs:
+        u = u.replace(a, b)
+    u = re.sub(r"-Users-[A-Za-z0-9._<>-]+", "-<home-project>", u)
+    u = re.sub(r"/var/folders/[A-Za-z0-9_/.+-]+", "<var-tmp>", u)
+    u = re.sub(r'"signature": "[A-Za-z0-9+/=]+"', '"signature": "<omitted>"', u)
+    if u != t:
+        p.write_text(u)
+        n += 1
+print(f"rewrote {n} files")
