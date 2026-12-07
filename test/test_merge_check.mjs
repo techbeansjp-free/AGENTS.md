@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40),MB='e'.repeat(40);
 const GRANT='2026-11-27T10:00:00+09:00';
@@ -268,10 +268,97 @@ test('closing keywords and linked Issues are listed, not judged',()=>{
 test('after merge the state, merge commit, HEAD and base are read back',()=>{
  const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};
  const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
- assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass']]);
+ assert.equal(result.passed,true);assert.deepEqual(result.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['merged','pass'],['mergeTree','pass'],['mergeCommitOnBase','pass'],['issues','info']]);
  w.commitInfo[HEAD]={commit:{tree:{sha:'t2'}}};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeTree'),'info');
  w.compare={};assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeCommitOnBase'),'fail');
  const open=world();assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(open)}),'merged'),'fail');
+});
+
+// #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
+test('after merge the bound Issues\' states and the open related Issues are listed, never failing the check',()=>{
+ const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)});
+ const w=merged();w.pr.body='Closes #3\nRelates to #4, #5 and #6 (`#8`)\n```\nRelates to #9\n```';w.commits.push({sha:MAIN,commit:{message:'fix: y\n\nfixes #10'}});
+ w.pr.closingIssuesReferences={totalCount:2,nodes:[{number:3,repository:{nameWithOwner:REPO}},{number:11,repository:{nameWithOwner:REPO}}]};
+ Object.assign(w.issues,{3:{state:'closed',state_reason:'completed'},10:{state:'open'},4:{state:'open'},5:{state:'closed'},6:{state:'open',pull_request:{}}});
+ const result=after(w),issues=result.items.find(i=>i.name==='issues');
+ assert.equal(result.passed,true);assert.equal(issues.status,'info');
+ assert.deepEqual(issues.closing.map(e=>[e.issue,e.via,e.state]),[['o/r#3',['body','linked'],'closed'],['o/r#10',['commit'],'open'],['o/r#11',['linked'],'unreadable']]);
+ assert.deepEqual(issues.related.map(e=>[e.issue,e.state]),[['o/r#4','open']]);
+ assert.match(issues.detail,/still open \[o\/r#10\], unreadable \[o\/r#11\]/);assert.match(issues.detail,/完了の基準の照合/);
+ // A failed read of the commits or the links is unreadable, not absent, and still does not fail the check.
+ const u=merged();u.pr.body='';u.pr.closingIssuesReferences={totalCount:2,nodes:[]};u.fail=args=>args[1].startsWith(`repos/${REPO}/pulls/7/commits`);
+ const r2=after(u),i2=r2.items.find(i=>i.name==='issues');
+ assert.equal(r2.passed,true);assert.equal(i2.unreadable.length,2);assert.match(i2.detail,/unreadable/);
+ const none=merged();none.pr.body='';assert.match(after(none).items.find(i=>i.name==='issues').detail,/^no Issue/);
+ assert.deepEqual(bodyReferences('see a/b#2, https://github.com/q/w/issues/10 and x&#3; `#4`','o/r'),['a/b#2','q/w#10']);
+});
+
+// #2173 review: one limit over the bound Issues and the body's references, PRs counted apart, comments and indented code skipped.
+test('after merge the Issue reads are capped at 30, PRs are counted apart and not_planned is named',()=>{
+ const merged=()=>{const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};return w;};
+ const issueReads=log=>log.filter(a=>/^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(a[1])).length;
+ const run=(w,log=[])=>({log,issues:mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w,log)}).items.find(i=>i.name==='issues')});
+ // 35 Issues bound by links and 3 body references: 30 bound ones are read, the other 5 and the body's 3 are notRead.
+ const many=merged();many.pr.body='Relates to #300, #301 and #302';
+ many.pr.closingIssuesReferences={totalCount:35,nodes:Array.from({length:35},(_,i)=>({number:200+i,repository:{nameWithOwner:REPO}}))};
+ for(let i=0;i<35;i++)many.issues[200+i]={state:'closed',state_reason:'completed'};
+ const capped=run(many);
+ assert.equal(issueReads(capped.log),30);assert.equal(capped.issues.closing.length,30);
+ assert.deepEqual(capped.issues.notRead,['o/r#230','o/r#231','o/r#232','o/r#233','o/r#234','o/r#300','o/r#301','o/r#302']);
+ assert.match(capped.issues.detail,/8 more reference\(s\) not read \(limit 30\)/);assert.match(capped.issues.detail,/完了の基準の照合/);
+ // A keyword that names a PR, the PR itself, another repository's Issue, not_planned, and a body PR that is open.
+ const w=merged();w.pr.body='Closes #7\nCloses #6\nFixes a/b#2\nFixes #3\nRelates to #8 and #9';
+ Object.assign(w.issues,{6:{state:'closed',pull_request:{}},2:{state:'closed',state_reason:'completed'},3:{state:'closed',state_reason:'not_planned'},8:{state:'open',pull_request:{}},9:{state:'closed',state_reason:'not_planned'}});
+ const mixed=run(w);
+ assert.deepEqual(mixed.issues.closing.map(e=>[e.issue,e.state]),[['o/r#6','pull-request'],['a/b#2','closed'],['o/r#3','closed']]);
+ assert(mixed.log.some(a=>a[1]==='repos/a/b/issues/2'));assert(!mixed.log.some(a=>a[1]==='repos/o/r/issues/7'));
+ assert.match(mixed.issues.detail,/closed 2 \(not planned \[o\/r#3\]\), still open \[\], unreadable \[\], pull requests \(a keyword does not close them\) \[o\/r#6\]/);
+ assert.match(mixed.issues.detail,/1 \(not planned \[o\/r#9\]\) other reference\(s\) in the body are closed Issues/);
+ assert.match(mixed.issues.detail,/pull requests referred to in the body \[o\/r#8\]/);assert.deepEqual(mixed.issues.pullRequests.map(e=>e.issue),['o/r#8']);
+ assert.deepEqual(mixed.issues.related,[]);
+ // An open PR in the body is not counted as closed.
+ const pw=merged();pw.pr.body='Relates to #8';pw.issues[8]={state:'open',pull_request:{}};assert.doesNotMatch(run(pw).issues.detail,/closed/);
+ // A body reference whose read fails is related and unreadable, never closed.
+ const f=merged();f.pr.body='Relates to #4';f.fail=args=>args[1]==='repos/o/r/issues/4';
+ // A bound Issue that alone is unreadable still gets the instruction to check it by hand.
+ const u=merged();u.pr.body='Closes #3';u.fail=args=>args[1]==='repos/o/r/issues/3';
+ const lone=run(u);assert.deepEqual(lone.issues.closing.map(e=>e.state),['unreadable']);assert.match(lone.issues.detail,/unreadable \[o\/r#3\]/);assert.match(lone.issues.detail,/完了の基準の照合/);
+ const failed=run(f);assert.deepEqual(failed.issues.related.map(e=>[e.issue,e.state]),[['o/r#4','unreadable']]);assert.doesNotMatch(failed.issues.detail,/closed Issues/);
+ // CodeRabbit on #2175: a `<!--` inside inline code starts no comment; fences close only on the same character and length; multi-backtick spans.
+ assert.deepEqual(bodyReferences('`<!--`\nRelates to #43','o/r'),['o/r#43']);
+ assert.deepEqual(bodyReferences('~~~\nexample\n~~~`\nRelates to #42\n~~~\nRelates to #43','o/r'),['o/r#43']);
+ assert.deepEqual(bodyReferences('````\n```\n#5\n```\n#6\n````\n#7','o/r'),['o/r#7']);
+ assert.deepEqual(bodyReferences('例: ``#4`` and `#5` and ``a ` #6`` then #7','o/r'),['o/r#7']);
+ assert.deepEqual(bodyReferences('```js\n#8\n','o/r'),[]);
+ assert.deepEqual(bodyReferences('<!-- a ` b -->\n#5 `x`','o/r'),['o/r#5']);
+ // A keyword only in the merge (squash) commit message is bound too.
+ const sq=merged();sq.pr.body='no keyword';sq.commitInfo[MERGE]={commit:{tree:{sha:'t1'},message:'Squash (#7)\n\nFixes #42'}};sq.issues[42]={state:'closed',state_reason:'completed'};
+ assert.deepEqual(run(sq).issues.closing.map(e=>[e.issue,e.via.join(),e.state]),[['o/r#42','merge-commit','closed']]);
+ const mf=merged();mf.pr.body='Relates to #4';mf.issues[4]={state:'open'};mf.fail=args=>args[1]===`repos/o/r/commits/${MERGE}`;
+ const mfi=run(mf).issues;assert.equal(mfi.status,'info');assert(mfi.unreadable.some(u=>u.startsWith('merge commit message:')));assert.match(mfi.detail,/unreadable: merge commit message/);
+ assert.deepEqual(bodyReferences('see #1\n<!-- e.g. #2 -->\n<!--\n#3\n-->\n\n    #4\n\n    #5\ntext #6\n    #7\n<!-- #8','o/r'),['o/r#1','o/r#6','o/r#7']);
+});
+
+test('the CLI keeps exit 0 after merge when the Issue reads fail',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const pr={state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE},isDraft:false,headRefOid:HEAD,baseRefName:'main',mergeStateStatus:'UNKNOWN',body:'Closes #3\nRelates to #4',
+  closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}};
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+const route=process.argv[3]??'';
+const out=d=>process.stdout.write(JSON.stringify(d));
+if(route==='graphql')out({data:{repository:{pullRequest:${JSON.stringify(pr)}}}});
+else if(/^repos\\/o\\/r\\/commits\\/\\w+$/.test(route))out({commit:{tree:{sha:'t1'}}});
+else if(route.startsWith('repos/o/r/compare/'))out({status:'ahead'});
+else{process.stderr.write('HTTP 502');process.exit(1);}
+`,{mode:0o755});
+ const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--after-merge'],{encoding:'utf8',env});
+ assert.equal(exec.status,0,exec.stdout+exec.stderr);
+ const issues=JSON.parse(exec.stdout).items.find(i=>i.name==='issues');
+ assert.equal(issues.status,'info');assert.deepEqual(issues.closing.map(e=>e.state),['unreadable']);assert.deepEqual(issues.related.map(e=>e.state),['unreadable']);
 });
 
 test('invalid input is rejected before any gh call',()=>{
@@ -308,6 +395,10 @@ test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
  assert(grant.includes('出力はmergeの許可ではない'));
  assert(grant.includes('`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし'));
  assert(post.includes('merge-check --after-merge'));
+ assert(post.includes('`merge-check --after-merge`の`issues`項目'));
+ // #2173 review: the 30-read limit, rereading unreadable/notRead by hand, and not_planned are stated in the procedure and the help.
+ assert(post.includes('`unreadable`・`notRead`は閉じた・無いと扱わず手で読み直す'));assert(post.includes('`not_planned`は完了を意味しない'));
+ assert.match(help,/本文の参照と合わせて30件まで読み、超過分はnotReadに示す/);assert.match(help,/pull requestsとして別に示す/);
 });
 
 // CodeRabbit on PR #2015: each case below must stay fail-closed or accept a valid input.
