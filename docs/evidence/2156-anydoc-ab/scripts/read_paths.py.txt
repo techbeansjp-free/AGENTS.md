@@ -1,0 +1,53 @@
+"""#2156 stage 4: classify how arm A read the PDF (PREREG-poppler.md "Aの読取り経路の数え方").
+
+usage: python3 -I read_paths.py.txt <results-dir>
+Reads <results-dir>/trials.jsonl and raw/<trial>.events.jsonl; prints one JSON line per PDF A trial
+and writes <results-dir>/read_paths.json.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+POPPLER = re.compile(r"\b(pdftotext|pdftoppm|pdfinfo|pdfimages|pdftocairo)\b")
+
+res = Path(sys.argv[1])
+out = []
+for line in (res / "trials.jsonl").read_text().splitlines():
+    r = json.loads(line)
+    if r["arm"] != "A" or not r["task"].startswith("pdf"):
+        continue
+    uses, results = [], {}
+    for l in (res / "raw" / f"{r['trial_id']}.events.jsonl").read_text().splitlines():
+        e = json.loads(l)
+        m = e.get("message")
+        content = m.get("content") if isinstance(m, dict) else None
+        if not isinstance(content, list):
+            continue
+        for c in content:
+            if c.get("type") == "tool_use":
+                uses.append(c)
+            elif c.get("type") == "tool_result":
+                txt = c.get("content")
+                if isinstance(txt, list):
+                    txt = " ".join(x.get("text", "") for x in txt if isinstance(x, dict))
+                results[c.get("tool_use_id")] = (bool(c.get("is_error")), str(txt or "")[:200])
+    reads, bash = [], []
+    for u in uses:
+        i = u.get("input", {})
+        if u["name"] == "Read" and str(i.get("file_path", "")).endswith(".pdf"):
+            err, txt = results.get(u["id"], (None, ""))
+            reads.append({"pages": i.get("pages"), "error": err, "result_head": txt[:120]})
+        elif u["name"] == "Bash":
+            bash.append(i.get("command", ""))
+    out.append({
+        "trial_id": r["trial_id"], "reads": reads,
+        "read_with_pages": sum(1 for x in reads if x["pages"]),
+        "read_with_pages_error": sum(1 for x in reads if x["pages"] and x["error"]),
+        "read_without_pages": sum(1 for x in reads if not x["pages"]),
+        "bash_n": len(bash),
+        "bash_poppler": [c for c in bash if POPPLER.search(c)],
+        "bash_python": [c[:200] for c in bash if re.search(r"\bpython3?\b", c)],
+    })
+    print(json.dumps({k: v for k, v in out[-1].items() if k != "reads"}, ensure_ascii=False)[:400])
+(res / "read_paths.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
