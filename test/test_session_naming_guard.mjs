@@ -56,7 +56,7 @@ test('the reason says how to rewrite and go on: host-session first, else the nam
  // The rewrites the reason gives pass.
  for(const c of ["claude -p -n '自動: #1 協議' x","claude -p --resume id -n '済: 自動: #1 協議' --model haiku --max-turns 1 --tools ''",'claude -p --no-session-persistence x','codex exec --ephemeral x'])assert.equal(decide(c),null,c);
 });
-test('ASC_SESSION_NAMING_DENY=0 turns it off; other tools, non-strings and errors give no decision',()=>{
+test('0, off, false and no keep it off; other tools, non-strings and errors give no decision',()=>{
  for(const v of ['0','off','false','no','OFF'])assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:v}),null,v);
  assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:'1'})?.decision,'deny');
  assert.equal(sessionNamingDecision({tool_name:'Edit',tool_input:{command:'claude -p x'}}),null);
