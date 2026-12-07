@@ -181,7 +181,6 @@ function pendingFiles(worktree,unread){
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();
  const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','-U0','HEAD']));
  const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
- unread.push(...others.slice(MAX_READ_FILES));
  for(const p of others.slice(0,MAX_READ_FILES)){
   // Not read: the gate is normal anyway, and risk-check after the commit reads it from the diff; the path is shown.
   try{
@@ -190,6 +189,8 @@ function pendingFiles(worktree,unread){
    files.push({path:p,addedLines:b.toString('utf8').split('\n'),removedLines:[]});
   }catch{unread.push(p);}
  }
+ // Over the count limit last, so the listed paths show the files that were skipped for what they are first.
+ unread.push(...others.slice(MAX_READ_FILES));
  return files;
 }
 

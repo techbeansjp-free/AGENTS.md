@@ -305,6 +305,16 @@ test('riskCheck: authorization rules reach an uncommitted change (tracked or unt
   const u=riskCheck(r.dir,'main').uncommitted;
   assert.deepEqual(u.listed,['?? blob.bin','?? notes/a/HANDOFF.md']);assert.deepEqual(u.notReadForAuthorization,['blob.bin']);assert.equal(u.notReadCount,1);
  });
+ // Every reason a file is not read is named: a symlink (not a regular file), over 1 MiB, over the count limit (200);
+ // the files skipped for what they are come before the ones over the count limit.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  fs.symlinkSync('src/util.mjs',path.join(r.dir,'a-link'));fs.writeFileSync(path.join(r.dir,'a-big.txt'),'x'.repeat(1024*1024+1));
+  for(let i=0;i<205;i++)r.put(`many/f${String(i).padStart(3,'0')}.txt`,'x\n');
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.equal(u.count,207);assert.equal(u.notReadCount,2+7);
+  assert.deepEqual(u.notReadForAuthorization.slice(0,2),['a-big.txt','a-link']);
+  assert.deepEqual(u.notReadForAuthorization.slice(2),['many/f198.txt','many/f199.txt','many/f200.txt','many/f201.txt','many/f202.txt','many/f203.txt','many/f204.txt']);
+ });
  // A clean change without authorization still gets nothing.
  withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{r.put('scratch.txt','x\n');assert.equal(riskCheck(r.dir,'main').authorization,undefined);});
 });
