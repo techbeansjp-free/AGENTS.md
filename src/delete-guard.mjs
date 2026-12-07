@@ -36,8 +36,8 @@ const PLAIN=new Set(['rm','rmdir','mkdir','ls','echo','cd','pushd','popd','pwd',
 function plainCommand(command){
  // A function definition (name() …) can replace a listed command.
  if(/[\w:.[-]\s*\(\s*\)/.test(command))return false;
- // IFS splits an unquoted value elsewhere; {NAME}> and (( )) assign a variable.
- if(/\bIFS=|\{[A-Za-z_]\w*\}\s*[<>]|\(\(/.test(command))return false;
+ // IFS splits an unquoted value elsewhere; {NAME}>, (( )), $(( )), $[ ] and ${...=...} can assign a variable.
+ if(/\bIFS=|\{[A-Za-z_]\w*\}\s*[<>]|\(\(|\$\[|\$\{[^}]*=/.test(command))return false;
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;
   if(cmd.redirs.some(r=>r.heredoc!==undefined||r.op==='<<<'))return false;

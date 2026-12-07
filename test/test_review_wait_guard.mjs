@@ -131,6 +131,7 @@ test('hook: the decision reaches the output through toolDecision and preToolUse'
  assert.equal(toolDecision(input,{env:{ASC_REVIEW_WAIT:'1'}}).decision,'deny');
  const out=JSON.parse(preToolUse(input,{decision:{env:{ASC_REVIEW_WAIT:'1'}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
+ assert.match(out.hookSpecificOutput.permissionDecisionReason,/設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え/);
  assert.equal(preToolUse(agent('x',{},'Agent','Explore')),'');
 });
 
