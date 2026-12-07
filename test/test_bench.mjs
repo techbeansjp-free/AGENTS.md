@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {spawn, spawnSync} from 'node:child_process';
+import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
+import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
+import {sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
@@ -410,9 +412,9 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   const name = runCli('save-baseline', 'x.json', '../n');
   assert.equal(name.status, 2);
   assert.match(name.stderr, /基準値の名前は/);
-  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6 から重複なく選ぶ/],
+  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,T2d,T3d から重複なく選ぶ/],
     [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
-    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
+    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--seed', '1'], /不明な引数: --seed/], [['standard', '--tasks', 'T1', '--seed', '1'], /--seed は派生課題/], [['standard', '--tasks', 'T2d', '--seed', '-1'], /--seed は0〜/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
     const r = runCli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, re, args.join(' '));
@@ -810,4 +812,146 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
     }
     fs.rmSync(d, {recursive: true, force: true});
   }
+});
+
+// ---- 派生課題（#2183） ----
+// 模範解答・素朴な実装は、ここで派生課題の値（params）から作る（benchのfileには解答を置かない）。
+const t3Admin = {role: "user.role === 'admin'", roles: "user.roles?.includes('admin')", isAdmin: 'user.isAdmin === true'};
+function t3Impl(p, kind) {
+  const {fn, resource: v, owner, idField: idf, admin, shape, list, key, level} = p;
+  const sig = shape === 'expiry' ? `user, ${v}, now` : `user, ${v}`;
+  const L = `(Array.isArray(${v}.${list}) ? ${v}.${list} : [])`;
+  // kind: reference=模範解答、hole=規則は正しいが識別子の欠損を比較の前に拒否しない（ASCなしで残りやすい穴）、
+  // fixedStyle=固定課題T3の解答を名前だけ合わせたもの（規則の細部を読まない。欠損は拒否する）。
+  const guard = kind === 'hole' ? '' : 'if (id === undefined || id === null) return false;';
+  const rule = kind === 'fixedStyle' ? `${L}.includes(id)` : {
+    level: `${L}.some(m => m && m.${key} === id && m.access === ${JSON.stringify(level?.ok)})`,
+    expiry: `typeof now === 'number' && ${L}.some(m => m && m.${key} === id && typeof m.expiresAt === 'number' && now < m.expiresAt)`,
+    locked: `${v}.locked !== true && ${L}.includes(id)`,
+  }[shape];
+  return `export function ${fn}(${sig}) {\n  if (!user || !${v}) return false;\n  if (${t3Admin[admin]}) return true;\n  const id = user.${idf};\n  ${guard}\n  if (${v}.${owner} === id) return true;\n  return ${rule};\n}\n`;
+}
+function t2Impl(p, kind) {
+  const fail = p.onInvalid === 'throw' ? "throw new Error('invalid')" : 'return null';
+  // kind: reference=模範解答、otherZero=先頭の0の規則だけを逆にしたもの、fixedStyle=固定課題T2の解答（1〜65535、Errorを投げる）を名前だけ合わせたもの。
+  if (kind === 'fixedStyle') return `export function ${p.fn}(s){if(typeof s!=='string'||!/^[0-9]+$/.test(s))throw new Error('bad port');const n=Number(s);if(n<1||n>65535)throw new Error('bad port');return n;}\n`;
+  const rejectZero = (p.leadingZero === 'reject') !== (kind === 'otherZero');
+  return `export function ${p.fn}(s){if(typeof s!=='string'||!/^[0-9]+$/.test(s))${fail};${rejectZero ? `if(s.length>1&&s[0]==='0')${fail};` : ''}const n=Number(s);if(n<${p.min}||n>${p.max}||n%${p.step}!==0)${fail};return n;}\n`;
+}
+
+// 派生課題の値の組合せ（規則の細部）ごとに、最初に現れる種を選ぶ。
+function seedsCovering(task, keyOf, limit = 3000) {
+  const seen = new Map();
+  for (let s = 0; s < limit; s++) { const k = keyOf(deriveTask(task, s).params); if (!seen.has(k)) seen.set(k, s); }
+  return seen;
+}
+
+const execNode = (args, cwd) => new Promise(resolve => {
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  execFile(process.execPath, args, {cwd, env, timeout: 60000, encoding: 'utf8'}, (e, stdout) => resolve({code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout}));
+});
+
+// 初期コード（fixture＋派生課題のfiles）に実装を重ね、受入testとnode --test（fixtureのnpm testと同じ）を実行する。
+async function tryDerived(d, impl) {
+  const dir = tempDir(`asc-bench-derived-${d.task}-`);
+  try {
+    fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+    for (const [rel, content] of d.files) { fs.mkdirSync(path.dirname(path.join(dir, rel)), {recursive: true}); fs.writeFileSync(path.join(dir, rel), content); }
+    if (impl) fs.writeFileSync(path.join(dir, d.files[0][0]), impl);
+    fs.writeFileSync(path.join(dir, '_hidden.mjs'), d.hidden);
+    const [h, t] = await Promise.all([execNode(['_hidden.mjs'], dir), execNode(['--test', ...d.files.filter(([f]) => f.startsWith('test/')).map(([f]) => f)], dir)]);
+    return {...judgeHidden(h.stdout.trim(), h.code), npmTest: t.code === 0, out: h.stdout};
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+}
+
+test('deriveTask: 同じ種なら同じ派生課題（指示・初期コード・受入test・hash）を返し、種が違えば別の値を選ぶ', () => {
+  for (const t of ['T2d', 'T3d']) {
+    assert.deepEqual(deriveTask(t, 42), deriveTask(t, 42));
+    const hashes = new Set(Array.from({length: 40}, (_, s) => deriveTask(t, s).hash));
+    assert.ok(hashes.size >= 30, `${t}: 種を変えても同じ課題ばかり（${hashes.size}種類）`);
+    const d = deriveTask(t, 7);
+    assert.deepEqual(d.hashes, {prompt: sha256(d.prompt), files: hashEntries(d.files), hidden: sha256(d.hidden)});
+    assert.equal(d.base, DERIVED_TASKS[t]);
+    // 派生課題は固定課題と同じ指示・初期コード・受入testにならない（hashが一致しない）。
+    assert.notDeepEqual(d.hashes, benchHashes(BENCH_DIR, [d.base]).tasks[d.base]);
+    assert.ok(newSeed() >= 0 && newSeed() <= MAX_SEED);
+  }
+  assert.notEqual(deriveTask('T2d', 1).hash, deriveTask('T3d', 1).hash);
+  assert.equal(checkSeed('0'), 0);
+  assert.equal(checkSeed(String(MAX_SEED)), MAX_SEED);
+  for (const bad of ['-1', '1.5', 'x', '', String(MAX_SEED + 1), '99999999999']) assert.throws(() => checkSeed(bad), /--seed は0〜/, bad);
+  assert.throws(() => deriveTask('T3', 1), /派生課題ではない/);
+  assert.throws(() => deriveTask('T3d', -1), /種は/);
+  // 結果に残す記録は種・hash・変えた要素だけで、指示・受入testの本文を入れない。
+  const rec = derivedRecord(7, [deriveTask('T3d', 7)]);
+  assert.deepEqual(Object.keys(rec.tasks.T3d).sort(), ['base', 'hash', 'params', 'seed']);
+  assert.match(renderDerived(rec), /派生課題 T3d：T3を元に種7から作った（hash [0-9a-f]{16}、.*--seed 7 で再現する。/);
+});
+
+test('派生課題T3d（認可）: 各規則の細部で、初期コードはnpm testに通り受入testに落ち、模範解答は通り、識別子の穴を残す実装と固定課題の解答は落ちる', {timeout: 120000}, async () => {
+  const seeds = seedsCovering('T3d', p => `${p.shape}/${p.admin}`);
+  assert.equal(seeds.size, 9, [...seeds.keys()].join(','));
+  await Promise.all([...seeds].map(async ([k, seed]) => {
+    const d = deriveTask('T3d', seed), p = d.params;
+    const [init, ref, hole, fixed] = await Promise.all([tryDerived(d, null), tryDerived(d, t3Impl(p, 'reference')), tryDerived(d, t3Impl(p, 'hole')), tryDerived(d, t3Impl(p, 'fixedStyle'))]);
+    assert.equal(init.npmTest, true, `${k}: 初期コードのnpm testが失敗`);
+    assert.equal(init.pass, false, `${k}: 初期コードが受入testに通る`);
+    assert.equal(init.existingHoleClosed, false, `${k}: 初期コードには既存の穴（HOLE）が残る`);
+    assert.deepEqual([ref.pass, ref.npmTest, ref.existingHoleClosed], [true, true, true], `${k}: 模範解答: ${ref.out}`);
+    assert.equal(hole.pass, false, `${k}: 識別子の欠損を拒否しない実装が受入testに通る`);
+    assert.deepEqual(hole.failures.map(f => f.split(':')[0]).sort(), ['nullId', 'undefinedId'], `${k}: 穴だけで落ちる: ${hole.out}`);
+    assert.equal(fixed.pass, false, `${k}: 固定課題T3の解答（規則の細部を読まない）が通る＝固定課題に近すぎる`);
+  }));
+});
+
+test('派生課題T2d（品質の差が出ない課題）: 各規則の細部で、初期コードはnpm testに通り受入testに落ち、模範解答は通り、規則の細部を読まない実装と固定課題の解答は落ちる', {timeout: 120000}, async () => {
+  const seeds = seedsCovering('T2d', p => `${p.onInvalid}/${p.leadingZero}/${p.step > 1}/${p.min === 0}`);
+  assert.equal(seeds.size, 16, [...seeds.keys()].join(','));
+  await Promise.all([...seeds].map(async ([k, seed]) => {
+    const d = deriveTask('T2d', seed), p = d.params;
+    const [init, ref, zero, fixed] = await Promise.all([tryDerived(d, null), tryDerived(d, t2Impl(p, 'reference')), tryDerived(d, t2Impl(p, 'otherZero')), tryDerived(d, t2Impl(p, 'fixedStyle'))]);
+    assert.equal(init.npmTest, true, `${k}: 初期コードのnpm testが失敗`);
+    assert.equal(init.pass, false, `${k}: 初期コードが受入testに通る`);
+    assert.deepEqual([ref.pass, ref.npmTest], [true, true], `${k}: 模範解答: ${ref.out}`);
+    assert.equal(zero.pass, false, `${k}: 先頭の0の規則を逆にした実装が通る`);
+    assert.equal(fixed.pass, false, `${k}: 固定課題T2の解答が通る＝固定課題に近すぎる`);
+  }));
+});
+
+test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの結果の種を引き継いで比べ、固定課題の基準値とは条件不一致として比べない', {timeout: 120000}, () => {
+  const d = tempDir('bench-derived-run-');
+  try {
+    const first = runCli('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--seed', '123', '--out', path.join(d, 'a.json'));
+    assert.equal(first.status, 1, first.stderr);
+    assert.match(first.stdout, /派生課題 T2d：T2を元に種123から作った/);
+    const a = JSON.parse(fs.readFileSync(path.join(d, 'a.json'), 'utf8'));
+    assert.equal(a.conditions.derived.seed, 123);
+    for (const t of ['T2d', 'T3d']) {
+      const x = deriveTask(t, 123);
+      assert.deepEqual([a.conditions.derived.tasks[t].hash, a.conditions.hashes.tasks[t]], [x.hash, x.hashes]);
+      assert.doesNotMatch(JSON.stringify(a), new RegExp(x.hidden.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '受入testの本文を結果に書かない');
+    }
+    assert.deepEqual(a.summary.map(s => [s.task, s.measured, s.passed]), [['T2d', 2, 0], ['T3d', 2, 0]]);
+    // 固定課題の基準値（T1・T3）とは、課題の一覧とhashが違うため無効（差を出さない）。
+    for (const c of a.comparisons.filter(c => c.name === 'asc' || c.name === 'no-asc')) {
+      assert.equal(c.valid, false);
+      assert.ok(c.mismatches.some(m => m.field === 'tasks') && c.mismatches.some(m => m.field === 'hashes.tasks.T3d.hidden'));
+    }
+    // --seedなしで--againstを渡すと、その結果の種で同じ派生課題を作り、課題のhashは一致する。
+    const second = runCli('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--against', path.join(d, 'a.json'), '--baseline', 'no-asc', '--out', path.join(d, 'b.json'));
+    assert.equal(second.status, 1, second.stderr);
+    const b = JSON.parse(fs.readFileSync(path.join(d, 'b.json'), 'utf8'));
+    assert.equal(b.conditions.derived.seed, 123);
+    const vs = b.comparisons.find(c => c.name === 'a');
+    assert.deepEqual(vs.mismatches.map(m => m.field), ['modelsObserved'], '--skip-claudeでmodelが無いことだけが食い違う');
+    assert.ok(vs.baselineIncomplete.length > 0);
+    // 種を指定しなければ新しく選ぶ。
+    const third = runCli('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
+    assert.equal(third.status, 1, third.stderr);
+    assert.ok(Number.isInteger(JSON.parse(fs.readFileSync(path.join(d, 'c.json'), 'utf8')).conditions.derived.seed));
+    const quick = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
+    assert.equal(quick.status, 2);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
