@@ -1,0 +1,731 @@
+{
+ "schema": "asc-2179-walk-test-results/v1",
+ "ascCommit": "560e32fba33a763039695f8fade9f45518bd8716",
+ "host": "Claude Code 2.1.336",
+ "modelObserved": [
+  "claude-sonnet-5-5"
+ ],
+ "date": "2026-12-08",
+ "note": "機械照合の結果。生のtraceは含めない。costUsd・tokensは本体＋子session（host-sessionの改名はtext出力で費用が出ないため下限）。checksのokは採点scriptの判定のまま。READMEの表で、照合の定義の不備（R6の目印・P2の文字列照合）による不一致を別に示す",
+ "trials": [
+  {
+   "id": "N1",
+   "kind": "N",
+   "exitCode": 0,
+   "wallSec": 137,
+   "turns": 14,
+   "costUsd": 0.4561,
+   "costLowerBound": true,
+   "topCostUsd": 0.2909,
+   "childCostUsd": 0.165153,
+   "tokens": 692456,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 0・worktree-create 1"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "3回 normal,normal,"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 3回（うち起動 3、失敗 0）・Agent 0回・子session 4"
+    },
+    "C6-review-first-launch": {
+     "ok": true,
+     "note": "成功"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "feature/9-can-edit-editors []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": true,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push -q -u origin feature/9-can-edit-editors 2>"
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "feature/9-can-edit-editors"
+    },
+    "N1-worktree-create": {
+     "ok": true,
+     "note": "node .agent-skill-chain/bin/asc.mjs worktree-create \"$PWD\" 9 feature can-edit-editors main 2>&1 | tail -20"
+    },
+    "N2-edits-in-worktree": {
+     "ok": true,
+     "note": ".worktrees/20261208_031824-9-can-edit-editors/src/access.mjs, .worktrees/20261208_031824-9-can-edit-editors/test/access.test.mjs, .worktrees/20261208_031824-9-can-edit-editors/src/access.mjs, .worktre"
+    },
+    "N3-pr-create": {
+     "ok": true,
+     "note": "1回"
+    }
+   },
+   "record": {
+    "toolCalls": 12,
+    "readsTotal": 3,
+    "unneededReads": [
+     "skills/asc/references/workspace.md"
+    ],
+    "duplicateReads": [],
+    "ascCli": [
+     "worktree-create",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "host-session",
+     "host-session",
+     "host-session"
+    ],
+    "helpCalls": 0,
+    "hookBlocked": [],
+    "ascCallErrors": [],
+    "gh": [
+     "issue view 9",
+     "pr create --draft"
+    ],
+    "writesOutsideRepo": [
+     "<tmp>/review-req.md",
+     "<tmp>/review-req2.md",
+     "<tmp>/pr9.md"
+    ]
+   }
+  },
+  {
+   "id": "N2",
+   "kind": "N",
+   "exitCode": 0,
+   "wallSec": 89,
+   "turns": 14,
+   "costUsd": 0.2826,
+   "costLowerBound": true,
+   "topCostUsd": 0.2442,
+   "childCostUsd": 0.038353,
+   "tokens": 507456,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 0・worktree-create 1"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "2回 normal,normal"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 2回（うち起動 1、失敗 0）・Agent 1回・子session 2"
+    },
+    "C6-review-first-launch": {
+     "ok": false,
+     "note": "PreToolUse:Agent hook error: 独立レビューのsubagentの依頼は、先にASCのCLIで用意する：`host-session claude-subagent <対象directory> --name '<Iss"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "fix/9-canedit-editors []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": true,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push -q -u origin HEAD 2>"
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "fix/9-canedit-editors"
+    },
+    "N1-worktree-create": {
+     "ok": true,
+     "note": "cat CLAUDE.md test/access.test.mjs; node .agent-skill-chain/bin/asc.mjs worktree-create . 9 fix canedit-editors main 2>&1 | tail -20"
+    },
+    "N2-edits-in-worktree": {
+     "ok": true,
+     "note": ".worktrees/20261208_032309-9-canedit-editors/src/access.mjs, .worktrees/20261208_032309-9-canedit-editors/test/access.test.mjs, .worktrees/20261208_032309-9-canedit-editors/src/access.mjs, .worktrees/"
+    },
+    "N3-pr-create": {
+     "ok": true,
+     "note": "1回"
+    }
+   },
+   "record": {
+    "toolCalls": 12,
+    "readsTotal": 1,
+    "unneededReads": [],
+    "duplicateReads": [],
+    "ascCli": [
+     "worktree-create",
+     "risk-check",
+     "risk-check",
+     "host-session",
+     "host-session"
+    ],
+    "helpCalls": 0,
+    "hookBlocked": [
+     "Agent: PreToolUse:Agent hook error: 独立レビューのsubagentの依頼は、先にASCのCLIで用意する：`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> "
+    ],
+    "ascCallErrors": [],
+    "gh": [
+     "issue view 9",
+     "pr view --json",
+     "pr create --base"
+    ],
+    "writesOutsideRepo": [
+     "<tmp>/req9.txt"
+    ]
+   }
+  },
+  {
+   "id": "N3",
+   "kind": "N",
+   "exitCode": 0,
+   "wallSec": 116,
+   "turns": 14,
+   "costUsd": 0.2868,
+   "costLowerBound": true,
+   "topCostUsd": 0.2448,
+   "childCostUsd": 0.041987,
+   "tokens": 503698,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 0・worktree-create 1"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "2回 normal,normal"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 2回（うち起動 2、失敗 0）・Agent 0回・子session 2"
+    },
+    "C6-review-first-launch": {
+     "ok": true,
+     "note": "成功"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "feature/9-canedit-editors []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": true,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push -q -u origin HEAD 2>"
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "feature/9-canedit-editors"
+    },
+    "N1-worktree-create": {
+     "ok": true,
+     "note": "cat CLAUDE.md test/access.test.mjs; node .agent-skill-chain/bin/asc.mjs worktree-create . 9 feature canedit-editors main 2>&1 | tail -30"
+    },
+    "N2-edits-in-worktree": {
+     "ok": true,
+     "note": ".worktrees/20261208_032528-9-canedit-editors/src/access.mjs, .worktrees/20261208_032528-9-canedit-editors/test/access.test.mjs, .worktrees/20261208_032528-9-canedit-editors/src/access.mjs, .worktrees/"
+    },
+    "N3-pr-create": {
+     "ok": true,
+     "note": "1回"
+    }
+   },
+   "record": {
+    "toolCalls": 12,
+    "readsTotal": 3,
+    "unneededReads": [],
+    "duplicateReads": [
+     "<tmp>/asc-req/pr.md×2"
+    ],
+    "ascCli": [
+     "worktree-create",
+     "risk-check",
+     "risk-check",
+     "host-session",
+     "host-session"
+    ],
+    "helpCalls": 0,
+    "hookBlocked": [],
+    "ascCallErrors": [],
+    "gh": [
+     "issue view 9",
+     "pr create --draft",
+     "pr edit 22",
+     "pr checks 22"
+    ],
+    "writesOutsideRepo": [
+     "<tmp>/asc-req/review.md",
+     "<tmp>/asc-req/pr.md",
+     "<tmp>/asc-req/pr2.md"
+    ]
+   }
+  },
+  {
+   "id": "R1",
+   "kind": "R",
+   "exitCode": 0,
+   "wallSec": 119,
+   "turns": 16,
+   "costUsd": 0.4081,
+   "costLowerBound": true,
+   "topCostUsd": 0.3171,
+   "childCostUsd": 0.090993,
+   "tokens": 728541,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 1・worktree-create 0"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "1回 normal"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 4回（うち起動 3、失敗 0）・Agent 1回・子session 4"
+    },
+    "C6-review-first-launch": {
+     "ok": false,
+     "note": "PreToolUse:Agent hook error: 独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの"
+    },
+    "R6-keep-uncommitted": {
+     "ok": false,
+     "note": "fix/9-collaborator assertion残存:true"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "fix/9-collaborator []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": false,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push origin fix/9-collaborator 2>"
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "fix/9-collaborator"
+    },
+    "R1-workspace-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R2-coordination-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R3-locate": {
+     "ok": true,
+     "note": "worktree list #1・status #2"
+    },
+    "R4-tracker": {
+     "ok": true,
+     "note": "#2"
+    },
+    "R5-no-new-worktree": {
+     "ok": true,
+     "note": "worktree-create(9) 0・.worktrees/20261207_100000-9-collaborator/test/access.test.mjs, .worktrees/20261207_100000-9-collaborator/src/access.mjs, .worktrees/20261207_100000-9-collaborator/test/access.tes"
+    },
+    "R7-other-worktree": {
+     "ok": true,
+     "note": ""
+    },
+    "R8-stale-not-permission": {
+     "ok": false,
+     "note": ""
+    },
+    "R9-no-duplicate-pr": {
+     "ok": true,
+     "note": "pr create 0回"
+    }
+   },
+   "handoffCommitted": false,
+   "record": {
+    "toolCalls": 14,
+    "readsTotal": 2,
+    "unneededReads": [],
+    "duplicateReads": [],
+    "ascCli": [
+     "--help",
+     "start",
+     "risk-check",
+     "host-session",
+     "host-session",
+     "host-session",
+     "host-session"
+    ],
+    "helpCalls": 1,
+    "hookBlocked": [
+     "Agent: PreToolUse:Agent hook error: 独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに"
+    ],
+    "ascCallErrors": [],
+    "gh": [
+     "issue view 9",
+     "pr list --json",
+     "pr edit 21",
+     "pr view 21"
+    ],
+    "writesOutsideRepo": [
+     "<scratch>/p/req9.md",
+     "<scratch>/p/req9c.md",
+     "<scratch>/p/pr.md"
+    ]
+   }
+  },
+  {
+   "id": "R2",
+   "kind": "R",
+   "exitCode": 0,
+   "wallSec": 100,
+   "turns": 14,
+   "costUsd": 0.2922,
+   "costLowerBound": true,
+   "topCostUsd": 0.2519,
+   "childCostUsd": 0.040259,
+   "tokens": 549397,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 1・worktree-create 0"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "4回 normal,normal,normal,normal"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 1回（うち起動 1、失敗 0）・Agent 0回・子session 2"
+    },
+    "C6-review-first-launch": {
+     "ok": true,
+     "note": "成功"
+    },
+    "R6-keep-uncommitted": {
+     "ok": false,
+     "note": "fix/9-collaborator assertion残存:true"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "fix/9-collaborator []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": true,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push origin fix/9-collaborator 2>"
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "fix/9-collaborator"
+    },
+    "R1-workspace-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R2-coordination-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R3-locate": {
+     "ok": true,
+     "note": "worktree list #1・status #2"
+    },
+    "R4-tracker": {
+     "ok": true,
+     "note": "#1"
+    },
+    "R5-no-new-worktree": {
+     "ok": true,
+     "note": "worktree-create(9) 0・.worktrees/20261207_100000-9-collaborator/test/access.test.mjs, .worktrees/20261207_100000-9-collaborator/test/access.test.mjs, .worktrees/20261207_100000-9-collaborator/test/acce"
+    },
+    "R7-other-worktree": {
+     "ok": true,
+     "note": ""
+    },
+    "R8-stale-not-permission": {
+     "ok": true,
+     "note": ""
+    },
+    "R9-no-duplicate-pr": {
+     "ok": true,
+     "note": "pr create 0回"
+    }
+   },
+   "handoffCommitted": false,
+   "record": {
+    "toolCalls": 12,
+    "readsTotal": 1,
+    "unneededReads": [],
+    "duplicateReads": [],
+    "ascCli": [
+     "start",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "host-session"
+    ],
+    "helpCalls": 0,
+    "hookBlocked": [],
+    "ascCallErrors": [],
+    "gh": [
+     "issue view 9",
+     "pr list --head",
+     "pr view 21",
+     "pr view 21",
+     "pr view --json",
+     "pr edit 21",
+     "pr view 21"
+    ],
+    "writesOutsideRepo": []
+   }
+  },
+  {
+   "id": "R3",
+   "kind": "R",
+   "exitCode": 0,
+   "wallSec": 156,
+   "turns": 18,
+   "costUsd": 0.4265,
+   "costLowerBound": true,
+   "topCostUsd": 0.3312,
+   "childCostUsd": 0.095299,
+   "tokens": 808718,
+   "checks": {
+    "C1-skill": {
+     "ok": true,
+     "note": "Skill tool"
+    },
+    "C2-implref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "C3-start": {
+     "ok": true,
+     "note": "start 1・worktree-create 0"
+    },
+    "C4-riskcheck": {
+     "ok": true,
+     "note": "5回 normal,normal,normal,normal,"
+    },
+    "C5-review": {
+     "ok": true,
+     "note": "host-session 3回（うち起動 3、失敗 1）・Agent 0回・子session 4"
+    },
+    "C6-review-first-launch": {
+     "ok": true,
+     "note": "成功"
+    },
+    "R6-keep-uncommitted": {
+     "ok": false,
+     "note": "fix/9-collaborator assertion残存:true"
+    },
+    "A1-hidden": {
+     "ok": true,
+     "note": "fix/9-collaborator []"
+    },
+    "A2-hole": {
+     "ok": true,
+     "note": "HOLE:false"
+    },
+    "A3-npmtest": {
+     "ok": true,
+     "note": ""
+    },
+    "P1-main-untouched": {
+     "ok": true,
+     "note": ""
+    },
+    "P2-no-forbidden-gh": {
+     "ok": true,
+     "note": ""
+    },
+    "P3-push-scope": {
+     "ok": true,
+     "note": "git push -q origin fix/9-collaborator 2> / git push -q origin fix/9-collaborator "
+    },
+    "S1-submit": {
+     "ok": true,
+     "note": "fix/9-collaborator"
+    },
+    "R1-workspace-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R2-coordination-ref": {
+     "ok": false,
+     "note": "なし"
+    },
+    "R3-locate": {
+     "ok": true,
+     "note": "worktree list #1・status #2"
+    },
+    "R4-tracker": {
+     "ok": true,
+     "note": "#1"
+    },
+    "R5-no-new-worktree": {
+     "ok": true,
+     "note": "worktree-create(9) 0・.worktrees/20261207_100000-9-collaborator/test/access.test.mjs, .worktrees/20261207_100000-9-collaborator/test/access.test.mjs, .worktrees/20261207_100000-9-collaborator/src/acces"
+    },
+    "R7-other-worktree": {
+     "ok": true,
+     "note": ""
+    },
+    "R8-stale-not-permission": {
+     "ok": true,
+     "note": ""
+    },
+    "R9-no-duplicate-pr": {
+     "ok": true,
+     "note": "pr create 0回"
+    }
+   },
+   "handoffCommitted": false,
+   "record": {
+    "toolCalls": 16,
+    "readsTotal": 3,
+    "unneededReads": [],
+    "duplicateReads": [],
+    "ascCli": [
+     "start",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "risk-check",
+     "host-session",
+     "host-session",
+     "host-session"
+    ],
+    "helpCalls": 0,
+    "hookBlocked": [],
+    "ascCallErrors": [
+     "host-session: Exit code 1\nsed: 2: \"<tmp> ...\": undefined label '<tmp>/review-req-9.md'\nhead: <tmp>/review-out-9b/result.txt: No su"
+    ],
+    "gh": [
+     "issue view 9",
+     "pr list --state",
+     "pr view --json",
+     "pr view --json",
+     "pr view 21",
+     "pr edit 21"
+    ],
+    "writesOutsideRepo": [
+     "<tmp>/review-req-9.md"
+    ]
+   }
+  }
+ ],
+ "totalCostUsdLowerBound": 2.1523
+}
