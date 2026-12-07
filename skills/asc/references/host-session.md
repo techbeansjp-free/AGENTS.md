@@ -34,6 +34,25 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 
 差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
 
+## 再確認
+
+指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す。
+
+```sh
+node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
+  --name '<Issue番号> 再確認' --model '<選んだモデル>' --rename-model haiku \
+  --previous-review /absolute/first-review-result \
+  --prompt-file /absolute/recheck-request.txt --output-dir /absolute/new-recheck-result
+```
+
+- ASCは前回の`status.json`と`result.txt`を読む。前回が完了していること、結果のhashが一致すること、前回のHEADが今のHEADの祖先であることを確かめる。満たさなければ起動前に止まる。branchを書き換えた場合は、`--previous-review`を付けずに初回のレビューをやり直す。
+- 依頼には、前回の指摘（`result.txt`）、前回のHEADからの是正差分、範囲の規則が自動で入る。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
+- 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは競合の解消だけを含める）。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
+- 前回が最後の再確認でHigh・Mediumが無い場合と、再確認を2回行った後は、起動せずに止まる。
+- `--diff-base`・`--diff-path`とは同時に使えない。
+
+Gitの対象では、初回・再確認とも、依頼の末尾に重要度の基準と判定行の指示が付く。Reviewerは結果の最後の行に`ASC-REVIEW high=<n> medium=<n> low=<n>`を書く。`status.json`の`review`には、初回か再確認か（`kind`・`round`）、前回の`status.json`のhash（`previous`）、`result.txt`のhash（`resultSha256`）、判定（`verdict`。最後の行が判定行でなければ`null`）、起動時の作業treeの清浄さ（`worktreeClean`・`worktree`）が残る。merge前に、初回から最後の再確認までの`status.json`を順に`merge-check --review-status`へ渡す（[直前確認](merge-grant.md#許可されたmergeの直前)）。出力先はmergeまで消さない。
+
 ## 結果と失敗
 
 `status.json`に処理状態と命名状態が、`result.txt`に応答が保存される。成功コードだけで改名成功やレビュー合格と判定せず、`status.json`の状態と本文を確認する。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）と利用者がすること（`action`）が出るので、[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。改名だけ失敗した場合（`naming: failed`）は、結果を使い、レビューを再実行しない。結果のfileは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。`--timeout-ms`は本体の待機上限（既定15分）で、`running`が残れば未完了として扱う。保存する項目、完了とみなす条件、終了コード、改名の再試行と復旧は[結果と失敗の詳細](host-session-details.md#結果と失敗の詳細)にある。

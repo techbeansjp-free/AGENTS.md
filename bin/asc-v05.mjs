@@ -116,10 +116,10 @@ try {
   worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]
       現在のHost権限で既存ビルド・テストを実行し対象commitへ対応付け
 
-  host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory> [--diff-base <base>]
-      独立レビュー・相談を命名して実行、結果保存後に完了名へ変更
-  host-session claude-subagent <project-directory> --name <内容> --prompt-file <file> --output-dir <new-directory> --diff-base <base>
-      Hostを起動せず（--model不要）、Gitの対象では--diff-base必須。親が起動するサブエージェント用のrequest.mdを準備
+  host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory> [--diff-base <base> | --previous-review <前回のoutput-dir>...]
+      独立レビュー・相談を命名して実行、結果保存後に完了名へ変更。是正後の再確認は--previous-review
+  host-session claude-subagent <project-directory> --name <内容> --prompt-file <file> --output-dir <new-directory> (--diff-base <base> | --previous-review <前回のoutput-dir>...)
+      Hostを起動せず（--model不要）、Gitの対象では--diff-baseか--previous-review必須。親が起動するサブエージェント用のrequest.mdを準備
   host-session claude-subagent --complete <output-dir> --agent-id <id>
       サブエージェントの記録から応答を写し、照合して完了を記録
   worktree-create <repo-root> <issue> <type> <slug> <base> [--path <changed-path>]...
