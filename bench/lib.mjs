@@ -148,7 +148,8 @@ export function trialEnv(env, {tmpDir = null, shimDir = null, configDir = null} 
 // それ以外（配布tarballを展開・導入したpackage）はpackageとし、呼出し元がpackage.jsonの版と内容のhashを記録する。
 // 別のrepositoryの中に置いたpackageで、外側のrepositoryのcommitをASCのcommitと記録しないよう、最上位のpathを比べる。
 export function ascSource(asc) {
-  const top = spawnSync('git', ['-C', asc, 'rev-parse', '--show-toplevel'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}});
+  // run.mjsのcommit・未commitの取得と同じく利用者のGitの設定（safe.directory等）で読む（判定が割れないように）。
+  const top = spawnSync('git', ['-C', asc, 'rev-parse', '--show-toplevel'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
   let version = null;
   try { version = JSON.parse(fs.readFileSync(path.join(asc, 'package.json'), 'utf8')).version ?? null; } catch { /* 版が読めなければnull */ }
   const out = String(top.stdout ?? '').trim();

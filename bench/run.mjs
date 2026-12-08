@@ -66,6 +66,8 @@ function parseArgs(argv) {
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
   if (o.noAsc && o.ascGiven) throw new Error('--no-asc と --asc は同時に指定できない');
+  // --skip-claudeはclaudeを起動しないので、設定directoryを渡したと記録しない（記録と実態を合わせる）。
+  if (o.isolatedConfig && o.skipClaude) throw new Error('--isolated-config と --skip-claude は同時に指定できない');
   if (!Number.isInteger(o.parallel) || o.parallel < 1 || o.parallel > MAX_PARALLEL) throw new Error('--parallel は1〜4');
   if (!(o.timeoutSec > 0) || !(o.budgetUsd > 0)) throw new Error('--timeout-sec・--budget-usd は正の数');
   for (const n of o.baselines) checkBaselineName(n);

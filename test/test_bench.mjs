@@ -412,7 +412,7 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   assert.match(name.stderr, /基準値の名前は/);
   for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,R1 から重複なく選ぶ/],
     [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
-    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
+    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--no-asc', '--isolated-config', '--skip-claude'], /--isolated-config と --skip-claude は同時に指定できない/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
     const r = runCli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, re, args.join(' '));
@@ -909,6 +909,44 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
     assert.equal(result.conditions.asc.source, null);
     for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
     fs.rmSync(root, {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録してcommitを記録せず、checkoutはcommitと版を記録する', {timeout: 120000}, () => {
+  const d = tempDir('bench-asc-package-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    // 偽のASC：project-assetsで雛形に.agent-skill-chain/を作るだけ（--skip-claudeで準備と判定の経路だけを通す）。
+    const fakeAsc = dir => {
+      fs.mkdirSync(path.join(dir, 'bin'), {recursive: true});
+      fs.writeFileSync(path.join(dir, 'package.json'), '{"name": "agent-skill-chain", "version": "9.8.7"}\n');
+      fs.writeFileSync(path.join(dir, 'bin', 'asc-v05.mjs'), "import fs from 'node:fs'; import path from 'node:path';\nif (process.argv[2] === 'project-assets') fs.mkdirSync(path.join(process.argv[3], '.agent-skill-chain'), {recursive: true});\n");
+    };
+    const tmp = path.join(d, 'tmp');
+    fs.mkdirSync(tmp);
+    const bench = (asc, out) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    const pkg = path.join(d, 'pkg');
+    fakeAsc(pkg);
+    const r1 = bench(pkg, path.join(d, 'pkg.json'));
+    assert.equal(r1.status, 1, `--skip-claudeは全件不合格で終了値1: ${r1.stderr}`);
+    const a1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8')).conditions.asc;
+    assert.equal(a1.source, 'package');
+    assert.equal(a1.version, '9.8.7');
+    assert.equal(a1.packageHash, hashTree(pkg, ['node_modules']));
+    assert.deepEqual([a1.commit, a1.dirty, a1.uncommittedHash], [null, null, null]);
+    const repo = path.join(d, 'repo');
+    fakeAsc(repo);
+    for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);
+    const r2 = bench(repo, path.join(d, 'repo.json'));
+    assert.equal(r2.status, 1, r2.stderr);
+    const a2 = JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.asc;
+    assert.equal(a2.source, 'checkout');
+    assert.equal(a2.version, '9.8.7');
+    assert.equal(a2.commit, spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim());
+    assert.equal(a2.dirty, false);
+    assert.equal(a2.packageHash, null);
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
