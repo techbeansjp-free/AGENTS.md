@@ -35,7 +35,9 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([write('silent',status(silent),silent)]),/has no verdict line/);
  const ok='M1\nASC-REVIEW high=0 medium=1 low=0\n';
  assert.throws(()=>previousReviews([write('dirty',status(ok,{worktree:{tracked:1,untracked:0}}),ok)]),/uncommitted changes to tracked files/);
+ assert.throws(()=>previousReviews([write('no-tree',status(ok,{worktree:undefined}),ok)]),/has no record of its working tree/);
  const part=status(ok);part.diff={...part.diff,paths:['a'],coveredPathList:['a']};
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
+ assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
 });

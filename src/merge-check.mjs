@@ -238,14 +238,17 @@ function checkEvidence(gh,repo,head,base,entries){
  */
 export const REVIEW_EVIDENCE_CONFIG='.agent-skill-chain/review-evidence.json';
 function legacyEvidence(gh,repo,base){
- const found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(base)}`);
+ const how='pass every host-session review of this PR in order with --review-status <output-dir>/status.json (first review, then each re-check) instead of --reviewed (merge-grant.md)';
+ let found;
+ try{found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(base)}`);}
+ // Whether the base requires evidence is unknown, so --reviewed alone fails closed; the migration path is given.
+ catch(error){return item('reviewEvidence','unreadable',`legacy-unverified: ${REVIEW_EVIDENCE_CONFIG} on ${base} cannot be read (${error.message}), so whether ${base} requires review evidence is unknown and --reviewed alone is not accepted; retry, or ${how}`,{legacy:true});}
  let required=false;
  if(found){
   let config;try{config=JSON.parse(decode(found));}catch{config=null;}
   if(!config||typeof config!=='object'||Array.isArray(config)||typeof config.required!=='boolean')return item('reviewEvidence','fail',`${REVIEW_EVIDENCE_CONFIG} on ${base} is not {"required": true|false}`);
   required=config.required;
  }
- const how='pass every host-session review of this PR in order with --review-status <output-dir>/status.json (first review, then each re-check) instead of --reviewed (merge-grant.md)';
  return required?item('reviewEvidence','fail',`legacy-unverified: ${base} requires review evidence (${REVIEW_EVIDENCE_CONFIG}); --reviewed alone does not show that the review completed or covered the PR; ${how}`,{legacy:true})
   :item('reviewEvidence','info',`legacy-unverified: --reviewed is taken as given; whether that review completed, covered the whole PR and left no High or Medium is not checked. To verify it, ${how}`,{legacy:true});
 }

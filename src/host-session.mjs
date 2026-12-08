@@ -164,11 +164,11 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
  const names=args=>run(args).split('\0').filter(Boolean);
  const paths=new Set(),candidates=[],touched=[];let baseMerges=0;
- // touched[i] holds the paths commit i changed against its first parent; rev-list lists the newest first, so the
- // commits after commit i are those before it in the list.
+ // touched[i] holds the paths commit i changed against its first parent, unless it is a base merge (whose own drops
+ // are its candidates); rev-list lists the newest first, so the commits after commit i are those before it in the list.
  for(const [index,[sha,first,...others]] of commits.entries()){
-  touched[index]=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
-  if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha]))paths.add(file);continue;}
+  touched[index]=new Set();
+  if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
   if(fromBase){
    baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
@@ -180,24 +180,23 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
     for(const [side,from] of [[first,start],[other,start]]){
-     const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side]));
-     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){
-      paths.add(file);
-      // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
-      // HEAD. Whether a later change drops it is known only after the loop, so the base side is kept as a candidate.
-      if(side===other)candidates.push({index,parent:other,file,dropped:!fromFirst.has(file)});
-     }
+     const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side])),notKept=new Set();
+     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){paths.add(file);notKept.add(file);}
+     // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
+     // HEAD, and neither does one a later change undoes (also a base-only change the merge took cleanly). Every path the
+     // base side changed is a candidate; which are shown is known only after the loop.
+     if(side===other)for(const file of changed)candidates.push({index,parent:other,file,dropped:notKept.has(file)&&!fromFirst.has(file)});
     }
    }
   }
-  else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha]))paths.add(file);
+  else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha])){paths.add(file);touched[index].add(file);}
  }
  const uncommitted=names(['diff','--name-only','--no-renames','-z',targetHead]);
  for(const file of [...uncommitted,...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
- // The re-check is shown the base side against the target HEAD for a path whose base change the merge dropped, or that
- // a later commit or the uncommitted change touches: undoing the base change there (back to the previous review's
- // content) also leaves no trace in the diff since the previous HEAD. A path Git combined and nothing touched after
- // the merge differs from the PR side and is in that diff already, so it is not repeated.
+ // The re-check is shown the base side against the files in the target for a path the base side changed whose change
+ // the merge dropped, or that a later commit (not a base merge) or the uncommitted change touches: undoing the base
+ // change there (back to the previous review's content) also leaves no trace in the diff since the previous HEAD. A
+ // path the merge took and nothing touched after it is in that diff already (or a clean base change), so it is left out.
  const baseSide=new Map();
  for(const {index,parent,file,dropped} of candidates){
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;

@@ -83,9 +83,12 @@ export function previousReviews(dirs){
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
   // Without a verdict line nobody knows whether High or Medium remain; a review of uncommitted changes did not review its HEAD.
   if(!status.review.verdict)throw Error(`The previous review ${real} has no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; run that review again`);
-  if((status.review.worktree?.tracked??0)>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);
+  if(!Number.isSafeInteger(status.review.worktree?.tracked))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked); run a full review with --diff-base <base>`);
+  if(status.review.worktree.tracked>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);
   return {outputDir:real,status,statusSha256,result,targetHead:status.targetHead};
  });
+ // The same review twice would be recorded as two links that merge-check refuses, after a round was spent.
+ if(new Set(items.map(item=>item.statusSha256)).size!==items.length)throw Error('The same review is given more than once in --previous-review; pass each part once');
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
@@ -128,7 +131,9 @@ export function verifyEvidenceChain(entries){
   const verdict=parseVerdict(entry.result);
   if(!verdict)return fail(`${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`);
   if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return fail(`${file}: the verdict in status.json does not match result.txt`);
-  if((review.worktree?.tracked??0)>0)return fail(`${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`);
+  // A missing or malformed record is not taken as clean.
+  if(!Number.isSafeInteger(review.worktree?.tracked))return fail(`${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`);
+  if(review.worktree.tracked>0)return fail(`${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`);
  }
  const groups=[];
  for(const entry of entries){

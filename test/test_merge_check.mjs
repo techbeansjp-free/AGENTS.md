@@ -617,6 +617,8 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  const off=world();off.evidenceConfig={required:false};assert.equal(status(run(off),'reviewEvidence'),'info');
  for(const bad of ['{','[]','{"required":"yes"}']){const w=world();w.evidenceConfig=bad;assert.equal(status(run(w),'reviewEvidence'),'fail',bad);}
  const unreadable=world();unreadable.evidenceConfigError='HTTP 502';assert.equal(status(run(unreadable),'reviewEvidence'),'unreadable');assert.equal(run(unreadable).passed,false);
+ // The failure still names the migration path (--review-status), not only the read error.
+ assert.match(detail(run(unreadable),'reviewEvidence'),/legacy-unverified: .*cannot be read \(.*HTTP 502.*--review-status/s);
  // --light keeps its own gate and reads no review evidence setting.
  const light=world();light.evidenceConfig={required:true};
  assert.equal(mergeCheck({...base,reviewed:null,light:true},{runner:runner(light),sleep:()=>{}}).items.some(i=>i.name==='reviewEvidence'),false);
@@ -644,6 +646,11 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  assert.match(detail(withEvidence(evidenceWorld(),silentFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: no verdict line/);
  const dirtyFirst=reviewChain([{head:REVIEWED,high:1,tracked:1},{low:0}]);
  assert.match(detail(withEvidence(evidenceWorld(),dirtyFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: the review included uncommitted changes/);
+ // A record without the working tree state (or with a malformed one) is not taken as clean.
+ for(const worktree of [undefined,{},{tracked:'0'}]){
+  const blank=reviewChain([{head:REVIEWED,high:1},{low:0}]);blank[1].status.review.worktree=worktree;
+  assert.match(detail(withEvidence(evidenceWorld(),blank),'reviewEvidence'),/\/reviews\/1\/status\.json: the review record has no working tree state/,JSON.stringify(worktree));
+ }
  // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check, and a
  // re-check whose diff does not start at the previous review's HEAD.
  const apart=evidenceWorld();apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};

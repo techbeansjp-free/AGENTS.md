@@ -834,6 +834,21 @@ test('claude: a re-check shows a base change that a remediation commit after a c
  const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
  assert(section.includes('-- shared.txt')&&section.includes('-BOTTOM BASE')&&section.includes('+bottom'),section.slice(0,600));
 });
+test('claude: a re-check shows a base-only change that the merge took cleanly and a later commit undoes',async t=>{
+ const f=recheckFixture(t);
+ f.commit('pr.txt','PR\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'only-base.txt'),'BASE NEW\n');fs.writeFileSync(path.join(f.primary,'kept-base.txt'),'KEPT\n');
+ git(f.primary,'add','only-base.txt','kept-base.txt');git(f.primary,'commit','-m','base');
+ git(f.target,'merge','--no-edit',f.branch);
+ // The remediation deletes the base's new file: it is not in the diff since the previous HEAD, which never had it.
+ git(f.target,'rm','-q','only-base.txt');git(f.target,'commit','-m','drop base file');f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- only-base.txt')&&section.includes('-BASE NEW'),section.slice(0,600));
+ assert(!section.includes('kept-base.txt'),'A clean base change nothing touched afterwards stays out');
+});
 for(const host of ['claude','codex'])test(`${host}: a tracked file changed during the review fails the run, so the result is no evidence of HEAD alone`,async t=>{
  const f=recheckFixture(t,host);
  fs.writeFileSync(path.join(f.root,'touch.json'),JSON.stringify({file:path.join(f.target,'marker.txt'),text:'EDITED DURING REVIEW\n'}));
