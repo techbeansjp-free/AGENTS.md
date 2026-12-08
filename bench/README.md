@@ -48,6 +48,12 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
 
+### 利用者配布版を隔離して測る（`--asc <導入したpackage>`・`--isolated-config`）
+
+利用者の体験を主張する計測（[品質基準](../.agent-skill-chain/docs/02_品質基準.md)の「利用者配布版の検証」）は、このrepositoryのsourceでなく、GitHub Releaseのtarballを[利用手順](../v05/USAGE.md)のとおり専用の一時prefixへ`npm install --offline`したpackage（`<prefix>/node_modules/agent-skill-chain`）を`--asc`に渡して測る。雛形への導入は、そのpackageのCLIで`project-assets --register-claude-skill --apply`を行う（Quickの手順1と同じ）。`--asc`のdirectoryがGitのcheckoutの最上位でなければ`conditions.asc.source`を`package`とし、commitの代わりに`package.json`の版（`asc.version`）と内容のhash（`asc.packageHash`、`node_modules`を除く）を記録する（別のrepositoryの中に置いたpackageで、外側のcommitをASCのcommitと記録しない）。tarballのsha256（SHA256SUMSとの照合）は結果に入らないので、報告に書く。
+
+`--isolated-config`は、試行ごとに作業領域の`<試行>/config`を空のまま作って`CLAUDE_CONFIG_DIR`に渡し（親の値は渡さない）、試行の後に消す（`--keep`では残す。残した設定directoryと`<試行>/tmp`は、traceや子sessionの記録と違い、作業領域のpath・`$HOME`・秘密を伏せていない）。`--skip-claude`とは同時に指定できない。利用者の設定・全体のCLAUDE.md・記憶・plugin・MCPを試行に読ませないためで、`conditions.isolatedConfig`に記録し、比べる条件に入れる（記録の無い結果は`false`とみなす）。認証は親の環境変数`CLAUDE_CODE_OAUTH_TOKEN`（`claude setup-token`の長期token）で渡す。親の他の環境変数を試行に渡さないよう、`env -i`で`HOME`・`PATH`・`USER`・`LANG`等とtokenだけを与えて`run.mjs`を起動する（例：`env -i HOME="$HOME" PATH="$PATH" USER="$USER" LANG=ja_JP.UTF-8 CLAUDE_CODE_OAUTH_TOKEN="$(cat <tokenのfile>)" node bench/run.mjs standard --tasks T1,T3 --asc <package> --isolated-config`。tokenの値を表示・記録しない）。試行の中で起動したclaude（子session）は同じ設定directoryを使う。Claude CodeはBashの子processへ`CLAUDE_CODE_OAUTH_TOKEN`を渡さないため、試行の中の`host-session claude`は認証で失敗する（#2199の案内が出る）。隔離の確認（initイベントのMCP・plugin・Skill・cwd・`memory_paths`）は、bench自体は行わないので`trace.jsonl`で確かめる。
+
 ## 基準値と比較
 
 基準値は明示のコマンドだけで保存する（Quickは保存しない）：
@@ -62,7 +68,7 @@ node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名
 
 `--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等。結果のエラーか、`claude`の終了値が0でない・記録されていない）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印と`claude`の終了値（`exitCode`）が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
 
-Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
+Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧、試行ごとの設定directory（`--isolated-config`）。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
 
 ### 保存した基準値
 
@@ -111,7 +117,7 @@ ASCありのT3は3回とも既存の穴（`canEdit({}, {})`）も塞ぎ、ASCな
 
 ## 記録する実行条件
 
-結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
+結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、ASCの種類（`asc.source`。checkout・package）と版（`asc.version`）・packageの内容のhash（`asc.packageHash`）、試行ごとの設定directoryの有無（`isolatedConfig`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
 
 費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分と、試行の中で起動した`claude`（子session、上の節）の分を含む。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`（本体）、子sessionを足したAPIの時間（`apiMs`）を記録し、表では実時間の隣にAPI時間を出す。
 

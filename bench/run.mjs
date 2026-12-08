@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, aggregateStandard, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, ascSource, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -17,7 +17,7 @@ const STANDARD_TASKS = [...QUICK_TASKS, 'R1'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
-const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
+const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3 [--runs 3] ${COMMON_FLAGS}\n` +
   '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
@@ -38,7 +38,7 @@ function parseArgs(argv) {
     if (pos.length !== 2 || pos.some(a => a.startsWith('--'))) throw new Error(USAGE);
     return {mode, result: path.resolve(pos[0]), name: checkBaselineName(pos[1]), overwrite: rest.includes('--overwrite'), allowIncomplete: rest.includes('--allow-incomplete')};
   }
-  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, out: null, baselines: [], tasks: null, runs: null};
+  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, isolatedConfig: false, out: null, baselines: [], tasks: null, runs: null};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i], v = () => { if (i + 1 >= rest.length) throw new Error(`${a} に値がありません`); return rest[++i]; };
     if (a === '--asc') { o.asc = path.resolve(v()); o.ascGiven = true; }
@@ -51,6 +51,7 @@ function parseArgs(argv) {
     else if (a === '--budget-usd') o.budgetUsd = Number(v());
     else if (a === '--keep') o.keep = true;
     else if (a === '--skip-claude') o.skipClaude = true;
+    else if (a === '--isolated-config') o.isolatedConfig = true;
     else if (a === '--tasks' && mode === 'standard') o.tasks = v().split(',').map(t => t.trim());
     else if (a === '--runs' && mode === 'standard') o.runs = Number(v());
     else throw new Error(`不明な引数: ${a}`);
@@ -65,6 +66,8 @@ function parseArgs(argv) {
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
   if (o.noAsc && o.ascGiven) throw new Error('--no-asc と --asc は同時に指定できない');
+  // --skip-claudeはclaudeを起動しないので、設定directoryを渡したと記録しない（記録と実態を合わせる）。
+  if (o.isolatedConfig && o.skipClaude) throw new Error('--isolated-config と --skip-claude は同時に指定できない');
   if (!Number.isInteger(o.parallel) || o.parallel < 1 || o.parallel > MAX_PARALLEL) throw new Error('--parallel は1〜4');
   if (!(o.timeoutSec > 0) || !(o.budgetUsd > 0)) throw new Error('--timeout-sec・--budget-usd は正の数');
   for (const n of o.baselines) checkBaselineName(n);
@@ -256,20 +259,23 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     const tracePath = path.join(dir, 'trace.jsonl'), errPath = path.join(dir, 'stderr.txt');
     if (!o.skipClaude) {
       // 試行ごとの一時directory（TMPDIR・TMP・TEMP）と、試行の中で起動したclaudeを記録するshim・記録先。
-      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin');
+      // --isolated-configでは、試行ごとに新しい空の設定directory（CLAUDE_CONFIG_DIR）を渡し、試行の後に消す（再利用しない）。
+      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin'), configDir = o.isolatedConfig ? path.join(dir, 'config') : null;
       ledgerDir = path.join(dir, 'claude-ledger');
-      for (const d of [tmpDir, shimDir, ledgerDir]) fs.mkdirSync(d);
+      for (const d of [tmpDir, shimDir, ledgerDir, configDir].filter(Boolean)) fs.mkdirSync(d);
       state.ledgers.set(ledgerDir, masks);
       track(tmpDir);
+      if (configDir) track(configDir);
       fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
-      const env = trialEnv(process.env, {tmpDir, shimDir});
+      const env = trialEnv(process.env, {tmpDir, shimDir, configDir});
       Object.assign(r, await runClaude(r.repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
-      // 試行の一時fileは消す（--keepを除く）。traceと記録は残す。
+      // 試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
       release(tmpDir);
+      if (configDir) release(configDir);
     }
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
@@ -339,12 +345,16 @@ async function main() {
   const load = {cpus: os.cpus().length, start: os.loadavg(), end: null, max1m: os.loadavg()[0]};
   const loadTimer = setInterval(() => { load.max1m = Math.max(load.max1m, os.loadavg()[0]); }, 10000);
   loadTimer.unref();
-  const dirty = o.noAsc ? null : run('git', ['-C', o.asc, 'status', '--porcelain']).out !== '';
+  const source = o.noAsc ? null : ascSource(o.asc);
+  const dirty = source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'status', '--porcelain']).out !== '' : null;
   const conditions = {
     benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: 'bypassPermissions', settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
     claudeVersion,
-    asc: {enabled: !o.noAsc, commit: o.noAsc ? null : run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null, dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, templateHash: null},
-    env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env, {tmpDir: '-', shimDir: '-'})).sort()},
+    asc: {enabled: !o.noAsc, source: source?.kind ?? null, version: source?.version ?? null, commit: source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null : null,
+      dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, packageHash: source?.kind === 'package' ? hashTree(o.asc, ['node_modules']) : null, templateHash: null},
+    // 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡したか（--isolated-config）。比べる条件に入れる。
+    isolatedConfig: o.isolatedConfig,
+    env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env, {tmpDir: '-', shimDir: '-', configDir: o.isolatedConfig ? '-' : null})).sort()},
     // 試行の中で起動したclaude（子session）の数え方。比べる条件ではない。
     childSessions: o.skipClaude ? null : 'path-shim',
     // 機械の負荷（os.loadavg()）。比べる条件ではなく、時間の比較が当てになるかを示す。

@@ -1,7 +1,8 @@
-// 日常ベンチマーク（#2174）の副作用の無い関数。集計・判定・表の作成だけを行い、実行はrun.mjsが行う。
+// 日常ベンチマーク（#2174）の副作用の無い関数。集計・判定・表の作成だけを行い、実行はrun.mjsが行う（ascSourceはgitで読むだけ）。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 
 export const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -128,8 +129,9 @@ export const TRIAL_ENV_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LAN
   'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'];
 export const TRIAL_ENV_PATTERNS = [/^LC_[A-Z_]+$/, /^ANTHROPIC_[A-Z0-9_]+$/];
 // tmpDirを渡すと、TMPDIR・TMP・TEMPを試行ごとのdirectoryにする（mktemp等の一時pathを試行の間で分ける）。
+// configDirを渡すと、CLAUDE_CONFIG_DIRを親の値でなくそのdirectoryにする（--isolated-config。試行ごとの新しい空の設定directory）。
 // shimDirを渡すと、PATHの先頭に置く（試行の中で起動したclaudeを記録するshim。claudeShimSource）。
-export function trialEnv(env, {tmpDir = null, shimDir = null} = {}) {
+export function trialEnv(env, {tmpDir = null, shimDir = null, configDir = null} = {}) {
   const out = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
@@ -137,8 +139,22 @@ export function trialEnv(env, {tmpDir = null, shimDir = null} = {}) {
   }
   out.ASC_NOTIFY = '0';
   if (tmpDir) out.TMPDIR = out.TMP = out.TEMP = tmpDir;
+  if (configDir) out.CLAUDE_CONFIG_DIR = configDir;
   if (shimDir) out.PATH = out.PATH ? `${shimDir}${path.delimiter}${out.PATH}` : shimDir;
   return out;
+}
+
+// --ascのdirectoryの種類。Gitのcheckoutの最上位ならcheckout（呼出し元がcommitと未commitの変更を記録する）、
+// それ以外（配布tarballを展開・導入したpackage）はpackageとし、呼出し元がpackage.jsonの版と内容のhashを記録する。
+// 別のrepositoryの中に置いたpackageで、外側のrepositoryのcommitをASCのcommitと記録しないよう、最上位のpathを比べる。
+export function ascSource(asc) {
+  // run.mjsのcommit・未commitの取得と同じく利用者のGitの設定（safe.directory等）で読む（判定が割れないように）。
+  const top = spawnSync('git', ['-C', asc, 'rev-parse', '--show-toplevel'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  let version = null;
+  try { version = JSON.parse(fs.readFileSync(path.join(asc, 'package.json'), 'utf8')).version ?? null; } catch { /* 版が読めなければnull */ }
+  const out = String(top.stdout ?? '').trim();
+  if (top.status === 0 && out && fs.realpathSync(out) === fs.realpathSync(asc)) return {kind: 'checkout', version};
+  return {kind: 'package', version};
 }
 
 // PATHからコマンドの実行fileを探す（shimを足す前の本物のclaudeを決めるため）。見つからなければnull。
@@ -511,6 +527,8 @@ export function conditionKey(c) {
     'os.arch': c?.os?.arch ?? null,
     nodeMajor: /^v?(\d+)/.exec(String(c?.node ?? ''))?.[1] ?? null,
     skipClaude: !!c?.skipClaude,
+    // 記録の無い（この項目より前の）結果は、親の設定directoryを使った（false）とみなす。
+    isolatedConfig: !!c?.isolatedConfig,
     'hashes.fixture': c?.hashes?.fixture ?? null,
     tasks: Object.keys(tasks).sort().join(','),
     ...Object.fromEntries(Object.entries(tasks).flatMap(([t, h]) => Object.entries(h).map(([k, v]) => [`hashes.tasks.${t}.${k}`, v ?? null]))),
