@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
 import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage,WORKTREES_EXCLUDE_LINE} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const source=path.join(root,'legacy');fs.mkdirSync(path.join(source,'.agent-skill-chain'),{recursive:true});
@@ -130,7 +130,7 @@ test('normal work entry requires a linked worktree; independent clone is explici
 
 test('standard worktree creation preserves source edits and never repurposes branches',t=>{
  const f=fixture(t),head=f.git('rev-parse','HEAD');fs.writeFileSync(path.join(f.source,'AGENTS.md'),'owner edit');
- const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'})); assert.equal(created.indexStat,'refreshed');
+ const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'})); assert.equal(created.indexStat,'refreshed');assert.equal(created.worktreesExclude,'added');
  assert.equal(created.branch,'fix/42-account-api');assert.match(path.basename(created.repo),/^\d{8}_\d{6}-42-account-api$/);assert.equal(fs.readFileSync(path.join(f.source,'AGENTS.md'),'utf8'),'owner edit');assert.equal(fs.readFileSync(path.join(created.repo,'AGENTS.md'),'utf8'),'Owner instructions');
  assert.throws(()=>createWorktree(f.source,{issue:42,type:'fix',slug:'account-api',base:head}),/already exists/);
  assert.throws(()=>createWorktree(f.source,{issue:42,slug:'..',base:head}),/slug/);
@@ -500,6 +500,49 @@ const refusedBeforeCreation=(f,slug,pattern)=>{
  assert.equal(f.git('branch','--list',`fix/1972-${slug}`),'','a refused link leaves no branch');
  assert(!fs.existsSync(path.join(f.source,'.worktrees'))||fs.readdirSync(path.join(f.source,'.worktrees')).length===0,'a refused link leaves no worktree');
 };
+const excludeOf=f=>path.join(f.source,'.git/info/exclude'),porcelain=cwd=>execFileSync('git',['status','--porcelain','--untracked-files=all'],{cwd,encoding:'utf8'});
+test('worktree creation keeps .worktrees out of git status through info/exclude, once (#2196)',t=>{
+ const f=fixture(t);fs.rmSync(path.join(f.source,'.git/info'),{recursive:true,force:true});
+ const first=createWorktree(f.source,{issue:2196,type:'fix',slug:'first'});
+ assert.equal(first.worktreesExclude,'added');assert.equal(first.worktreesExcludeFile,fs.realpathSync(excludeOf(f)));
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),`${WORKTREES_EXCLUDE_LINE}\n`,'the missing info directory is created');
+ assert.equal(porcelain(f.source),'','no tracked file changed and .worktrees is not listed');
+ const second=createWorktree(f.source,{issue:2196,type:'fix',slug:'second'});
+ assert.equal(second.worktreesExclude,'already-ignored');assert.equal(second.worktreesExcludeFile,undefined);
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),`${WORKTREES_EXCLUDE_LINE}\n`,'a second run adds no duplicate');
+});
+test('worktree creation adds nothing when the project already ignores .worktrees (#2196)',t=>{
+ const f=fixture(t);fs.writeFileSync(path.join(f.source,'.gitignore'),'.worktrees/\n');f.git('add','.gitignore');f.git('commit','-qm','ignore');
+ fs.appendFileSync(excludeOf(f),'# own note');const before=fs.readFileSync(excludeOf(f),'utf8');
+ assert.equal(createWorktree(f.source,{issue:2196,slug:'ignored'}).worktreesExclude,'already-ignored');
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),before);assert.equal(fs.readFileSync(path.join(f.source,'.gitignore'),'utf8'),'.worktrees/\n');
+ assert.equal(porcelain(f.source),'');
+});
+test('a project rule that includes .worktrees again is reported, not answered with duplicate lines (#2196)',t=>{
+ const f=fixture(t);fs.writeFileSync(path.join(f.source,'.gitignore'),'!/.worktrees/\n');f.git('add','.gitignore');f.git('commit','-qm','keep');
+ fs.appendFileSync(excludeOf(f),'# no final newline');
+ assert.equal(createWorktree(f.source,{issue:2196,slug:'kept-one'}).worktreesExclude,'overridden','the added line has no effect');
+ const second=createWorktree(f.source,{issue:2196,slug:'kept-two'});
+ assert.equal(second.worktreesExclude,'overridden');assert.match(second.worktreesExcludeReason,/another rule of the project includes \.worktrees again/);
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8').split('\n').filter(line=>line===WORKTREES_EXCLUDE_LINE).length,1);
+ assert.match(fs.readFileSync(excludeOf(f),'utf8'),/# no final newline\n\/\.worktrees\/\n$/);
+});
+test('worktree creation from a linked worktree writes the exclude of the common Git directory (#2196)',t=>{
+ const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','-b','fix/2196-linked',linked);
+ const created=createWorktree(linked,{issue:2196,slug:'from-linked'});
+ assert.equal(created.worktreesExclude,'added');assert.equal(created.worktreesExcludeFile,fs.realpathSync(excludeOf(f)));
+ assert(fs.readFileSync(excludeOf(f),'utf8').split('\n').includes(WORKTREES_EXCLUDE_LINE));
+ assert.equal(fs.existsSync(path.join(f.source,'.git/worktrees/linked/info/exclude')),false);
+ assert.equal(porcelain(fs.realpathSync(linked)),'');
+});
+test('a refused exclude write still creates the worktree and says what to add (#2196)',t=>{
+ const f=fixture(t),original=fs.appendFileSync,before=fs.readFileSync(excludeOf(f),'utf8');
+ fs.appendFileSync=(file,...rest)=>{if(String(file).endsWith(path.join('info','exclude')))throw Object.assign(Error('EACCES: permission denied'),{code:'EACCES'});return original(file,...rest);};
+ let created;try{created=createWorktree(f.source,{issue:2196,type:'fix',slug:'exclude-refused'});}finally{fs.appendFileSync=original;}
+ assert.equal(created.branch,'fix/2196-exclude-refused');assert(fs.existsSync(path.join(created.repo,'AGENTS.md')));
+ assert.equal(created.worktreesExclude,'skipped');assert.match(created.worktreesExcludeReason,/EACCES.*The worktree is created; .*\/\.worktrees\/ is added to .*info.exclude/s);
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),before);
+});
 test('worktree creation materializes in-tree symlinks and submodules and keeps regular files (#1972)',{skip:process.platform==='win32'},t=>{
  const f=fixture(t),submodule=f.git('rev-parse','HEAD');
  fs.mkdirSync(path.join(f.source,'docs/evidence/1932/config'),{recursive:true});fs.mkdirSync(path.join(f.source,'docs/evidence/1965/config'),{recursive:true});
