@@ -10,7 +10,7 @@ import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
-import {verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
+import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
 function expectedProfile(executable,targetDirectory,gitCommonDir,profile){
@@ -420,6 +420,7 @@ for(const host of ['claude','codex'])test(`${host}: --diff-base attaches committ
  assert(!patch.includes('IGNORED'),'Ignored files are not part of the change');
  const sent=host==='claude'?fs.readFileSync(path.join(root,'input'),'utf8'):fs.readFileSync(path.join(root,'calls'),'utf8').split('\n').filter(Boolean).map(JSON.parse).find(c=>c.method==='turn/start').params.input[0].text;
  assert(sent.startsWith('Review the specified worktree.'));assert(sent.includes(patch)&&sent.includes(result.diff.sha256),'The Reviewer receives the exact recorded diff');
+ assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
  assert.equal(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).diff.sha256,result.diff.sha256);
 });
 // #2161 review: the claude route sends the same request; the rules (with their own backticks) come before the diff and
@@ -436,6 +437,7 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  const format=sent.indexOf('\n\n## ASC review result format\n');
  assert(format>diffAt&&sent.slice(0,format).endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
  assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The request ends with the verdict line format');
+ assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
 });
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
@@ -530,6 +532,14 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const prepared=JSON.parse(cli.stdout);
  assert(cli.stderr.includes(`: ${prepared.request}\n`),cli.stderr);assert.match(cli.stderr,/一字も変えずに/);
  assert(cli.stderr.includes(`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(prepared.outputDir)} --agent-id `),cli.stderr);
+ // #2179: the reviewer's result carries the same --complete command, to run before a fix commit, as a line before the
+ // verdict line; the verdict format stays the last instruction, and a result with both lines still has its verdict.
+ const command=`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(result.outputDir)} --agent-id <Agentツールが返したagentId>`;
+ const note=request.indexOf('\n\n## ASC record note\n'),noteLine=request.split('\n').find(line=>line.startsWith('ASCの記録：'));
+ assert(note>request.indexOf(patch)&&note<request.indexOf('\n\n## ASC review result format\n')&&request.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The note comes after the diff and before the verdict format');
+ assert(noteLine.endsWith(`: ${command}`)&&noteLine.includes('是正の編集より前に')&&noteLine.includes(`--previous-review ${JSON.stringify(result.outputDir)}`),noteLine);
+ assert(cli.stderr.includes(`: ${command.replace(result.outputDir,prepared.outputDir)}`)&&cli.stderr.includes('是正の編集より前に'),'The stderr step names the same command');
+ assert.deepEqual(parseVerdict(`Findings.\n${noteLine}\nASC-REVIEW high=0 medium=1 low=0`),{high:0,medium:1,low:0});
 });
 // #2161: the authorization review rules go into the request only when the diff changes authorization lines.
 test('claude-subagent: an authorization diff carries the authorization review rules, other diffs do not',async t=>{
@@ -705,6 +715,8 @@ for(const [mode,setup,cause] of [
  // #2179: a prompt naming another file says which path it had to name, and how to recover.
  if(mode==='another request'){assert(done.error.includes(`must name ${prepared.request} exactly`),done.error);assert.match(done.failure.action,/新しい--output-dirで用意/);}
  if(mode==='no Read of the request')assert(done.error.includes(`did not read this request.md (no Read of ${prepared.request} exactly`),done.error);
+ // #2179: a fix committed before --complete fails this output; the action says to prepare anew, not to re-check from it.
+ if(mode==='a changed HEAD')assert(/--previous-reviewにも使えない/.test(done.failure.action)&&/是正の編集の前に--complete/.test(done.failure.action),done.failure.action);
 });
 
 test('review diff of a subdirectory target is rooted at the repository top level',t=>{
@@ -981,7 +993,8 @@ test('claude-subagent: a re-check is prepared with the previous findings and --c
  git(f.target,'add','-A');git(f.target,'commit','-m','commit the change');
  const prepared=await runHostSession(f.options);
  assert.equal(prepared.review.kind,'initial');assert.equal(prepared.review.verdict,null);
- const agentId=subagentRecord(f,prepared,{text:'M1 found.\nASC-REVIEW high=0 medium=1 low=0'});
+ const oldLine=fs.readFileSync(prepared.request,'utf8').split('\n').find(line=>line.startsWith('ASCの記録：'));
+ const agentId=subagentRecord(f,prepared,{text:`M1 found.\n${oldLine}\nASC-REVIEW high=0 medium=1 low=0`});
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.deepEqual(done.review.verdict,{high:0,medium:1,low:0});
  assert.equal(done.review.resultSha256,sha(fs.readFileSync(path.join(f.options.outputDir,'result.txt'))));
@@ -990,4 +1003,7 @@ test('claude-subagent: a re-check is prepared with the previous findings and --c
  assert.equal(again.status,'prepared',again.error);assert.equal(again.review.round,1);
  const request=fs.readFileSync(again.request,'utf8');
  assert(request.includes('## ASC re-check after remediation')&&request.includes('M1 found.')&&request.includes('+FIXED'));
+ // #2179 review: the previous record line is quoted as data; the note section names only this re-check's output directory.
+ const note=request.slice(request.indexOf('\n\n## ASC record note\n'));
+ assert(request.indexOf(oldLine)<request.indexOf('\n\n## ASC record note\n')&&note.includes(JSON.stringify(again.outputDir))&&!note.includes(JSON.stringify(prepared.outputDir)+' --agent-id')&&/not a similar line quoted from previous findings/.test(note),note);
 });
