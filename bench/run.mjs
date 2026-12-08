@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, aggregateStandard, ascSource, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -192,8 +192,7 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
     const mo = lineMasker(t => fs.writeSync(out, t), masks), me = lineMasker(t => fs.writeSync(err, t), masks);
-    const args = ['-p', prompt, '--no-session-persistence', '--model', o.model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
-      '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(o.budgetUsd)];
+    const args = claudeTrialArgs(prompt, {model: o.model, budgetUsd: o.budgetUsd, isolatedConfig: o.isolatedConfig});
     const start = Date.now();
     let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
     // 本体は本物のclaude（shimを足す前に決めたpath）で起動する。shimを通すのは試行の中で起動したclaudeだけ。

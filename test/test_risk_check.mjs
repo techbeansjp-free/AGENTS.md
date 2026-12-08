@@ -269,7 +269,7 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
 test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  r.put('HANDOFF.md','note\n');
  const o=riskCheck(r.dir,'main');
- assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check$/),o.reasons.join(';'));
+ assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check, then run it again/),o.reasons.join(';'));
  assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
  assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから、`git restore --source=HEAD --staged --worktree -- <path>`/);
  assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
@@ -295,7 +295,7 @@ test('riskCheck: the dirty list is capped, tracked changes keep their status, a 
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'normal');assert.equal(o.uncommitted.count,14);assert.equal(o.uncommitted.listed.length,10);
  assert(o.uncommitted.listed.includes('M src/a.mjs'),o.uncommitted.listed.join(','));assert(o.uncommitted.listed.includes('R src/c.mjs'),o.uncommitted.listed.join(','));
- assert(has(o,/14 entries: .*, 4 more\); commit before risk-check/),o.reasons.join(';'));
+ assert(has(o,/14 entries: .*, 4 more\); commit before risk-check, then run it again/),o.reasons.join(';'));
 }));
 
 test('riskCheck: authorization rules reach an uncommitted change (tracked or untracked) before the commit',()=>{

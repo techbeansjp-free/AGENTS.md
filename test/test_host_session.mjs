@@ -69,7 +69,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  send({method:'turn/completed',params:{threadId:'unrelated',turn:{id:'turn-other',status:'completed'}}});
  return send({method:'turn/completed',params:{threadId:'thread-owned',turn:{id:'turn-owned',status:${JSON.stringify(mode==='run-fail'?'failed':'completed')}}}});}
  });`;
- writeNodeExecutable(executable,`import fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":`if(process.argv.includes('--help')){const help=${JSON.stringify(claudeHelp(mode))};console.log(fs.fstatSync(1).isFile()?help:help.split('--restricted')[0]);process.exit(0);}\n`}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,0o700);
+ writeNodeExecutable(executable,`import fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":`if(process.argv.includes('--help')){const help=${JSON.stringify(claudeHelp(mode))};console.log(fs.fstatSync(1).isFile()?help:help.split('--restricted')[0]);process.exit(0);}\nif(process.argv[2]==='auth'){const out=${JSON.stringify(mode==='logged-out'?{loggedIn:false,authMethod:'none',apiProvider:'firstParty'}:mode==='bedrock-out'?{loggedIn:false,authMethod:'none',apiProvider:'bedrock'}:{loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'})};console.log(JSON.stringify(out));process.exit(out.loggedIn?0:1);}\n`}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,0o700);
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the specified worktree.');
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
@@ -465,7 +465,7 @@ test('host-session options: diff paths repeat, other options do not, and the sub
  assert.throws(()=>sessionOptions(['claude','.','--model','m',...common,'--diff-base','a','--diff-base','b']),/duplicate/);
  assert.equal(sessionOptions(['claude-subagent','.',...common]).executable,undefined);
  for(const extra of [['--model','m'],['--executable','claude'],['--timeout-ms','1000'],['--ephemeral'],['--rename-model','m']])assert.throws(()=>sessionOptions(['claude-subagent','.',...common,...extra]),/claude-subagent|rename-model/);
- assert.throws(()=>sessionOptions(['claude','.',...common]),/Missing host-session model/);
+ assert.throws(()=>sessionOptions(['claude','.',...common]),/Missing host-session model: .*claude-subagent takes no --model/);
 });
 
 // The failure cause reaches status.json and the CLI output in a form the user can act on.
@@ -485,6 +485,13 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
+});
+test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
+ const {root,options}=fixture(t,'claude','logged-out');const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.match(result.error,/^Not logged in: claude auth status reports loggedIn=false/);
+ assert.equal(result.failure.cause,'authentication');assert.match(result.failure.action,/host-session claude-subagent <同じtarget> --name .*--modelは付けない/);
+ assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
+ const other=fixture(t,'claude','bedrock-out');assert.equal((await runHostSession(other.options)).status,'completed');
 });
 test('failure excerpts drop credential-like text and unknown causes point to the private files',t=>{
  const root=tempDir('asc-failure-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

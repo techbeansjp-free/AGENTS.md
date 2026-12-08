@@ -35,7 +35,7 @@ export function sessionOptions(args){
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
+ for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model> (for example sonnet); the route 2 command host-session claude-subagent takes no --model`:''));
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
@@ -445,7 +445,7 @@ const failureCauses=[
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
  {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent。親セッションのAgentツールで動き、親の認証を使う）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
+ {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent <同じtarget> --name <名前> --diff-base <base> --prompt-file <依頼file> --output-dir <新しいdirectory>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
@@ -649,6 +649,11 @@ export async function runHostSession(options){
    if(help.error)throw Error(`Cannot run the Host: ${help.error.message}`);
    const missing=claudeMissingOptions(fs.readFileSync(helpFile,'utf8'),ephemeral);
    if(missing.length)throw Error(`Claude Code does not list ${missing.join(', ')} in --help; a version with --restricted is required`);
+   // #2179: `claude auth status` calls no model. When the Host reports no login (a parent authenticated only by CLAUDE_CODE_OAUTH_TOKEN passes
+   // no token to this child), stop before the launch that would fail the same way. Anything unclear (no JSON, another provider) goes on to the launch.
+   const auth=spawnSync(executable,['auth','status','--json'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment(),stdio:['ignore','pipe','ignore']});
+   let login=null;try{login=JSON.parse(auth.stdout);}catch{/* not reported: launch */}
+   if(login&&login.loggedIn===false&&(login.apiProvider===undefined||login.apiProvider==='firstParty'))throw Error(`Not logged in: claude auth status reports loggedIn=false (authMethod=${JSON.stringify(login.authMethod??null)}) in this command's environment; nothing was launched`);
    state.sessionId=randomUUID();state.effort=claudeEffortRecord();save();
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    const result=await command(executable,args,{cwd,input:request,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
