@@ -3,7 +3,7 @@ import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
-import {riskCheck} from '../src/risk-check.mjs';
+import {riskCheck,verdictLine} from '../src/risk-check.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {resumeContext,hookDirectory,hookSource,readHookInput} from '../src/resume-context.mjs';
 import {delegationCheck,formatDelegationCheck,hookDelegationCheck} from '../src/delegation-check.mjs';
@@ -203,7 +203,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const {reviewStatusPaths,...parsed}=mergeCheckArgs(args.slice(2));
     const result=mergeCheck({repo:args[0],pr:Number(args[1]),...parsed,...(reviewStatusPaths?{reviewStatus:loadReviewStatus(reviewStatusPaths)}:{})});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
-    const result=riskCheck(args[0],args[2]);console.log(JSON.stringify(result,null,2));if(result.path!=='light')process.exitCode=2;
+    const result=riskCheck(args[0],args[2]);console.log(verdictLine(result));console.log(JSON.stringify(result,null,2));if(result.path!=='light')process.exitCode=2;
   } else if(command==='post-merge-check'&&args.length>=1&&!args[0].startsWith('-')&&postMergeArgs(args.slice(1))){
     const result=postMergeCheck({repo:args[0],...postMergeArgs(args.slice(1))});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='resume-context'&&args.length===1&&args[0]==='--hook'){

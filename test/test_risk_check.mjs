@@ -100,7 +100,7 @@ const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.strin
 test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
- const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout).path,'light');
+ const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout.slice(cli1.stdout.indexOf('\n'))).path,'light');
 }));
 
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
@@ -339,4 +339,11 @@ test('riskCheck: authorization rules reach an uncommitted change (tracked or unt
 test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"require('fs').writeFileSync('ran','')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  r.put('HANDOFF.md','note\n');
  assert.equal(riskCheck(r.dir,'main').path,'normal');assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
+}));
+
+test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light — /);assert.equal(p.stderr,'');assert.doesNotMatch(p.stdout,/NOISE/);
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);
+ fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
 }));
