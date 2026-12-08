@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import {tempDir} from './helpers/temp-dir.mjs';
 import {parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
@@ -23,7 +23,7 @@ test('the request sections: the same kind is asked only first, and a re-check fe
 // A status.json is an object; a previous review needs its verdict line, a clean tracked tree, and (as a first review
 // in parts) to cover the whole change even when only one part is given.
 test('readReviewOutput refuses a JSON root that is not an object, and previousReviews refuses an unusable previous review',t=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-evidence-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const root=tempDir('asc-review-evidence-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const write=(name,status,result)=>{const dir=path.join(root,name);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'status.json'),typeof status==='string'?status:JSON.stringify(status));if(result!==undefined)fs.writeFileSync(path.join(dir,'result.txt'),result);return dir;};
  for(const [name,text] of [['null','null'],['array','[]'],['number','1']]){
   assert.throws(()=>readReviewOutput(write(name,text)),/is not a JSON object/,name);
