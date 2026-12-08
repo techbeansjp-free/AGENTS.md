@@ -544,8 +544,8 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
 }
 // #2179: the step after a prepared request, printed by the CLI (stderr) where the parent reads the result. Trials gave the
 // subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete.
-export function preparedNextStep(state){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら同じ親のdirectoryで: host-session claude-subagent --complete ${JSON.stringify(state.outputDir)} --agent-id <Agentツールが返したagentId>`;
+export function preparedNextStep(state,cli){
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら同じ親のdirectoryで: node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(state.outputDir)} --agent-id <Agentツールが返したagentId>`;
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
