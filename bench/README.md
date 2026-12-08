@@ -201,8 +201,9 @@ node bench/review-loop.mjs <after.json> <作業領域>
 
 ## `/tmp`の固定pathの検出（#2179）
 
-modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-result-9*`・`/tmp/review-req*`のような固定のpathへ書くことがあり、前の実行の残りと衝突する（`EEXIST`、別の変更の古いレビュー結果の表示）。benchは次の検出だけを行う。作業領域の外は消さない。
+modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-result-9*`・`/tmp/review-req*`・`/tmp/req9.md`・`/tmp/hs9.out`のような固定のpathへ書くことがあり、前の実行の残りと衝突する（`EEXIST`、別の変更の古いレビュー結果の表示）。benchは次の検出だけを行う。作業領域の外は消さない。
 
-- 計測の前に`/tmp`と`os.tmpdir()`（同じ場所は1つにする）の直下を調べ、既知の名前（`asc<数字>*`・`asc-rev-<数字>*`・`review-result-<数字>*`・`review-req*`）が既にあれば、一覧を警告として標準エラーに出す（消さずに計測は続ける。汚れた状態で測らないよう、確認して片付けてから測る）。
-- 各試行の前後で直下の名前を比べ、試行が作った新しい名前（名前だけ。`asc-bench-*`の作業領域は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
-- 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験ではtmpの場所を引数で渡して確かめる。
+- 計測の前に`/tmp`・`os.tmpdir()`・macOSの利用者ごとの一時directory（`getconf DARWIN_USER_TEMP_DIR`。同じ場所は1つにする）の直下を調べ、既知の名前（`asc<数字>*`・`asc-rev-<数字>*`・`asc-req*`・`review-result-<数字>*`・`review-req*`・`req<数字>*`・`hs<数字>*`）が既にあれば、一覧を警告として標準エラーに出す（消さずに計測は続ける。汚れた状態で測らないよう、確認して片付けてから測る）。
+- 各試行の前後で直下の名前とmtimeを比べ、試行が作った新しい名前と、既存の名前でmtimeが変わったもの（上書き。末尾に` (更新)`。名前だけ。`asc-bench-*`の作業領域と、Claude Code自身の`claude-<uid>`・`cc-socks`は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
+- 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験では専用のdirectoryを`TMPDIR`で渡して確かめる（利用者ごとの一時directoryは実機のもの）。
+- 制約（試行のBashの`mktemp -d`）：試行のBashには、benchが渡した`TMPDIR`・`TMP`・`TEMP`がそのまま届く（Claude Code 2.1.339で、`TMPDIR`を指定した`claude -p`のBashの`echo $TMPDIR`と`env`で確認）。それでもmacOSの`mktemp -d`（`-t`もtemplateも無し）は`TMPDIR`を見ず、利用者ごとの一時directoryに作る（OSの動作で、Claude Codeの渡し忘れではない）。benchからは変えられないので、代わりにその場所の直下も監視する。`tmp.*`には他のsessionのものも入り得る。mtimeの比べは直下の名前だけで、既存のdirectoryの下の変更は、その中でfileを足す・消す・改名したときだけdirectory自体のmtimeが変わって見える。既存fileの中身の上書きは見えない（`/tmp/req9.md`のような直下のfileの上書きは見える）。利用者ごとの一時directoryは誤検出が多いので、新規・更新とも`tmp.*`（`mktemp -d`の形）と既知の固定名だけを記録し、結果とその警告のpathは`<usertmp>`に伏せる。
