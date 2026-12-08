@@ -353,6 +353,7 @@ async function main() {
       dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, packageHash: source?.kind === 'package' ? hashTree(o.asc, ['node_modules']) : null, templateHash: null},
     // 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡したか（--isolated-config）。比べる条件に入れる。
     isolatedConfig: o.isolatedConfig,
+    noSessionPersistence: claudeTrialArgs('', {model: o.model, budgetUsd: o.budgetUsd, isolatedConfig: o.isolatedConfig}).includes('--no-session-persistence'),
     env: {inherited: envNames(process.env), passedToTrial: Object.keys(trialEnv(process.env, {tmpDir: '-', shimDir: '-', configDir: o.isolatedConfig ? '-' : null})).sort()},
     // 試行の中で起動したclaude（子session）の数え方。比べる条件ではない。
     childSessions: o.skipClaude ? null : 'path-shim',

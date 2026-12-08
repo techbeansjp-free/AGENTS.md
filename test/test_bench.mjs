@@ -845,6 +845,12 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
   }
 });
 
+test('compareConditions: --no-session-persistenceの有無の違いで比較を無効にし、記録の無い結果は付けたとみなす', () => {
+  assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: false})).map(m => m.field), ['noSessionPersistence']);
+  assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: true})), []);
+  assert.deepEqual(compareConditions(cond({noSessionPersistence: false}), cond({noSessionPersistence: false})), []);
+});
+
 test('trialEnv: configDirを渡すと、親のCLAUDE_CONFIG_DIRでなくそのdirectoryを渡す（--isolated-config）', () => {
   const env = {PATH: '/bin', CLAUDE_CONFIG_DIR: '/parent/config'};
   assert.equal(trialEnv(env, {configDir: '/r/T1-1/config'}).CLAUDE_CONFIG_DIR, '/r/T1-1/config');
@@ -905,6 +911,7 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
     assert.deepEqual(seen.map(m => m[2]), ['[]', '[]'], '起動時は空');
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(result.conditions.isolatedConfig, true);
+    assert.equal(result.conditions.noSessionPersistence, false);
     assert.ok(result.conditions.env.passedToTrial.includes('CLAUDE_CONFIG_DIR'));
     assert.equal(result.conditions.asc.source, null);
     for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
