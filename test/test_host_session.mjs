@@ -32,7 +32,8 @@ function claudeEnding(mode){
 function fixture(t,host,mode='success'){
  const root=tempDir('asc-session-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const executable=path.join(root,'host');
- const mutation=`async function mutate(){if(fs.existsSync(${JSON.stringify(path.join(root,'mutate.json'))})){const change=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'mutate.json'))}));const {spawnSync}=await import('node:child_process');spawnSync('git',['-C',change.target,'update-ref','HEAD',change.head],{encoding:'utf8'});}}
+ const mutation=`async function mutate(){if(fs.existsSync(${JSON.stringify(path.join(root,'mutate.json'))})){const change=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'mutate.json'))}));const {spawnSync}=await import('node:child_process');spawnSync('git',['-C',change.target,'update-ref','HEAD',change.head],{encoding:'utf8'});}
+if(fs.existsSync(${JSON.stringify(path.join(root,'touch.json'))})){const touch=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'touch.json'))}));fs.writeFileSync(touch.file,touch.text);}}
 if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  const body=host==='claude'?`
  const args=process.argv.slice(2);const value=k=>args[args.indexOf(k)+1];
@@ -813,6 +814,35 @@ test('claude: a base merge that resolves a conflict by taking the PR side whole 
  // The evidence host-session wrote is accepted by merge-check's chain check: the re-check's limited paths are not a partial review.
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,second.outputDir]));
  assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,second.status.targetHead);
+});
+test('claude: a re-check shows a base change that a remediation commit after a clean base merge undoes',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','top\nmiddle\nbottom\n','shared');
+ git(f.primary,'merge','--no-edit',git(f.target,'rev-parse','--abbrev-ref','HEAD'));
+ f.commit('shared.txt','TOP PR\nmiddle\nbottom\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ const prHead=fs.readFileSync(path.join(f.target,'shared.txt'),'utf8');
+ // The base changes the last line; Git combines both sides, so the merge differs from the PR side.
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'top\nmiddle\nBOTTOM BASE\n');git(f.primary,'add','shared.txt');git(f.primary,'commit','-m','base');
+ git(f.target,'merge','--no-edit',f.branch);
+ assert.equal(fs.readFileSync(path.join(f.target,'shared.txt'),'utf8'),'TOP PR\nmiddle\nBOTTOM BASE\n');
+ // The remediation puts the file back to the previous review's content, dropping the base change.
+ f.commit('shared.txt',prHead,'undo base');f.commit('marker.txt','FIX\n');
+ assert.equal(git(f.target,'diff','--name-only',first.status.targetHead,'HEAD','--','shared.txt'),'','The diff since the previous HEAD does not show it');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- shared.txt')&&section.includes('-BOTTOM BASE')&&section.includes('+bottom'),section.slice(0,600));
+});
+for(const host of ['claude','codex'])test(`${host}: a tracked file changed during the review fails the run, so the result is no evidence of HEAD alone`,async t=>{
+ const f=recheckFixture(t,host);
+ fs.writeFileSync(path.join(f.root,'touch.json'),JSON.stringify({file:path.join(f.target,'marker.txt'),text:'EDITED DURING REVIEW\n'}));
+ const run=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',host==='claude'?{diffBase:f.branch}:{});
+ assert.equal(run.status.status,'failed');assert.match(run.status.error,host==='claude'?/^Review diff changed during session/:/^Working tree changed during session/);
+ assert.equal(run.status.failure.cause,'target-changed');
+ // Without a change during the run the same review completes.
+ git(f.target,'checkout','--','marker.txt');fs.rmSync(path.join(f.root,'touch.json'));
+ assert.equal((await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',host==='claude'?{diffBase:f.branch}:{})).status.status,'completed');
 });
 test('claude-subagent: a re-check is prepared with the previous findings and --complete records the verdict',async t=>{
  const f=subagentFixture(t);f.install(f.primary);

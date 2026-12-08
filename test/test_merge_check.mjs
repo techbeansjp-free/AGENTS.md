@@ -662,6 +662,10 @@ test('--review-status accepts a first review in parts only when the parts cover 
  // The re-check names both parts.
  parts[2].status.review.previous=parts.slice(0,2).map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}));
  assert.equal(withEvidence(evidenceWorld(),parts).passed,true,JSON.stringify(withEvidence(evidenceWorld(),parts).items));
+ // Naming one part twice ([A, A]) does not stand for both parts ({A, B}): B's findings were not carried over.
+ const twice=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);
+ twice[2].status.review.previous=[twice[0],twice[0]].map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}));
+ assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/does not name the review given before it/);
  const missing=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],low:0}]);
  assert.match(detail(withEvidence(evidenceWorld(),missing),'reviewEvidence'),/cover 1 of 2 changed paths/);
 });

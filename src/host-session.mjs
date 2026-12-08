@@ -163,8 +163,11 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
  let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
  const names=args=>run(args).split('\0').filter(Boolean);
- const paths=new Set(),baseSide=[];let baseMerges=0;
- for(const [sha,first,...others] of commits){
+ const paths=new Set(),candidates=[],touched=[];let baseMerges=0;
+ // touched[i] holds the paths commit i changed against its first parent; rev-list lists the newest first, so the
+ // commits after commit i are those before it in the list.
+ for(const [index,[sha,first,...others]] of commits.entries()){
+  touched[index]=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
   if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha]))paths.add(file);continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
   if(fromBase){
@@ -181,19 +184,28 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
      for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){
       paths.add(file);
       // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
-      // HEAD, so the re-check is shown the merge against the base side for that path (only there: a path both sides
-      // changed and Git combined differs from the PR side and is in that diff already).
-      if(side===other&&!fromFirst.has(file))baseSide.push({merge:sha,parent:other,file});
+      // HEAD. Whether a later change drops it is known only after the loop, so the base side is kept as a candidate.
+      if(side===other)candidates.push({index,parent:other,file,dropped:!fromFirst.has(file)});
      }
     }
    }
   }
   else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha]))paths.add(file);
  }
- for(const file of [...names(['diff','--name-only','--no-renames','-z',targetHead]),...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
+ const uncommitted=names(['diff','--name-only','--no-renames','-z',targetHead]);
+ for(const file of [...uncommitted,...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
+ // The re-check is shown the base side against the target HEAD for a path whose base change the merge dropped, or that
+ // a later commit or the uncommitted change touches: undoing the base change there (back to the previous review's
+ // content) also leaves no trace in the diff since the previous HEAD. A path Git combined and nothing touched after
+ // the merge differs from the PR side and is in that diff already, so it is not repeated.
+ const baseSide=new Map();
+ for(const {index,parent,file,dropped} of candidates){
+  if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
+  baseSide.set(`${parent}\0${file}`,{parent,file});
+ }
  if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base)`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
- const baseSideDiff=baseSide.map(({merge,parent,file})=>`### git diff ${parent} ${merge} -- ${file}\n${run(['diff',...options,parent,merge,'--',`:(literal)${file}`])}`).join('');
+ const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
  return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
@@ -203,6 +215,18 @@ function worktreeState(targetDirectory){
  const lines=git(targetDirectory,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);
  const untracked=lines.filter(line=>line.startsWith('?? ')).length;
  return {tracked:lines.length-untracked,untracked};
+}
+
+/** The review diff and the tracked and untracked counts at completion must be those recorded at preparation. */
+function assertTreeUnchanged({targetDirectory,targetHead,diff,review}){
+ if(diff){
+  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths});
+  if(again.record.sha256!==diff.sha256)throw Error('Review diff changed during session');
+ }
+ if(review?.worktree){
+  const now=worktreeState(targetDirectory);
+  if(now.tracked!==review.worktree.tracked||now.untracked!==review.worktree.untracked)throw Error('Working tree changed during session (tracked or untracked files; keep --output-dir outside the target)');
+ }
 }
 
 /**
@@ -422,7 +446,7 @@ const failureCauses=[
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
- {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed/,action:'レビュー中に対象のHEADか差分が変わった。結果を採用せず、確定したHEADでレビューをやり直す。'},
+ {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、確定したHEADでレビューをやり直す（出力先は対象worktreeの外に置く）。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
 ];
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
@@ -511,10 +535,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   completeReviewRecord(state.review,run.response+'\n');
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
-  if(state.diff){
-   const again=reviewDiff({targetDirectory:state.targetDirectory,targetHead:state.targetHead,base:state.diff.base,baseCommit:state.diff.baseCommit,paths:state.diff.paths});
-   if(again.record.sha256!==state.diff.sha256)throw Error('Review diff changed during session');
-  }
+  assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();save();
@@ -644,6 +665,9 @@ export async function runHostSession(options){
    if(!ephemeral){try{await rpc.call('thread/name/set',{threadId:state.sessionId,name:`済: ${state.name}`});state.naming='completed';}catch(error){state.naming='failed';state.renameError=error.message;}}
   }
   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session (final check after naming)');
+  // The Reviewer read the files, not only HEAD: a change made to them during the run (and undone later) would leave a
+  // result that no longer matches the recorded tree. The subagent route makes the same check at --complete.
+  if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
   state.status=subagent?'prepared':'completed';
