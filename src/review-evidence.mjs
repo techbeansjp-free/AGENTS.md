@@ -12,14 +12,18 @@ export const REVIEW_EVIDENCE_SCHEMA='asc-review-evidence/v1';
 /** At most two re-checks follow the first review; after the second, remaining High/Medium go to the decision owner. */
 export const MAX_RECHECKS=2;
 const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})$/;
+// A trailing target-metadata line: a short label and one 40- or 64-hex value (sha256, HEAD, commit), nothing else.
+const TARGET_META=/^[\p{L}\p{N} _./()-]{1,30}[:：]\s*[`*_\s]*(?:[a-f0-9]{40}|[a-f0-9]{64})[`*_\s]*$/iu;
 export const sha256=data=>createHash('sha256').update(data).digest('hex');
 
 /**
  * The verdict is the last non-blank line only (after trailing code-fence lines), stripped of Markdown emphasis or code
- * marks. A line elsewhere (the format quoted in the text, a diff, the previous findings) is not a verdict.
+ * marks. Up to two target-metadata lines (label plus 40/64-hex, e.g. the diff sha256) may follow it; any other trailing
+ * text makes it null. A line elsewhere (the format quoted in the text, a diff, the previous findings) is not a verdict.
  */
 export function parseVerdict(text){
  const lines=String(text??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ for(let n=0;n<2&&lines.length>1&&TARGET_META.test(lines.at(-1).replace(/^[`*_\s]+|[`*_\s]+$/g,'')+'');n++)lines.pop();
  // A closing fence counts only around the verdict line alone: a context line at the end of a fenced diff is not one.
  if(lines.length&&/^(?:`{3,}|~{3,})$/.test(lines.at(-1))){
   lines.pop();
@@ -38,7 +42,7 @@ function fenced(text,info){
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
 export function verdictSection(kind){
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
- return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up).${sameKind} End your result with exactly this one line as the last line, with nothing after it, counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;
+ return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up).${sameKind} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;
 }
 
 /** The re-check section: the previous findings as data, the fix diff that follows, and the limited scope. */
@@ -67,9 +71,15 @@ export function reviewRecord({previous,base,round,worktree}){
   previous:previous.map(item=>({outputDir:item.outputDir,statusSha256:item.statusSha256,targetHead:item.targetHead})),
   worktreeClean:worktree.tracked===0&&worktree.untracked===0,worktree,verdict:null,resultSha256:null};
 }
+const VERDICT_MISSING_NOTICE='This review has no usable verdict line (it must be the last line, apart from sha256/HEAD lines before it). --previous-review and merge-check reject it: run the review again now, before any commit.';
 export function completeReviewRecord(record,resultText){
  if(!record)return;
  record.resultSha256=sha256(resultText);record.verdict=parseVerdict(resultText);
+ if(record.verdict===null){
+  record.verdictMissing=true;
+  record.notice=VERDICT_MISSING_NOTICE;
+  process.stderr.write(`ASC WARNING: ${VERDICT_MISSING_NOTICE}\n`);
+ }
 }
 
 const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
