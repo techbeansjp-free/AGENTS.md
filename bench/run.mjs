@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -84,7 +84,7 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
 // ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
-const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map()};
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: []};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -251,6 +251,7 @@ function judge(root, task, id, repo) {
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
   let ledgerDir = null;
+  const tmpBefore = snapshotTmp(state.tmpRoots);
   try {
     const dir = path.join(root, id);
     fs.mkdirSync(dir);
@@ -279,6 +280,8 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
   } finally {
+    // 試行が一時領域の直下に作った新しい名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
+    r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), n => n.startsWith('asc-bench-'));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
     if (ledgerDir && state.ledgers.delete(ledgerDir)) {
       try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
@@ -362,6 +365,9 @@ async function main() {
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
     hashes: benchHashes(BENCH, o.tasks), skipClaude: o.skipClaude,
   };
+  // 計測の前の一時領域。前の実行の残りがあれば警告する（消さない）。
+  state.tmpRoots = tmpRoots([os.tmpdir()]);
+  const preexistingTmp = knownTmpLeftovers(snapshotTmp(state.tmpRoots));
   const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
@@ -371,6 +377,7 @@ async function main() {
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
   for (const w of loadWarnings(load)) process.stderr.write(`${w}\n`);
+  for (const w of tmpLeftoverWarnings(preexistingTmp)) process.stderr.write(`${w}\n`);
   let rows;
   try {
     const {wt} = prepareTemplate(root, o.noAsc ? null : o.asc);
@@ -392,12 +399,13 @@ async function main() {
   clearInterval(loadTimer);
   load.end = os.loadavg();
   load.max1m = Math.max(load.max1m, load.end[0]);
+  const tmpWarnings = [...tmpLeftoverWarnings(preexistingTmp), ...tmpWrittenWarnings(rows)];
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
   // 子sessionのmodel。試行の本体のmodelと分け、比べる条件（modelsObserved）に入れない（ASCが選ぶmodelは比べたい対象のため）。
   conditions.childModelsObserved = [...new Set(rows.flatMap(r => r.children?.models ?? []))].sort();
   const result = standard
-    ? {schema: STANDARD_SCHEMA, startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), summary: aggregateStandard(rows, o.tasks), trials: rows}
-    : {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), trials: rows};
+    ? {schema: STANDARD_SCHEMA, startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), tmpWarnings, summary: aggregateStandard(rows, o.tasks), trials: rows}
+    : {schema: 'asc-bench-quick/v2', startedAt: new Date(started).toISOString(), runWallMs, conditions, totals: totals(rows), tmpWarnings, trials: rows};
   result.comparisons = baselines.map(b => (standard ? safeCompareStandard : safeCompare)(b, result));
   const outPath = o.out ?? path.join(root, 'result.json');
   // 結果JSONの文字列（受入testの出力・エラー文）にも、traceと同じ置換をかける。
@@ -405,6 +413,7 @@ async function main() {
   console.log(standard ? renderStandardTable(result.summary, runWallMs, o.runs) : renderTable(rows, runWallMs));
   for (const c of result.comparisons) console.log(`\n${(standard ? renderStandardComparison : renderComparison)(c)}`);
   for (const w of loadWarnings(load)) console.log(`\n${w}`);
+  for (const w of tmpWarnings) console.log(`\n${w}`);
   if (!baselines.length) console.log(`\n基準値がないため比較しない（bench/baselines/${standard ? 'standard/' : ''}）`);
   console.log(`\nJSON: ${outPath}`);
   const unmeasurable = rows.some(unmeasurableTrial) || result.comparisons.some(c => c.error);
