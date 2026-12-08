@@ -772,6 +772,20 @@ test('claude: merges after the previous review limit the re-check to the remedia
  fs.writeFileSync(path.join(c.primary,'base.txt'),'B\n');git(c.primary,'add','base.txt');git(c.primary,'commit','-m','base');git(c.target,'merge','--no-edit',c.branch);
  await assert.rejects(c.review('x',{previousReviews:[codexFirst.outputDir]}),/recorded no base/);
 });
+test('claude: a base merge that resolves a conflict by taking the base side whole keeps the dropped PR change in the re-check',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');fs.writeFileSync(path.join(f.primary,'base.txt'),'BASE ONLY\n');
+ git(f.primary,'add','shared.txt','base.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The merge conflicts on shared.txt');
+ git(f.target,'checkout','--theirs','shared.txt');git(f.target,'add','shared.txt','base.txt');git(f.target,'commit','--no-edit');
+ assert.equal(git(f.target,'diff-tree','--no-commit-id','--name-only','-r','-c','HEAD'),'','git diff-tree -c alone does not show the dropped PR change');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.deepEqual(second.status.diff.coveredPathList,['marker.txt','shared.txt'],'base.txt, a clean base change, stays out');
+});
 test('claude-subagent: a re-check is prepared with the previous findings and --complete records the verdict',async t=>{
  const f=subagentFixture(t);f.install(f.primary);
  git(f.target,'add','-A');git(f.target,'commit','-m','commit the change');

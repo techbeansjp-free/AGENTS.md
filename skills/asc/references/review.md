@@ -37,7 +37,7 @@ ASCでは次の契約を維持する。
 
 ## 独立レビューの経路を選ぶ
 
-次の順に、条件を満たす最初の経路を使う。Gitで管理された対象では、Claude Codeの経路（1の`claude`と2）は差分を`host-session`の`--diff-base`でASCに付けさせる（Reviewerは`git`を実行できず、共有のGit metadataも読めない）。Codexは`git`を実行できるため任意とする（[差分を付ける](host-session.md#差分を付ける)）。
+次の順に、条件を満たす最初の経路を使う。Gitで管理された対象では、Claude Codeの経路（1の`claude`と2）は差分を`host-session`の`--diff-base`でASCに付けさせる（Reviewerは`git`を実行できず、共有のGit metadataも読めない）。Codexは`git`を実行できるため任意とする（`merge-check --review-status`で照合する初回は必須。[差分を付ける](host-session.md#差分を付ける)）。
 
 1. `host-session claude`・`host-session codex`（[命名と結果保存](host-session.md)）。起動の設定で、読取りツールと読取り範囲の両方を限る。
 2. Claude Codeで1の`host-session claude`を実行し、`status.json`の`failure.cause`が`unsupported-version`か`authentication`だった場合（Hostの版や認証が起動の条件を満たさず、その場で直せないもの）に限り、ASCが配布したサブエージェント`asc-independent-reviewer`（[サブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)）。定義の`tools: Read, Glob, Grep`により、Hostが書込み・Bash等を拒否する。読取り範囲は対象worktreeに限られず、親セッションの許可に従う。PRには、1の`failure.cause`、この経路を使ったこと、読取り範囲が限られないこと、完了処理の`agentId`と`status`を記録する。それ以外の原因（`unknown`・`timeout`・`target-changed`・`host-not-found`等）や、managed設定・managed hook・`--agents`が読取り専用を崩す疑いがある場合（2にも効く）は、2を使わずに3にする。プロジェクト契約が読取り範囲の限定を必須とする場合は使わない。Codexのサブエージェントは定義で読取り専用のsandboxを作れないため、この経路にしない。fork・general-purpose・Explore等、配布した定義以外のサブエージェントでも代えない。

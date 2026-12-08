@@ -141,6 +141,8 @@ export function verifyEvidenceChain(entries){
    const previous=item.status.review.previous??[];
    if(group.kind!=='remediation'||group.round!==before.round+1)return fail(`${item.file}: expected re-check ${before.round+1} after ${before.items[0].file}; pass every review in order, first to last`);
    if(previous.length!==want.size||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash differs)`);
+   if(group.round>MAX_RECHECKS)return fail(`${item.file}: re-check ${group.round} is beyond the ${MAX_RECHECKS} re-checks host-session runs`);
+   if(item.status.diff?.mergeBase!==before.targetHead)return fail(`${item.file}: its diff does not start at the previous review's HEAD ${before.targetHead}`);
   }
  }
  const last=groups.at(-1);
@@ -159,6 +161,9 @@ export function verifyEvidenceChain(entries){
 export function loadReviewStatus(paths){
  return paths.map(given=>{
   const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
+  // The evidence is the pair host-session wrote (status.json and result.txt in one directory): another file name would
+  // be judged by the status.json beside it, not by the file given.
+  if(dir!==given&&path.basename(given)!=='status.json')return {file:given,error:`${given}: pass a host-session output directory or its status.json`};
   try{const {file,status,statusSha256,result}=readReviewOutput(dir);return {file,status,statusSha256,result};}
   catch(error){return {file:given,error:error.message};}
  });

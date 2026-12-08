@@ -220,6 +220,13 @@ function checkEvidence(gh,repo,head,base,entries){
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
  if(!SHA.test(mergeBase??'')||starts.some(start=>start!==mergeBase))return {evidence:item('reviewEvidence','fail',`the first review started at ${starts.join(', ')}, not at the merge base ${mergeBase} of ${base} and ${initialHead}; it did not review the whole PR. Run a full review with host-session --diff-base ${base}`),reviewed:null};
+ // Each re-check reviewed a descendant of the review before it (host-session checks this when it runs; a status.json
+ // written by hand is checked here against GitHub).
+ for(const [index,group] of chain.groups.entries()){
+  if(!index)continue;
+  const before=chain.groups[index-1].targetHead,compared=gh(['api',`repos/${repo}/compare/${before}...${group.targetHead}`]);
+  if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
+ }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
  return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
 }

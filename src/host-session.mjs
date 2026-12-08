@@ -145,7 +145,8 @@ export function reviewDiffSection({text,record}){
  * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
  * target HEAD. Without merges on the first-parent path since then, the diff is everything since the previous HEAD.
  * With merges, it is limited to the paths the remediation itself changed: non-merge commits, a merge of the base's
- * conflict resolutions (paths that differ from every parent), every path a merge of another branch brings in, and
+ * conflict resolutions (paths that differ from every parent, or that drop a change either side made since their merge
+ * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
 export function remediationScope({targetDirectory,targetHead,previousHead,base}){
@@ -166,7 +167,18 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  for(const [sha,first,...others] of commits){
   if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha]))paths.add(file);continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
-  if(fromBase){baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);}
+  if(fromBase){
+   baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
+   // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
+   // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
+   for(const other of others){
+    const start=run(['merge-base',first,other]).trim();
+    for(const [side,from] of [[first,start],[other,start]]){
+     const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side]));
+     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file))paths.add(file);
+    }
+   }
+  }
   else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha]))paths.add(file);
  }
  for(const file of [...names(['diff','--name-only','--no-renames','-z',targetHead]),...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
