@@ -8,7 +8,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
-import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
 
@@ -841,6 +841,75 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
       p.kill('SIGINT');
       if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
     }
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('trialEnv: configDirを渡すと、親のCLAUDE_CONFIG_DIRでなくそのdirectoryを渡す（--isolated-config）', () => {
+  const env = {PATH: '/bin', CLAUDE_CONFIG_DIR: '/parent/config'};
+  assert.equal(trialEnv(env, {configDir: '/r/T1-1/config'}).CLAUDE_CONFIG_DIR, '/r/T1-1/config');
+  assert.equal(trialEnv(env).CLAUDE_CONFIG_DIR, '/parent/config', '指定しなければ従来どおり親の値を渡す');
+  assert.equal(trialEnv({PATH: '/bin'}, {configDir: '/r/c'}).CLAUDE_CONFIG_DIR, '/r/c', '親に無くても渡す');
+});
+
+test('compareConditions: 試行ごとの設定directory（isolatedConfig）の違いで比較を無効にし、記録の無い結果は使わなかったとみなす', () => {
+  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: true})).map(m => m.field), ['isolatedConfig']);
+  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: false})), [], '記録の無い基準値と、使わなかった結果は一致');
+  assert.deepEqual(compareConditions(cond({isolatedConfig: true}), cond({isolatedConfig: true})), []);
+});
+
+test('ascSource: Gitのcheckoutの最上位だけをcheckoutとし、展開したpackage（外側のrepositoryの中を含む）はpackageとして版を返す', () => {
+  const d = tempDir('bench-asc-source-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    const pkg = path.join(d, 'pkg');
+    fs.mkdirSync(pkg);
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name": "agent-skill-chain", "version": "9.9.9"}\n');
+    assert.deepEqual(ascSource(pkg), {kind: 'package', version: '9.9.9'});
+    const repo = path.join(d, 'repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), '{"version": "1.2.3"}\n');
+    assert.equal(spawnSync('git', ['init', '-q', repo], {env: gitEnv}).status, 0);
+    assert.deepEqual(ascSource(repo), {kind: 'checkout', version: '1.2.3'});
+    const nested = path.join(repo, 'node_modules', 'agent-skill-chain');
+    fs.mkdirSync(nested, {recursive: true});
+    fs.writeFileSync(path.join(nested, 'package.json'), '{"version": "0.5.0"}\n');
+    assert.deepEqual(ascSource(nested), {kind: 'package', version: '0.5.0'}, '外側のrepositoryのcommitをASCのものとしない');
+    const noPkg = path.join(d, 'no-package-json');
+    fs.mkdirSync(noPkg);
+    assert.deepEqual(ascSource(noPkg), {kind: 'package', version: null}, 'package.jsonが読めなければ版はnull');
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --isolated-config: 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡し、親の値と違い、試行の後に消して、条件に記録する', {timeout: 120000}, () => {
+  const d = tempDir('bench-isolated-config-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), parentConfig = path.join(d, 'parent-config'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp, parentConfig]) fs.mkdirSync(x);
+    fs.writeFileSync(path.join(parentConfig, 'settings.json'), '{}\n');
+    // 偽のclaude：受け取ったCLAUDE_CONFIG_DIRと、その中身（起動時）をstdout（trace）へ出して終わる。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const c = process.env.CLAUDE_CONFIG_DIR;
+console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CONFIG_DIR: parentConfig, ASC_NOTIFY: '0'};
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
+    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const seen = ['T1-1', 'T1-2'].map(id => /CONFIG=(\S+) ENTRIES=(\S+)/.exec(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8')));
+    assert.deepEqual(seen.map(m => m[1]), ['<root>/T1-1/config', '<root>/T1-2/config'], '試行ごとに別の設定directory（親の値ではない）');
+    assert.deepEqual(seen.map(m => m[2]), ['[]', '[]'], '起動時は空');
+    const result = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(result.conditions.isolatedConfig, true);
+    assert.ok(result.conditions.env.passedToTrial.includes('CLAUDE_CONFIG_DIR'));
+    assert.equal(result.conditions.asc.source, null);
+    for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
+    fs.rmSync(root, {recursive: true, force: true});
+  } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
