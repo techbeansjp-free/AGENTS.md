@@ -63,7 +63,7 @@ import {restartGoal} from '../src/goal-restart.mjs';
 import {runIssues} from '../src/issue-run.mjs';
 /** Linux distribution candidate. Unsupported operations stop; never invoke v0.4 implicitly. */
 import fs from 'node:fs';
-import {sessionOptions,runHostSession} from '../src/host-session.mjs';
+import {sessionOptions,runHostSession,preparedNextStep} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
 import {executionHost} from '../src/execution-host.mjs';
 import {probeNativeSandbox} from '../src/native-probe.mjs';
@@ -185,6 +185,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   } else if(command==='host-session'){
     const result=await runHostSession(sessionOptions(args));console.log(JSON.stringify(result,null,2));
     if(result.failure)console.error(`host-session failed (${result.failure.cause}): ${result.failure.action}`);
+    if(result.status==='prepared'&&result.request)console.error(preparedNextStep(result));
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='start'&&args.length>=1){
     const paths=[];for(let i=1;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}

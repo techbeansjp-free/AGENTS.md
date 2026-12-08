@@ -23,7 +23,7 @@ export const REVIEW_AGENT_NAME='asc-independent-reviewer',REVIEW_AGENT_PATH=`.cl
 export function reviewAgentBytes(){
  return Buffer.from(`---
 name: ${REVIEW_AGENT_NAME}
-description: ASCの独立レビュー専用。進行役がASCの手順で依頼したときだけ使う。読取りツールだけで対象と差分を確かめ、指摘を返す。
+description: ASCの独立レビュー専用。\`host-session claude\`が認証か版で止まったとき、先に\`host-session claude-subagent\`で依頼を用意してから起動する（用意の前に起動しない）。promptには用意の出力の\`request\`のpathを一字も変えずに書き、終わったら\`host-session claude-subagent --complete <output-dir> --agent-id <agentId>\`で記録する。読取りツールだけで対象と差分を確かめ、指摘を返す。
 tools: Read, Glob, Grep
 ---
 
