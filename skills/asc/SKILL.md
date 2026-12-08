@@ -35,7 +35,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 進行役が現在のHostの新規Contextへ独立レビューを依頼する。既定は1系統とし、経路・起動・結果の回収は[独立レビューの手順](references/review.md#独立レビューの経路を選ぶ)に従う。別セッションでレビュー・相談を起動するなら`host-session`で命名する（[命名と結果保存](references/host-session.md)）。Claude Codeでは読取りツールへの限定等、契約が求める制限を起動設定で付け、プロンプトの「読取り専用」だけで必須設定を代用しない。満たせなければ独立レビューは未完了とし、別Hostへ切り替えない。実装者の会話履歴・自己評価を引き継がず、Codexで`fork_turns`を選べる場合は`none`を指定する。依頼文には次を含める：手順・要求・対象（worktree・base/完全HEAD・実差分・検証結果）・独立確認（[依頼文と提出](references/review-request.md#依頼文と提出)）。独立性はContextで確保し、レビュー用worktreeやsnapshotは作らない。指摘の是正と再レビューの要否は[重要度別の是正](references/review.md#重要度別の是正と再レビュー)に従う。
 
-小さく低リスクな変更では、レビューの前に`risk-check <worktree> --base <base>`を実行し、`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`は出力の`review`に従う。
+小さく低リスクな変更では、commit後・レビュー前に`risk-check <worktree> --base <base>`を実行し、`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`は`review`に従う。
 
 許可されたDraft PR提出とCI確認を行い、要求・対象commit・実コマンドと結果・指摘と是正・費用の1行をPR等に残す（[提出の記録](references/review-request.md#依頼文と提出)）。Issueを閉じるkeyword（`Closes #N`等）は、[完了の基準の照合](references/review.md#完了の基準の照合)で基準をすべて満たす場合だけ使う（commitの件名・本文を含む）。keywordを使わずにIssueを閉じるのは、closeが許可されている場合だけとし、mergeの許可から推定しない。
 

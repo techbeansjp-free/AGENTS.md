@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -950,4 +950,14 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
   }
+});
+
+test('claudeTrialArgs: --isolated-configでは--no-session-persistenceを付けない（#2179。付けるとサブエージェントの記録が書かれない）', () => {
+  const o = {model: 'sonnet', budgetUsd: 1};
+  assert.ok(claudeTrialArgs('p', o).includes('--no-session-persistence'));
+  assert.ok(claudeTrialArgs('p', {...o, isolatedConfig: false}).includes('--no-session-persistence'));
+  const isolated = claudeTrialArgs('p', {...o, isolatedConfig: true});
+  assert.ok(!isolated.includes('--no-session-persistence'));
+  assert.deepEqual(isolated.slice(0, 3), ['-p', 'p', '--model']);
+  assert.equal(isolated[isolated.indexOf('--max-budget-usd') + 1], '1');
 });

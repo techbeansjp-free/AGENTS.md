@@ -123,6 +123,12 @@ export function decidePass(x) {
   return {pass: reasons.length === 0, reasons};
 }
 
+// 試行のclaude -pの引数。--isolated-configでは--no-session-persistenceを付けない（#2179）：付けるとClaude Codeはサブエージェントの記録
+// （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消すので記録は残らない。
+export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false}) {
+  return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
+    '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budgetUsd)];
+}
 // 試行へ渡す環境変数の許可リスト。値は返すが、記録には名前（envNames）だけを使う。
 // 親のClaude Codeのsession固有の変数（CLAUDE_CODE_SESSION_ID・MESSAGING_*等）は渡さない。
 export const TRIAL_ENV_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'TERM',

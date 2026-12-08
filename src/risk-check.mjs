@@ -203,7 +203,7 @@ export function riskCheck(worktree,base){
   // #2179: a dirty tree is still normal (no testCommand, never light), but the refusal names the files and the next step,
   // and the rest of the output (files, authorization, review) is still given: a refusal used to end here with files []
   // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
-  const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check`]:[];
+  const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (this result covers the committed HEAD only)`]:[];
   if(dirty){out.uncommitted=dirty;out.reasons.push(...dirtyReasons);}
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
