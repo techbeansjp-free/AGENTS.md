@@ -51,6 +51,7 @@
   "src/resume-context.mjs",
   "src/provider-failure.mjs",
   "src/review-result.mjs",
+  "src/review-evidence.mjs",
   "src/snapshot.mjs",
   "src/source-limits.mjs",
   "src/guidance-section.mjs",

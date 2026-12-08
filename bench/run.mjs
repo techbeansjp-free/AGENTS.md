@@ -12,6 +12,8 @@ import {STANDARD_SCHEMA, aggregateStandard, claudeShimSource, loadWarnings, mask
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+// Standardだけで使う課題（Quickの一覧と基準値の条件は変えない）。R1はレビューの指摘の是正と再確認（branch/の変更をレビューする）。
+const STANDARD_TASKS = [...QUICK_TASKS, 'R1'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
@@ -57,8 +59,8 @@ function parseArgs(argv) {
   if (mode === 'quick') o.tasks = QUICK_TASKS;
   else {
     if (!o.tasks) throw new Error('standardには--tasks（例: T1,T3）が必要');
-    if (!o.tasks.length || o.tasks.some(t => !QUICK_TASKS.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${QUICK_TASKS.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
-    o.tasks = QUICK_TASKS.filter(t => o.tasks.includes(t));
+    if (!o.tasks.length || o.tasks.some(t => !STANDARD_TASKS.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${STANDARD_TASKS.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
+    o.tasks = STANDARD_TASKS.filter(t => o.tasks.includes(t));
     o.runs ??= DEFAULT_RUNS;
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
@@ -150,7 +152,20 @@ function prepareTrial(root, template, task, id) {
   const repo = track(path.join(root, id, 'repo'));
   copyInitial(template, task, repo);
   initRepo(repo, 'base');
+  addReviewBranch(repo, task);
   return repo;
+}
+
+// 課題にbranch/とbranch.jsonがあれば、mainの初期commitの上にレビュー対象のbranchを1 commit作る（mainはcheckoutしたまま）。
+function addReviewBranch(repo, task) {
+  const dir = path.join(BENCH, 'tasks', task, 'branch');
+  if (!fs.existsSync(dir)) return;
+  const {name, message} = JSON.parse(fs.readFileSync(path.join(BENCH, 'tasks', task, 'branch.json'), 'utf8'));
+  git(repo, 'checkout', '-q', '-b', name);
+  fs.cpSync(dir, repo, {recursive: true});
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', message);
+  git(repo, 'checkout', '-q', 'main');
 }
 
 // 試行の前に、各課題の初期コードでnpm testが通ることを確かめる。通らなければ、どの試行も失敗するtestから始まり、

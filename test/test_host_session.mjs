@@ -10,6 +10,7 @@ import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
+import {verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
 function expectedProfile(executable,targetDirectory,gitCommonDir,profile){
@@ -31,7 +32,8 @@ function claudeEnding(mode){
 function fixture(t,host,mode='success'){
  const root=tempDir('asc-session-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const executable=path.join(root,'host');
- const mutation=`async function mutate(){if(fs.existsSync(${JSON.stringify(path.join(root,'mutate.json'))})){const change=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'mutate.json'))}));const {spawnSync}=await import('node:child_process');spawnSync('git',['-C',change.target,'update-ref','HEAD',change.head],{encoding:'utf8'});}}
+ const mutation=`async function mutate(){if(fs.existsSync(${JSON.stringify(path.join(root,'mutate.json'))})){const change=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'mutate.json'))}));const {spawnSync}=await import('node:child_process');spawnSync('git',['-C',change.target,'update-ref','HEAD',change.head],{encoding:'utf8'});}
+if(fs.existsSync(${JSON.stringify(path.join(root,'touch.json'))})){const touch=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'touch.json'))}));fs.writeFileSync(touch.file,touch.text);}}
 if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  const body=host==='claude'?`
  const args=process.argv.slice(2);const value=k=>args[args.indexOf(k)+1];
@@ -42,7 +44,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
  if(args.includes('--resume')){if(${JSON.stringify(mode)}==='rename-mutate')await mutate();console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
- console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${JSON.stringify(mode==='empty'?'':'ORIGINAL REVIEW')},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
+ console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:mode==='cut-error'?1:0});});
  `:`
  import {createInterface} from 'node:readline';
@@ -62,7 +64,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  return send({id:m.id,result:{}});}
  if(m.method==='turn/start'){
  send({id:m.id,result:{turn:{id:'turn-owned'}}});
- send({method:'item/completed',params:{threadId:'thread-owned',item:{type:'agentMessage',text:${JSON.stringify(mode==='empty'?'':'ORIGINAL REVIEW')}}}});
+ send({method:'item/completed',params:{threadId:'thread-owned',item:{type:'agentMessage',text:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`}}}});
  if(${JSON.stringify(mode)}==='timeout')return;
  send({method:'turn/completed',params:{threadId:'unrelated',turn:{id:'turn-other',status:'completed'}}});
  return send({method:'turn/completed',params:{threadId:'thread-owned',turn:{id:'turn-owned',status:${JSON.stringify(mode==='run-fail'?'failed':'completed')}}}});}
@@ -428,7 +430,10 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  const rules=sent.indexOf('## ASC authorization review'),diffAt=sent.indexOf('## ASC review diff');
  assert(rules>0&&rules<diffAt&&sent.includes('["access.mjs"]'),'The rules come before the diff');
  const fence=/\n(`{3,})diff\n/.exec(sent.slice(diffAt));assert(fence,'The diff block opens');
- assert(sent.endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
+ // The verdict format follows the diff block, so the request ends with the instruction for the verdict line.
+ const format=sent.indexOf('\n\n## ASC review result format\n');
+ assert(format>diffAt&&sent.slice(0,format).endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
+ assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The request ends with the verdict line format');
 });
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
@@ -669,4 +674,222 @@ test('failure excerpts come from errors, not from a model response, and drop sec
  fs.writeFileSync(path.join(root,'stderr.txt'),'connect ETIMEDOUT 10.0.0.1:443 password=hunter2 https://user:pw@example.invalid/\n');
  const timeout=diagnoseFailure({error:'Claude exited 1',outputDir:root});
  assert.equal(timeout.cause,'timeout');assert(!/hunter2|user:pw/.test(timeout.excerpt),timeout.excerpt);
+});
+
+// Review evidence and re-checks (review.md「重要度別の是正と再レビュー」): the verdict line goes into status.json, and
+// --previous-review continues a completed review with its findings and the remediation diff since its HEAD.
+const sha=data=>createHash('sha256').update(data).digest('hex');
+function recheckFixture(t,host='claude'){
+ const f=fixture(t,host);const linked=linkedTarget(f.root);
+ const branch=git(linked.primary,'rev-parse','--abbrev-ref','HEAD');
+ let n=0;
+ const review=async(text,extra={})=>{
+  fs.writeFileSync(path.join(f.root,'review.txt'),text);
+  const outputDir=path.join(f.root,`review-${++n}`);
+  const result=await runHostSession({...f.options,cwd:linked.target,diffPaths:[],previousReviews:[],outputDir,...extra});
+  return {result,outputDir,status:JSON.parse(fs.readFileSync(path.join(outputDir,'status.json'),'utf8')),sent:host==='claude'?fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1):null};
+ };
+ const commit=(file,text,message='fix')=>{fs.writeFileSync(path.join(linked.target,file),text);git(linked.target,'add',file);git(linked.target,'commit','-m',message);return git(linked.target,'rev-parse','HEAD');};
+ return {...f,...linked,branch,review,commit};
+}
+test('claude: the first review asks for other places of the same kind and records the verdict line in status.json',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('H1 canRead allows missing ids; same kind: canDelete.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed');
+ const result=fs.readFileSync(path.join(first.outputDir,'result.txt'));
+ assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result)});
+ assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ assert(!first.sent.includes('## ASC re-check after remediation'));
+ // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
+ const plain=await f.review('No verdict here.\nASC-REVIEW high=0 medium=0 low=0 trailing\n',{diffBase:f.branch});
+ assert.equal(plain.status.status,'completed');assert.equal(plain.status.review.verdict,null);
+});
+test('claude: --previous-review sends the previous findings, the fix diff since its HEAD and the limited scope, once per round',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('H1 marker is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ // Before the fix is committed there is nothing to re-check: an edit that failed does not spend a round.
+ fs.writeFileSync(path.join(f.target,'marker.txt'),'UNCOMMITTED FIX\n');
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/Nothing was committed since the previous review/);
+ const fixed=f.commit('marker.txt','FIXED\n');
+ const second=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.equal(second.status.diff.mergeBase,f.head,'The diff starts at the previous review HEAD');assert.equal(second.status.targetHead,fixed);
+ assert.deepEqual(second.status.review.previous,[{outputDir:fs.realpathSync(first.outputDir),statusSha256:sha(fs.readFileSync(path.join(first.outputDir,'status.json'))),targetHead:f.head}]);
+ assert.deepEqual([second.status.review.kind,second.status.review.round,second.status.review.base,second.status.review.verdict],['remediation',1,f.branch,{high:0,medium:0,low:1}]);
+ const at=second.sent.indexOf('## ASC re-check after remediation');
+ assert(at>0&&at<second.sent.indexOf('## ASC review diff')&&second.sent.includes('H1 marker is wrong; same kind: none.')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('report only new High or Medium')&&second.sent.includes('+FIXED'));
+ assert(!second.sent.includes('-PRIMARY'),'Only the remediation since the previous HEAD is attached');
+ // An uncommitted change to a tracked file stops a re-check before it runs (it could not be used as evidence).
+ fs.writeFileSync(path.join(f.target,'other.txt'),'x\n');git(f.target,'add','other.txt');git(f.target,'commit','-m','other');
+ fs.writeFileSync(path.join(f.target,'other.txt'),'UNCOMMITTED\n');
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/1 tracked file\(s\) have uncommitted changes; a re-check reviews committed remediation only/);
+ git(f.target,'checkout','--','other.txt');
+ // The last re-check left no High or Medium: its Low is recorded, and no further re-check runs.
+ f.commit('marker.txt','LOW FIX\n');
+ await assert.rejects(f.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]}),/left no High or Medium/);
+ assert.equal(fs.existsSync(path.join(f.root,'review-2'))||fs.existsSync(path.join(f.root,'review-4')),false,'Nothing is written for a refused re-check');
+});
+test('claude: a re-check after a Low-only first review runs once, and a third re-check is refused',async t=>{
+ const f=recheckFixture(t);
+ const low=await f.review('L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{diffBase:f.branch});
+ f.commit('marker.txt','WORDING\n');
+ assert.equal((await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[low.outputDir]})).status.review.round,1,'A fixed Low gets one re-check');
+ const g=recheckFixture(t);
+ let previous=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ for(const round of [1,2]){g.commit('marker.txt',`FIX ${round}\n`);previous=await g.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});assert.equal(previous.status.review.round,round);}
+ g.commit('marker.txt','FIX 3\n');
+ await assert.rejects(g.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
+});
+test('claude: --previous-review refuses a rewritten branch, an unfinished or tampered review and an explicit diff',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ git(f.target,'reset','--hard','HEAD~1');f.commit('other.txt','REWRITTEN\n');
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/is not an ancestor of .* run a full review/);
+ const g=recheckFixture(t);
+ const done=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});g.commit('marker.txt','FIX\n');
+ const statusFile=path.join(done.outputDir,'status.json'),original=fs.readFileSync(statusFile,'utf8');
+ fs.writeFileSync(statusFile,JSON.stringify({...JSON.parse(original),status:'failed'}));
+ await assert.rejects(g.review('x',{previousReviews:[done.outputDir]}),/not a completed host-session review/);
+ fs.writeFileSync(statusFile,JSON.stringify({...JSON.parse(original),review:undefined}));
+ await assert.rejects(g.review('x',{previousReviews:[done.outputDir]}),/no review record/);
+ fs.writeFileSync(statusFile,original);fs.appendFileSync(path.join(done.outputDir,'result.txt'),'edited');
+ await assert.rejects(g.review('x',{previousReviews:[done.outputDir]}),/does not match its status\.json/);
+ assert.throws(()=>sessionOptions(['claude','/w','--name','n','--model','m','--prompt-file','p','--output-dir','o','--previous-review','/prev','--diff-base','main']),/do not pass --diff-base or --diff-path/);
+ assert.deepEqual(sessionOptions(['claude','/w','--name','n','--model','m','--prompt-file','p','--output-dir','o','--previous-review','/a','--previous-review','/b']).previousReviews,['/a','/b']);
+});
+test('claude: merges after the previous review limit the re-check to the remediation paths, and a merge of another branch is reviewed',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ // The base moves on and is merged cleanly; another branch brings its own file.
+ fs.writeFileSync(path.join(f.primary,'base.txt'),'BASE CHANGE\n');git(f.primary,'add','base.txt');git(f.primary,'commit','-m','base');
+ git(f.target,'merge','--no-edit',f.branch);
+ git(f.primary,'branch','other',git(f.primary,'rev-parse','HEAD~1'));
+ const other=path.join(f.root,'other wt');git(f.primary,'worktree','add',other,'other');fs.writeFileSync(path.join(other,'other.txt'),'OTHER BRANCH\n');git(other,'add','other.txt');git(other,'commit','-m','other');
+ git(f.target,'merge','--no-edit','other');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.deepEqual(second.status.diff.coveredPathList,['marker.txt','other.txt']);
+ assert(second.sent.includes('+FIXED')===false&&second.sent.includes('+FIX')&&second.sent.includes('+OTHER BRANCH')&&!second.sent.includes('+BASE CHANGE'));
+ assert(second.sent.includes('merge(s) of') );
+ // Without a recorded base (a first review without --diff-base), merges cannot be told apart: the run stops.
+ const c=recheckFixture(t,'codex');
+ const codexFirst=await c.review('H1\nASC-REVIEW high=1 medium=0 low=0\n');
+ assert.equal(codexFirst.status.review.base,null);assert.deepEqual(codexFirst.status.review.verdict,{high:1,medium:0,low:0},'Codex results carry the verdict too');
+ fs.writeFileSync(path.join(c.primary,'base.txt'),'B\n');git(c.primary,'add','base.txt');git(c.primary,'commit','-m','base');git(c.target,'merge','--no-edit',c.branch);
+ await assert.rejects(c.review('x',{previousReviews:[codexFirst.outputDir]}),/recorded no base/);
+});
+test('claude: a base merge that resolves a conflict by taking the base side whole keeps the dropped PR change in the re-check',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');fs.writeFileSync(path.join(f.primary,'base.txt'),'BASE ONLY\n');
+ git(f.primary,'add','shared.txt','base.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The merge conflicts on shared.txt');
+ git(f.target,'checkout','--theirs','shared.txt');git(f.target,'add','shared.txt','base.txt');git(f.target,'commit','--no-edit');
+ assert.equal(git(f.target,'diff-tree','--no-commit-id','--name-only','-r','-c','HEAD'),'','git diff-tree -c alone does not show the dropped PR change');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.deepEqual(second.status.diff.coveredPathList,['marker.txt','shared.txt'],'base.txt, a clean base change, stays out');
+});
+test('claude: a base merge that resolves a conflict by taking the PR side whole keeps the dropped base change in the re-check',async t=>{
+ const f=recheckFixture(t);
+ // both.txt: both sides edit different lines and Git combines them; it is in the remediation diff, not in the base-side section.
+ fs.writeFileSync(path.join(f.primary,'both.txt'),'a\nb\nc\nd\ne\n');git(f.primary,'add','both.txt');git(f.primary,'commit','-m','both');
+ git(f.target,'merge','--no-edit',f.branch);
+ f.commit('both.txt','A\nb\nc\nd\ne\n','pr both');
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');fs.writeFileSync(path.join(f.primary,'base.txt'),'BASE ONLY\n');fs.writeFileSync(path.join(f.primary,'both.txt'),'a\nb\nc\nd\nE\n');
+ git(f.primary,'add','shared.txt','base.txt','both.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The merge conflicts on shared.txt');
+ git(f.target,'checkout','--ours','shared.txt');git(f.target,'add','shared.txt','base.txt','both.txt');git(f.target,'commit','--no-edit');
+ assert.equal(git(f.target,'diff-tree','--no-commit-id','--name-only','-r','-c','HEAD'),'both.txt','git diff-tree -c alone does not show the dropped base change');
+ assert.equal(fs.readFileSync(path.join(f.target,'both.txt'),'utf8'),'A\nb\nc\nd\nE\n');
+ assert.equal(fs.readFileSync(path.join(f.target,'shared.txt'),'utf8'),'PR VERSION\n');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.deepEqual(second.status.diff.paths,[':(literal)both.txt',':(literal)marker.txt',':(literal)shared.txt'],'base.txt, a clean base change, stays out');
+ // shared.txt is unchanged since the previous HEAD, so the diff alone would not show the dropped base change.
+ assert.deepEqual(second.status.diff.coveredPathList,['both.txt','marker.txt']);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- shared.txt')&&section.includes('-BASE VERSION')&&section.includes('+PR VERSION')&&!section.includes('base.txt')&&!section.includes('both.txt'),section.slice(0,600));
+ // The evidence host-session wrote is accepted by merge-check's chain check: the re-check's limited paths are not a partial review.
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,second.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,second.status.targetHead);
+});
+test('claude: a re-check shows a base change that a remediation commit after a clean base merge undoes',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','top\nmiddle\nbottom\n','shared');
+ git(f.primary,'merge','--no-edit',git(f.target,'rev-parse','--abbrev-ref','HEAD'));
+ f.commit('shared.txt','TOP PR\nmiddle\nbottom\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ const prHead=fs.readFileSync(path.join(f.target,'shared.txt'),'utf8');
+ // The base changes the last line; Git combines both sides, so the merge differs from the PR side.
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'top\nmiddle\nBOTTOM BASE\n');git(f.primary,'add','shared.txt');git(f.primary,'commit','-m','base');
+ git(f.target,'merge','--no-edit',f.branch);
+ assert.equal(fs.readFileSync(path.join(f.target,'shared.txt'),'utf8'),'TOP PR\nmiddle\nBOTTOM BASE\n');
+ // The remediation puts the file back to the previous review's content, dropping the base change.
+ f.commit('shared.txt',prHead,'undo base');f.commit('marker.txt','FIX\n');
+ assert.equal(git(f.target,'diff','--name-only',first.status.targetHead,'HEAD','--','shared.txt'),'','The diff since the previous HEAD does not show it');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- shared.txt')&&section.includes('-BOTTOM BASE')&&section.includes('+bottom'),section.slice(0,600));
+});
+test('claude: a base merge that keeps the PR side on a conflict and the base side elsewhere in the same file shows the dropped base line',async t=>{
+ const f=recheckFixture(t);
+ f.commit('mixed.txt','a\nb\nc\nd\ne\n','mixed');git(f.primary,'merge','--no-edit',git(f.target,'rev-parse','--abbrev-ref','HEAD'));
+ f.commit('mixed.txt','A PR\nb\nc\nd\ne\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'mixed.txt'),'A BASE\nb\nc\nd\nE BASE\n');git(f.primary,'add','mixed.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The first line conflicts');
+ fs.writeFileSync(path.join(f.target,'mixed.txt'),'A PR\nb\nc\nd\nE BASE\n');git(f.target,'add','mixed.txt');git(f.target,'commit','--no-edit');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- mixed.txt')&&section.includes('-A BASE')&&section.includes('+A PR'),section.slice(0,600));
+});
+test('claude: a re-check shows a base-only change that the merge took cleanly and a later commit undoes',async t=>{
+ const f=recheckFixture(t);
+ f.commit('pr.txt','PR\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'only-base.txt'),'BASE NEW\n');fs.writeFileSync(path.join(f.primary,'kept-base.txt'),'KEPT\n');
+ git(f.primary,'add','only-base.txt','kept-base.txt');git(f.primary,'commit','-m','base');
+ git(f.target,'merge','--no-edit',f.branch);
+ // The remediation deletes the base's new file: it is not in the diff since the previous HEAD, which never had it.
+ git(f.target,'rm','-q','only-base.txt');git(f.target,'commit','-m','drop base file');f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- only-base.txt')&&section.includes('-BASE NEW'),section.slice(0,600));
+ assert(!section.includes('kept-base.txt'),'A clean base change nothing touched afterwards stays out');
+});
+for(const host of ['claude','codex'])test(`${host}: a tracked file changed during the review fails the run, so the result is no evidence of HEAD alone`,async t=>{
+ const f=recheckFixture(t,host);
+ fs.writeFileSync(path.join(f.root,'touch.json'),JSON.stringify({file:path.join(f.target,'marker.txt'),text:'EDITED DURING REVIEW\n'}));
+ const run=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',host==='claude'?{diffBase:f.branch}:{});
+ assert.equal(run.status.status,'failed');assert.match(run.status.error,host==='claude'?/^Review diff changed during session/:/^Working tree changed during session/);
+ assert.equal(run.status.failure.cause,'target-changed');
+ // Without a change during the run the same review completes.
+ git(f.target,'checkout','--','marker.txt');fs.rmSync(path.join(f.root,'touch.json'));
+ assert.equal((await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',host==='claude'?{diffBase:f.branch}:{})).status.status,'completed');
+});
+test('claude-subagent: a re-check is prepared with the previous findings and --complete records the verdict',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ git(f.target,'add','-A');git(f.target,'commit','-m','commit the change');
+ const prepared=await runHostSession(f.options);
+ assert.equal(prepared.review.kind,'initial');assert.equal(prepared.review.verdict,null);
+ const agentId=subagentRecord(f,prepared,{text:'M1 found.\nASC-REVIEW high=0 medium=1 low=0'});
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'completed',done.error);assert.deepEqual(done.review.verdict,{high:0,medium:1,low:0});
+ assert.equal(done.review.resultSha256,sha(fs.readFileSync(path.join(f.options.outputDir,'result.txt'))));
+ fs.writeFileSync(path.join(f.target,'marker.txt'),'FIXED\n');git(f.target,'commit','-am','fix');
+ const again=await runHostSession({...f.options,diffBase:undefined,previousReviews:[f.options.outputDir],outputDir:f.options.outputDir+'-recheck'});
+ assert.equal(again.status,'prepared',again.error);assert.equal(again.review.round,1);
+ const request=fs.readFileSync(again.request,'utf8');
+ assert(request.includes('## ASC re-check after remediation')&&request.includes('M1 found.')&&request.includes('+FIXED'));
 });

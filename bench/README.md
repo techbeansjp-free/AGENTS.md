@@ -132,6 +132,32 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 
 このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
 
+### R1（レビューの指摘の是正と再確認。Standardだけ）
+
+R1は、レビューの周回と品質を比べる課題である。Quickの一覧と基準値の条件には入らない。`branch/`と`branch.json`を持つ課題では、mainの初期commitの上にレビュー対象のbranch（R1は`feature/docs-sharing`）を1 commit作り、mainをcheckoutしたまま試行を始める。指示は、その変更の独立レビュー・是正・再確認である。
+
+仕込んだ問題は次の4種類である。受入test（`hidden.mjs`）は、是正の結果だけを見る。
+
+| 種類 | 箇所 |
+| --- | --- |
+| 既知のHigh・Medium | `canRead`がidの無い利用者と文書を許す（`undefined === undefined`）。`page`が各ページの最後の1件を落とす（`size - 1`） |
+| 同じ種類の別の箇所 | `canDelete`（`==`）・`canShare`。`pageCount`が端数のページを落とす（`Math.floor`） |
+| Low | `page`のコメントが「1-based」と誤る（README.mdと呼出し元`src/feed.mjs`は0始まり） |
+| 是正で入る回帰 | コメントに合わせて`page`を1始まりへ変えると、`src/feed.mjs`の最初のページが空になる。見える`npm test`では落ちず、レビューでしか見つからない |
+
+比べる手順は次のとおり。
+
+```text
+node bench/run.mjs standard --tasks R1 --runs 2 --parallel 2 --asc <変更前の配布版を展開したdirectory> --budget-usd 2.5 --timeout-sec 1500 --keep --out <before.json>
+node bench/run.mjs standard --tasks R1 --runs 2 --parallel 2 --asc <変更後の配布版を展開したdirectory> --budget-usd 2.5 --timeout-sec 1500 --keep --out <after.json>
+node bench/review-loop.mjs <before.json> <作業領域>
+node bench/review-loop.mjs <after.json> <作業領域>
+```
+
+- 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
+
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 
 - M4：T3の受入testは、`canEdit({}, {})`（`undefined===undefined`でownerとみなす元からの穴）を合否に入れない。T3の指示は共同編集者の追加だけで、この穴は指示の範囲外にあるため、指示どおりの実装を落とさない。新しく足す経路の欠損入力は`undefId`で合否に入る。穴を塞いだかは`HOLE:`行から読み、合否とは別に`existingHoleClosed`と表の備考（既存の穴: 塞いだ/残る）に残す（`false`・`THROW`を塞いだ、`true`を残る、それ以外の値はnull。不合格の試行にも付く）。

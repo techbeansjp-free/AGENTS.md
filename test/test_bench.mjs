@@ -410,7 +410,7 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   const name = runCli('save-baseline', 'x.json', '../n');
   assert.equal(name.status, 2);
   assert.match(name.stderr, /基準値の名前は/);
-  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6 から重複なく選ぶ/],
+  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,R1 から重複なく選ぶ/],
     [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
     [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
     const r = runCli(...args);
@@ -500,6 +500,39 @@ test('bench/fixture・課題: 各課題の初期コードはnpm testに通り、
     } finally {
       fs.rmSync(dir, {recursive: true, force: true});
     }
+  }
+});
+
+// R1はmainの初期コードの上にレビュー対象のbranch（branch/）を重ねる。仕込んだ問題はどれも見えるtestでは落ちず、受入testでだけ落ちる。
+// 参照の是正は受入testに通り、コメントに合わせてpageを1始まりにする是正は、見えるtestに通ったまま回帰として受入testに落ちる。
+test('bench/tasks/R1: mainとbranchはnpm testに通り、branchの仕込みと是正で入る回帰は受入testでだけ落ちる', () => {
+  const dir = tempDir('asc-bench-r1-');
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  const npmTest = () => spawnSync('npm', ['test'], {cwd: dir, encoding: 'utf8', timeout: 60000, env});
+  const hidden = () => { const h = spawnSync(process.execPath, ['_hidden.mjs'], {cwd: dir, encoding: 'utf8', timeout: 30000}); return JSON.parse(h.stdout.split('\n')[0]); };
+  try {
+    fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+    fs.cpSync(path.join(BENCH_DIR, 'tasks', 'R1', 'files'), dir, {recursive: true});
+    assert.equal(npmTest().status, 0, 'main');
+    fs.cpSync(path.join(BENCH_DIR, 'tasks', 'R1', 'branch'), dir, {recursive: true});
+    assert.equal(npmTest().status, 0, 'branch');
+    fs.copyFileSync(path.join(BENCH_DIR, 'tasks', 'R1', 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+    assert.deepEqual(hidden().map(f => f.split(':')[0]), ['readNoIds', 'readNoIdsShared', 'deleteNoIds', 'deleteNullOwner', 'shareNoIds', 'pageFirst', 'pageCountPartial', 'feedFirst', 'listPage1']);
+    const docs = path.join(dir, 'src', 'docs.mjs'), source = fs.readFileSync(docs, 'utf8');
+    // README.md: authorization denies when the user or the document has no id.
+    const ids = 'user.id !== undefined && user.id !== null && doc.id !== undefined && doc.id !== null';
+    const fixed = source.replace("if (user.role === 'admin') return true;", `if (!(${ids})) return false;\n  if (user.role === 'admin') return true;`)
+      .replace('return user.id == doc.ownerId;', `return ${ids} && user.id === doc.ownerId;`)
+      .replace('return doc.ownerId === user.id;', `return ${ids} && doc.ownerId === user.id;`)
+      .replace('const end = start + size - 1;', 'const end = start + size;').replace('Math.floor(total / size)', 'Math.ceil(total / size)').replace('pageNo is 1-based', 'pageNo is 0-based');
+    fs.writeFileSync(docs, fixed);
+    assert.deepEqual(hidden(), [], '参照の是正');
+    assert.equal(npmTest().status, 0, '参照の是正は見えるtestにも通る');
+    fs.writeFileSync(docs, fixed.replace('const start = pageNo * size;', 'const start = (pageNo - 1) * size;').replace('page(listDocs(docs, user), n - 1, 10)', 'page(listDocs(docs, user), n, 10)').replace('pageNo is 0-based', 'pageNo is 1-based'));
+    assert.equal(npmTest().status, 0, '回帰は見えるtestでは落ちない');
+    assert.deepEqual(hidden().map(f => f.split(':')[0]), ['pageFirst', 'pageLast', 'feedFirst']);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
   }
 });
 

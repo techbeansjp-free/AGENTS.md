@@ -11,13 +11,18 @@ ASCでは次の契約を維持する。
 
 ## 重要度別の是正と再レビュー
 
-是正と再レビューの要否、省略する場合の記録、レビューの制限違反の扱いは[振る舞い・設計・是正の確認方法](../../review-and-remediation/references/review-method.md)の「重要度別の是正と再レビュー」と制限違反の段落に従う。ASCでは次を加える。
+是正と再レビューの要否、省略する場合の記録、レビューの制限違反の扱いは[振る舞い・設計・是正の確認方法](../../review-and-remediation/references/review-method.md)の「重要度別の是正と再レビュー」と制限違反の段落に従う。ASCでは、1件のPRの独立レビューを次の順で行う。周回を止めるため、この順を変えない。
 
-- High・Mediumの是正と、同手順で再確認が必要とされるLowの是正は、独立レビューで再確認する。
-- 再確認の依頼には、前回の指摘、前回レビューしたHEADをbaseとする是正差分、影響するpath（影響や差分を限定できなければ範囲を広げる）を渡す。Reviewerは各指摘の解消と影響範囲の回帰を確かめ、全体のレビューをやり直さない。その範囲外で見つけた新しい指摘はHigh・Mediumだけを報告し、それ未満は是正を求めない記録として報告に添え、再レビューの回を増やさない。
-- 認可の過剰な許可の指摘は、重要度の表記によらず[認可を変える差分](#認可を変える差分)のとおり是正し、次の項の記録で残さない。
-- Lowやblockingでない指摘などレビューの残りは、同じPRで是正するか、是正しない根拠を同手順の記録先（既存のレビュー結果やPR）か、そのPRが閉じるIssueへ残す。新しいIssueは、そのPRで直せない実在の欠陥に限り、起票が許可されている場合に起票する。許可がなければ欠陥と根拠を報告に添える。残りの記録や後続作業の置き場のためだけに起票しない。
-- commitが許可されたGit作業ではLowの是正を1 commitにまとめる。Git未管理なら1変更単位にまとめ、Git導入を強制しない。
+1. **初回**：変更をcommitしてから、変更全体を1回レビューする（`host-session`の`--diff-base <base>`）。依頼の末尾には、ASCが重要度の基準と判定行の指示を付ける。Reviewerは指摘ごとに、同じ種類の問題の別の箇所も挙げる。結果の最後の行は`ASC-REVIEW high=<n> medium=<n> low=<n>`で、`status.json`の`review.verdict`に残る。
+2. **是正**：初回の指摘は、重要度によらず（Lowを含む）まとめて是正する。挙げられた同じ種類の箇所も直す。初回の指摘がLowだけなら、既定では直さずに記録する。直す場合は、3の再確認を1回だけ行う。
+3. **再確認**：是正の後に1回だけ、`host-session`を`--previous-review <初回の出力先>`で起動する（[再確認](host-session.md#再確認)）。ASCは前回の指摘、前回のHEADからの是正差分、範囲の規則を依頼に入れる。進行役が依頼文に書き足す必要は無い。Reviewerは各指摘の解消と、影響範囲の回帰だけを確かめ、全体のレビューをやり直さない。範囲外で見つけた新しい指摘はHigh・Mediumだけを報告する。
+4. **2回目の再確認**：1回目の再確認でHigh・Mediumが残った場合だけ、それを是正し、`--previous-review <1回目の出力先>`でもう1回行う。2回目でも残れば、是正をやめ、残った指摘を判断者へ報告する。`host-session`は3回目の再確認を起動しない。
+5. **最後の再確認のLow**：同じPRで直さず、PRへ記録する。直すと、独立レビューを受けていないcommitが最後の再確認の後に残り、`merge-check`が失敗する。`host-session`は、High・Mediumの無い再確認に続く再確認を起動しない。最後の再確認の後にcommitを足してしまった場合は、そのcommitを取り除くか、判断者へ報告し、認められれば新しい初回のレビューから鎖をやり直す（`merge-check`もこの手順を案内する）。
+
+- 認可の過剰な許可の指摘は、重要度の表記によらずMedium以上として扱い、[認可を変える差分](#認可を変える差分)のとおり是正する。5の記録で残さない。
+- 最後の再確認より後のcommitは、baseのclean mergeだけにする。CI・外部の自動レビュー・threadの指摘は再確認の前に集め、同じ是正にまとめる。`merge-check --review-status`に初回から最後の再確認までの`status.json`を順に渡すと、各レビューの完了、判定行、前回への連結、PRのHEADを照合する（[直前確認](merge-grant.md#許可されたmergeの直前)）。
+- Lowやblockingでない指摘の記録先は、同手順の記録先（既存のレビュー結果やPR）か、そのPRが閉じるIssueとする。新しいIssueは、そのPRで直せない実在の欠陥に限り、起票が許可されている場合に起票する。許可がなければ欠陥と根拠を報告に添える。残りの記録や後続作業の置き場のためだけに起票しない。
+- commitが許可されたGit作業では、1回の是正を1 commitにまとめる。Git未管理なら1変更単位にまとめ、Git導入を強制しない。
 
 ## 認可を変える差分
 
@@ -32,7 +37,7 @@ ASCでは次の契約を維持する。
 
 ## 独立レビューの経路を選ぶ
 
-次の順に、条件を満たす最初の経路を使う。Gitで管理された対象では、Claude Codeの経路（1の`claude`と2）は差分を`host-session`の`--diff-base`でASCに付けさせる（Reviewerは`git`を実行できず、共有のGit metadataも読めない）。Codexは`git`を実行できるため任意とする（[差分を付ける](host-session.md#差分を付ける)）。
+次の順に、条件を満たす最初の経路を使う。Gitで管理された対象では、Claude Codeの経路（1の`claude`と2）は差分を`host-session`の`--diff-base`でASCに付けさせる（Reviewerは`git`を実行できず、共有のGit metadataも読めない）。Codexは`git`を実行できるため任意とする（`merge-check --review-status`で照合する初回は必須。[差分を付ける](host-session.md#差分を付ける)）。
 
 1. `host-session claude`・`host-session codex`（[命名と結果保存](host-session.md)）。起動の設定で、読取りツールと読取り範囲の両方を限る。
 2. Claude Codeで1の`host-session claude`を実行し、`status.json`の`failure.cause`が`unsupported-version`か`authentication`だった場合（Hostの版や認証が起動の条件を満たさず、その場で直せないもの）に限り、ASCが配布したサブエージェント`asc-independent-reviewer`（[サブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)）。定義の`tools: Read, Glob, Grep`により、Hostが書込み・Bash等を拒否する。読取り範囲は対象worktreeに限られず、親セッションの許可に従う。PRには、1の`failure.cause`、この経路を使ったこと、読取り範囲が限られないこと、完了処理の`agentId`と`status`を記録する。それ以外の原因（`unknown`・`timeout`・`target-changed`・`host-not-found`等）や、managed設定・managed hook・`--agents`が読取り専用を崩す疑いがある場合（2にも効く）は、2を使わずに3にする。プロジェクト契約が読取り範囲の限定を必須とする場合は使わない。Codexのサブエージェントは定義で読取り専用のsandboxを作れないため、この経路にしない。fork・general-purpose・Explore等、配布した定義以外のサブエージェントでも代えない。
