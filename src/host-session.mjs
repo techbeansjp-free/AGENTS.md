@@ -163,7 +163,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
  let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
  const names=args=>run(args).split('\0').filter(Boolean);
- const paths=new Set();let baseMerges=0;
+ const paths=new Set(),baseSide=[];let baseMerges=0;
  for(const [sha,first,...others] of commits){
   if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha]))paths.add(file);continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
@@ -171,11 +171,20 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
    baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
    // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
    // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
+   // Paths where the merge result differs from the PR side; a path the merge kept as the PR side had it shows nothing
+   // in the diff since the previous HEAD.
+   const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
     for(const [side,from] of [[first,start],[other,start]]){
      const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side]));
-     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file))paths.add(file);
+     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){
+      paths.add(file);
+      // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
+      // HEAD, so the re-check is shown the merge against the base side for that path (only there: a path both sides
+      // changed and Git combined differs from the PR side and is in that diff already).
+      if(side===other&&!fromFirst.has(file))baseSide.push({merge:sha,parent:other,file});
+     }
     }
    }
   }
@@ -183,7 +192,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  }
  for(const file of [...names(['diff','--name-only','--no-renames','-z',targetHead]),...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
  if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base)`);
- return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+ const options=['--no-color','--no-ext-diff','--no-textconv'];
+ const baseSideDiff=baseSide.map(({merge,parent,file})=>`### git diff ${parent} ${merge} -- ${file}\n${run(['diff',...options,parent,merge,'--',`:(literal)${file}`])}`).join('');
+ if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
+ return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
 /** Tracked and untracked changes in the target at preparation (the review then covers more than its HEAD). */
@@ -546,11 +558,16 @@ export async function runHostSession(options){
  // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
  if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
  if(diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
- const diff=diffBase===undefined?null:reviewDiff({targetDirectory,targetHead,base:diffBase,paths:diffPaths});
+ let diff=null;
+ if(diffBase!==undefined)try{diff=reviewDiff({targetDirectory,targetHead,base:diffBase,paths:diffPaths});}catch(error){
+  // A re-check is one run and cannot be split with --diff-path: past the limit, review the whole change again in parts.
+  if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
+  throw error;
+ }
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree:worktreeState(targetDirectory)}):null;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const request=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note}):'')+(diff?reviewDiffSection(diff):'')+(review?verdictSection(review.kind):'');
+ const request=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):'')+(review?verdictSection(review.kind):'');
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});

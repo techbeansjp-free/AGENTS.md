@@ -588,6 +588,12 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  assert.match(detail(withEvidence(moved,reviewChain([{mergeBase:MB,head:HEAD,low:1}])),'reviewEvidence'),new RegExp(`started at ${MB}, not at the merge base ${MAIN} `));
  const w=evidenceWorld();w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};
  assert.equal(withEvidence(w,reviewChain([{low:1}])).passed,true);
+ // A re-check after a base merge has its paths limited by ASC to the remediation: it is not a partial first review.
+ const limited=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{paths:[':(literal)a'],changedPaths:5,covered:['a']}]));
+ assert.equal(limited.passed,true,JSON.stringify(limited.items));
+ // A re-check is one run: two entries of one round are refused.
+ const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1}]);
+ assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/a re-check is one host-session run/);
 });
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{
@@ -633,6 +639,11 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  assert.match(detail(withEvidence(evidenceWorld(),partial),'reviewEvidence'),/did not review the whole PR/,'A first review of the last commit only is not a full review');
  const dirty=reviewChain([{head:REVIEWED,high:1},{tracked:1}]);
  assert.match(detail(withEvidence(evidenceWorld(),dirty),'reviewEvidence'),/uncommitted changes to tracked files/);
+ // Every review in the chain needs its verdict line and a clean tracked tree, not only the last one.
+ const silentFirst=reviewChain([{head:REVIEWED,result:'findings without a verdict\n'},{low:0}]);
+ assert.match(detail(withEvidence(evidenceWorld(),silentFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: no verdict line/);
+ const dirtyFirst=reviewChain([{head:REVIEWED,high:1,tracked:1},{low:0}]);
+ assert.match(detail(withEvidence(evidenceWorld(),dirtyFirst),'reviewEvidence'),/\/reviews\/0\/status\.json: the review included uncommitted changes/);
  // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check, and a
  // re-check whose diff does not start at the previous review's HEAD.
  const apart=evidenceWorld();apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};

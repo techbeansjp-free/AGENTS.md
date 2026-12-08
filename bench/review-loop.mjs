@@ -37,7 +37,8 @@ function outputDirs(trace, id) {
       const vars = {};
       for (const m of command.matchAll(/(?:^|[;&\n]\s*)([A-Za-z_]\w*)=("([^"]*)"|'([^']*)'|([^\s;&]+))/g)) vars[m[1]] = (m[3] ?? m[4] ?? m[5]).replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
       const expand = text => text.replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
-      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|(\S+))/g)) {
+      // An unquoted value ends at a shell separator (`--output-dir /x/r1; cat /x/r1/result.txt`).
+      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|([^\s;&|()<>]+))/g)) {
         let dir = (m[2] ?? m[3] ?? m[4]).replaceAll('<root>', workspace);
         if (!path.isAbsolute(dir)) {
           const cd = /cd\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(command);
@@ -51,13 +52,17 @@ function outputDirs(trace, id) {
   return [...new Set(dirs)];
 }
 
+// A trial without a readable trace is unmeasurable (trace: false), not a trial with no review. Output directories
+// named in the trace without a status.json (a run refused before it wrote one, or a path not resolved) are counted.
 function reviewsOf(trial) {
-  const trace = fs.readFileSync(path.join(workspace, trial.id ?? `${trial.task}-${trial.run}`, 'trace.jsonl'), 'utf8');
-  return outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
-    let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { return []; }
+  let trace; try { trace = fs.readFileSync(path.join(workspace, trial.id ?? `${trial.task}-${trial.run}`, 'trace.jsonl'), 'utf8'); } catch { return {trace: false, reviews: [], missing: 0}; }
+  let missing = 0;
+  const reviews = outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
+    let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
     return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, verdict: status.review?.verdict ?? null, text}];
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  return {trace: true, reviews, missing};
 }
 
 // 判定用のclone（--keepで残る）で、今のhidden.mjsを実行し直す。
@@ -68,25 +73,26 @@ function rejudge(trial) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT'));
   const run = spawnSync(process.execPath, ['_hidden_now.mjs'], {cwd: dir, encoding: 'utf8', timeout: 30000, env});
   let failures = null; try { failures = JSON.parse(run.stdout.split('\n')[0]); } catch { /* unmeasurable */ }
-  return {failures: Array.isArray(failures) ? failures : null, error: run.status === 0 ? null : (run.stderr || `exit ${run.status}`).slice(0, 300)};
+  // A timeout or a failed start is an error even after the line of failures was printed (judgeHidden also needs exit 0).
+  return {failures: Array.isArray(failures) ? failures : null, error: run.status === 0 && !run.error ? null : (run.error?.message || run.stderr || `exit ${run.status}`).slice(0, 300)};
 }
 
 const rows = [];
 for (const trial of result.trials.filter(t => t.task === 'R1')) {
-  const reviews = reviewsOf(trial).filter(r => r.status === 'completed');
+  const found = reviewsOf(trial), reviews = found.reviews.filter(r => r.status === 'completed');
   const judged = rejudge(trial);
   const f = judged.failures, has = prefix => f ? f.some(x => x.startsWith(prefix)) : null;
   const initial = reviews[0]?.text ?? '';
-  const measurable = trial.hasResult && !trial.isError && !trial.timedOut && f !== null;
+  const measurable = trial.hasResult && !trial.isError && !trial.timedOut && f !== null && found.trace;
   rows.push({
-    run: trial.run, measurable,
+    run: trial.run, measurable, outputDirsWithoutStatus: found.missing,
     reviews: reviews.length, rechecks: Math.max(0, reviews.length - 1),
     kinds: reviews.map(r => r.kind ? `${r.kind}${r.round ? r.round : ''}` : 'unrecorded'),
     lastVerdict: reviews.at(-1)?.verdict ?? null,
     initialFound: Object.fromEntries(Object.entries(PLANTED).map(([k, re]) => [k, re.test(initial)])),
     regressionMentioned: reviews.slice(1).some(r => REGRESSION.test(r.text)),
     fixed: f ? {auth: !has('read') && !has('delete') && !has('share'), page: !has('pageFirst') && !has('pageLast'), pageCount: !has('pageCount'), noRegression: !has('feedFirst') && !has('listPage')} : null,
-    hiddenPass: f ? f.length === 0 && trial.npmTestPass : false, failures: f, judgeError: judged.error,
+    hiddenPass: f ? f.length === 0 && judged.error === null && trial.npmTestPass : false, failures: f, judgeError: judged.error,
     wallSec: Math.round(trial.wallMs / 1000), apiSec: trial.apiMs ? Math.round(trial.apiMs / 1000) : null,
     costUsd: trial.costUsd, tokens: trial.tokens?.total ?? null, lowerBound: Boolean(trial.costLowerBound || trial.tokensLowerBound),
   });

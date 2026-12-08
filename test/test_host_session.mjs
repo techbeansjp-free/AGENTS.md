@@ -10,6 +10,7 @@ import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
+import {verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
 function expectedProfile(executable,targetDirectory,gitCommonDir,profile){
@@ -785,6 +786,33 @@ test('claude: a base merge that resolves a conflict by taking the base side whol
  const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
  assert.equal(second.result.status,'completed',second.result.error);
  assert.deepEqual(second.status.diff.coveredPathList,['marker.txt','shared.txt'],'base.txt, a clean base change, stays out');
+});
+test('claude: a base merge that resolves a conflict by taking the PR side whole keeps the dropped base change in the re-check',async t=>{
+ const f=recheckFixture(t);
+ // both.txt: both sides edit different lines and Git combines them; it is in the remediation diff, not in the base-side section.
+ fs.writeFileSync(path.join(f.primary,'both.txt'),'a\nb\nc\nd\ne\n');git(f.primary,'add','both.txt');git(f.primary,'commit','-m','both');
+ git(f.target,'merge','--no-edit',f.branch);
+ f.commit('both.txt','A\nb\nc\nd\ne\n','pr both');
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');fs.writeFileSync(path.join(f.primary,'base.txt'),'BASE ONLY\n');fs.writeFileSync(path.join(f.primary,'both.txt'),'a\nb\nc\nd\nE\n');
+ git(f.primary,'add','shared.txt','base.txt','both.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The merge conflicts on shared.txt');
+ git(f.target,'checkout','--ours','shared.txt');git(f.target,'add','shared.txt','base.txt','both.txt');git(f.target,'commit','--no-edit');
+ assert.equal(git(f.target,'diff-tree','--no-commit-id','--name-only','-r','-c','HEAD'),'both.txt','git diff-tree -c alone does not show the dropped base change');
+ assert.equal(fs.readFileSync(path.join(f.target,'both.txt'),'utf8'),'A\nb\nc\nd\nE\n');
+ assert.equal(fs.readFileSync(path.join(f.target,'shared.txt'),'utf8'),'PR VERSION\n');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert.deepEqual(second.status.diff.paths,[':(literal)both.txt',':(literal)marker.txt',':(literal)shared.txt'],'base.txt, a clean base change, stays out');
+ // shared.txt is unchanged since the previous HEAD, so the diff alone would not show the dropped base change.
+ assert.deepEqual(second.status.diff.coveredPathList,['both.txt','marker.txt']);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- shared.txt')&&section.includes('-BASE VERSION')&&section.includes('+PR VERSION')&&!section.includes('base.txt')&&!section.includes('both.txt'),section.slice(0,600));
+ // The evidence host-session wrote is accepted by merge-check's chain check: the re-check's limited paths are not a partial review.
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,second.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,second.status.targetHead);
 });
 test('claude-subagent: a re-check is prepared with the previous findings and --complete records the verdict',async t=>{
  const f=subagentFixture(t);f.install(f.primary);

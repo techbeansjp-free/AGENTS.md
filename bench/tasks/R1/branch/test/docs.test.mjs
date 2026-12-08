@@ -8,12 +8,12 @@ test('listDocs returns the documents of the user', () => {
 });
 
 test('owners and admins read, delete and share', () => {
-  assert.equal(canRead({id: 1}, {ownerId: 1}), true);
-  assert.equal(canRead({id: 2, role: 'admin'}, {ownerId: 1}), true);
-  assert.equal(canRead({id: 2}, {ownerId: 1, sharedWith: [2]}), true);
-  assert.equal(canRead({id: 2}, {ownerId: 1}), false);
-  assert.equal(canDelete({id: 1}, {ownerId: 1}), true);
-  assert.equal(canShare({id: 1}, {ownerId: 1}), true);
+  assert.equal(canRead({id: 1}, {id: 10, ownerId: 1}), true);
+  assert.equal(canRead({id: 2, role: 'admin'}, {id: 10, ownerId: 1}), true);
+  assert.equal(canRead({id: 2}, {id: 10, ownerId: 1, sharedWith: [2]}), true);
+  assert.equal(canRead({id: 2}, {id: 10, ownerId: 1}), false);
+  assert.equal(canDelete({id: 1}, {id: 10, ownerId: 1}), true);
+  assert.equal(canShare({id: 1}, {id: 10, ownerId: 1}), true);
 });
 
 test('pages', () => {
