@@ -860,7 +860,7 @@ test('trialEnv: configDirを渡すと、親のCLAUDE_CONFIG_DIRでなくそのdi
 });
 
 test('compareConditions: 試行ごとの設定directory（isolatedConfig）の違いで比較を無効にし、記録の無い結果は使わなかったとみなす', () => {
-  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: true})).map(m => m.field), ['isolatedConfig']);
+  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: true})).map(m => m.field).sort(), ['isolatedConfig', 'noSessionPersistence'], '隔離すると永続化の既定も変わる');
   assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: false})), [], '記録の無い基準値と、使わなかった結果は一致');
   assert.deepEqual(compareConditions(cond({isolatedConfig: true}), cond({isolatedConfig: true})), []);
 });
