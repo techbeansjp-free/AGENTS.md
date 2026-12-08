@@ -765,36 +765,56 @@ export function renderStandardComparison(cmp) {
   return [`${title}：条件は一致${T.lowerBound ? '（欠測があり、費用・tokenの合計の差は下限どうしの差）' : ''}`, ...warn, head, ...lines, foot].join('\n');
 }
 
-// 試行の外の一時領域（/tmpとos.tmpdir()）の監視（#2179）。modelはTMPDIRを無視して固定のpath（/tmp/asc9等）へ書くことがあり、
+// 試行の外の一時領域（/tmpとos.tmpdir()とmacOSの利用者ごとの一時directory）の監視（#2179）。modelはTMPDIRを無視して固定のpath（/tmp/asc9等）へ書くことがあり、
 // 前の実行の残りと衝突する。ここでは検出と警告だけを行い、作業領域の外は消さない。
 // 既知の固定pathの名前（modelが実際に使った形）。
-export const KNOWN_TMP_PATTERNS = [/^asc\d/, /^asc-rev-\d/, /^review-result-\d/, /^review-req/];
+export const KNOWN_TMP_PATTERNS = [/^asc\d/, /^asc-rev-\d/, /^asc-req/, /^review-result-\d/, /^review-req/, /^req\d/, /^hs\d/];
+// 試行の有無に関わらず直下で更新され続ける名前（Claude Code自身の作業領域）。更新の検出から除く。
+export const TMP_NOISE = /^(claude-\d+|cc-socks)$/;
+
+// macOSの`mktemp -d`（-tもtemplateも無し）はTMPDIRを見ず、利用者ごとの一時directory（confstr）に作る。
+// そこはbenchのTMPDIRでは変えられないので、同じ場所を監視する。取れなければnull。
+export function darwinUserTempDir(platform = process.platform, run = cmd => { const r = spawnSync(cmd[0], cmd.slice(1), {encoding: 'utf8'}); if (r.status !== 0) throw new Error('getconf'); return r.stdout; }) {
+  if (platform !== 'darwin') return null;
+  try { return run(['getconf', 'DARWIN_USER_TEMP_DIR']).trim() || null; } catch { return null; }
+}
 
 // 監視する一時領域の一覧（重複はrealpathで除く。macOSでは/tmpが/private/tmpへのlink）。
 export function tmpRoots(extra = [], fsApi = fs) {
   const seen = new Map();
-  for (const r of ['/tmp', ...extra]) {
+  for (const r of ['/tmp', ...extra.filter(Boolean)]) {
     try { const real = fsApi.realpathSync(r); if (!seen.has(real)) seen.set(real, r); } catch { /* 無ければ監視しない */ }
   }
   return [...seen.values()];
 }
 
-// 各一時領域の直下の名前（名前だけ）。読めない領域は空にする。
+// 各一時領域の直下の名前とmtime（{領域: {名前: mtimeMs}}）。読めない領域・消えた名前は飛ばす。
 export function snapshotTmp(roots, fsApi = fs) {
-  return Object.fromEntries(roots.map(r => { try { return [r, fsApi.readdirSync(r).sort()]; } catch { return [r, []]; } }));
+  return Object.fromEntries(roots.map(r => {
+    const m = {};
+    try {
+      for (const n of fsApi.readdirSync(r).sort()) { try { m[n] = fsApi.lstatSync(path.join(r, n)).mtimeMs; } catch { /* 消えた */ } }
+    } catch { /* 読めない領域は空 */ }
+    return [r, m];
+  }));
 }
 
-// beforeに無く、afterにある名前（`<領域>/<名前>`）。ignoreに当たる名前（bench自身の作業領域）は除く。
+// beforeに無い名前、またはmtimeが変わった名前（上書き・追記。末尾に「 (更新)」）を`<領域>/<名前>`で返す。
+// ignoreに当たる名前（bench自身の作業領域）とTMP_NOISEは除く。
 export function newTmpEntries(before, after, ignore = () => false) {
   return Object.entries(after).flatMap(([root, names]) => {
-    const old = new Set(before[root] ?? []);
-    return names.filter(n => !old.has(n) && !ignore(n)).map(n => `${root}/${n}`);
+    const old = before[root] ?? {};
+    return Object.entries(names).flatMap(([n, t]) => {
+      if (ignore(n) || TMP_NOISE.test(n)) return [];
+      if (!(n in old)) return [`${root}/${n}`];
+      return old[n] !== t ? [`${root}/${n} (更新)`] : [];
+    });
   });
 }
 
 // 既知の固定pathに当たる既存の名前（計測の前に残っていれば、前の実行の残りで汚れている）。
 export function knownTmpLeftovers(snapshot, patterns = KNOWN_TMP_PATTERNS) {
-  return Object.entries(snapshot).flatMap(([root, names]) => names.filter(n => patterns.some(p => p.test(n))).map(n => `${root}/${n}`));
+  return Object.entries(snapshot).flatMap(([root, names]) => Object.keys(names).filter(n => patterns.some(p => p.test(n))).map(n => `${root}/${n}`));
 }
 
 // 計測の前の警告（消さない）。
@@ -805,5 +825,5 @@ export function tmpLeftoverWarnings(leftovers) {
 // 計測の後の警告。試行が自分の作業領域の外へ書いた名前（同時に動いた他の試行・他のsessionの作成も含み得る）。
 export function tmpWrittenWarnings(trials) {
   const bad = trials.filter(t => t.tmpCreated?.length);
-  return bad.length ? [`警告：${bad.length}試行が作業領域の外の一時領域へ新しい名前を作った（並列の試行や他のsessionの作成も含み得る）：${bad.map(t => `${t.task}${t.run ? `#${t.run}` : ''}=[${t.tmpCreated.join(' ')}]`).join(' ')}`] : [];
+  return bad.length ? [`警告：${bad.length}試行が作業領域の外の一時領域へ新しい名前を作る、または既存の名前を更新した（並列の試行や他のsessionの作成も含み得る）：${bad.map(t => `${t.task}${t.run ? `#${t.run}` : ''}=[${t.tmpCreated.join(' ')}]`).join(' ')}`] : [];
 }
