@@ -849,6 +849,7 @@ test('compareConditions: --no-session-persistenceの有無の違いで比較を�
   assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: false})).map(m => m.field), ['noSessionPersistence']);
   assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: true})), []);
   assert.deepEqual(compareConditions(cond({noSessionPersistence: false}), cond({noSessionPersistence: false})), []);
+  assert.deepEqual(compareConditions(cond({isolatedConfig: true}), cond({isolatedConfig: true, noSessionPersistence: false})), [], '記録の無い旧isolatedConfig結果は付けていない扱い');
 });
 
 test('trialEnv: configDirを渡すと、親のCLAUDE_CONFIG_DIRでなくそのdirectoryを渡す（--isolated-config）', () => {

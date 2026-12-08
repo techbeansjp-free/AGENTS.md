@@ -489,7 +489,7 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
 test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
  const {root,options}=fixture(t,'claude','logged-out');const result=await runHostSession(options);
  assert.equal(result.status,'failed');assert.match(result.error,/^Not logged in: claude auth status reports loggedIn=false/);
- assert.equal(result.failure.cause,'authentication');assert.match(result.failure.action,/host-session claude-subagent <同じtarget> --name .*--modelは付けない/);
+ assert.equal(result.failure.cause,'authentication');assert.match(result.failure.action,/host-session claude-subagent <同じtarget> --name .*Git targetなら--diff-base <base>.*--modelは付けない/);
  assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
  for(const mode of ['bedrock-out','auth-garbled'])assert.equal((await runHostSession(fixture(t,'claude',mode).options)).status,'completed',mode);
  const bare=fixture(t,'claude','no-provider-out');assert.equal((await runHostSession(bare.options)).failure.cause,'authentication');assert.equal(fs.existsSync(path.join(bare.root,'calls')),false);
