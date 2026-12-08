@@ -483,7 +483,9 @@ export function diagnoseFailure({error,outputDir}){
  * call, delivered by the Host; and a call to a tool the agent does not have, refused by the Host and never run.
  */
 const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']),HANDBACK_TOOL='SubagentHandback';
-const HANDBACK_REMINDER=/^<system-reminder>\nYour final report is delivered through SubagentHandback: when your work is complete, call SubagentHandback\(\{message: <your full report>\}\)\. The call ends your run, so make it your last step\.[^<>]*\n<\/system-reminder>$/;
+// The reminder texts Claude Code is known to add (2.1.336-2.1.337 records; the second also carries the SendMessage note).
+const HANDBACK_TEXT='Your final report is delivered through SubagentHandback: when your work is complete, call SubagentHandback({message: <your full report>}). The call ends your run, so make it your last step. Only a SubagentHandback call reaches your caller as your result; plain text you write at the end is not delivered.';
+const HANDBACK_REMINDERS=new Set([HANDBACK_TEXT,HANDBACK_TEXT+' Do not also send the report with SendMessage: your caller would get it twice.'].map(text=>`<system-reminder>\n${text}\n</system-reminder>`));
 const unavailableTool=name=>`Error: No such tool available: ${name}. ${name} is not among the tools available here. Continue with the tools you have.`;
 export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory()){
  const projects=path.join(configDirectory,'projects'),found=[];
@@ -511,7 +513,7 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
  if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
  const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
- const second=messages[1],handback=second?.type==='user'&&second.isMeta===true&&second.rowSource==='harness'&&typeof second.message?.content==='string'&&HANDBACK_REMINDER.test(second.message.content);
+ const second=messages[1],handback=second?.type==='user'&&second.isMeta===true&&second.rowSource==='harness'&&HANDBACK_REMINDERS.has(second.message?.content);
  const hostAdded=handback?[{kind:'subagent-handback-reminder',length:second.message.content.length}]:[];
  if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1+hostAdded.length)fail('received instructions after the request');
  if(!(Date.parse(first.timestamp)>=Date.parse(startedAt)))fail('started before the request was prepared');
