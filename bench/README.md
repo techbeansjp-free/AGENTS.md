@@ -30,7 +30,7 @@ node bench/run.mjs quick
 
 ### 試行へ渡す環境変数
 
-試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
+試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。代わりにbenchは検出して警告する（下の「`/tmp`の固定pathの検出」）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
 
 `trace.jsonl`・`stderr.txt`・結果JSONは、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`、試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数）の値を`<redacted>`へ置き換える。
 
@@ -198,3 +198,11 @@ node bench/review-loop.mjs <after.json> <作業領域>
 - `save-baseline`・`standard`の実行側（`run.mjs`）の経路を通すtestは無い（`lib.mjs`の関数と引数の誤りだけをtestする）。
 - 基準値の保存時に、`summary`を`trials`から再計算して照合しない。手で直した結果は基準値になり得る。
 - `aggregateStandard`のtokenの欠測は`tokens`の有無で数え、中央値は`tokens.total`が数値のものだけを使う。
+
+## `/tmp`の固定pathの検出（#2179）
+
+modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-result-9*`・`/tmp/review-req*`のような固定のpathへ書くことがあり、前の実行の残りと衝突する（`EEXIST`、別の変更の古いレビュー結果の表示）。benchは次の検出だけを行う。作業領域の外は消さない。
+
+- 計測の前に`/tmp`と`os.tmpdir()`（同じ場所は1つにする）の直下を調べ、既知の名前（`asc<数字>*`・`asc-rev-<数字>*`・`review-result-<数字>*`・`review-req*`）が既にあれば、一覧を警告として標準エラーに出す（消さずに計測は続ける。汚れた状態で測らないよう、確認して片付けてから測る）。
+- 各試行の前後で直下の名前を比べ、試行が作った新しい名前（名前だけ。`asc-bench-*`の作業領域は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
+- 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験ではtmpの場所を引数で渡して確かめる。

@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -635,6 +635,27 @@ test('loadWarnings: 1分平均の負荷がCPU数を超えたときだけ、時�
   const [w] = loadWarnings({cpus: 8, start: [95, 1, 1], end: [3, 1, 1], max1m: 260});
   assert.match(w, /開始時95\.0・実行中の最大260\.0）がCPU数8を超えた.*API時間で比べる/);
   assert.deepEqual(loadWarnings(null), []);
+});
+
+test('一時領域の監視: 前の実行の残りを警告し（消さない）、試行が作った新しい名前を名前だけで記録する', () => {
+  const d = tempDir('bench-tmpwatch-');
+  try {
+    for (const n of ['asc9', 'asc-rev-9a', 'review-result-91', 'review-req1', 'unrelated', 'ascii']) fs.writeFileSync(path.join(d, n), '');
+    const roots = tmpRoots([d, d, path.join(d, 'missing')]);
+    assert.ok(roots.includes(d) && roots.length === new Set(roots.map(r => fs.realpathSync(r))).size);
+    const only = [d];
+    const before = snapshotTmp(only);
+    const left = knownTmpLeftovers(before);
+    assert.deepEqual(left.map(x => path.basename(x)).sort(), ['asc-rev-9a', 'asc9', 'review-req1', 'review-result-91']);
+    assert.match(tmpLeftoverWarnings(left)[0], /残りと見られる固定pathが4件.*消さずに/);
+    assert.deepEqual(tmpLeftoverWarnings([]), []);
+    for (const n of ['asc12', 'asc-bench-x']) fs.writeFileSync(path.join(d, n), '');
+    assert.deepEqual(newTmpEntries(before, snapshotTmp(only), n => n.startsWith('asc-bench-')), [path.join(d, 'asc12')]);
+    assert.ok(fs.existsSync(path.join(d, 'asc9')), '警告するだけで消さない');
+    assert.deepEqual(tmpWrittenWarnings([{task: 'T1', tmpCreated: []}]), []);
+    assert.match(tmpWrittenWarnings([{task: 'T3', run: 2, tmpCreated: ['/tmp/asc12']}])[0], /1試行.*T3#2=\[\/tmp\/asc12\]/);
+    assert.deepEqual(snapshotTmp([path.join(d, 'missing')]), {[path.join(d, 'missing')]: []});
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
 test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
