@@ -37,8 +37,8 @@ function outputDirs(trace, id) {
       const vars = {};
       for (const m of command.matchAll(/(?:^|[;&\n]\s*)([A-Za-z_]\w*)=("([^"]*)"|'([^']*)'|([^\s;&]+))/g)) vars[m[1]] = (m[3] ?? m[4] ?? m[5]).replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
       const expand = text => text.replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
-      // An unquoted value ends at a shell separator (`--output-dir /x/r1; cat /x/r1/result.txt`).
-      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|([^\s;&|()<>]+))/g)) {
+      // An unquoted value ends at a shell separator (`--output-dir /x/r1; cat /x/r1/result.txt`); the masked `<root>` is kept.
+      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|((?:<root>|[^\s;&|()<>])+))/g)) {
         let dir = (m[2] ?? m[3] ?? m[4]).replaceAll('<root>', workspace);
         if (!path.isAbsolute(dir)) {
           const cd = /cd\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(command);
