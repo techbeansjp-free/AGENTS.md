@@ -55,8 +55,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2116 adds src/merge-guard.mjs: 325. #2116 stage 3 adds three references (review-request.md, merge-grant.md,
 // project-rules.md), distributed twice (runtime and canonical): 331. Stage 4 adds host-session-details.md: 333.
 // #2125 adds src/delegation-stop.mjs: 334. #2116 adds asc-update.md and light-path.md, distributed twice, and src/risk-check.mjs: 339.
-// #2161 adds src/authz-guidance.mjs and src/authz-line.mjs: 341.
-const maxAssets=341;
+// #2161 adds src/authz-guidance.mjs and src/authz-line.mjs: 341. #2192 adds src/review-evidence.mjs: 342.
+const maxAssets=342;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
