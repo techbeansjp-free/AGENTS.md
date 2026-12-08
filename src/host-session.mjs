@@ -179,13 +179,18 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
    const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
+    // Paths where the merge differs from Git's own merge of the two sides: a resolution that kept the PR side on some
+    // lines and dropped base lines also differs from the PR side, so fromFirst alone does not tell it from a clean
+    // combination. Without merge-tree (Git before 2.38) or for an octopus merge, every such path is treated as dropped.
+    let fromAuto=null;
+    if(others.length===1)try{const tree=run(['merge-tree','--write-tree','--no-messages',first,other],{codes:[0,1]}).split('\n')[0].trim();if(/^[0-9a-f]{40,64}$/.test(tree))fromAuto=new Set(names(['diff','--name-only','--no-renames','-z',tree,sha]));}catch{/* unsupported: fromAuto stays null */}
     for(const [side,from] of [[first,start],[other,start]]){
      const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side])),notKept=new Set();
      for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){paths.add(file);notKept.add(file);}
      // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
      // HEAD, and neither does one a later change undoes (also a base-only change the merge took cleanly). Every path the
      // base side changed is a candidate; which are shown is known only after the loop.
-     if(side===other)for(const file of changed)candidates.push({index,parent:other,file,dropped:notKept.has(file)&&!fromFirst.has(file)});
+     if(side===other)for(const file of changed)candidates.push({index,parent:other,file,dropped:notKept.has(file)&&(!fromFirst.has(file)||!fromAuto||fromAuto.has(file))});
     }
    }
   }
@@ -584,7 +589,10 @@ export async function runHostSession(options){
   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
   throw error;
  }
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree:worktreeState(targetDirectory)}):null;
+ const worktree=targetHead?worktreeState(targetDirectory):null;
+ // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
+ if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const request=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):'')+(review?verdictSection(review.kind):'');

@@ -719,6 +719,11 @@ test('claude: --previous-review sends the previous findings, the fix diff since 
  const at=second.sent.indexOf('## ASC re-check after remediation');
  assert(at>0&&at<second.sent.indexOf('## ASC review diff')&&second.sent.includes('H1 marker is wrong; same kind: none.')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('report only new High or Medium')&&second.sent.includes('+FIXED'));
  assert(!second.sent.includes('-PRIMARY'),'Only the remediation since the previous HEAD is attached');
+ // An uncommitted change to a tracked file stops a re-check before it runs (it could not be used as evidence).
+ fs.writeFileSync(path.join(f.target,'other.txt'),'x\n');git(f.target,'add','other.txt');git(f.target,'commit','-m','other');
+ fs.writeFileSync(path.join(f.target,'other.txt'),'UNCOMMITTED\n');
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/1 tracked file\(s\) have uncommitted changes; a re-check reviews committed remediation only/);
+ git(f.target,'checkout','--','other.txt');
  // The last re-check left no High or Medium: its Low is recorded, and no further re-check runs.
  f.commit('marker.txt','LOW FIX\n');
  await assert.rejects(f.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]}),/left no High or Medium/);
@@ -833,6 +838,20 @@ test('claude: a re-check shows a base change that a remediation commit after a c
  assert.equal(second.result.status,'completed',second.result.error);
  const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
  assert(section.includes('-- shared.txt')&&section.includes('-BOTTOM BASE')&&section.includes('+bottom'),section.slice(0,600));
+});
+test('claude: a base merge that keeps the PR side on a conflict and the base side elsewhere in the same file shows the dropped base line',async t=>{
+ const f=recheckFixture(t);
+ f.commit('mixed.txt','a\nb\nc\nd\ne\n','mixed');git(f.primary,'merge','--no-edit',git(f.target,'rev-parse','--abbrev-ref','HEAD'));
+ f.commit('mixed.txt','A PR\nb\nc\nd\ne\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'mixed.txt'),'A BASE\nb\nc\nd\nE BASE\n');git(f.primary,'add','mixed.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The first line conflicts');
+ fs.writeFileSync(path.join(f.target,'mixed.txt'),'A PR\nb\nc\nd\nE BASE\n');git(f.target,'add','mixed.txt');git(f.target,'commit','--no-edit');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- mixed.txt')&&section.includes('-A BASE')&&section.includes('+A PR'),section.slice(0,600));
 });
 test('claude: a re-check shows a base-only change that the merge took cleanly and a later commit undoes',async t=>{
  const f=recheckFixture(t);

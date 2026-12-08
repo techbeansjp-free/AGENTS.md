@@ -20,7 +20,11 @@ export const sha256=data=>createHash('sha256').update(data).digest('hex');
  */
 export function parseVerdict(text){
  const lines=String(text??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
- while(lines.length&&/^(?:`{3,}|~{3,})$/.test(lines.at(-1)))lines.pop();
+ // A closing fence counts only around the verdict line alone: a context line at the end of a fenced diff is not one.
+ if(lines.length&&/^(?:`{3,}|~{3,})$/.test(lines.at(-1))){
+  lines.pop();
+  if(!/^(?:`{3,}|~{3,})[\w-]*$/.test(lines.at(-2)??''))return null;
+ }
  const match=VERDICT.exec((lines.at(-1)??'').replace(/^[`*_\s]+|[`*_\s]+$/g,''));
  return match?{high:Number(match[1]),medium:Number(match[2]),low:Number(match[3])}:null;
 }
@@ -82,6 +86,7 @@ export function previousReviews(dirs){
   if(typeof result!=='string'||!result.trim())throw Error(`The previous review ${real} has no result.txt`);
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
   // Without a verdict line nobody knows whether High or Medium remain; a review of uncommitted changes did not review its HEAD.
+  if(JSON.stringify(parseVerdict(result))!==JSON.stringify(status.review.verdict??null))throw Error(`The verdict in ${path.join(real,'status.json')} does not match the last line of its result.txt; run that review again`);
   if(!status.review.verdict)throw Error(`The previous review ${real} has no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; run that review again`);
   if(!Number.isSafeInteger(status.review.worktree?.tracked))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked); run a full review with --diff-base <base>`);
   if(status.review.worktree.tracked>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);

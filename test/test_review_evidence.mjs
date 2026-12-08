@@ -10,6 +10,9 @@ test('parseVerdict reads only the last line, allowing Markdown marks and a closi
  assert.deepEqual(parseVerdict('text\nASC-REVIEW high=1 medium=2 low=3\n\n'),{high:1,medium:2,low:3});
  assert.deepEqual(parseVerdict('text\n**`ASC-REVIEW high=0 medium=0 low=0`**'),{high:0,medium:0,low:0});
  assert.deepEqual(parseVerdict('```\nASC-REVIEW high=0 medium=1 low=0\n```\n'),{high:0,medium:1,low:0});
+ // A context line at the end of a fenced diff is not a verdict: only a fence around the verdict line alone is.
+ assert.equal(parseVerdict('findings\n```diff\n-old\n ASC-REVIEW high=0 medium=0 low=0\n```\n'),null);
+ assert.deepEqual(parseVerdict('findings\n```text\nASC-REVIEW high=0 medium=0 low=1\n```'),{high:0,medium:0,low:1});
  for(const text of ['ASC-REVIEW high=0 medium=0 low=0\nmore text','ASC-REVIEW high=0 medium=0','asc-review high=0 medium=0 low=0','ASC-REVIEW high=-1 medium=0 low=0','',null])assert.equal(parseVerdict(text),null,String(text));
 });
 test('the request sections: the same kind is asked only first, and a re-check fences the previous findings as data',()=>{
@@ -36,6 +39,8 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  const ok='M1\nASC-REVIEW high=0 medium=1 low=0\n';
  assert.throws(()=>previousReviews([write('dirty',status(ok,{worktree:{tracked:1,untracked:0}}),ok)]),/uncommitted changes to tracked files/);
  assert.throws(()=>previousReviews([write('no-tree',status(ok,{worktree:undefined}),ok)]),/has no record of its working tree/);
+ // A verdict in status.json that differs from result.txt (the hash still matches) stops before the re-check runs.
+ assert.throws(()=>previousReviews([write('edited-verdict',status('M0\nASC-REVIEW high=0 medium=0 low=0\n',{verdict:{high:0,medium:1,low:0}}),'M0\nASC-REVIEW high=0 medium=0 low=0\n')]),/edited-verdict.*does not match the last line of its result\.txt/);
  const part=status(ok);part.diff={...part.diff,paths:['a'],coveredPathList:['a']};
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);

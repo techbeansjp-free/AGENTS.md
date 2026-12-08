@@ -605,7 +605,12 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  const after=evidenceWorld();after.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};
  const late=withEvidence(after,reviewChain([{head:REVIEWED,high:1},{head:REVIEWED}]));
  assert.equal(late.passed,false);assert.equal(status(late,'reviewEvidence'),'pass');
- assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; a commit after the last review needs one re-check with host-session --previous-review/);
+ // After a re-check without High or Medium, host-session runs no further re-check, so that is not the advice.
+ assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it .*new first review/);
+ assert.doesNotMatch(detail(late,'reviewedHead'),/needs one re-check/);
+ // After a first review with Low only, one re-check can still run.
+ const lowOnly=withEvidence(after,reviewChain([{head:REVIEWED,low:1}]));
+ assert.match(detail(lowOnly,'reviewedHead'),/a commit after the last review needs one re-check with host-session --previous-review/);
  // A review of another HEAD that the PR HEAD does not contain.
  const other=evidenceWorld();other.compare[`main...${MAIN}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};other.commitInfo[HEAD]={parents:[{sha:MERGE}]};other.commitInfo[MERGE]={parents:[{sha:MB}]};
  const elsewhere=withEvidence(other,reviewChain([{head:MAIN,mergeBase:MB}]));
