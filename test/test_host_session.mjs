@@ -489,6 +489,7 @@ test('failure excerpts drop credential-like text and unknown causes point to the
  fs.writeFileSync(path.join(root,'stderr.txt'),'warning\nInvalid API key sk-ant-api03-SECRETSECRET used with Bearer abc.def\n');
  const failure=diagnoseFailure({error:'Claude exited 1',outputDir:root});
  assert.equal(failure.cause,'authentication');assert(!/SECRET|abc\.def/.test(failure.excerpt),failure.excerpt);
+ assert.match(failure.action,/CLAUDE_CODE_OAUTH_TOKEN/);assert.match(failure.action,/claude-subagent/);
  const unknown=diagnoseFailure({error:'Claude exited 7',outputDir:path.join(root,'missing')});
  assert.equal(unknown.cause,'unknown');assert.match(unknown.action,/stderr\.txt/);assert.equal(unknown.excerpt,undefined);
 });
