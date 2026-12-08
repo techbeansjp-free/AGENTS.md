@@ -23,7 +23,7 @@ export const sha256=data=>createHash('sha256').update(data).digest('hex');
  */
 export function parseVerdict(text){
  const lines=String(text??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
- for(let n=0;n<2&&lines.length>1&&TARGET_META.test(lines.at(-1).replace(/^[`*_\s]+|[`*_\s]+$/g,'')+'');n++)lines.pop();
+ for(let n=0;n<2&&lines.length>1&&TARGET_META.test(lines.at(-1).replace(/^[`*_\s]+|[`*_\s]+$/g,''));n++)lines.pop();
  // A closing fence counts only around the verdict line alone: a context line at the end of a fenced diff is not one.
  if(lines.length&&/^(?:`{3,}|~{3,})$/.test(lines.at(-1))){
   lines.pop();

@@ -21,6 +21,8 @@ test('parseVerdict tolerates up to two trailing target-metadata lines and nothin
  assert.deepEqual(parseVerdict(`findings\n${V}\nHEAD: \`${G}\`\nsha256: ${H}`),want);
  assert.deepEqual(parseVerdict(`findings\n\`\`\`\n${V}\n\`\`\`\n- commit: ${G}`),want);
  for(const text of [`${V}\nfinding: needs a fix`,`${V}\nsha256: ${H}\nnote`,`${V}\na: ${G}\nb: ${G}\nc: ${G}`,`${V}\nsha256: ${H} and more`,`> ${V}\nthe above was quoted`,`${V}\nsha256: ${H}\n\`\`\`diff\n-x`,`${H}`])assert.equal(parseVerdict(text),null,text);
+ // A fence that closes after the metadata line is not supported: null (fails safe, the review is run again).
+ assert.equal(parseVerdict(`\`\`\`\n${V}\nsha256: ${H}\n\`\`\``),null);
  assert.deepEqual(parseVerdict(`${V}\nsha256: ${H}\nASC-REVIEW high=0 medium=0 low=0`),{high:0,medium:0,low:0});
 });
 test('a null verdict is marked in the record and warned about',()=>{
