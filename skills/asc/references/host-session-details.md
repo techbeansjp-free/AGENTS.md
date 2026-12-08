@@ -60,7 +60,7 @@ CLIはClaude Codeが残すサブエージェントの記録（設定directoryの
 | --- | --- |
 | Hostが無い（`host-not-found`） | Hostを導入するか、`--executable`で実行fileを指定する |
 | Hostの版が古い（`unsupported-version`。Claude Codeの`--help`に`--restricted`が無い、macOSのCodexが古い等） | Hostを更新する。Claude Codeで更新できなければ経路の2 |
-| 認証を設定fileの`apiKeyHelper`・`env`に頼っている（`authentication`） | ログイン（`/login`）か環境変数で認証する。直せなければClaude Codeは経路の2 |
+| 子のClaude Codeが認証に失敗した（`authentication`）。ASCはtokenを読まず・書かない。`Not logged in`で、親のHostが環境変数`CLAUDE_CODE_OAUTH_TOKEN`だけで認証している場合は、親がBashの子processへこのtokenを渡さず、`--restricted`は利用者設定の`env`・`apiKeyHelper`も読まない。`Invalid API key`・401・期限切れの場合は、認証情報は届いているが無効である | 認証情報が届かない場合は、経路の2（`host-session claude-subagent`。親の認証を使う）にするか、keychain等へ`/login`した環境で経路の1を使う。無効な場合は、環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする |
 | サブエージェントの定義が無い・配布と異なる・同名の別定義がある（`review-agent-definition`） | `project-assets <project-directory> --register-claude-skill --apply`で登録する。編集された定義は`project-assets`の差分表示で競合として現れるので、配布どおりに戻す。同名のuser定義等は除く。直した後は新しいセッションで使う |
 | サブエージェントの記録を照合できない（`subagent-record`） | 書き写した結果で代えない。`agentId`を確かめ、照合できなければ新しいサブエージェントでやり直す |
 | managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |

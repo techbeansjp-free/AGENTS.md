@@ -489,6 +489,8 @@ test('failure excerpts drop credential-like text and unknown causes point to the
  fs.writeFileSync(path.join(root,'stderr.txt'),'warning\nInvalid API key sk-ant-api03-SECRETSECRET used with Bearer abc.def\n');
  const failure=diagnoseFailure({error:'Claude exited 1',outputDir:root});
  assert.equal(failure.cause,'authentication');assert(!/SECRET|abc\.def/.test(failure.excerpt),failure.excerpt);
+ assert.match(failure.action,/CLAUDE_CODE_OAUTH_TOKEN/);assert.match(failure.action,/claude-subagent/);assert.match(failure.action,/\/login/);assert.match(failure.action,/Invalid API key[^。]*無効/);assert.match(failure.action,/確かめて更新/);assert(!/sk-|Bearer/.test(failure.action));
+ for(const line of ['OAuth token has expired','API Error: 401 unauthorized']){fs.writeFileSync(path.join(root,'stderr.txt'),line+'\n');assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root}).cause,'authentication');}
  const unknown=diagnoseFailure({error:'Claude exited 7',outputDir:path.join(root,'missing')});
  assert.equal(unknown.cause,'unknown');assert.match(unknown.action,/stderr\.txt/);assert.equal(unknown.excerpt,undefined);
 });
