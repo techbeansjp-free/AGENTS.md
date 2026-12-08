@@ -263,3 +263,77 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
 }));
+
+// #2179 Walk Test: a dirty tree was refused without the file names, and the refusal ended the output (files [], no
+// authorization rules, no review line), so resumed Agents moved a work note into .git/info/exclude or went on without the rules.
+test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('HANDOFF.md','note\n');
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check$/),o.reasons.join(';'));
+ assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
+ assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから、`git restore --source=HEAD --staged --worktree -- <path>`/);
+ assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
+ const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
+ assert(!has(o,/testCommand/),o.reasons.join(';'));
+ // The suggested per-worktree exclusion (a directory whose .gitignore is `*`) makes the same tree light, without .git/info/exclude.
+ fs.mkdirSync(path.join(r.dir,'.asc-local'));fs.writeFileSync(path.join(r.dir,'.asc-local/.gitignore'),'*\n');fs.renameSync(path.join(r.dir,'HANDOFF.md'),path.join(r.dir,'.asc-local/HANDOFF.md'));
+ const c=riskCheck(r.dir,'main');assert.equal(c.path,'light',c.reasons.join(';'));assert.equal(c.uncommitted,undefined);
+ assert.equal(fs.existsSync(path.join(r.dir,'.git/info/exclude'))?fs.readFileSync(path.join(r.dir,'.git/info/exclude'),'utf8').includes('HANDOFF'):false,false);
+}));
+
+// The step for a tracked file (a staged and a further unstaged change) leaves a clean tree, so the same change is light.
+test('riskCheck: the restore step for a tracked file clears both its staged and unstaged changes',()=>withRepo(enable(),r=>{r.put('NOTES.md','base\n');r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('NOTES.md','staged\n');r.git('add','NOTES.md');r.put('NOTES.md','working\n');
+ assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','NOTES.md');assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','--source=HEAD','--staged','--worktree','--','NOTES.md');
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
+}));
+
+test('riskCheck: the dirty list is capped, tracked changes keep their status, a rename lists its new path once',()=>withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.put('src/b.mjs','b\n');r.commit('c');},r=>{
+ r.put('src/a.mjs','a2\n');r.git('mv','src/b.mjs','src/c.mjs');for(let i=0;i<12;i++)r.put(`n${String(i).padStart(2,'0')}.txt`,'n\n');
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'normal');assert.equal(o.uncommitted.count,14);assert.equal(o.uncommitted.listed.length,10);
+ assert(o.uncommitted.listed.includes('M src/a.mjs'),o.uncommitted.listed.join(','));assert(o.uncommitted.listed.includes('R src/c.mjs'),o.uncommitted.listed.join(','));
+ assert(has(o,/14 entries: .*, 4 more\); commit before risk-check/),o.reasons.join(';'));
+}));
+
+test('riskCheck: authorization rules reach an uncommitted change (tracked or untracked) before the commit',()=>{
+ withRepo(enable(),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+  r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.deepEqual(o.authorization?.paths,['src/doc.mjs']);
+  assert(o.authorization.guidance.some(g=>/認可を変えるとき/.test(g)||/implementation\.md/.test(g)),JSON.stringify(o.authorization.guidance).slice(0,200));
+ });
+ // A Git config that changes the diff prefixes (diff.noprefix, diff.mnemonicPrefix) still names the real path.
+ for(const cfg of [['diff.noprefix','true'],['diff.mnemonicPrefix','true']])withRepo(enable(),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+  r.git('config',...cfg);r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/doc.mjs'],cfg.join('='));
+ });
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  r.put('src/access.mjs','export const allowed=(user)=>user.role===\'admin\';\n');r.put('notes.txt','owner said ok\n');
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/access.mjs']);
+ });
+ // Untracked files under a new directory are listed by name; an untracked file not read for authorization is named.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  r.put('notes/a/HANDOFF.md','x\n');fs.writeFileSync(path.join(r.dir,'blob.bin'),Buffer.from([0,1,2]));
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.deepEqual(u.listed,['?? blob.bin','?? notes/a/HANDOFF.md']);assert.deepEqual(u.notReadForAuthorization,['blob.bin']);assert.equal(u.notReadCount,1);
+ });
+ // Every reason a file is not read is named: a symlink (not a regular file), over 1 MiB, over the count limit (200);
+ // the files skipped for what they are come before the ones over the count limit.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  fs.symlinkSync('src/util.mjs',path.join(r.dir,'a-link'));fs.writeFileSync(path.join(r.dir,'a-big.txt'),'x'.repeat(1024*1024+1));
+  for(let i=0;i<205;i++)r.put(`many/f${String(i).padStart(3,'0')}.txt`,'x\n');
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.equal(u.count,207);assert.equal(u.notReadCount,2+7);
+  assert.deepEqual(u.notReadForAuthorization.slice(0,2),['a-big.txt','a-link']);
+  assert.deepEqual(u.notReadForAuthorization.slice(2),['many/f198.txt','many/f199.txt','many/f200.txt','many/f201.txt','many/f202.txt','many/f203.txt','many/f204.txt']);
+ });
+ // A clean change without authorization still gets nothing.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{r.put('scratch.txt','x\n');assert.equal(riskCheck(r.dir,'main').authorization,undefined);});
+});
+
+test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"require('fs').writeFileSync('ran','')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('HANDOFF.md','note\n');
+ assert.equal(riskCheck(r.dir,'main').path,'normal');assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
+}));
