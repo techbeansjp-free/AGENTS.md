@@ -10,6 +10,7 @@
 node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <base>
 ```
 
+- 標準出力の1行目が判定（`ASC risk-check: path=light|normal — 次の手順`）で、JSONは2行目以降である。`testCommand`のlogは端末へ出さず、一時directoryのfileに書き、そのpathを`testLog`に示す（worktreeの中を指す`TMPDIR`は使えない。未追跡fileとして`normal`になる）。
 - `path`が`light`ならexit 0、`normal`ならexit 2で、`reasons`に理由が並ぶ。
 - `--base`には、PRのマージ先と同じbranchを、最新に更新してから指定する。
 - 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。subdirectoryから実行しても、repositoryのtopで判定する。

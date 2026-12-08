@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -347,3 +347,12 @@ test('risk-check CLI: the decision is the first stdout line and the testCommand 
  const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);
  fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
 }));
+
+test('risk-check: a failing testCommand names its log, and a multi-line reason stays on one verdict line (#2179)',()=>{
+ withRepo(enable({enabled:true,testCommand:['node','-e',"console.error('BOOM');process.exit(3)"]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+  const o=riskCheck(r.dir,'main');assert(has(o,/testCommand failed \(exit 3\); log: /));assert.match(fs.readFileSync(o.testLog,'utf8'),/BOOM/);
+  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal — .*exit 3/);
+  fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
+ });
+ const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
+});
