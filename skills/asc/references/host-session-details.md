@@ -60,7 +60,7 @@ CLIはClaude Codeが残すサブエージェントの記録（設定directoryの
 | --- | --- |
 | Hostが無い（`host-not-found`） | Hostを導入するか、`--executable`で実行fileを指定する |
 | Hostの版が古い（`unsupported-version`。Claude Codeの`--help`に`--restricted`が無い、macOSのCodexが古い等） | Hostを更新する。Claude Codeで更新できなければ経路の2 |
-| 認証が子のClaude Codeに届かない（`authentication`）。親のHostが環境変数`CLAUDE_CODE_OAUTH_TOKEN`だけで認証している場合、親はBashの子processへこのtokenを渡さず、`--restricted`は利用者設定の`env`・`apiKeyHelper`も読まない。ASCはtokenを読まず・書かない（根拠はIssue #2199）。期限切れの認証でも同じ表示になる | 経路の2（`host-session claude-subagent`。親の認証を使う）にする。または、keychain等へ`/login`した環境（期限切れなら再ログイン）で経路の1を使う。利用者設定の`env`にtokenを置く方法は、素の子の`claude -p`には効くが`--restricted`の経路の1には効かない |
+| 認証が子のClaude Codeに届かない（`authentication`）。親のHostが環境変数`CLAUDE_CODE_OAUTH_TOKEN`だけで認証している場合、親はBashの子processへこのtokenを渡さず、`--restricted`は利用者設定の`env`・`apiKeyHelper`も読まない。ASCはtokenを読まず・書かない。期限切れの認証でも同じ表示になる | 経路の2（`host-session claude-subagent`。親の認証を使う）にする。または、keychain等へ`/login`した環境（期限切れなら再ログイン）で経路の1を使う。利用者設定の`env`にtokenを置く方法は、素の子の`claude -p`には効くが`--restricted`の経路の1には効かない |
 | サブエージェントの定義が無い・配布と異なる・同名の別定義がある（`review-agent-definition`） | `project-assets <project-directory> --register-claude-skill --apply`で登録する。編集された定義は`project-assets`の差分表示で競合として現れるので、配布どおりに戻す。同名のuser定義等は除く。直した後は新しいセッションで使う |
 | サブエージェントの記録を照合できない（`subagent-record`） | 書き写した結果で代えない。`agentId`を確かめ、照合できなければ新しいサブエージェントでやり直す |
 | managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |
