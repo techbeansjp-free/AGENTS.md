@@ -29,7 +29,7 @@ Claude Codeの任意例は、導入済み版の`claude --help`で`-p`・`--tools
 
 ## Claude Codeのサブエージェントで行う
 
-`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
+`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。順序は、次の用意→Agentツールでの起動→`--complete`とし、用意の前にAgentツールで起動しない（用意の無い起動の結果は証拠にならず、レビューをやり直すことになる）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \
@@ -39,7 +39,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/wo
 
 このコマンドは親セッションと同じdirectory（親のBashのcwd）で実行する。CLIはそこから親のproject root（Gitのtop level）を求め、そこに配布どおりの定義があることを要求する。主要checkout・対象worktree・親のcwdからrootまでの間にある定義は、あれば配布どおりであることを確かめる。同じ名前（`name: asc-independent-reviewer`）を持つ別のfileがprojectの`.claude/agents/`やuserの定義（Claude Codeの設定directoryの`agents/`。既定は`~/.claude/agents/`）にあれば止まる。projectに定義が無い場所では同名のuser定義が使われ、user定義は`tools`を限らないこともあるためである。確かめた後、追加指示・依頼・差分をまとめた`request.md`を出力先に書き、`status: prepared`（終了コード0）を返す。条件を満たさなければ`failed`で止まり、サブエージェントを起動しない。Claude Codeはセッションの開始時に定義を読み込むため、定義を登録・復元した後は新しいセッションでこの経路を使う。
 
-続けて親がAgentツールで`subagent_type: asc-independent-reviewer`を指定し、Agentツールに`run_in_background`があれば`false`を付けて（無い版では省く。結果をこのturnで受け取る。背景で起動すると、`claude -p`等の非対話の実行は結果を待たずに終わる）、依頼には`status.json`の`request`（`request.md`の絶対path）と、そのfileを読んで従うことだけを書く（本文を貼らない）。`--complete`で照合できない結果はレビューとして採用しない（配布hookによる起動の拒否は`ASC_REVIEW_WAIT`が`1`・`on`・`true`・`yes`のときだけ。既定では、準備した`request.md`を示さない起動に、証拠にならないことと用意の手順を案内として1回付ける）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
+続けて親がAgentツールで`subagent_type: asc-independent-reviewer`を指定し、Agentツールに`run_in_background`があれば`false`を付けて（無い版では省く。結果をこのturnで受け取る。背景で起動すると、`claude -p`等の非対話の実行は結果を待たずに終わる）、依頼には`status.json`の`request`（`request.md`の絶対path。用意の標準エラーにも出る）と、そのfileを読んで従うことだけを書く（本文を貼らない）。pathは一字も変えずに写す。`--output-dir`に渡した`/tmp/...`から組み立てたpath（記録は`/private/tmp/...`）のような別名や、自作の依頼fileでは、`--complete`が「was not asked to read this request.md」で失敗する。`--complete`で照合できない結果はレビューとして採用しない（配布hookによる起動の拒否は`ASC_REVIEW_WAIT`が`1`・`on`・`true`・`yes`のときだけ。既定では、準備した`request.md`を示さない起動に、証拠にならないことと用意の手順を案内として1回付ける）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
 
 対話session（pty）では、版によってAgentツールに`run_in_background`が無く、サブエージェントは背景で起動する。その場合は、起動時にAgentツールが返した`agentId`を控えておき、完了の通知が届いた後に、その`agentId`で完了処理を行う。終わる前に`--complete`を実行すると、記録が終わっていないため`failed`（`subagent-record`）になり、その出力先は使えなくなる（新しい出力先で準備からやり直す）。
 

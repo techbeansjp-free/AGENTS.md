@@ -445,9 +445,9 @@ const failureCauses=[
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
  {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file> --output-dir <新しいdirectory>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
+ {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file> --output-dir <新しいdirectory>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけasc-independent-reviewerを起動し、promptには出力のrequestのpathを一字も変えずに書き、終わったら--complete <output-dir> --agent-id <agentId>で記録する）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
- {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
+ {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ、新しい--output-dirで用意（host-session claude-subagent）からやり直し、新しいサブエージェントのpromptには出力のrequestのpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは照合できない）。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、確定したHEADでレビューをやり直す（出力先は対象worktreeの外に置く）。'},
@@ -511,7 +511,7 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const messages=records.filter(record=>record.type==='user'||record.type==='assistant');
  if(!messages.length||messages.some(record=>record.agentId!==agentId||record.isSidechain!==true))fail('does not belong to this agent');
  const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
- if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
+ if(first.type!=='user'||!prompt.includes(requestFile))fail(`was not asked to read this request.md (the prompt must name ${requestFile} exactly as status.json's request gives it; another spelling such as /tmp for /private/tmp, or another request file, is not this request; prepare again with a new --output-dir and give that path unchanged)`);
  const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
  const second=messages[1],handback=second?.type==='user'&&second.isMeta===true&&second.rowSource==='harness'&&HANDBACK_REMINDERS.has(second.message?.content);
  const hostAdded=handback?[{kind:'subagent-handback-reminder',length:second.message.content.length}]:[];
@@ -527,7 +527,7 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const handbacks=uses.filter(use=>use.name===HANDBACK_TOOL),rejected=uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&use.name!==HANDBACK_TOOL&&refused(use));
  const other=[...new Set(uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&!(handback&&use.name===HANDBACK_TOOL)&&!rejected.includes(use)).map(use=>use.name))];
  if(other.length)fail(`used tools other than Read, Glob and Grep: ${other.join(', ')}`);
- if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail('did not read this request.md');
+ if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail(`did not read this request.md (no Read of ${requestFile} exactly as status.json's request gives it)`);
  const last=messages.at(-1),tools=[...new Set(uses.filter(use=>SUBAGENT_TOOLS.has(use.name)).map(use=>use.name))],rejectedTools=[...new Set(rejected.map(use=>use.name))];
  const done=response=>({response,cwd:cwds[0],prompt,tools,hostAdded,rejectedTools,sha256:createHash('sha256').update(bytes).digest('hex')});
  if(handback){
@@ -541,6 +541,11 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const id=last.message.id,text=messages.filter(record=>record.type==='assistant'&&record.message?.id===id).flatMap(record=>record.message.content.filter(c=>c?.type==='text').map(c=>c.text)).join('\n');
  if(!text.trim())fail('has an empty final response');
  return {...done(text),responseSource:'final-text',model:last.message.model??null};
+}
+// #2179: the step after a prepared request, printed by the CLI (stderr) where the parent reads the result. Trials gave the
+// subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete.
+export function preparedNextStep(state,cli){
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら同じ親のdirectoryで: node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(state.outputDir)} --agent-id <Agentツールが返したagentId>`;
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -624,7 +629,9 @@ export async function runHostSession(options){
  const request=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):'')+(review?verdictSection(review.kind):'');
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
- fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});
+ // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
+ try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Give a new path that does not exist yet for every run, for example --output-dir "$(mktemp -d)/review"`,{cause:error});}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
