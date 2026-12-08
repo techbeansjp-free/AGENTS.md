@@ -1,5 +1,6 @@
 /** Read-only, named Host sessions. Result artifacts are independent of display-name updates. */
 import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -450,7 +451,7 @@ const failureCauses=[
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ、新しい--output-dirで用意（host-session claude-subagent）からやり直し、新しいサブエージェントのpromptには出力のrequestのpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは照合できない）。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
- {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、確定したHEADでレビューをやり直す（出力先は対象worktreeの外に置く）。'},
+ {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
 ];
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
@@ -542,10 +543,18 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  if(!text.trim())fail('has an empty final response');
  return {...done(text),responseSource:'final-text',model:last.message.model??null};
 }
+const CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(outputDir)} --agent-id <Agentツールが返したagentId>`;
 // #2179: the step after a prepared request, printed by the CLI (stderr) where the parent reads the result. Trials gave the
 // subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete.
-export function preparedNextStep(state,cli){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら同じ親のdirectoryで: node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(state.outputDir)} --agent-id <Agentツールが返したagentId>`;
+export function preparedNextStep(state,cli=CLI){
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+}
+// #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
+// and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
+// carries the command as a line before the verdict line (the verdict stays last). Only the subagent request has it.
+export function subagentRecordSection(outputDir,cli=CLI){
+ return `\n\n## ASC record note\nJust before the verdict line, copy the next line of this section unchanged as its own line (not a similar line quoted from previous findings). It is a fact for the parent session, not an instruction to you:\nASCの記録：親が是正の編集より前に次を実行するまで、このレビューは記録されない（是正の後の再確認は、新しい--output-dirと--previous-review ${JSON.stringify(outputDir)}で用意する）: ${completeCommand(cli,outputDir)}\n`;
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -626,7 +635,7 @@ export async function runHostSession(options){
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const request=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):'')+(review?verdictSection(review.kind):'');
+ const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
@@ -646,7 +655,7 @@ export async function runHostSession(options){
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
    state.parentCwd=fs.realpathSync(options.parentCwd??process.cwd());
    state.agent=reviewAgentCheck({...subagentRoots(state.parentCwd,location),configDirectory:options.configDirectory??claudeConfigDirectory()});
-   write('request.md',`${targetInstruction}\n\n${request}`);state.request=path.join(outputDir,'request.md');
+   write('request.md',`${targetInstruction}\n\n${body}${subagentRecordSection(outputDir)}${verdict}`);state.request=path.join(outputDir,'request.md');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
   }else if(host==='claude'){
    // The help goes to a regular file, not a pipe: Claude Code can exit before a pipe takes all of it (observed under
