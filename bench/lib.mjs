@@ -535,6 +535,8 @@ export function conditionKey(c) {
     skipClaude: !!c?.skipClaude,
     // 記録の無い（この項目より前の）結果は、親の設定directoryを使った（false）とみなす。
     isolatedConfig: !!c?.isolatedConfig,
+    // 試行のclaude -pに--no-session-persistenceを付けたか。記録の無い結果は、isolatedConfigでなければ付けた（従来）とみなす（claudeTrialArgsと同じ）。
+    noSessionPersistence: c?.noSessionPersistence ?? !c?.isolatedConfig,
     'hashes.fixture': c?.hashes?.fixture ?? null,
     tasks: Object.keys(tasks).sort().join(','),
     ...Object.fromEntries(Object.entries(tasks).flatMap(([t, h]) => Object.entries(h).map(([k, v]) => [`hashes.tasks.${t}.${k}`, v ?? null]))),
