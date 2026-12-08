@@ -518,14 +518,23 @@ test('worktree creation adds nothing when the project already ignores .worktrees
  assert.equal(fs.readFileSync(excludeOf(f),'utf8'),before);assert.equal(fs.readFileSync(path.join(f.source,'.gitignore'),'utf8'),'.worktrees/\n');
  assert.equal(porcelain(f.source),'');
 });
-test('a project rule that includes .worktrees again is reported, not answered with duplicate lines (#2196)',t=>{
+test('a ! rule of the project keeps .worktrees visible: nothing is added, then or later (#2196)',t=>{
  const f=fixture(t);fs.writeFileSync(path.join(f.source,'.gitignore'),'!/.worktrees/\n');f.git('add','.gitignore');f.git('commit','-qm','keep');
- fs.appendFileSync(excludeOf(f),'# no final newline');
- assert.equal(createWorktree(f.source,{issue:2196,slug:'kept-one'}).worktreesExclude,'overridden','the added line has no effect');
- const second=createWorktree(f.source,{issue:2196,slug:'kept-two'});
- assert.equal(second.worktreesExclude,'overridden');assert.match(second.worktreesExcludeReason,/another rule of the project includes \.worktrees again/);
- assert.equal(fs.readFileSync(excludeOf(f),'utf8').split('\n').filter(line=>line===WORKTREES_EXCLUDE_LINE).length,1);
- assert.match(fs.readFileSync(excludeOf(f),'utf8'),/# no final newline\n\/\.worktrees\/\n$/);
+ fs.appendFileSync(excludeOf(f),'# no final newline');const before=fs.readFileSync(excludeOf(f),'utf8');
+ for(const slug of ['kept-one','kept-two']){const created=createWorktree(f.source,{issue:2196,slug});
+  assert.equal(created.worktreesExclude,'overridden');assert.match(created.worktreesExcludeReason,/A ! rule of the project .* is not added/);}
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),before,'the exclude stays as the user left it');
+ fs.rmSync(path.join(f.source,'.gitignore'));
+ assert.equal(createWorktree(f.source,{issue:2196,slug:'kept-three'}).worktreesExclude,'added');
+ assert.equal(fs.readFileSync(excludeOf(f),'utf8'),`${before}\n${WORKTREES_EXCLUDE_LINE}\n`,'a missing final newline is completed first');
+});
+test('a failing ignore check still creates the worktree (#2196)',t=>{
+ const f=fixture(t),original=childProcess.spawnSync,before=fs.readFileSync(excludeOf(f),'utf8');
+ childProcess.spawnSync=(command,args,...rest)=>command==='git'&&args.includes('check-ignore')?{pid:0,output:[],stdout:Buffer.alloc(0),stderr:Buffer.from('fatal: broken'),status:128,signal:null}:original(command,args,...rest);
+ syncBuiltinESMExports();
+ let created;try{created=createWorktree(f.source,{issue:2196,type:'fix',slug:'check-failed'});}finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
+ assert.equal(created.branch,'fix/2196-check-failed');assert.equal(created.worktreesExclude,'skipped');
+ assert.match(created.worktreesExcludeReason,/git check-ignore failed.*The worktree is created/s);assert.equal(fs.readFileSync(excludeOf(f),'utf8'),before);
 });
 test('worktree creation from a linked worktree writes the exclude of the common Git directory (#2196)',t=>{
  const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','-b','fix/2196-linked',linked);

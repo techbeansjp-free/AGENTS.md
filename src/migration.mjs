@@ -386,15 +386,19 @@ export const WORKTREES_EXCLUDE_LINE='/.worktrees/';
 export function excludeWorktrees(origin,common){
  const file=path.join(common,'info','exclude');
  try{
-  const ignored=()=>{const check=gitRun(origin,['check-ignore','-q','--','.worktrees/']);
+  const ignored=(config)=>{const check=gitRun(origin,['check-ignore','-q','--','.worktrees/'],'pipe',undefined,config);
    if(!check.error&&[0,1].includes(check.status))return check.status===0;
    throw Error(gitFailureMessage('git check-ignore failed',check,MIGRATION_GIT_TIMEOUT_MILLISECONDS));};
   if(ignored())return {worktreesExclude:'already-ignored'};
-  // A ! rule of the project (in .gitignore, which outranks info/exclude) includes .worktrees again: say so, and never add the line twice.
-  const overridden={worktreesExclude:'overridden',worktreesExcludeFile:file,
-   worktreesExcludeReason:`${file} has ${WORKTREES_EXCLUDE_LINE}, but another rule of the project includes .worktrees again; git status of this checkout can list it`};
+  const overridden={worktreesExclude:'overridden',worktreesExcludeFile:file,worktreesExcludeReason:'A ! rule of the project (in .gitignore or info/exclude) '+
+   `includes .worktrees again, so ${WORKTREES_EXCLUDE_LINE} would have no effect and is not added; git status of this checkout can list .worktrees/`};
+  // Try the line first from the lowest-ranked exclude source: when a ! rule of the project outranks it, the user chose to see
+  // .worktrees, and the line is never written (nor written again after the user removed it).
+  const probe=fs.mkdtempSync(path.join(os.tmpdir(),'asc-worktrees-exclude-'));
+  let effective;try{const rules=path.join(probe,'exclude');fs.writeFileSync(rules,WORKTREES_EXCLUDE_LINE+'\n');effective=ignored({'core.excludesFile':rules});}
+  finally{fs.rmSync(probe,{recursive:true,force:true});}
+  if(!effective)return overridden;
   let text='';try{text=fs.readFileSync(file,'utf8');}catch(error){if(error?.code!=='ENOENT')throw error;}
-  if(text.split(/\r?\n/).some(line=>line.trim()===WORKTREES_EXCLUDE_LINE))return overridden;
   fs.mkdirSync(path.dirname(file),{recursive:true});
   fs.appendFileSync(file,(text&&!text.endsWith('\n')?'\n':'')+WORKTREES_EXCLUDE_LINE+'\n');
   return ignored()?{worktreesExclude:'added',worktreesExcludeFile:file}:overridden;
