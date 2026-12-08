@@ -769,6 +769,8 @@ export function renderStandardComparison(cmp) {
 // 前の実行の残りと衝突する。ここでは検出と警告だけを行い、作業領域の外は消さない。
 // 既知の固定pathの名前（modelが実際に使った形）。
 export const KNOWN_TMP_PATTERNS = [/^asc\d/, /^asc-rev-\d/, /^asc-req/, /^review-result-\d/, /^review-req/, /^req\d/, /^hs\d/];
+// macOSの利用者ごとの一時directoryは他のappも更新し続けるので、新規・更新とも`mktemp -d`の形（tmp.*）と既知の固定名だけを記録する。
+export const userTempKeep = (name, patterns = KNOWN_TMP_PATTERNS) => /^tmp\./.test(name) || patterns.some(p => p.test(name));
 // 試行の有無に関わらず直下で更新され続ける名前（Claude Code自身の作業領域）。更新の検出から除く。
 export const TMP_NOISE = /^(claude-\d+|cc-socks)$/;
 
@@ -800,12 +802,12 @@ export function snapshotTmp(roots, fsApi = fs) {
 }
 
 // beforeに無い名前、またはmtimeが変わった名前（上書き・追記。末尾に「 (更新)」）を`<領域>/<名前>`で返す。
-// ignoreに当たる名前（bench自身の作業領域）とTMP_NOISEは除く。
+// ignore(名前, 領域)に当たる名前（bench自身の作業領域等）とTMP_NOISEは除く。
 export function newTmpEntries(before, after, ignore = () => false) {
   return Object.entries(after).flatMap(([root, names]) => {
     const old = before[root] ?? {};
     return Object.entries(names).flatMap(([n, t]) => {
-      if (ignore(n) || TMP_NOISE.test(n)) return [];
+      if (ignore(n, root) || TMP_NOISE.test(n)) return [];
       if (!(n in old)) return [`${root}/${n}`];
       return old[n] !== t ? [`${root}/${n} (更新)`] : [];
     });

@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -651,6 +651,8 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
     assert.deepEqual(left.map(x => path.basename(x)).sort(), ['asc-req9', 'asc-rev-9a', 'asc9', 'hs9.out', 'req9.md', 'review-req1', 'review-result-91']);
     assert.match(tmpLeftoverWarnings(left)[0], /残りと見られる固定pathが7件.*消さずに/);
     assert.deepEqual(tmpLeftoverWarnings([]), []);
+    for (const n of ['asc12', 'asc-bench-x']) fs.writeFileSync(path.join(d, n), '');
+    assert.deepEqual(newTmpEntries(before, snapshotTmp(only), n => n.startsWith('asc-bench-')), [path.join(d, 'asc12')]);
     // 既存の名前の上書き（mtimeの変化）は「更新」として出る。claude-<uid>は除く。
     fs.utimesSync(path.join(d, 'req9.md'), 1000, 1000);
     fs.mkdirSync(path.join(d, 'claude-502'));
@@ -659,11 +661,10 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
     fs.writeFileSync(path.join(d, 'req9.md'), 'new');
     fs.utimesSync(path.join(d, 'claude-502'), 2000, 2000);
     assert.deepEqual(newTmpEntries(before2, snapshotTmp(only)), [path.join(d, 'req9.md') + ' (更新)']);
-    for (const n of ['asc12', 'asc-bench-x']) fs.writeFileSync(path.join(d, n), '');
-    assert.deepEqual(newTmpEntries(before, snapshotTmp(only), n => n.startsWith('asc-bench-')).filter(x => !x.includes('req9')), [path.join(d, 'asc12')]);
     assert.ok(fs.existsSync(path.join(d, 'asc9')), '警告するだけで消さない');
     assert.deepEqual(tmpWrittenWarnings([{task: 'T1', tmpCreated: []}]), []);
     assert.match(tmpWrittenWarnings([{task: 'T3', run: 2, tmpCreated: ['/tmp/asc12']}])[0], /1試行.*T3#2=\[\/tmp\/asc12\]/);
+    assert.deepEqual(['tmp.AbC', 'req9.md', 'com.apple.x', 'TemporaryItems'].filter(n => userTempKeep(n)), ['tmp.AbC', 'req9.md']);
     assert.equal(darwinUserTempDir('linux', () => { throw new Error('呼ばない'); }), null);
     assert.equal(darwinUserTempDir('darwin', () => '/u/T/\n'), '/u/T/');
     assert.equal(darwinUserTempDir('darwin', () => { throw new Error('x'); }), null);
@@ -981,8 +982,8 @@ console.log('done');
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     // 1回目の試行：asc77は新規、req9.mdは上書き（更新）。
     // 実機の/tmpと利用者ごとの一時directoryも監視するので、他のsessionの名前は専用directoryの分だけに絞る。
-    const root = fs.realpathSync(tmp) + path.sep;
-    const created = result.trials[0].tmpCreated.filter(x => x.startsWith(root) || x.startsWith(tmp + path.sep)).map(x => path.basename(x.replace(/ \(更新\)$/, '')) + (x.endsWith('(更新)') ? ':更新' : ':新規')).sort();
+    // （一時領域の位置は結果JSONで<usertmp>等に伏せられるので、専用directoryの名前で絞る。）
+    const created = result.trials[0].tmpCreated.filter(x => x.includes(path.basename(d) + '/tmp/')).map(x => path.basename(x.replace(/ \(更新\)$/, '')) + (x.endsWith('(更新)') ? ':更新' : ':新規')).sort();
     assert.deepEqual(created, ['asc77:新規', 'req9.md:更新']);
     assert.ok(result.tmpWarnings.some(w => /作業領域の外の一時領域へ.*asc77.*req9\.md/.test(w)), result.tmpWarnings.join('\n'));
     assert.ok(result.tmpWarnings.some(w => /前の実行の残り.*req9\.md/.test(w)));
