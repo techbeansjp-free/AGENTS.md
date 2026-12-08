@@ -41,6 +41,8 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/wo
 
 続けて親がAgentツールで`subagent_type: asc-independent-reviewer`を指定し、Agentツールに`run_in_background`があれば`false`を付けて（無い版では省く。結果をこのturnで受け取る。背景で起動すると、`claude -p`等の非対話の実行は結果を待たずに終わる）、依頼には`status.json`の`request`（`request.md`の絶対path）と、そのfileを読んで従うことだけを書く（本文を貼らない）。`--complete`で照合できない結果はレビューとして採用しない（配布hookによる起動の拒否は`ASC_REVIEW_WAIT`が`1`・`on`・`true`・`yes`のときだけ。既定では、準備した`request.md`を示さない起動に、証拠にならないことと用意の手順を案内として1回付ける）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
 
+対話session（pty）では、版によってAgentツールに`run_in_background`が無く、サブエージェントは背景で起動する。その場合は、起動時にAgentツールが返した`agentId`を控え、完了の通知が届いてから完了処理を行う。終わる前に`--complete`を実行すると、記録が終わっていないため`failed`（`subagent-record`）になり、その出力先は使えなくなる（新しい出力先で準備からやり直す）。
+
 サブエージェントが終わったら、Agentツールが返した`agentId`で完了処理を行う。親は応答を書き写さない。
 
 ```sh
@@ -49,8 +51,15 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete /
 
 CLIはClaude Codeが残すサブエージェントの記録（設定directoryの`projects/`の下の`subagents/agent-<agentId>.jsonl`）を読み、記録が`asc-independent-reviewer`のもので、準備の後に始まり、確かめたproject rootのセッションで動き、この`request.md`を読み、Read・Glob・Grepだけを使って終わっていることを照合する。照合できればその最後の応答を`result.txt`に写し、判定とhashを`review`に記録し、HEAD・差分のsha256・定義を確かめ直して`completed`を記録する。再確認も、準備のときに`--diff-base`の代わりに`--previous-review`を付ければ同じ手順で行える。記録が見つからない・照合できない場合は`failed`（`subagent-record`）で、`result.txt`を作らない。HEADか差分が変わっていれば`failed`（`target-changed`）とする。`failed`の結果は採用しない。記録の読取りはこの照合のためだけに行い、記録を編集しない。
 
+Claude Codeが記録に自ら足す次の形だけは、依頼の改変やtoolの使用と区別して照合を通す。形と内容が一致しないものは、従来どおり`failed`（`subagent-record`）とする。
+
+- SubagentHandbackの案内：背景で起動したサブエージェント等で、Hostが依頼の直後に、最終の報告を`SubagentHandback`で返すよう求める`system-reminder`を足す（Hostの記録であることを示す`isMeta`付き）。このとき応答は、実行の最後に1回だけ呼ばれ、Hostが届けたと記録した`SubagentHandback`の`message`とする。案内の無い`SubagentHandback`、別の文の追加、届いていない報告は照合しない。
+- 拒否されたtoolの呼出し：定義に無いtool（Bash等）を呼び、Hostが`No such tool available`として拒否し、実行しなかったもの。実行されたtool（結果が拒否の文でないもの）は、Read・Glob・Grep以外なら照合しない。
+
+照合を通した形は`status.json`の`subagent`に残す。`hostAdded`はHostが足した文の種類と長さ、`response`は応答の出所（`final-text`か`subagent-handback`）、`rejectedTools`は拒否された呼出しのtool名である。準備した依頼は、`git`を使えないReviewerに`git`での確認を求めない（HEADと差分は依頼に付き、完了処理で確かめ直す）。
+
 - 読取りツールへの限定は、配布した定義の`tools`による。fork・別の定義・書き換えた定義で起動しない。同名の定義がmanaged設定や`--agents`にあるとそちらが優先されるが、CLIからは確かめられないため、そうした設定のある環境では使わない。
-- 読取り範囲は対象worktreeに限られず、親セッションの許可（permission mode・`additionalDirectories`等）に従う。user・project・managedのhookはサブエージェントでも動く。PRには、Claude Codeのサブエージェント（`asc-independent-reviewer`）で独立レビューしたこと、書込み・Bashは定義によりHostが拒否するが読取り範囲は対象worktreeに限られないこと、`status.json`の`agentId`・`status`・`agent.sha256`・`diff.sha256`を記録する。
+- 読取り範囲は対象worktreeに限られず、親セッションの許可（permission mode・`additionalDirectories`等）に従う。user・project・managedのhookはサブエージェントでも動く。PRには、Claude Codeのサブエージェント（`asc-independent-reviewer`）で独立レビューしたこと、書込み・Bashは定義によりHostが拒否するが読取り範囲は対象worktreeに限られないこと、`status.json`の`agentId`・`status`・`agent.sha256`・`diff.sha256`（`subagent.hostAdded`・`subagent.rejectedTools`が空でなければそれも）を記録する。
 
 ## 経路が使えないときに利用者がすること
 

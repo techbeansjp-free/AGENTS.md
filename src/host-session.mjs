@@ -478,8 +478,13 @@ export function diagnoseFailure({error,outputDir}){
  * parent's transcription. The record must be the distributed agent, started after this request was prepared, from the
  * parent root that was checked, asked to read this request.md, have read it, have used only Read, Glob and Grep, and
  * have finished. The target HEAD, the diff and the definitions are checked again.
+ * Claude Code adds two things of its own, accepted only in these known shapes and recorded (#2193): a SubagentHandback
+ * reminder right after the request (a background run in some sessions), whose report is then the input of the run's last
+ * call, delivered by the Host; and a call to a tool the agent does not have, refused by the Host and never run.
  */
-const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']);
+const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']),HANDBACK_TOOL='SubagentHandback';
+const HANDBACK_REMINDER=/^<system-reminder>\nYour final report is delivered through SubagentHandback: when your work is complete, call SubagentHandback\(\{message: <your full report>\}\)\. The call ends your run, so make it your last step\.[^<>]*\n<\/system-reminder>$/;
+const unavailableTool=name=>`Error: No such tool available: ${name}. ${name} is not among the tools available here. Continue with the tools you have.`;
 export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory()){
  const projects=path.join(configDirectory,'projects'),found=[];
  let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return found;}
@@ -506,18 +511,34 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
  if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
  const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
- if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1)fail('received instructions after the request');
+ const second=messages[1],handback=second?.type==='user'&&second.isMeta===true&&second.rowSource==='harness'&&typeof second.message?.content==='string'&&HANDBACK_REMINDER.test(second.message.content);
+ const hostAdded=handback?[{kind:'subagent-handback-reminder',length:second.message.content.length}]:[];
+ if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1+hostAdded.length)fail('received instructions after the request');
  if(!(Date.parse(first.timestamp)>=Date.parse(startedAt)))fail('started before the request was prepared');
  const cwds=[...new Set(messages.map(record=>record.cwd))];if(cwds.length!==1||typeof cwds[0]!=='string')fail('has no single session directory');
  const uses=messages.filter(record=>record.type==='assistant').flatMap(record=>Array.isArray(record.message?.content)?record.message.content.filter(c=>c?.type==='tool_use'):[]);
- const other=[...new Set(uses.map(use=>use.name).filter(name=>!SUBAGENT_TOOLS.has(name)))];
+ // A result is the Host's refusal only when its whole text names the tool that was called, and the Host recorded it as
+ // such (a tool that ran records its output, not this string).
+ const results=new Map();
+ for(const record of messages)if(record.type==='user'&&isToolResult(record))for(const c of record.message.content)results.set(c.tool_use_id,{result:c,record});
+ const refused=use=>{const found=results.get(use.id),text=unavailableTool(use.name);return !!found&&found.result.is_error===true&&found.result.content===`<tool_use_error>${text}</tool_use_error>`&&found.record.toolUseResult===text&&found.record.message.content.length===1;};
+ const handbacks=uses.filter(use=>use.name===HANDBACK_TOOL),rejected=uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&use.name!==HANDBACK_TOOL&&refused(use));
+ const other=[...new Set(uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&!(handback&&use.name===HANDBACK_TOOL)&&!rejected.includes(use)).map(use=>use.name))];
  if(other.length)fail(`used tools other than Read, Glob and Grep: ${other.join(', ')}`);
  if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail('did not read this request.md');
- const last=messages.at(-1);
+ const last=messages.at(-1),tools=[...new Set(uses.filter(use=>SUBAGENT_TOOLS.has(use.name)).map(use=>use.name))],rejectedTools=[...new Set(rejected.map(use=>use.name))];
+ const done=response=>({response,cwd:cwds[0],prompt,tools,hostAdded,rejectedTools,sha256:createHash('sha256').update(bytes).digest('hex')});
+ if(handback){
+  // The report is the input of the one handback call, which ends the run and which the Host reports as delivered.
+  const call=uses.at(-1),result=results.get(call?.id),before=messages.at(-2);
+  if(handbacks.length!==1||call!==handbacks[0]||!result||result.record!==last||last.toolUseResult?.success!==true||result.result.is_error===true||before?.type!=='assistant'||!before.message.content.includes(call))fail('has no final response');
+  if(typeof call.input?.message!=='string'||!call.input.message.trim())fail('has an empty final response');
+  return {...done(call.input.message),responseSource:'subagent-handback',model:before.message.model??null};
+ }
  if(last.type!=='assistant'||last.message?.stop_reason!=='end_turn')fail('has no final response');
  const id=last.message.id,text=messages.filter(record=>record.type==='assistant'&&record.message?.id===id).flatMap(record=>record.message.content.filter(c=>c?.type==='text').map(c=>c.text)).join('\n');
  if(!text.trim())fail('has an empty final response');
- return {response:text,cwd:cwds[0],prompt,tools:[...new Set(uses.map(use=>use.name))],sha256:createHash('sha256').update(bytes).digest('hex'),model:last.message.model??null};
+ return {...done(text),responseSource:'final-text',model:last.message.model??null};
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -529,7 +550,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   const files=findSubagentRecord(agentId,configDirectory);
   if(files.length!==1)throw Error(`Subagent record ${files.length?'is ambiguous':'is missing'} for agent ${agentId} under ${path.join(configDirectory,'projects')}`);
   const run=readSubagentRecord({file:files[0],agentId,requestFile:state.request,startedAt:state.startedAt});
-  state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt};
+  state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt,response:run.responseSource,hostAdded:run.hostAdded,rejectedTools:run.rejectedTools};
   // The session that ran the subagent must be one whose definitions were checked, and still are.
   const location=sessionLocation(state.targetDirectory);
   const roots=subagentRoots(fs.realpathSync(run.cwd),location);
@@ -570,7 +591,10 @@ export async function runHostSession(options){
  // parent's session, whose directory is normally the primary checkout.
  const cwd=host==='claude'?targetDirectory:location.cwd;
  const rootNote=subagent?'This request is for the Claude Code subagent asc-independent-reviewer, started by the parent session. Its reads are not confined to targetDirectory: read only targetDirectory and the paths this request names.':cwd===targetDirectory?'The sessionRoot is the review target itself.':'The sessionRoot is only the launch/listing location.';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. Use absolute paths (or git -C targetDirectory). Read the target's applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout. Do not modify files or use external write tools.`;
+ // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
+ // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
+ const headNote=host==='codex'?'Use absolute paths (or git -C targetDirectory). Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.':'Use absolute paths. Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote} Do not modify files or use external write tools.`;
  const prompt=fs.readFileSync(options.promptFile,'utf8');if(!prompt.trim())throw Error('Empty session prompt');
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
  // These checks, like diff errors, stop before any output.
