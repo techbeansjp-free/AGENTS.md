@@ -641,8 +641,10 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
   const d = tempDir('bench-tmpwatch-');
   try {
     for (const n of ['asc9', 'asc-rev-9a', 'review-result-91', 'review-req1', 'unrelated', 'ascii']) fs.writeFileSync(path.join(d, n), '');
-    const roots = tmpRoots([d, d, path.join(d, 'missing')]);
-    assert.ok(roots.includes(d) && roots.length === new Set(roots.map(r => fs.realpathSync(r))).size);
+    fs.symlinkSync(d, d + '-alias');
+    const roots = tmpRoots([d, d + '-alias', path.join(d, 'missing')]);
+    fs.unlinkSync(d + '-alias');
+    assert.equal(roots.filter(r => r === d || r === d + '-alias').length, 1, '別名（symlink）は1つにまとめる');
     const only = [d];
     const before = snapshotTmp(only);
     const left = knownTmpLeftovers(before);
@@ -965,6 +967,10 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     assert.equal(a1.version, '9.8.7');
     assert.equal(a1.packageHash, hashTree(pkg, ['node_modules']));
     assert.deepEqual([a1.commit, a1.dirty, a1.uncommittedHash], [null, null, null]);
+    // 一時領域の監視は結果に出る（中身は実機の/tmpに左右されるので形だけ確かめる）。
+    const res1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8'));
+    assert.ok(Array.isArray(res1.tmpWarnings));
+    assert.ok(res1.trials.every(x => Array.isArray(x.tmpCreated)));
     const repo = path.join(d, 'repo');
     fakeAsc(repo);
     for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);

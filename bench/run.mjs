@@ -277,11 +277,11 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       release(tmpDir);
       if (configDir) release(configDir);
     }
-    // 試行が一時領域の直下に作った新しい名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。
-    r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), n => n.startsWith('asc-bench-'));
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
   } finally {
+    // 試行が一時領域の直下に作った新しい名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
+    r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), n => n.startsWith('asc-bench-'));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
     if (ledgerDir && state.ledgers.delete(ledgerDir)) {
       try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
