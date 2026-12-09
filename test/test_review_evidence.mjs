@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -14,6 +14,22 @@ test('parseVerdict reads only the last line, allowing Markdown marks and a closi
  assert.equal(parseVerdict('findings\n```diff\n-old\n ASC-REVIEW high=0 medium=0 low=0\n```\n'),null);
  assert.deepEqual(parseVerdict('findings\n```text\nASC-REVIEW high=0 medium=0 low=1\n```'),{high:0,medium:0,low:1});
  for(const text of ['ASC-REVIEW high=0 medium=0 low=0\nmore text','ASC-REVIEW high=0 medium=0','asc-review high=0 medium=0 low=0','ASC-REVIEW high=-1 medium=0 low=0','',null])assert.equal(parseVerdict(text),null,String(text));
+});
+test('parseVerdict tolerates up to two trailing target-metadata lines and nothing else (#2192)',()=>{
+ const V='ASC-REVIEW high=0 medium=1 low=2',H='a'.repeat(64),G='b'.repeat(40),want={high:0,medium:1,low:2};
+ assert.deepEqual(parseVerdict(`findings\n${V}\n\n**対象のsha256:** ${H}\n`),want);
+ assert.deepEqual(parseVerdict(`findings\n${V}\nHEAD: \`${G}\`\nsha256: ${H}`),want);
+ assert.deepEqual(parseVerdict(`findings\n\`\`\`\n${V}\n\`\`\`\n- commit: ${G}`),want);
+ for(const text of [`${V}\nfinding: needs a fix`,`${V}\nsha256: ${H}\nnote`,`${V}\na: ${G}\nb: ${G}\nc: ${G}`,`${V}\nsha256: ${H} and more`,`> ${V}\nthe above was quoted`,`${V}\nsha256: ${H}\n\`\`\`diff\n-x`,`${H}`])assert.equal(parseVerdict(text),null,text);
+ // A fence that closes after the metadata line is not supported: null (fails safe, the review is run again).
+ assert.equal(parseVerdict(`\`\`\`\n${V}\nsha256: ${H}\n\`\`\``),null);
+ assert.deepEqual(parseVerdict(`${V}\nsha256: ${H}\nASC-REVIEW high=0 medium=0 low=0`),{high:0,medium:0,low:0});
+});
+test('a null verdict is marked in the record and warned about',()=>{
+ const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};
+ try{completeReviewRecord(record,'no verdict here\n');}finally{process.stderr.write=write;}
+ assert.equal(record.verdict,null);assert.equal(record.verdictMissing,true);assert.match(record.notice,/run the review again now/);assert.match(out,/ASC WARNING/);
+ const ok={};completeReviewRecord(ok,'x\nASC-REVIEW high=0 medium=0 low=0\n');assert.equal(ok.verdictMissing,undefined);
 });
 test('the request sections: the same kind is asked only first, and a re-check fences the previous findings as data',()=>{
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
