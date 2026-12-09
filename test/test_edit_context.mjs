@@ -11,9 +11,9 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {editContext,forgetGiven,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {alreadyRead,editContext,forgetGiven,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
-import {startGuidance} from '../src/worktree-execution.mjs';
+import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -238,7 +238,7 @@ test('a subagent (agent_id) gets each section once itself; the ASC entry line co
 });
 
 test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{
- const g=startGuidance(['web/A.tsx']);
+ const g=startGuidance(['web/A.tsx'],{env:{}});
  assert.deepEqual(g.sections,['変更前の確認','業務操作を単位にした実装と完了','実装と検証の実行']);
  assert(g.path.endsWith(path.join('skills','asc','references','implementation.md'))&&fs.existsSync(g.path));
  const text=fs.readFileSync(g.path,'utf8');
@@ -259,11 +259,15 @@ test('start names where the matching sections are (path, headings, bytes; not th
   git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
   for(const dir of [plain,wt]){
-   const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8'});
-   assert.equal(out.status,0,out.stderr);
-   const keys=Object.keys(JSON.parse(out.stdout));
-   assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
-   assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
+   for(const claude of [false,true]){
+    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE'));
+    const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
+    assert.equal(out.status,0,out.stderr);
+    const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance;
+    assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+    assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(claude?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
+    assert.equal(g.delivery,claude?HOOK_DELIVERY:undefined,'in Claude Code the hook gives the text (#2179)');
+   }
   }
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
@@ -417,7 +421,7 @@ test('a code-only session gets no writing rules; its first commit gets them once
 });
 
 test('start names where the writing rules are for documents (Hosts without the hook read them there)',()=>{
- const g=startGuidance(['README.md']);
+ const g=startGuidance(['README.md'],{env:{}});
  assert.deepEqual(Object.keys(g),['writing'],'documents only: the writing rules, no section of implementation.md (#2076)');
  assert.deepEqual(g.writing.sections,['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる']);
  assert.match(g.writing.path,/skills\/work-coordination\/SKILL\.md$/);
@@ -488,4 +492,56 @@ test('after compaction or /clear the once-per-session sections are given again; 
   fs.symlinkSync(target,path.join(dir,own+'.precheck'));fs.writeFileSync(path.join(dir,own+'.writing-facts'),'');
   assert.equal(forgetGiven('l',{stateDir:dir}),1);assert(fs.lstatSync(path.join(dir,own+'.precheck')).isSymbolicLink());assert.equal(fs.readFileSync(target,'utf8'),'keep');
  }
+});
+
+// #2179: a section the model already read whole in this session (the session's transcript, transcript_path) is not
+// given again; everything else (a cut read, a subagent, a compaction, an unusable transcript) gives it as before.
+test('a section read whole in this session is not given again; a cut read, a subagent, a compaction or an unusable transcript gives it',t=>{
+ const opts=state(t),impl=fs.readFileSync(path.join(root,IMPLEMENTATION),'utf8');
+ const precheck=sectionText(impl,'変更前の確認'),general=sectionText(impl,'実装と検証の実行');
+ const transcript=(name,records)=>{const file=path.join(opts.dir,name);fs.writeFileSync(file,records.map(r=>JSON.stringify(r)).join('\n')+'\n');return file;};
+ const result=content=>({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'t',content}]}});
+ const write=(sid,file,extra={})=>editContext({session_id:sid,transcript_path:file,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},...extra},opts);
+ // A full read by cat (the bench's form): both sections were in a tool result, so neither is given; their markers are made.
+ const full=transcript('full.jsonl',[{type:'user',message:{role:'user',content:'add gcd'}},result(`## 変更前の確認\n\n${precheck}\n\n## 実装と検証の実行\n\n${general}\n`)]);
+ const r1=write('d1',full);
+ assert.equal(r1.output,'');assert.deepEqual(r1.read,['precheck','implementation']);
+ assert.equal(write('d1',full).output,'','marked given: not checked again');
+ // A Read result (line numbers) of one section, as an array of text blocks: only the other one is given, without the entry line.
+ const numbered=precheck.split('\n').map((l,i)=>`${String(i+3).padStart(6)}\t${l}`).join('\n');
+ const r2=write('d2',transcript('read.jsonl',[result([{type:'text',text:numbered}])]));
+ assert.deepEqual(r2.sections,['implementation']);assert.deepEqual(r2.read,['precheck']);
+ assert(!ctx(r2.output).additionalContext.includes(precheck));assert(ctx(r2.output).additionalContext.includes(general));
+ // A cut read (head -80 ended inside the section), a subagent's call, a sidechain record and text only in the assistant's input give it.
+ const cut=transcript('cut.jsonl',[result(general.slice(0,general.length-40))]);
+ assert.deepEqual(write('d3',cut).sections,['precheck','implementation'],'a cut read is not a read');
+ assert.deepEqual(write('d4',full,{agent_id:'sub'}).sections,['precheck','implementation'],'a subagent has its own Context');
+ assert.deepEqual(write('d5',transcript('side.jsonl',[{...result(precheck),isSidechain:true},{type:'assistant',message:{role:'assistant',content:[{type:'tool_use',name:'Bash',input:{command:general}}]}}])).sections,['precheck','implementation']);
+ // A compaction (in the transcript, or forgetGiven at SessionStart compact/clear) stops the check for the session.
+ assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','implementation']);
+ forgetGiven('d7',opts);
+ assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'after forgetGiven');
+ assert.equal(forgetGiven('d7',opts),3,'the entry line and the two sections; the no-dedupe marker is kept and not counted');
+ assert(fs.existsSync(path.join(opts.stateDir,createHash('sha256').update('d7').digest('hex').slice(0,32)+'.nodedupe')));
+ assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'still after a second forgetGiven');
+ // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
+ for(const [sid,file] of [['e1',undefined],['e2','full.jsonl'],['e3',path.join(opts.dir,'none.jsonl')],['e4',opts.dir]])
+  assert.deepEqual(write(sid,file).sections,['precheck','implementation'],String(file));
+ const big=path.join(opts.dir,'big.jsonl');fs.copyFileSync(full,big);fs.truncateSync(big,(16<<20)+1);
+ assert.deepEqual(write('e5',big).sections,['precheck','implementation'],'over the limit: not read');
+ const broken=transcript('broken.jsonl',[]);fs.appendFileSync(broken,'{"type":"user",\n'+JSON.stringify(result(precheck))+'\n');
+ assert.deepEqual(write('e6',broken).sections,['implementation'],'an unparsable line is skipped, not trusted');
+ assert.equal(alreadyRead({session_id:'e7',transcript_path:full},opts)(''),false,'an empty text is never read');
+ assert.equal(alreadyRead(null,opts)(precheck),false);
+});
+
+test('worktree-create names the exact next command, through the project launcher when it is a managed runtime (#2179)',()=>{
+ const repo=path.join(path.sep,'p','.worktrees','x'),base=tempDir('asc-next-');
+ try{
+  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`変更とtestをcommitした後: node ${JSON.stringify(path.join(root,'bin','asc-v05.mjs'))} risk-check ${JSON.stringify(repo)} --base "main"（lightなら軽い道、normalなら独立レビュー）`);
+  const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
+  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(JSON.stringify(path.join(managed,'bin','asc-v05.mjs'))),'no launcher: the package CLI');
+  fs.mkdirSync(path.join(base,'.agent-skill-chain','bin'));fs.writeFileSync(path.join(base,'.agent-skill-chain','bin','asc.mjs'),'');
+  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(JSON.stringify(path.join(base,'.agent-skill-chain','bin','asc.mjs'))));
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
 });

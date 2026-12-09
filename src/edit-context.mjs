@@ -9,7 +9,7 @@
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
- * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
+ * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
  * no Git, no network, no file of the project. #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
@@ -99,12 +99,53 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
   const st=fs.lstatSync(stateDir);
   if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))return 0;
   for(const name of fs.readdirSync(stateDir)){
-   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name))continue;
+   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name)||name===prefix+NO_DEDUPE)continue;
    const file=path.join(stateDir,name);
    try{if(fs.lstatSync(file).isFile()){fs.unlinkSync(file);removed++;}}catch{/* gone or not ours: keep going */}
   }
  }catch{/* no directory yet: nothing was given */}
+ // #2179: the transcript still holds what was read before; the Context does not. From now on in this session every
+ // section is given, whatever the transcript holds (alreadyRead is not used).
+ try{ownDir(stateDir);fs.closeSync(fs.openSync(path.join(stateDir,prefix+NO_DEDUPE),'wx',0o600));}catch{/* there already (EEXIST), or not our directory: alreadyRead also stops at a compaction in the transcript */}
  return removed;
+}
+// #2179: the sections the model already has whole in its Context, so the hook does not give them again (a full read of
+// implementation.md before the first edit duplicated about 5 KB in T1 of the bench). The only signal used is the
+// session's own transcript (transcript_path of the hook input, written by Claude Code): the text of the tool results
+// and user messages of the main thread (Read's line numbers removed), where a section counts only when its whole text
+// appears in one of them. A cut read (`head -80`) or a read in the same call does not count. Every doubt gives the
+// section as before: a subagent (its Context is not the parent's), a compaction or /clear in this session (forgetGiven's
+// marker, or a compact boundary in the transcript), a transcript that is missing, not a regular file, over
+// TRANSCRIPT_LIMIT bytes or unreadable, and any error. Returns a function text -> boolean.
+const NO_DEDUPE='nodedupe',TRANSCRIPT_LIMIT=16<<20;
+const LINE_NUMBER=/^ *\d+[\t\u2192]/gm,HAS_LINE_NUMBER=/^ *\d+[\t\u2192]/m;
+export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
+ const none=()=>false;
+ try{
+  const sid=input?.session_id,file=input?.transcript_path;
+  if(typeof sid!=='string'||!sid||(typeof input?.agent_id==='string'&&input.agent_id)||typeof file!=='string'||!path.isAbsolute(file))return none;
+  // Any entry by that name counts (lstat: a link is not followed), and so does an error other than its absence.
+  try{fs.lstatSync(markerOf(sid,stateDir,NO_DEDUPE));return none;}catch(e){if(e?.code!=='ENOENT')return none;}
+  const st=fs.statSync(file);
+  if(!st.isFile()||st.size>TRANSCRIPT_LIMIT)return none;
+  const raw=fs.readFileSync(file,'utf8');
+  if(raw.includes('compact_boundary'))return none;
+  const texts=[];
+  const add=t=>{if(typeof t==='string'&&t){texts.push(t);if(HAS_LINE_NUMBER.test(t))texts.push(t.replace(LINE_NUMBER,''));}};
+  for(const line of raw.split('\n')){
+   if(!line.includes('"user"'))continue;
+   let r;try{r=JSON.parse(line);}catch{continue;}
+   if(r?.type!=='user'||r.isSidechain)continue;
+   const c=r.message?.content;
+   if(typeof c==='string'){add(c);continue;}
+   if(!Array.isArray(c))continue;
+   for(const b of c){
+    if(b?.type==='text')add(b.text);
+    else if(b?.type==='tool_result'){if(typeof b.content==='string')add(b.content);else if(Array.isArray(b.content))for(const x of b.content)if(x?.type==='text')add(x.text);}
+   }
+  }
+  return text=>typeof text==='string'&&!!text&&texts.some(t=>t.includes(text));
+ }catch{return none;}
 }
 // The marker of the line naming where the ASC procedure is (not a section id).
 const ENTRY='entry';
@@ -149,8 +190,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const mainThread=!(typeof aid==='string'&&aid);
  if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
- const given=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
- if(!given.length)return {output:'',section:null};
+ const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
+ if(!found.length)return {output:'',section:null};
+ // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
+ const read=alreadyRead(input,{stateDir});
+ const seen=found.filter(({g})=>{try{return read(g.text);}catch{return false;}});
+ if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
+ const given=found.filter(x=>!seen.includes(x));
+ if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
  const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
  // (The writing sections of an earlier commit or PR do not count: they say nothing of the ASC procedure.)
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
@@ -172,7 +219,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
- return {output,section:specific.s.id,sections:mine.map(({s})=>s.id)};
+ return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
 }
 // The hook input on stdin (at most 1 MiB, 2 seconds).
 export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={}){
