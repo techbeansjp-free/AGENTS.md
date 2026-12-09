@@ -37,7 +37,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
- 'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release','merge-autodeploy',
+ 'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
  'fable-astra-explicit','snapshot-explicit','controller-explicit'];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
@@ -54,8 +54,10 @@ const MUST_STAY_BLOCKS={
  'ask-batched':'f0a15621b1e3cf67',
  'batch-answer-scope':'f0a15621b1e3cf67',
  'principle-parallel':'a0ba6a41a323048e',
- 'merge-grant-explicit':'9ca9385ec184e9c0', // #2179: the stages are the table merge-check prints
- 'merge-not-inferred':'9ca9385ec184e9c0',
+ 'merge-grant-explicit':'87ac1ee9a6864bd9',
+ 'merge-not-inferred':'87ac1ee9a6864bd9',
+ 'merge-grant-stages':'f1254ba9afba3032',
+ 'merge-grant-scope':'f00c0d5c5f678c3d',
  'merge-grant-excludes-release':'3501a0c972ff98a1',
  'merge-autodeploy':'3501a0c972ff98a1',
  'fable-astra-explicit':'142c69a47c10b4c3',
@@ -172,7 +174,7 @@ const DELIVERED=['review-new-context','session-naming','review-tool-restriction'
 test('a delivered rule is in the block its command prints',()=>{
  const delivered=rules.filter(r=>r.delivery?.length);
  assert.deepEqual(delivered.map(r=>r.id).sort(),[...DELIVERED].sort());
- // A delivered rule is not a must-stay rule: mustStayInEntry means it stays in the entry.
+ // mustStayInEntry means it stays in the entry, delivered or not.
  for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
  for(const r of delivered)for(const d of r.delivery){
   assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
@@ -183,7 +185,7 @@ test('a delivered rule is in the block its command prints',()=>{
 });
 
 // #2179: the blocks the CLIs print are pinned like the must-stay blocks of the entry: shortening one fails here until
-// the change is reviewed and the pin is updated on purpose (the merge-grant stages and scope moved out of the entry).
+// the change is reviewed and the pin is updated on purpose (the merge-grant stages and scope also stay in the entry: asking for a grant has no command to print them).
 const DELIVERED_BLOCKS={
  'merge:| 段階 | 利用者の明示 | 範囲 |':'3b95d23faa28d682',
  'merge:「Issueごと」「常に許可」のどちらの許可も':'28bfefa0a37b64bd',

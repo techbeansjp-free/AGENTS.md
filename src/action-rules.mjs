@@ -9,9 +9,9 @@ export const POST_MERGE='skills/asc/references/post-merge.md';
 export const REVIEW='skills/asc/references/review.md';
 
 export const ACTION_RULES={
- // Before a merge, and before asking for one: the stages, their scope and the check of grants and revocations.
- // The release paragraph of the same section stays in the entry (it is needed before asking, when no PR exists yet).
- merge:{when:'mergeの許可を求める前・mergeの前に毎回示す',blocks:[
+ // Before a merge: the stages, their scope and the check of grants and revocations. The table, the scope and the release
+ // paragraph also stay in the entry: asking for a grant has no command to print them.
+ merge:{when:'mergeの前に毎回示す',blocks:[
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'| 段階 | 利用者の明示 | 範囲 |'},
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'「Issueごと」「常に許可」のどちらの許可も'},
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'同じ会話の中では、merge前に毎回'},
