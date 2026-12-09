@@ -40,9 +40,12 @@ function fenced(text,info){
 }
 
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
+// #2179: Reviewers spent about half of their output (2.1-2.7k tokens, read again by the parent) restating the requirement and
+// listing what was correct. The result keeps only what the parent acts on, except lists a section of the request asks for.
+const BRIEF='Report findings, not the change: do not restate the requirement or the diff and do not list what is correct, unless a section of this request asks you to list items (for example the paths that grant access).';
 export function verdictSection(kind){
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
- return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up).${sameKind} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;
+ return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up).${sameKind} ${BRIEF} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;
 }
 
 /** The re-check section: the previous findings as data, the fix diff that follows, and the limited scope. */

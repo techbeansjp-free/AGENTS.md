@@ -29,7 +29,7 @@ Claude Codeの任意例は、導入済み版の`claude --help`で`-p`・`--tools
 
 ## Claude Codeのサブエージェントで行う
 
-`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。順序は、次の用意→Agentツールでの起動→`--complete`とし、用意の前にAgentツールで起動しない（用意の無い起動の結果は証拠にならず、レビューをやり直すことになる）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
+`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。順序は、次の用意→Agentツールでの起動→`--complete`とし、用意の前にAgentツールで起動しない（用意の無い起動の結果は証拠にならず、レビューをやり直すことになる）。Claude Codeの中（Bashの環境に`CLAUDECODE=1`）で実行した`host-session claude`は、この2つの原因で止まると、同じ引数（`--model`等を除く）で次の用意を`<output-dir>/subagent`に行い、標準エラーに次の手順を示す。経路1の`status.json`には`fallback`、用意した`status.json`には経路1の原因を`fallbackFrom`に残す。この場合は次のコマンドを実行し直さない。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \

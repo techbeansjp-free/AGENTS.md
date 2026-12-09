@@ -597,7 +597,24 @@ export function sessionDisplayName(name){
  return `自動: ${rest}`;
 }
 
+// #2179: route 2 of the review (review.md) is the distributed subagent, only after `host-session claude` failed with one of
+// these causes. In the isolated trials every review ran route 1, read the authentication failure, and spent one more
+// parent request to prepare route 2 with the same arguments. With subagentFallback (the CLI sets it when its parent is
+// Claude Code, CLAUDECODE=1, the only Host that can start the subagent) ASC prepares it itself in <output-dir>/subagent.
+export const SUBAGENT_FALLBACK_CAUSES=['authentication','unsupported-version'];
 export async function runHostSession(options){
+ const state=await runSession(options);
+ if(!options.subagentFallback||options.host!=='claude'||state.status!=='failed'||!SUBAGENT_FALLBACK_CAUSES.includes(state.failure?.cause))return state;
+ const statusFile=path.join(state.outputDir,'status.json'),outputDir=path.join(state.outputDir,'subagent');
+ const rest=Object.fromEntries(Object.entries(options).filter(([key])=>!['model','executable','renameModel','subagentFallback'].includes(key)));
+ let prepared;
+ try{prepared=await runSession({...rest,host:'claude-subagent',ephemeral:false,outputDir,fallbackFrom:{outputDir:state.outputDir,cause:state.failure.cause,error:state.error}});}
+ catch(error){prepared={status:'failed',outputDir,error:error.message};}
+ state.fallback={outputDir,status:prepared.status,...(prepared.status==='prepared'?{}:{error:prepared.error,failure:prepared.failure})};
+ fs.writeFileSync(statusFile,JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ return prepared.status==='prepared'?prepared:state;
+}
+async function runSession(options){
  if(options.complete)return completeSubagentReview(options);
  const displayName=sessionDisplayName(options.name);
  const {host,model,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
@@ -647,6 +664,7 @@ export async function runHostSession(options){
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
+ if(options.fallbackFrom)state.fallbackFrom=options.fallbackFrom;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  try{

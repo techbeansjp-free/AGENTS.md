@@ -35,6 +35,8 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
  assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ // #2179: the result is the findings; a list a section asks for (the authorization paths) stays.
+ for(const kind of ['initial','remediation'])assert.match(verdictSection(kind),/do not restate the requirement or the diff and do not list what is correct, unless a section of this request asks you to list items/);
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });

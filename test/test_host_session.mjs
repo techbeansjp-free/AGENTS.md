@@ -485,7 +485,8 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  assert.equal(result.status,'failed');assert.equal(result.error,error);
  assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
- const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
+ const env={...process.env};delete env.CLAUDECODE;
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8',env});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
 });
 test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
@@ -508,14 +509,59 @@ test('failure excerpts drop credential-like text and unknown causes point to the
 });
 
 // The subagent route uses only the distributed definition; the CLI checks it and writes the request with the diff.
-function subagentFixture(t){
- const {root,options}=fixture(t,'claude');const changed=changedTarget(root);
+function subagentFixture(t,mode='success'){
+ const {root,options}=fixture(t,'claude',mode);const changed=changedTarget(root);
  const configDirectory=path.join(root,'claude-config');fs.mkdirSync(configDirectory);
  const opts={host:'claude-subagent',cwd:changed.target,name:options.name,promptFile:options.promptFile,outputDir:options.outputDir,diffBase:changed.base,diffPaths:[],ephemeral:false,timeout:900000,parentCwd:changed.primary,configDirectory};
  const definition=dir=>path.join(dir,REVIEW_AGENT_PATH);
  const install=(dir,bytes=reviewAgentBytes())=>{fs.mkdirSync(path.dirname(definition(dir)),{recursive:true});fs.writeFileSync(definition(dir),bytes);};
- return {root,options:opts,...changed,configDirectory,definition,install};
+ return {root,options:opts,...changed,configDirectory,definition,install,executable:options.executable};
 }
+// #2179: inside Claude Code (the CLI passes subagentFallback when CLAUDECODE=1) a route 1 that cannot start for a route 2
+// cause prepares route 2 itself with the same arguments, so the parent spends no request on a second command.
+test('claude: with subagentFallback, an authentication or version failure prepares route 2 in <output-dir>/subagent',async t=>{
+ for(const mode of ['logged-out','old-version']){
+  const f=subagentFixture(t,mode);f.install(f.primary);
+  const route1={...f.options,host:'claude',model:'m',executable:f.executable,subagentFallback:true};
+  const result=await runHostSession(route1);
+  const dir=fs.realpathSync(route1.outputDir),first=JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8'));
+  assert.equal(result.status,'prepared',mode);assert.equal(result.host,'claude-subagent');assert.equal(result.outputDir,path.join(dir,'subagent'));
+  assert.equal(result.model,null);assert.equal(result.parentCwd,f.primary);
+  assert.deepEqual(result.fallbackFrom,{outputDir:dir,cause:first.failure.cause,error:first.error});
+  assert.equal(first.status,'failed');assert.equal(first.failure.cause,mode==='logged-out'?'authentication':'unsupported-version');
+  assert.deepEqual(first.fallback,{outputDir:result.outputDir,status:'prepared'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(result.outputDir,'status.json'),'utf8')).fallbackFrom,result.fallbackFrom);
+  const request=fs.readFileSync(result.request,'utf8');assert(request.includes(fs.readFileSync(path.join(result.outputDir,'diff.patch'),'utf8'))&&request.includes('asc-independent-reviewer'));
+  assert.equal(fs.existsSync(path.join(f.root,'calls')),false,'Nothing is launched');
+ }
+ // Without the option (not inside Claude Code) route 1 fails as before; a logged-in Host runs route 1.
+ const off=subagentFixture(t,'logged-out');off.install(off.primary);
+ const plain=await runHostSession({...off.options,host:'claude',model:'m',executable:off.executable});
+ assert.equal(plain.status,'failed');assert.equal(plain.fallback,undefined);assert.equal(fs.existsSync(path.join(plain.outputDir,'subagent')),false);
+ const on=subagentFixture(t);on.install(on.primary);
+ const ran=await runHostSession({...on.options,host:'claude',model:'m',executable:on.executable,subagentFallback:true});
+ assert.equal(ran.status,'completed');assert.equal(ran.fallback,undefined);
+ // Another cause does not fall back.
+ const other=subagentFixture(t,'run-fail');other.install(other.primary);
+ const failed=await runHostSession({...other.options,host:'claude',model:'m',executable:other.executable,subagentFallback:true});
+ assert.equal(failed.status,'failed');assert.equal(failed.fallback,undefined);
+ // A failed prepare keeps route 1's failure and adds the prepare's own.
+ const missing=subagentFixture(t,'logged-out');
+ const both=await runHostSession({...missing.options,host:'claude',model:'m',executable:missing.executable,subagentFallback:true});
+ assert.equal(both.status,'failed');assert.equal(both.failure.cause,'authentication');assert.equal(both.fallback.status,'failed');assert.equal(both.fallback.failure.cause,'review-agent-definition');
+});
+test('CLI: inside Claude Code (CLAUDECODE=1) route 1 prepares route 2 and prints the next step; outside it fails as before',t=>{
+ const f=subagentFixture(t,'logged-out');f.install(f.primary);
+ const env={...process.env};delete env.CLAUDECODE;
+ const run=(dir,extra)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude',f.target,'--name','n','--model','m','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',dir,'--executable',f.executable],{encoding:'utf8',cwd:f.primary,env:{...env,CLAUDE_CONFIG_DIR:f.configDirectory,...extra}});
+ const inside=run(f.options.outputDir+'-in',{CLAUDECODE:'1'});
+ assert.equal(inside.status,0,inside.stderr);const prepared=JSON.parse(inside.stdout);assert.equal(prepared.status,'prepared');
+ assert.match(inside.stderr,/経路1は起動できなかった（authentication: Not logged in/);assert.match(inside.stderr,/自分で実行し直さない/);
+ assert(inside.stderr.includes(`: ${prepared.request}\n`)&&inside.stderr.includes('--complete'),inside.stderr);
+ assert.doesNotMatch(inside.stderr,/host-session failed/,'route 1\'s long action is not printed when route 2 is ready');
+ const outside=run(f.options.outputDir+'-out',{});
+ assert.equal(outside.status,2);assert.match(outside.stderr,/host-session failed \(authentication\)/);assert.equal(JSON.parse(outside.stdout).fallback,undefined);
+});
 test('claude-subagent: checks the distributed definition and prepares the request with the diff, launching nothing',async t=>{
  const f=subagentFixture(t);f.install(f.primary);
  const result=await runHostSession(f.options);

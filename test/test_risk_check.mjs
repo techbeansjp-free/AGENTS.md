@@ -261,8 +261,9 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model sonnet`/);
  assert.match(o.review,/--timeout-ms/);assert.match(o.review,/この用意より前に起動しない/);
  assert.match(o.review,/`request`のpathを一字も変えずに書く/);assert.match(o.review,/--complete <output-dir> --agent-id <agentId>/);
- assert(o.review.indexOf('host-session claude-subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');
- assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/`run_in_background`があれば`false`/);
+ assert(o.review.indexOf('<output-dir>/subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');
+ // #2179: route 1's own run prepares route 2 inside Claude Code; the parent does not run claude-subagent again.
+ assert.match(o.review,/同じBashの呼出しで`host-session claude /);assert.match(o.review,/ASCが同じ実行で経路2の依頼を`<output-dir>\/subagent`に用意し/);assert.match(o.review,/自分で実行し直さない/);assert.match(o.review,/`run_in_background`があれば`false`/);
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
 }));

@@ -131,7 +131,9 @@ export const SUBMIT_SECTIONS=[
 ];
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
- {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
+ // #2179: once, like the request section. It came with every host-session call (3 per review in the trials: launch, the
+ // route 2 prepare and --complete), each copy about 1.3k tokens of the parent's context; risk-check names the steps too.
+ {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW,once:true},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
 const HELP=v=>v==='-h'||v==='--help';
@@ -144,10 +146,11 @@ export function submitCall(cw){
  for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])||CREATE_VALUE.test(cw[i])){i++;continue;}(cw[i].startsWith('-')?flags:pos).push(cw[i]);}
  return pos[0]==='pr'&&['create','new'].includes(pos[1])&&!flags.some(v=>HELP(v)||v==='--dry-run'||/^--dry-run=(?!false$)/.test(v));
 }
-/** Whether one command (after wrappers) starts the ASC CLI's host-session (ascCommandAt of src/bash-writes.mjs), not its help. */
+/** Whether one command (after wrappers) starts the ASC CLI's host-session (ascCommandAt of src/bash-writes.mjs), not its
+ * help, nor `claude-subagent --complete` (it records a finished review: no route or request is chosen any more). */
 export function hostSessionCall(cw){
  const k=ascCommandAt(cw);
- return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP);
+ return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP)&&!cw.slice(k+1).includes('--complete');
 }
 // Whether pick holds for a simple command of a Bash command (also inside sh -c, eval and substitutions, below depth 3).
 function anyCommand(command,pick,depth=0){
