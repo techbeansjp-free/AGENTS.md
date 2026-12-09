@@ -186,7 +186,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   } else if(command==='host-session'){
     // #2179: a parent Claude Code session (CLAUDECODE=1 in its Bash tool) can start route 2; ASC prepares it after route 1 fails.
     const result=await runHostSession({...sessionOptions(args),subagentFallback:process.env.CLAUDECODE==='1'});console.log(JSON.stringify(result,null,2));
-    if(result.fallbackFrom)console.error(`host-session claude: 経路1は起動できなかった（${result.fallbackFrom.cause}: ${result.fallbackFrom.error}。記録は${result.fallbackFrom.outputDir}/status.json）。ASCが同じ引数で経路2（asc-independent-reviewer）の依頼を用意した。claude-subagentを自分で実行し直さない。`);
+    if(result.fallbackFrom)console.error(`host-session claude: 経路1は起動できなかった（${result.fallbackFrom.cause}: ${result.fallbackFrom.error}。記録は${result.fallbackFrom.outputDir}/status.json）。ASCが同じ引数で経路2（asc-independent-reviewer）の依頼を用意した。claude-subagentを自分で実行し直さない。経路2を使わない条件（review.mdの経路の2：契約が読取り範囲の限定を必須とする、managed設定・hook・--agentsが読取り専用を崩す疑い）に当たれば、起動せずに3にする。`);
     if(result.failure)console.error(`host-session failed (${result.failure.cause}): ${result.failure.action}`);
     if(result.fallback?.failure)console.error(`host-session claude-subagent（経路2の自動の用意）も失敗した (${result.fallback.failure.cause}): ${result.fallback.failure.action}`);
     if(result.status==='prepared'&&result.request)console.error(preparedNextStep(result,fileURLToPath(import.meta.url)));

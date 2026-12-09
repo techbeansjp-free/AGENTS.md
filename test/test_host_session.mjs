@@ -556,7 +556,7 @@ test('CLI: inside Claude Code (CLAUDECODE=1) route 1 prepares route 2 and prints
  const run=(dir,extra)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude',f.target,'--name','n','--model','m','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',dir,'--executable',f.executable],{encoding:'utf8',cwd:f.primary,env:{...env,CLAUDE_CONFIG_DIR:f.configDirectory,...extra}});
  const inside=run(f.options.outputDir+'-in',{CLAUDECODE:'1'});
  assert.equal(inside.status,0,inside.stderr);const prepared=JSON.parse(inside.stdout);assert.equal(prepared.status,'prepared');
- assert.match(inside.stderr,/経路1は起動できなかった（authentication: Not logged in/);assert.match(inside.stderr,/自分で実行し直さない/);
+ assert.match(inside.stderr,/経路1は起動できなかった（authentication: Not logged in/);assert.match(inside.stderr,/自分で実行し直さない/);assert.match(inside.stderr,/経路2を使わない条件.*起動せずに3にする/);
  assert(inside.stderr.includes(`: ${prepared.request}\n`)&&inside.stderr.includes('--complete'),inside.stderr);
  assert.doesNotMatch(inside.stderr,/host-session failed/,'route 1\'s long action is not printed when route 2 is ready');
  const outside=run(f.options.outputDir+'-out',{});

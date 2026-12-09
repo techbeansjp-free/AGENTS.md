@@ -150,7 +150,7 @@ export function submitCall(cw){
  * help, nor `claude-subagent --complete` (it records a finished review: no route or request is chosen any more). */
 export function hostSessionCall(cw){
  const k=ascCommandAt(cw);
- return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP)&&!cw.slice(k+1).includes('--complete');
+ return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP)&&!(cw[k+1]==='claude-subagent'&&cw[k+2]==='--complete');
 }
 // Whether pick holds for a simple command of a Bash command (also inside sh -c, eval and substitutions, below depth 3).
 function anyCommand(command,pick,depth=0){

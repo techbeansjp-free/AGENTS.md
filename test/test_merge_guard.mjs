@@ -149,6 +149,7 @@ test('a host-session launch gets the review request and the route sections once 
   'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w',
   // --complete records a finished review: the route and the request were for its launch.
   'node /p/bin/asc-v05.mjs host-session claude-subagent --complete /o --agent-id a1'])assert.deepEqual(g(c),[],c);
+ assert.deepEqual(g('node /p/bin/asc-v05.mjs host-session claude /w --prompt-file --complete --output-dir o'),want,'only the --complete form of claude-subagent is left out');
  assert.deepEqual(g('node /p/bin/asc-v05.mjs host-session claude-subagent --complete /o --agent-id a1 && node /p/bin/asc-v05.mjs host-session claude-subagent /w --previous-review /o --output-dir /n'),want,'a launch in the same command still gets them');
  // once(id) false: both were given already in this session.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[]);
