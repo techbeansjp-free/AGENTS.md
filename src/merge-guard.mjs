@@ -187,13 +187,16 @@ export function reviewLaunchGuidance(input,options={}){
  return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
 }
 
-// #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. A literal path, or one
-// starting with $PWD (the hook's cwd); any other variable or substitution is not resolved.
-function completeDirectory(cw,cwd){
+// #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. An absolute path; a
+// relative one or one starting with $PWD only when the hook's cwd is the command's (no cd or pushd in the command). Any
+// other variable or substitution is not resolved.
+function completeDirectory(cw,cwd,moves){
  const k=ascCommandAt(cw);
  if(k<0||cw[k]!=='host-session'||cw[k+1]!=='claude-subagent'||cw[k+2]!=='--complete'||typeof cw[k+3]!=='string')return null;
- const dir=cw[k+3].replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/,()=>cwd??'\0');
- return dir.includes('$')||dir.includes('`')||dir.includes('\0')||!dir?null:path.resolve(cwd??'/',dir);
+ const given=cw[k+3],relative=!path.isAbsolute(given);
+ if(relative&&(moves||typeof cwd!=='string'))return null;
+ const dir=given.replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/,()=>cwd);
+ return dir.includes('$')||dir.includes('`')||!dir?null:path.resolve(cwd??'/',dir);
 }
 /** The authorization remediation rules for a Bash command recording a prepared initial subagent review whose diff
  * changes authorization, or ''. The context reaches the model with the command's result, which a pipe (`| tail`,
@@ -201,11 +204,12 @@ function completeDirectory(cw,cwd){
 export function reviewCompleteGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!/--complete\b/.test(command)||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
- let dir=null;
- anyCommand(command,cw=>{dir??=completeDirectory(cw,input.cwd);return dir!==null;});
+ let dir=null;const moves=/(?:^|[\s;&|(])(?:cd|pushd|popd)(?=\s|$|;)/.test(command);
+ anyCommand(command,cw=>{dir??=completeDirectory(cw,input.cwd,moves);return dir!==null;});
  if(!dir)return '';
- let state;try{state=JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8'));}catch{return '';}
- if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial')return '';
+ let state,real;try{real=fs.realpathSync(dir);state=JSON.parse(fs.readFileSync(path.join(real,'status.json'),'utf8'));}catch{return '';}
+ // The directory host-session recorded must be this one (a copied status.json names another, which --complete refuses).
+ if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial'||state.outputDir!==real)return '';
  return reviewChangesAuthorization(state)?authorizationRemediationText(...(options.packageRoot?[options.packageRoot]:[])):'';
 }
 

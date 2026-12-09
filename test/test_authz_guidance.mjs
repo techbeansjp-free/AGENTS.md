@@ -170,6 +170,7 @@ test('authorizationRemediation: a completed initial review with findings of an a
  assert.equal(authorizationRemediation(reviewOutput(t,{verdict:null}).state),undefined,'No verdict line');
  assert.equal(authorizationRemediation(reviewOutput(t,{diff:PLAIN_DIFF}).state),undefined,'No authorization line');
  assert.equal(authorizationRemediation(reviewOutput(t,{kind:'remediation'}).state),undefined,'A re-check');
+ assert.equal(authorizationRemediation({...reviewOutput(t).state,review:undefined}),undefined,'No review record (a target without Git)');
  for(const status of ['failed','prepared','running'])assert.equal(authorizationRemediation(reviewOutput(t,{status}).state),undefined,status);
  const {state}=reviewOutput(t);fs.unlinkSync(path.join(state.outputDir,'diff.patch'));
  assert.equal(reviewChangesAuthorization(state),false,'A missing diff is no authorization diff');
@@ -194,6 +195,12 @@ test('reviewCompleteGuidance: recording a prepared initial subagent review of an
   assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${other} --agent-id a1`),{env:{}}),'',name);
  }
  assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete /nonexistent/x --agent-id a1`),{env:{}}),'','Unreadable: nothing, no error');
+ // #2217 review: a relative path after cd is not read from the hook's cwd, and a status.json copied from another review
+ // (it names its own directory) gives nothing.
+ for(const c of [`cd ${path.dirname(dir)} && ${cli} host-session claude-subagent --complete ${path.basename(dir)} --agent-id a1`,`cd /w && ${cli} host-session claude-subagent --complete "$PWD/${path.basename(dir)}" --agent-id a1`])assert.equal(reviewCompleteGuidance(call(c,path.dirname(dir)),{env:{}}),'',c);
+ const copy=fs.realpathSync(tempDir('asc-authz-copy-'));t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
+ for(const f of ['status.json','diff.patch'])fs.copyFileSync(path.join(dir,f),path.join(copy,f));
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${copy} --agent-id a1`),{env:{}}),'','Copied status.json');
  // Through the hook: never a decision, the rules arrive with the route section of the same call.
  const out=JSON.parse(preToolUse({...call(`${cli} host-session claude-subagent --complete ${dir} --agent-id a1 2>&1 | tail -5`),session_id:'s-2217',hook_event_name:'PreToolUse'},{decision:{env:{}},stateDir:tempDir('asc-hook-state-')}));
  assert.equal(out.hookSpecificOutput.permissionDecision,undefined);

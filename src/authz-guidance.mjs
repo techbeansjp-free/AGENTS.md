@@ -110,6 +110,6 @@ export function reviewChangesAuthorization(state){
  * undefined. A re-check is left out: its findings are fixed only when High or Medium (review.md), which the parent does. */
 export function authorizationRemediation(state,packageRoot=defaultPackageRoot()){
  const v=state?.review?.verdict;
- if(state?.status!=='completed'||state.review.kind!=='initial'||!v||v.high+v.medium+v.low===0)return undefined;
+ if(state?.status!=='completed'||state.review?.kind!=='initial'||!v||v.high+v.medium+v.low===0)return undefined;
  return reviewChangesAuthorization(state)?authorizationRemediationText(packageRoot)||undefined:undefined;
 }
