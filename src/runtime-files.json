@@ -40,6 +40,7 @@
   "src/merge-check.mjs",
   "src/risk-check.mjs",
   "src/merge-guard.mjs",
+  "src/action-rules.mjs",
   "src/migration.mjs",
   "src/native-probe.mjs",
   "src/post-merge-check.mjs",
@@ -183,6 +184,5 @@
   "skills/asc/references/review-request.md",
   "skills/asc/references/merge-grant.md",
   "skills/asc/references/project-rules.md",
-  "skills/asc/references/principles.md",
   "skills/project-foundation/references/ui-dependencies.md"
 ]

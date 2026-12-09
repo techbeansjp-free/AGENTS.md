@@ -204,11 +204,10 @@ export const RESEND_SECTIONS=[
  {id:'merge-grant-explicit',heading:'許可されたmerge',lead:'mergeの許可は利用者が明示して与える。',file:'skills/asc/SKILL.md'},
 ];
 export const RULES_MAX_BYTES=1536;
-// The head names where the whole rules are, and points at two rules of the re-sent merge block that a summary is apt to
-// override (the check of grants after compaction, and that no merge grant includes a release); each 「…」 is SKILL.md's
-// wording (held by a test).
-export const RULES_HEAD='ASC 入口の規則（compaction・/clearの後に再送。skills/asc/SKILL.mdの本文の写し。全文は同fileの「進め方の原則」「許可されたmerge」が示すreferenceにある）:\n'
- +'要点：下の「要約の記述で代えず、既定の段階として扱う」「どの段階のmerge許可も、release」も本文のまま（記録のある「常に許可」の例外と取消しは、referenceの照合の段落）。';
+// The head also gives the gist of two rules whose blocks are too long to re-send (the check of grants after compaction,
+// and that no merge grant includes a release), with where they are; each 「…」 is SKILL.md's wording (held by a test).
+export const RULES_HEAD='ASC 入口の規則（compaction・/clearの後に再送。要点と、skills/asc/SKILL.mdの本文の写し。段階の表は`merge-check`が示し、他の規則は同fileの「進め方の原則」「許可されたmerge」にある）:\n'
+ +'要点：compactionで原文を確かめられない許可は「要約の記述で代えず、既定の段階として扱う」（記録のある「常に許可」の例外と取消しは`merge-check`の照合の段落）。merge許可はrelease・本番反映を含まない（同節の「どの段階のmerge許可も、release」の段落）。';
 /** The re-sent entry rules, or '' (a missing block, over RULES_MAX_BYTES in all, or an error gives none). */
 export function resendRules(packageRoot){
  try{

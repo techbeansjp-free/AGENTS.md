@@ -30,7 +30,7 @@ snapshot Controllerは明示選択の別経路です。利用する場合だけ 
 
 ## 標準経路の流れ
 
-Git管理済みrepoでの1 Issueの流れです。各段階の詳細は[ASC Skill](skills/asc/SKILL.md)、[独立レビューとmerge直前の確認](skills/asc/references/review.md)、[同期と整理](skills/asc/references/post-merge.md)が正本です。Git未管理のフォルダーでは専用worktree・PR提出・merge後の整理を使わず、実装・実テスト・独立レビューで完了できます。Gitでの提出を求められた場合だけ、許可されたGit導入と専用worktreeへの移行を行います。変更の依頼は、専用branchへのcommit・pushとPR提出まで含みます（例外は[進め方の原則](skills/asc/references/principles.md#進め方の原則)）。merge・releaseは利用者の許可がある場合だけ行います。
+Git管理済みrepoでの1 Issueの流れです。各段階の詳細は[ASC Skill](skills/asc/SKILL.md)、[独立レビューとmerge直前の確認](skills/asc/references/review.md)、[同期と整理](skills/asc/references/post-merge.md)が正本です。Git未管理のフォルダーでは専用worktree・PR提出・merge後の整理を使わず、実装・実テスト・独立レビューで完了できます。Gitでの提出を求められた場合だけ、許可されたGit導入と専用worktreeへの移行を行います。変更の依頼は、専用branchへのcommit・pushとPR提出まで含みます（例外は[進め方の原則](skills/asc/SKILL.md#進め方の原則)）。merge・releaseは利用者の許可がある場合だけ行います。
 
 ```mermaid
 flowchart TD

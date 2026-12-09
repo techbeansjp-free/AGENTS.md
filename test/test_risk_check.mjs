@@ -362,3 +362,15 @@ test('risk-check: a failing testCommand names its log, and a multi-line reason s
  });
  const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
 });
+
+// #2179: on normal, the CLI prints the review and submission rules of the packaged review.md to stderr (stdout stays
+// line 1 and the JSON, which names where they went); light prints none (the test above: stderr is empty).
+test('risk-check CLI: normal prints the review rules to stderr and names them in the JSON (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal/);
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。/);
+ assert.match(p.stderr,/進行役が現在のHostの新規Contextへ独立レビューを依頼する。[\s\S]*許可されたDraft PR提出とCI確認を行い/);
+ assert.doesNotMatch(p.stderr,/読めなかった/);
+}));
