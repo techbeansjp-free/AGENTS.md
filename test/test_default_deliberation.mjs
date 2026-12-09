@@ -42,7 +42,8 @@ test('the purpose Skills and the ASC principle point to the reference; the optio
   assert.ok(text.includes(`](${link})`),skill);
   assert.match(text,/後から変えにくく影響の広い決定（[^）]+）が未決なら、迷いの有無によらず/u,skill);
  }
- assert.match(read('skills/asc/SKILL.md'),/迷いの有無や準備の重さによらず\[協議の基準\]\(\.\.\/engineering-judgment\/references\/deliberation\.md\)/u,'the ASC pointer overrides the preparation-cost exception of the principle');
+ // #2179: the whole principle moved from the ASC entry to references/principles.md (the entry points there).
+ assert.match(read('skills/asc/references/principles.md'),/迷いの有無や準備の重さによらず\[協議の基準\]\(\.\.\/\.\.\/engineering-judgment\/references\/deliberation\.md\)/u,'the ASC pointer overrides the preparation-cost exception of the principle');
  assert.match(read('skills/engineering-judgment/SKILL.md'),/^description: [^\n]*後から変えにくい決定を協議するとき（複数モデルでの協議を含む）/mu,'the Skill is selectable for deliberation requests');
  assert.ok(read('skills/README.md').includes('](engineering-judgment/references/deliberation.md)'));
  assert.equal(fs.existsSync('v05/optional-skills'),false);
@@ -56,5 +57,5 @@ test('the reference stays small and is read only where it applies',()=>{
  // v05/USAGE.md names its path for owners of an earlier optional adoption.
  assert.ok(Buffer.byteLength(read(reference))<=6000,'reference within 6000 B');
  const linking=JSON.parse(read('src/runtime-files.json')).filter(n=>n.endsWith('.md')&&n!==reference&&read(n).includes('references/deliberation.md'));
- assert.deepEqual(linking.sort(),['skills/README.md','skills/asc/SKILL.md','skills/engineering-judgment/SKILL.md','skills/migration-assurance/SKILL.md','skills/project-foundation/SKILL.md','skills/research-to-implementation/SKILL.md','v05/USAGE.md']);
+ assert.deepEqual(linking.sort(),['skills/README.md','skills/asc/references/principles.md','skills/engineering-judgment/SKILL.md','skills/migration-assurance/SKILL.md','skills/project-foundation/SKILL.md','skills/research-to-implementation/SKILL.md','v05/USAGE.md']);
 });

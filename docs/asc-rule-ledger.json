@@ -38,6 +38,7 @@
       "heading": "場面ごとに読むもの",
       "level": 2,
       "rules": [
+        {"id":"principles-read-trigger","summary":"判断者の未決事項・質問・承認・残件の報告の前に進め方の原則の全文を読む","entry":"未決事項に当たったとき、利用者へ質問・承認を求める前、残件の報告で終える前は","injection":[{"hook":"edit-context","section":"skills/asc/references/implementation.md#変更前の確認","holds":["判断者が決める未決事項","進め方の原則","推奨案と理由つきで1回にまとめ"]}],"reference":["skills/asc/references/principles.md#進め方の原則"]},
         {"id":"implementation-sections","summary":"実装・検証・テストの前に該当する節を読む","entry":"[実装の手順](references/implementation.md)の該当節","injection":[{"hook":"edit-context","section":"skills/asc/references/implementation.md#変更前の確認"},{"hook":"edit-context","section":"skills/asc/references/implementation.md#実装と検証の実行"},{"hook":"edit-context","section":"skills/asc/references/implementation.md#テストを足すとき"}],"reference":["skills/asc/references/implementation.md#変更前の確認","skills/asc/references/implementation.md#実装と検証の実行","skills/asc/references/implementation.md#テストを足すとき"]},
         {"id":"boundary-sections","summary":"UI・API・永続化・入力境界・保存済みデータの形を変える前に該当する節を読む","entry":"実装・テスト・境界・データ・秘密の値に触れる前は","injection":[{"hook":"edit-context","section":"skills/asc/references/implementation.md#業務操作を単位にした実装と完了"},{"hook":"edit-context","section":"skills/asc/references/implementation.md#保存済みデータの形を変えるとき"}],"reference":["skills/asc/references/implementation.md#業務操作を単位にした実装と完了","skills/asc/references/implementation.md#保存済みデータの形を変えるとき"]},
         {"id":"secrets-by-name","summary":"秘密の値は名前で扱う","entry":"秘密の値に触れる前は","reference":["skills/asc/references/implementation.md#秘密の値の扱い"]},

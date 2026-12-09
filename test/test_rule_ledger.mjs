@@ -29,7 +29,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'principle-parallel','coordination-read','coordinator-split','implementation-sections','secrets-by-name','writing-rules','asc-update',
  'review-new-context','session-naming','review-tool-restriction','review-request-contents','review-request-procedure','review-request-requirement',
  'review-request-target','review-request-independent','review-no-dedicated-worktree','remediation','light-path','submission-record','closing-keyword',
- 'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
+ 'skill-routing','principles-read-trigger','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
  'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','post-merge','model-selection','fable-astra-explicit',
  'snapshot-explicit','controller-explicit'];

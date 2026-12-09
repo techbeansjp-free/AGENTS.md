@@ -11,7 +11,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 ## 進め方の原則
 
-全文は[進め方の原則](references/principles.md#進め方の原則)が正本。利用者へ質問・承認を求める前、質問や残件の報告で終える前、判断者が決める未決事項や許可に迷う操作に当たったときは、先にそれを読む。
+全文は[進め方の原則](references/principles.md#進め方の原則)が正本で、読む場面は次節に示す。
 
 1. **品質と速度の両立を最重要とする**：必須の実検証・独立レビューを省かず、無駄な待機・繰返しを削る。
 2. **利用者への質問を最小にする**：技術的な判断は根拠と協議で決めて進める。
@@ -24,6 +24,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 ## 場面ごとに読むもの
 
+- 判断者が決める未決事項に当たったとき、利用者へ質問・承認を求める前、残件の報告で終える前は、[進め方の原則](references/principles.md#進め方の原則)の2を読む。
 - 実装・テスト・境界・データ・秘密の値に触れる前は[実装の手順](references/implementation.md)の該当節、仕様書は[書き方](../../v05/templates/specs/00_利用案内.md#書き方)、新しい画面部品は[UIの依存の判断](../project-foundation/references/ui-dependencies.md)と[角丸の部品の配置](../project-foundation/references/contracts-and-ui.md#角丸の部品の配置)を読む（誤字等の振る舞いを変えない変更では読み直さない）。
 - `start`の`context`の適用規約を読み、実装と独立Reviewerへ渡す。未整備なら今回の変更に必要な未定の項目だけを先行決定し、範囲の拡大・再開・最終レビューの前は`start`を更新する（[プロジェクト固有ルール](references/project-rules.md)）。
 - commit message・PR本文を書く前は[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。
