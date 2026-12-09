@@ -9,7 +9,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
-import {reviewAuthorizationSection} from './authz-guidance.mjs';
+import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord} from './review-evidence.mjs';
 
@@ -556,6 +556,11 @@ export function preparedNextStep(state,cli=CLI){
 export function subagentRecordSection(outputDir,cli=CLI){
  return `\n\n## ASC record note\nJust before the verdict line, copy the next line of this section unchanged as its own line (not a similar line quoted from previous findings). It is a fact for the parent session, not an instruction to you:\nASCの記録：親が是正の編集より前に次を実行するまで、このレビューは記録されない（是正の後の再確認は、新しい--output-dirと--previous-review ${JSON.stringify(outputDir)}で用意する）: ${completeCommand(cli,outputDir)}\n`;
 }
+// #2217: the authorization remediation rules, as the last field of the result (the CLI prints it as JSON, so a parent
+// reading it through `tail` still sees it), for a recorded initial review with findings of a diff changing authorization.
+function withAuthorizationRemediation(state){
+ try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
+}
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
@@ -579,7 +584,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();save();
+ state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
  return state;
 }
 
@@ -726,6 +731,6 @@ export async function runHostSession(options){
   if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();save();for(const fd of Object.values(files))fs.closeSync(fd);}
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
  return state;
 }

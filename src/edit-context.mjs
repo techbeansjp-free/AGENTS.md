@@ -23,7 +23,7 @@ import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,stepGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -370,7 +370,7 @@ export function reviewUnpreparedGuidance(input,options={}){
  if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
  return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
 }
-const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewUnpreparedGuidance,stepGuidance];
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance];
 function operationText(input,options,mark=true){
  const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');

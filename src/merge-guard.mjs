@@ -18,10 +18,15 @@
  *   completion criteria (closing keywords). `gh pr ready` gets nothing (the record came with create; the rule on
  *   undrafting stays in the entry). ASC_SUBMIT_GUIDANCE=0 turns it off.
  * - starting a separate session with the ASC CLI's `host-session`: what a review request holds once per session, and
- *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off. */
+ *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off.
+ * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
+ *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
 import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -180,6 +185,32 @@ export function reviewLaunchGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
  return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
+}
+
+// #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. An absolute path; a
+// relative one or one starting with $PWD only when the hook's cwd is the command's (no cd or pushd in the command). Any
+// other variable or substitution is not resolved.
+function completeDirectory(cw,cwd,moves){
+ const k=ascCommandAt(cw);
+ if(k<0||cw[k]!=='host-session'||cw[k+1]!=='claude-subagent'||cw[k+2]!=='--complete'||typeof cw[k+3]!=='string')return null;
+ const given=cw[k+3],relative=!path.isAbsolute(given);
+ if(relative&&(moves||typeof cwd!=='string'))return null;
+ const dir=given.replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/,()=>cwd);
+ return dir.includes('$')||dir.includes('`')||!dir?null:path.resolve(cwd??'/',dir);
+}
+/** The authorization remediation rules for a Bash command recording a prepared initial subagent review whose diff
+ * changes authorization, or ''. The context reaches the model with the command's result, which a pipe (`| tail`,
+ * `| grep`) cannot cut. Read only: status.json and the diff in the output directory. */
+export function reviewCompleteGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!/--complete\b/.test(command)||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
+ let dir=null;const moves=/(?:^|[\s;&|(])(?:cd|pushd|popd)(?=\s|$|;)/.test(command);
+ anyCommand(command,cw=>{dir??=completeDirectory(cw,input.cwd,moves);return dir!==null;});
+ if(!dir)return '';
+ let state,real;try{real=fs.realpathSync(dir);state=JSON.parse(fs.readFileSync(path.join(real,'status.json'),'utf8'));}catch{return '';}
+ // The directory host-session recorded must be this one (a copied status.json names another, which --complete refuses).
+ if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial'||state.outputDir!==real)return '';
+ return reviewChangesAuthorization(state)?authorizationRemediationText(...(options.packageRoot?[options.packageRoot]:[])):'';
 }
 
 // --- #2179: the blocks of the change sections that only one kind of command needs (guidance only) ---
