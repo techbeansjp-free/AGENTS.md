@@ -343,14 +343,18 @@ test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabl
 
 test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
- assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.equal(p.stderr,'');assert.doesNotMatch(p.stdout,/NOISE/);
+ assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.doesNotMatch(p.stdout+p.stderr,/NOISE/);
  const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ // light prints the submission rules only (the record and the closing keyword; no review launch).
+ assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
+ assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
  try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
 }));
 
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
- const l=p.stdout.split('\n')[0];assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);
+ const l=p.stdout.split('\n')[0];assert.equal(p.stderr,'');assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);
  assert.equal(JSON.parse(p.stdout.slice(p.stdout.indexOf('\n'))).path,'normal');
 }));
 
@@ -364,7 +368,7 @@ test('risk-check: a failing testCommand names its log, and a multi-line reason s
 });
 
 // #2179: on normal, the CLI prints the review and submission rules of the packaged review.md to stderr (stdout stays
-// line 1 and the JSON, which names where they went); light prints none (the test above: stderr is empty).
+// line 1 and the JSON, which names where they went); light prints the submission rules only (the test above).
 test('risk-check CLI: normal prints the review rules to stderr and names them in the JSON (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal/);

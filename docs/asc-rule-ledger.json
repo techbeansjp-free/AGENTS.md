@@ -1,7 +1,7 @@
 {
   "schema": "asc-rule-ledger/v1",
   "skill": "skills/asc/SKILL.md",
-  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文）。mustStayInEntryの規則は、入口に残るか、deliveryを持つ。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
+  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionかdeliveryを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文）。deliveryで届く規則はmustStayInEntryにしない（mustStayInEntryは入口に残ることだけを意味する）。CLIが出力する段落はtestにsha256で固定する。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
   "sections": [
     {
       "heading": "ASCの実行入口",
@@ -113,10 +113,10 @@
         {"id": "light-path", "summary": "小さく低リスクな変更はrisk-checkがlightなら独立レビューを省ける（Agentは上げるだけ）", "entry": "毎回`risk-check <worktree> --base <base>`を実行し",
           "machine": [{"file": "src/risk-check.mjs", "export": "riskCheck", "does": "差分と設定で軽い道の可否を判定する（fail-closed）"}, {"file": "src/risk-check.mjs", "export": "reviewLaunch", "does": "normalの出力のreviewで独立レビューの起動の手順（経路とサブエージェントの依頼の用意）を示す"}],
           "reference": ["skills/asc/references/light-path.md"]},
-        {"id": "submission-record", "summary": "提出の記録（要求・対象commit・検証・費用の1行）", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "許可されたDraft PR提出とCI確認を行い"}],
+        {"id": "submission-record", "summary": "提出の記録（要求・対象commit・検証・費用の1行）", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "要求・対象commit・実コマンドと結果・指摘と是正・費用の1行をPR等に残す"}, {"cli": "risk-check", "kind": "submit", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "要求・対象commit・実コマンドと結果・指摘と是正・費用の1行をPR等に残す"}],
           "injection": [{"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": ["許可されたDraft PR提出とCI確認を行い"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
-        {"id": "closing-keyword", "summary": "閉じるkeywordは完了の基準をすべて満たす場合だけ使う", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "Issueを閉じるkeyword"}],
+        {"id": "closing-keyword", "summary": "閉じるkeywordは完了の基準をすべて満たす場合だけ使う", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "で基準をすべて満たす場合だけ使う（commitの件名・本文を含む）"}, {"cli": "risk-check", "kind": "submit", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": "で基準をすべて満たす場合だけ使う（commitの件名・本文を含む）"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "closingReferences", "does": "closing keywordと関連付けを一覧する"}],
           "injection": [
             {"hook": "pr-submit", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "許可されたDraft PR提出とCI確認を行い", "holds": ["Issueを閉じるkeyword"]},
@@ -175,15 +175,15 @@
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#許可されたmerge", "lead": "mergeの許可は利用者が明示して与える。"}]},
         {"id": "merge-not-inferred", "summary": "PR作成・CI成功・レビュー合格等からmerge許可を推定しない", "entry": "PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可からmerge許可を推定しない", "mustStayInEntry": true,
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#許可されたmerge", "lead": "mergeの許可は利用者が明示して与える。"}]},
-        {"id": "merge-grant-stages", "summary": "mergeの許可の3段階（既定・Issueごと・常に許可）", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"}], "mustStayInEntry": true},
-        {"id": "merge-grant-scope", "summary": "「Issueごと」「常に許可」はその範囲のcommit・push・PR提出・Draftの解除・mergeを含み、releaseは含まない", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"}], "mustStayInEntry": true},
+        {"id": "merge-grant-stages", "summary": "mergeの許可の3段階（既定・Issueごと・常に許可）", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"}]},
+        {"id": "merge-grant-scope", "summary": "「Issueごと」「常に許可」はその範囲のcommit・push・PR提出・Draftの解除・mergeを含み、releaseは含まない", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"}]},
         {"id": "merge-grant-excludes-release", "summary": "どの段階のmerge許可もrelease・本番反映・取り消せない削除・権限の拡大を含まない", "entry": "どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。", "mustStayInEntry": true},
         {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "entry": "mergeが本番反映やreleaseを自動で起動する構成", "mustStayInEntry": true},
-        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
+        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "entry": "別の指示を待たずに次のセッションが読むHostの永続指示", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "revocationLines", "does": "--grant-at以後の取消しの定型行を照合する"}],
           "injection": [{"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}],
           "reference": ["skills/asc/references/merge-grant.md#許可の照合", "skills/asc/references/merge-grant.md#常に許可の記録", "skills/asc/references/merge-grant.md#記録した常に許可でmergeする前"]},
-        {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
+        {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
           "reference": ["skills/asc/references/merge-grant.md#取消し", "skills/asc/references/merge-grant.md#取消しの定型行"]},
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。",
@@ -196,7 +196,7 @@
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行"}
           ],
           "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
-        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "merge後は毎回`merge-check --after-merge`を実行し", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmerge"}],
+        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "merge後は毎回`merge-check --after-merge`を実行し", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して"}],
           "machine": [{"file": "src/post-merge-check.mjs", "export": "postMergeCheck", "does": "マージ先と作業場所の状態を読む"}],
           "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]}
       ]

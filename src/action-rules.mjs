@@ -29,6 +29,10 @@ export const ACTION_RULES={
   {file:REVIEW,heading:'独立レビューと提出',lead:'進行役が現在のHostの新規Contextへ独立レビューを依頼する。'},
   {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
  ]},
+ // risk-check path=light: no independent review, but the submission record and the closing keyword still apply.
+ submit:{when:'risk-check が light のときに示す',blocks:[
+  {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
+ ]},
 };
 
 /** The text of one action's rules, with a heading line naming the source; a missing block is named, not dropped. */

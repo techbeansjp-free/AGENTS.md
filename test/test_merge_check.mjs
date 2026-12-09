@@ -700,6 +700,8 @@ test('CLI: --review-status reads status.json and result.txt beside it, and --rev
  assert.match(loadReviewStatus([copy])[0].error,/pass a host-session output directory or its status\.json/);
  const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8'});
  assert.notEqual(both.status,0);assert.match(both.stderr,/mutually exclusive/);
+ // #2179: the rules come first, so a check that ends in an error still gives them.
+ assert.match(both.stderr,/^ASCの規則（skills\/asc\/references\/merge-grant\.md#許可の段階と範囲。/);
  const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8'});
  assert.notEqual(dangling.status,0);assert.match(dangling.stderr,/Usage/);
  // Both forms reach the check (it then fails on gh, which this test does not fake): repeated flags and one flag with a list.

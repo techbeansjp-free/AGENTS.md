@@ -37,7 +37,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
- 'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
+ 'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release','merge-autodeploy',
  'fable-astra-explicit','snapshot-explicit','controller-explicit'];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
@@ -54,10 +54,8 @@ const MUST_STAY_BLOCKS={
  'ask-batched':'f0a15621b1e3cf67',
  'batch-answer-scope':'f0a15621b1e3cf67',
  'principle-parallel':'a0ba6a41a323048e',
- 'merge-grant-explicit':'87ac1ee9a6864bd9',
- 'merge-not-inferred':'87ac1ee9a6864bd9',
- 'merge-grant-stages':'3b95d23faa28d682', // #2179: the block merge-check prints (merge-grant.md; the link now leads back to SKILL.md)
- 'merge-grant-scope':'28bfefa0a37b64bd', // #2179: likewise
+ 'merge-grant-explicit':'9ca9385ec184e9c0', // #2179: the stages are the table merge-check prints
+ 'merge-not-inferred':'9ca9385ec184e9c0',
  'merge-grant-excludes-release':'3501a0c972ff98a1',
  'merge-autodeploy':'3501a0c972ff98a1',
  'fable-astra-explicit':'142c69a47c10b4c3',
@@ -142,20 +140,17 @@ test('the permission boundaries stay in the entry',()=>{
   assert(r,`${id} is missing from the ledger`);
   assert.equal(r.mustStayInEntry,true,id);
  }
- // #2179: or the command the model runs right before the action prints its block (delivery; held below).
- for(const r of rules.filter(r=>r.mustStayInEntry))assert(r.entry&&skill.includes(r.entry)||r.delivery?.length,`${r.id} must stay in SKILL.md or be delivered`);
+ for(const r of rules.filter(r=>r.mustStayInEntry))assert(r.entry&&skill.includes(r.entry),`${r.id} must stay in SKILL.md`);
 });
 
 test('the whole block of each must-stay rule is unchanged (pinned)',()=>{
  const blocks=skillBlocks(skill);
  assert.deepEqual(Object.keys(MUST_STAY_BLOCKS).sort(),[...MUST_STAY].sort());
  for(const id of MUST_STAY){
-  const r=rules.find(x=>x.id===id);
-  // A delivered rule pins the block the CLI prints (#2179).
-  const text=r.entry?(()=>{const held=blocks.filter(b=>b.text.includes(r.entry));assert.equal(held.length,1,`${id}: its entry text is in ${held.length} blocks`);return held[0].text;})()
-   :deliveredText(r.delivery[0]);
-  const sha=crypto.createHash('sha256').update(text).digest('hex').slice(0,16);
-  assert.equal(sha,MUST_STAY_BLOCKS[id],`${id}: its block changed; review that the rule still holds, then update the pin`);
+  const r=rules.find(x=>x.id===id),held=blocks.filter(b=>b.text.includes(r.entry));
+  assert.equal(held.length,1,`${id}: its entry text is in ${held.length} blocks`);
+  const sha=crypto.createHash('sha256').update(held[0].text).digest('hex').slice(0,16);
+  assert.equal(sha,MUST_STAY_BLOCKS[id],`${id}: the block at ${ledger.skill}:${held[0].line} changed; review that the rule still holds, then update the pin`);
  }
 });
 
@@ -171,15 +166,43 @@ function deliveredText(d){
  const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
  return g.text;
 }
+// #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
+const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
+ 'submission-record','closing-keyword','merge-grant-stages','merge-grant-scope','grant-persistence','grant-revocation','post-merge'];
 test('a delivered rule is in the block its command prints',()=>{
  const delivered=rules.filter(r=>r.delivery?.length);
- assert(delivered.length>=12,`only ${delivered.length}`);
+ assert.deepEqual(delivered.map(r=>r.id).sort(),[...DELIVERED].sort());
+ // A delivered rule is not a must-stay rule: mustStayInEntry means it stays in the entry.
+ for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
  for(const r of delivered)for(const d of r.delivery){
   assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
   assert(deliveredText(d).includes(d.holds??r.entry),`${r.id}: the printed block 「${d.lead}」 does not hold ${d.holds}`);
  }
  // Every block a command prints carries a rule of the ledger.
  for(const [kind,rule] of Object.entries(ACTION_RULES))for(const b of rule.blocks)assert(guidanceOf(b),`${kind}: ${b.lead}`);
+});
+
+// #2179: the blocks the CLIs print are pinned like the must-stay blocks of the entry: shortening one fails here until
+// the change is reviewed and the pin is updated on purpose (the merge-grant stages and scope moved out of the entry).
+const DELIVERED_BLOCKS={
+ 'merge:| 段階 | 利用者の明示 | 範囲 |':'3b95d23faa28d682',
+ 'merge:「Issueごと」「常に許可」のどちらの許可も':'28bfefa0a37b64bd',
+ 'merge:同じ会話の中では、merge前に毎回':'954a125f21030152',
+ 'afterMerge:許可された提出PRのmergeが完了したら':'24e0f3822dbb9dd2',
+ 'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
+ 'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
+ 'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
+ 'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
+ 'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+ 'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+};
+test('the whole block each CLI prints is unchanged (pinned)',()=>{
+ const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead}`,b]));
+ assert.deepEqual(keys.map(k=>k[0]).sort(),Object.keys(DELIVERED_BLOCKS).sort());
+ for(const [key,b] of keys){
+  const sha=crypto.createHash('sha256').update(guidanceOf(b).text).digest('hex').slice(0,16);
+  assert.equal(sha,DELIVERED_BLOCKS[key],`${key}: the printed block changed; review that the rules still hold, then update the pin`);
+ }
 });
 
 test('every machine carrier exists and exports the named binding',async()=>{
