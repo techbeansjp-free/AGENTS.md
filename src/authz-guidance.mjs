@@ -4,6 +4,8 @@
  * review rules in risk-check's output. Other changes get nothing (no text, no cost). The rule text is read from the
  * packaged references (one source); a missing reference or heading gives nothing for it. Detection is by words, so it
  * is over-inclusive on purpose and never decides that a change is safe. */
+import fs from 'node:fs';
+import path from 'node:path';
 import {changesAuthorization} from './authz-line.mjs';
 import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
 
@@ -82,4 +84,32 @@ export function riskAuthorization(files,packageRoot=defaultPackageRoot()){
  const g=given([AUTHZ_IMPLEMENTATION_SECTION,AUTHZ_REVIEW_SECTION],packageRoot);
  // The note and the rules come first, so an output cut after a few lines (grep -A, head) still shows them.
  return {note:'This change touches authorization: before the independent review, follow these rules (they are also sent to the Reviewer).',guidance:g.map(x=>`${x.source}\n${x.text}`),paths};
+}
+
+/* #2217: in the bench (main 124c65137, T4, 6 runs) the Reviewer reported the over-permissions but often as a Low "type
+ * contract, record only", and the parent left each Low unfixed: it decides after the review is recorded, and the rule that
+ * the label does not matter (review.md 重要度別の是正と再レビュー) never reached it (0 of 6 sessions). These blocks are
+ * given at that moment: when an initial review of a diff that changes authorization is recorded. One source: the blocks of
+ * review.md (guidanceOf leads); a missing block gives nothing. */
+export const AUTHZ_REMEDIATION_SECTION={heading:'認可を変える差分',file:AUTHZ_REVIEW_SECTION.file,leads:[
+ {heading:'重要度別の是正と再レビュー',lead:'認可の過剰な許可の指摘は'},
+ {heading:'認可を変える差分',lead:'実装者は過剰な許可の指摘を'},
+ {heading:'認可を変える差分',lead:'記録で残してよい型の契約は'}]};
+/** The remediation rules as one text, or '' when the packaged reference lacks a block. */
+export function authorizationRemediationText(packageRoot=defaultPackageRoot()){
+ const g=guidanceOf(AUTHZ_REMEDIATION_SECTION,packageRoot);
+ return g?`ASCの案内（認可を変える差分の独立レビューの記録に示す。${g.source}）\n${g.text}`:'';
+}
+/** Whether the diff a host-session output directory recorded (status.json's diff.file) changes authorization lines. */
+export function reviewChangesAuthorization(state){
+ if(typeof state?.outputDir!=='string'||typeof state.diff?.file!=='string')return false;
+ let text;try{text=fs.readFileSync(path.join(state.outputDir,path.basename(state.diff.file)),'utf8');}catch{return false;}
+ return authorizationPaths(diffFiles(text)).length>0;
+}
+/** The rules for a completed initial review with findings (any severity) of a diff that changes authorization, else
+ * undefined. A re-check is left out: its findings are fixed only when High or Medium (review.md), which the parent does. */
+export function authorizationRemediation(state,packageRoot=defaultPackageRoot()){
+ const v=state?.review?.verdict;
+ if(state?.status!=='completed'||state.review.kind!=='initial'||!v||v.high+v.medium+v.low===0)return undefined;
+ return reviewChangesAuthorization(state)?authorizationRemediationText(packageRoot)||undefined:undefined;
 }

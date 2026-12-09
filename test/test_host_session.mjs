@@ -642,6 +642,39 @@ test('claude-subagent --complete: the response comes from the subagent record, w
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',cliDir,'--agent-id',cliAgent],{encoding:'utf8',env});
  assert.equal(cli.status,0,cli.stdout+cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'completed');
 });
+// #2217: recording the initial review of an authorization diff with findings (any severity) ends the result with the
+// remediation rules: the last field, so `2>&1 | tail -3` still shows it. No findings, or no authorization line: nothing.
+test('claude-subagent --complete: an authorization diff with a Low finding ends the result with the remediation rules',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ fs.writeFileSync(path.join(f.target,'access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId==user.id;\n');
+ const env={...process.env,CLAUDE_CONFIG_DIR:f.configDirectory},cli=path.resolve('bin/asc-v05.mjs');
+ const prepare=dir=>{assert.equal(spawnSync(process.execPath,[cli,'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',dir],{cwd:f.primary,env}).status,0);return JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8'));};
+ const low=prepare(f.options.outputDir+'-low'),agent=subagentRecord(f,low,{agentId:'a2217000000000001',text:'Low: roles may be a string (type contract, record only)\nASC-REVIEW high=0 medium=0 low=1'});
+ const out=spawnSync(process.execPath,[cli,'host-session','claude-subagent','--complete',low.outputDir,'--agent-id',agent],{encoding:'utf8',env});
+ assert.equal(out.status,0,out.stdout+out.stderr);
+ const done=JSON.parse(out.stdout);assert.equal(done.status,'completed');assert.equal(Object.keys(done).at(-1),'authorizationRemediation');
+ assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
+ assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
+ const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
+ const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
+ assert.equal(none.status,'completed',none.error);assert.equal('authorizationRemediation' in none,false,'No findings');
+});
+test('claude-subagent --complete: a diff without authorization lines gets no remediation rules, even with findings',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{text:'Low: a typo\nASC-REVIEW high=0 medium=0 low=1'});
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'completed',done.error);assert.equal('authorizationRemediation' in done,false);
+});
+test('claude: a completed initial review of an authorization diff with findings ends with the remediation rules',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
+ fs.writeFileSync(path.join(target,'access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId==user.id;\n');
+ fs.writeFileSync(path.join(root,'review.txt'),'Medium: an empty id is allowed\nASC-REVIEW high=0 medium=1 low=0');
+ Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
+ assert.equal(Object.keys(result).at(-1),'authorizationRemediation');assert.match(result.authorizationRemediation,/認可を変える差分/);
+});
+
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.
 for(const [mode,options,expected] of [
  ['a background run that hands its report back',{handback:true},{hostAdded:[{kind:'subagent-handback-reminder',length:HANDBACK_REMINDER.length}],response:'subagent-handback',rejectedTools:[]}],
