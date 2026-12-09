@@ -222,7 +222,7 @@ function ascStart(cw){
  }
  return {dir,paths};
 }
-// The text people read that this command writes (#2076): 'commit' for git commit (not one that writes no new message), 'pr' for gh pr create|new|edit; else null. Git options before the subcommand are skipped.
+// The text people read that this command writes (#2076): 'commit' for git commit (not one that writes no new message), 'pr' for gh pr create|new|edit|comment, 'issue' for gh issue create|new|edit|comment (#2179: the whole writing rules come there, a commit gets their brief); else null. Git options before the subcommand are skipped.
 const GIT_OPTION_ARG=new Set(['-C','-c','--git-dir','--work-tree','--namespace']);
 // A commit that writes no new message: --dry-run (always), --no-edit, reusing a message (-C, --reuse-message) or a plain
 // --fixup (not --fixup=amend:|reword: or --fixup amend:|reword:, which write one); with those but --dry-run, a message
@@ -240,7 +240,8 @@ function textOf(cw){
  }
  if(n==='gh'){
   while(cw[k]?.v.startsWith('-')){if(cw[k].v==='-R'||cw[k].v==='--repo')k++;k++;}
-  return cw[k]?.v==='pr'&&['create','new','edit'].includes(cw[k+1]?.v)?'pr':null;
+  if(cw[k]?.v==='pr')return ['create','new','edit','comment'].includes(cw[k+1]?.v)?'pr':null;
+  return cw[k]?.v==='issue'&&['create','new','edit','comment'].includes(cw[k+1]?.v)?'issue':null;
  }
  return null;
 }
@@ -250,7 +251,7 @@ function perlInPlace(a){
  for(const ch of a.slice(1)){if(ch==='i')return true;if(!/[a-zA-Z]/.test(ch)||'IMmeExCdD0'.includes(ch))return false;}
  return false;
 }
-// {starts: [{dir, paths}], writes: [path|null], texts: ['commit'|'pr'], cd} for one simple command.
+// {starts: [{dir, paths}], writes: [path|null], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
 function analyse(cmd,depth){
  const writes=[],starts=[],texts=[];
  for(const r of cmd.redirs){
@@ -318,7 +319,7 @@ function analyse(cmd,depth){
  }
  return {writes,starts,texts,cd:null};
 }
-// {starts: [{dir, paths}], writes: [{path, base}], texts: ['commit'|'pr'] (each once)}: path is the literal target (null when not static); base is the
+// {starts: [{dir, paths}], writes: [{path, base}], texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 export function readCommand(command,depth=0){
  const starts=[],writes=[],texts=new Set();let cdBase='.';

@@ -8,7 +8,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
+import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
@@ -220,4 +220,27 @@ test('hook: creation and launch sections join the edit guidance; the request onc
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
  assert.equal(preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}}),'');
+});
+
+// #2179: the blocks the edit guidance leaves out of 実装と検証の実行 and テストを足すとき come with their own command,
+// once per session (or subagent), verbatim, and never as a decision. Docker stays with the first change (review M1).
+test('worktree-verify and a look at CI get their blocks once; other commands, help and quoted text get none',t=>{
+ const dir=tempDir('asc-step-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ assert.deepEqual(STEP_SECTIONS.map(s=>s.id),['step-verify','step-ci']);
+ const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
+ for(const g of [VERIFY,CI])assert(g&&g.text.length>20);
+ assert.match(VERIFY.text,/^任意の `worktree-verify/);assert.match(CI.text,/^CIの遅さや費用が/);
+ const has=(c,g)=>stepGuidance(call(c),{env:{}}).includes(g.text);
+ for(const c of ['node .agent-skill-chain/bin/asc.mjs worktree-verify /w main /o.json','node /p/bin/asc-v05.mjs worktree-verify /w main /o.json'])assert(has(c,VERIFY),c);
+ for(const c of ['gh pr checks 12','gh pr checks 12 --watch','gh run watch 5','gh -R o/r run view 5 --log-failed','gh run list',
+  'gh pr view 12 --json statusCheckRollup,headRefOid','node .agent-skill-chain/bin/asc.mjs merge-check /w 12 --head abc'])assert(has(c,CI),c);
+ for(const c of ['docker compose up -d','echo gh run list','gh pr view 12','gh run --help','npm test','node bin/asc-v05.mjs worktree-create /r 1 fix a main','gh pr create -t checks -b run','node bin/asc-v05.mjs merge-check --help'])
+  assert.equal(stepGuidance(call(c),{env:{}}),'',c);
+ for(const v of ['0','off'])assert.equal(stepGuidance(call('gh pr checks 1'),{env:{ASC_STEP_GUIDANCE:v}}),'',v);
+ // Through the hook: once per session, with no decision; another session gets it again.
+ const opts={stateDir:path.join(dir,'s')};
+ const first=JSON.parse(preToolUse({...call('gh pr checks 1','d1'),cwd:'/w'},opts)).hookSpecificOutput;
+ assert.equal(first.permissionDecision,undefined);assert(first.additionalContext.includes(CI.text));
+ assert.equal(preToolUse({...call('gh run watch 2','d1'),cwd:'/w'},opts),'','once per session');
+ assert(JSON.parse(preToolUse({...call('gh pr checks 1','d2'),cwd:'/w'},opts)).hookSpecificOutput.additionalContext.includes(CI.text));
 });

@@ -29,11 +29,13 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
  const c=ctx(code.output),cc=c.additionalContext,impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
- assert(cc.includes('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
+ // #2179: the general section without the worktree-verify paragraph (it comes with its command); Docker stays (review M1).
+ const general=sectionText(impl,'実装と検証の実行').split('\n\n');
+ for(const p of general)assert.equal(cc.includes(p),!/^任意の `worktree-verify/.test(p),p.slice(0,20));
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
  assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
- assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath src\/a\.mjs/);
+ assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`の段落はその命令の結果と一緒に届く）。編集するpath src\/a\.mjs/);
  const fc=ctx(first.output).additionalContext;
  assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
@@ -146,7 +148,7 @@ test('once per section: the exclusive marker decides, concurrent hooks print the
  assert(results.every(r=>r.code===0));
  // Markers are per section, so two hooks may each print some; every section is printed exactly once over all of them.
  const texts=results.map(r=>r.out&&ctx(r.out).additionalContext).filter(Boolean).join('\n');
- for(const h of ['変更前の確認','実装と検証の実行'])assert.equal(texts.split(`implementation.md#${h}。`).length-1,1,h);
+ for(const h of ['変更前の確認','実装と検証の実行'])assert.equal(texts.split(new RegExp(`implementation\\.md#${h}[。（]`)).length-1,1,h);
 });
 
 test('the reference is read through a file URL: a package root with a space, # and % works; a missing one gives nothing',t=>{
@@ -274,8 +276,16 @@ test('start names where the matching sections are (path, headings, bytes; not th
 
 test('every section is in the packaged reference whole and within the limit, so none is silently dropped',()=>{
  for(const s of SECTIONS){
-  const text=sectionText(fs.readFileSync(path.join(root,s.file??IMPLEMENTATION),'utf8'),s.heading);
+  const md=fs.readFileSync(path.join(root,s.file??IMPLEMENTATION),'utf8'),text=sectionText(md,s.heading);
   assert(text,`${s.heading} exists`);
+  if(Array.isArray(s.leads)){
+   // #2179: a section given in part: every block is found and verbatim in its section, and the whole is within the limit.
+   const g=guidanceOf(s);assert(g,`${s.id}: every lead begins one block`);
+   assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,`${s.id}: ${Buffer.byteLength(g.text)} B`);
+   assert.equal(g.parts.length,s.leads.length);
+   s.leads.forEach((l,i)=>{const whole=sectionText(md,typeof l==='string'?s.heading:l.heading);for(const line of g.parts[i].split('\n'))assert(whole.split('\n').includes(line),`${s.id}: ${i}: ${line.slice(0,20)}`);});
+   continue;
+  }
   assert(Buffer.byteLength(text)<=GUIDANCE_MAX_BYTES,`${s.heading}: ${Buffer.byteLength(text)} B`);
   assert.equal(guidanceOf(s)?.text,text);
  }
@@ -380,11 +390,12 @@ test('(d) a commit or a PR in Bash: git commit and gh pr create|edit are writing
   ['git add -A && git commit -m x',['commit']],["git commit -F - <<'EOF'\nmessage\nEOF",['commit']],['bash -c "git commit -m x"',['commit']],
   ['gh pr create --title t --body-file b.md',['pr']],['gh pr new -t t -b b',['pr']],['gh pr edit 12 --body x',['pr']],['gh -R o/r pr edit 1 -b x',['pr']],
   ['git commit -m x && gh pr create -t t -b b',['commit','pr']],
+  ['gh issue create -t x -b y',['issue']],['gh issue comment 3 -b y',['issue']],['gh -R o/r issue edit 3 --body y',['issue']],['gh pr comment 3 -b y',['pr']],
   ['git commit -c HEAD',['commit']],['git commit --fixup=reword:HEAD',['commit']],['git commit --fixup=amend:HEAD',['commit']],
   ['git commit --fixup HEAD -m "body"',['commit']],['git commit -C HEAD -e',['commit']],['git commit --no-edit --amend -F msg',['commit']],
   ['git commit --fixup amend:HEAD',['commit']],['git commit --fixup reword:HEAD',['commit']]])
   assert.deepEqual(bash(c),{trigger:'text',paths:[],unknown:false,texts},c);
- for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','git commit -C HEAD','git commit --reuse-message=HEAD~1','git commit --fixup HEAD~2','git commit --fixup=HEAD','git commit --dry-run -m x','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue create -t x','git push -u origin HEAD'])
+ for(const c of ['git status','git log --grep commit','git commit --amend --no-edit','git commit --dry-run','echo "git commit -m x"','git commit -C HEAD','git commit --reuse-message=HEAD~1','git commit --fixup HEAD~2','git commit --fixup=HEAD','git commit --dry-run -m x','gh pr view 1','gh pr list','gh pr merge 1 --merge','gh issue view 3','gh issue list','git push -u origin HEAD'])
   assert.equal(bash(c).trigger,null,c);
  assert.deepEqual(bash('echo x > src/a.ts && git commit -am x'),{trigger:'write',paths:['src/a.ts'],unknown:false,texts:['commit']},'a write and a commit');
 });
@@ -394,30 +405,40 @@ test('the writing sections apply to text documents and to a commit or a PR, neve
  for(const p of ['README.md','docs/db/tables.md','CHANGELOG.md','doc/api.rst','notes.txt','docs/requirements/login.txt'])assert.deepEqual(ids([p]),WRITING_IDS,p);
  for(const p of ['src/a.mjs','web/A.tsx','package.json','requirements.txt','docs/img/flow.png','docs/index.html','test/fixtures/expected.md','pkg/testdata/golden.txt'])assert.deepEqual(ids([p]),[],p);
  assert.deepEqual(ids([]),[],'a write whose path is not static');
- assert.deepEqual(ids([],['commit']),WRITING_IDS);
+ assert.deepEqual(ids([],['commit']),['writing-brief'],'a commit: the brief (#2179)');
+ assert.deepEqual(ids([],['issue']),WRITING_IDS,'an Issue or a comment: the whole sections (#2179)');
  assert.deepEqual(ids(['src/a.mjs'],['pr']),WRITING_IDS);
 });
 
-test('a code-only session gets no writing rules; its first commit gets them once, without the change sections; a PR then gets nothing',t=>{
+test('a code-only session gets no writing rules; its first commit gets the brief once, a PR then the whole sections (#2179)',t=>{
  const opts=state(t);
  const run=(tool_name,tool_input,extra={})=>editContext({session_id:'w',cwd:'/w',tool_name,tool_input,...extra},opts);
  const code=[run('Write',{file_path:'/w/src/a.mjs'}),run('Edit',{file_path:'/w/test/a.test.mjs'}),run('Bash',{command:'npm test && git status && git diff'}),run('Bash',{command:'echo x > src/b.mjs'})];
- assert(code.every(r=>!(r.sections??[]).some(id=>WRITING_IDS.includes(id))),'code only: no writing section');
+ assert(code.every(r=>!(r.sections??[]).some(id=>[...WRITING_IDS,'writing-brief'].includes(id))),'code only: no writing section');
  assert(!code.map(r=>r.output).join('').includes('人に読ませる文章'),'code only: 0 bytes of the writing rules');
  const commit=run('Bash',{command:'git add -A && git commit -m "feat: a"'});
- assert.deepEqual(commit.sections,WRITING_IDS,'only the writing sections: a commit is not a change of files');
+ assert.deepEqual(commit.sections,['writing-brief'],'only the brief: a commit is not a change of files');
  const text=ctx(commit.output).additionalContext;
  assert.match(text,/^人に読ませる文章（報告・PR本文・commit message・文書）の規則である。[^\n]*`git commit --amend`[^\n]*`gh pr edit`/,'the note first: the text of this call is written already');
  assert(!text.includes('ASCの手順（作業場所の決定'),'no ASC entry line for a commit');
- assert.match(text,/ASCの案内（skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く。commit messageを書く操作に当てはまる節。/);
+ assert.match(text,/ASCの案内（skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く。commit messageを書く操作に当てはまる節。/);
  const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
- for(const h of ['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる'])assert(text.includes('\n'+sectionText(skill,h)),`${h}: whole`);
- // The measured amount given once (bytes of additionalContext): kept under 8 KB.
- assert(Buffer.byteLength(text)<8000,`${Buffer.byteLength(text)} B`);
- assert.equal(run('Bash',{command:'gh pr create -t t -b b'}).output,'','a PR after the commit: given already');
+ // The blocks of the brief, verbatim; the rest of the three sections is not in it.
+ for(const b of ['利用者が使っている言語で書く。','- 確認した事実は言い切る','- 推測や判断は、そうとわかる形で書く','- 未確認の点、未実施の作業','- 一文は短く、一文に一つの内容。','- 作業完了の報告：','- commit message：','- commit messageとPR本文で、Issueを閉じるkeyword','- 原因調査：','- 調査・比較・ベンチマークの報告：']){
+  const line=skill.split('\n').find(l=>l.startsWith(b));assert(line&&text.includes(line),b);
+ }
+ for(const b of ['木下是雄','### 書く前に決める','- PR本文：','- README：','### 推敲'])assert(!text.includes(b),b);
+ // The measured amount given once (bytes of additionalContext): the brief stays under 2.2 KB (the three sections are 6.9 KB).
+ assert(Buffer.byteLength(text)<2200,`${Buffer.byteLength(text)} B`);
+ const pr=run('Bash',{command:'gh pr create -t t -b b'});
+ assert.deepEqual(pr.sections,WRITING_IDS,'a PR after the commit: the whole sections');
+ const prText=ctx(pr.output).additionalContext;
+ for(const h of ['人に読ませる文章を書く','事実と意見を分け、短い文で書く','文章を推敲し、場面に合わせる'])assert(prText.includes('\n'+sectionText(skill,h)),`${h}: whole`);
  assert.equal(run('Write',{file_path:'/w/README.md'}).sections?.some(id=>WRITING_IDS.includes(id))??false,false,'a document after it: not again');
+ assert.equal(run('Bash',{command:'git commit -m y'}).output,'','a commit after the whole sections: no brief');
  assert.deepEqual(run('Bash',{command:'gh pr edit 1 -b x'},{agent_id:'sub'}).sections,WRITING_IDS,'a subagent gets them once itself');
  assert.deepEqual(editContext({session_id:'w2',cwd:'/w',tool_name:'Bash',tool_input:{command:'gh pr create -t t -b b'}},opts).sections,WRITING_IDS,'another session');
+ assert.deepEqual(editContext({session_id:'w3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x && gh pr create -t t -b b'}},opts).sections,WRITING_IDS,'a commit and a PR in one call: the whole sections, no brief');
 });
 
 test('start names where the writing rules are for documents (Hosts without the hook read them there)',()=>{
@@ -438,7 +459,8 @@ test('a commit first does not take the ASC entry line from the first change of f
 test('a start of documents with no new section still marks the entry line given (commit, start of documents, code)',t=>{
  const opts=state(t);
  const run=(tool_name,tool_input)=>editContext({session_id:'m2',cwd:'/w',tool_name,tool_input},opts);
- assert.deepEqual(run('Bash',{command:'git commit -m x'}).sections,WRITING_IDS);
+ assert.deepEqual(run('Bash',{command:'git commit -m x'}).sections,['writing-brief']);
+ assert.deepEqual(run('Bash',{command:'gh pr create -t t -b b'}).sections,WRITING_IDS);
  assert.equal(run('Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}).output,'','the writing rules are given already');
  const code=run('Edit',{file_path:'/w/src/a.mjs'});
  assert.deepEqual(code.sections,['precheck','implementation']);
@@ -511,9 +533,10 @@ test('a section read whole in this session is not given again; a cut read, a sub
  const numbered=precheck.split('\n').map((l,i)=>`${String(i+3).padStart(6)}\t${l}`).join('\n');
  const r2=write('d2',transcript('read.jsonl',[result([{type:'text',text:numbered}])]));
  assert.deepEqual(r2.sections,['implementation']);assert.deepEqual(r2.read,['precheck']);
- assert(!ctx(r2.output).additionalContext.includes(precheck));assert(ctx(r2.output).additionalContext.includes(general));
+ assert(!ctx(r2.output).additionalContext.includes(precheck));assert(ctx(r2.output).additionalContext.includes(guidanceOf(SECTIONS.find(s=>s.id==='implementation')).text));
  // A cut read (head -80 ended inside the section), a subagent's call, a sidechain record and text only in the assistant's input give it.
- const cut=transcript('cut.jsonl',[result(general.slice(0,general.length-40))]);
+ // (cut inside a paragraph the hook gives: a cut in the worktree-verify paragraph, which it leaves out, is a full read of what it gives)
+ const cut=transcript('cut.jsonl',[result(general.slice(0,general.indexOf('大きなツール出力')+20))]);
  assert.deepEqual(write('d3',cut).sections,['precheck','implementation'],'a cut read is not a read');
  assert.deepEqual(write('d4',full,{agent_id:'sub'}).sections,['precheck','implementation'],'a subagent has its own Context');
  assert.deepEqual(write('d5',transcript('side.jsonl',[{...result(precheck),isSidechain:true},{type:'assistant',message:{role:'assistant',content:[{type:'tool_use',name:'Bash',input:{command:general}}]}}])).sections,['precheck','implementation']);

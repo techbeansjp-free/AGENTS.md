@@ -278,7 +278,9 @@ const linkedFiles=sentence=>[...sentence.matchAll(/\]\(([^)\s#]*)(?:#[^)\s]*)?\)
 // (the rule's own words, where the entry is a pointer elsewhere). Else it carries nothing, and the claim is false.
 function carries(r,i){
  const [file,heading]=i.section.split('#');
- const text=guidanceOf({file,heading})?.text;
+ // #2179: a section the hook gives in part (SECTIONS leads) is checked by what it gives.
+ const given=SECTIONS.find(s=>(s.file??IMPLEMENTATION)===file&&s.heading===heading&&Array.isArray(s.leads));
+ const text=guidanceOf(given??{file,heading})?.text;
  if(!text)return false;
  if(text.includes(r.entry))return true;
  if(i.holds?.length)return i.holds.every(w=>text.includes(w));

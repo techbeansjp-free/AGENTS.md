@@ -18,12 +18,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile,isCodePath} from './guidance-section.mjs';
+import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,stepGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -75,7 +75,7 @@ export function globbedPath(cwd,base,p){
 }
 // {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path
 // (also next to static ones),
-// texts (only when the command writes the text of a commit or a PR): ['commit'|'pr']}. 'text': such a command that
+// texts (only when the command writes the text of a commit or a PR): ['commit'|'pr'|'issue']}. 'text': such a command that
 // neither starts ASC nor writes a file.
 export function hookTargets(input){
  const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
@@ -181,7 +181,7 @@ export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
 // The marker of the line naming where the ASC procedure is (not a section id).
 const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
-const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
+const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'};
 // Said once before the writing sections: the text of this very call is written already.
 const WRITING_NOTE='人に読ませる文章（報告・PR本文・commit message・文書）の規則である。このsessionで以後に書く文章すべてに使う。この操作で書いた文章が沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
 // #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
@@ -215,7 +215,10 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
- const pending=SECTIONS.filter(s=>matched.includes(s)||byText(s)).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
+ // #2179: the brief of a commit is not given when the whole writing sections are given already or come in this call.
+ const whole=WRITING_FULL.every(id=>given0(id)||matched.some(s=>s.id===id));
+ const pending=SECTIONS.filter(s=>matched.includes(s)||byText(s)).filter(s=>!(s.brief&&whole)).filter(s=>!given0(s.id));
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
@@ -225,7 +228,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(!found.length)return {output:'',section:null};
  // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
  const read=alreadyRead(input,{stateDir});
- const seen=found.filter(({g})=>{try{return read(g.text);}catch{return false;}});
+ const seen=found.filter(({g})=>{try{return g.parts.every(t=>read(t));}catch{return false;}});
  if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const given=found.filter(x=>!seen.includes(x));
  if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
@@ -247,7 +250,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(!mine.length)return {output:'',section:null};
  if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
- const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ // #2179: the operation (where) is named in the first header that needs it; the later ones of the same output say so.
+ const named=mine.findIndex(({s})=>!s.common&&!byText(s));
+ const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:i===named?`${where}節`:'同じ操作に当てはまる節'}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
@@ -365,7 +370,7 @@ export function reviewUnpreparedGuidance(input,options={}){
  if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
  return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
 }
-const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewUnpreparedGuidance];
+const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewUnpreparedGuidance,stepGuidance];
 function operationText(input,options,mark=true){
  const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');

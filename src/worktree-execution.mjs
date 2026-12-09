@@ -49,14 +49,15 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
-export const HOOK_DELIVERY='本文は最初の変更（Edit・Write・Bashでの書込み）の結果と一緒にhookが「ASCの案内」として届ける。先にfileを読まない。その結果に付かなければ、その場でpathの節を読む';
+export const HOOK_DELIVERY='本文は最初の変更の結果と一緒にhookが「ASCの案内」として届ける。先に読まない。届かなければその場でpathの節を読む';
 export function startGuidance(paths,{env=process.env}={}){
  const hook=env.CLAUDECODE==='1';
  const of=(relative,sections)=>{
   if(!sections.length)return null;
   const file=skillFile(relative);
   let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
-  const found=sections.map(s=>[s.heading,sectionText(markdown,s.heading)]).filter(([,t])=>t&&Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES);
+  // A section the hook gives in part (leads, #2179) is named whole here: a Host without the hook reads the whole section.
+  const found=sections.map(s=>[s.heading,sectionText(markdown,s.heading),s]).filter(([,t,s])=>t&&(Array.isArray(s.leads)||Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES));
   return found.length?{path:file,sections:found.map(([h])=>h),...(hook?{}:{bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)})}:null;
  };
  const all=sectionsFor(paths),main=of(IMPLEMENTATION,all.filter(s=>!s.file)),writing=of(WRITING,all.filter(s=>s.file===WRITING));
@@ -127,4 +128,30 @@ export function verifyWorktree(directory,base,ownerFile){
   if(p.error||p.status!==0)break;
  }
  return {schema:'asc-worktree-verification/v1',execution:'current-host-worktree',repo,base:baseHead,head:start.head,contractSha256:hash(bytes),contextSha256:start.context.digest,intent:contract.intent,results,...(maskedNames.size?{hostMaskedPaths:[...maskedNames]}:{}),passed:results.length===contract.commands.length&&results.every(r=>r.exit===0&&!r.error),independentReview:'required',deliveryAuthorized:false};
+}
+
+// #2179: what worktree-create prints (one JSON line, about half of the pretty-printed whole on the bench fixture):
+// the location, the next command and what the model acts on in start (the guidance, the project's rules and notices).
+// Left out: what restates the call or the package (issue and slug are in the branch, mode is always worktree, start.repo and start.head are repo
+// and base, schema, execution, snapshot, providerLaunch, skill, obligations, verified, the selection mode, empty paths),
+// the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
+// no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
+// of it; start prints all of it.
+export const CREATED_NOTICE='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えるまで再実行しない）。';
+// When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
+export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
+export function createdView(created,start,next){
+ const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,...where}=created;delete where.issue;delete where.slug;delete where.mode;
+ const c=start?.context;
+ const view=start?.error?{error:start.error}:{
+  ...(start?.guidance?{guidance:start.guidance}:{}),
+  // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
+  ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
+   ...(c.notices?.length?{notices:c.notices}:{}),...(c.references?.length?{authority:c.authority}:{})}}:{}),
+  ...(start&&start.gitManaged===false?{gitManaged:false}:{}),
+ };
+ return {...where,
+  ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
+  ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
+  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,...(next?{next}:{}),start:view};
 }

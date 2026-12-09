@@ -74,18 +74,43 @@ const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEM
 const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.some(p=>!isDocument(p));
 // writing: the three sections of the rules for text people read, given together (one set; #2076).
 // Text documents only (README.md, docs/x.md, notes.txt; not an image under docs/).
-const writes=(paths,texts=[])=>texts.length>0||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
+// #2179: the whole three sections come with a text document and with the text of a PR or an Issue (texts 'pr', 'issue');
+// a commit alone gets the brief (writing-brief below), whose blocks are what a commit message and the report that ends
+// the work need.
+const writes=(paths,texts=[])=>texts.some(t=>t!=='commit')||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
+const commits=(paths,texts=[])=>texts.includes('commit');
+// #2179: a section with leads is given as those blocks only (blockText, verbatim, in the order of the file); the blocks
+// left out come at their own operation (STEP_SECTIONS of src/merge-guard.mjs) or are named in rest. A block with its own
+// heading is taken from that section of the file. The edit-context hook gave about 13 KB per bench trial before.
+// The Docker paragraph stays with the first change (review M1 on #2179): its rules (-p, labels, --rm) hold before the
+// first docker command, and Docker run by an npm script or make has no command of its own to give it at.
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
- {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},
+ // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
+ {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令の結果と一緒に届く',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
- {id:'implementation',heading:'実装と検証の実行',match:changesCode},
+ // worktree-verify comes with its own command (the paragraph is about its result).
+ {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に','検証でDockerを使う場合は','ログ・metric・alertを','ビルド・テストにsnapshot'],
+  rest:'`worktree-verify`の段落はその命令の結果と一緒に届く',match:changesCode},
  {id:'writing',heading:'人に読ませる文章を書く',file:WRITING,writing:true,match:writes},
  {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
  {id:'writing-review',heading:'文章を推敲し、場面に合わせる',file:WRITING,writing:true,match:writes},
+ // A commit: the blocks for a commit message and for the report of the work (about 2 KB instead of 6.9 KB); given only
+ // while the whole three sections are not given (src/edit-context.mjs).
+ {id:'writing-brief',heading:'人に読ませる文章を書く',file:WRITING,writing:true,brief:true,match:commits,
+  leads:[{heading:'人に読ませる文章を書く',lead:'利用者が使っている言語で書く。'},
+   {heading:'事実と意見を分け、短い文で書く',lead:'確認した事実は言い切る'},{heading:'事実と意見を分け、短い文で書く',lead:'推測や判断は、そうとわかる形で書く'},{heading:'事実と意見を分け、短い文で書く',lead:'未確認の点、未実施の作業'},
+   {heading:'事実と意見を分け、短い文で書く',lead:'一文は短く、一文に一つの内容。'},
+   {heading:'文章を推敲し、場面に合わせる',lead:'作業完了の報告：'},{heading:'文章を推敲し、場面に合わせる',lead:'commit message：'},
+   {heading:'文章を推敲し、場面に合わせる',lead:'commit messageとPR本文で、Issueを閉じるkeyword'},
+   // The reports a session may end with besides the report of the work (review M2 on #2179).
+   {heading:'文章を推敲し、場面に合わせる',lead:'原因調査：'},{heading:'文章を推敲し、場面に合わせる',lead:'調査・比較・ベンチマークの報告：'}],
+  label:`${WRITING}#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く`},
 ];
+// The ids of the whole writing sections (a brief is not needed once they are given or come in the same call).
+export const WRITING_FULL=SECTIONS.filter(s=>s.writing&&!s.brief).map(s=>s.id);
 // Every section that applies to the paths (and texts of a commit or a PR being written), in order; no path or an unknown
 // one (a write or start whose path is not known statically) gives the common and the general section.
 export const sectionsFor=(paths,texts=[],unknown=false)=>SECTIONS.filter(s=>s.match(paths,texts,unknown));
@@ -142,13 +167,24 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  }
  return path.join(root,relative);
 }
-// {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
-// section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of skills/asc/SKILL.md.
+// {source, text, parts} of the section, or null when the reference or the heading is missing or the text is over the
+// limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of
+// skills/asc/SKILL.md. section.leads (#2179): only those blocks (a string: of section.heading; {heading, lead}: of that
+// section), joined by a blank line; parts holds each block (a full read of the file holds each, not the joined text). A
+// lead that begins no block gives null: the hook then gives nothing of the section, and a test holds every lead.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  const file=section.file??IMPLEMENTATION;
  let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,file)),'utf8');}catch{return null;}
+ if(Array.isArray(section.leads)){
+  const parts=section.leads.map(l=>typeof l==='string'?{heading:section.heading,lead:l}:l).map(({heading,lead})=>{const w=sectionText(markdown,heading);return w?blockText(w,lead):null;});
+  if(!parts.length||parts.some(p=>!p))return null;
+  const text=parts.join('\n\n');
+  if(Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
+  const headings=[...new Set(section.leads.map(l=>typeof l==='string'?section.heading:l.heading))];
+  return {source:section.label??`${file}#${headings.join('・#')}（要点。${section.rest??'全文はその節'}）`,text,parts};
+ }
  const whole=sectionText(markdown,section.heading);
  const text=whole&&section.lead?blockText(whole,section.lead):whole;
  if(!text||Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
- return {source:`${file}#${section.heading}${section.lead?`（「${section.lead.replaceAll('**','')}」の段落）`:''}`,text};
+ return {source:`${file}#${section.heading}${section.lead?`（「${section.lead.replaceAll('**','')}」の段落）`:''}`,text,parts:[text]};
 }
