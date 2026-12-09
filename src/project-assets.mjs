@@ -132,7 +132,7 @@ function entryBytes(name,frontmatter='---\nname: asc\ndescription: ASCで許可�
 `:`\n[${name}](../../../.agent-skill-chain/skills/${name}/SKILL.md)の本文を読み、今回の要求に必要なreferencesをその本文の指示に従って読み適用する。参照先は正本のSkillディレクトリを基準に解決する。入口が欠落していれば導入状態を確認し、推測で別版へ切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n`));
 }
 // The project copy of the ASC Skill (.agent-skill-chain/skills/asc/SKILL.md) made from the package's skills/asc/SKILL.md.
-function distributedAscSkill(bytes){
+export function distributedAscSkill(bytes){
  return Buffer.from(bytes.toString()
   .replaceAll('../../bin/asc-v05.mjs','../../bin/asc.mjs')
   .replaceAll('](../../v05/templates/specs/','](../../templates/specs/')
@@ -251,7 +251,16 @@ function catalog(packageRoot,hosts){
 // default install, not only proposed). --adopt-read-trigger claude-md@<beforeSha256|absent>:<blockSha256> still binds
 // the file the owner saw and the exact text. The block is appended at the end; the result is built byte-wise, so
 // existing bytes are never changed or reordered. The text comes from the package's v05/USAGE.md (single source).
-const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpen='<!-- asc:read-trigger v1 -->',readTriggerClose='<!-- /asc:read-trigger -->';
+// #2179 (v2): the block ends with a CLAUDE.md import of the project copy of the ASC entry, so Claude Code loads the entry
+// once with the project instructions and needs no Skill call or read of SKILL.md. Claude Code also loads the CLAUDE.md of
+// a subdirectory (a worktree under .worktrees/) when a file there is read or edited, with its imports: the import is
+// excluded there by claudeMdExcludes in the shared settings (CORE_EXCLUDES), and the v2 block is written only together
+// with that exclusion. A session started in such a worktree then has no imported entry and uses Skill(asc), as before.
+// An unedited v1 block that ASC appended (its hash is recorded) is replaced in place by the v2 block on --apply.
+const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpenV1='<!-- asc:read-trigger v1 -->',readTriggerOpen='<!-- asc:read-trigger v2 -->',readTriggerClose='<!-- /asc:read-trigger -->';
+export const CORE_IMPORT='@.agent-skill-chain/skills/asc/SKILL.md';
+export const CORE_EXCLUDES=['**/.worktrees/*/.agent-skill-chain/skills/asc/SKILL.md','**/.claude/worktrees/*/.agent-skill-chain/skills/asc/SKILL.md'];
+const coreExcludeId='claude-md-excludes';
 export function readTriggerText(packageRoot=defaultPackage){
  const usage=read(packageRoot,'v05/USAGE.md');
  const m=usage&&/### ASCを読む契機（Claude Codeでは導入時に既定で追記）[\s\S]*?```text\n([\s\S]*?)\n```/.exec(usage.toString());
@@ -272,6 +281,22 @@ function readTriggerAfter(before,text){
  const sep=before.length===0?Buffer.alloc(0):before.subarray(before.length-e.length).equals(e)?e:Buffer.concat([e,e]);
  return Buffer.concat([before,sep,block]);
 }
+// The one v1 block of the file (from its opening line to the end of its closing line), with the hash of its LF form.
+function v1Block(str){
+ const start=str.indexOf(readTriggerOpenV1);
+ if(start<0||str.indexOf(readTriggerOpenV1,start+1)>=0||(start>0&&str[start-1]!=='\n'))return null;
+ const close=str.indexOf(readTriggerClose,start);if(close<0)return null;
+ let end=close+readTriggerClose.length;
+ if(str.startsWith('\r\n',end))end+=2;else if(str[end]==='\n')end+=1;
+ let lf=str.slice(start,end).replaceAll('\r\n','\n');if(!lf.endsWith('\n'))lf+='\n';
+ return {start,end,sha256:hash(Buffer.from(lf))};
+}
+// The v1 block replaced in place by the v2 block (in the file's line endings); every other byte stays.
+function upgradeAfter(before,text,{start,end}){
+ const str=utf8Text(before),eol=eolOf(str);
+ let block=blockLf(text);if(end===str.length&&!/\r?\n$/.test(str.slice(start,end)))block=block.replace(/\n$/,'');
+ return Buffer.from(str.slice(0,start)+block.replaceAll('\n',eol)+str.slice(end));
+}
 function appendDiff(before,text){
  const head=`--- ${before===null?GIT_NULL_DEVICE:`a/${readTriggerPath}`}\n+++ b/${readTriggerPath}\n`;
  const blockLines=blockLf(text).replace(/\n$/,'').split('\n');
@@ -291,13 +316,14 @@ function onlyReferencesAgents(text){
  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
  return lines.length>0&&lines.every(l=>l.includes('AGENTS.md'));
 }
-function readTriggerPlan(repo,packageRoot,adopted){
+// upgradeDeclined: --no-read-trigger was given while an adopted v1 block could be upgraded (never proposed again).
+function readTriggerPlan(repo,packageRoot,adopted,upgradeDeclined=false){
  const result={default:readTriggerId,options:[],adopted:[...adopted]};
- // Already adopted: nothing is proposed and the text is not needed.
- if(adopted.some(a=>a.id===readTriggerId))return {result,current:null,text:null};
+ const none={result,current:null,text:null};
  const text=readTriggerText(packageRoot);
- if(text===null)return {result:{...result,manual:{path:readTriggerPath,text:null,reason:'the read trigger text is missing from this package (v05/USAGE.md); nothing is proposed'}},current:null,text:null};
- const manual=(reason)=>({result:{...result,manual:{path:readTriggerPath,text:blockLf(text),reason}},current:null,text});
+ if(text===null)return adopted.length?none:{result:{...result,manual:{path:readTriggerPath,text:null,reason:'the read trigger text is missing from this package (v05/USAGE.md); nothing is proposed'}},current:null,text:null};
+ // An adopted block is checked only for the v1 upgrade: a file that cannot be read safely is left as it is, silently.
+ const manual=(reason)=>adopted.length?none:{result:{...result,manual:{path:readTriggerPath,text:blockLf(text),reason}},current:null,text};
  // A differently cased name (e.g. claude.md) on a case-insensitive file system would collide with a new CLAUDE.md.
  const cased=fs.readdirSync(repo).filter(n=>n!==readTriggerPath&&n.toLowerCase()===readTriggerPath.toLowerCase());
  if(cased.length)return manual(`a file named ${cased[0]} exists; adopt the text by hand in the file Claude Code reads`);
@@ -311,10 +337,45 @@ function readTriggerPlan(repo,packageRoot,adopted){
  if(before!==null&&str===null)return manual('CLAUDE.md is not UTF-8 text (or holds NUL or a UTF-16/32 byte order mark); adopt the text by hand');
  // Mixed CRLF and LF line endings: no single ending can be matched, and the shown diff would not match the append.
  if(str!==null&&str.includes('\r\n')&&/(^|[^\r])\n/.test(str))return manual('CLAUDE.md mixes CRLF and LF line endings; adopt the text by hand');
- if(str!==null&&str.includes(readTriggerOpen))return {result:{...result,present:true},current:null,text};
+ if(str!==null&&str.includes(readTriggerOpen))return {result:{...result,...(adopted.length?{}:{present:true})},current:null,text,v2:true};
+ const v1=str===null?null:v1Block(str);
+ if(v1&&adopted.some(a=>a.blockSha256===v1.sha256)){
+  if(upgradeDeclined)return {result:{...result,upgradeDeclined:true},current:null,text:null};
+  const after=upgradeAfter(before,text,v1);
+  result.options.push({id:readTriggerId,path:readTriggerPath,action:'upgrade',replacesSha256:v1.sha256,beforeSha256:hash(before),blockSha256:hash(blockLf(text)),diff:fileDiff(readTriggerPath,before,after)});
+  return {result,current,text,upgrade:v1};
+ }
+ if(str!==null&&str.includes(readTriggerOpenV1))return {result:{...result,...(adopted.length?{}:{present:true}),upgradeManual:{path:readTriggerPath,text:blockLf(text),excludes:CORE_EXCLUDES,reason:'the v1 block is not the one ASC appended (edited or written by hand); replace it by hand with this block and add these claudeMdExcludes patterns to .claude/settings.json'}},current:null,text:null};
+ // Adopted and removed by the owner: never added again.
+ if(adopted.length)return none;
  if(str!==null&&onlyReferencesAgents(str))return manual('CLAUDE.md only refers to AGENTS.md; adopt the text by hand in the canonical file');
  result.options.push({id:readTriggerId,path:readTriggerPath,action:before===null?'create':'append',beforeSha256:before===null?'absent':hash(before),blockSha256:hash(blockLf(text)),diff:appendDiff(before,text)});
  return {result,current,text};
+}
+// The claudeMdExcludes patterns of the v2 block (#2179), added to the shared settings in the exact 2-space JSON form
+// only (like the hooks); base: the bytes the hooks of the same apply leave. Present in settings.json or
+// settings.local.json: nothing to add.
+function coreExcludePlan(repo,base){
+ const result={default:coreExcludeId,options:[]};
+ const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:JSON.stringify({claudeMdExcludes:CORE_EXCLUDES},null,2),reason}},current:null,after:null});
+ const covers=v=>Array.isArray(v?.claudeMdExcludes)&&CORE_EXCLUDES.every(p=>v.claudeMdExcludes.includes(p));
+ const casedDir=fs.readdirSync(repo).find(n=>n!=='.claude'&&n.toLowerCase()==='.claude');
+ if(casedDir)return manual(`a directory named ${casedDir} exists; add the patterns by hand in the settings Claude Code reads`);
+ let local,current;
+ try{local=inspect(repo,editHookLocal);current=inspect(repo,EDIT_HOOK_PATH);}
+ catch(error){return manual(`the Claude Code settings cannot be read safely (${error.message}); add the patterns by hand`);}
+ if(local.bytes!==null){let v=null;try{v=JSON.parse(utf8Text(local.bytes)??'');}catch{/* checked in settings.json */}if(covers(v))return {result:{...result,present:editHookLocal},current:null,after:null,present:true};}
+ let settings={};const bytes=base??current.bytes;
+ if(bytes!==null){
+  settings=settingsJson(bytes);
+  if(settings===null)return manual(`${EDIT_HOOK_PATH} is not in the exact 2-space JSON form ASC can extend without changing other bytes; add the patterns by hand`);
+  if(covers(settings))return {result:{...result,present:EDIT_HOOK_PATH},current:null,after:null,present:true};
+  if(settings.claudeMdExcludes!==undefined&&!(Array.isArray(settings.claudeMdExcludes)&&settings.claudeMdExcludes.every(p=>typeof p==='string')))return manual(`${EDIT_HOOK_PATH} has an unexpected claudeMdExcludes shape; add the patterns by hand`);
+ }
+ const next=structuredClone(settings),have=next.claudeMdExcludes??[];next.claudeMdExcludes=[...have,...CORE_EXCLUDES.filter(p=>!have.includes(p))];
+ const after=Buffer.from(canonicalJson(next));
+ result.options.push({id:coreExcludeId,path:EDIT_HOOK_PATH,action:bytes===null?'create':'update',shared:'project settings shared with everyone who uses this repository',beforeSha256:bytes===null?'absent':hash(bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,bytes,after)});
+ return {result,current,after};
 }
 // Edit-time hook: with the Claude Code host, `--apply` adds one PreToolUse entry (`edit-context --hook`) to the
 // project's .claude/settings.json unless --no-edit-hook declines it. The plan shows the whole diff first. The file is
@@ -561,10 +622,12 @@ function distributionState(repo){
   const a=parsed.readTrigger?.adopted;
   demand(Array.isArray(a)&&a.length<=8&&a.every(x=>x&&x.id===readTriggerId&&x.path===readTriggerPath&&typeof x.blockSha256==='string'&&/^[a-f0-9]{64}$/.test(x.blockSha256)),'Invalid read trigger record');
   adoptedTriggers.push(...a.map(x=>({id:x.id,path:x.path,blockSha256:x.blockSha256})));
-  for(const flag of ['declined','present'])demand(!(flag in parsed.readTrigger)||parsed.readTrigger[flag]===true,'Invalid read trigger record');
+  for(const flag of ['declined','present','excludes','upgradeDeclined'])demand(!(flag in parsed.readTrigger)||parsed.readTrigger[flag]===true,'Invalid read trigger record');
  }
  // Declined (--no-read-trigger) or found already written by hand (present): never applied by default afterwards.
  const triggerDeclined=parsed?.readTrigger?.declined===true,triggerPresent=parsed?.readTrigger?.present===true;
+ // #2179: excludes: ASC added CORE_EXCLUDES to the settings (uninstall removes them); upgradeDeclined: the v1 upgrade was declined.
+ const triggerExcludes=parsed?.readTrigger?.excludes===true,triggerUpgradeDeclined=parsed?.readTrigger?.upgradeDeclined===true;
  const hookStates={};
  for(const key of Object.keys(SETTINGS_HOOKS)){
   if(!parsed||!(key in parsed))continue;
@@ -572,13 +635,13 @@ function distributionState(repo){
   demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean'))&&(!('upgradeDeclined' in h)||(h.state==='adopted'&&h.upgradeDeclined===true)),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
   hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created,...(h.upgradeDeclined?{upgradeDeclined:true}:{})}:{})};
  }
- return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates,assetBound};
+ return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,triggerExcludes,triggerUpgradeDeclined,hookStates,assetBound};
 }
 export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,noSecretHook=false,noNotifyHook=false,notifyHook=false,noDelegationStopHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  demand(!(noNotifyHook&&notifyHook),'--no-notify-hook and --notify-hook exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates,assetBound}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,triggerExcludes,triggerUpgradeDeclined,hookStates,assetBound}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
  const hosts=hostNames.filter(host=>selected.has(host)),assets=catalog(packageRoot,hosts);
  // Retained canonical/runtime assets keep their original preimages. Only
@@ -613,29 +676,6 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  // A rolled-back record keeps the newer release's assets as retained, so it keeps that release's bound too.
  const fileCount=Object.keys(files).length;demand(fileCount<=assetBound,'Invalid asset inventory');
  const retained=Object.keys(previous).filter(name=>!assets.has(name)&&Object.hasOwn(files,name));
- // Read trigger: only for the Claude Code host. --apply adopts the shown option unless --no-read-trigger declines it (or
- // it was declined before); --adopt-read-trigger still binds the exact preimage and text from an earlier plan.
- const trigger=hosts.includes('.claude')?readTriggerPlan(repo,packageRoot,adoptedTriggers):null;
- const autoTrigger=trigger?.result.options.length&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined&&!triggerPresent?trigger.result.options[0]:null;
- if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;if(triggerPresent&&!trigger.result.adopted.length)trigger.result.present=true;}
- let adoption=null;
- if(autoTrigger&&apply)adoptReadTrigger=`${autoTrigger.id}@${autoTrigger.beforeSha256}:${autoTrigger.blockSha256}`;
- if(adoptReadTrigger!==null){
-  const m=/^([a-z-]+)@([a-f0-9]{64}|absent):([a-f0-9]{64})$/.exec(adoptReadTrigger);
-  demand(m,'Invalid --adopt-read-trigger value; use <id>@<beforeSha256|absent>:<blockSha256> from the plan');
-  const option=trigger?.result.options.find(o=>o.id===m[1]);
-  demand(option,'No such read trigger option in the current plan');
-  demand(option.beforeSha256===m[2],'Read trigger target changed after planning; review the new plan');
-  demand(option.blockSha256===m[3],'Read trigger text changed after planning; review the new plan');
-  adoption={option,current:trigger.current,after:readTriggerAfter(trigger.current.bytes,trigger.text),blockSha256:option.blockSha256};
-  // The appended result must start with the exact existing bytes.
-  demand(trigger.current.bytes===null||adoption.after.subarray(0,trigger.current.bytes.length).equals(trigger.current.bytes),'Read trigger would change existing bytes');
- }
- const adoptedNext=adoption?[...adoptedTriggers,{id:adoption.option.id,path:adoption.option.path,blockSha256:adoption.blockSha256}]:adoptedTriggers;
- // --no-read-trigger is recorded whatever the plan was (an option, manual text or a block already there), so a later
- // fix of the file never brings the default back; a block found written by hand is recorded as present.
- const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger));
- const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
  // Settings hooks: only for the Claude Code host; --apply adds each unless its --no-... flag (SETTINGS_HOOKS) declines it.
  // Each is planned on the bytes the earlier ones leave when they are added in the same apply.
  const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook,secretHook:noSecretHook,notifyHook:noNotifyHook,delegationStopHook:noDelegationStopHook},plans={},adds={},hookRecords={},optedIn={notifyHook};let base=null;
@@ -650,7 +690,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(plan.result.onApply){adds[key]=option;base=plan.after;}
  }
  // The bytes checked before writing are the read the first added plan was made from (later ones build on its after).
- const firstAdded=Object.keys(adds)[0],hookAfter=base,hookCurrent=firstAdded?plans[firstAdded].current??null:null;
+ const firstAdded=Object.keys(adds)[0];let hookAfter=base,hookCurrent=firstAdded?plans[firstAdded].current??null:null;
  for(const key of Object.keys(SETTINGS_HOOKS)){
   // A decline is recorded whatever the plan was (an option, manual text or a registration already there).
   const add=adds[key],plan=plans[key],state=hookStates[key];
@@ -660,9 +700,45 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create'}:upgradeDeclined?{...state,upgradeDeclined:true}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
   if(next)hookRecords[key]=next;
  }
- const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
+ // Read trigger: only for the Claude Code host. --apply adopts the shown option unless --no-read-trigger declines it (or
+ // it was declined before); --adopt-read-trigger still binds the exact preimage and text from an earlier plan.
+ // #2179: the v2 block is written only with CORE_EXCLUDES in the settings (planned on the bytes the hooks leave): when
+ // they cannot be added, the default does not write the block and an explicit adoption stops.
+ const trigger=hosts.includes('.claude')?readTriggerPlan(repo,packageRoot,adoptedTriggers,triggerUpgradeDeclined):null;
+ const triggerOption=trigger?.result.options[0]??null;
+ const autoTrigger=triggerOption&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined&&(!triggerPresent||triggerOption.action==='upgrade')?triggerOption:null;
+ if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;if(triggerPresent&&!trigger.result.adopted.length)trigger.result.present=true;}
+ const exclude=trigger&&(triggerOption||trigger.v2)?coreExcludePlan(repo,base):null;
+ if(exclude){const option=exclude.result.options[0]??null;exclude.result.onApply=option&&!noReadTrigger&&(trigger.v2||autoTrigger||adoptReadTrigger!==null)?option.id:null;}
+ if(autoTrigger&&exclude?.result.manual){trigger.result.onApply=null;trigger.result.blocked=`the v2 block is written only with the claudeMdExcludes patterns, and they cannot be added: ${exclude.result.manual.reason}`;}
+ let adoption=null;
+ if(trigger?.result.onApply&&apply)adoptReadTrigger=`${autoTrigger.id}@${autoTrigger.beforeSha256}:${autoTrigger.blockSha256}`;
+ if(adoptReadTrigger!==null){
+  const m=/^([a-z-]+)@([a-f0-9]{64}|absent):([a-f0-9]{64})$/.exec(adoptReadTrigger);
+  demand(m,'Invalid --adopt-read-trigger value; use <id>@<beforeSha256|absent>:<blockSha256> from the plan');
+  const option=trigger?.result.options.find(o=>o.id===m[1]);
+  demand(option,'No such read trigger option in the current plan');
+  demand(option.beforeSha256===m[2],'Read trigger target changed after planning; review the new plan');
+  demand(option.blockSha256===m[3],'Read trigger text changed after planning; review the new plan');
+  demand(!exclude?.result.manual,`The claudeMdExcludes patterns cannot be added (${exclude?.result.manual?.reason}); add them by hand first`);
+  const after=option.action==='upgrade'?upgradeAfter(trigger.current.bytes,trigger.text,trigger.upgrade):readTriggerAfter(trigger.current.bytes,trigger.text);
+  adoption={option,current:trigger.current,after,blockSha256:option.blockSha256};
+  // The appended result must start with the exact existing bytes (an upgrade changes only the v1 block).
+  demand(option.action==='upgrade'||trigger.current.bytes===null||adoption.after.subarray(0,trigger.current.bytes.length).equals(trigger.current.bytes),'Read trigger would change existing bytes');
+ }
+ const excludeAdd=exclude?.after&&(adoption||(trigger.v2&&exclude.result.onApply))?exclude:null;
+ // The exclusion is planned on the bytes the hooks leave, so it is the last write of the settings file.
+ if(excludeAdd){hookAfter=excludeAdd.after;hookCurrent??=excludeAdd.current;}
+ const adoptedNext=adoption?[...adoptedTriggers.filter(a=>a.blockSha256!==adoption.option.replacesSha256),{id:adoption.option.id,path:adoption.option.path,blockSha256:adoption.blockSha256}]:adoptedTriggers;
+ // --no-read-trigger is recorded whatever the plan was (an option, manual text or a block already there), so a later
+ // fix of the file never brings the default back; a block found written by hand is recorded as present.
+ const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger));
+ const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
+ const upgradeDeclinedNext=!adoption&&(triggerUpgradeDeclined||(noReadTrigger&&triggerOption?.action==='upgrade'));
+ const excludesNext=triggerExcludes||!!excludeAdd;
+ const readTriggerRecord=adoptedNext.length||declinedNext||presentNext||excludesNext||upgradeDeclinedNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{}),...(excludesNext?{excludes:true}:{}),...(upgradeDeclinedNext?{upgradeDeclined:true}:{})}}:{};
  const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',assetLimit:fileCount>maxAssets?assetBound:maxAssets,registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...hookRecords},null,2)+'\n');
- const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...Object.fromEntries(Object.entries(plans).map(([key,plan])=>[key,plan.result]))};
+ const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...(exclude?{coreExclude:exclude.result}:{}),...Object.fromEntries(Object.entries(plans).map(([key,plan])=>[key,plan.result]))};
  if(!apply||conflicts.length)return result;
  // No candidate hooks, network, index changes, or global/session locks.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-assets-'));
@@ -697,7 +773,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   if(hookAfter)demand(read(repo,EDIT_HOOK_PATH)?.equals(hookAfter),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to also run at session startup (only the delegation record's marked filing lines are shown then); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[]),...(adds.delegationStopHook?[`Added the ASC delegation stop to ${EDIT_HOOK_PATH} (shared project settings; when the delegation record authorizes filing and delegation-check answers AUTHORIZED, new Claude Code sessions stop once an answer that leaves the filing to the user); one person turns it off with ASC_DELEGATION_STOP=0, everyone by removing that Stop entry (it is not added again).`]:[])];
+  const notices=[...(adoption?[adoption.option.action==='upgrade'?`Replaced the v1 ASC read trigger block of ${readTriggerPath} with the v2 block, which imports the ASC entry (.agent-skill-chain/skills/asc/SKILL.md) into every Claude Code session of this project; delete the delimited block to remove it (it is not added again).`:`Appended the ASC read trigger block to ${readTriggerPath}; it imports the ASC entry (.agent-skill-chain/skills/asc/SKILL.md) into every Claude Code session of this project; delete the delimited block to remove it (it is not added again).`]:[]),...(excludeAdd?[`Added claudeMdExcludes to ${EDIT_HOOK_PATH} so that a session in the repository root does not load the ASC entry a second time from a worktree under .worktrees/ (sessions started in such a worktree use Skill(asc)); remove those patterns only together with the read trigger block.`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to also run at session startup (only the delegation record's marked filing lines are shown then); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[]),...(adds.delegationStopHook?[`Added the ASC delegation stop to ${EDIT_HOOK_PATH} (shared project settings; when the delegation record authorizes filing and delegation-check answers AUTHORIZED, new Claude Code sessions stop once an answer that leaves the filing to the user); one person turns it off with ASC_DELEGATION_STOP=0, everyone by removing that Stop entry (it is not added again).`]:[])];
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:EDIT_HOOK_PATH,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
@@ -725,10 +801,12 @@ function uninstallCatalog(packageRoot){
 /** Remove only recorded, unchanged files inside the trusted distribution catalog. */
 export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaultPackage}={}){
  const {repo}=projectLocation(directory);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,hookStates}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerExcludes,hookStates}=distributionState(repo);
  // An adopted read trigger is part of the owner's CLAUDE.md: it is kept and listed, never edited or removed here.
  const result={schema:'asc-project-uninstall-plan/v1',repo,applied:false,recordPresent:priorBytes!==null,registeredHosts:hostNames.filter(host=>selected.has(host)),changes:[],conflicts:[...ownershipConflicts],retained:adoptedTriggers.map(a=>({path:a.path,kind:'read-trigger',reason:'owner file; remove the delimited block by hand if no longer wanted'}))};
  if(priorBytes===null)return {...result,notice:'No distribution record; unrecorded files were not inspected or removed.'};
+ // #2179: the claudeMdExcludes patterns stay with the read trigger block they serve; both are the owner's to remove.
+ if(triggerExcludes)result.retained.push({path:EDIT_HOOK_PATH,kind:'claude-md-excludes',reason:'kept with the read trigger block; remove the claudeMdExcludes patterns by hand together with that block'});
  // The hook entries ASC added would call a removed launcher: take them out of the settings when that is exact, else list them.
  const hookRemoval=editHookRemoval(repo,hookStates);
  if(hookRemoval?.retained)result.retained.push({path:EDIT_HOOK_PATH,kind:'edit-hook',reason:hookRemoval.retained});

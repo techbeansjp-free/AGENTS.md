@@ -26,6 +26,19 @@ function read(root,relative,optional=false,contents=false){
 // A directory named with one trailing slash on a changed path is the same path (#1882). Strip at most one slash:
 // '/', 'a//' and 'a//b/' still reach name() as absolute or with an empty segment, so the checks stay as strict.
 // Manifest path and appliesTo values are validated unchanged.
+// #2179: an install registered for Claude Code whose CLAUDE.md has no v2 read trigger block (the one that imports the ASC
+// entry) loads the entry through Skill(asc) in every session. The next step is named here, once per start; a declined
+// read trigger, a record that cannot be read or another Host gives nothing.
+export function coreImportNotice(root){
+ try{
+  const bytes=read(root,'.agent-skill-chain/distribution.json',true,true);if(!bytes)return null;
+  const record=JSON.parse(bytes);
+  if(!Array.isArray(record.registeredHosts)||!record.registeredHosts.includes('.claude')||record.readTrigger?.declined===true)return null;
+  const claude=read(root,'CLAUDE.md',true,true);
+  if(claude&&claude.toString().includes('<!-- asc:read-trigger v2 -->'))return null;
+  return 'CLAUDE.md does not import the ASC entry (no asc:read-trigger v2 block), so each Claude Code session loads .agent-skill-chain/skills/asc/SKILL.md through Skill(asc). Next step: run project-assets <project-directory> --apply with this release (.agent-skill-chain/bin/asc.mjs); it replaces an unedited v1 block and adds the claudeMdExcludes patterns, and shows an edited block or settings it cannot extend as readTrigger.upgradeManual or coreExclude.manual for adoption by hand (v05/USAGE.md).';
+ }catch{return null;}
+}
 const changedPath=value=>name(typeof value==='string'&&value.length>1&&value.endsWith('/')&&!value.endsWith('//')?value.slice(0,-1):value);
 export function projectContext(root,paths=[]){
  if(!Array.isArray(paths))throw Error('Expected changed paths');paths=paths.map(changedPath);
@@ -62,7 +75,8 @@ export function projectContext(root,paths=[]){
   ...(bytes?{manifest:{path:manifest,sha256:digest(bytes)}}:{}),references,
   digest:digest(JSON.stringify({manifest:bytes?digest(bytes):null,paths,references})),
   notices:[...(!paths.length?['Nested AGENTS.md/CLAUDE.md are not scanned; rerun start --path for every intended and actual changed path before implementation and final review.']:[]),...(old?['Legacy project-policy.json requires Host interpretation; no automatic v0.4 policy execution or permission grant.']:[]),
-   ...(!bytes&&fs.existsSync(projectDir)?['Project rules directory exists without context.json; read its index or identify applicable rules before implementation.']:[])],
+   ...(!bytes&&fs.existsSync(projectDir)?['Project rules directory exists without context.json; read its index or identify applicable rules before implementation.']:[]),
+   ...[coreImportNotice(root)].filter(Boolean)],
   authority:'Project context does not grant permissions. Host must read applicable rules, resolve conflicts and pass the same references to independent review; selection is not semantic compliance.',
  };
 }

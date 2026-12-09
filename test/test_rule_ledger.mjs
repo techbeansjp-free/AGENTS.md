@@ -15,6 +15,7 @@ import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guid
 import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
 import {RESEND_SECTIONS} from '../src/resume-context.mjs';
 import {ACTION_RULES} from '../src/action-rules.mjs';
+import {readTriggerText,distributedAscSkill,CORE_IMPORT,CORE_EXCLUDES} from '../src/project-assets.mjs';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -306,4 +307,22 @@ test('every reference exists with its heading',()=>{
    }
   }
  }
+});
+
+// #2179: on Claude Code the entry reaches the model as the CLAUDE.md import of the project copy (the v2 read trigger),
+// not through Skill(asc). The rules without an action point (mustStayInEntry) reach the model only that way, so the
+// imported file must hold each of their whole blocks unchanged, and the import must name that file.
+test('the CLAUDE.md read trigger imports the project copy, which holds every must-stay block whole',()=>{
+ assert.equal(readTriggerText().split('\n').at(-1),CORE_IMPORT);
+ assert.equal(CORE_IMPORT,'@.agent-skill-chain/skills/asc/SKILL.md');
+ const copy=distributedAscSkill(Buffer.from(skill)).toString(),blocks=skillBlocks(skill);
+ for(const id of MUST_STAY){
+  const r=rules.find(x=>x.id===id),held=blocks.filter(b=>b.text.includes(r.entry));
+  assert.equal(held.length,1,id);
+  assert(copy.includes(held[0].text),`${id}: the project copy (the imported core) does not hold the whole block`);
+ }
+ // The stage table and the scope (asking for a grant has no command) are in the imported copy too.
+ for(const lead of ['| 段階 | 利用者の明示 | 範囲 |','「Issueごと」「常に許可」のどちらの許可も'])assert(copy.includes(lead),lead);
+ // A worktree's copy is excluded, so a root session holds one copy (#2179 probe: nested CLAUDE.md imports load otherwise).
+ assert(CORE_EXCLUDES.every(p=>p.endsWith(CORE_IMPORT.slice(1))));
 });

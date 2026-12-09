@@ -33,7 +33,7 @@ function fixture(t){
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
 // The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noReadTrigger:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};

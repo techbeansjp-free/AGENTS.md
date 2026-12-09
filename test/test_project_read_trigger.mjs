@@ -29,28 +29,32 @@ function fixture(t){
  return {root,work,pkg,claude:path.join(work,'CLAUDE.md')};
 }
 const text=()=>{const s=readTriggerText();assert.equal(typeof s,'string');assert(s.includes('.agent-skill-chain/skills/asc/SKILL.md'));return s;};
-const block=()=>`<!-- asc:read-trigger v1 -->\n${text()}\n<!-- /asc:read-trigger -->\n`;
+const block=()=>`<!-- asc:read-trigger v2 -->\n${text()}\n<!-- /asc:read-trigger -->\n`;
 const approve=(o)=>`${o.id}@${o.beforeSha256}:${o.blockSha256}`;
 const opts=(f)=>({packageRoot:f.pkg,registerClaudeSkill:true});
 
 test('the shipped USAGE holds the read trigger text (a heading change is caught here, not by users)',()=>{
  assert(text().startsWith('このプロジェクトでASCを使う。'));
- // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading files).
+ // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading
+ // files); #2179 (v2): that route is the fallback when the entry is not imported (a session started in a worktree).
  assert(text().includes('変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）'));
- assert(text().includes('.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる'));
+ assert(text().includes('の手順はSkill `asc`にあり、作業場所の決定と`start`から始める'));
  assert(text().includes('ASCの更新の依頼'));
  assert(text().includes('通常の質問・翻訳等はASCの対象ではない。'));
- // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence), no '@' (never read as a CLAUDE.md import),
- // and the always-on block stays within 1,000 bytes.
+ // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence) and the block stays within 1,000 bytes.
+ // #2179: the last line, and only it, is a CLAUDE.md import of the project copy of the ASC entry; the text says the
+ // imported body counts as read in this session (the edit-time hook skips its pointer then) and needs no Skill call.
  assert(!/(?:読む|読め|せよ|すること)。/.test(text()));
- assert(!text().includes('@'));
+ const lines=text().split('\n');
+ assert.equal(lines.at(-1),'@.agent-skill-chain/skills/asc/SKILL.md');
+ assert.equal(lines.filter(l=>l.includes('@')).length,1);
+ assert(text().includes('このsessionで読んだものとして扱う'));
+ assert(text().includes('取り込まれていればSkill `asc`の呼出しもSKILL.mdの読み直しも要らない'));
  assert(Buffer.byteLength(block())<=1000);
- // #2056: the review request names its procedure (a truncated Skill listing sent it to the built-in review), and the
- // reference sentence is gone (start and the edit-time hook deliver the section). The block measured in #2028
- // criterion 4 (condition T) was 682526be…79dc; this text is the one the #2056 confirmation run measures. A changed
- // text needs a new measurement first.
- assert(text().includes('変更のレビュー・指摘の是正の手順は.agent-skill-chain/skills/review-and-remediation/SKILL.md'));
- assert.equal(sha(block()),'6a423abbf162f55e7d7684bd7fd87382984c5131acbfc94a6bcc77ae88de18e0');
+ // #2056: the review request names its procedure (a truncated Skill listing sent it to the built-in review). The v2
+ // text is the one the #2179 real-Host trials measure; a changed text needs a new measurement first.
+ assert(text().includes('レビュー・指摘の是正は.agent-skill-chain/skills/review-and-remediation/SKILL.md'));
+ assert.equal(sha(block()),'f88fd490702e7fe12829c9913bfdcb0285c85e735a7a9a4b817432a6a4eea653');
 });
 
 test('the plan shows the CLAUDE.md pointer with a diff and both hashes and writes nothing; --apply --no-read-trigger declines it',t=>{
@@ -59,8 +63,8 @@ test('the plan shows the CLAUDE.md pointer with a diff and both hashes and write
  assert.equal(plan.readTrigger.default,'claude-md');
  const o=plan.readTrigger.options[0];
  assert.deepEqual([o.id,o.path,o.action,o.beforeSha256,o.blockSha256],['claude-md','CLAUDE.md','append',sha('# Project\n\nOwner rules.\n'),sha(block())]);
- assert.match(o.diff,/^--- a\/CLAUDE\.md\n\+\+\+ b\/CLAUDE\.md\n@@ -3,0 \+4,4 @@\n\+\n\+<!-- asc:read-trigger v1 -->\n\+/);
- assert(o.diff.includes(text()));
+ assert.match(o.diff,/^--- a\/CLAUDE\.md\n\+\+\+ b\/CLAUDE\.md\n@@ -3,0 \+4,5 @@\n\+\n\+<!-- asc:read-trigger v2 -->\n\+/);
+ assert(text().split('\n').every(l=>o.diff.includes(`\n+${l}\n`)));
  assert.equal(plan.readTrigger.onApply,'claude-md');
  assert.equal(fs.readFileSync(f.claude,'utf8'),'# Project\n\nOwner rules.\n','the plan writes nothing');
  assert.equal(projectAssets(f.work,{...opts(f),noReadTrigger:true}).readTrigger.onApply,null);
@@ -115,9 +119,9 @@ test('absent file, missing final newline and CRLF: existing bytes are kept, CRLF
  projectAssets(a.work,{...opts(a),apply:true,adoptReadTrigger:approve(oa)});assert.equal(fs.readFileSync(a.claude,'utf8'),block());
  const b=fixture(t);const ob=Buffer.from('# P\nlast line');fs.writeFileSync(b.claude,ob);
  const pb=projectAssets(b.work,opts(b)).readTrigger.options[0];
- assert.match(pb.diff,/-last line\n\\ No newline at end of file\n\+last line\n\+\n\+<!-- asc:read-trigger v1 -->/);
+ assert.match(pb.diff,/-last line\n\\ No newline at end of file\n\+last line\n\+\n\+<!-- asc:read-trigger v2 -->/);
  projectAssets(b.work,{...opts(b),apply:true,adoptReadTrigger:approve(pb)});
- const ab=fs.readFileSync(b.claude);assert(ab.subarray(0,ob.length).equals(ob));assert(ab.toString().startsWith('# P\nlast line\n\n<!-- asc:read-trigger v1 -->'));
+ const ab=fs.readFileSync(b.claude);assert(ab.subarray(0,ob.length).equals(ob));assert(ab.toString().startsWith('# P\nlast line\n\n<!-- asc:read-trigger v2 -->'));
  const c=fixture(t);const oc=Buffer.from('# P\r\nrule\r\n');fs.writeFileSync(c.claude,oc);
  const pc=projectAssets(c.work,opts(c)).readTrigger.options[0];assert.match(pc.diff,/CRLF/);assert.equal(pc.blockSha256,sha(block()));
  projectAssets(c.work,{...opts(c),apply:true,adoptReadTrigger:approve(pc)});
@@ -220,7 +224,8 @@ test('uninstall keeps the adopted CLAUDE.md and lists it as retained',t=>{
  projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:approve(o)});
  const before=fs.readFileSync(f.claude);
  const plan=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
- assert.deepEqual(plan.retained.map(r=>[r.path,r.kind]),[['CLAUDE.md','read-trigger']]);assert(!plan.changes.some(c=>c.path==='CLAUDE.md'));
+ // #2179: the claudeMdExcludes patterns added with the v2 block stay with it.
+ assert.deepEqual(plan.retained.map(r=>[r.path,r.kind]),[['CLAUDE.md','read-trigger'],['.claude/settings.json','claude-md-excludes']]);assert(!plan.changes.some(c=>c.path==='CLAUDE.md'));
  assert.equal(uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);assert.deepEqual(fs.readFileSync(f.claude),before);
 });
 

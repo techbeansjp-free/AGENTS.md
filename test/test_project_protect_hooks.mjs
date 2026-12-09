@@ -32,7 +32,7 @@ function fixture(t){
 }
 // Only the two protection hooks: the other settings hooks have their own tests (the delegation stop hook below). The
 // notification is opt-in (--notify-hook); these tests opt in, and the default is tested on its own below.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,notifyHook:!extra.noNotifyHook,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noReadTrigger:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noDelegationStopHook:true,notifyHook:!extra.noNotifyHook,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};

@@ -21,7 +21,7 @@ Claude Codeを登録すると、`--apply`は次も既定で加える（hookは`.
 | `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compactionと`/clear`の後に現在地を、起動時は委任の起票の行だけを示す | `--no-resume-hook` |
 | `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力をモデルへ送る前に止める。完全ではない。本物の値を貼ったら発行し直す | `--no-secret-guard-hook` |
 | `delegation-stop` | `Stop` | 委任の記録が許可した起票を利用者に委ねて終える応答を、一度だけ止める | `--no-delegation-stop-hook` |
-| ASCを読む契機 | `CLAUDE.md`の末尾の区切り付きの塊 | 該当する依頼でSkill本文を読ませる | `--no-read-trigger` |
+| ASCを読む契機 | `CLAUDE.md`末尾の塊と`claudeMdExcludes` | 入口の本文を取り込み毎sessionに届ける（約23 KB） | `--no-read-trigger` |
 
 一部を止めるには`env`（個人だけなら`.claude/settings.local.json`）に置く。`ASC_EXTERNAL_CHANGE_ASK=0`（外部変更の確認）、`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`（応答の停止）、`ASC_NOTIFY=0`（通知）で外せる。案内と再帰削除の判定は残る。別セッション・独立レビューの起動の拒否は既定で無効（`ASC_SESSION_NAMING_DENY=1`・`ASC_REVIEW_WAIT=1`で有効）。
 
