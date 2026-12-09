@@ -79,7 +79,7 @@ const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.som
 // the work need.
 const writes=(paths,texts=[])=>texts.some(t=>t!=='commit')||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
 const commits=(paths,texts=[])=>texts.includes('commit');
-// #2179: a section with leads is given as those blocks only (blockText, verbatim, in the order of the file); the blocks
+// #2179: a section with leads is given as those blocks only (blockText, in the order of the file; the text given drops the blank lines between blocks); the blocks
 // left out come at their own operation (STEP_SECTIONS of src/merge-guard.mjs) or are named in rest. A block with its own
 // heading is taken from that section of the file. The edit-context hook gave about 13 KB per bench trial before.
 // The Docker paragraph stays with the first change (review M1 on #2179): its rules (-p, labels, --rm) hold before the
@@ -169,7 +169,8 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  }
  return path.join(root,relative);
 }
-// {source, text, parts} of the section, or null when the reference or the heading is missing or the text is over the
+// {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
+// already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of
 // skills/asc/SKILL.md. section.leads (#2179): only those blocks (a string: of section.heading; {heading, lead}: of that
 // section), joined by a blank line; parts holds each block (a full read of the file holds each, not the joined text). A
