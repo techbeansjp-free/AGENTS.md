@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -100,7 +100,7 @@ const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.strin
 test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
- const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout).path,'light');
+ const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout.slice(cli1.stdout.indexOf('\n'))).path,'light');
 }));
 
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
@@ -340,3 +340,25 @@ test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabl
  r.put('HANDOFF.md','note\n');
  assert.equal(riskCheck(r.dir,'main').path,'normal');assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
 }));
+
+test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.equal(p.stderr,'');assert.doesNotMatch(p.stdout,/NOISE/);
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
+}));
+
+test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
+ const l=p.stdout.split('\n')[0];assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);
+ assert.equal(JSON.parse(p.stdout.slice(p.stdout.indexOf('\n'))).path,'normal');
+}));
+
+test('risk-check: a failing testCommand names its log, and a multi-line reason stays on one verdict line (#2179)',()=>{
+ withRepo(enable({enabled:true,testCommand:['node','-e',"console.error('BOOM');process.exit(3)"]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+  const o=riskCheck(r.dir,'main');assert(has(o,/testCommand failed \(exit 3\); log: /));assert.match(fs.readFileSync(o.testLog,'utf8'),/BOOM/);
+  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal — .*exit 3/);
+  fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
+ });
+ const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
+});

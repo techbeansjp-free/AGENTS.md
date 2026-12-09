@@ -1,6 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
@@ -216,8 +217,12 @@ export function riskCheck(worktree,base){
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
   if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
-   const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});
-   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`})`);
+   // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
+   // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
+   const logDir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
+   let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
+   out.testLog=logFile;
+   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
    else{
     const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
     if(!h.ok||!s.ok||h.out.trim()!==out.head||s.out.trim())out.reasons.push('testCommand changed the worktree; review, commit and run risk-check again');
@@ -227,6 +232,13 @@ export function riskCheck(worktree,base){
  out.path=out.reasons.length?'normal':'light';
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
+}
+
+/** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
+export function verdictLine(r){
+ if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。JSONは2行目以降。`;
+ return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
 }
 
 // #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed
