@@ -2,6 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
 import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
+import {createdView} from '../src/worktree-execution.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage,WORKTREES_EXCLUDE_LINE} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -130,7 +131,7 @@ test('normal work entry requires a linked worktree; independent clone is explici
 
 test('standard worktree creation preserves source edits and never repurposes branches',t=>{
  const f=fixture(t),head=f.git('rev-parse','HEAD');fs.writeFileSync(path.join(f.source,'AGENTS.md'),'owner edit');
- const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'})); assert.equal(created.indexStat,'refreshed');assert.equal(created.worktreesExclude,'added');
+ const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'})); assert.equal(created.indexStat,undefined,'refreshed as expected: not printed (#2179)');assert.equal(created.worktreesExclude,'added');
  assert.equal(created.branch,'fix/42-account-api');assert.match(path.basename(created.repo),/^\d{8}_\d{6}-42-account-api$/);assert.equal(fs.readFileSync(path.join(f.source,'AGENTS.md'),'utf8'),'owner edit');assert.equal(fs.readFileSync(path.join(created.repo,'AGENTS.md'),'utf8'),'Owner instructions');
  assert.throws(()=>createWorktree(f.source,{issue:42,type:'fix',slug:'account-api',base:head}),/already exists/);
  assert.throws(()=>createWorktree(f.source,{issue:42,slug:'..',base:head}),/slug/);
@@ -140,7 +141,15 @@ test('standard worktree creation preserves source edits and never repurposes bra
 test('worktree-create returns the start of the new worktree, with --path (#2116: one call)',t=>{
  const f=fixture(t),head=f.git('rev-parse','HEAD'),cli=path.resolve('bin/asc-v05.mjs');
  const created=JSON.parse(execFileSync(process.execPath,[cli,'worktree-create',f.source,'43','fix','one-call',head,'--path','src/a.mjs'],{encoding:'utf8'}));
- assert.equal(created.start.repo,created.repo);assert.equal(created.start.head,f.git('rev-parse','HEAD'));assert.deepEqual(created.start.context.paths,['src/a.mjs']);
+ assert.equal(created.base,f.git('rev-parse','HEAD'));assert.deepEqual(created.start.context.paths,['src/a.mjs']);
+ // #2179: one JSON line of what the model acts on; start's own echo and package fields are left out (start prints them).
+ const raw=execFileSync(process.execPath,[cli,'worktree-create',f.source,'45','fix','one-line',head],{encoding:'utf8'});
+ assert.equal(raw.trimEnd().split('\n').length,1);const one=JSON.parse(raw);
+ for(const k of ['issue','slug','indexStat'])assert.equal(one[k],undefined,k);
+ for(const k of ['schema','repo','head','execution','snapshot','providerLaunch','skill','obligations','verified'])assert.equal(one.start[k],undefined,`start.${k}`);
+ const c=one.start.context;assert.equal('paths' in c,false,'no empty paths');assert(c.references.length>0&&/does not grant permissions/.test(c.authority),'the authority line with the selected rules');
+ assert.equal('authority' in createdView({repo:'/r',branch:'b',base:'x'},{context:{references:[],digest:'d',notices:[]}},null).start.context,false,'no authority without a selected rule');
+ assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
  assert.equal(f.git('branch','--list','fix/44-bad-flag').trim(),'');

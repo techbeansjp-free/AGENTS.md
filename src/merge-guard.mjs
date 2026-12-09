@@ -21,7 +21,7 @@
  *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off. */
 import {lex,ascCommandAt} from './bash-writes.mjs';
 import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
-import {guidanceOf} from './guidance-section.mjs';
+import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -180,4 +180,30 @@ export function reviewLaunchGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
  return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
+}
+
+// --- #2179: the blocks of the change sections that only one kind of command needs (guidance only) ---
+// The edit-context hook gives 実装と検証の実行 and テストを足すとき without these blocks (SECTIONS leads of
+// src/guidance-section.mjs); each comes once per session (or subagent) with the result of the first such command:
+// a docker or docker-compose command, the ASC CLI's worktree-verify, and a look at CI (gh pr checks, gh run).
+// ASC_STEP_GUIDANCE=0 (or off, false, no) turns it off.
+const dockerCall=cw=>cw.length>0&&['docker','docker-compose','podman'].includes(base(cw[0]))&&!cw.slice(1).some(a=>HELP(a));
+const verifyCall=cw=>{const k=ascCommandAt(cw);return k>=0&&cw[k]==='worktree-verify'&&!cw.slice(k+1).some(HELP);};
+function ciCall(cw){
+ if(!cw.length||base(cw[0])!=='gh'||cw.some(HELP))return false;
+ const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ return pos[0]==='pr'&&pos[1]==='checks'||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
+}
+export const STEP_SECTIONS=[
+ {id:'step-docker',heading:'実装と検証の実行',lead:'検証でDockerを使う場合は',file:IMPLEMENTATION,once:true,call:dockerCall,hint:/\b(?:docker|docker-compose|podman)\b/,moment:'Dockerの命令'},
+ {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:verifyCall,hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
+ {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run)\b/,moment:'CIの確認（`gh pr checks`・`gh run`）'},
+];
+/** The step blocks for a Bash command holding their command, or ''. A block already given in this session (options.once)
+ * is not given again; checked only after the cheap text hint. */
+export function stepGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||switchedOff((options.env??process.env).ASC_STEP_GUIDANCE))return '';
+ const hit=STEP_SECTIONS.filter(s=>s.hint.test(command)&&anyCommand(command,s.call));
+ return hit.map(s=>give([s],`${s.moment}の結果と一緒`,options)).filter(Boolean).join('\n\n');
 }
