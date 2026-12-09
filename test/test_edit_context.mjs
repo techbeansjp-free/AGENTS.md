@@ -704,3 +704,37 @@ test('(C5) the project facts are probed once per session and subagent, then read
  // The text of a commit does not probe.
  const before=calls;editContext({session_id:'f3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x'}},{stateDir,probe});assert.equal(calls,before);
 });
+
+// #2179 (C5, CodeRabbit on #2226): what could not be looked at is unknown (given), never "none"; a cached "none" does not outlive
+// an edit that writes a Docker or workspace file; the logs words allow spaces around the dot.
+test('(C5) unknown is not none: unexplored directories, oversized package.json or Makefile, and a spaced console . log',t=>{
+ const base=tempDir('asc-c5-unknown-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
+ const sections=(cwd,sid)=>editContext({session_id:sid,cwd,tool_name:'Write',tool_input:{file_path:path.join(cwd,'src/a.mjs'),content:'x'}},{stateDir:path.join(base,'state-'+sid)}).sections;
+ const many={};for(let i=0;i<61;i++)many[`d${String(i).padStart(2,'0')}/x.txt`]='';
+ assert(sections(make('many',many),'u1').includes('impl-docker'),'more than 60 directories: not all looked at');
+ assert(!sections(make('few',{'a/x.txt':''}),'u2').includes('impl-docker'),'all looked at: none');
+ const big=JSON.stringify({scripts:{x:'y'.repeat(300000)}});
+ const bigPkg=sections(make('big',{'package.json':big}),'u3');
+ assert(bigPkg.includes('impl-docker')&&bigPkg.includes('impl-workspace'),'package.json too large: both unknown');
+ assert(sections(make('bigm',{'Makefile':'x'.repeat(300000)}),'u4').includes('impl-docker'),'Makefile too large');
+ const found=sections(make('foundbig',{'Dockerfile':'','package.json':big}),'u5');
+ assert(found.includes('impl-docker'));
+ if(process.getuid?.()!==0){const d=make('locked',{'a/x.txt':'','b/Dockerfile':''});fs.chmodSync(path.join(d,'a'),0);let got;try{got=sections(d,'u6');}finally{fs.chmodSync(path.join(d,'a'),0o755);}assert(got.includes('impl-docker'),'an unreadable directory');}
+ // A cached none is replaced by an edit that writes a relevant file.
+ const {stateDir,probe}=state(t);
+ const w=(sid,file,content='x')=>editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`,content}},{stateDir,probe});
+ assert.deepEqual(w('i1','src/a.mjs').sections,['precheck','implementation']);
+ assert(w('i1','pnpm-workspace.yaml','packages: []').sections.includes('impl-workspace'),'the edit that writes it');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).find(f=>f.endsWith('.facts'))),'utf8')).workspace,true,'the cache now says found');
+ assert(w('i2','src/a.mjs').sections&&true);
+ w('i2','Dockerfile','FROM node');w('i2','package.json','{"workspaces":["a"]}');
+ const facts=JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts')).map(f=>f).find(f=>JSON.parse(fs.readFileSync(path.join(stateDir,f),'utf8')).docker===true)),'utf8'));
+ assert.equal(facts.docker,true);
+ // An ordinary edit keeps the cache.
+ assert.equal(w('i3','src/a.mjs').sections.includes('impl-docker'),false);
+ // The logs words with spaces or a line break around the dot, and an edit that is not about logs.
+ const logs=(sid,content)=>(editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content}},{stateDir,probe}).sections??[]).includes('impl-logs');
+ assert(logs('l1','console.log(1)'));assert(logs('l2','console . log(1)'));assert(logs('l3','console\n  .log(1)'));assert(logs('l4','log . info(1)'));
+ assert.equal(logs('l5','export const a=1;'),false);
+});

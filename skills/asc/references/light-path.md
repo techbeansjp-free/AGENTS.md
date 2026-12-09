@@ -10,7 +10,7 @@
 node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <base>
 ```
 
-- 標準出力の1行目が判定（`ASC risk-check: path=light head=<短縮HEAD> digest=<digest> — …`、`path=normal — …`、未commitなら`uncommitted changes (N) — commit them, then run risk-check again; this result is not the decision`）で、light pathなら標準出力はこの1行だけで、PRの1行に要る`head`・`digest`が分かる（全結果のJSONは一時directoryのfileに書き、そのpathを1行目の末尾に示す。`testLog`もそこにある）。light以外はJSONが2行目以降である。`testCommand`のlogは端末へ出さず、一時directoryのfileに書き、そのpathを`testLog`に示す（一時directoryはrisk-checkでは消さない。OSの一時領域の掃除に任せる。worktreeの中を指す`TMPDIR`は使えない。未追跡fileとして`normal`になる）。
+- 標準出力の1行目が判定（`ASC risk-check: path=light head=<短縮HEAD> digest=<digest> — …`、`path=normal — …`、未commitなら`uncommitted changes (N) — commit them, then run risk-check again; this result is not the decision`）で、light pathで全結果のJSONを一時directoryのfileに保存できたときは、標準出力はこの1行だけで、PRの1行に要る`head`・`digest`が分かる（そのpathを1行目の末尾に示す。`testLog`もそこにある）。保存できなかったときは、1行目の末尾が「JSONは2行目以降。」になり、JSONが2行目に出る。light以外もJSONが2行目以降である。`testCommand`のlogは端末へ出さず、一時directoryのfileに書き、そのpathを`testLog`に示す（一時directoryはrisk-checkでは消さない。OSの一時領域の掃除に任せる。worktreeの中を指す`TMPDIR`は使えない。未追跡fileとして`normal`になる）。
 - `path`が`light`ならexit 0、`normal`ならexit 2で、`reasons`に理由が並ぶ。
 - `--base`には、PRのマージ先と同じbranchを、最新に更新してから指定する。
 - 未commit・未追跡の変更があると`normal`になる。commitしてから実行する。subdirectoryから実行しても、repositoryのtopで判定する。
