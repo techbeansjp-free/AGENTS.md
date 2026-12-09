@@ -149,6 +149,7 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  for(const k of ['schema','repo','head','execution','snapshot','providerLaunch','skill','obligations','verified'])assert.equal(one.start[k],undefined,`start.${k}`);
  const c=one.start.context;assert.equal('paths' in c,false,'no empty paths');assert(c.references.length>0&&/does not grant permissions/.test(c.authority),'the authority line with the selected rules');
  assert.equal('authority' in createdView({repo:'/r',branch:'b',base:'x'},{context:{references:[],digest:'d',notices:[]}},null).start.context,false,'no authority without a selected rule');
+ const failed=createdView({repo:'/r',branch:'b',base:'x'},{error:'boom'},null);assert.deepEqual(failed.start,{error:'boom'});assert.match(failed.notice,/startは失敗した/);assert.doesNotMatch(failed.notice,/startは実行済み/);assert.equal('next' in failed,false);
  assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);

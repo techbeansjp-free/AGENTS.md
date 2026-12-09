@@ -82,6 +82,8 @@ const commits=(paths,texts=[])=>texts.includes('commit');
 // #2179: a section with leads is given as those blocks only (blockText, verbatim, in the order of the file); the blocks
 // left out come at their own operation (STEP_SECTIONS of src/merge-guard.mjs) or are named in rest. A block with its own
 // heading is taken from that section of the file. The edit-context hook gave about 13 KB per bench trial before.
+// The Docker paragraph stays with the first change (review M1 on #2179): its rules (-p, labels, --rm) hold before the
+// first docker command, and Docker run by an npm script or make has no command of its own to give it at.
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
@@ -89,9 +91,9 @@ export const SECTIONS=[
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
- // Docker and worktree-verify come with their own commands.
- {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に','ログ・metric・alertを','ビルド・テストにsnapshot'],
-  rest:'Dockerと`worktree-verify`の段落はその命令の結果と一緒に届く',match:changesCode},
+ // worktree-verify comes with its own command (the paragraph is about its result).
+ {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に','検証でDockerを使う場合は','ログ・metric・alertを','ビルド・テストにsnapshot'],
+  rest:'`worktree-verify`の段落はその命令の結果と一緒に届く',match:changesCode},
  {id:'writing',heading:'人に読ませる文章を書く',file:WRITING,writing:true,match:writes},
  {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
  {id:'writing-review',heading:'文章を推敲し、場面に合わせる',file:WRITING,writing:true,match:writes},
@@ -102,7 +104,9 @@ export const SECTIONS=[
    {heading:'事実と意見を分け、短い文で書く',lead:'確認した事実は言い切る'},{heading:'事実と意見を分け、短い文で書く',lead:'推測や判断は、そうとわかる形で書く'},{heading:'事実と意見を分け、短い文で書く',lead:'未確認の点、未実施の作業'},
    {heading:'事実と意見を分け、短い文で書く',lead:'一文は短く、一文に一つの内容。'},
    {heading:'文章を推敲し、場面に合わせる',lead:'作業完了の報告：'},{heading:'文章を推敲し、場面に合わせる',lead:'commit message：'},
-   {heading:'文章を推敲し、場面に合わせる',lead:'commit messageとPR本文で、Issueを閉じるkeyword'}],
+   {heading:'文章を推敲し、場面に合わせる',lead:'commit messageとPR本文で、Issueを閉じるkeyword'},
+   // The reports a session may end with besides the report of the work (review M2 on #2179).
+   {heading:'文章を推敲し、場面に合わせる',lead:'原因調査：'},{heading:'文章を推敲し、場面に合わせる',lead:'調査・比較・ベンチマークの報告：'}],
   label:`${WRITING}#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く`},
 ];
 // The ids of the whole writing sections (a brief is not needed once they are given or come in the same call).

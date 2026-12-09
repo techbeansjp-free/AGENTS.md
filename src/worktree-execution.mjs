@@ -138,6 +138,8 @@ export function verifyWorktree(directory,base,ownerFile){
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
 export const CREATED_NOTICE='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えるまで再実行しない）。';
+// When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
+export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
 export function createdView(created,start,next){
  const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;
@@ -151,5 +153,5 @@ export function createdView(created,start,next){
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
   ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
-  notice:CREATED_NOTICE,...(next?{next}:{}),start:view};
+  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,...(next?{next}:{}),start:view};
 }

@@ -185,19 +185,19 @@ export function reviewLaunchGuidance(input,options={}){
 // --- #2179: the blocks of the change sections that only one kind of command needs (guidance only) ---
 // The edit-context hook gives 実装と検証の実行 and テストを足すとき without these blocks (SECTIONS leads of
 // src/guidance-section.mjs); each comes once per session (or subagent) with the result of the first such command:
-// a docker or docker-compose command, the ASC CLI's worktree-verify, and a look at CI (gh pr checks, gh run).
+// the ASC CLI's worktree-verify (the paragraph is about its result), and a look at CI: gh pr checks, gh run, gh pr view
+// asking for statusCheckRollup, and the ASC CLI's merge-check (it reads the required checks).
 // ASC_STEP_GUIDANCE=0 (or off, false, no) turns it off.
-const dockerCall=cw=>cw.length>0&&['docker','docker-compose','podman'].includes(base(cw[0]))&&!cw.slice(1).some(a=>HELP(a));
-const verifyCall=cw=>{const k=ascCommandAt(cw);return k>=0&&cw[k]==='worktree-verify'&&!cw.slice(k+1).some(HELP);};
+const ascCall=name=>cw=>{const k=ascCommandAt(cw);return k>=0&&cw[k]===name&&!cw.slice(k+1).some(HELP);};
 function ciCall(cw){
+ if(ascCall('merge-check')(cw))return true;
  if(!cw.length||base(cw[0])!=='gh'||cw.some(HELP))return false;
  const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
- return pos[0]==='pr'&&pos[1]==='checks'||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
+ return pos[0]==='pr'&&(pos[1]==='checks'||pos[1]==='view'&&cw.some(a=>/statusCheckRollup/.test(a)))||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
 }
 export const STEP_SECTIONS=[
- {id:'step-docker',heading:'実装と検証の実行',lead:'検証でDockerを使う場合は',file:IMPLEMENTATION,once:true,call:dockerCall,hint:/\b(?:docker|docker-compose|podman)\b/,moment:'Dockerの命令'},
- {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:verifyCall,hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
- {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run)\b/,moment:'CIの確認（`gh pr checks`・`gh run`）'},
+ {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:ascCall('worktree-verify'),hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
+ {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/,moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
 ];
 /** The step blocks for a Bash command holding their command, or ''. A block already given in this session (options.once)
  * is not given again; checked only after the cheap text hint. */

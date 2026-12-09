@@ -29,13 +29,13 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
  const c=ctx(code.output),cc=c.additionalContext,impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
- // #2179: the general section without the Docker and worktree-verify paragraphs (they come with their commands).
+ // #2179: the general section without the worktree-verify paragraph (it comes with its command); Docker stays (review M1).
  const general=sectionText(impl,'実装と検証の実行').split('\n\n');
- for(const p of general)assert.equal(cc.includes(p),!/^(?:検証でDockerを使う場合は|任意の `worktree-verify)/.test(p),p.slice(0,20));
+ for(const p of general)assert.equal(cc.includes(p),!/^任意の `worktree-verify/.test(p),p.slice(0,20));
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
  assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
- assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。Dockerと`worktree-verify`の段落はその命令の結果と一緒に届く）。編集するpath src\/a\.mjs/);
+ assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`の段落はその命令の結果と一緒に届く）。編集するpath src\/a\.mjs/);
  const fc=ctx(first.output).additionalContext;
  assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
@@ -424,12 +424,12 @@ test('a code-only session gets no writing rules; its first commit gets the brief
  assert.match(text,/ASCの案内（skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く。commit messageを書く操作に当てはまる節。/);
  const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
  // The blocks of the brief, verbatim; the rest of the three sections is not in it.
- for(const b of ['利用者が使っている言語で書く。','- 確認した事実は言い切る','- 推測や判断は、そうとわかる形で書く','- 未確認の点、未実施の作業','- 一文は短く、一文に一つの内容。','- 作業完了の報告：','- commit message：','- commit messageとPR本文で、Issueを閉じるkeyword']){
+ for(const b of ['利用者が使っている言語で書く。','- 確認した事実は言い切る','- 推測や判断は、そうとわかる形で書く','- 未確認の点、未実施の作業','- 一文は短く、一文に一つの内容。','- 作業完了の報告：','- commit message：','- commit messageとPR本文で、Issueを閉じるkeyword','- 原因調査：','- 調査・比較・ベンチマークの報告：']){
   const line=skill.split('\n').find(l=>l.startsWith(b));assert(line&&text.includes(line),b);
  }
  for(const b of ['木下是雄','### 書く前に決める','- PR本文：','- README：','### 推敲'])assert(!text.includes(b),b);
- // The measured amount given once (bytes of additionalContext): the brief stays under 2 KB (the three sections are 6.9 KB).
- assert(Buffer.byteLength(text)<2000,`${Buffer.byteLength(text)} B`);
+ // The measured amount given once (bytes of additionalContext): the brief stays under 2.2 KB (the three sections are 6.9 KB).
+ assert(Buffer.byteLength(text)<2200,`${Buffer.byteLength(text)} B`);
  const pr=run('Bash',{command:'gh pr create -t t -b b'});
  assert.deepEqual(pr.sections,WRITING_IDS,'a PR after the commit: the whole sections');
  const prText=ctx(pr.output).additionalContext;
