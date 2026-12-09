@@ -516,6 +516,23 @@ test('after compaction or /clear the once-per-session sections are given again; 
  }
 });
 
+// #2179 (follow-up): the hook gives テストを足すとき compact (no blank line between the intro and its list), but the
+// already-read match uses the blocks as written in the file, so a full read of the file counts and a cut one does not.
+test('テストを足すとき read whole is not given again; a read cut inside its paragraph gives it',t=>{
+ const opts=state(t),impl=fs.readFileSync(path.join(root,IMPLEMENTATION),'utf8');
+ const transcript=(name,text)=>{const file=path.join(opts.dir,name);fs.writeFileSync(file,JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'t',content:text}]}})+'\n');return file;};
+ const edit=(sid,file)=>editContext({session_id:sid,transcript_path:file,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/test/a.test.mjs'},},opts);
+ const g=guidanceOf(SECTIONS.find(s=>s.id==='test'));
+ assert(g&&!g.text.includes('\n\n-'),'the delivered text is compact');
+ assert(!impl.includes(g.text),'and is not verbatim in the file');
+ const full=edit('t1',transcript('t-full.jsonl',impl));
+ assert(!(full.sections??[]).includes('test'),'a full read of implementation.md: not given again');
+ assert(full.read.includes('test'));
+ const cutAt=impl.indexOf('もっと下の層')+5;
+ const cut=edit('t2',transcript('t-cut.jsonl',impl.slice(0,cutAt)));
+ assert((cut.sections??[]).includes('test'),'a read that stops mid-paragraph: given');
+});
+
 // #2179: a section the model already read whole in this session (the session's transcript, transcript_path) is not
 // given again; everything else (a cut read, a subagent, a compaction, an unusable transcript) gives it as before.
 test('a section read whole in this session is not given again; a cut read, a subagent, a compaction or an unusable transcript gives it',t=>{

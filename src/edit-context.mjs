@@ -228,7 +228,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(!found.length)return {output:'',section:null};
  // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
  const read=alreadyRead(input,{stateDir});
- const seen=found.filter(({g})=>{try{return g.parts.every(t=>read(t));}catch{return false;}});
+ const seen=found.filter(({g})=>{try{return (g.matches??g.parts).every(t=>read(t));}catch{return false;}});
  if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const given=found.filter(x=>!seen.includes(x));
  if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};

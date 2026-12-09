@@ -189,6 +189,12 @@ test('the submission and review sections are whole blocks under the cap',()=>{
  assert.equal(blockText(fenced,'intro'),'intro:\n```sh\n- not an item\n\nlead x\n```');
  assert.equal(blockText(fenced,'lead x'),null);assert.equal(blockText(fenced,'next'),'next');
  assert.equal(blockText('a\n\n```\nopen','a'),null);
+ // verbatim: the source lines as written (blank lines, indent, fences kept), always a part of the text.
+ const vmd='intro\n\n- x\n\n  more\n- y\n\nlast\n\n```sh\na\n\nb\n```\nafter';
+ for(const lead of ['intro','x','last','after'])assert(vmd.includes(blockText(vmd,lead,{verbatim:true})),lead);
+ assert.equal(blockText(vmd,'intro',{verbatim:true}),'intro\n\n- x\n\n  more\n- y');
+ assert.equal(blockText(vmd,'last',{verbatim:true}),'last\n\n```sh\na\n\nb\n```');
+ assert.equal(blockText('a\n\n```\nopen','a',{verbatim:true}),null);
  // A fence closes only on a line of the same character, at least as long, with nothing after it.
  assert.equal(blockText('intro:\n\n````md\n```js\nx\n```\n````\n\nnext','intro'),'intro:\n````md\n```js\nx\n```\n````');
  assert.equal(blockText('intro:\n\n~~~\n```\n~~~~~\n\nnext','intro'),'intro:\n~~~\n```\n~~~~~');

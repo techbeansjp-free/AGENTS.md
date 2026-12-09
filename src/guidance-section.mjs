@@ -79,7 +79,7 @@ const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.som
 // the work need.
 const writes=(paths,texts=[])=>texts.some(t=>t!=='commit')||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
 const commits=(paths,texts=[])=>texts.includes('commit');
-// #2179: a section with leads is given as those blocks only (blockText, verbatim, in the order of the file); the blocks
+// #2179: a section with leads is given as those blocks only (blockText, in the order of the file; the text given drops the blank lines between blocks); the blocks
 // left out come at their own operation (STEP_SECTIONS of src/merge-guard.mjs) or are named in rest. A block with its own
 // heading is taken from that section of the file. The edit-context hook gave about 13 KB per bench trial before.
 // The Docker paragraph stays with the first change (review M1 on #2179): its rules (-p, labels, --rm) hold before the
@@ -134,17 +134,17 @@ const indentOf=l=>l.length-l.trimStart().length;
 // blocks right after it (after blank lines: "依頼文には次を含める。" and its items). Code blocks are kept whole (blank
 // lines and list-like lines inside a fence are code) and are never a lead. A lead that begins no block, or more than
 // one, or text that ends inside an open fence, gives null: the rule's text is given whole or not at all.
-export function blockText(text,lead){
- const blocks=[];let cur=null,fence=null;
- for(const line of text.split('\n')){
-  if(fence){cur.lines.push(line);if(closes(line,fence)){fence=null;cur=null;}continue;}
+export function blockText(text,lead,{verbatim=false}={}){
+ const blocks=[],src=text.split('\n');let cur=null,fence=null;
+ for(const [n,line] of src.entries()){
+  if(fence){cur.lines.push(line);cur.end=n;if(closes(line,fence)){fence=null;cur=null;}continue;}
   if(!line.trim()){cur=null;continue;}
   const indent=indentOf(line),open=FENCE.exec(line);
-  if(open){fence=open[1];cur={kind:'code',indent,lines:[line]};blocks.push(cur);continue;}
-  if(LIST_ITEM.test(line)){cur={kind:'item',indent,lines:[line]};blocks.push(cur);continue;}
-  if(cur){cur.lines.push(line);continue;}
+  if(open){fence=open[1];cur={kind:'code',indent,lines:[line],start:n,end:n};blocks.push(cur);continue;}
+  if(LIST_ITEM.test(line)){cur={kind:'item',indent,lines:[line],start:n,end:n};blocks.push(cur);continue;}
+  if(cur){cur.lines.push(line);cur.end=n;continue;}
   // Indented text after a blank line continues the item above it (or is an indented code block).
-  cur={kind:indent>0?'more':'para',indent,lines:[line]};blocks.push(cur);
+  cur={kind:indent>0?'more':'para',indent,lines:[line],start:n,end:n};blocks.push(cur);
  }
  if(fence)return null;
  const at=blocks.map((b,i)=>b.kind!=='code'&&b.lines[0].replace(LIST_ITEM,'').trimStart().startsWith(lead)?i:-1).filter(i=>i>=0);
@@ -152,6 +152,8 @@ export function blockText(text,lead){
  const first=blocks[at[0]],d=first.indent,out=[first];
  const belongs=b=>b.indent>d||first.kind==='para'&&(b.kind==='item'||b.kind==='code');
  for(let i=at[0]+1;blocks[i]&&belongs(blocks[i]);i++)out.push(blocks[i]);
+ // verbatim: the source lines from the first block to the last, blank lines kept (what a full read of the file holds).
+ if(verbatim)return src.slice(first.start,out[out.length-1].end+1).join('\n');
  // Joined without the blank lines between blocks (an indented paragraph keeps one, so it stays a paragraph); dedented
  // by the first block's indent.
  return out.map((b,i)=>(i&&b.kind==='more'?'\n':'')+b.lines.map(l=>l.slice(Math.min(d,indentOf(l)))).join('\n')).join('\n');
@@ -167,7 +169,8 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  }
  return path.join(root,relative);
 }
-// {source, text, parts} of the section, or null when the reference or the heading is missing or the text is over the
+// {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
+// already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of
 // skills/asc/SKILL.md. section.leads (#2179): only those blocks (a string: of section.heading; {heading, lead}: of that
 // section), joined by a blank line; parts holds each block (a full read of the file holds each, not the joined text). A
@@ -179,9 +182,11 @@ export function guidanceOf(section,packageRoot=defaultPackageRoot()){
   const parts=section.leads.map(l=>typeof l==='string'?{heading:section.heading,lead:l}:l).map(({heading,lead})=>{const w=sectionText(markdown,heading);return w?blockText(w,lead):null;});
   if(!parts.length||parts.some(p=>!p))return null;
   const text=parts.join('\n\n');
+  // What the already-read match uses (#2179): each block as written in the file, blank lines kept; text is compact.
+  const matches=section.leads.map(l=>typeof l==='string'?{heading:section.heading,lead:l}:l).map(({heading,lead})=>blockText(sectionText(markdown,heading),lead,{verbatim:true}));
   if(Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
   const headings=[...new Set(section.leads.map(l=>typeof l==='string'?section.heading:l.heading))];
-  return {source:section.label??`${file}#${headings.join('・#')}（要点。${section.rest??'全文はその節'}）`,text,parts};
+  return {source:section.label??`${file}#${headings.join('・#')}（要点。${section.rest??'全文はその節'}）`,text,parts,matches};
  }
  const whole=sectionText(markdown,section.heading);
  const text=whole&&section.lead?blockText(whole,section.lead):whole;
