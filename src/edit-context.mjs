@@ -205,7 +205,10 @@ export function editAuthzWord(input,paths){
 // directories down, for Docker), null when the project cannot be read (the paragraph is then given: fail-open).
 // text: the edit's own text (the edit tool's input, or the Bash command), null when it cannot be read.
 const DOCKER_ENTRY=/^(?:Dockerfile(?:\..*)?|.*\.Dockerfile|\.?dockerignore|\.devcontainer(?:\.json)?|(?:docker-)?compose(?:\..+)?\.ya?ml)$/i;
-const WORKSPACE_ENTRY=/^(?:pnpm-workspace\.yaml|lerna\.json|nx\.json|rush\.json|go\.work|turbo\.json)$/;
+const WORKSPACE_ENTRY=/^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|lerna\.json|nx\.json|rush\.json|go\.work|turbo\.json)$/;
+const SMALL=262144;
+// A file of the project read for a word (package.json scripts and a Makefile run Docker without a file of their own), at most SMALL bytes; unreadable or larger gives null.
+const readSmall=file=>{const st=fs.statSync(file);return st.isFile()&&st.size<=SMALL?fs.readFileSync(file,'utf8'):null;};
 const SKIP_DIR=/^(?:node_modules|\.git|\.worktrees|\.agent-skill-chain|\.claude|\.agents|\.codex|dist|build|vendor)$/;
 function projectFacts(cwd){
  if(typeof cwd!=='string'||!path.isAbsolute(cwd))return {docker:null,workspace:null};
@@ -221,12 +224,19 @@ function projectFacts(cwd){
    return depth>0&&items.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name)).slice(0,60).some(e=>scan(path.join(dir,e.name),depth-1));
   };
   if(!docker)docker=entries.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name)).slice(0,60).some(e=>scan(path.join(root,e.name),1));
-  if(!workspace&&entries.some(e=>e.name==='package.json')){
-   const file=path.join(root,'package.json');
-   if(fs.statSync(file).size>262144)return {docker,workspace:null};
-   workspace=!!JSON.parse(fs.readFileSync(file,'utf8'))?.workspaces;
+  // package.json: workspaces, and a docker word in its scripts; a Makefile: a docker or compose word.
+  let unknown=false;
+  if(entries.some(e=>e.name==='package.json')){
+   const raw=readSmall(path.join(root,'package.json'));
+   if(raw===null)unknown=true;
+   else{if(!workspace)workspace=!!JSON.parse(raw)?.workspaces;if(!docker&&/docker/i.test(raw))docker=true;}
   }
-  if(!workspace&&entries.some(e=>e.name==='Cargo.toml'))workspace=/^\[workspace\]/m.test(fs.readFileSync(path.join(root,'Cargo.toml'),'utf8'));
+  if(!docker&&entries.some(e=>/^(?:GNUmakefile|Makefile|makefile)$/.test(e.name))){
+   const make=readSmall(path.join(root,entries.find(e=>/^(?:GNUmakefile|Makefile|makefile)$/.test(e.name)).name));
+   if(make===null)docker=null;else docker=/docker|compose/i.test(make);
+  }
+  if(!workspace&&entries.some(e=>e.name==='Cargo.toml')){const c=readSmall(path.join(root,'Cargo.toml'));if(c===null)unknown=true;else workspace=/^\[workspace\]/m.test(c);}
+  if(unknown&&!workspace)workspace=null;
   return {docker,workspace};
  }catch{return {docker:null,workspace:null};}
 }
@@ -239,6 +249,14 @@ function editText(input){
  }catch{return null;}
 }
 const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
+// The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
+function projectFactsOf(sid,stateDir,aid,cwd,probe){
+ const file=markerOf(sid,stateDir,'facts',aid);
+ try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const f=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(f?.docker)&&[true,false,null].includes(f?.workspace))return {docker:f.docker,workspace:f.workspace};}}catch{/* probe */}
+ const f=probe(cwd);
+ try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify({docker:f.docker??null,workspace:f.workspace??null}),{flag:'wx',mode:0o600});}catch{/* probed again next time */}
+ return f;
+}
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
 export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts}={}){
  const sid=input?.session_id;
@@ -253,9 +271,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  let authzWord=null;
  if((target.trigger==='edit'||target.trigger==='write')&&!fs.existsSync(markerOf(sid,stateDir,AUTHZ,aid))){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- // The facts for the conditional paragraphs are read only while one of them is still to be given.
- const wantFacts=CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
- let facts;try{facts=wantFacts?{...probe(input.cwd),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ // The facts for the conditional paragraphs: the project's own (probed once per session and subagent, then read from a
+ // small marker file: a project without Docker or workspace would otherwise be listed again at every Bash call) and the
+ // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
+ const wantFacts=target.trigger!=='text'&&CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
+ let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
  const matched=target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
  const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));

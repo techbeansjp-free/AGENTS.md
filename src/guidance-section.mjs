@@ -87,7 +87,7 @@ const commits=(paths,texts=[])=>texts.includes('commit');
 // paragraph and the snapshot paragraph are their own sections (impl-*), given only where they apply (C5).
 // #2179 (C5): words of an edit that make the Docker and the logs/metrics/alerts paragraphs apply.
 export const DOCKER_WORD=/docker|compose|container|devcontainer|コンテナ/i;
-export const LOG_WORD=/(?:logger|logging|metrics?|alert|telemetry|tracing|prometheus|statsd|opentelemetry|sentry|datadog|grafana|pagerduty)|ログ|メトリクス|アラート/i;
+export const LOG_WORD=/(?:logger|logging|console\.(?:log|info|warn|error|debug)|\blog\.(?:info|warn|error|debug|trace)|slog|syslog|println|metrics?|alert|telemetry|tracing|prometheus|statsd|opentelemetry|sentry|datadog|grafana|pagerduty)|ログ|メトリクス|アラート/i;
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).

@@ -181,7 +181,7 @@ test('a marker that fails for another reason than EEXIST: that section is not pr
  let markers=0;
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
  assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
- assert.equal(markers,2,'the sections were read; only their markers failed');
+ assert.equal(markers,3,'the sections were read (and the facts marker tried); only their markers failed');
  fs.openSync=open;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
@@ -564,7 +564,7 @@ test('a section read whole in this session is not given again; a cut read, a sub
  assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','implementation']);
  forgetGiven('d7',opts);
  assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'after forgetGiven');
- assert.equal(forgetGiven('d7',opts),3,'the entry line and the two sections; the no-dedupe marker is kept and not counted');
+ assert.equal(forgetGiven('d7',opts),4,'the entry line, the two sections and the project facts; the no-dedupe marker is kept and not counted');
  assert(fs.existsSync(path.join(opts.stateDir,createHash('sha256').update('d7').digest('hex').slice(0,32)+'.nodedupe')));
  assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'still after a second forgetGiven');
  // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
@@ -649,7 +649,7 @@ test('(C5) the Docker, logs and snapshot paragraphs: whole where they apply, abs
  assert.deepEqual(ws.sections,['precheck','implementation','impl-workspace']);assert(has(ws,SNAP));assert(!has(ws,DOCKER)&&!has(ws,LOGS));
  const logs=run('c5-logs',{docker:false,workspace:false},{content:'import {logger} from "./logger";logger.info("x")'});
  assert.deepEqual(logs.sections,['precheck','implementation','impl-logs']);assert(has(logs,LOGS));
- for(const w of ['recordMetric(1)','sendAlert()','ログを出す','const metrics=1'])assert(has(run('c5-w-'+w,{docker:false,workspace:false},{content:w}),LOGS),w);
+ for(const w of ['recordMetric(1)','sendAlert()','ログを出す','const metrics=1','console.log(x)','log.info(1)','slog.Info(1)'])assert(has(run('c5-w-'+w,{docker:false,workspace:false},{content:w}),LOGS),w);
  // The edit's own mention of Docker gives Docker's paragraph even in a project with no Docker file.
  assert(has(run('c5-dw',{docker:false,workspace:false},{file_path:'/w/scripts/docker-up.mjs'}),DOCKER));
  // Unreadable project (null): fail open, the project paragraphs are given; the logs paragraph still follows the text.
@@ -670,7 +670,12 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  const base=tempDir('asc-c5-probe-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
  const sections=(cwd,sid)=>editContext({session_id:sid,cwd,tool_name:'Write',tool_input:{file_path:path.join(cwd,'src/a.mjs'),content:'x'}},{stateDir:path.join(base,'state-'+sid)}).sections;
- assert.deepEqual(sections(make('plain',{'package.json':'{"name":"a"}','src/a.mjs':''}),'p1'),['precheck','implementation']);
+ assert.deepEqual(sections(make('plain',{'package.json':'{"name":"a"}','src/a.mjs':'','Makefile':'test:\n\tnode --test\n'}),'p1'),['precheck','implementation']);
+ // Docker run by an npm script or make has no file of its own (review of #2179).
+ assert(sections(make('d5',{'package.json':'{"scripts":{"up":"docker run x"}}'}),'p11').includes('impl-docker'),'package.json script');
+ assert(sections(make('d6',{'Makefile':'up:\n\tdocker compose up\n'}),'p12').includes('impl-docker'),'Makefile');
+ assert(sections(make('w4',{'pnpm-lock.yaml':''}),'p13').includes('impl-workspace'),'a pnpm project');
+ assert(sections(make('w5',{'Cargo.toml':'[workspace]\nmembers=[]'}),'p14').includes('impl-workspace'),'a Cargo workspace');
  assert(sections(make('d1',{'Dockerfile':''}),'p2').includes('impl-docker'));
  assert(sections(make('d2',{'compose.yaml':''}),'p3').includes('impl-docker'));
  assert(sections(make('d3',{'.devcontainer/devcontainer.json':'{}'}),'p4').includes('impl-docker'));
@@ -680,4 +685,22 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  assert(sections(make('w3',{'package.json':'{ broken'}),'p8').includes('impl-workspace'),'package.json that cannot be read: fail open');
  assert.deepEqual(sections(path.join(base,'missing'),'p9'),['precheck','implementation','impl-docker','impl-workspace'],'a directory that cannot be read: fail open');
  assert(sections('relative/dir','p10').includes('impl-docker'),'a cwd that is not absolute: fail open');
+});
+
+test('(C5) the project facts are probed once per session and subagent, then read from a marker; the marker is never needed for correctness',t=>{
+ const {stateDir}=state(t);let calls=0;
+ const probe=()=>{calls++;return {docker:false,workspace:false};};
+ const edit=(sid,agent,file='/w/src/a.mjs')=>editContext({session_id:sid,...(agent?{agent_id:agent}:{}),cwd:'/w',tool_name:'Write',tool_input:{file_path:file,content:'x'}},{stateDir,probe});
+ edit('f1');edit('f1',undefined,'/w/src/b.mjs');edit('f1',undefined,'/w/src/c.mjs');
+ assert.equal(calls,1,'once for three edits');
+ edit('f1','sub');assert.equal(calls,2,'a subagent has its own');
+ // A damaged marker is probed again, never trusted.
+ const dir=fs.readdirSync(stateDir).filter(f=>f.endsWith('.facts'));assert.equal(dir.length,2);
+ fs.writeFileSync(path.join(stateDir,dir[0]),'garbage');edit('f1',undefined,'/w/src/d.mjs');edit('f1','sub','/w/src/d.mjs');
+ assert(calls>=3);
+ // null facts are cached as null (the paragraph keeps being given where it is not yet).
+ const unreadable=editContext({session_id:'f2',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'x'}},{stateDir,probe:()=>({docker:null,workspace:null})});
+ assert.deepEqual(unreadable.sections,['precheck','implementation','impl-docker','impl-workspace']);
+ // The text of a commit does not probe.
+ const before=calls;editContext({session_id:'f3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x'}},{stateDir,probe});assert.equal(calls,before);
 });

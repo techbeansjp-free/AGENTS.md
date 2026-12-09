@@ -137,7 +137,7 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えるまで再実行しない）。案内の本文はhookが最初の変更で届ける（届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookが最初の変更で届ける（届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
 // notice that only asks for start to be run again with every path (the notice above already says when to).
 export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
