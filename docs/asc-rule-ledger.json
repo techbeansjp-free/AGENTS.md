@@ -10,8 +10,8 @@
         {"id":"host-own-features","summary":"現在のHostの機能を使い、別Hostを必須にしない","entry":"利用者の明示選択なしに別Hostを必須にしない"},
         {"id":"relative-links","summary":"相対リンクはSKILL.mdのディレクトリ基準で解決する","entry":"相対リンクはこの`SKILL.md`のディレクトリ基準で解決する"},
         {"id":"packaged-launcher","summary":"配布パッケージのCLIを使い、PATH上の別版へ切り替えない","entry":"PATH上の別版へ切り替えない"},
-        {"id":"workspace-before-change","summary":"変更を伴う依頼では、読む前・変える前に作業場所を決める","entry":"コードを詳しく読む前・変更する前に、この節に従って作業場所を決める","machine":[{"file":"src/worktree-execution.mjs","export":"startWorktree","does":"startが作業場所と規約参照を返す"}],"reference":["skills/asc/references/workspace.md#入口での作業場所の決め方","skills/asc/references/workspace.md"]},
-        {"id":"worktree-naming","summary":"新規worktreeの場所とbranchの名前","entry":"新規worktreeの標準は","machine":[{"file":"src/migration.mjs","export":"createWorktree","does":"worktree-createが標準の場所・branchで作る"}],"reference":["skills/asc/references/workspace.md#入口での作業場所の決め方","skills/asc/references/workspace.md"]},
+        {"id":"workspace-before-change","summary":"変更を伴う依頼では、読む前・変える前に作業場所を決める","entry":"コードを詳しく読む前・変更する前に、この節に従って作業場所を決める","machine":[{"file":"src/worktree-execution.mjs","export":"startWorktree","does":"startが作業場所と規約参照を返す"}],"reference":["skills/asc/references/workspace.md"]},
+        {"id":"worktree-naming","summary":"新規worktreeの場所とbranchの名前","entry":"新規worktreeの標準は","machine":[{"file":"src/migration.mjs","export":"createWorktree","does":"worktree-createが標準の場所・branchで作る"}],"reference":["skills/asc/references/workspace.md"]},
         {"id":"start-before-implementation","summary":"作成済みworktreeでも実装の前にstartを実行し、規約参照を読む","entry":"実装の前にそこで`start <worktree>`を実行し","machine":[{"file":"src/worktree-execution.mjs","export":"startGuidance","does":"startが変更pathに当てはまる節を返す"}]}
       ]
     },
