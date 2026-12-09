@@ -344,8 +344,8 @@ test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabl
 test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.equal(p.stderr,'');assert.doesNotMatch(p.stdout,/NOISE/);
- const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);
- fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
 }));
 
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
