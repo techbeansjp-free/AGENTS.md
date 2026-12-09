@@ -109,7 +109,7 @@ test('an edited v1 block is not rewritten: the plan shows the v2 block and the p
  assert.match(coreImportNotice(f.work),/upgradeManual/);
 });
 
-test('--no-read-trigger declines the upgrade once and for all; the notice stays',t=>{
+test('--no-read-trigger declines the upgrade once and for all; start gives no notice then',t=>{
  const f=fixture(t);oldInstall(f);const before=fs.readFileSync(f.claude,'utf8');
  projectAssets(f.work,{...opts(f),apply:true,noReadTrigger:true});
  assert.equal(readJson(f.record).readTrigger.upgradeDeclined,true);
@@ -117,7 +117,8 @@ test('--no-read-trigger declines the upgrade once and for all; the notice stays'
  assert.deepEqual([later.readTrigger.options,later.readTrigger.upgradeDeclined],[[],true]);
  assert.equal(fs.readFileSync(f.claude,'utf8'),before);
  assert.equal(fs.existsSync(f.settings)&&'claudeMdExcludes' in readJson(f.settings),false);
- assert.match(coreImportNotice(f.work),/does not import/);
+ // --apply would do nothing: no next step is named.
+ assert.equal(coreImportNotice(f.work),null);
 });
 
 test('settings ASC cannot extend: the default writes no block, an explicit adoption stops, nothing is written',t=>{
@@ -141,4 +142,55 @@ test('no notice for a Codex-only install, a declined read trigger or a project w
  const f=fixture(t);assert.equal(coreImportNotice(f.work),null);
  projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true});assert.equal(coreImportNotice(f.work),null);
  const g=fixture(t);projectAssets(g.work,{...opts(g),apply:true,noReadTrigger:true});assert.equal(coreImportNotice(g.work),null);
+});
+
+test('an adopted block the owner removed is never added again, and start names no next step for it',t=>{
+ const f=fixture(t);oldInstall(f);fs.writeFileSync(f.claude,'# Project\n');
+ assert.deepEqual(projectAssets(f.work,opts(f)).readTrigger.options,[]);
+ assert.equal(coreImportNotice(f.work),null);
+});
+
+test('v1 block forms: at the end without a final newline it is replaced as is; without its closing line or twice it is left for the owner',t=>{
+ const f=fixture(t);oldInstall(f);
+ fs.writeFileSync(f.claude,`# P\n\n${v1.replace(/\n$/,'')}`);
+ const rec=readJson(f.record);rec.readTrigger.adopted=[{id:'claude-md',path:'CLAUDE.md',blockSha256:sha(v1)}];fs.writeFileSync(f.record,JSON.stringify(rec,null,2)+'\n');
+ assert.equal(projectAssets(f.work,opts(f)).readTrigger.options[0].action,'upgrade');
+ projectAssets(f.work,{...opts(f),apply:true});
+ assert.equal(fs.readFileSync(f.claude,'utf8'),`# P\n\n${v2().replace(/\n$/,'')}`);
+ for(const body of [`# P\n\n${v1.replace('<!-- /asc:read-trigger -->\n','')}`,`# P\n\n${v1}\n${v1}`]){
+  const g=fixture(t);oldInstall(g);fs.writeFileSync(g.claude,body);
+  const plan=projectAssets(g.work,opts(g));
+  assert.deepEqual(plan.readTrigger.options,[]);assert(plan.readTrigger.upgradeManual,'shown for the owner');
+  projectAssets(g.work,{...opts(g),apply:true});assert.equal(fs.readFileSync(g.claude,'utf8'),body);
+ }
+});
+
+test('an upgrade bound by --adopt-read-trigger stops when CLAUDE.md changed after the plan',t=>{
+ const f=fixture(t);oldInstall(f);
+ const o=projectAssets(f.work,opts(f)).readTrigger.options[0];
+ fs.appendFileSync(f.claude,'edited after the plan\n');
+ const before=fs.readFileSync(f.claude,'utf8');
+ assert.throws(()=>projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:`${o.id}@${o.beforeSha256}:${o.blockSha256}`}),/target changed after planning/);
+ assert.equal(fs.readFileSync(f.claude,'utf8'),before);
+});
+
+test('the patterns go on top of the hooks an earlier install added, and uninstall --apply leaves a valid settings file with them',t=>{
+ const f=fixture(t);oldInstall(f);
+ const hooks=readJson(f.settings).hooks;assert(hooks.PreToolUse.length>0,'the old install added hooks');
+ projectAssets(f.work,{...opts(f),apply:true});
+ assert.deepEqual(readJson(f.settings),{hooks,claudeMdExcludes:CORE_EXCLUDES});
+ assert.equal(uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);
+ assert.deepEqual(readJson(f.settings),{claudeMdExcludes:CORE_EXCLUDES});
+});
+
+test('patterns the owner removed, or a declined read trigger with a v2 block written by hand, are not added again',t=>{
+ const f=fixture(t);projectAssets(f.work,{...opts(f),apply:true});
+ const s=readJson(f.settings);delete s.claudeMdExcludes;fs.writeFileSync(f.settings,JSON.stringify(s,null,2)+'\n');
+ const plan=projectAssets(f.work,opts(f));assert.equal(plan.coreExclude.onApply,null);
+ projectAssets(f.work,{...opts(f),apply:true});assert.equal('claudeMdExcludes' in readJson(f.settings),false);
+ const g=fixture(t);fs.writeFileSync(g.claude,`# P\n${v2()}`);
+ projectAssets(g.work,{...opts(g),apply:true,noReadTrigger:true});
+ assert.equal(readJson(g.record).readTrigger.declined,true);
+ assert.equal(projectAssets(g.work,opts(g)).coreExclude.onApply,null);
+ projectAssets(g.work,{...opts(g),apply:true});assert.equal('claudeMdExcludes' in readJson(g.settings),false);
 });

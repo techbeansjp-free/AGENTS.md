@@ -709,7 +709,9 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  const autoTrigger=triggerOption&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined&&(!triggerPresent||triggerOption.action==='upgrade')?triggerOption:null;
  if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;if(triggerPresent&&!trigger.result.adopted.length)trigger.result.present=true;}
  const exclude=trigger&&(triggerOption||trigger.v2)?coreExcludePlan(repo,base):null;
- if(exclude){const option=exclude.result.options[0]??null;exclude.result.onApply=option&&!noReadTrigger&&(trigger.v2||autoTrigger||adoptReadTrigger!==null)?option.id:null;}
+ // With a v2 block already in the file, the patterns are added only when ASC has not added them before (removed by the
+ // owner: not added again) and the read trigger is not declined; with a block written now they are always added.
+ if(exclude){const option=exclude.result.options[0]??null;exclude.result.onApply=option&&!noReadTrigger&&(autoTrigger||adoptReadTrigger!==null||(trigger.v2&&!triggerDeclined&&!triggerExcludes))?option.id:null;}
  if(autoTrigger&&exclude?.result.manual){trigger.result.onApply=null;trigger.result.blocked=`the v2 block is written only with the claudeMdExcludes patterns, and they cannot be added: ${exclude.result.manual.reason}`;}
  let adoption=null;
  if(trigger?.result.onApply&&apply)adoptReadTrigger=`${autoTrigger.id}@${autoTrigger.beforeSha256}:${autoTrigger.blockSha256}`;
