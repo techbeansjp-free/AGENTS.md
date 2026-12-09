@@ -3,6 +3,10 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
+import {UNFILTERED} from '../src/action-rules.mjs';
+// #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
+const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
+ const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const REPO='o/r',HEAD='a'.repeat(40),REVIEWED='b'.repeat(40),MAIN='c'.repeat(40),MERGE='d'.repeat(40),MB='e'.repeat(40);
 const GRANT='2026-11-27T10:00:00+09:00';
@@ -363,6 +367,8 @@ else{process.stderr.write('HTTP 502');process.exit(1);}
  // #2179: after the merge, the sync and cleanup rules of the packaged post-merge.md go to stderr.
  assert.match(exec.stderr,/^ASCの規則（skills\/asc\/references\/post-merge\.md#マージ後の同期と整理。[\s\S]*許可された提出PRのmergeが完了したら[\s\S]*対象remoteをfetchし/);assert.doesNotMatch(exec.stderr,/読めなかった/);
  assert.equal(JSON.parse(exec.stdout).rules.sources[0],'skills/asc/references/post-merge.md#マージ後の同期と整理');
+ // #2179: the JSON is the last line (kept by a `| tail`), and it says to read the rules whole when they were cut.
+ lastRead(exec);
  const issues=JSON.parse(exec.stdout).items.find(i=>i.name==='issues');
  assert.equal(issues.status,'info');assert.deepEqual(issues.closing.map(e=>e.state),['unreadable']);assert.deepEqual(issues.related.map(e=>e.state),['unreadable']);
 });
@@ -385,7 +391,8 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
  assert.equal(failed.status,2,failed.stderr);assert.equal(JSON.parse(failed.stdout).items[0].status,'fail');
  // #2179: before a merge, on a failure too, the stages, scope and the check of grants go to stderr (stdout stays JSON).
  assert.match(failed.stderr,/^ASCの規則（skills\/asc\/references\/merge-grant\.md#許可の段階と範囲。[\s\S]*\| 段階 \| 利用者の明示 \| 範囲 \|[\s\S]*「Issueごと」「常に許可」のどちらの許可も[\s\S]*同じ会話の中では、merge前に毎回/);
- assert.doesNotMatch(failed.stderr,/読めなかった/);assert.deepEqual(JSON.parse(failed.stdout).rules,{stream:'stderr',sources:['skills/asc/references/merge-grant.md#許可の段階と範囲']});
+ assert.doesNotMatch(failed.stderr,/読めなかった/);assert.deepEqual(JSON.parse(failed.stdout).rules,{stream:'stderr',sources:['skills/asc/references/merge-grant.md#許可の段階と範囲'],read:UNFILTERED});
+ lastRead(failed);
  assert.equal(exec([REPO,'7','--head',HEAD,'--head',HEAD,'--base','main']).status,1);
  assert.equal(exec([REPO,'x','--head',HEAD]).status,1);
 });
