@@ -201,6 +201,11 @@ test('reviewCompleteGuidance: recording a prepared initial subagent review of an
  const copy=fs.realpathSync(tempDir('asc-authz-copy-'));t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
  for(const f of ['status.json','diff.patch'])fs.copyFileSync(path.join(dir,f),path.join(copy,f));
  assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${copy} --agent-id a1`),{env:{}}),'','Copied status.json');
+ // Several --complete in one call: one that qualifies is enough, wherever it stands.
+ const plain=reviewOutput(t,{status:'prepared',verdict:null,diff:PLAIN_DIFF}).dir;
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${plain} --agent-id a1 && ${cli} host-session claude-subagent --complete ${dir} --agent-id a2`),{env:{}}),text,'A (no authorization) then B');
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete /nonexistent/x --agent-id a1; ${cli} host-session claude-subagent --complete ${dir} --agent-id a2`),{env:{}}),text,'B only (A unreadable)');
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${plain} --agent-id a1 && ${cli} host-session claude-subagent --complete ${plain} --agent-id a2`),{env:{}}),'','None qualifies');
  // Through the hook: never a decision, the rules arrive with the route section of the same call.
  const out=JSON.parse(preToolUse({...call(`${cli} host-session claude-subagent --complete ${dir} --agent-id a1 2>&1 | tail -5`),session_id:'s-2217',hook_event_name:'PreToolUse'},{decision:{env:{}},stateDir:tempDir('asc-hook-state-')}));
  assert.equal(out.hookSpecificOutput.permissionDecision,undefined);

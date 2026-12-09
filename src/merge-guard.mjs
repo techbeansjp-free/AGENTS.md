@@ -204,13 +204,16 @@ function completeDirectory(cw,cwd,moves){
 export function reviewCompleteGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!/--complete\b/.test(command)||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
- let dir=null;const moves=/(?:^|[\s;&|(])(?:cd|pushd|popd)(?=\s|$|;)/.test(command);
- anyCommand(command,cw=>{dir??=completeDirectory(cw,input.cwd,moves);return dir!==null;});
- if(!dir)return '';
- let state,real;try{real=fs.realpathSync(dir);state=JSON.parse(fs.readFileSync(path.join(real,'status.json'),'utf8'));}catch{return '';}
- // The directory host-session recorded must be this one (a copied status.json names another, which --complete refuses).
- if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial'||state.outputDir!==real)return '';
- return reviewChangesAuthorization(state)?authorizationRemediationText(...(options.packageRoot?[options.packageRoot]:[])):'';
+ const dirs=[],moves=/(?:^|[\s;&|(])(?:cd|pushd|popd)(?=\s|$|;)/.test(command);
+ anyCommand(command,cw=>{const d=completeDirectory(cw,input.cwd,moves);if(d)dirs.push(d);return false;});
+ // Every `--complete` of the call is checked: one that qualifies is enough (`--complete A && --complete B`).
+ for(const dir of dirs){
+  let state,real;try{real=fs.realpathSync(dir);state=JSON.parse(fs.readFileSync(path.join(real,'status.json'),'utf8'));}catch{continue;}
+  // The directory host-session recorded must be this one (a copied status.json names another, which --complete refuses).
+  if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial'||state.outputDir!==real)continue;
+  if(reviewChangesAuthorization(state))return authorizationRemediationText(...(options.packageRoot?[options.packageRoot]:[]));
+ }
+ return '';
 }
 
 // --- #2179: the blocks of the change sections that only one kind of command needs (guidance only) ---
