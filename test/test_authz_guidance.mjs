@@ -93,7 +93,7 @@ test('the review request gets the authorization rules only for an authorization 
  assert(rules,'The packaged review rules exist under the size limit');
  assert.match(block,/^\n\n## ASC authorization review\n/);
  assert(block.includes('["src/documents.mjs"]')&&block.includes(rules.text),'The whole rule text is sent with the paths');
- for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`','要求が明示的に許す経路'])assert(block.includes(rule),rule);
+ for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`','要求が明示的に許す経路','`NaN`等','有限の数'])assert(block.includes(rule),rule);
  assert.equal(reviewAuthorizationSection(PLAIN_DIFF),'','Other changes pay nothing');
  assert.equal(reviewAuthorizationSection(AUTHZ_DIFF,'/nonexistent-package'),'','A missing reference gives nothing (no partial rules)');
 });
