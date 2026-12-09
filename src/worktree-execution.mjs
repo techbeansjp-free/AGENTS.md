@@ -49,7 +49,7 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
-export const HOOK_DELIVERY='本文は最初の変更（Edit・Write・Bashでの書込み）の結果と一緒にhookが届ける。先にfileを読まない。届かなければpathの節を読む';
+export const HOOK_DELIVERY='本文は最初の変更（Edit・Write・Bashでの書込み）の結果と一緒にhookが「ASCの案内」として届ける。先にfileを読まない。その結果に付かなければ、その場でpathの節を読む';
 export function startGuidance(paths,{env=process.env}={}){
  const hook=env.CLAUDECODE==='1';
  const of=(relative,sections)=>{
@@ -68,7 +68,9 @@ export function startGuidance(paths,{env=process.env}={}){
 export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform}={}){
  const root=path.resolve(packageRoot),launcher=path.join(path.dirname(root),'bin','asc.mjs');
  const cli=path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'&&fs.existsSync(launcher)?launcher:path.join(root,'bin','asc-v05.mjs');
- return `変更とtestをcommitした後: node ${quotePath(cli,platform)} risk-check ${quotePath(repo,platform)} --base ${quotePath(base,platform)}（lightなら軽い道、normalなら独立レビュー）`;
+ // POSIX shells expand $ and ` inside double quotes (a ref may hold them): single quotes there; Windows as quotePath.
+ const q=x=>platform==='win32'?quotePath(x,platform):/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
+ return `変更とtestをcommitした後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}（lightなら軽い道、normalなら独立レビュー）`;
 }
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths),guidance=startGuidance(paths);

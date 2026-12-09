@@ -49,17 +49,27 @@ export function projectPath(cwd,base,p){
 }
 // #2179: a relative write after a `cd` whose directory is a glob (`cd /r/.worktrees/*-7-gcd && cat >> src/math.mjs`, 3 of 13
 // bench trials) is not static: when the cwd was already that worktree, it read as outside cwd and gave nothing, so the first
-// change got no section. When the directory before the first glob segment is inside cwd, or cwd is inside it (the glob
-// can name cwd itself), the written path is read relative to the globbed directory (its own name, src/math.mjs); any
-// other glob directory gives nothing, as before.
+// change got no section. The written path is read relative to the globbed directory (its own name, src/math.mjs) only
+// when that directory can be cwd itself: the part before the first glob segment is an ancestor of cwd (not the root
+// directory) and the glob segments match cwd's remaining segments one by one. A directory written from ~ or a
+// variable, a glob from the root, or one that cannot name cwd gives nothing, as before (a glob below cwd is inside it
+// and projectPath reads it).
 const GLOB=/[*?[]/;
+const segmentPattern=g=>{let r='';for(let i=0;i<g.length;i++){const c=g[i];
+ if(c==='*')r+='[^/]*';else if(c==='?')r+='[^/]';
+ else if(c==='['){const e=g.indexOf(']',i+2);if(e<0){r+='\\[';continue;}let body=g.slice(i+1,e);if(body[0]==='!')body='^'+body.slice(1);r+='['+body.replace(/[\\\]]/g,'\\$&')+']';i=e;}
+ else r+=c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+ try{return new RegExp('^'+r+'$');}catch{return null;}};
 export function globbedPath(cwd,base,p){
- if(typeof base!=='string'||!GLOB.test(base)||typeof p!=='string'||!p||P.isAbsolute(slash(p))||p.startsWith('~')||GLOB.test(p))return null;
+ if(typeof base!=='string'||!GLOB.test(base)||/^[~$]/.test(base)||typeof p!=='string'||!p||P.isAbsolute(slash(p))||p.startsWith('~')||GLOB.test(p))return null;
  if(typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return null;
- const parts=slash(base).split('/'),fixed=parts.slice(0,parts.findIndex(x=>GLOB.test(x))).join('/')||'.';
- const root=P.normalize(slash(cwd)),dir=P.isAbsolute(fixed)?P.normalize(fixed):P.normalize(P.join(root,fixed));
- const inside=(a,b)=>a===b||a.startsWith(b==='/'?b:b+'/');
- if(!inside(dir,root)&&!inside(root,dir))return null;
+ const root=P.normalize(slash(cwd)),abs=P.normalize(P.isAbsolute(slash(base))?slash(base):P.join(root,slash(base)));
+ const segs=abs.split('/'),g=segs.findIndex(x=>GLOB.test(x));
+ if(g<=1)return null;
+ const fixed=segs.slice(0,g).join('/'),pattern=segs.slice(g);
+ if(!root.startsWith(fixed+'/'))return null;
+ const rest=root.slice(fixed.length+1).split('/');
+ if(rest.length!==pattern.length||pattern.some((x,i)=>x==='..'||!segmentPattern(x)?.test(rest[i])))return null;
  const r=P.normalize(slash(p));
  return r==='..'||r.startsWith('../')||r==='.'?null:r;
 }
@@ -121,7 +131,8 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
   }
  }catch{/* no directory yet: nothing was given */}
  // #2179: the transcript still holds what was read before; the Context does not. From now on in this session every
- // section is given, whatever the transcript holds (alreadyRead is not used).
+ // section is given, whatever the transcript holds (alreadyRead is not used). Made also when nothing was given yet (the
+ // directory is created): a read before the compaction must not count after it.
  try{ownDir(stateDir);fs.closeSync(fs.openSync(path.join(stateDir,prefix+NO_DEDUPE),'wx',0o600));}catch{/* there already (EEXIST), or not our directory: alreadyRead also stops at a compaction in the transcript */}
  return removed;
 }
@@ -132,8 +143,10 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
 // appears in one of them. A cut read (`head -80`) or a read in the same call does not count. Every doubt gives the
 // section as before: a subagent (its Context is not the parent's), a compaction or /clear in this session (forgetGiven's
 // marker, or a compact boundary in the transcript), a transcript that is missing, not a regular file, over
-// TRANSCRIPT_LIMIT bytes or unreadable, and any error. Returns a function text -> boolean.
-const NO_DEDUPE='nodedupe',TRANSCRIPT_LIMIT=16<<20;
+// TRANSCRIPT_LIMIT bytes or unreadable, and any error. The transcript keeps what the Context may no longer hold (Claude Code
+// clears old tool results in a long session without a compact boundary), so only the last RECENT_RECORDS user records
+// count: the read right before the first change, the case this is for. Returns a function text -> boolean.
+const NO_DEDUPE='nodedupe',TRANSCRIPT_LIMIT=4<<20,RECENT_RECORDS=20;
 const LINE_NUMBER=/^ *\d+[\t\u2192]/gm,HAS_LINE_NUMBER=/^ *\d+[\t\u2192]/m;
 export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
  const none=()=>false;
@@ -146,12 +159,14 @@ export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
   if(!st.isFile()||st.size>TRANSCRIPT_LIMIT)return none;
   const raw=fs.readFileSync(file,'utf8');
   if(raw.includes('compact_boundary'))return none;
-  const texts=[];
+  const texts=[],lines=raw.split('\n');
   const add=t=>{if(typeof t==='string'&&t){texts.push(t);if(HAS_LINE_NUMBER.test(t))texts.push(t.replace(LINE_NUMBER,''));}};
-  for(const line of raw.split('\n')){
+  for(let i=lines.length-1,seen=0;i>=0&&seen<RECENT_RECORDS;i--){
+   const line=lines[i];
    if(!line.includes('"user"'))continue;
    let r;try{r=JSON.parse(line);}catch{continue;}
    if(r?.type!=='user'||r.isSidechain)continue;
+   seen++;
    const c=r.message?.content;
    if(typeof c==='string'){add(c);continue;}
    if(!Array.isArray(c))continue;

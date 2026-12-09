@@ -527,22 +527,41 @@ test('a section read whole in this session is not given again; a cut read, a sub
  // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
  for(const [sid,file] of [['e1',undefined],['e2','full.jsonl'],['e3',path.join(opts.dir,'none.jsonl')],['e4',opts.dir]])
   assert.deepEqual(write(sid,file).sections,['precheck','implementation'],String(file));
- const big=path.join(opts.dir,'big.jsonl');fs.copyFileSync(full,big);fs.truncateSync(big,(16<<20)+1);
+ const big=path.join(opts.dir,'big.jsonl');fs.copyFileSync(full,big);fs.truncateSync(big,(4<<20)+1);
  assert.deepEqual(write('e5',big).sections,['precheck','implementation'],'over the limit: not read');
  const broken=transcript('broken.jsonl',[]);fs.appendFileSync(broken,'{"type":"user",\n'+JSON.stringify(result(precheck))+'\n');
  assert.deepEqual(write('e6',broken).sections,['implementation'],'an unparsable line is skipped, not trusted');
  assert.equal(alreadyRead({session_id:'e7',transcript_path:full},opts)(''),false,'an empty text is never read');
+ // Only the last 20 user records count: an old read may have been cleared from the Context.
+ const old=transcript('old.jsonl',[result(`${precheck}\n${general}`),...Array.from({length:20},(_,i)=>result(`r${i}`))]);
+ assert.deepEqual(write('e8',old).sections,['precheck','implementation'],'an old read is not trusted');
+ assert.equal(alreadyRead({session_id:'e9',transcript_path:transcript('recent.jsonl',[result(`${precheck}\n${general}`),...Array.from({length:19},(_,i)=>result(`r${i}`))])},opts)(precheck),true,'a recent one is');
  assert.equal(alreadyRead(null,opts)(precheck),false);
 });
 
 test('worktree-create names the exact next command, through the project launcher when it is a managed runtime (#2179)',()=>{
  const repo=path.join(path.sep,'p','.worktrees','x'),base=tempDir('asc-next-');
  try{
-  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`変更とtestをcommitした後: node ${JSON.stringify(path.join(root,'bin','asc-v05.mjs'))} risk-check ${JSON.stringify(repo)} --base "main"（lightなら軽い道、normalなら独立レビュー）`);
+  const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
+  const cli=path.join(root,'bin','asc-v05.mjs');
+  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`変更とtestをcommitした後: node ${plain(cli)?cli:`'${cli}'`} risk-check ${repo} --base main（lightなら軽い道、normalなら独立レビュー）`);
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).endsWith(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'（lightなら軽い道、normalなら独立レビュー）`),'POSIX: single quotes, so $ and backquotes are not expanded');
+  assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
-  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(JSON.stringify(path.join(managed,'bin','asc-v05.mjs'))),'no launcher: the package CLI');
+  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');
   fs.mkdirSync(path.join(base,'.agent-skill-chain','bin'));fs.writeFileSync(path.join(base,'.agent-skill-chain','bin','asc.mjs'),'');
-  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(JSON.stringify(path.join(base,'.agent-skill-chain','bin','asc.mjs'))));
+  assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(base,'.agent-skill-chain','bin','asc.mjs')));
+  // The CLI: worktree-create prints next before start, naming the new worktree and the base as given.
+  const r=path.join(base,'repo');fs.mkdirSync(r);
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+   GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+  const git=(...x)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...x],{cwd:r,stdio:'pipe',env});
+  git('init','-q','-b','main');fs.writeFileSync(path.join(r,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
+  const out=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature','gcd','main'],{encoding:'utf8',env});
+  assert.equal(out.status,0,out.stderr);
+  const created=JSON.parse(out.stdout),keys=Object.keys(created);
+  assert.equal(created.next,nextCommand(created.repo,'main'));
+  assert(keys.indexOf('next')<keys.indexOf('start'),'before the long start result');
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
 
@@ -553,10 +572,15 @@ test('a write after a cd to a glob directory that is (or holds) cwd gives the se
  assert.deepEqual(editContext({session_id:'g',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_name:'Bash',tool_input:{command}},opts).sections,['precheck','test','implementation']);
  assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r',tool_input:{command}}).paths,['.worktrees/*-7-gcd/src/math.mjs','.worktrees/*-7-gcd/test/math.test.mjs'],'inside cwd: as before');
  assert.equal(globbedPath('/w','/tmp/*-x','a.mjs'),null,'a glob directory outside cwd: nothing, as before');
+ assert.equal(globbedPath('/w','/*/x','src/a.mjs'),null,'a glob from the root');
+ assert.equal(globbedPath('/w/a','~/p/*','a.mjs'),null,'from ~');assert.equal(globbedPath('/w/a','$HOME/*','a.mjs'),null,'from a variable');
+ assert.equal(globbedPath('/Users/me/p','/Users/*/o','a.mjs'),null,'an ancestor whose glob cannot name cwd');
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/[!a]','x.mjs'),null,'a class that excludes cwd');
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/[ab]','x.mjs'),'x.mjs');
+ assert.equal(globbedPath('/r/w/a','../../w/*','x.mjs'),'x.mjs','a relative glob directory that names cwd');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','../../../etc/a.mjs'),null,'a path out of the globbed directory');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','/abs/a.mjs'),null);
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','src/*.mjs'),null,'a glob target is not static');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/b','src/a.mjs'),null,'not a glob: projectPath decides');
- assert.equal(globbedPath('/r/.worktrees/a','.worktrees/*-x','src/a.mjs'),'src/a.mjs','a relative glob directory below cwd');
  assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/a',tool_input:{command:'cd /r/.worktrees/*-x && cat > .claude/settings.json <<E\nE'}}).trigger,null,'Host files stay unmatched');
 });
