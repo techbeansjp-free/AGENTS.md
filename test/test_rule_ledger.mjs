@@ -198,6 +198,16 @@ const DELIVERED_BLOCKS={
  'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
  'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
 };
+// #2179: the stage table and the scope stay in the entry (asking for a grant has no command) and merge-check prints the
+// same text from merge-grant.md: the two copies must match, link targets aside, so changing one alone fails here.
+test('the stage table and the scope merge-check prints are the entry text',()=>{
+ const strip=t=>t.replace(/\]\([^)]*\)/g,']()');
+ for(const lead of ['| 段階 | 利用者の明示 | 範囲 |','「Issueごと」「常に許可」のどちらの許可も']){
+  const b=ACTION_RULES.merge.blocks.find(x=>x.lead===lead);assert(b,lead);
+  assert(strip(skill).includes(strip(guidanceOf(b).text)),`${lead}: merge-grant.md and SKILL.md differ`);
+ }
+});
+
 test('the whole block each CLI prints is unchanged (pinned)',()=>{
  const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead}`,b]));
  assert.deepEqual(keys.map(k=>k[0]).sort(),Object.keys(DELIVERED_BLOCKS).sort());

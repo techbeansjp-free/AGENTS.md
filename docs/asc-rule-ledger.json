@@ -196,7 +196,7 @@
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行"}
           ],
           "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
-        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "merge後は毎回`merge-check --after-merge`を実行し", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して"}],
+        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して"}],
           "machine": [{"file": "src/post-merge-check.mjs", "export": "postMergeCheck", "does": "マージ先と作業場所の状態を読む"}],
           "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]}
       ]
