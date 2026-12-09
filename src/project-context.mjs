@@ -28,7 +28,7 @@ function read(root,relative,optional=false,contents=false){
 // Manifest path and appliesTo values are validated unchanged.
 // #2179: an install registered for Claude Code whose CLAUDE.md has no v2 read trigger block (the one that imports the ASC
 // entry) loads the entry through Skill(asc) in every session; the next step is named here. Nothing when --apply would do
-// nothing: a declined read trigger or upgrade, an adopted block the owner removed (never added again), another Host, or
+// nothing: a declined read trigger or upgrade, an adopted or present block the owner removed (never added again), another Host, or
 // a record that cannot be read. A v1 block that --apply cannot replace (edited, by hand) gets the manual step.
 export function coreImportNotice(root){
  try{
@@ -37,7 +37,8 @@ export function coreImportNotice(root){
   if(!Array.isArray(record.registeredHosts)||!record.registeredHosts.includes('.claude')||trigger.declined===true||trigger.upgradeDeclined===true)return null;
   const text=read(root,'CLAUDE.md',true,true)?.toString()??'';
   if(text.includes('<!-- asc:read-trigger v2 -->'))return null;
-  if(Array.isArray(trigger.adopted)&&trigger.adopted.length&&!text.includes('<!-- asc:read-trigger v1 -->'))return null;
+  // A block adopted or recorded as present and then removed by the owner is never added again.
+  if(((Array.isArray(trigger.adopted)&&trigger.adopted.length)||trigger.present===true)&&!text.includes('<!-- asc:read-trigger v1 -->'))return null;
   return 'CLAUDE.md does not import the ASC entry (no asc:read-trigger v2 block); sessions load it through Skill(asc). Next step: project-assets <project-directory> --apply with this release (it replaces an unedited v1 block; an edited one is shown as readTrigger.upgradeManual to replace by hand).';
  }catch{return null;}
 }

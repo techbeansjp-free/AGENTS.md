@@ -144,10 +144,17 @@ test('no notice for a Codex-only install, a declined read trigger or a project w
  const g=fixture(t);projectAssets(g.work,{...opts(g),apply:true,noReadTrigger:true});assert.equal(coreImportNotice(g.work),null);
 });
 
-test('an adopted block the owner removed is never added again, and start names no next step for it',t=>{
+test('an adopted or present block the owner removed is never added again, and start names no next step for it',t=>{
  const f=fixture(t);oldInstall(f);fs.writeFileSync(f.claude,'# Project\n');
  assert.deepEqual(projectAssets(f.work,opts(f)).readTrigger.options,[]);
  assert.equal(coreImportNotice(f.work),null);
+ // A v1 block written by hand is recorded as present; while it is there the manual step is named, after removal nothing.
+ const g=fixture(t);fs.writeFileSync(g.claude,'# P\n<!-- asc:read-trigger v1 -->\nown text\n<!-- /asc:read-trigger -->\n');
+ projectAssets(g.work,{...opts(g),apply:true});assert.equal(readJson(g.record).readTrigger.present,true);
+ assert.match(coreImportNotice(g.work),/upgradeManual/);
+ fs.writeFileSync(g.claude,'# P\n');
+ assert.equal(projectAssets(g.work,{...opts(g),apply:true}).readTrigger.onApply,null);
+ assert.equal(coreImportNotice(g.work),null);
 });
 
 test('v1 block forms: at the end without a final newline it is replaced as is; without its closing line or twice it is left for the owner',t=>{
