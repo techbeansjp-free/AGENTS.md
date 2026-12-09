@@ -14,6 +14,7 @@ import path from 'node:path';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
 import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
 import {RESEND_SECTIONS} from '../src/resume-context.mjs';
+import {ACTION_RULES} from '../src/action-rules.mjs';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -97,7 +98,7 @@ test('rule ids are unique and every rule has a carrier',()=>{
  assert.equal(new Set(ids).size,ids.length);
  for(const r of rules){
   assert.match(r.id,/^[a-z0-9-]+$/,r.id);
-  assert(r.entry||r.machine?.length||r.injection?.length||r.reference?.length,`${r.id} has no carrier`);
+  assert(r.entry||r.machine?.length||r.injection?.length||r.delivery?.length||r.reference?.length,`${r.id} has no carrier`);
  }
 });
 
@@ -156,7 +157,64 @@ test('the whole block of each must-stay rule is unchanged (pinned)',()=>{
 });
 
 test('a rule outside the entry has a machine check or an injection, not only a reference',()=>{
- for(const r of rules.filter(r=>!r.entry))assert(r.machine?.length||r.injection?.length,`${r.id} left the entry with no machine check or injection`);
+ for(const r of rules.filter(r=>!r.entry))assert(r.machine?.length||r.injection?.length||r.delivery?.length,`${r.id} left the entry with no machine check, injection or delivery`);
+});
+
+// #2179: a delivery names a block that a CLI prints at the action (src/action-rules.mjs): the block must be one of that
+// command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
+function deliveredText(d){
+ const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
+ const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
+ const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
+ return g.text;
+}
+// #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
+const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
+ 'submission-record','closing-keyword','merge-grant-stages','merge-grant-scope','grant-persistence','grant-revocation','post-merge'];
+test('a delivered rule is in the block its command prints',()=>{
+ const delivered=rules.filter(r=>r.delivery?.length);
+ assert.deepEqual(delivered.map(r=>r.id).sort(),[...DELIVERED].sort());
+ // mustStayInEntry means it stays in the entry, delivered or not.
+ for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
+ for(const r of delivered)for(const d of r.delivery){
+  assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
+  assert(deliveredText(d).includes(d.holds??r.entry),`${r.id}: the printed block 「${d.lead}」 does not hold ${d.holds}`);
+ }
+ // Every block a command prints carries a rule of the ledger.
+ for(const [kind,rule] of Object.entries(ACTION_RULES))for(const b of rule.blocks)assert(guidanceOf(b),`${kind}: ${b.lead}`);
+});
+
+// #2179: the blocks the CLIs print are pinned like the must-stay blocks of the entry: shortening one fails here until
+// the change is reviewed and the pin is updated on purpose (the merge-grant stages and scope also stay in the entry: asking for a grant has no command to print them).
+const DELIVERED_BLOCKS={
+ 'merge:| 段階 | 利用者の明示 | 範囲 |':'3b95d23faa28d682',
+ 'merge:「Issueごと」「常に許可」のどちらの許可も':'28bfefa0a37b64bd',
+ 'merge:同じ会話の中では、merge前に毎回':'954a125f21030152',
+ 'afterMerge:許可された提出PRのmergeが完了したら':'24e0f3822dbb9dd2',
+ 'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
+ 'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
+ 'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
+ 'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
+ 'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+ 'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+};
+// #2179: the stage table and the scope stay in the entry (asking for a grant has no command) and merge-check prints the
+// same text from merge-grant.md: the two copies must match, link targets aside, so changing one alone fails here.
+test('the stage table and the scope merge-check prints are the entry text',()=>{
+ const strip=t=>t.replace(/\]\([^)]*\)/g,']()');
+ for(const lead of ['| 段階 | 利用者の明示 | 範囲 |','「Issueごと」「常に許可」のどちらの許可も']){
+  const b=ACTION_RULES.merge.blocks.find(x=>x.lead===lead);assert(b,lead);
+  assert(strip(skill).includes(strip(guidanceOf(b).text)),`${lead}: merge-grant.md and SKILL.md differ`);
+ }
+});
+
+test('the whole block each CLI prints is unchanged (pinned)',()=>{
+ const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead}`,b]));
+ assert.deepEqual(keys.map(k=>k[0]).sort(),Object.keys(DELIVERED_BLOCKS).sort());
+ for(const [key,b] of keys){
+  const sha=crypto.createHash('sha256').update(guidanceOf(b).text).digest('hex').slice(0,16);
+  assert.equal(sha,DELIVERED_BLOCKS[key],`${key}: the printed block changed; review that the rules still hold, then update the pin`);
+ }
 });
 
 test('every machine carrier exists and exports the named binding',async()=>{

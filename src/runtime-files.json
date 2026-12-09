@@ -40,6 +40,7 @@
   "src/merge-check.mjs",
   "src/risk-check.mjs",
   "src/merge-guard.mjs",
+  "src/action-rules.mjs",
   "src/migration.mjs",
   "src/native-probe.mjs",
   "src/post-merge-check.mjs",

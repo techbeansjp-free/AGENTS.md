@@ -29,15 +29,11 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 複数Issue、並列worktree、Context交代・compaction後・中断再開、PR後の修復、進捗報告・判断質問では[調整と引継ぎ](references/coordination.md)を読む。進行役は元要求・契約・範囲・依存から割り当て、詳細の調査は担当へ任せる。
 
-実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える・機能を消す場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。秘密の値は[名前で扱う](references/implementation.md#秘密の値の扱い)。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
+実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。Claude Codeではこれらの節を最初の変更の結果と一緒にhookが届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。hookが届けない節として、機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
 
 ## 独立レビューと提出
 
-進行役が現在のHostの新規Contextへ独立レビューを依頼する。既定は1系統とし、経路・起動・結果の回収は[独立レビューの手順](references/review.md#独立レビューの経路を選ぶ)に従う。別セッションでレビュー・相談を起動するなら`host-session`で命名する（[命名と結果保存](references/host-session.md)）。Claude Codeでは読取りツールへの限定等、契約が求める制限を起動設定で付け、プロンプトの「読取り専用」だけで必須設定を代用しない。満たせなければ独立レビューは未完了とし、別Hostへ切り替えない。実装者の会話履歴・自己評価を引き継がず、Codexで`fork_turns`を選べる場合は`none`を指定する。依頼文には次を含める：手順・要求・対象（worktree・base/完全HEAD・実差分・検証結果）・独立確認（[依頼文と提出](references/review-request.md#依頼文と提出)）。独立性はContextで確保し、レビュー用worktreeやsnapshotは作らない。指摘の是正と再レビューの要否は[重要度別の是正](references/review.md#重要度別の是正と再レビュー)に従う。
-
-小さく低リスクな変更では、commit後・レビュー前に`risk-check <worktree> --base <base>`を実行し、`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`は`review`に従う。
-
-許可されたDraft PR提出とCI確認を行い、要求・対象commit・実コマンドと結果・指摘と是正・費用の1行をPR等に残す（[提出の記録](references/review-request.md#依頼文と提出)）。Issueを閉じるkeyword（`Closes #N`等）は、[完了の基準の照合](references/review.md#完了の基準の照合)で基準をすべて満たす場合だけ使う（commitの件名・本文を含む）。keywordを使わずにIssueを閉じるのは、closeが許可されている場合だけとし、mergeの許可から推定しない。
+変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力の1行目の判定と次の手順に従う。`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`なら、出力が示す[独立レビューと提出](references/review.md#独立レビューと提出)の規則に従って独立レビューを起動し、提出する。
 
 ## 専門作業の選択
 
@@ -63,13 +59,9 @@ mergeの許可は利用者が明示して与える。次の3段階をこの節�
 
 「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む（Draftの解除がmergeを起動する構成では、Draftの解除を含まない。[進め方の原則](#進め方の原則)の2）。releaseは含まない。一覧への一括の回答（「全部推奨どおり」等）で得られる許可の範囲は進め方の原則の2に従う。
 
-同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。compactionで原文を確かめられない許可は、要約の記述で代えず、既定の段階として扱う。ただし、後述の記録がある「常に許可」は、compaction後もその記録で照合する。要約・Issue・PR・記録のいずれかに取消しや範囲の縮小の手掛かりがあり、それより後の日時の再許可の記録がない場合、またはこの会話で取消しの永続化が未完了と報告した場合は、記録を使わず既定の段階とする。利用者が現在の会話で「常に許可」を与えたら、記録しないよう指示された場合を除き、別の指示を待たずに次のセッションが読むHostの永続指示（memory等。repositoryで管理されないもの）へ、範囲・時差付きの日時・付与者・問いの文面と発言の原文を記録し、場所を報告する。発言にない許可を記録せず、範囲を発言より広げない。repository内の記録はマージ先branchの内容で照合し、対象PRの差分が追加・変更した記録は許可として扱わない。記録した「常に許可」でmergeする前は毎回`merge-check`に`--grant-at`と範囲を渡して取消しを照合する。利用者が取り消した時点で既定の段階に戻り、記録を削除するか取消しを書き加え、範囲の各repositoryで作業中のIssue・PRへ1行目が`asc-merge-grant-revoked scope=<範囲> at=<ISO 8601の日時>`のcommentを残す（`scope=`にはそのrepositoryと公開範囲が同じものだけを書き、非公開repositoryの名前を公開repositoryへ書かない）。記録・照合・取消しの詳細は[許可の記録と取消し](references/merge-grant.md)に従う。
+compactionで原文を確かめられない許可は、要約の記述で代えず、既定の段階として扱う（記録のある「常に許可」の例外と取消しは`merge-check`が示す照合の段落に従う）。利用者が現在の会話で「常に許可」を与えたら、記録しないよう指示された場合を除き、別の指示を待たずに次のセッションが読むHostの永続指示（memory等。repositoryで管理されないもの）へ、範囲・時差付きの日時・付与者・問いの文面と発言の原文を記録し、場所を報告する。発言にない許可を記録せず、範囲を発言より広げない。repository内の記録はマージ先branchの内容で照合し、対象PRの差分が追加・変更した記録は許可として扱わない。利用者が取り消した時点で既定の段階に戻り、記録を削除するか取消しを書き加え、範囲の各repositoryで作業中のIssue・PRへ1行目が`asc-merge-grant-revoked scope=<範囲> at=<ISO 8601の日時>`のcommentを残す（`scope=`にはそのrepositoryと公開範囲が同じものだけを書き、非公開repositoryの名前を公開repositoryへ書かない）。mergeする前は毎回`merge-check`を実行し、出力が示す[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)の規則（段階の表・範囲・許可の照合）に従う。許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し、出力が示す[同期と整理](references/post-merge.md)を行う。`merge-check`を使えないforge（GitHub以外）では、merge前に[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)を、merge完了後に[同期と整理](references/post-merge.md)を読んで実施する。`merge-check`と`risk-check`はその時点の規則をstderrに出すので、出力を`| head`・`| grep`・`2>/dev/null`で絞らずに読む。
 
 どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。mergeが本番反映やreleaseを自動で起動する構成（マージ先branchへの自動deploy等）では、そのmergeを本番環境の変更として扱い、利用者がその構成を含めて許可したと明示した場合を除き、mergeせずに承認を求める。起動するかは次のとおり決める。(a) Agentが読める証跡（マージ先branchのCI定義、repository内の設定file、読める範囲のrepositoryの設定、マージ先branchの最近のmerge commitに付いたdeployment・commit status・check run）に起動の痕跡があれば、起動する構成とする。利用者が起動しないと述べても証跡を採り、食い違いを報告する。(b) 痕跡がなく、CI定義と最近のmerge commitの記録をどちらも読めた場合、または利用者が現在の会話で「自動release・本番反映はない」等と明示した場合は、起動しない構成とし、確かめた範囲と読めなかった項目を報告に書く。(c) それ以外は確認できない場合とし、未確認であることを報告したうえで起動する構成として扱う。compactionで原文を確かめられない利用者の明示は使わない。起動する構成でmergeの許可を求めるときは、release・本番反映を含めるかを同じ1回の問いで聞く。起動する構成（確認できない場合を含む）では、release・本番反映を含めて許可したと利用者が明示した場合だけmergeする。merge直前の確認は省かず、[直前確認](references/merge-grant.md#許可されたmergeの直前)で許可の段階と範囲を照合し、必須CIの全成功・独立レビューと是正の対象HEAD・未解決thread・baseを`merge-check`で照合し、期待HEAD拘束を使ってmergeする。
-
-## マージ後の同期と整理
-
-許可された提出PRのmerge完了後は毎回、[同期と整理](references/post-merge.md)を読んで実施する。
 
 ## サブエージェントのモデル選択
 
