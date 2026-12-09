@@ -18,7 +18,9 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
 const bash=command=>hookTargets({tool_name:'Bash',cwd:'/w',tool_input:{command}});
-const state=t=>{const dir=tempDir('asc-edit-context-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir};};
+// The fake cwd /w has no project: the conditional paragraphs (#2179 C5) are asked of this probe (none apply) so the other tests stay on the base sections.
+const NO_FACTS=()=>({docker:false,workspace:false});
+const state=t=>{const dir=tempDir('asc-edit-context-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir,probe:NO_FACTS};};
 
 test('(a) Edit/Write/MultiEdit: the section of the path, once per section per session; ASC/Host files, outside paths and no session give nothing',t=>{
  const opts=state(t);
@@ -29,15 +31,16 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
  const c=ctx(code.output),cc=c.additionalContext,impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
- // #2179: the general section without the worktree-verify paragraph (it comes with its command); Docker stays (review M1).
+ // #2179: the general section without the worktree-verify paragraph (it comes with its command) and, in a project with no
+ // Docker, workspace or log words (C5), without the Docker, logs and snapshot paragraphs (tested whole below).
  const general=sectionText(impl,'実装と検証の実行').split('\n\n');
- for(const p of general)assert.equal(cc.includes(p),!/^任意の `worktree-verify/.test(p),p.slice(0,20));
+ for(const p of general)assert.equal(cc.includes(p),!/^(?:任意の `worktree-verify|検証でDockerを使う場合は|ログ・metric・alertを|ビルド・テストにsnapshot)/.test(p),p.slice(0,20));
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
- assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`の段落はその命令の結果と一緒に届く）。編集するpath src\/a\.mjs/);
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`の段落はその命令の結果と一緒に、Docker・ログ・snapshotの段落は当てはまるprojectや編集でだけ届く）。編集するpath src\/a\.mjs/);
  const fc=ctx(first.output).additionalContext;
- assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある（このsessionで読んだか、Skill\(asc\)で本文を受け取っていれば読み直さない）。\n/,'a document first: the line comes with the writing rules');
+ assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
  const later=editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts);
  assert.deepEqual(later.sections,['precheck','implementation'],'code after a document: the common and the general section');
@@ -167,20 +170,20 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
 });
 
 test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
- const {stateDir}=state(t);
+ const {stateDir,probe}=state(t);
  const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
  const open=fs.openSync;
  t.after(()=>{fs.openSync=open;});
  fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
- const r=editContext(input,{stateDir});
+ const r=editContext(input,{stateDir,probe});
  assert.deepEqual(r.sections,['implementation'],'only the section whose marker was made');
  assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
  let markers=0;
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
- assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir}),{output:'',section:null},'every marker fails: no output');
+ assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
  assert.equal(markers,2,'the sections were read; only their markers failed');
  fs.openSync=open;
- assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir}).sections,['precheck'],'the unmarked section comes later');
+ assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
 
 test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
@@ -584,8 +587,8 @@ test('worktree-create names the exact next command, through the project launcher
  try{
   const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
   const cli=path.join(root,'bin','asc-v05.mjs');
-  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`変更とtestをcommitした後: node ${plain(cli)?cli:`'${cli}'`} risk-check ${repo} --base main（lightなら軽い道、normalなら独立レビュー）`);
-  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).endsWith(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'（lightなら軽い道、normalなら独立レビュー）`),'POSIX: single quotes, so $ and backquotes are not expanded');
+  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`commit後: node ${plain(cli)?cli:`'${cli}'`} risk-check ${repo} --base main`);
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).endsWith(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'`),'POSIX: single quotes, so $ and backquotes are not expanded');
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');
@@ -623,4 +626,58 @@ test('a write after a cd to a glob directory that is (or holds) cwd gives the se
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','src/*.mjs'),null,'a glob target is not static');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/b','src/a.mjs'),null,'not a glob: projectPath decides');
  assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/a',tool_input:{command:'cd /r/.worktrees/*-x && cat > .claude/settings.json <<E\nE'}}).trigger,null,'Host files stay unmatched');
+});
+
+// #2179 (C5): the Docker, logs/metrics/alerts and snapshot paragraphs of 実装と検証の実行 come only where they apply, each whole.
+test('(C5) the Docker, logs and snapshot paragraphs: whole where they apply, absent where not, given where the project cannot be read',t=>{
+ const {stateDir}=state(t);
+ const impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+ const para=lead=>sectionText(impl,'実装と検証の実行').split('\n\n').find(p=>p.startsWith(lead));
+ const DOCKER=para('検証でDockerを使う場合は'),LOGS=para('ログ・metric・alertを'),SNAP=para('ビルド・テストにsnapshot');
+ assert(DOCKER&&LOGS&&SNAP);
+ const run=(sid,facts,input={})=>editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'export const a=1;',...input}},{stateDir,probe:()=>facts});
+ const text=r=>r.output?ctx(r.output).additionalContext:'';
+ const has=(r,p)=>text(r).includes(p);
+ // Absent: none of the three, and no section id of them.
+ const none=run('c5-none',{docker:false,workspace:false});
+ assert.deepEqual(none.sections,['precheck','implementation']);
+ for(const p of [DOCKER,LOGS,SNAP])assert(!has(none,p));
+ // Present: the whole paragraph, as written in the file.
+ const docker=run('c5-docker',{docker:true,workspace:false});
+ assert.deepEqual(docker.sections,['precheck','implementation','impl-docker']);assert(has(docker,DOCKER));assert(!has(docker,LOGS)&&!has(docker,SNAP));
+ const ws=run('c5-ws',{docker:false,workspace:true});
+ assert.deepEqual(ws.sections,['precheck','implementation','impl-workspace']);assert(has(ws,SNAP));assert(!has(ws,DOCKER)&&!has(ws,LOGS));
+ const logs=run('c5-logs',{docker:false,workspace:false},{content:'import {logger} from "./logger";logger.info("x")'});
+ assert.deepEqual(logs.sections,['precheck','implementation','impl-logs']);assert(has(logs,LOGS));
+ for(const w of ['recordMetric(1)','sendAlert()','ログを出す','const metrics=1'])assert(has(run('c5-w-'+w,{docker:false,workspace:false},{content:w}),LOGS),w);
+ // The edit's own mention of Docker gives Docker's paragraph even in a project with no Docker file.
+ assert(has(run('c5-dw',{docker:false,workspace:false},{file_path:'/w/scripts/docker-up.mjs'}),DOCKER));
+ // Unreadable project (null): fail open, the project paragraphs are given; the logs paragraph still follows the text.
+ const open=run('c5-null',{docker:null,workspace:null});
+ assert.deepEqual(open.sections,['precheck','implementation','impl-docker','impl-workspace']);assert(has(open,DOCKER)&&has(open,SNAP)&&!has(open,LOGS));
+ // A probe that throws is an unreadable project too; an unreadable edit text gives the logs paragraph.
+ const boom=editContext({session_id:'c5-boom',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{throw new Error('x');}});
+ assert.deepEqual(boom.sections,['precheck','implementation','impl-docker','impl-logs','impl-workspace']);
+ // Each is its own section: a later edit that names logs still gets the logs paragraph after the general section was given.
+ const again=editContext({session_id:'c5-none',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/src/b.mjs',new_string:'logger.warn(1)'}},{stateDir,probe:()=>({docker:false,workspace:false})});
+ assert.deepEqual(again.sections,['impl-logs']);assert(has(again,LOGS));
+ assert.equal(run('c5-none',{docker:false,workspace:false}).output,'','the logs paragraph once');
+ // Documents only: none of them.
+ assert.equal(editContext({session_id:'c5-doc',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/a.md',content:'logger docker'}},{stateDir,probe:()=>({docker:true,workspace:true})}).sections.some(id=>id.startsWith('impl-')),false);
+});
+
+test('(C5) the project probe reads Docker and workspace files of the real directory; an unreadable one gives null',t=>{
+ const base=tempDir('asc-c5-probe-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
+ const sections=(cwd,sid)=>editContext({session_id:sid,cwd,tool_name:'Write',tool_input:{file_path:path.join(cwd,'src/a.mjs'),content:'x'}},{stateDir:path.join(base,'state-'+sid)}).sections;
+ assert.deepEqual(sections(make('plain',{'package.json':'{"name":"a"}','src/a.mjs':''}),'p1'),['precheck','implementation']);
+ assert(sections(make('d1',{'Dockerfile':''}),'p2').includes('impl-docker'));
+ assert(sections(make('d2',{'compose.yaml':''}),'p3').includes('impl-docker'));
+ assert(sections(make('d3',{'.devcontainer/devcontainer.json':'{}'}),'p4').includes('impl-docker'));
+ assert(sections(make('d4',{'services/api/Dockerfile':''}),'p5').includes('impl-docker'),'one level down');
+ assert(sections(make('w1',{'pnpm-workspace.yaml':''}),'p6').includes('impl-workspace'));
+ assert(sections(make('w2',{'package.json':'{"workspaces":["a"]}'}),'p7').includes('impl-workspace'));
+ assert(sections(make('w3',{'package.json':'{ broken'}),'p8').includes('impl-workspace'),'package.json that cannot be read: fail open');
+ assert.deepEqual(sections(path.join(base,'missing'),'p9'),['precheck','implementation','impl-docker','impl-workspace'],'a directory that cannot be read: fail open');
+ assert(sections('relative/dir','p10').includes('impl-docker'),'a cwd that is not absolute: fail open');
 });

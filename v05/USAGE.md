@@ -712,12 +712,12 @@ Linux Hostのsandboxが保護目的で作る読取り専用`/dev/null` mountをG
 
 ### ASCを読む契機（Claude Codeでは導入時に既定で追記）
 
-Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例があると、該当する依頼でSkill本文を読み手順を適用する機会が増える。一方で、CLAUDE.mdは毎回読まれるので、塊の分（1,000 B以内）だけ毎回の入力が増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。レビュー・指摘の是正の依頼は、Skillの一覧の説明文が省かれた環境で同梱のレビュー機能へ流れることがあるため、文例はその本文の所在を名指す。
+Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例があると、該当する依頼でSkill本文を読み手順を適用する機会が増える。一方で、CLAUDE.mdは毎回読まれるので、塊の分（1,000 B以内）だけ毎回の入力が増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。レビュー・指摘の是正の依頼は、Skillの一覧の説明文が省かれた環境で同梱のレビュー機能へ流れることがあるため、文例はそのSkillの名を名指す。Skillツールで呼ぶ形にしたのは、本文のfileを直接読んだ作業が、続けて余分な探索の要求を重ねたため。
 
 Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff。`onApply`は`--apply`で適用するもの）。`--apply`は、まだ採用も辞退もしていなければ、その差分を追記する（新規の導入と、既存の導入の更新のどちらでも）。追記しない場合は`--no-read-trigger`を付けて`--apply`する（辞退として配布記録に残り、以後は提案しない。下のmanualの場合に付けても記録する）。表示された値に束縛して採用する`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`も使える（表示の後にCLAUDE.mdや追記する文が変わった場合は全体を停止する）。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに塊が既にある場合も記録し（`readTrigger.present`）、後で消しても追記しない。manualは記録せず、fileを直せば次の`--apply`で追記される。CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する。導入は止めない）。対象はCLAUDE.mdだけで、Codex（AGENTS.md）は所有者が文例を確認して手で採用する。文例は事実の文で書き、`@`を含まない（CLAUDE.mdの取込みの指定として読まれないように）。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
 
 ```text
-このプロジェクトでASCを使う。実装・修正・画面やファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）と、開発の開始・再開・PR提出・許可されたmergeと後片付け・ASCの更新の依頼の手順は.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる。変更のレビュー・指摘の是正の手順は.agent-skill-chain/skills/review-and-remediation/SKILL.md、調査・見積・検証の高速化などは.agent-skill-chain/skills/README.mdの目的別一覧にある。本文が無い場合は導入状態の確認が要る。対象・規約・版が変わった場合は、影響する箇所の読み直しが要る。通常の質問・翻訳等はASCの対象ではない。Skillの読取りは外部操作の許可ではない。
+このプロジェクトでASCを使う。実装・修正・画面やファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）と、開発の開始・再開・PR提出・許可されたmergeと後片付け・ASCの更新の依頼は、fileを探す・読む前に`asc` Skillを呼ぶ（Skillツールが無い環境では.agent-skill-chain/skills/asc/SKILL.md）。手順は作業場所の決定と`start`から始まる。変更のレビュー・指摘の是正は`review-and-remediation` Skill、調査・見積などは.agent-skill-chain/skills/README.mdの目的別一覧にある。通常の質問・翻訳等はASCの対象ではない。
 ```
 
 新規導入は配布・登録後に正本への到達を確認する。既存導入では既存文書の参照先と旧登録を照合し、利用者の記述を保持した差分として採用する。配布版更新時は採用済みの文例まで自動変更されない（文例が更新されても、採用済みの塊は書き換えず、再提案もしない）。

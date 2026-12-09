@@ -100,7 +100,11 @@ const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.strin
 test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
- const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout.slice(cli1.stdout.indexOf('\n'))).path,'light');
+ const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);
+ // #2179 (C4): light prints one line; the whole result is the file named at its end (read here, then its directory removed).
+ assert.equal(cli1.stdout.trimEnd().split('\n').length,1,'light: one stdout line');
+ const file1=/全結果のJSON: (\S+)$/.exec(cli1.stdout.trimEnd())?.[1];assert(file1&&path.isAbsolute(file1));
+ try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['src/util.mjs']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
 }));
 
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
@@ -344,7 +348,9 @@ test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabl
 test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.doesNotMatch(p.stdout+p.stderr,/NOISE/);
- const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ assert.equal(p.stdout.trimEnd().split('\n').length,1,'light: the verdict line only; the whole result is a file beside the testCommand log (#2179 C4)');
+ const jsonFile=/全結果のJSON: (\S+)$/.exec(p.stdout.trimEnd())?.[1];
+ const o=JSON.parse(fs.readFileSync(jsonFile,'utf8'));assert.equal(path.dirname(jsonFile),path.dirname(o.testLog),'beside the log');
  // light prints the submission rules only (the record and the closing keyword; no review launch).
  assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
  assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);

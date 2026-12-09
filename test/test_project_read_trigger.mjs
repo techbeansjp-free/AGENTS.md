@@ -37,7 +37,8 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(text().startsWith('このプロジェクトでASCを使う。'));
  // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading files).
  assert(text().includes('変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）'));
- assert(text().includes('.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる'));
+ // #2179 (C6): the Skill tool first, before searching or reading files; the path only for a Host without the tool; the procedure starts with the place and `start`.
+ assert(text().includes('fileを探す・読む前に`asc` Skillを呼ぶ（Skillツールが無い環境では.agent-skill-chain/skills/asc/SKILL.md）。手順は作業場所の決定と`start`から始まる。'));
  assert(text().includes('ASCの更新の依頼'));
  assert(text().includes('通常の質問・翻訳等はASCの対象ではない。'));
  // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence), no '@' (never read as a CLAUDE.md import),
@@ -49,8 +50,9 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  // reference sentence is gone (start and the edit-time hook deliver the section). The block measured in #2028
  // criterion 4 (condition T) was 682526be…79dc; this text is the one the #2056 confirmation run measures. A changed
  // text needs a new measurement first.
- assert(text().includes('変更のレビュー・指摘の是正の手順は.agent-skill-chain/skills/review-and-remediation/SKILL.md'));
- assert.equal(sha(block()),'6a423abbf162f55e7d7684bd7fd87382984c5131acbfc94a6bcc77ae88de18e0');
+ assert(text().includes('変更のレビュー・指摘の是正は`review-and-remediation` Skill'));assert(text().includes('.agent-skill-chain/skills/README.mdの目的別一覧'));
+ // #2179 (C3, C6): the text is shorter and names the Skill tool; its hash is measured in the paid trials of #2179.
+ assert.equal(sha(block()),'f55666304ca704ddb2bbb3cc4b6c38f8649f361a2a42103f3e9b79f40a1f132d');
 });
 
 test('the plan shows the CLAUDE.md pointer with a diff and both hashes and writes nothing; --apply --no-read-trigger declines it',t=>{

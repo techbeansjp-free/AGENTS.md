@@ -234,10 +234,20 @@ export function riskCheck(worktree,base){
  return out;
 }
 
+/** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
+ * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
+ * written (the CLI then prints the JSON as before: nothing is lost). */
+export function saveResult(result){
+ try{
+  const dir=result.testLog?path.dirname(result.testLog):fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),file=path.join(dir,'risk-check.json');
+  fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
+ }catch{return null;}
+}
+
 /** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
-export function verdictLine(r){
+export function verdictLine(r,jsonFile){
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
- if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。JSONは2行目以降。`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
  return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
 }
 

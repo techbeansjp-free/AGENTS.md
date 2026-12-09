@@ -3,7 +3,7 @@ import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
-import {riskCheck,verdictLine} from '../src/risk-check.mjs';
+import {riskCheck,verdictLine,saveResult} from '../src/risk-check.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {actionRules,rulesNote} from '../src/action-rules.mjs';
 import {resumeContext,hookDirectory,hookSource,readHookInput} from '../src/resume-context.mjs';
@@ -216,8 +216,11 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // The JSON on one line (#2179), so a `| head` or `| tail` of a few lines keeps the rules, line 1 and the JSON.
     // #2179: the printed JSON leaves out what echoes the call or line 1 (worktree, mergeBase) and, on light, the file list
     // (the Agent's own commit); riskCheck still returns them.
+    // #2179 (C4): on light the whole result goes to a file beside the testCommand log and the stdout is the verdict line, which
+    // holds the head and the digest the PR line and later steps use; if the file cannot be written the JSON is printed as before.
     const shown={...result};delete shown.worktree;delete shown.mergeBase;if(result.path==='light')delete shown.files;
-    console.log(verdictLine(result));console.log(JSON.stringify(shown));if(result.path!=='light')process.exitCode=2;
+    const saved=result.path==='light'?saveResult(result):null;
+    console.log(verdictLine(result,saved));if(!saved)console.log(JSON.stringify(shown));if(result.path!=='light')process.exitCode=2;
   } else if(command==='post-merge-check'&&args.length>=1&&!args[0].startsWith('-')&&postMergeArgs(args.slice(1))){
     const result=postMergeCheck({repo:args[0],...postMergeArgs(args.slice(1))});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='resume-context'&&args.length===1&&args[0]==='--hook'){
