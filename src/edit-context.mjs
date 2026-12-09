@@ -47,6 +47,22 @@ export function projectPath(cwd,base,p){
  if(rel===null||rel===''||rel==='..'||rel.startsWith('../')||P.isAbsolute(rel))return null;
  return rel;
 }
+// #2179: a relative write after a `cd` whose directory is a glob (`cd /r/.worktrees/*-7-gcd && cat >> src/math.mjs`, 3 of 13
+// bench trials) is not static: when the cwd was already that worktree, it read as outside cwd and gave nothing, so the first
+// change got no section. When the directory before the first glob segment is inside cwd, or cwd is inside it (the glob
+// can name cwd itself), the written path is read relative to the globbed directory (its own name, src/math.mjs); any
+// other glob directory gives nothing, as before.
+const GLOB=/[*?[]/;
+export function globbedPath(cwd,base,p){
+ if(typeof base!=='string'||!GLOB.test(base)||typeof p!=='string'||!p||P.isAbsolute(slash(p))||p.startsWith('~')||GLOB.test(p))return null;
+ if(typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return null;
+ const parts=slash(base).split('/'),fixed=parts.slice(0,parts.findIndex(x=>GLOB.test(x))).join('/')||'.';
+ const root=P.normalize(slash(cwd)),dir=P.isAbsolute(fixed)?P.normalize(fixed):P.normalize(P.join(root,fixed));
+ const inside=(a,b)=>a===b||a.startsWith(b==='/'?b:b+'/');
+ if(!inside(dir,root)&&!inside(root,dir))return null;
+ const r=P.normalize(slash(p));
+ return r==='..'||r.startsWith('../')||r==='.'?null:r;
+}
 // {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path
 // (also next to static ones),
 // texts (only when the command writes the text of a commit or a PR): ['commit'|'pr']}. 'text': such a command that
@@ -72,7 +88,7 @@ export function hookTargets(input){
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
-  const r=projectPath(cwd,w.base,w.path);
+  const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
  return paths.length||unknown?withTexts({trigger:'write',paths,unknown}):textOnly;

@@ -11,7 +11,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {alreadyRead,editContext,forgetGiven,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {alreadyRead,editContext,forgetGiven,globbedPath,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -544,4 +544,19 @@ test('worktree-create names the exact next command, through the project launcher
   fs.mkdirSync(path.join(base,'.agent-skill-chain','bin'));fs.writeFileSync(path.join(base,'.agent-skill-chain','bin','asc.mjs'),'');
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(JSON.stringify(path.join(base,'.agent-skill-chain','bin','asc.mjs'))));
  }finally{fs.rmSync(base,{recursive:true,force:true});}
+});
+
+test('a write after a cd to a glob directory that is (or holds) cwd gives the sections of its own path (#2179)',t=>{
+ const opts=state(t),command="cd /r/.worktrees/*-7-gcd && cat >> src/math.mjs <<'E'\nexport const x=1;\nE\ncat > test/math.test.mjs <<'E'\nE";
+ const inWorktree=hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_input:{command}});
+ assert.deepEqual(inWorktree,{trigger:'write',paths:['src/math.mjs','test/math.test.mjs'],unknown:false},'cwd already the worktree: read relative to the globbed directory');
+ assert.deepEqual(editContext({session_id:'g',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_name:'Bash',tool_input:{command}},opts).sections,['precheck','test','implementation']);
+ assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r',tool_input:{command}}).paths,['.worktrees/*-7-gcd/src/math.mjs','.worktrees/*-7-gcd/test/math.test.mjs'],'inside cwd: as before');
+ assert.equal(globbedPath('/w','/tmp/*-x','a.mjs'),null,'a glob directory outside cwd: nothing, as before');
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','../../../etc/a.mjs'),null,'a path out of the globbed directory');
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','/abs/a.mjs'),null);
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','src/*.mjs'),null,'a glob target is not static');
+ assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/b','src/a.mjs'),null,'not a glob: projectPath decides');
+ assert.equal(globbedPath('/r/.worktrees/a','.worktrees/*-x','src/a.mjs'),'src/a.mjs','a relative glob directory below cwd');
+ assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/a',tool_input:{command:'cd /r/.worktrees/*-x && cat > .claude/settings.json <<E\nE'}}).trigger,null,'Host files stay unmatched');
 });
