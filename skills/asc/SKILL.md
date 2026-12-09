@@ -24,7 +24,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 ## 場面ごとに読むもの
 
-- 判断者が決める未決事項に当たったとき、利用者へ質問・承認を求める前、残件の報告で終える前は、[進め方の原則](references/principles.md#進め方の原則)の2を読む。
+- 判断者が決める未決事項に当たったとき、利用者へ質問・承認を求める前、残件の報告で終える前は、その場で[進め方の原則](references/principles.md#進め方の原則)の2を開いて読む（上の要点だけで代えない。Issue等に書かれた仕様・値・受入条件の未決を含む）。
 - 実装・テスト・境界・データ・秘密の値に触れる前は[実装の手順](references/implementation.md)の該当節、仕様書は[書き方](../../v05/templates/specs/00_利用案内.md#書き方)、新しい画面部品は[UIの依存の判断](../project-foundation/references/ui-dependencies.md)と[角丸の部品の配置](../project-foundation/references/contracts-and-ui.md#角丸の部品の配置)を読む（誤字等の振る舞いを変えない変更では読み直さない）。
 - `start`の`context`の適用規約を読み、実装と独立Reviewerへ渡す。未整備なら今回の変更に必要な未定の項目だけを先行決定し、範囲の拡大・再開・最終レビューの前は`start`を更新する（[プロジェクト固有ルール](references/project-rules.md)）。
 - commit message・PR本文を書く前は[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。
