@@ -122,7 +122,7 @@ pathはproject root相対、`appliesTo`はglobではなく完全一致またはd
 
 配布Skillは、許可されたPRのmerge確認後に、現在のHostが実際のマージ先（`main`、`develop`等）を確認し、対象remoteの取得、cleanなマージ先local branchのfast-forward同期、完了worktreeとそのDockerの資源の安全な整理まで行うよう指示する。PR作成だけの依頼からmergeを推定しない。CLIによる自動cleanupではない。
 
-未保存変更・未追跡/ignoredファイル・未push commit・入れ子repo・他の作業やプロセスがあれば保持する。`git status`がcleanなだけで削除可能と判断しない。squash・rebase mergeでもPRのHEADと作業先の対応を確認し、強制削除やresetは行わない。複数repoではそれぞれのPRのマージ先に従い、同期・削除できた対象と保留理由を報告する。詳細は[配布Skill](../skills/asc/SKILL.md#マージ後の同期と整理)を参照する。
+未保存変更・未追跡/ignoredファイル・未push commit・入れ子repo・他の作業やプロセスがあれば保持する。`git status`がcleanなだけで削除可能と判断しない。squash・rebase mergeでもPRのHEADと作業先の対応を確認し、強制削除やresetは行わない。複数repoではそれぞれのPRのマージ先に従い、同期・削除できた対象と保留理由を報告する。詳細は[配布Skill](../skills/asc/references/post-merge.md)を参照する。
 
 任意：読取りのghの呼出し（`gh pr view`・`gh pr checks`・`gh search issues`）が承認確認で止まる場合、利用者は自分のHostの許可設定で、読取りに限って許可を選べる。`gh api`（前方一致の許可は書込みのmethodも通す）と、merge・release・push等の書込みは許可に含めない。ASCは利用者の設定を変更せず、この許可規則の効果は測定していない。
 

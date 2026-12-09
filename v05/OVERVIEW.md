@@ -41,4 +41,4 @@ Slackへは、`notify`を加え、秘密のURLを個人の環境変数`ASC_NOTIF
 
 - 導入：[導入・更新](USAGE.md#プロジェクト内の配布資産を導入更新する)、[Skill登録](USAGE.md#hostから配布skillを選べるようにする)、[撤去](USAGE.md#配布資産を撤去する)
 - hook：[直前の案内](USAGE.md#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)、[外部変更](USAGE.md#外部を変える操作を確認つきにする)、[現在地](USAGE.md#compaction後に現在地を差し込む)、[通知](USAGE.md#止まったことを通知する)、[秘密の値](USAGE.md#秘密の値を送らない読ませない)、[読む契機](USAGE.md#ascを読む契機claude-codeでは導入時に既定で追記)、任意の[確認つきの権限](USAGE.md#取り消せない操作を確認つきにする)
-- 許可：[merge](../skills/asc/SKILL.md#許可されたmerge)、[委任の記録](../skills/asc/references/coordination.md#委任の記録)、[承認契約](OWNER_APPROVAL.md)
+- 許可：[merge](../skills/asc/references/merge-grant.md#許可の段階と範囲)、[委任の記録](../skills/asc/references/coordination.md#委任の記録)、[承認契約](OWNER_APPROVAL.md)

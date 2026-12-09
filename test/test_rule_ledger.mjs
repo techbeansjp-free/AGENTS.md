@@ -34,35 +34,63 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','post-merge','model-selection','fable-astra-explicit',
  'snapshot-explicit','controller-explicit'];
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
+// #2179: their gist (entry) stays in the entry, and the whole original block moved to a reference (full); both are pinned.
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
  'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
  'fable-astra-explicit','snapshot-explicit','controller-explicit'];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
-// here until the change is reviewed and this pin is updated on purpose.
+// here until the change is reviewed and this pin is updated on purpose. Re-pinned by #2179 (the entry keeps the gist).
 const MUST_STAY_BLOCKS={
- 'principle-quality-speed':'5315b9961df9f5b6',
- 'principle-min-questions':'7c62024b7904f9ba',
- 'change-includes-submission':'9ad38117cf8d7745',
- 'draft-undraft-merge':'9ad38117cf8d7745',
- 'no-inferred-permission':'e61857e6fc675a20',
- 'approval-only-for':'de22b7dfa1aa7fd8',
- 'owner-decisions':'7ac353ecc6a3cc30',
- 'no-merge-on-unanswered-provisional':'7ac353ecc6a3cc30',
- 'ask-batched':'f0a15621b1e3cf67',
- 'batch-answer-scope':'f0a15621b1e3cf67',
- 'principle-parallel':'a0ba6a41a323048e',
- 'merge-grant-explicit':'87ac1ee9a6864bd9',
- 'merge-not-inferred':'87ac1ee9a6864bd9',
- 'merge-grant-stages':'f1254ba9afba3032',
- 'merge-grant-scope':'f00c0d5c5f678c3d',
- 'merge-grant-excludes-release':'3501a0c972ff98a1',
- 'merge-autodeploy':'3501a0c972ff98a1',
+ 'principle-quality-speed':'243e45720739c51b',
+ 'principle-min-questions':'12a4ec8071b5d524',
+ 'change-includes-submission':'f3a149a5bdbe8180',
+ 'draft-undraft-merge':'f3a149a5bdbe8180',
+ 'no-inferred-permission':'67dce397d58ced99',
+ 'approval-only-for':'1745a4fef077897d',
+ 'owner-decisions':'b7ad69712c8bdbd5',
+ 'no-merge-on-unanswered-provisional':'b7ad69712c8bdbd5',
+ 'ask-batched':'593eba14aee291c1',
+ 'batch-answer-scope':'593eba14aee291c1',
+ 'principle-parallel':'e0e853c83cc81749',
+ 'fable-astra-explicit':'84d7afcce4972dd7',
+ 'snapshot-explicit':'84d7afcce4972dd7',
+ 'controller-explicit':'84d7afcce4972dd7',
+ 'merge-grant-explicit':'44777e19bc54f28b',
+ 'merge-not-inferred':'44777e19bc54f28b',
+ 'merge-grant-stages':'44777e19bc54f28b',
+ 'merge-grant-scope':'44777e19bc54f28b',
+ 'merge-grant-excludes-release':'44777e19bc54f28b',
+ 'merge-autodeploy':'08e50e015b971bf3',
+};
+// #2179: the whole original block of each must-stay rule, moved from SKILL.md to the reference named by its full
+// field, pinned by sha256 (first 16 hex) of the block with link targets removed (`](…)` -> `]()`, since a moved
+// link is rebased to the new file). Each pin equals that of the same block of SKILL.md before the move (49be7200a), so
+// the move kept every word; a change of the moved rule fails here until it is reviewed and the pin is updated.
+const FULL_BLOCKS={
+ 'principle-quality-speed':'174eabf023bc2914',
+ 'principle-min-questions':'09fd108bec21da49',
+ 'change-includes-submission':'977e4b260246cd8d',
+ 'draft-undraft-merge':'977e4b260246cd8d',
+ 'no-inferred-permission':'f182bbf0151aba13',
+ 'approval-only-for':'9660b5b0cbe77a7a',
+ 'owner-decisions':'414fce9af81a2a03',
+ 'no-merge-on-unanswered-provisional':'414fce9af81a2a03',
+ 'ask-batched':'9105ff622a5c9ba0',
+ 'batch-answer-scope':'9105ff622a5c9ba0',
+ 'principle-parallel':'861b046a246a6cf3',
  'fable-astra-explicit':'142c69a47c10b4c3',
  'snapshot-explicit':'5b4c130456d93c24',
- 'controller-explicit':'14629dcb3b7dd123',
+ 'controller-explicit':'3eab3ac728ed09cb',
+ 'merge-grant-explicit':'87ac1ee9a6864bd9',
+ 'merge-not-inferred':'87ac1ee9a6864bd9',
+ 'merge-grant-stages':'ae1025ef338110b8',
+ 'merge-grant-scope':'99d0c3c55822582d',
+ 'merge-grant-excludes-release':'10cb40705f3684c5',
+ 'merge-autodeploy':'10cb40705f3684c5',
 };
+
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
 const key=(section,lead)=>lead?`${section}|${lead}`:section;
@@ -125,8 +153,9 @@ function skillBlocks(markdown){
 test('every paragraph and list item of SKILL.md holds the entry text of a rule',()=>{
  const entries=rules.map(r=>r.entry).filter(Boolean);
  const blocks=skillBlocks(skill);
- // The entry was shortened by moving whole paragraphs to references (#2116 stage 3): 25 is still well above a misread.
- assert(blocks.length>=25,`only ${blocks.length} blocks read`);
+ // The entry was shortened by moving whole paragraphs to references (#2116 stage 3, #2179: the core keeps the gist and
+ // the triggers, about 20 blocks; the moved blocks are counted by the full-block test below): 18 is above a misread.
+ assert(blocks.length>=18,`only ${blocks.length} blocks read`);
  for(const b of blocks)assert(entries.some(e=>b.text.includes(e)),`${ledger.skill}:${b.line} has no rule in the ledger: ${b.text.slice(0,80)}`);
 });
 
@@ -152,6 +181,35 @@ test('the whole block of each must-stay rule is unchanged (pinned)',()=>{
   assert.equal(held.length,1,`${id}: its entry text is in ${held.length} blocks`);
   const sha=crypto.createHash('sha256').update(held[0].text).digest('hex').slice(0,16);
   assert.equal(sha,MUST_STAY_BLOCKS[id],`${id}: the block at ${ledger.skill}:${held[0].line} changed; review that the rule still holds, then update the pin`);
+ }
+});
+
+// The blocks of one section of a markdown file (file#heading), with the text up to the next heading of any level.
+function sectionBlocks(ref){
+ const [file,heading]=ref.split('#'),md=read(file),lines=md.split('\n');
+ const at=lines.findIndex(l=>/^#{1,6} /.test(l)&&l.replace(/^#{1,6} /,'').trim()===heading);
+ if(at<0)return null;
+ let stop=lines.findIndex((l,i)=>i>at&&/^#{1,6} /.test(l));if(stop<0)stop=lines.length;
+ return skillBlocks(lines.slice(at+1,stop).join('\n'));
+}
+const unlinked=text=>text.replace(/\]\([^)]*\)/g,'](');
+test('the whole moved block of a rule is in the reference its full field names; must-stay blocks are pinned (#2179)',()=>{
+ const withFull=rules.filter(r=>r.full);
+ assert(withFull.length>=30,`only ${withFull.length} rules name their moved block`);
+ for(const r of withFull){
+  const blocks=sectionBlocks(r.full.section);
+  assert(blocks,`${r.id}: no section ${r.full.section}`);
+  const held=blocks.filter(b=>b.text.includes(r.full.holds));
+  assert.equal(held.length,1,`${r.id}: 「${r.full.holds}」 is in ${held.length} blocks of ${r.full.section}`);
+  assert(r.reference?.includes(r.full.section),`${r.id}: full is not among its references`);
+ }
+ assert.deepEqual(Object.keys(FULL_BLOCKS).sort(),[...MUST_STAY].sort());
+ for(const id of MUST_STAY){
+  const r=rules.find(x=>x.id===id);
+  assert(r.full,`${id}: a must-stay rule names where its whole block is`);
+  const [held]=sectionBlocks(r.full.section).filter(b=>b.text.includes(r.full.holds));
+  const sha=crypto.createHash('sha256').update(unlinked(held.text)).digest('hex').slice(0,16);
+  assert.equal(sha,FULL_BLOCKS[id],`${id}: the moved block in ${r.full.section} changed; review that the rule still holds, then update the pin`);
  }
 });
 
