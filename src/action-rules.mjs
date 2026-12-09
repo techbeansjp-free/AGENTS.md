@@ -48,7 +48,7 @@ export function actionRules(kind,packageRoot=defaultPackageRoot()){
 
 // #2179: the JSON line is the last one of merge-check, so a `2>&1 | tail -n 3` keeps it while it cuts the rules before it
 // (seen in trials on main and on this change): there the line says to read them whole before the next step.
-export const UNFILTERED='stderrの規則を絞らずに読んだか確かめる。head・tail・grep・cut等で一部しか読んでいなければ、次の操作の前にこの命令を絞らずに実行し直して全部読む';
+export const UNFILTERED='stderrの規則を絞らずに読んだか確かめる。head・tail・grep・cut等で一部しか読んでいなければ、次の操作の前にmerge-checkを絞らずに実行し直して全部読む（merge-checkは読むだけで、mergeは再実行しない）';
 /** Where the rules went, for the JSON (a run cut by `| head` still shows that they were printed). merge-check (merge,
  * afterMerge) adds UNFILTERED. */
 export const rulesNote=kind=>({stream:'stderr',sources:[...new Set(ACTION_RULES[kind].blocks.map(b=>`${b.file}#${b.heading}`))],
