@@ -137,7 +137,7 @@
       "heading": "業務操作を単位にした実装と完了",
       "level": 2,
       "rules": [
-        {"id": "boundary-sections", "summary": "UI・API・永続化・入力境界・保存済みデータの形を変える前に該当する節を読む", "entry": "UI・API・業務ルール・永続化・入力境界を変更する場合は",
+        {"id": "boundary-sections", "summary": "UI・API・永続化・入力境界・保存済みデータの形を変える前に該当する節を読む", "entry": "UI・API・業務ルール・永続化・入力境界を変更する場合",
           "injection": [
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#業務操作を単位にした実装と完了"},
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#保存済みデータの形を変えるとき"}
