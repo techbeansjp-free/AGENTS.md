@@ -219,7 +219,7 @@ export function riskCheck(worktree,base){
   if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
-   const logDir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
+   const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
    let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
    out.testLog=logFile;
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
@@ -239,7 +239,7 @@ export function riskCheck(worktree,base){
  * written (the CLI then prints the JSON as before: nothing is lost). */
 export function saveResult(result){
  try{
-  const dir=result.testLog?path.dirname(result.testLog):fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),file=path.join(dir,'risk-check.json');
+  const dir=result.testLog?path.dirname(result.testLog):path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
   fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
  }catch{return null;}
 }
