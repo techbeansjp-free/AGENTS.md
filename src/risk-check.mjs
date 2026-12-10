@@ -257,7 +257,7 @@ export function verdictLine(r,jsonFile){
 // One line right after path (before the authorization rules, whose long guidance lines pushed it past a `| head -15`).
 // The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
 // shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
-// and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a ready --model and a new
+// and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
 // output directory each run.
 export function reviewLaunch(worktree,base){
  const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir "$(mktemp -d)/review"`;
