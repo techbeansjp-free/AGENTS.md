@@ -316,12 +316,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const target=hookTargets(input);
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
+ // The mark of ASC work on code (WORK, below) by worktree-create, also when the call does nothing else (review M-3).
+ if(target.create){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,WORK,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}}
  if(!target.trigger)return {output:'',section:null};
  // #2179: a read of code gives the check before a change only inside ASC work on code (worktree-create or a start of code
  // in this call or before it, or a path or cwd in an ASC worktree): an investigation or a review elsewhere gets nothing.
- // The mark of ASC work on code (WORK): worktree-create, or a start whose paths are not documents only (a start of
- // docs/x.md, or the entry line given with a document's first write, does not make a later read of code pay for them).
- if(target.create||(target.trigger==='start'&&changesCode(target.paths,[],target.unknown))){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,WORK,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}}
+ // WORK is also made by a start whose paths are not documents only (a start of docs/x.md, or the entry line given with a
+ // document's first write, does not make a later read of code pay for them).
+ if(target.trigger==='start'&&changesCode(target.paths,[],target.unknown)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,WORK,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}}
  if(target.trigger==='read'&&!(target.create||target.worktree||fs.existsSync(markerOf(sid,stateDir,WORK,aid))))return {output:'',section:null};
  // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
  // reading it gives no such section (fail-open), never fewer of the others.

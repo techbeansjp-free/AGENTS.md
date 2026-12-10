@@ -281,6 +281,9 @@ test('a read of code inside ASC work gives the check before a change and the gen
  // worktree-create alone, then the read in the worktree (from the repository or inside it).
  assert.equal(run('b',create).output,'');
  assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','implementation']);
+ // worktree-create alone, then a read of the main checkout's code (review M-3).
+ assert.equal(run('b2',create).output,'');
+ assert.deepEqual(run('b2','cat src/port.mjs').sections,['precheck','implementation']);
  assert.deepEqual(editContext({session_id:'c',cwd:'/w/.worktrees/20261210_000000-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','implementation'],'cwd in a worktree');
  // A start of code (or without --path) before it; a start of documents only does not count (review M-2: a document-only
  // task does not pay for the code sections when it reads code), nor does the entry line of a document's first write.
