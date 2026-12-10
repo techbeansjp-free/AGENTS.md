@@ -49,7 +49,7 @@ UI・API・業務ルール・永続化・入力境界を変更する場合は[�
 
 ## 許可されたmerge
 
-mergeは利用者が明示した許可の範囲でだけ行い（許可が無ければPRの提出までで止める）、PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず、どの段階の許可もrelease・本番反映を含まない。段階・範囲・記録・merge前後の手順の正本は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)で、その全文をClaude Codeではmerge・許可の話題の入力と最初の`gh pr`の操作にhookが添え、`merge-check`はmergeの前に毎回出す。添えられなければ（hookの無いHostを含む）、mergeの許可を求める前とmergeの前にその節を読む。
+mergeは利用者が明示した許可の範囲でだけ行い（許可が無ければPRの提出までで止める）、PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず、どの段階の許可もrelease・本番反映を含まない。段階・範囲・記録・merge前後の手順の正本は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)で、その全文をClaude Codeではmerge・許可の話題の入力と最初の`gh pr`の操作にhookが添える。mergeの前には毎回`merge-check`を実行し、stderrに出る同じ全文に従う。添えられなければ（hookの無いHostを含む）、mergeの許可を求める前とmergeの前にその節を読む。
 
 ## サブエージェントのモデル選択
 

@@ -218,7 +218,7 @@
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行", "holds": ["期待HEAD拘束を使う", "match-head-commit"]}
           ],
           "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
-        {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
+        {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "entry": "mergeの前には毎回`merge-check`を実行し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
           "injection": [
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]}

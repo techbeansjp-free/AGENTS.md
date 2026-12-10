@@ -78,6 +78,10 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  // merge-check prints the section itself: the hook marks it given and gives nothing at the next gh pr.
  assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s3'),{stateDir})));
  assert(!context(preToolUse(bash('gh pr view 1','s3'),{stateDir})).includes(blocks('merge-grant')[1]));
+ // review M1: merge-check --after-merge prints only the post-merge rules, and a merge-check whose stderr is thrown away
+ // prints nothing the model reads: both give the rule like a gh pr command.
+ assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --after-merge','s4'),{stateDir})).includes(blocks('merge-grant')[0]));
+ assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light 2>/dev/null','s5'),{stateDir})).includes(blocks('merge-grant')[0]));
  // A subagent has its own Context: it gets the rule itself.
  assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));
 });

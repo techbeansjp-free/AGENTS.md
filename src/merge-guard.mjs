@@ -245,8 +245,10 @@ export function stepGuidance(input,options={}){
 
 // --- #2179: the two rules that left the entry (src/rule-delivery.mjs; guidance only, once per session or subagent) ---
 // merge-grant: with the result of the first `gh pr` command (view, checks, create, merge...; not its help): the read of a
-// PR comes before a decision to merge or to ask for a grant. A command running the ASC CLI's merge-check gives nothing
-// here and marks the rule given: merge-check prints the same blocks itself (on stderr, also on a Host without hooks).
+// PR comes before a decision to merge or to ask for a grant. A command running the ASC CLI's merge-check before a merge
+// (no --after-merge, no help) whose stderr is not thrown away gives nothing here and marks the rule given: merge-check
+// prints the same blocks itself (on stderr, also on a Host without hooks). Any other merge-check (--after-merge prints
+// the post-merge rules only; stderr to /dev/null or closed) counts as a `gh pr` command: the hook gives the rule (review M1).
 // model-selection: with the result of the first subagent launch (Agent or Task, any type; `host-session`). Later launches
 // follow it; a prompt that speaks of delegation gets it before any launch (src/prompt-context.mjs).
 // options.once(id) marks the rule given (given(id) only reads); options.read(text): the block is already in the Context.
@@ -256,6 +258,9 @@ function ghPrCall(cw){
  return pos[0]==='pr'&&pos.length>1;
 }
 const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
+// A redirection of stderr that throws it away (2>/dev/null, &>/dev/null, 2>&-), anywhere in the command.
+const STDERR_DROPPED=/(?:^|[\s;&|(])(?:2|&)>>?\s*\/dev\/null\b|2>&-|>&\s*\/dev\/null\b/;
+const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
 const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
  const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
@@ -265,8 +270,8 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(anyCommand(command,ascCall('merge-check'))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
- return anyCommand(command,ghPrCall)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
+ if(!STDERR_DROPPED.test(command)&&anyCommand(command,mergeCheckBefore)){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
  const agent=input?.tool_name==='Agent'||input?.tool_name==='Task',command=bash(input);

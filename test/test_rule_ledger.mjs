@@ -59,9 +59,9 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'f0a15621b1e3cf67',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179: the merge section and the model-selection section are one-paragraph pointers holding these boundaries.
- 'merge-grant-explicit':'e4b45ce7fba955fe',
- 'merge-not-inferred':'e4b45ce7fba955fe',
- 'merge-grant-excludes-release':'e4b45ce7fba955fe',
+ 'merge-grant-explicit':'16ba35c993d04018',
+ 'merge-not-inferred':'16ba35c993d04018',
+ 'merge-grant-excludes-release':'16ba35c993d04018',
  'fable-astra-explicit':'2c84fcd4edd310b0',
  'snapshot-explicit':'2c84fcd4edd310b0',
  'controller-explicit':'2c84fcd4edd310b0',
