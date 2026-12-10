@@ -108,6 +108,8 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_MERGE_GUARD:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c=`gh pr merge 12 --merge && echo x > src/a.mjs`;
+ // #2179: the merge-grant rule (its own once-per-session delivery, not this switch's) is used up first.
+ preToolUse(call('gh pr view 12','o'),off);
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
 });
 
@@ -223,9 +225,14 @@ test('hook: creation and launch sections join the edit guidance; the request onc
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c='gh pr create --draft -t x -b y';
+ // #2179: the merge-grant rule (its own once-per-session delivery, not this switch's) is used up first.
+ preToolUse(call('gh pr view 12','o'),off);
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
- assert.equal(preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}}),'');
+ // #2179: the merge-grant rule that cannot be read names the section to read instead (src/rule-delivery.mjs ruleText).
+ const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}});
+ assert(!broken.includes(RECORD)&&!broken.includes('permissionDecision'));
+ assert.equal(JSON.parse(broken).hookSpecificOutput.additionalContext.replace(/^ASCの規則（[^\n]*\n/,'').replace(/^ASC: 次の段落を読めなかった。fileで読む: [^\n]*$/,''),'');
 });
 
 // #2179: the blocks the edit guidance leaves out of 実装と検証の実行 and テストを足すとき come with their own command,

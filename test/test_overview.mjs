@@ -46,7 +46,7 @@ test('the overview names exactly the default hooks: their opt-out flags and thei
 });
 
 // Words for what each default hook does. The not-installed line must not use them, even in prose without backticks.
-const HOOK_WORDS={'edit-context':['案内','再帰削除','外部','別セッション'],'spec-check':['仕様'],'resume-context':['現在地','compaction'],'secret-guard':['秘密'],notify:['通知','確認待ち','入力待ち'],'delegation-stop':['起票','委任']};
+const HOOK_WORDS={'edit-context':['案内','再帰削除','外部','別セッション'],'spec-check':['仕様'],'resume-context':['現在地','compaction'],'secret-guard':['秘密'],notify:['通知','確認待ち','入力待ち'],'delegation-stop':['起票','委任'],'prompt-context':['規則']};
 test('what the overview lists as not installed by default is not a default hook',()=>{
  const words=[...optional.matchAll(/`([a-z][a-z-]*)`/g)].map(m=>m[1]);
  assert.ok(words.length>=1,`${OVERVIEW} has no list of what is not installed by default`);

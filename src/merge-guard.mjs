@@ -27,6 +27,7 @@ import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
+import {ruleText} from './rule-delivery.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -240,4 +241,50 @@ export function stepGuidance(input,options={}){
  if(command===null||switchedOff((options.env??process.env).ASC_STEP_GUIDANCE))return '';
  const hit=STEP_SECTIONS.filter(s=>s.hint.test(command)&&anyCommand(command,s.call));
  return hit.map(s=>give([s],`${s.moment}の結果と一緒`,options)).filter(Boolean).join('\n\n');
+}
+
+// --- #2179: the two rules that left the entry (src/rule-delivery.mjs; guidance only, once per session or subagent) ---
+// merge-grant: with the result of the first `gh pr` command (view, checks, create, merge...; not its help): the read of a
+// PR comes before a decision to merge or to ask for a grant. A command running the ASC CLI's merge-check before a merge
+// (no --after-merge, no help) whose stderr is not thrown away gives nothing here and marks the rule given: merge-check
+// prints the same blocks itself (on stderr, also on a Host without hooks). Any other merge-check (--after-merge prints
+// the post-merge rules only; a command with any redirection or capture, which may throw stderr away or keep it from the
+// model: stderr to the null device or a file, stdout to the null device with `2>&1`, `|&`, `$(…)`) counts as a `gh pr` command and the hook gives the rule (review
+// M1, N1), and so does one that may not run (MAY_NOT_RUN): a wrong guess gives the rule once more, never drops it.
+// model-selection: with the result of the first subagent launch (Agent or Task, any type; `host-session`). Later launches
+// follow it; a prompt that speaks of delegation gets it before any launch (src/prompt-context.mjs).
+// options.once(id) marks the rule given (given(id) only reads); options.read(text): the block is already in the Context.
+function ghPrCall(cw){
+ if(!cw.length||base(cw[0])!=='gh'||cw.some(HELP))return false;
+ const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ return pos[0]==='pr'&&pos.length>1;
+}
+const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
+// Any redirection (>, >>, 2>, &>, >&, 2>&1...), a pipe of stderr (|&) or a command substitution anywhere in the command.
+const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
+// A merge-check that may not run (review r4 M1): after && or || or ;, in a list or a compound command
+// (`gh pr checks 1 --watch && merge-check …`, `if …; then merge-check …; fi`). Only a merge-check that is the whole
+// command (a pipe of its stdout aside) marks the rule given. A lone & runs it in the background (review r5 L4).
+const MAY_NOT_RUN=/&|\|\||;|\n|(?:^|\s)(?:if|then|else|elif|while|until|for|do|case)(?=\s)/;
+const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
+// Review (final HEAD) M1: a merge-check whose CLI path does not resolve prints nothing. A path word must name an existing
+// file (relative to the hook's cwd; one with $, ~ or ` cannot be checked and does not mark); a bare name (on PATH, npx) is
+// taken as it is. Argument errors are covered by the CLI, which prints the rules before it reports the usage.
+const cliPresent=(cw,cwd)=>{const w=cw[ascCommandAt(cw)-1]??'';if(!w.includes('/'))return true;if(/[$~`]/.test(w))return false;try{return fs.statSync(path.resolve(typeof cwd==='string'?cwd:process.cwd(),w)).isFile();}catch{return false;}};
+const giveRule=(id,moment,options)=>{
+ if(options.once?.given?.(id))return '';
+ const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
+ // Marked also when every block was read already (text ''): nothing is left to give in this session.
+ return (options.once?.(id)??true)?text:'';
+};
+export function grantGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!GH_PR_HINT.test(command))return '';
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
+}
+export function modelGuidance(input,options={}){
+ const agent=input?.tool_name==='Agent'||input?.tool_name==='Task',command=bash(input);
+ if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,hostSessionCall)))return '';
+ return giveRule('model-selection','サブエージェントの最初の起動（Agent・`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }

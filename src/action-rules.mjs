@@ -9,12 +9,16 @@ export const POST_MERGE='skills/asc/references/post-merge.md';
 export const REVIEW='skills/asc/references/review.md';
 
 export const ACTION_RULES={
- // Before a merge: the stages, their scope and the check of grants and revocations. The table, the scope and the release
- // paragraph also stay in the entry: asking for a grant has no command to print them.
+ // Before a merge: the whole section of the stages, their scope, the check of grants and revocations, the release and
+ // auto-deploy paragraph and the steps around a merge (#2179: it left the entry; a Host without hooks gets it here, and
+ // the hooks give the same blocks earlier, src/rule-delivery.mjs). Every block of the section, in the order of the file.
  merge:{when:'mergeの前に毎回示す',blocks:[
+  {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'mergeの許可は利用者が明示して与える。'},
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'| 段階 | 利用者の明示 | 範囲 |'},
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'「Issueごと」「常に許可」のどちらの許可も'},
   {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'同じ会話の中では、merge前に毎回'},
+  {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'どの段階のmerge許可も、release'},
+  {file:MERGE_GRANT,heading:'許可の段階と範囲',lead:'mergeする前は毎回`merge-check`を実行し'},
  ]},
  // Right after a merge (merge-check --after-merge, the first step of the sync): the sync and cleanup.
  afterMerge:{when:'merge後に毎回示す',blocks:[

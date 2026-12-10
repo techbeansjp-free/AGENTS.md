@@ -402,7 +402,7 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
  assert.equal(failed.status,2,failed.stderr);assert.equal(JSON.parse(failed.stdout).items[0].status,'fail');
  // #2179: before a merge, on a failure too, the stages, scope and the check of grants go to stderr (stdout stays JSON).
  assert.match(failed.stderr,/^ASCの規則（skills\/asc\/references\/merge-grant\.md#許可の段階と範囲。[\s\S]*\| 段階 \| 利用者の明示 \| 範囲 \|[\s\S]*「Issueごと」「常に許可」のどちらの許可も[\s\S]*同じ会話の中では、merge前に毎回/);
- assert.doesNotMatch(failed.stderr,/読めなかった/);assert.deepEqual(JSON.parse(failed.stdout).rules,{stream:'stderr',sources:['skills/asc/references/merge-grant.md#許可の段階と範囲'],read:UNFILTERED});
+ assert.doesNotMatch(failed.stderr,/ASC: 次の段落を読めなかった/);assert.deepEqual(JSON.parse(failed.stdout).rules,{stream:'stderr',sources:['skills/asc/references/merge-grant.md#許可の段階と範囲'],read:UNFILTERED});
  lastRead(failed);
  {const m=mergedLast([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD],env);assert.equal(m.status,2);assert.equal(m.last.rules.read,UNFILTERED,'Merged 2>&1, the last line is the JSON');}
  assert.equal(exec([REPO,'7','--head',HEAD,'--head',HEAD,'--base','main']).status,1);
