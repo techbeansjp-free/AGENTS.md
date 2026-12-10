@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,testGapRemediation,preparedNextStep} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
@@ -656,8 +656,6 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
  assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
- // #2179: Low findings only: the test-gap rule comes too, just before the authorization rules.
- assert.deepEqual(Object.keys(done).slice(-2),['testGapRemediation','authorizationRemediation']);
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
  assert.equal(none.status,'completed',none.error);assert.equal('authorizationRemediation' in none,false,'No findings');
@@ -667,9 +665,6 @@ test('claude-subagent --complete: a diff without authorization lines gets no rem
  const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{text:'Low: a typo\nASC-REVIEW high=0 medium=0 low=1'});
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.equal('authorizationRemediation' in done,false);
- // #2179: Low findings only on the subagent route: the test-gap rule is the last field and is recorded.
- assert.equal(Object.keys(done).at(-1),'testGapRemediation');assert.match(done.testGapRemediation,/テストを足し/);
- assert.equal(JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8')).testGapRemediation,done.testGapRemediation,'Recorded');
 });
 test('claude: a completed initial review of an authorization diff with findings ends with the remediation rules',async t=>{
  const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
@@ -680,39 +675,9 @@ test('claude: a completed initial review of an authorization diff with findings 
  assert.equal(Object.keys(result).at(-1),'authorizationRemediation');assert.match(result.authorizationRemediation,/認可を変える差分/);
 });
 
-// #2179: a recorded initial review whose findings are all Low ends with the test-gap rule (before the authorization rules);
-// a High or Medium (every Low is fixed then), no finding, a re-check or an unfinished run gets nothing.
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
 test('preparedNextStep names the model of route 1 for the Agent call',()=>{
  assert.match(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く/);
-});
-test('testGapRemediation: only a completed initial review with Low findings only',t=>{
- const state=(verdict,o={})=>({status:'completed',review:{kind:'initial',verdict},...o});
- const text=testGapRemediation(state({high:0,medium:0,low:2}));
- assert.match(text,/^ASCの案内（Lowだけの初回レビューの記録に示す。/);assert.match(text,/要求に関わる境界・反例のテストが無いという初回の指摘は、Lowの表記でも初回の是正でテストを足し/);
- assert.match(text,/--previous-review`の再確認を1回行う/);assert(Buffer.byteLength(text)<500,`short (${Buffer.byteLength(text)} B)`);
- for(const v of [{high:0,medium:1,low:2},{high:1,medium:0,low:1},{high:0,medium:0,low:0}])assert.equal(testGapRemediation(state(v)),undefined,JSON.stringify(v));
- assert.equal(testGapRemediation(state(null)),undefined,'No verdict line');
- assert.equal(testGapRemediation({...state({high:0,medium:0,low:1}),review:{kind:'remediation',verdict:{high:0,medium:0,low:1}}}),undefined,'A re-check');
- for(const status of ['failed','prepared','running'])assert.equal(testGapRemediation(state({high:0,medium:0,low:1},{status})),undefined,status);
- const empty=tempDir('asc-empty-');t.after(()=>fs.rmSync(empty,{recursive:true,force:true}));
- assert.equal(testGapRemediation(state({high:0,medium:0,low:1}),empty),undefined,'A package without the paragraph gives nothing');
-});
-test('claude: a completed initial review with Low findings only ends with the test-gap rule; an authorization diff keeps its rules last',async t=>{
- const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
- fs.writeFileSync(path.join(root,'review.txt'),'Low: no test for a 150% coupon\nASC-REVIEW high=0 medium=0 low=1');
- Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
- const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
- assert.equal(Object.keys(result).at(-1),'testGapRemediation');assert.match(result.testGapRemediation,/テストを足し/);
- assert.equal(JSON.parse(fs.readFileSync(path.join(result.outputDir,'status.json'),'utf8')).testGapRemediation,result.testGapRemediation,'Recorded');
-});
-test('claude: an authorization diff with Low findings only gets both notes, the authorization rules last',async t=>{
- const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
- fs.writeFileSync(path.join(target,'access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId==user.id;\n');
- fs.writeFileSync(path.join(root,'review.txt'),'Low: no test for a missing id\nASC-REVIEW high=0 medium=0 low=1');
- Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
- const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
- assert.deepEqual(Object.keys(result).slice(-2),['testGapRemediation','authorizationRemediation']);
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.

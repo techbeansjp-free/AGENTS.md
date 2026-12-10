@@ -11,9 +11,7 @@ test('review.md fixes all findings together, then runs one limited re-check, and
   const section = review.split('\n## 重要度別の是正と再レビュー\n')[1].split('\n## ')[0];
   for (const rule of [
     '初回の指摘は、重要度によらず（Lowを含む）まとめて是正する。',
-    '初回の指摘がLowだけなら、既定では直さずに記録する（下のテストの欠けを除く）。直す場合は、3の再確認を1回だけ行う。',
-    // #2179: a missing requirement-related boundary or counterexample test is added even when labelled Low.
-    '- 要求に関わる境界・反例のテストが無いという初回の指摘は、Lowの表記でも初回の是正でテストを足し、是正の後に`--previous-review`の再確認を1回行う。記録だけで残すLowはそれ以外とする。',
+    '初回の指摘がLowだけなら、既定では直さずに記録する。直す場合は、3の再確認を1回だけ行う。',
     '是正の後に1回だけ、`host-session`を`--previous-review <初回の出力先>`で起動する',
     'ASCは前回の指摘、前回のHEADからの是正差分、範囲の規則を依頼に入れる。',
     'Reviewerは各指摘の解消と、影響範囲の回帰だけを確かめ、全体のレビューをやり直さない。範囲外で見つけた新しい指摘はHigh・Mediumだけを報告する。',
