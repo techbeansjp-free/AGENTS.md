@@ -30,7 +30,7 @@ const P=path.posix;
 const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)/;
 const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
 // A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
-const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
+const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|worktree-create|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
 // A target that names the temp directory or the home directory is outside the project.
 const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
@@ -63,7 +63,8 @@ const segmentPattern=g=>{let r='';for(let i=0;i<g.length;i++){const c=g[i];
 export function globbedPath(cwd,base,p){
  if(typeof base!=='string'||!GLOB.test(base)||/^[~$]/.test(base)||typeof p!=='string'||!p||P.isAbsolute(slash(p))||p.startsWith('~')||GLOB.test(p))return null;
  if(typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return null;
- const root=P.normalize(slash(cwd)),abs=P.normalize(P.isAbsolute(slash(base))?slash(base):P.join(root,slash(base)));
+ // A trailing slash (`cd /r/.worktrees/*-8-*/`, a T2 bench trial) is not a segment of its own.
+ const root=P.normalize(slash(cwd)).replace(/(?<=.)\/+$/,''),abs=P.normalize(P.isAbsolute(slash(base))?slash(base):P.join(root,slash(base))).replace(/(?<=.)\/+$/,'');
  const segs=abs.split('/'),g=segs.findIndex(x=>GLOB.test(x));
  if(g<=1)return null;
  const fixed=segs.slice(0,g).join('/'),pattern=segs.slice(g);
@@ -85,23 +86,26 @@ export function hookTargets(input){
   return paths.length?{trigger:'edit',paths,unknown:false}:none;
  }
  if(tool!=='Bash'||typeof t.command!=='string'||!BASH_HINT.test(t.command))return none;
- const {starts,writes,texts}=readCommand(t.command);
+ let {starts,writes,texts}=readCommand(t.command);
  const withTexts=r=>texts.length?{...r,texts}:r;
  const textOnly=texts.length?{trigger:'text',paths:[],unknown:false,texts}:none;
- const startPaths=[];let startUnknown=false;const create=starts.some(s=>s.create);
+ // #2179: worktree-create only marks the entry line (create); its start gives no section here.
+ const create=starts.some(s=>s.create);starts=starts.filter(s=>!s.create);
+ const withCreate=r=>create?{...r,create:true}:r;
+ const startPaths=[];let startUnknown=false;
  for(const s of starts){
   // --path is relative to the project directory given to start (a later worktree, also outside cwd).
   if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
   for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
  }
- if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown,...(create?{create:true}:{})}):textOnly;
+ if(starts.length)return withCreate(startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly);
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
   const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
- return paths.length||unknown?withTexts({trigger:'write',paths:[...new Set(paths)],unknown}):textOnly;
+ return withCreate(paths.length||unknown?withTexts({trigger:'write',paths:[...new Set(paths)],unknown}):textOnly);
 }
 // The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
 const uid=()=>typeof process.getuid==='function'?process.getuid():null;
@@ -291,6 +295,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const aid=input?.agent_id;
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
  const target=hookTargets(input);
+ // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
+ if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  if(!target.trigger)return {output:'',section:null};
  // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
  // reading it gives no such section (fail-open), never fewer of the others.
@@ -321,7 +327,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const given=found.filter(x=>!seen.includes(x));
  if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
- const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:target.create?'worktree-createのstart（--pathなし）に当てはまる既定の':`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
+ const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
  // (The writing sections of an earlier commit or PR do not count: they say nothing of the ASC procedure.)
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works

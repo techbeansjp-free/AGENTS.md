@@ -209,8 +209,10 @@ export function ascArgs(v){
  * command does not run the ASC CLI. */
 export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 // The ASC start command (ascArgs): {dir, paths of --path}, or null.
-// #2179: worktree-create runs the start of the worktree it makes ({create: true}): the guidance of a change without --path
-// comes with its result, before the first write (a T1 trial wrote, tested, committed and ran risk-check in one call).
+// #2179: worktree-create runs the start of the worktree it makes ({create: true}). It names the Skill as start does, so the
+// edit-context hook marks the ASC entry line given; it gives no section (they come with the first change, as before: given
+// at worktree-create, the precheck added requests on a fix task in the bench, and a document-only task paid for the code
+// sections).
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;

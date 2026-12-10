@@ -221,26 +221,37 @@ test('CLI and the project launcher: bad input gives no output and exit 0; the la
  assert.equal(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.stderr,'','a broken runtime does not fail the tool');
 });
 
-// #2179: worktree-create runs the start of the worktree it makes: the general sections come with its result, before the
-// first write (a T1 trial wrote, tested, committed and ran risk-check in one call, so the first write was too late).
-test('worktree-create is a start without --path: the common and general sections come with it, and the first write gives only the rest',t=>{
+// #2179: worktree-create runs the start of the worktree it makes, so the Skill is named: it marks the ASC entry line given
+// (on the main thread) and gives no section; the sections come with the first change, also in the same call.
+test('worktree-create marks the entry line only: the sections come with the first change, a document gives none of the code sections',t=>{
  const opts=state(t);
  const create='node .agent-skill-chain/bin/asc.mjs worktree-create . 7 feature gcd main 2>&1 | head -40';
- assert.deepEqual(bash(create),{trigger:'start',paths:[],unknown:true,create:true});
- assert.deepEqual(bash(`${create} && cd .worktrees/*-7-gcd && cat src/math.mjs`).create,true,'with the first reads in the same call');
- assert.equal(bash('node .agent-skill-chain/bin/asc.mjs worktree-list .').trigger,null);
- const r=editContext({session_id:'w',cwd:'/w',tool_name:'Bash',tool_input:{command:create}},opts);
- assert.deepEqual(r.sections,['precheck','implementation']);
- const text=ctx(r.output).additionalContext;
- assert.match(text,/^ASCの案内（worktree-createのstart（--pathなし）に当てはまる既定の節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line: the Skill named worktree-create');
- // The write, test and commit of one call: the test section and the brief of the writing rules only, the paths once each.
- const w=editContext({session_id:'w',cwd:'/w',tool_name:'Bash',tool_input:{command:"cat >> src/math.mjs <<'E'\nx\nE\nsed -i '' s/a/b/ test/math.test.mjs\ncat >> test/math.test.mjs <<'E'\ny\nE\ngit add -A && git commit -qm 'feat: gcd'"}},opts);
- assert.deepEqual(w.sections,['test','writing-brief']);
+ assert.deepEqual(bash(create),{trigger:null,paths:[],unknown:false,create:true});
+ assert.equal(bash('asc-v05 worktree-create . 7 feature gcd main').create,true,'the bin name alone');
+ assert.deepEqual(bash(`${create} && cd .worktrees/*-7-gcd && cat src/math.mjs`),{trigger:null,paths:[],unknown:false,create:true},'with the first reads in the same call');
+ assert.equal(bash('node .agent-skill-chain/bin/asc.mjs worktree-list .').create,undefined);
+ const run=(sid,command,extra={})=>editContext({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},...extra},opts);
+ assert.equal(run('w',create).output,'','no section with worktree-create');
+ // The write, test and commit of one call: every section of its paths, without the entry line, each path once.
+ const w=run('w',"cat >> src/math.mjs <<'E'\nx\nE\nsed -i '' s/a/b/ test/math.test.mjs\ncat >> test/math.test.mjs <<'E'\ny\nE\ngit add -A && git commit -qm 'feat: gcd'");
+ assert.deepEqual(w.sections,['precheck','test','implementation','writing-brief']);
  const wt=ctx(w.output).additionalContext;
- assert.match(wt,/^ASCの案内（Bashで書き込むpath src\/math\.mjs, test\/math\.test\.mjs に当てはまる節。/,'no entry line, each path once');
- assert(!wt.includes('変更前の確認'),'given with worktree-create');
+ assert.match(wt,/^ASCの案内（Bashで書き込むpath src\/math\.mjs, test\/math\.test\.mjs に当てはまる節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line after worktree-create, each path once');
  // The list items of the brief follow each other without blank lines.
  assert(wt.includes('\n- 確認した事実は言い切る')&&!wt.includes('\n\n- 推測や判断は'),'the items of the brief, one per line');
+ // worktree-create and a write in one call (review M1 on this change): the sections of the written paths, the
+ // authorization section by the written text included.
+ const one=run('o',`${create} && cd .worktrees/*-7-gcd && cat >> test/math.test.mjs <<'E'\nif(user.canEdit())x()\nE`);
+ assert.deepEqual(one.sections,['precheck','test','authz','implementation']);
+ assert(!ctx(one.output).additionalContext.startsWith('変更を伴う作業のASCの手順'),'no entry line in the same call');
+ // A document-only task (review M2): worktree-create gives nothing, the document gives only the writing rules.
+ assert.equal(run('d',create).output,'');
+ const doc=editContext({session_id:'d',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/x.md'}},opts);
+ assert.deepEqual(doc.sections,['writing','writing-facts','writing-review']);
+ assert(!ctx(doc.output).additionalContext.includes('implementation.md#'),'a document: no section of implementation.md');
+ // A subagent's worktree-create does not mark the main thread's entry line.
+ run('s',create,{agent_id:'agent-1'});
+ assert.match(ctx(editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).output).additionalContext,/^変更を伴う作業のASCの手順/);
 });
 
 test('a subagent (agent_id) gets each section once itself; the ASC entry line comes once per main session, not from start or in a subagent',t=>{
@@ -644,6 +655,10 @@ test('a write after a cd to a glob directory that is (or holds) cwd gives the se
  assert.equal(globbedPath('/Users/me/p','/Users/*/o','a.mjs'),null,'an ancestor whose glob cannot name cwd');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/[!a]','x.mjs'),null,'a class that excludes cwd');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/[ab]','x.mjs'),'x.mjs');
+ // A trailing slash on the globbed directory (a T2 bench trial: `cd …/.worktrees/*-8-*/ && cat >> test/port.test.mjs`).
+ assert.equal(globbedPath('/r/.worktrees/2026-8-x','/r/.worktrees/*-8-*/','test/port.test.mjs'),'test/port.test.mjs');
+ assert.equal(globbedPath('/r/.worktrees/2026-8-x/','/r/.worktrees/*-8-*//','test/port.test.mjs'),'test/port.test.mjs');
+ assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/2026-8-x',tool_input:{command:"cd /r/.worktrees/*-8-*/ && cat >> test/port.test.mjs <<'E'\nE"}}).paths,['test/port.test.mjs']);
  assert.equal(globbedPath('/r/w/a','../../w/*','x.mjs'),'x.mjs','a relative glob directory that names cwd');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','../../../etc/a.mjs'),null,'a path out of the globbed directory');
  assert.equal(globbedPath('/r/.worktrees/a','/r/.worktrees/*-x','/abs/a.mjs'),null);
