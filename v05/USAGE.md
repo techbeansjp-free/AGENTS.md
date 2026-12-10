@@ -533,7 +533,7 @@ node .agent-skill-chain/bin/asc.mjs uninstall "$PWD" --apply
 <asc-only-prefix>/node_modules/.bin/agent-skill-chain project-assets <project-directory> --register-claude-skill --apply
 ```
 
-Codexではオプションを置き換える。両方指定して登録することもできる。登録対象は配布inventoryに含まれる全Skill（[目的別一覧](../skills/README.md)）。各入口は`.agent-skill-chain/skills/<name>/SKILL.md`を相対参照する。入口のname/descriptionがHostの発見・選択に使われ、選択後は入口の指示で共有本文を読み、必要なreferencesだけを本文のディレクトリ基準で読む。`asc`の入口だけは共有本文そのものを埋め込む（相対参照は入口の位置へ書き換える）。Skillを呼ぶとその結果として本文が届き、共有本文を読み直す往復が要らない。本文にHostが呼出し時に展開する構文や書き換えない参照の形があるときは、ほかのSkillと同じ相対参照の入口になる。ASC CLIがモデルへ全Skillを強制注入する仕組みではない。
+Codexではオプションを置き換える。両方指定して登録することもできる。登録対象は配布inventoryに含まれる全Skill（[目的別一覧](../skills/README.md)）。各入口は`.agent-skill-chain/skills/<name>/SKILL.md`を相対参照する。入口のname/descriptionがHostの発見・選択に使われ、選択後は入口の指示で共有本文を読み、必要なreferencesだけを本文のディレクトリ基準で読む。`asc`の入口だけは共有本文そのものを埋め込む（本文は書き換えず、相対参照は共有本文のディレクトリ基準で解決すると入口の冒頭に書く）。Skillを呼ぶとその結果として本文が届き、共有本文を読み直す往復が要らない。本文にHostが呼出し時に展開する構文や書き換えない参照の形があるときは、ほかのSkillと同じ相対参照の入口になる。ASC CLIがモデルへ全Skillを強制注入する仕組みではない。
 
 利用者はClaude Codeで`/migration-assurance`、Codexで`$migration-assurance`のように明示して依頼できる。自然言語からの自動選択はHostとモデルに依存する。認識されない場合は新しいセッションで登録先を確認し、共有本文のパスを明示して読ませる。登録だけで本文読込みや実作業の成功を保証しない。
 
