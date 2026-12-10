@@ -277,7 +277,7 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
  // #2179 (v0.5.383): route 1 alone, as one command that keeps the output directory and reads the result.
- assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review"; cat "\$D\/review\/result\.txt"`/);
+ assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review" && cat "\$D\/review\/result\.txt"`/);
  assert.match(o.review,/--timeout-ms/);
  assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
  assert.match(o.review,/`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う/);
