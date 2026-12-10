@@ -107,6 +107,18 @@ test('riskCheck: light when the base enables it, a test command passes and the c
  try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['src/util.mjs']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
 }));
 
+test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2179)',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const work=tempDir('asc-reltmp-');
+ try{
+  fs.mkdirSync(path.join(work,'rel'));
+  const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8',cwd:work,env:{...process.env,TMPDIR:'rel',TMP:'rel',TEMP:'rel'}});
+  assert.equal(cli1.status,0,cli1.stderr);
+  const file=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];
+  assert(file&&path.isAbsolute(file),'absolute path: '+file);
+  assert(fs.existsSync(file));
+ }finally{fs.rmSync(work,{recursive:true,force:true});}
+}));
+
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));
  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});
