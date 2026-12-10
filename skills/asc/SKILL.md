@@ -9,7 +9,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・Issue番号なし・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
 
-新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む。
+新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。読む対象が決まっていれば作成と同じ呼出しで読む（`worktree-create … && cd <repo-root>/.worktrees/*-<Issue>-<slug> && <読取り>`）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む。
 
 ## 進め方の原則
 
@@ -29,15 +29,15 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 複数Issue、並列worktree、Context交代・compaction後・中断再開、PR後の修復、進捗報告・判断質問では[調整と引継ぎ](references/coordination.md)を読む。進行役は元要求・契約・範囲・依存から割り当て、詳細の調査は担当へ任せる。
 
-実装・検証を進める場合は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える場合は[テストを足すとき](references/implementation.md#テストを足すとき)も読む。Claude Codeではこれらの節を最初の変更の結果と一緒にhookが届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。hookが届けない節として、機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
+実装・検証の前は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える前と機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。Claude Codeでは前の3節（機能を消す前を除く）を最初の変更の結果と一緒にhookが届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
 
 ## 独立レビューと提出
 
-変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う。`light`なら[軽い道](references/light-path.md)でレビューを省ける（Agentは通常へ上げるだけ）。`normal`なら、出力が示す[独立レビューと提出](references/review.md#独立レビューと提出)の規則に従って独立レビューを起動し、提出する。
+変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の規則は[独立レビューと提出](references/review.md#独立レビューと提出)）。
 
 ## 専門作業の選択
 
-基盤整備・移行・検証高速化・Web実操作受入・監査証跡・調査から実装・停滞復旧・規約検査・作業調整・レビュー是正は[目的別一覧](../README.md)から対応するSkillを読む（登録されていなくても配布本文を直接参照できる）。全Skillを読み込まず、専門Skillで依頼範囲や権限を増やさない。
+専門作業は[目的別一覧](../README.md)から対応するSkillを読む（登録されていなくても配布本文を直接参照できる）。全Skillを読み込まず、専門Skillで依頼範囲や権限を増やさない。
 
 ## 業務操作を単位にした実装と完了
 

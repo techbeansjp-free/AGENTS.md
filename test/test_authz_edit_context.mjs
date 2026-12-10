@@ -111,7 +111,7 @@ test('no rules for an edit without the words, a document, an ASC/Host file, or o
  assert(!(editContext(edit('e','src/doc.mjs',{old_string:'a',new_string:'canEdit()'}),opts).sections??[]).includes('authz'));
  // A path match at the edit is labelled by the path.
  const byPath=editContext(edit('f','src/permissions.mjs',{old_string:'a',new_string:'canEdit()'}),opts);
- assert(byPath.sections.includes('authz'));assert(ctx(byPath.output).additionalContext.includes('#認可を変えるとき。編集するpath src/permissions.mjs に当てはまる節'));
+ assert(byPath.sections.includes('authz'));assert(ctx(byPath.output).additionalContext.includes('ASCの案内（編集するpath src/permissions.mjs に当てはまる節。'));assert(ctx(byPath.output).additionalContext.includes('#認可を変えるとき】'));
 });
 
 test('fail-open: an error in reading the text gives the other sections and no rules; the hook never denies or asks an edit',t=>{
