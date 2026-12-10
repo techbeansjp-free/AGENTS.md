@@ -15,7 +15,13 @@ import {previousReviews,recheckSection,verdictSection,reviewRecord,completeRevie
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
-const HOST_SESSION_USAGE='Usage: host-session claude <worktree> --name <name> --model <model> --diff-base <base> --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]';
+// #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
+const HOST_SESSION_USAGE={
+ claude:'Usage: host-session claude <worktree> --name <name> --model <model> --diff-base <base> --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base>] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> --diff-base <base> --prompt-file <request file> [--output-dir <new directory>] (no --model)',
+};
+const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
  // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
  if(args[0]==='claude-subagent'&&args[1]==='--complete'){
@@ -33,8 +39,8 @@ export function sessionOptions(args){
   if(args[i]==='--previous-review'&&args[i+1]!==undefined){options.previousReviews.push(args[++i]);continue;}
   const key=names[args[i]];
   // #2179: a parent passed the request text as --prompt; the error names the argument and the form that works.
-  if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${HOST_SESSION_USAGE}`);
-  if(args[i+1]===undefined||seen.has(key))throw Error(`Invalid or duplicate host-session option ${args[i]}: give it once, with a value. ${HOST_SESSION_USAGE}`);
+  if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${usage(options.host)}`);
+  if(args[i+1]===undefined||seen.has(key))throw Error(`Invalid or duplicate host-session option ${args[i]}: give it once, with a value. ${usage(options.host)}`);
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
@@ -598,6 +604,7 @@ export function hostSessionSummary(state){
  if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
+ if(state.authorizationRemediation)parts.push('authorization-rules=status.json#authorizationRemediation');
  parts.push(`status=${value(path.join(dir,'status.json'))}`);
  return parts.join(' ');
 }
@@ -672,7 +679,7 @@ export async function runHostSession(options){
  const headNote=host==='codex'?'Use absolute paths (or git -C targetDirectory). Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.':'Use absolute paths. Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote} Do not modify files or use external write tools.`;
  const prompt=fs.readFileSync(options.promptFile,'utf8');
- // #2179: a parent passed /dev/null (an empty here-document) as the request.
+ // #2179: a parent passed the null device (an empty request) as the request file.
  if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
  // These checks, like diff errors, stop before any output.

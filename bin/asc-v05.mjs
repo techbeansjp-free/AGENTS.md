@@ -189,9 +189,12 @@ snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に
 v0.5の実行入口です。使用版は--versionで確認してください。明示Host経路はOS名で拒否しません。標準経路は現在のHost権限を使います。snapshot経路は実行時の隔離検査が必須です。公開・merge・releaseの承認は別途必要です。`);
   } else if(command==='host-session'){
     // #2179: the JSON is written out before the notes, so the summary stays the last line of `2>&1 | tail` too.
-    const result=await runHostSession(sessionOptions(args));await new Promise(done=>process.stdout.write(JSON.stringify(result,null,2)+'\n',done));
+    // A closed reader (EPIPE) does not stop the notes: the status is already saved.
+    const result=await runHostSession(sessionOptions(args));process.stdout.on('error',()=>{});await new Promise(done=>process.stdout.write(JSON.stringify(result,null,2)+'\n',()=>done()));
     if(result.failure)console.error(`host-session failed (${result.failure.cause}): ${result.failure.action}`);
     if(result.status==='prepared'&&result.request)console.error(preparedNextStep(result,fileURLToPath(import.meta.url)));
+    // #2217: the authorization remediation rules again, right before the summary (route 1 has no hook giving them).
+    if(result.authorizationRemediation)console.error(result.authorizationRemediation);
     console.error(hostSessionSummary(result));
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='start'&&args.length>=1){

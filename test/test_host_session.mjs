@@ -165,6 +165,7 @@ test('CLI validates input before launching and handles missing executable',async
 test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
  assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m','--prompt','review this']),/Invalid host-session option "--prompt": write the request to a file and pass --prompt-file <file>\. Usage: host-session claude <worktree>/);
  assert.throws(()=>sessionOptions(['claude','.','--name','n','--name','m']),/duplicate host-session option --name/);
+ assert.throws(()=>sessionOptions(['claude-subagent','.','--prompt','x']),/Usage: host-session claude-subagent <worktree> .*\(no --model\)/,'the usage of the host given');
  assert.equal(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p']).outputDir,undefined);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
  await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
@@ -690,6 +691,9 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  const done=JSON.parse(out.stdout);assert.equal(done.status,'completed');assert.equal(Object.keys(done).at(-1),'authorizationRemediation');
  assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
  assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
+ // #2179: the summary is the last line (stderr); the rules come again right before it.
+ const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
+ assert.match(errLines.slice(-6).join('\n'),/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
