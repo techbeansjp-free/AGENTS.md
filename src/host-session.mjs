@@ -364,9 +364,23 @@ export function codexReviewReadablePaths({gitCommonDir}){
  return paths;
 }
 
-/** Claude completion rename: no tools at all, so it has no file access to confine. */
+/**
+ * Claude completion rename (#2179). The input is the `/rename` command, which `claude -p` runs locally without a model call
+ * (documented for -p; measured: num_turns 0, no tokens). Resuming with only `-n` sent a prompt to the model with other
+ * tools than the review, so the whole review conversation was written to the cache again. `-n` stays as a fallback for a
+ * Claude Code that sends the command text to the model; that call has no tools at all, so it has no file access to confine.
+ * JSON output lets the caller and the bench see whether a model was called.
+ */
 export function claudeRenameArguments({sessionId,name,model}){
- return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
+ return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--output-format','json','--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
+}
+export function claudeRenameInput(name){return `/rename 済: ${name}`;}
+
+/** What the rename result says: whether Claude Code ran it as a local command and how many model turns it took. */
+export function claudeRenameRecord(stdout){
+ let response=null;try{response=JSON.parse(stdout);}catch{/* not JSON: unknown */}
+ if(!response||typeof response!=='object'||response.type!=='result')return null;
+ return {localCommand:response.local_command??null,numTurns:response.num_turns??null,isError:response.is_error??null};
 }
 
 /** The fields of a Claude result that say how it ended, for error text. */
@@ -713,8 +727,10 @@ export async function runHostSession(options){
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
    if(!ephemeral){
-    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:'Reply OK only. Do not use tools.',timeout:Math.min(timeout,60000),out:b=>write('rename.stdout',b),err:b=>write('rename.stderr',b)});
-    state.rename=renamed;state.naming=!renamed.error&&renamed.code===0?'completed':'failed';
+    let renameOut='';
+    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:claudeRenameInput(state.name),timeout:Math.min(timeout,60000),out:b=>{renameOut+=b;write('rename.stdout',b);},err:b=>write('rename.stderr',b)});
+    const renameResult=claudeRenameRecord(renameOut);
+    state.rename={...renamed,result:renameResult};state.naming=!renamed.error&&renamed.code===0&&renameResult?.isError!==true?'completed':'failed';
    }
   }else{
    // The npm launcher (bin/codex.js) runs under this Node; its package and native runtime become readable.

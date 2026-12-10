@@ -296,10 +296,13 @@ function hasTokenValues(ev) {
 // 結果のeventが無い・費用が無いsession（text出力、途中で止められた等）は0とせず欠測として数え、合計は下限になる。
 // 結果のeventは--output-formatがjson・stream-jsonの起動だけから読む（text・形式不明の出力は、内容がJSONに見えても欠測）。
 // tokenの値が1つも無いusage（{}等）も欠測とする。
+// --resumeの起動の結果は、その会話の前の起動を含む累計を返す（#2179。費用・token・モデルを呼んだ改名のduration_api_msで実測。
+// /renameだけの起動のduration_api_msは0）。同じsession_idの結果は費用・token・API時間の最大値を1回だけ数え、二重に足さない
+// （累計は増えるだけなので、最大値がその会話の合計になる）。
 export function summarizeChildren(records) {
   const out = {sessions: 0, otherInvocations: 0, costUsd: 0, tokens: {input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0}, apiMs: 0,
     unmeasured: {cost: 0, tokens: 0, apiMs: 0}, models: [], items: []};
-  const models = new Set();
+  const models = new Set(), bySession = new Map();
   for (const r of records) {
     const args = Array.isArray(r?.meta?.args) ? r.meta.args : null;
     const print = args ? args.includes('-p') || args.includes('--print') : null;
@@ -309,15 +312,19 @@ export function summarizeChildren(records) {
     const ev = format === 'json' || format === 'stream-json' ? resultEventOf(r?.stdout) : null;
     const used = usageOf(ev);
     const u = hasTokenValues(ev) ? used : {...used, tokens: null};
-    if (u.costUsd === null) out.unmeasured.cost++; else out.costUsd += u.costUsd;
-    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) out.tokens[k] += u.tokens[k];
+    const sid = typeof ev?.session_id === 'string' && ev.session_id ? ev.session_id : null;
+    const seen = sid ? bySession.get(sid) ?? {costUsd: 0, apiMs: 0, tokens: Object.fromEntries(Object.keys(out.tokens).map(k => [k, 0]))} : null;
+    if (sid) bySession.set(sid, seen);
+    if (u.costUsd === null) out.unmeasured.cost++; else if (seen) seen.costUsd = Math.max(seen.costUsd, u.costUsd); else out.costUsd += u.costUsd;
+    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) { if (seen) seen.tokens[k] = Math.max(seen.tokens[k], u.tokens[k]); else out.tokens[k] += u.tokens[k]; }
     const api = numOrNull(ev?.duration_api_ms);
-    if (api === null) out.unmeasured.apiMs++; else out.apiMs += api;
+    if (api === null) out.unmeasured.apiMs++; else if (seen) seen.apiMs = Math.max(seen.apiMs, api); else out.apiMs += api;
     const m = ev?.modelUsage && typeof ev.modelUsage === 'object' ? Object.keys(ev.modelUsage).sort() : [];
     for (const x of m) models.add(x);
     out.items.push({format, exitCode: r?.meta?.exitCode ?? null, signal: r?.meta?.signal ?? null, finished: !!r?.meta?.finished,
-      costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
+      sessionId: sid, costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
   }
+  for (const v of bySession.values()) { out.costUsd += v.costUsd; out.apiMs += v.apiMs; for (const k of Object.keys(out.tokens)) out.tokens[k] += v.tokens[k]; }
   out.costUsd = +out.costUsd.toFixed(6);
   out.models = [...models].sort();
   return out;

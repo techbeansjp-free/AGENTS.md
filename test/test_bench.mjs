@@ -582,6 +582,21 @@ test('summarizeChildren・withChildren: 子sessionの費用・token・API時間�
   assert.deepEqual([none.costUsd, none.children.sessions, none.costLowerBound], [0.1, 0, false]);
 });
 
+// #2179: --resumeの結果は会話の累計を返す（host-sessionの改名で実測）。同じsession_idは最大値を1回だけ数える。
+test('summarizeChildren: 同じsession_idの--resumeの累計を二重に足さず、session_idの無い結果は従来どおり足す', () => {
+  const ev = (sid, cost, total, api) => ({...resultEv(cost, total, api), session_id: sid});
+  const json = (args, e) => rec(['-p', ...args, '--output-format', 'json'], JSON.stringify(e));
+  const c = summarizeChildren([
+    json(['--session-id', 'a'], ev('a', 0.2, 1000, 3000)),
+    json(['--resume', 'a', '-n', '済: x'], {...ev('a', 0.2, 1000, 0), num_turns: 0, local_command: 'rename'}),
+    json(['--session-id', 'b'], ev('b', 0.1, 400, 2000)),
+    json(['--resume', 'b'], ev('b', 0.15, 600, 2500)),
+    json([], resultEv(0.01, 10, 100)),
+  ]);
+  assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [5, 0.36, 1610, 5600, {cost: 0, tokens: 0, apiMs: 0}], 'API時間も累計なので最大値（3000＋2500＋100）');
+  assert.deepEqual(c.items.map(i => i.sessionId), ['a', 'a', 'b', 'b', null]);
+});
+
 test('summarizeChildren: 結果のeventはjson・stream-jsonの起動だけから読み、text・形式不明の出力はJSONに見えても欠測にする', () => {
   const out = JSON.stringify(resultEv(0.05, 200, 3000));
   const c = summarizeChildren([rec(['-p'], out), rec(['-p', '--output-format', 'text'], out), rec(['-p', '--output-format', 'yaml'], out), rec(['-p', '--output-format=json'], out), rec(['-p', '--output-format', 'stream-json', '--verbose'], out + '\n')]);
