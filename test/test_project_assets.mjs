@@ -960,7 +960,7 @@ test('#2234 generator v3 on the shipped ASC Skill: shorter than v1, every body r
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
  assert(targets.length>30);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
- const heading=v3.toString().slice(0,v3.length-Buffer.byteLength(body));
+ const text=v3.toString(),heading=text.slice(0,text.length-body.length);
  // The heading names no document of the Skill (v2's example went with reading it before worktree-create).
  assert.doesNotMatch(heading,/references\/[^`]*\.md/);
  const cli=/（CLIは`([^`]+)`）/.exec(heading)[1];assert(fs.existsSync(path.join(f.work,cli)),cli);
