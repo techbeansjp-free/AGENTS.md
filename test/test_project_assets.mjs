@@ -940,6 +940,9 @@ test('#2234 generator v2 on the shipped ASC Skill: shorter than v1, and every bo
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
  assert(targets.length>30);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
+ // The heading's fixed example must name a file the shipped Skill still has (renaming it needs another proving release).
+ const example=/（例：`(references\/[^`]+)`→`(\.agent-skill-chain\/skills\/asc\/references\/[^`]+)`）/.exec(v2.toString());assert(example);
+ assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),example[1])),example[1]);assert(fs.existsSync(path.join(f.work,example[2])),example[2]);
 });
 test('#2234 stage 1: an unedited v2 entry is owned, updated to v1 and removed by uninstall; a v1 install updates as before',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
