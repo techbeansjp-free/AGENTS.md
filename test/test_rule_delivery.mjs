@@ -1,0 +1,110 @@
+/** #2179: the two sections that left the entry (許可されたmerge, サブエージェントのモデル選択) are given whole by the hooks:
+ * the UserPromptSubmit hook (src/prompt-context.mjs) on a prompt that speaks of them, the PreToolUse hook at the first
+ * `gh pr` command and the first subagent launch (src/merge-guard.mjs), once per session with a shared marker, and
+ * merge-check prints the merge section itself (src/action-rules.mjs). */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {ruleText,RULES,PROMPT_WORDS} from '../src/rule-delivery.mjs';
+import {promptContext} from '../src/prompt-context.mjs';
+import {preToolUse} from '../src/edit-context.mjs';
+import {guidanceOf} from '../src/guidance-section.mjs';
+import {actionRules} from '../src/action-rules.mjs';
+import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND} from '../src/project-assets.mjs';
+
+const tmp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'asc-rule-delivery-'));
+const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
+const context=out=>out?JSON.parse(out).hookSpecificOutput.additionalContext:'';
+const bash=(command,sid='s1')=>({session_id:sid,tool_name:'Bash',tool_input:{command},cwd:'/w'});
+
+test('ruleText gives every block of the section, leaves out the blocks already read, and nothing when all are read',()=>{
+ const merge=blocks('merge-grant');
+ assert.equal(merge.length,6);
+ const whole=ruleText('merge-grant',{moment:'m'});
+ for(const b of merge)assert(whole.includes(b));
+ assert.match(whole,/許可の段階と範囲の全文/);
+ const rest=ruleText('merge-grant',{moment:'m',read:t=>t===merge[1]});
+ assert(!rest.includes(merge[1])&&rest.includes(merge[0])&&/まだ示していないもの/.test(rest));
+ assert.equal(ruleText('merge-grant',{moment:'m',read:()=>true}),'');
+ // A read that throws counts as not read.
+ assert(ruleText('model-selection',{moment:'m',read:()=>{throw Error('x');}}).includes(blocks('model-selection')[0]));
+ // A missing reference is named, not dropped.
+ assert.match(ruleText('merge-grant',{moment:'m',packageRoot:tmp()}),/読めなかった。fileで読む: skills\/asc\/references\/merge-grant\.md/);
+});
+
+test('merge-check prints the same whole section before a merge',()=>{
+ const printed=actionRules('merge');
+ for(const b of blocks('merge-grant'))assert(printed.includes(b));
+});
+
+test('the prompt hook gives each rule once per session on its words, and nothing else',()=>{
+ const stateDir=tmp();
+ const merge=context(promptContext({session_id:'p1',prompt:'PR #12はmergeまで許可します'},{stateDir,env:{}}));
+ for(const b of blocks('merge-grant'))assert(merge.includes(b));
+ assert(!merge.includes(blocks('model-selection')[0]));
+ assert.equal(promptContext({session_id:'p1',prompt:'マージして'},{stateDir,env:{}}),'');
+ const model=context(promptContext({session_id:'p1',prompt:'実装はサブエージェントに任せて'},{stateDir,env:{}}));
+ assert(model.includes(blocks('model-selection')[0]));
+ // Off, no session, no prompt, an ordinary prompt: nothing.
+ assert.equal(promptContext({session_id:'p2',prompt:'マージ'},{stateDir,env:{ASC_PROMPT_CONTEXT:'off'}}),'');
+ assert.equal(promptContext({prompt:'マージ'},{stateDir,env:{}}),'');
+ assert.equal(promptContext({session_id:'p3',prompt:'gcdを追加して'},{stateDir,env:{}}),'');
+ assert.equal(promptContext(null,{stateDir,env:{}}),'');
+ // The output is UserPromptSubmit context, never a block.
+ const out=JSON.parse(promptContext({session_id:'p4',prompt:'release'},{stateDir,env:{}}));
+ assert.equal(out.hookSpecificOutput.hookEventName,'UserPromptSubmit');assert.equal(out.decision,undefined);
+});
+
+test('the light tasks of the bench speak of neither rule',()=>{
+ for(const t of ['T1','T2','T3','T4']){
+  const prompt=fs.readFileSync(new URL(`../bench/tasks/${t}/prompt.txt`,import.meta.url),'utf8');
+  for(const [id,re] of Object.entries(PROMPT_WORDS))assert(!re.test(prompt),`${t} matches ${id}`);
+ }
+});
+
+test('the first gh pr command gives the merge rule once, shared with the prompt hook; merge-check marks it without giving it',()=>{
+ const stateDir=tmp();
+ const first=context(preToolUse(bash('gh pr view 12 --json state'),{stateDir}));
+ for(const b of blocks('merge-grant'))assert(first.includes(b));
+ const noRule=out=>!context(out).includes('許可の段階と範囲');
+ assert(noRule(preToolUse(bash('gh pr checks 12'),{stateDir})));
+ assert.equal(promptContext({session_id:'s1',prompt:'mergeして'},{stateDir,env:{}}),'');
+ // Not a gh pr command, or its help: nothing.
+ assert.equal(context(preToolUse(bash('gh issue view 3','s2'),{stateDir})),'');
+ assert.equal(context(preToolUse(bash('gh pr view --help','s2'),{stateDir})),'');
+ // merge-check prints the section itself: the hook marks it given and gives nothing at the next gh pr.
+ assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s3'),{stateDir})));
+ assert(!context(preToolUse(bash('gh pr view 1','s3'),{stateDir})).includes(blocks('merge-grant')[1]));
+ // A subagent has its own Context: it gets the rule itself.
+ assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));
+});
+
+test('the first subagent launch gives the model rule once; a refused merge does not use the merge rule up',()=>{
+ const stateDir=tmp(),model=blocks('model-selection')[0];
+ const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'},cwd:'/w'});
+ assert(context(preToolUse(agent('m1'),{stateDir})).includes(model));
+ assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
+ assert(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})).includes(model));
+ // A gh pr merge without --match-head-commit is refused: the reason alone, the rule stays to be given.
+ const denied=JSON.parse(preToolUse(bash('gh pr merge 12 --merge','m3'),{stateDir})).hookSpecificOutput;
+ assert.equal(denied.permissionDecision,'deny');assert.equal(denied.additionalContext,undefined);
+ assert(context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
+});
+
+test('the prompt hook is a default UserPromptSubmit hook whose shell starts Node only on its words',()=>{
+ const hook=SETTINGS_HOOKS.promptHook;
+ assert.equal(hook.event,'UserPromptSubmit');assert.equal(hook.flag,'--no-prompt-context-hook');assert.equal(hook.optIn,undefined);
+ const dir=tmp();fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),"process.stdout.write('RAN');\n");
+ const run=(input,env={})=>spawnSync('/bin/sh',['-c',PROMPT_HOOK_COMMAND],{input,encoding:'utf8',env:{PATH:process.env.PATH,CLAUDE_PROJECT_DIR:dir,...env}});
+ const json=prompt=>JSON.stringify({session_id:'x',prompt});
+ assert.equal(run(json('PR #12をマージして')).stdout,'RAN');
+ // A JSON escape of the same word.
+ assert.equal(run(json('PR #12をマージして').replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).stdout,'RAN');
+ assert.equal(run(json('Merge it')).stdout,'RAN');
+ assert.equal(run(json('サブエージェントに任せて')).stdout,'RAN');
+ for(const r of [run(json('gcdを追加して')),run(json('マージ'),{ASC_PROMPT_CONTEXT:'0'})]){assert.equal(r.stdout,'');assert.equal(r.status,0);}
+});

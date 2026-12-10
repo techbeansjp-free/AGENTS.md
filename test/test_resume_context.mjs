@@ -70,7 +70,9 @@ test('after compaction or /clear the entry rules follow the state, whole and wit
  const skill=fs.readFileSync(new URL('../skills/asc/SKILL.md',import.meta.url),'utf8');
  const quoted=[...RULES_HEAD.matchAll(/「([^」]+)」/g)].map(m=>m[1]);
  for(const q of ['要約の記述で代えず、既定の段階として扱う','どの段階のmerge許可も、release','常に許可'])assert(quoted.includes(q),q);
- for(const q of quoted)assert(skill.includes(q),`「${q}」 is not in skills/asc/SKILL.md`);
+ // #2179: the merge section left the entry; its wording is in merge-grant.md#許可の段階と範囲.
+ const grant=fs.readFileSync(new URL('../skills/asc/references/merge-grant.md',import.meta.url),'utf8');
+ for(const q of quoted)assert(skill.includes(q)||grant.includes(q),`「${q}」 is not in skills/asc/SKILL.md or merge-grant.md`);
  for(const source of ['compact','clear']){const text=resumeContext('/w',{git,source,env:{}});assert(text.endsWith(`\n${rules}`),source);assert.match(text,/次の手順: /);}
  // Outside Git the state is one line, and the rules still follow.
  assert(resumeContext('/w',{git:()=>({status:128,stdout:''}),source:'compact',env:{}}).endsWith(rules));
@@ -108,7 +110,7 @@ test('the current worktree comes first and the guidance survives many worktrees 
  assert(listed.length>0&&listed.length<20);
  assert.equal(listed[0],`- （現在の作業場所） branch docs/1755-x HEAD ${'b'.repeat(12)} 未commit 1件 Issue #1755`);
  assert.match(text,new RegExp(`ほか${30-listed.length}件は省略`));
- assert.match(lines.at(-1),/^次の手順: .*「許可されたmerge」に従って照合する。$/);
+ assert.match(lines.at(-1),/^次の手順: .*「許可の段階と範囲」に従って照合する。$/);
  assert.match(lines.at(-1),/報告は利用者が会話で書いている言語で続ける。/);
  assert(lines.every(l=>!l.startsWith('- ')||l.endsWith('件')||/Issue #\d+$/.test(l)),'no line is cut in the middle');
 });
@@ -144,7 +146,7 @@ test('an extremely long current path still leaves the current worktree state and
   const text=resumeContext(current,{git:path===current?git:(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:path+'\n'}:args[0]==='worktree'?{status:0,stdout:list.replaceAll(current,path)}:{status:0,stdout:''}});
   assert(text.length<=4000,String(text.length));
   assert.match(text,/^- （現在の作業場所） branch fix\/9-z HEAD d{12} 未commit 0件 Issue #9$/m);
-  assert.match(text,/「許可されたmerge」に従って照合する。$/);
+  assert.match(text,/「許可の段階と範囲」に従って照合する。$/);
  }
 });
 

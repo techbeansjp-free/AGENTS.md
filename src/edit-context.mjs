@@ -23,7 +23,7 @@ import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -441,12 +441,14 @@ export function toolDecision(input,options={}){
 // than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
 // call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
 // up the section.
-function onceGiven(input,stateDir,mark=true){
+// given(id) (#2179) only reads the marker: a caller that must read a file before giving a section checks it first.
+export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  const sid=input?.session_id;
- if(typeof sid!=='string'||!sid)return ()=>true;
+ if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false});
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
- if(!mark)return id=>!fs.existsSync(at(id));
- return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+ const given=id=>fs.existsSync(at(id));
+ if(!mark)return Object.assign(id=>!given(id),{given});
+ return Object.assign(id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}},{given});
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
@@ -460,9 +462,12 @@ export function reviewUnpreparedGuidance(input,options={}){
  if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
  return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
 }
-const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance];
+// #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
+const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance];
 function operationText(input,options,mark=true){
- const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
+ const stateDir=options.stateDir??defaultStateDir();let read=null;
+ // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir,mark),read:text=>(read??=alreadyRead(input,{stateDir}))(text)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and

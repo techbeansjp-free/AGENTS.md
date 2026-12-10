@@ -15,6 +15,8 @@ const secretGuardHook=process.argv.length===4&&process.argv[2]==='secret-guard'&
 const specCheckHook=process.argv.length===4&&process.argv[2]==='spec-check'&&process.argv[3]==='--hook';
 // The Stop hook (#2125) blocks only once on an AUTHORIZED filing left to the user; any error lets the stop happen.
 const delegationStopHook=process.argv.length===4&&process.argv[2]==='delegation-stop'&&process.argv[3]==='--hook';
+// The UserPromptSubmit rule hook (#2179) only adds context; any error lets the prompt through.
+const promptContextHook=process.argv.length===4&&process.argv[2]==='prompt-context'&&process.argv[3]==='--hook';
 try {
  const location=fileURLToPath(import.meta.url);
  const pin=JSON.parse(fs.readFileSync(new URL('../runtime.json',import.meta.url),'utf8'));
@@ -39,10 +41,11 @@ try {
  else if(notifyHook){const {runNotifyHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/notify.mjs')).href);await runNotifyHook(process.stdin);}
  else if(specCheckHook){const {runSpecCheckHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/spec-check.mjs')).href);await runSpecCheckHook(process.stdin);}
  else if(delegationStopHook){const {runDelegationStopHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/delegation-stop.mjs')).href);await runDelegationStopHook(process.stdin);}
+ else if(promptContextHook){const {runPromptContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/prompt-context.mjs')).href);await runPromptContextHook(process.stdin);}
  else if(secretGuardHook){const {runSecretGuardHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/secret-guard.mjs')).href);await runSecretGuardHook(process.stdin);}
  else{
  const result=spawnSync(process.execPath,[cli,...process.argv.slice(2)],{stdio:'inherit',env:process.env});
  if(result.error)throw result.error;
  process.exitCode=result.status ?? 1;
  }
-}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}
+}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook||promptContextHook)process.exitCode=0;else{console.error(error.message);process.exitCode=1;}}

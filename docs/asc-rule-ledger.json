@@ -1,7 +1,7 @@
 {
   "schema": "asc-rule-ledger/v1",
   "skill": "skills/asc/SKILL.md",
-  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionかdeliveryを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文）。mustStayInEntryは入口に残ることだけを意味する（deliveryを併せ持っても、入口から外さない）。CLIが出力する段落はtestにsha256で固定する。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
+  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。prompt-contextは利用者の入力がその話題に触れたとき（UserPromptSubmit。命令より前に届く）、gh-prは最初の`gh pr`の操作の結果、subagent-launchは最初のサブエージェントの起動（Agent・`host-session`）の結果と一緒に、sessionで1回、節の全段落を差し込む（src/rule-delivery.mjs。leadのある差込みはその段落がholdsの語を含む）。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionかdeliveryを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文）。mustStayInEntryは入口に残ることだけを意味する（deliveryを併せ持っても、入口から外さない）。CLIが出力する段落はtestにsha256で固定する。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
   "sections": [
     {
       "heading": "ASCの実行入口",
@@ -171,46 +171,84 @@
       "heading": "許可されたmerge",
       "level": 2,
       "rules": [
-        {"id": "merge-grant-explicit", "summary": "mergeの許可は利用者が明示して与える", "entry": "mergeの許可は利用者が明示して与える。", "mustStayInEntry": true,
-          "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#許可されたmerge", "lead": "mergeの許可は利用者が明示して与える。"}]},
-        {"id": "merge-not-inferred", "summary": "PR作成・CI成功・レビュー合格等からmerge許可を推定しない", "entry": "PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可からmerge許可を推定しない", "mustStayInEntry": true,
-          "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#許可されたmerge", "lead": "mergeの許可は利用者が明示して与える。"}]},
-        {"id": "merge-grant-stages", "summary": "mergeの許可の3段階（既定・Issueごと・常に許可）", "entry": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。", "mustStayInEntry": true, "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"}]},
-        {"id": "merge-grant-scope", "summary": "「Issueごと」「常に許可」はその範囲のcommit・push・PR提出・Draftの解除・mergeを含み、releaseは含まない", "entry": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む", "mustStayInEntry": true, "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"}]},
-        {"id": "merge-grant-excludes-release", "summary": "どの段階のmerge許可もrelease・本番反映・取り消せない削除・権限の拡大を含まない", "entry": "どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。", "mustStayInEntry": true},
-        {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "entry": "mergeが本番反映やreleaseを自動で起動する構成", "mustStayInEntry": true},
-        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "entry": "別の指示を待たずに次のセッションが読むHostの永続指示", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
+        {"id": "merge-grant-explicit", "summary": "mergeは利用者が明示した許可の範囲でだけ行う（既定は許可なしでPRの提出まで）", "entry": "mergeは利用者が明示した許可の範囲でだけ行い", "mustStayInEntry": true,
+          "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeの許可は利用者が明示して与える。", "holds": "mergeの許可は利用者が明示して与える。"}],
+          "injection": [
+            {"hook": "resume-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeの許可は利用者が明示して与える。", "holds": ["mergeの許可は利用者が明示して与える。"]},
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeの許可は利用者が明示して与える。", "holds": ["mergeの許可は利用者が明示して与える。"]},
+            {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeの許可は利用者が明示して与える。", "holds": ["mergeの許可は利用者が明示して与える。"]}
+          ]},
+        {"id": "merge-not-inferred", "summary": "PR作成・CI成功・レビュー合格等からmerge許可を推定しない", "entry": "PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず", "mustStayInEntry": true,
+          "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeの許可は利用者が明示して与える。", "holds": "PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可からmerge許可を推定しない"}],
+          "injection": [{"hook": "resume-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeの許可は利用者が明示して与える。", "holds": ["PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可からmerge許可を推定しない"]}]},
+        {"id": "merge-grant-stages", "summary": "mergeの許可の3段階（既定・Issueごと・常に許可）", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": "| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"}],
+          "injection": [
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": ["| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"]},
+            {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "| 段階 | 利用者の明示 | 範囲 |", "holds": ["| Issueごと | 「このIssueはmergeまで許可」等 | そのIssueのPRだけ。"]}
+          ]},
+        {"id": "merge-grant-scope", "summary": "「Issueごと」「常に許可」はその範囲のcommit・push・PR提出・Draftの解除・mergeを含み、releaseは含まない", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": "「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"}],
+          "injection": [
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": ["「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"]},
+            {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "「Issueごと」「常に許可」のどちらの許可も", "holds": ["「Issueごと」「常に許可」のどちらの許可も、その範囲のcommit・push・PR提出・Draftの解除・mergeを含む"]}
+          ]},
+        {"id": "merge-grant-excludes-release", "summary": "どの段階のmerge許可もrelease・本番反映・取り消せない削除・権限の拡大を含まない", "entry": "どの段階の許可もrelease・本番反映を含まない", "mustStayInEntry": true,
+          "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。"}]},
+        {"id": "merge-autodeploy", "summary": "mergeがrelease・本番反映を起動する構成は本番環境の変更として扱う", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "mergeが本番反映やreleaseを自動で起動する構成"}],
+          "injection": [
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["mergeが本番反映やreleaseを自動で起動する構成"]},
+            {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["mergeが本番反映やreleaseを自動で起動する構成"]}
+          ]},
+        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "revocationLines", "does": "--grant-at以後の取消しの定型行を照合する"}],
-          "injection": [{"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]}],
+          "injection": [
+            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]},
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "同じ会話の中では、merge前に毎回", "holds": ["別の指示を待たずに次のセッションが読むHostの永続指示"]}
+          ],
           "reference": ["skills/asc/references/merge-grant.md#許可の照合", "skills/asc/references/merge-grant.md#常に許可の記録", "skills/asc/references/merge-grant.md#記録した常に許可でmergeする前"]},
-        {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "entry": "利用者が取り消した時点で既定の段階に戻り", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
+        {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
           "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
           "reference": ["skills/asc/references/merge-grant.md#取消し", "skills/asc/references/merge-grant.md#取消しの定型行"]},
-        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "entry": "期待HEAD拘束を使ってmergeする。",
+        {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "期待HEAD拘束を使ってmergeする。"}],
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
           ],
           "injection": [
-            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前"},
-            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行"}
+            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["merge-check <owner/repo> <PR> --head"]},
+            {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの実行", "holds": ["期待HEAD拘束を使う", "match-head-commit"]}
           ],
           "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
-        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "entry": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して"}],
+        {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
+          "injection": [
+            {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]},
+            {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]}
+          ]},
+        {"id": "post-merge", "summary": "merge完了後に同期と整理を行う", "delivery": [{"cli": "merge-check --after-merge", "kind": "afterMerge", "lead": "許可された提出PRのmergeが完了したら", "holds": "許可された提出PRのmergeが完了したら、毎回、対象repoのPR状態と実際のマージ先branch・remoteを確認して"}],
           "machine": [{"file": "src/post-merge-check.mjs", "export": "postMergeCheck", "does": "マージ先と作業場所の状態を読む"}],
-          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]}
+          "reference": ["skills/asc/references/post-merge.md#マージ後の同期と整理"]},
+        {"id": "merge-rules-where", "summary": "許可の規則の正本と、hook・merge-checkが全文を届ける所、届かなければ読むこと", "entry": "段階・範囲・記録・merge前後の手順の正本は[許可の段階と範囲]",
+          "reference": ["skills/asc/references/merge-grant.md#許可の段階と範囲"]}
       ]
     },
     {
       "heading": "サブエージェントのモデル選択",
       "level": 2,
       "rules": [
-        {"id": "model-selection", "summary": "委譲するときはモデル選択のSkillを読む", "entry": "委譲する場合は[モデル選択のSkill]",
-          "reference": ["skills/subagent-model-selection/SKILL.md"]},
-        {"id": "fable-astra-explicit", "summary": "FableとAstraは利用者の明示指定がある場合だけ選ぶ", "entry": "ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する", "mustStayInEntry": true},
-        {"id": "snapshot-explicit", "summary": "snapshot方式は利用者の明示選択だけで使う", "entry": "snapshot方式はユーザーが明示的に選ぶ場合だけ使用する", "mustStayInEntry": true},
+        {"id": "model-selection", "summary": "委譲するときはモデル選択のSkillとASCでのモデル選択に従う", "entry": "委譲する場合は[モデル選択のSkill]",
+          "injection": [
+            {"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"},
+            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"}
+          ],
+          "reference": ["skills/subagent-model-selection/SKILL.md", "skills/asc/references/coordination.md#サブエージェントのモデル選択"]},
+        {"id": "fable-astra-explicit", "summary": "FableとAstraは利用者の明示指定がある場合だけ選ぶ", "entry": "ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する", "mustStayInEntry": true,
+          "injection": [
+            {"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"},
+            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"}
+          ]},
+        {"id": "snapshot-explicit", "summary": "snapshot方式は利用者の明示選択だけで使う", "entry": "snapshot方式はユーザーが明示的に選ぶ場合だけ使用", "mustStayInEntry": true,
+          "reference": ["skills/asc/references/coordination.md#サブエージェントのモデル選択"]},
         {"id": "controller-explicit", "summary": "Controllerは利用者の明示選択だけで使う", "entry": "ownerがControllerによる自動実行を明示選択した場合だけ", "mustStayInEntry": true,
-          "reference": ["skills/asc/references/controller.md"]}
+          "reference": ["skills/asc/references/controller.md", "skills/asc/references/coordination.md#サブエージェントのモデル選択"]}
       ]
     }
   ]
