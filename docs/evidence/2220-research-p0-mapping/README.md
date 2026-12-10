@@ -57,14 +57,14 @@ PR #2239のmerge後に同じコマンドを再実行した出力（終了code 0�
 | ID | 要約 | 判定 | 根拠 | 候補 | T | 区分 | #2179 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | FR-01 | 研究の意図から研究モードを選ぶ。曖昧なら確認 | 部分充足 | 目的別Skillの選択（`skills/asc/SKILL.md:38-40`）と、比較・実証を扱う`research-to-implementation`（`skills/research-to-implementation/SKILL.md:3`、配布対象：`package.json`のfiles）がある。モードの概念、曖昧時の確認、子への継承は無い | 再利用：既存Skillの入口と記述。変更：明示的な研究意図だけで研究の処理に入る分岐（Skill本文）。非変更：通常の`asc` Skillの経路 | T01 | B | |
-| FR-02 | 再実行できるsetup・doctor・schema版・失敗時の戻し | 不足 | 研究用は無い。前例：`project-assets`の差分表示と`--apply`・記録・競合での停止（`src/project-assets.mjs:11`、`v05/OVERVIEW.md:13`）、記録した未編集の資産だけを消す`uninstall`（`src/project-assets.mjs:757-763`） | 再利用：記録・hash・競合停止の作り。変更：研究setupは`project-assets`と別の明示コマンド（Issue B2「通常の`project-assets`だけで研究DBを作らない」） | T02 | B | |
+| FR-02 | 再実行できるsetup・doctor・schema版・失敗時の戻し | 不足 | 研究用は無い。前例：`project-assets`の差分表示と`--apply`・記録・競合での停止（`src/project-assets.mjs:11`、`v05/OVERVIEW.md:13`）、記録した未編集の資産だけを消す`uninstall`（方針：`src/project-assets.mjs:757`。記録のhashと違う資産を競合として削除から外し、一致した資産だけを削除の計画に入れる：`:776-777`。適用時の削除：`:811`） | 再利用：記録・hash・競合停止の作り。変更：研究setupは`project-assets`と別の明示コマンド（Issue B2「通常の`project-assets`だけで研究DBを作らない」） | T02 | B | |
 | FR-03 | 研究課題・先行知見・仮説・基準・計画版・実行者の構造化登録 | 不足 | 構造化の登録は無い。Skillの文の指示だけ（`skills/research-to-implementation/references/decisions.md:15`「要求／方式／根拠／変更／受入／有効化条件」） | 新規：研究DBのschemaと登録CLI | T03 | B, C | |
 | FR-04 | 探索と確認を区別し、確認の計画を実行前に凍結 | 不足 | 機構は無い。評価記録では「計画・閾値を測る前に固定」が慣行として書かれている（`docs/evidence/1973-artifact-source-stage1/README.md:1`） | 新規：計画版の凍結と改訂の追記 | T03, T04 | B, C | |
 | FR-05 | 正式Runを起動前に登録し、入力・環境・条件・コード・評価器を固定 | 部分充足 | 開発repo専用のbenchが条件・hashを記録して比べる（`bench/lib.mjs:7`、`:28`、`:543`、`:556`）。起動前の永続化は無い。benchは配布物でない（`bench/README.md:3`） | 再利用：hashTree・conditionKeyの考え方（コードは配布物へ移すか再実装を判断）。新規：起動前のRun登録 | T04, T05 | C, G | |
 | FR-06 | 成功・失敗・中断・時間切れ・予算停止をすべて記録 | 部分充足 | benchの合否と測定不能の区別（`bench/lib.mjs:113`、`:487`、`bench/README.md:69`）、`host-session`の状態と失敗原因（`bin/asc-v05.mjs:190-194`、12ae22b9dでは`:190-199`）。研究の正式Runとしての記録は無い | 再利用：状態の分類。新規：Runの終了状態の永続化 | T05, T06 | C | 済 |
 | FR-07 | 生ログ・計測値・欠測をプログラムで採取 | 部分充足 | benchは子sessionの欠測を0にせず下限にし（`bench/README.md:43-44`）、秘密を伏せる（`bench/lib.mjs:387-402`）。開発repo専用 | 再利用：欠測・下限・伏字の規則 | T06, T07 | C | |
 | FR-08 | 原本を内容hashで保存し、改変・欠損・孤立・参照不整合を検出 | 不足 | CASは無い。内容hashで結果を共有する方式は評価資産で試作のみ（`v05/ARCHITECTURE_DECISION_0003.md:49`） | 新規：CASと照合 | T07, T08 | C, D | |
-| FR-09 | 全Runで公平に比較、除外・失敗を明示して再計算 | 部分充足 | benchは条件の一致を機械で確かめてから比べる（`bench/README.md:71`、`bench/lib.mjs:584-646`）。開発repo専用 | 再利用：条件一致の検査 | T09 | E | |
+| FR-09 | 全Runで公平に比較、除外・失敗を明示して再計算 | 部分充足 | benchは条件の一致を機械で確かめてから比べる（`bench/README.md:71`、`bench/lib.mjs:584-646`）。開発repo専用。比べる条件は`conditionKey`（`bench/lib.mjs:554-581`）の項目だけで、ASCのcommit・雛形のhash・ASCの有無・OSのrelease・Nodeのminor・課題のbranchのhash（`branch`・`branchMeta`、`:549`で記録し`:558`で比較から外す）は、違っても比較を無効にしない | 再利用：条件一致の検査。研究用に使うときは、比較から意図して外す項目（比べたい対象そのもの。例：ASCの有無と版を比べる研究のASC commit）と、研究の条件として一致を追加で確かめる項目（例：課題のbranchのhash、OSのrelease）を研究ごとに分けて計画に書く | T09 | E | |
 | FR-10 | 支持・反証・代替説明・論拠・範囲をClaimに関連付けて審査 | 部分充足 | 独立レビューは別Context・読取り専用tool・Hook無効で起動（`src/host-session.mjs:292`、12ae22b9dでは`:302`）、再レビューの記録（`src/review-evidence.mjs`）。型付きのClaim・Evidenceは無い | 再利用：独立審査の起動と記録。新規：Claim・Evidenceの型と関係 | T10, T11 | E | 済 |
 | FR-11 | 再現パッケージと独立した再現Run | 部分充足 | 評価記録の対象commit・release・tarball・Host版の記録（`docs/evidence/README.md:24`、`docs/evidence/shared-harness/baseline-pin.mjs`。開発repo専用）。再現パッケージ・再現Runは無い | 再利用：baseline-pinの収集項目 | T12 | F | |
 | FR-12 | RDBを正本にし、研究オントロジーを決定論的にグラフへ投影 | 不足 | v0.5に無い。v0.4のSemantic Graph（GraphQLite）は削除済み、repository派生グラフは保留（`v05/ARCHITECTURE_DECISION_0003.md:3`、`:9`） | 新規。ADR 0003は研究グラフを禁じないが、同じ審査が要る（5章） | T13, T14 | D | |
@@ -113,7 +113,7 @@ PR #2239のmerge後に同じコマンドを再実行した出力（終了code 0�
 **既存で足りる（再利用する）例**
 
 - 研究の採否から権限を生まない：操作ごとの許可（`skills/asc/SKILL.md:22`、`:52`）と、調査の依頼を実装・公開の許可にしない規則（`skills/research-to-implementation/SKILL.md:12`）。研究モードは新しい承認の仕組みを作らず、これを参照するだけでよい（Issue A4「第二の承認台帳を作らない」）。
-- 独立した審査：`host-session`の別Context・読取り専用tool・Hook無効の起動（`src/host-session.mjs:292`）。研究のClaimの審査にも同じ起動を使え、新しいreviewer機構は要らない。
+- 独立した審査：`host-session`の別Context・読取り専用tool・Hook無効の起動（`src/host-session.mjs:292`）。研究のClaimの審査にも同じ起動の仕組み（別Context・読取り専用・Hook無効）を使え、新しいreviewer機構は要らない。ただし審査対象へのデータの渡し方は未解決で、この起動だけでは足りない：Claudeのreviewerは`--restricted`で読取りを審査対象のworktreeに閉じ、`--add-dir`を使わない（#1800のowner判断。`src/host-session.mjs:284-287`、12ae22b9dでは`:294-297`）。下の推奨（研究DB・CASをmain checkoutの1か所に置く）では、worktreeを対象にした審査は研究DB・CASの原本を読めない。対処には、審査用の抜粋（対象のClaim・Evidence・Runと、参照するCASの原本とhash）を審査対象の中へ書き出す、読取りの範囲に研究データの置き場を加える（#1800の判断の見直しが要る）、等の変更が要り、どれにするかは未決（O-03・O-08とあわせてownerが決める）。
 - 未判定と効果なしの区別：`skills/research-to-implementation/SKILL.md:24`。研究の状態の定義の出発点にできる。
 - 欠測を0にしない・費用の下限：`bench/README.md:43-44`。研究Runの計測の規則として同じ定義を使える。
 - 対象commit・release・Hostの記録：`docs/evidence/shared-harness/baseline-pin.mjs`（ただし開発repo専用）。

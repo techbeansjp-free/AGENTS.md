@@ -45,9 +45,11 @@ node bench/research-graph/run.mjs dump-fixture --fixture golden
 - 逆向きの再帰（Q5）が`links_by_target`索引を使い、`links`を全件走査しないことを`EXPLAIN QUERY PLAN`で確かめる（[ADR 0003](../../v05/ARCHITECTURE_DECISION_0003.md)の知見）。
 - 正本が投影の前後で変わらず、拡張のschemaが正本に作られていないことを確かめる（投影が動かなかった場合は`not_run`）。
 
-結果は項目ごとに`pass`・`fail`・`error`・`not_run`のどれかになる。拡張を渡さなければ方式B（GraphQLite）の項目はすべて`not_run`になり、`summary.verdict`は`incomplete`、終了値は3になる。`not_run`をpassとして扱わない。終了値は、すべてpassなら0、failがあれば1、errorがあれば2、passとnot_runだけなら3。不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、1以上の整数の並びでない`--sizes`、parseできない引数）は、何も実行せず終了値2で止める。
+結果は項目ごとに`pass`・`fail`・`error`・`not_run`のどれかになる。拡張を渡さなければ方式B（GraphQLite）の項目はすべて`not_run`になり、`summary.verdict`は`incomplete`、終了値は3になる。`not_run`をpassとして扱わない。終了値は、すべてpassなら0、failがあれば1、errorがあれば2、passとnot_runだけなら3。不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、1以上の整数の並びでない`--sizes`、空の`--ext`（環境変数へも落とさない）、64桁の小文字16進でない`--ext-sha256`、parseできない引数）は、何も実行せず終了値2で止める。拡張のpathが通常fileでない・読めない場合は、`extension.status`を`error`にした結果を出して終了値2にする。結果のJSONは、標準出力へ出す場合も最後まで書いてから終了する。同じ`--work`を使う`check`・`perf`は同時に1つだけ動く（`<work>/.run.lock`。在れば終了値2で止まる。SIGKILL等で残ったlockは、他に動いていないことを確かめてから手で消す）。
 
-`perf`は、規模ごとに正本の作成時間・投影時間・DB fileの大きさ・RSS、Qごとの問い合わせ時間（同じ接続のwarmと、接続を開き直すcold）を試行数だけ記録し、生の値と中央値・P95を出す。方式の順序は試行ごとにseed固定の乱数で入れ替える。試験器の鮮度の確認（正本のdigestの再計算）はGraphQLiteの費用ではないので、coldの接続時間に含めず`graph:freshness-check`として別に記録する。投影は1件ずつの`cypher('CREATE …')`で行う（GraphQLiteの大量投入APIはPython・Rustのbindingにしか無い）ため、投影時間はこの試験器の方法での値である。1回目の試行で結果を期待値と照合し、`correctness`に残す（速くても誤った答えを比較に使わない）。RSSはprocess全体の値なので、方式ごとのRSSは`--engine cte`と`--engine graph`を別processで測る。
+投影の世代は、正本の論理digestとは別に世代の識別子（`generation`、`asc_projection_meta`に残す）を持つ。障害の試験は、公開前に止まれば前の世代が、公開後に止まれば新しい世代が公開名にあることを、この識別子で確かめる。投影する記録・linkと投影のmetaに残す正本のdigestは、正本の同じ読取りtransactionで読む。
+
+`perf`は、規模ごとに正本の作成時間・投影時間・DB fileの大きさ・RSS、Qごとの問い合わせ時間を試行数だけ記録し、生の値と中央値・P95を出す。各試行で全caseを、caseごとに接続を開き直すcold（接続を開く時間は`<方式>:cold-open`、その接続での問い合わせの時間は`<方式>:cold:<Q>`）と、同じ接続を使い続けるwarm（`<方式>:<Q>`）の両方で1回ずつ流す。方式の順序は試行ごとにseed固定の乱数で入れ替える。試験器の鮮度の確認（正本のdigestの再計算）はGraphQLiteの費用ではないので、coldの接続時間に含めず`graph:freshness-check`として別に記録する（正本を開いてdigestを計算する時間だけで、拡張のロード・投影のmetaの読取りを含めない）。投影は1件ずつの`cypher('CREATE …')`で行う（GraphQLiteの大量投入APIはPython・Rustのbindingにしか無い）ため、投影時間はこの試験器の方法での値である。1回目の試行で結果を期待値と照合し、`correctness`に残す（速くても誤った答えを比較に使わない）。RSSはprocess全体の値なので、方式ごとのRSSは`--engine cte`と`--engine graph`を別processで測る。
 
 ## 期待値の作り方
 

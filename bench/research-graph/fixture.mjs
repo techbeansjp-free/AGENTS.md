@@ -177,6 +177,8 @@ export function generateFixture({ seed = 2220, nodes = 1000 } = {}) {
   // 問い合わせの引数：研究ごとに決まった記録を選ぶ（最初の3研究）。
   const byKind = (research, kind) => records.filter((x) => x.research_id === research && x.kind === kind).map((x) => x.id);
   const cases = { Q1: [], Q2: [], Q3: [], Q4: [], Q5: [], Q6: [], Q7: [], Q8: [] };
+  // 再現されたRunの一覧（REPRODUCESの先、重複を除き最初に現れた順）。研究ごとに作り直さない。
+  const reproducedTargets = [...new Set(links.filter((l) => l.relation === 'REPRODUCES').map((l) => l.target))];
   for (const r of researches.slice(0, 3)) {
     for (const c of byKind(r, 'Claim').slice(0, 2)) cases.Q1.push({ id: c });
     for (const d of byKind(r, 'Decision')) cases.Q2.push({ id: d });
@@ -184,9 +186,13 @@ export function generateFixture({ seed = 2220, nodes = 1000 } = {}) {
     for (const a of byKind(r, 'Artifact').slice(0, 2)) cases.Q5.push({ id: a });
     cases.Q5.push({ id: byKind(r, 'Analysis')[0] }); cases.Q5.push({ id: byKind(r, 'Evidence')[0] });
     // 再現されたRunを優先し、再現の無いRunも1件含める
-    const reproduced = [...new Set(links.filter((l) => l.relation === 'REPRODUCES').map((l) => l.target))].filter((u) => byKind(r, 'Run').includes(u));
+    // 研究のRun一覧は1回だけ作る（再現先ごとに全記録を走査しない）。選ぶ順序と結果は変えない。
+    const runs = byKind(r, 'Run');
+    const runSet = new Set(runs);
+    const reproduced = reproducedTargets.filter((u) => runSet.has(u));
+    const reproducedSet = new Set(reproduced);
     for (const u of reproduced.slice(0, 2)) cases.Q6.push({ id: u });
-    cases.Q6.push({ id: byKind(r, 'Run').find((u) => !reproduced.includes(u)) });
+    cases.Q6.push({ id: runs.find((u) => !reproducedSet.has(u)) });
     cases.Q7.push({ id: byKind(r, 'Experiment')[0] });
   }
   return { name: `generated-seed${seed}-n${nodes}`, seed, records, links, cases };

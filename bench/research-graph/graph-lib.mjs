@@ -161,8 +161,21 @@ export function loadSource(db, fixture) {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
-// 正本の論理digest：全record・全linkを型付きで正規化して並べたもののSHA-256。
+// 正本を1つの読取りtransactionで読む（2つ以上のSELECTの間に別の接続が書いても、同じ時点の内容になる）。
+export function inReadTransaction(db, fn) {
+  db.exec('BEGIN');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* 元の例外を優先する */ } throw e; }
+}
+
+// 正本の論理digest：全record・全linkを型付きで正規化して並べたもののSHA-256。recordとlinkを同じ時点で読む。
 export function sourceLogicalDigest(db) {
+  return inReadTransaction(db, () => logicalDigestOf(db));
+}
+function logicalDigestOf(db) {
   const nodes = db.prepare('SELECT id, kind, research_id, status, executor_id, title, typeof(value) AS vt, value FROM records').all()
     .map((r) => JSON.stringify([bytesToUuid(r.id), r.kind, r.research_id ? bytesToUuid(r.research_id) : null, r.status, r.executor_id, r.title, typed(r.vt, r.value)])).sort();
   const edges = db.prepare('SELECT id, source_id, relation, target_id FROM links').all()
@@ -195,10 +208,13 @@ export function explainPlan(db, query, partName, params) {
 // ---- 方式B：GraphQLite ----
 // 拡張fileを検証する。SHA-256が固定値と違えば拒否する。node:sqliteのloadExtension(path)は入口の関数名を受け取らず、
 // SQLiteはfile名から入口名を作る（graphqlite-macos-x86_64.dylibならsqlite3_graphqlitemacosx_init）ため、file名はgraphqlite.<拡張子>でなければならない。
+// 通常fileでない・読めない場合も例外にせず、errorとして返す（呼出し側が結果を--outへ書けるように）。
 export function checkExtension(path, expectedSha256 = PINNED_EXTENSION.sha256) {
   if (!path) return { status: 'not_provided' };
   if (!existsSync(path)) return { status: 'error', reason: 'extension file not found' };
-  const actual = fileSha256(path);
+  if (!statSync(path).isFile()) return { status: 'error', reason: 'extension path is not a regular file' };
+  let actual;
+  try { actual = fileSha256(path); } catch (e) { return { status: 'error', reason: `extension file could not be read: ${e?.code ?? e?.message ?? e}` }; }
   const name = basename(path);
   if (!/^(lib)?graphqlite\.(dylib|so|dll)$/.test(name)) {
     return { status: 'error', reason: `file name ${name} derives a wrong entry point; copy it as graphqlite.<ext>`, sha256: actual };
@@ -221,9 +237,14 @@ export function runCypherQuery(db, query, params) {
 
 // 正本から投影する。ノードのlabelは種別、record_idは正本UUIDの正規文字列。NULLの属性は持たせない（Cypherではnullの属性は存在しない）。
 // realは整数に見えてもtoFloat()で、integerはtoInteger()で入れ、JSONの数値で型が失われないようにする。
-export function projectToGraph(db, source, { onStage } = {}) {
-  const recs = source.prepare('SELECT id, kind, research_id, status, executor_id, title, typeof(value) AS vt, value FROM records ORDER BY id').all();
-  const links = source.prepare('SELECT l.id, l.source_id, l.relation, l.target_id, s.kind AS sk, t.kind AS tk FROM links l JOIN records s ON s.id = l.source_id JOIN records t ON t.id = l.target_id ORDER BY l.id').all();
+// 投影する記録・linkと、metaに残す正本のdigestは、正本の同じ読取りtransactionで読む（投影とdigestが別の時点にならない）。
+// generationは世代の識別子（論理digestとは別。同じ正本から作り直した世代どうしも区別する）。
+export function projectToGraph(db, source, { onStage, generation } = {}) {
+  const { recs, links, src } = inReadTransaction(source, () => ({
+    recs: source.prepare('SELECT id, kind, research_id, status, executor_id, title, typeof(value) AS vt, value FROM records ORDER BY id').all(),
+    links: source.prepare('SELECT l.id, l.source_id, l.relation, l.target_id, s.kind AS sk, t.kind AS tk FROM links l JOIN records s ON s.id = l.source_id JOIN records t ON t.id = l.target_id ORDER BY l.id').all(),
+    src: logicalDigestOf(source),
+  }));
   const create = db.prepare('SELECT cypher(?, ?) AS r');
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -247,11 +268,11 @@ export function projectToGraph(db, source, { onStage } = {}) {
     }
     onStage?.('after_edges');
     db.exec('CREATE TABLE asc_projection_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) STRICT');
-    const src = sourceLogicalDigest(source);
     db.prepare('INSERT INTO asc_projection_meta VALUES (?, ?)').run('source_digest', src.digest);
+    if (generation) db.prepare('INSERT INTO asc_projection_meta VALUES (?, ?)').run('generation', generation);
     db.exec('COMMIT');
     return src;
-  } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* 元の例外を優先する */ } throw e; }
 }
 
 // 投影の論理digest。正本のdigestと同じ形に読み戻して比べる（再構築・往復の検査）。
@@ -268,8 +289,8 @@ export function graphLogicalDigest(db) {
   return { nodes: nodes.length, edges: edges.length, digest: sha256(JSON.stringify({ nodes, edges })) };
 }
 
-export function readProjectionMeta(db) {
-  try { return db.prepare("SELECT v FROM asc_projection_meta WHERE k = 'source_digest'").get()?.v ?? null; } catch { return null; }
+export function readProjectionMeta(db, key = 'source_digest') {
+  try { return db.prepare('SELECT v FROM asc_projection_meta WHERE k = ?').get(key)?.v ?? null; } catch { return null; }
 }
 
 // ---- 決定論的な乱数 ----

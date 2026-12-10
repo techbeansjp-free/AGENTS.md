@@ -63,17 +63,20 @@ export function createUuidv7Generator({now = Date.now, random = randomBytes, see
     const t = now();
     if (!Number.isSafeInteger(t) || t < 0 || BigInt(t) > MAX_MS) throw new RangeError('clock out of 48-bit unix ms range');
     const cur = BigInt(t);
+    // State changes only after the random seed succeeded: a failed random(10) must not leave
+    // lastMs advanced with an unseeded field, or the retry would count up from it without randomness.
     if (cur > lastMs) {
+      const seeded = seedField(random, seedBits);
       lastMs = cur;
-      field = seedField(random, seedBits);
-    } else {
+      field = seeded;
+    } else if (field < FIELD_MASK) {
       // same ms or clock rolled back: stay on lastMs and count up
       field += 1n;
-      if (field > FIELD_MASK) {
-        if (lastMs + 1n > MAX_MS) throw new RangeError('UUIDv7 timestamp space exhausted');
-        lastMs += 1n;
-        field = seedField(random, seedBits);
-      }
+    } else {
+      if (lastMs + 1n > MAX_MS) throw new RangeError('UUIDv7 timestamp space exhausted');
+      const seeded = seedField(random, seedBits);
+      lastMs += 1n;
+      field = seeded;
     }
     return build(lastMs, field);
   };

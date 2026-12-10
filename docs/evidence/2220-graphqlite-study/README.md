@@ -149,17 +149,17 @@ oracleは、グラフ拡張にもCTEにも依存しない。
     - `graph-lib.mjs`：`canonCell`・`canonRows`・`diffParts`・`typed`（`invalid-uuid`の扱いを含む）、`PINNED_EXTENSION`・`checkExtension`、`projectToGraph`の型の写し方、`graphLogicalDigest`、`SOURCE_DDL`（索引を含む）。
     - `run.mjs`：`compare`、`summarizeStatuses`、`queryShapeCheck`、`fixtureCases`、`crashCheck`の合格式、`staleCheck`、`transactionCheck`、`planQ5Reverse`の正規表現、`sourceUnchanged`の期待table一覧。
   - 判断に迷う変更は逸脱として扱う。
-- **判定に関わるfileのSHA-256**：本実行の前に、次の値と実際のfileを照合する（手順0）。1つでも違えば、その差を上の区分に当てはめて結果の記録に残す。この文書自身は自己参照になるため一覧から除く（この文書は`git log`で変更の有無を確かめる）。値は計画の改訂（下の「計画の改訂履歴」の第2版）の時点のもの。
+- **判定に関わるfileのSHA-256**：本実行の前に、次の値と実際のfileを照合する（手順0）。1つでも違えば、その差を上の区分に当てはめて結果の記録に残す。この文書自身は自己参照になるため一覧から除く（この文書は、手順0の`git status`で未commit・未追跡の変更が無いことと、`git log`で最後に変えたcommitが改訂履歴の最終版であることを確かめる）。値は計画の改訂（下の「計画の改訂履歴」の第3版）の時点のもの。
 
 | file | SHA-256 |
 | --- | --- |
-| `bench/research-graph/README.md` | `7aa75ee7e3582184d1e5c1c68c6aaea59f58047a0355bb029fe8018fe63e579b` |
+| `bench/research-graph/README.md` | `c4f14a6d2af2b6f8dfc9f3a6bf2d7584879c7b8948eca8a8bcb54773cff94c87` |
 | `bench/research-graph/crash-child.mjs` | `e8a72e8401eb030bb192ce8a16882913b9c329c865a694d190d40642d73fe079` |
-| `bench/research-graph/fixture.mjs` | `7b24ca3ee488e8d3ce5f433fffd2a304480ad5fed8c4b263b39615531c274dce` |
-| `bench/research-graph/graph-lib.mjs` | `55b3f36b3f6be128e3beee55044e5a588500c2d5d5e444a86feb8b51bf2cf871` |
+| `bench/research-graph/fixture.mjs` | `dfc7f940c675661948220e74e2fe2b48f402dc6eda60a569e26c969da9242f9b` |
+| `bench/research-graph/graph-lib.mjs` | `ab55bf3ea734e2f3bf1916cf4b5ea40008dfeb1927660419c79b20c1a96762d2` |
 | `bench/research-graph/oracle.mjs` | `6cee710d83bf4aaca65ba45d5779cd882fd7d8ac10b5392e0924f8b27f3787f5` |
 | `bench/research-graph/oracle/golden-expected.json` | `6ac846ac99080d6dcb42882232c155079fb0413d99ff6bbae61a54f70a8bae8a` |
-| `bench/research-graph/projector.mjs` | `58bbe0300d47460e763b31822861903cef2f084602e12afec63cfe795f1a9069` |
+| `bench/research-graph/projector.mjs` | `e52c2d0eb90ffe6e9a36cec03380bff099141b7f7621adbdd98e82bb4d0d8777` |
 | `bench/research-graph/queries/Q1.cypher` | `f3e00ec594b4e0dbfd207e867cbf79aa93c5a2d578875ec7eb26de1067d5a156` |
 | `bench/research-graph/queries/Q1.sql` | `0275161bf64a6bea5e174a6e37cdd6eb667899ccf75872f0fe3bd7f2ac88418c` |
 | `bench/research-graph/queries/Q2.cypher` | `7a7725dde5ec8dc058bb7902ae6f53c09c9dff2bf46f40028eba0109efb284bf` |
@@ -176,7 +176,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 | `bench/research-graph/queries/Q7.sql` | `ee94d9a489b995bc51c6e8bdc9030f3bb48dbb5e1973a94276cbb80a4fa5cb67` |
 | `bench/research-graph/queries/Q8.cypher` | `8ca9bde7c4fae0bcd975a35c36230fffcd8d837440d6a7a5517f46f5c8fd0b21` |
 | `bench/research-graph/queries/Q8.sql` | `462bea8c4ea3a7768b3af6b4d809cbb0196b049b7657692a6e7748dc355dcc6c` |
-| `bench/research-graph/run.mjs` | `5316cfb5087f2874214cb094455a3d6b6ebb8622aabdacd2e9d8a5c56a14f6b6` |
+| `bench/research-graph/run.mjs` | `8e890e75044b614dade03748ade54a16af414cb36b052c14ee5ddcfd61fc620c` |
 
 ### ライセンス・配布・依存・脆弱性の確認項目
 
@@ -196,7 +196,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 | 項目 | 測り方（試験器の`perf`） | 案 |
 | --- | --- | --- |
 | 規模 | 合成fixture 1,000・10,000・100,000ノード、seed 2220 | 3規模 |
-| 試行数 | Qごとの全caseを、warm（同じ接続）で各試行1回、cold（接続を開き直し、Bは拡張のロードと鮮度の確認を含む）で各試行1回 | 30試行（中央値とP95を出すため。予備測定の分散を見て変える場合は、本測定の前にownerが決める） |
+| 試行数 | Qごとの全caseを、warm（同じ接続）で各試行1回、cold（caseごとに接続を開き直す。Bは拡張のロードを含み、鮮度の確認は含まない）で各試行1回 | 30試行（中央値とP95を出すため。予備測定の分散を見て変える場合は、本測定の前にownerが決める） |
 | 順序 | 試行ごとに方式の順序をseed固定の乱数で入れ替える | そのまま |
 | 検索の時間 | Qごとの中央値・P95（ms） | 10,000ノードで、Bの中央値がAの2倍以内、P95が3倍以内なら非劣性とする |
 | 投影の時間 | 正本から公開までの全体投影（ms）。Aには無い費用として別に出す | 100,000ノードで60秒以内 |
@@ -206,7 +206,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 | 問い合わせの文面 | `queries/`の各fileの文字数・行数 | 参考値（H3の判定に使わない） |
 
 - **方式の扱いの非対称**：Aには索引2本と`CROSS JOIN`による結合順の固定を入れた。Bは、GraphQLiteが初期化時に作る索引（`edges(source_id,type)`・`edges(target_id,type)`・label・型ごとの属性値の被覆索引。公式のstorage-model文書）を使い、追加の調整をしない。GraphQLiteの文書が勧める大量投入のAPI（`insert_nodes_bulk`等、Cypherの`CREATE`より100〜500倍速いと文書にある）はPython・Rustのbindingにしか無く、`node:sqlite`からは使えない。そのため試験器の投影は1件ずつの`cypher('CREATE …')`で行う。**Bの投影時間はこの試験器の投影方法の上限であり、GraphQLiteで可能な最短の投影時間ではない。** 投影時間の閾値を判定に使う場合は、この非対称を前提にownerが決める。
-- 試験器の鮮度の確認（正本のdigestの再計算）は、方式Bのcold-openに含めず`graph:freshness-check`として別に記録する。
+- 試験器の鮮度の確認（正本のdigestの再計算）は、方式Bのcold-openに含めず`graph:freshness-check`として別に記録する（正本を開いてdigestを計算する時間だけで、拡張のロード・投影のmetaの読取りを含めない）。
 - 時間の計測は、**他のbench・`npm run quality`等が動いていない時間**にだけ行う（この計画の作成時は別のsessionが同じ機械で計測中だったため、時間を測っていない）。`perf`は`--timing`と`--confirm-quiet-machine`の両方が無いと動かない。電源接続・他のアプリの停止など、計測時の条件を結果に記録する。
 - 1回目の試行で各方式の結果を期待値と照合し、誤った答えの方式の時間は比較に使わない。
 - 単一機械・単一OSの値であり、他の環境へ一般化しない。
@@ -216,14 +216,16 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 計画をcommitした後に、実行担当が次を行う。
 
 ```sh
-# 0. 計画のcommitを確かめる（このファイルと bench/research-graph/ が変わっていないこと）
-git log -1 --format=%H -- bench/research-graph docs/evidence/2220-graphqlite-study
+# 0. 計画の固定版を確かめる（このファイルと bench/research-graph/ に、未commitの変更・未追跡のfileが無く、最後に変えたcommitが改訂履歴の最終版であること）
+git status --porcelain --untracked-files=all -- bench/research-graph docs/evidence/2220-graphqlite-study   # 出力が空であること（作業tree・indexの変更も検出する）
+git log -1 --format=%H -- bench/research-graph docs/evidence/2220-graphqlite-study   # 改訂履歴の最終版を足したcommitであること
 git ls-files bench/research-graph | xargs shasum -a 256   # 「判定に関わるfileのSHA-256」の表と全行一致すること
 
 # 1. 固定版を、新しい空のdirectoryへ取得して照合し、名前を変えて写す
+DL="$(mktemp -d)"; EXT_DIR="$(mktemp -d)"   # 取得先と拡張の置き場（どちらも新しい空のdirectory）
 gh release download v1.0.0 --repo colliery-io/graphqlite --pattern graphqlite-macos-x86_64.dylib --dir "$DL"
 shasum -a 256 "$DL/graphqlite-macos-x86_64.dylib"   # cc4c8e36ee66b4c14edc51442a5ab5063e5abf777284f291bb3081c555ccbfe4 と一致すること
-mkdir -p "$EXT_DIR" && cp "$DL/graphqlite-macos-x86_64.dylib" "$EXT_DIR/graphqlite.dylib"
+cp "$DL/graphqlite-macos-x86_64.dylib" "$EXT_DIR/graphqlite.dylib"
 export GRAPHQLITE_EXT="$EXT_DIR/graphqlite.dylib"
 
 # 2. 文面の静的検査
@@ -254,6 +256,8 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 - 100,000ノードの`check`は、CTE版も含めて実行していない（時間が掛かり、別の計測と重なるため）。
 - 試験器の検出力の確認として、CTE版の深さの上限を1つ減らした変異（Q1・Q4・Q5・Q8）を、それぞれgolden fixtureの1〜2 caseが検出した（scratch上の一時的な変異で、記録には残していない）。
 
+2026-12-10（UTC）、第3版の試験器で、拡張なしの`check --sizes 1000,10000`を再実行した（時間は測っていない）。件数は上と同じ（pass 145・fail 0・error 0・not_run 130、判定は`incomplete`、終了値3）。合成fixtureの記録数・link数も同じだった。
+
 これはCTE版と試験器の配線が動くことの確認であり、AとBの比較結果ではない。
 
 ## この計画で扱わない項目
@@ -283,6 +287,7 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 | --- | --- | --- |
 | 初版 | `00fd06e61`（事前登録。rebase後は`62edb9ff8`、内容は同一） | 計画・固定oracle・試験器を事前登録した |
 | 第2版 | この表を足したcommit | 独立レビューの指摘による改訂。(1)「実行時に直してよいものと逸脱」で、配線と同じfileにある判定・比較・正規化・照合・digest・DDLの関数と定数を逸脱として明記した。(2) 判定に関わるfileのSHA-256の表と、手順0での照合を足した。(3) `run.mjs`が不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、不正な`--sizes`、parseできない引数）を終了値2で拒否するようにした。合格条件・閾値・問い合わせ・期待値・fixtureは変えていない |
+| 第3版 | この行を足したcommit | PR #2245の外部の自動レビュー（CodeRabbit）の指摘による改訂。本実行の前で、結果は1件も観測していない。(1) `fixture.mjs`：Q6の引数選びで、再現先ごとに全記録を走査していたのを、研究ごとのRun一覧と再現先の一覧を1回ずつ作る形に直した。生成する内容は変えていない（seed 2220・2221・2222×1,000・10,000・100,000ノードの合成fixture9件とgolden fixtureの`dump-fixture`の出力のSHA-256が、変更前とすべて一致）。(2) `graph-lib.mjs`：`checkExtension`は、通常fileでない・読めない拡張pathを例外にせず`error`で返す（照合する値と条件は同じ）。`projectToGraph`は、投影する記録・linkとmetaに残す正本のdigestを、正本の同じ読取りtransactionで読み、metaに世代の識別子`generation`を足した（型の写し方は変えていない）。`sourceLogicalDigest`はrecordとlinkを同じ読取りtransactionで読む（計算する値は同じ）。(3) `projector.mjs`：拡張のロードに失敗したら接続を閉じる。グラフの接続を開けなくても正本の接続を閉じる。`buildGeneration`・`openPublished`は`generation`を返す。(4) `run.mjs`：`crashCheck`の合格式に世代の確認を足した（公開前に止まれば前の世代のまま、公開後なら前と違う新しい世代）。合格条件の表の「障害（G05）」の行はもともとこれを求めており、論理digestだけでは同じ正本から作った前後の世代を区別できなかった。`sourceUnchanged`は、拡張の照合に通っても投影が最後まで動かなければ`not_run`にする（表の「正本の保全」の行の「投影が動かなかった場合は`not_run`」に合わせた。期待table一覧は同じ）、同じ場合に投影に続く項目（`projectionMatchesSource`・`rebuild`・`staleProjectionRefused`・`transaction`・`crash`）の`not_run`の理由を「拡張が無い」でなく「投影が動かなかった」にした。`check`・`validate-cypher`は結果のJSONを書き終えてから終了する（`process.exit()`で、pipeへの出力が64 KiBで切れていた）。空の`--ext`（環境変数へ落とさない）と、64桁の小文字16進でない`--ext-sha256`を終了値2で拒否する。同じ`--work`での並行実行を`<work>/.run.lock`で止める。`HARNESS_VERSION`を2にした。(5) `perf`（性能の節。案・未承認）：coldを先頭の1 caseだけでなく全caseで測り（「試行数」の行のとおり）、`graph:freshness-check`は正本のdigestの再計算だけを測る。「試行数」の行の「Bは拡張のロードと鮮度の確認を含む」は、同じ節の鮮度の確認の行と試験器（鮮度の確認を別に記録する）と食い違っていたので、「鮮度の確認は含まない」に揃えた。(6) 手順0に、未commit・未追跡の変更を`git status`で確かめる行を足し、手順1で取得先と拡張の置き場のdirectoryを作るようにした。合格条件の表・閾値の案・問い合わせ・期待値・fixtureの内容は変えていない。方式Bの配線（世代の確認を含む）は、この版でも拡張を使って実行していない |
 
 ## 見直しの条件
 

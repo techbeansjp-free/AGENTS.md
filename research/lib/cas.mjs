@@ -15,8 +15,8 @@ import path from 'node:path';
 const HASH_RE = /^[0-9a-f]{64}$/;
 
 export class CasError extends Error {
-  constructor(code, message) {
-    super(message);
+  constructor(code, message, options) {
+    super(message, options);
     this.name = 'CasError';
     this.code = code;
   }
@@ -110,6 +110,7 @@ export async function putArtifact(root, data, {fs = fsp} = {}) {
   const target = path.join(shard, hash);
   const tmp = path.join(L.tmp, `${process.pid}-${randomBytes(8).toString('hex')}`);
   let tmpMade = false;
+  let failure = null;
   try {
     const h = await fs.open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
     tmpMade = true;
@@ -137,8 +138,27 @@ export async function putArtifact(root, data, {fs = fsp} = {}) {
     }
     await syncEntries(fs, root, L, shard);
     return {sha256: hash, size: data.length, path: target, created: true};
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
-    if (tmpMade) await fs.unlink(tmp).catch(() => undefined);
+    if (tmpMade) await removeTmp(fs, tmp, hash, failure);
+  }
+}
+
+// The temporary file is removed on every path. A removal failure other than ENOENT is reported: when the store
+// succeeded it is TMP_CLEANUP (the artifact is durable, the stray file stays under .tmp/ for inspectStore); when
+// the store already failed, that earlier error is kept and the removal failure is attached as tmpCleanupError.
+async function removeTmp(fs, tmp, hash, failure) {
+  try {
+    await fs.unlink(tmp);
+  } catch (e) {
+    if (e?.code === 'ENOENT') return;
+    if (failure) {
+      if (typeof failure === 'object') failure.tmpCleanupError = e;
+      return;
+    }
+    throw new CasError('TMP_CLEANUP', `stored ${hash}, but the temporary file could not be removed: ${tmp}`, {cause: e});
   }
 }
 

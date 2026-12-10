@@ -97,3 +97,29 @@ test('rejects non-canonical strings and non-v7 bytes', () => {
   assert.equal(isUuidv7Bytes(Buffer.alloc(16)), false);
   assert.throws(() => timestampMs(Buffer.alloc(16)), TypeError);
 });
+
+test('a failed random seed leaves no state: the retry in the same ms seeds again', () => {
+  let calls = 0;
+  let fail = true;
+  const random = (n) => { calls++; if (fail) throw new Error('injected random failure'); return Buffer.alloc(n, 0x5a); };
+  const gen = createUuidv7Generator({now: () => 5000, random});
+  assert.throws(() => gen(), /injected random failure/);
+  fail = false;
+  const id = gen();
+  assert.equal(calls, 2);
+  assert.deepEqual(id, createUuidv7Generator({now: () => 5000, random: fixedRandom(0x5a)})());
+});
+
+test('a failed random seed on field overflow leaves no state: the retry seeds again', () => {
+  let fail = false;
+  const random = (n) => { if (fail) throw new Error('injected random failure'); return Buffer.alloc(n, 0xff); };
+  const gen = createUuidv7Generator({now: () => 5000, random, seedBits: 74});
+  const first = gen(); // field = 2^74-1
+  fail = true;
+  assert.throws(() => gen(), /injected random failure/);
+  fail = false;
+  const second = gen();
+  assert.equal(timestampMs(second), 5001);
+  assert.ok(first.compare(second) < 0);
+  assert.deepEqual(second, createUuidv7Generator({now: () => 5001, random: fixedRandom(0xff), seedBits: 74})());
+});

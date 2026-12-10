@@ -16,13 +16,14 @@ import { goldenFixture, generateFixture } from './fixture.mjs';
 import { oracle, expandGolden, SPEC } from './oracle.mjs';
 import { buildGeneration, openGraph, openPublished, PUBLISHED } from './projector.mjs';
 
-const HARNESS_VERSION = 1;
+const HARNESS_VERSION = 2;
 const USAGE = `usage:
   node bench/research-graph/run.mjs check [--ext <path>] [--ext-sha256 <hex>] [--sizes 1000] [--seed 2220] [--out <file>] [--work <dir>] [--keep]
   node bench/research-graph/run.mjs validate-cypher --ext <path> [--ext-sha256 <hex>] [--out <file>]
   node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine [--ext <path>] [--sizes 1000,10000,100000] [--trials 30] [--engine cte|graph|both] [--seed 2220] [--out <file>] [--work <dir>]
   node bench/research-graph/run.mjs dump-fixture [--fixture golden|generated] [--sizes 1000] [--seed 2220] [--out <file>]
---extを省くと環境変数GRAPHQLITE_EXTを使う。どちらも無ければ方式B（GraphQLite）の項目はnot_runになる（passとは数えない）。`;
+--extを省くと環境変数GRAPHQLITE_EXTを使う。どちらも無ければ方式B（GraphQLite）の項目はnot_runになる（passとは数えない）。
+--ext・--ext-sha256に空の値は渡せない。同じ--workを使うcheck・perfは同時に1つだけ動く（<work>/.run.lock）。`;
 
 let parsed;
 try {
@@ -64,11 +65,28 @@ if (opt.fixture !== undefined && !['golden', 'generated'].includes(opt.fixture))
 const seed = intArg('seed', 2220, 0);
 const trials = intArg('trials', 30, 1);
 if (opt.sizes !== undefined) sizesArg('');
-const extPath = opt.ext ?? process.env.GRAPHQLITE_EXT ?? null;
+// 明示した空の--extを「未指定」にしない（環境変数へも落とさない）。環境変数は--extが無い時だけ使う。
+if (opt.ext === '') badArg('--ext must not be empty');
+if (opt['ext-sha256'] !== undefined && !/^[0-9a-f]{64}$/.test(opt['ext-sha256'])) badArg(`--ext-sha256 must be 64 lowercase hex digits: ${opt['ext-sha256']}`);
+const extPath = opt.ext !== undefined ? opt.ext : (process.env.GRAPHQLITE_EXT || null);
 
+// 結果のJSONを出す。終了値はprocess.exitCodeで渡し、process.exit()を呼ばない（pipeへの書込みが途中で切れないように）。
 function emit(obj) {
   const text = `${JSON.stringify(obj, null, 2)}\n`;
   if (opt.out) writeFileSync(opt.out, text); else process.stdout.write(text);
+}
+
+// 同じ--workで並行に動くと、source.db・投影の一時file・故障注入のdirectoryを互いに消し合う。--workごとに1つだけ動かす。
+// lockはこのprocessの終了時に消す。SIGKILL等で残った場合は、他に動いていないことを確かめてから手で消す。
+function lockWork(work) {
+  mkdirSync(work, { recursive: true });
+  const lock = join(work, '.run.lock');
+  try { mkdirSync(lock); } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    process.stderr.write(`another run is using --work ${work} (${lock} exists; remove it only if no run is active)\n`);
+    process.exit(2);
+  }
+  process.on('exit', () => rmSync(lock, { recursive: true, force: true }));
 }
 
 function environment() {
@@ -133,10 +151,11 @@ function safe(fn) {
 function runCheck() {
   const env = environment();
   const ext = extensionInfo();
-  if (ext.status === 'error') { emit({ env, extension: ext, verdict: 'error' }); process.exit(2); }
+  if (ext.status === 'error') { emit({ env, extension: ext, verdict: 'error' }); process.exitCode = 2; return; }
   const haveExt = ext.status === 'ok';
   const notRun = { status: 'not_run', reason: 'GraphQLite extension not provided (--ext or GRAPHQLITE_EXT)' };
   const work = opt.work ?? mkdtempSync(join(tmpdir(), 'asc-research-graph-'));
+  lockWork(work);
   const sizes = sizesArg('1000');
   const fixtures = [goldenFixture(), ...sizes.map((n) => generateFixture({ seed, nodes: n }))];
   const result = { env, extension: ext, work: opt.keep ? work : null, shape: queryShapeCheck(), fixtures: [] };
@@ -153,11 +172,13 @@ function runCheck() {
 
     // 方式B：投影（拡張がある場合だけ）
     let graph = null;
+    let projected = false; // 投影（buildGeneration）が最後まで動いたか。拡張の照合の成功とは別に記録する
     if (haveExt) {
       fr.checks.projection = safe(() => {
         const gdir = join(dir, 'graph');
         mkdirSync(gdir, { recursive: true });
         buildGeneration(srcPath, gdir, extPath);
+        projected = true;
         const opened = openPublished(gdir, extPath, srcPath);
         if (opened.status !== 'ok') return { status: 'fail', opened };
         graph = opened.db;
@@ -211,8 +232,10 @@ function runCheck() {
         fr.checks.crash = safe(() => crashCheck(dir, srcPath, before.digest));
       }
     } else {
-      for (const k of ['projectionMatchesSource', 'rebuild']) fr.checks[k] = notRun;
-      if (fx.name === 'golden') for (const k of ['staleProjectionRefused', 'transaction', 'crash']) fr.checks[k] = notRun;
+      // 拡張が無いのか、照合に通ったのに投影が動かなかったのかを区別して残す
+      const skipped = haveExt ? { status: 'not_run', reason: 'projection did not run to completion' } : notRun;
+      for (const k of ['projectionMatchesSource', 'rebuild']) fr.checks[k] = skipped;
+      if (fx.name === 'golden') for (const k of ['staleProjectionRefused', 'transaction', 'crash']) fr.checks[k] = skipped;
     }
     // 正本が投影で変わらず、拡張のschemaが正本に作られていない
     fr.checks.sourceUnchanged = safe(() => {
@@ -222,7 +245,9 @@ function runCheck() {
       const ok = after.digest === before.digest && JSON.stringify(tables) === JSON.stringify(expected);
       if (!ok) return { status: 'fail', tables };
       // 投影が動かなかった場合は「投影で正本が変わらない」ことを確かめていないので、passにしない。
-      return haveExt ? { status: 'pass', tables } : { ...notRun, tables, note: 'source checked, but no projection ran' };
+      // 拡張の照合に通っても、ロード・投影が失敗すれば投影は動いていない。
+      if (projected) return { status: 'pass', tables };
+      return { ...(haveExt ? { status: 'not_run', reason: 'projection did not run to completion' } : notRun), tables, note: 'source checked, but no projection ran' };
     });
     src.close();
     result.fixtures.push(fr);
@@ -230,7 +255,7 @@ function runCheck() {
   if (!opt.keep && !opt.work) rmSync(work, { recursive: true, force: true });
   result.summary = summarizeStatuses(result);
   emit(result);
-  process.exit(result.summary.verdict === 'pass' ? 0 : result.summary.verdict === 'incomplete' ? 3 : result.summary.verdict === 'fail' ? 1 : 2);
+  process.exitCode = result.summary.verdict === 'pass' ? 0 : result.summary.verdict === 'incomplete' ? 3 : result.summary.verdict === 'fail' ? 1 : 2;
 }
 
 function staleCheck(dir, srcPath) {
@@ -268,6 +293,8 @@ function transactionCheck(dir) {
 }
 
 // G05：投影の途中・commit前後・公開前後でSIGKILLし、正本が変わらず、未完成の世代を使わないことを確かめる。
+// 前の世代と新しい世代は同じ正本から作るので論理digestでは区別できない。世代の識別子（generation）で、
+// 公開前に止まれば前の世代が、公開後に止まれば新しい世代が公開名にあることを確かめる。
 function crashCheck(dir, srcPath, sourceDigest) {
   const points = ['after_nodes', 'after_edges', 'before_publish', 'after_publish'];
   const out = {};
@@ -277,7 +304,7 @@ function crashCheck(dir, srcPath, sourceDigest) {
       const gdir = join(dir, `crash-${withPrevious ? 'prev' : 'empty'}-${point}`);
       rmSync(gdir, { recursive: true, force: true });
       mkdirSync(gdir, { recursive: true });
-      if (withPrevious) buildGeneration(srcPath, gdir, extPath);
+      const previousGeneration = withPrevious ? buildGeneration(srcPath, gdir, extPath).generation : null;
       const r = spawnSync(process.execPath, [join(HERE, 'crash-child.mjs'), srcPath, gdir, extPath, point], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       const src = new DatabaseSync(srcPath, { readOnly: true });
       const srcOk = sourceLogicalDigest(src).digest === sourceDigest;
@@ -286,9 +313,12 @@ function crashCheck(dir, srcPath, sourceDigest) {
       let graphOk = null;
       if (o.db) { graphOk = graphLogicalDigest(o.db).digest === sourceDigest; o.db.close(); }
       const expectPublished = withPrevious || point === 'after_publish';
-      const pass = r.signal === 'SIGKILL' && srcOk && (expectPublished ? o.status === 'ok' && graphOk === true : o.status === 'missing');
+      const generation = o.generation ?? null;
+      // 公開後：前の世代と違う、新しい世代。公開前：前の世代のまま（前の世代が無ければ公開名が無い）。
+      const generationOk = point === 'after_publish' ? generation !== null && generation !== previousGeneration : generation === previousGeneration;
+      const pass = r.signal === 'SIGKILL' && srcOk && (expectPublished ? o.status === 'ok' && graphOk === true && generationOk : o.status === 'missing');
       ok &&= pass;
-      out[`${withPrevious ? 'previous' : 'empty'}:${point}`] = { status: pass ? 'pass' : 'fail', signal: r.signal, sourceUnchanged: srcOk, opened: o.status, graphMatchesSource: graphOk, leftovers: readdirSync(gdir) };
+      out[`${withPrevious ? 'previous' : 'empty'}:${point}`] = { status: pass ? 'pass' : 'fail', signal: r.signal, sourceUnchanged: srcOk, opened: o.status, graphMatchesSource: graphOk, previousGeneration, generation, generationOk, leftovers: readdirSync(gdir) };
     }
   }
   return { status: ok ? 'pass' : 'fail', points: out };
@@ -310,10 +340,8 @@ function summarizeStatuses(result) {
 // ---- validate-cypher：Cypherの文面の構文・意味の静的検査だけ（グラフを読まず、結果を観測しない） ----
 function runValidate() {
   const ext = extensionInfo();
-  if (ext.status !== 'ok') { emit({ extension: ext, verdict: 'error' }); process.exit(2); }
-  const db = new DatabaseSync(':memory:', { allowExtension: true });
-  db.loadExtension(extPath);
-  db.enableLoadExtension(false);
+  if (ext.status !== 'ok') { emit({ extension: ext, verdict: 'error' }); process.exitCode = 2; return; }
+  const db = openGraph(':memory:', extPath);
   const out = {};
   let ok = true;
   for (const q of QUERY_IDS) for (const p of loadQuery(q, 'cypher').parts) {
@@ -336,7 +364,7 @@ function runValidate() {
   }
   db.close();
   emit({ env: environment(), extension: ext, results: out, verdict: ok ? 'pass' : 'fail' });
-  process.exit(ok ? 0 : 1);
+  process.exitCode = ok ? 0 : 1;
 }
 
 // ---- perf：性能・容量の計測。他の計測と重ならない時間に、明示の2つのflagがある時だけ動く ----
@@ -346,12 +374,13 @@ function runPerf() {
     process.exit(2);
   }
   const ext = extensionInfo();
-  if (ext.status === 'error') { emit({ extension: ext, verdict: 'error' }); process.exit(2); }
+  if (ext.status === 'error') { emit({ extension: ext, verdict: 'error' }); process.exitCode = 2; return; }
   const engine = opt.engine ?? 'both';
   const engines = engine === 'both' ? ['cte', 'graph'] : [engine];
   if (engines.includes('graph') && ext.status !== 'ok') { process.stderr.write('graph engine requires --ext\n'); process.exit(2); }
   const sizes = sizesArg('1000,10000,100000');
   const work = opt.work ?? mkdtempSync(join(tmpdir(), 'asc-research-graph-perf-'));
+  lockWork(work);
   const rnd = mulberry32(seed ^ 0x5eed);
   const res = { env: environment(), extension: ext, trials, seed, engines, sizes: [] };
   for (const n of sizes) {
@@ -376,9 +405,12 @@ function runPerf() {
     const cases = QUERY_IDS.flatMap((q) => fx.cases[q].map((params) => ({ q, params, expected: oracle(fx, q, params) })));
     const qs = { cte: Object.fromEntries(QUERY_IDS.map((q) => [q, loadQuery(q, 'cte')])), graph: Object.fromEntries(QUERY_IDS.map((q) => [q, loadQuery(q, 'cypher')])) };
     // 鮮度の確認（正本のdigestの再計算）は試験器の方式の費用でGraphQLiteの費用ではないので、接続を開く時間に含めず別に測る。
+    // 投影時の正本digestは計測の前に1回だけ読み、試行ごとには正本のdigestの再計算だけを測る（拡張のロード・metaの読取りを含めない）。
+    let projectedDigest = null;
     if (engines.includes('graph')) {
       const fresh = openPublished(gdir, extPath, srcPath);
       if (fresh.status !== 'ok') throw new Error(`projection not usable: ${fresh.status}`);
+      projectedDigest = fresh.digest;
       fresh.db.close();
     }
     const open = (e) => (e === 'cte' ? new DatabaseSync(srcPath, { readOnly: true }) : openGraph(join(gdir, PUBLISHED), extPath));
@@ -389,20 +421,23 @@ function runPerf() {
       for (const e of order) {
         if (e === 'graph') {
           t = performance.now();
-          const f = openPublished(gdir, extPath, srcPath);
+          const s = new DatabaseSync(srcPath, { readOnly: true });
+          const current = sourceLogicalDigest(s).digest;
+          s.close();
           (sz.queries['graph:freshness-check'] ??= []).push(performance.now() - t);
-          f.db?.close();
+          if (current !== projectedDigest) throw new Error('source changed during perf: the projection is stale');
         }
-        // cold：接続を開き（graphは拡張のロードを含み、鮮度の確認は含まない）、最初の1件を流すまで
-        t = performance.now();
-        const cdb = open(e);
-        const openMs = performance.now() - t;
-        t = performance.now();
-        exec(e, cdb, cases[0]);
-        const firstMs = performance.now() - t;
-        cdb.close();
-        (sz.queries[`${e}:cold-open`] ??= []).push(openMs);
-        (sz.queries[`${e}:cold-first`] ??= []).push(firstMs);
+        // cold：caseごとに接続を開き直す（graphは拡張のロードを含み、鮮度の確認は含まない）。開く時間と、その接続での問い合わせの時間を分けて記録する
+        for (const c of cases) {
+          t = performance.now();
+          const cdb = open(e);
+          (sz.queries[`${e}:cold-open`] ??= []).push(performance.now() - t);
+          t = performance.now();
+          exec(e, cdb, c);
+          (sz.queries[`${e}:cold:${c.q}`] ??= []).push(performance.now() - t);
+          cdb.close();
+        }
+        // warm：同じ接続を使い続ける
         for (const c of cases) {
           t = performance.now();
           const got = exec(e, warm[e], c);

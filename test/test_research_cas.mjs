@@ -243,3 +243,40 @@ test('inspectStore refuses a symlinked artifacts directory', () => withRoot(asyn
   fs.symlinkSync(elsewhere, path.join(root, 'artifacts'));
   await rejects(inspectStore(root, []), 'UNSAFE_PATH');
 }));
+
+// unlink of the temporary file fails with EIO (ENOENT is still ignored).
+function unlinkFails(base = fsp) {
+  return {
+    ...base,
+    async unlink(p) {
+      if (String(p).includes('.tmp')) throw Object.assign(new Error('injected unlink failure'), {code: 'EIO'});
+      return fsp.unlink(p);
+    },
+  };
+}
+
+test('a failed temp-file removal after a successful store is reported, not swallowed', () => withRoot(async (root) => {
+  const data = Buffer.from('cleanup fails');
+  // created path, then the EEXIST path for the same content
+  for (const round of [1, 2]) {
+    await assert.rejects(putArtifact(root, data, {fs: unlinkFails()}),
+      (e) => e instanceof CasError && e.code === 'TMP_CLEANUP' && e.cause?.code === 'EIO', `round ${round}`);
+    assert.equal(tmpEntries(root).length, round);
+  }
+  // the artifact itself was stored and the stray temp files are visible to inspectStore
+  assert.deepEqual((await readArtifact(root, sha256Hex(data))).data, data);
+  assert.equal((await inspectStore(root, [sha256Hex(data)])).tmp.length, 2);
+}));
+
+test('when the store and the temp-file removal both fail, the store error is kept', () => withRoot(async (root) => {
+  const data = Buffer.from('both fail');
+  const fs2 = unlinkFails({...fsp, async link() { throw new Error('injected link failure'); }});
+  await assert.rejects(putArtifact(root, data, {fs: fs2}),
+    (e) => /injected link failure/.test(e.message) && e.tmpCleanupError?.code === 'EIO');
+}));
+
+test('ENOENT on temp-file removal is not an error', () => withRoot(async (root) => {
+  const data = Buffer.from('already gone');
+  const fs2 = {...fsp, async unlink(p) { await fsp.unlink(p); return fsp.unlink(p); }};
+  assert.equal((await putArtifact(root, data, {fs: fs2})).created, true);
+}));
