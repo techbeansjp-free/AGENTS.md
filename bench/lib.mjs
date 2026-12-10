@@ -296,10 +296,13 @@ function hasTokenValues(ev) {
 // 結果のeventが無い・費用が無いsession（text出力、途中で止められた等）は0とせず欠測として数え、合計は下限になる。
 // 結果のeventは--output-formatがjson・stream-jsonの起動だけから読む（text・形式不明の出力は、内容がJSONに見えても欠測）。
 // tokenの値が1つも無いusage（{}等）も欠測とする。
+// --resumeの起動の結果は、その会話の前の起動を含む累計を返す（#2179。費用・token・モデルを呼んだ改名のduration_api_msで実測。
+// /renameだけの起動のduration_api_msは0）。同じsession_idの結果は費用・token・API時間の最大値を1回だけ数え、二重に足さない
+// （累計は増えるだけなので、最大値がその会話の合計になる）。
 export function summarizeChildren(records) {
   const out = {sessions: 0, otherInvocations: 0, costUsd: 0, tokens: {input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0}, apiMs: 0,
     unmeasured: {cost: 0, tokens: 0, apiMs: 0}, models: [], items: []};
-  const models = new Set();
+  const models = new Set(), bySession = new Map();
   for (const r of records) {
     const args = Array.isArray(r?.meta?.args) ? r.meta.args : null;
     const print = args ? args.includes('-p') || args.includes('--print') : null;
@@ -309,15 +312,19 @@ export function summarizeChildren(records) {
     const ev = format === 'json' || format === 'stream-json' ? resultEventOf(r?.stdout) : null;
     const used = usageOf(ev);
     const u = hasTokenValues(ev) ? used : {...used, tokens: null};
-    if (u.costUsd === null) out.unmeasured.cost++; else out.costUsd += u.costUsd;
-    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) out.tokens[k] += u.tokens[k];
+    const sid = typeof ev?.session_id === 'string' && ev.session_id ? ev.session_id : null;
+    const seen = sid ? bySession.get(sid) ?? {costUsd: 0, apiMs: 0, tokens: Object.fromEntries(Object.keys(out.tokens).map(k => [k, 0]))} : null;
+    if (sid) bySession.set(sid, seen);
+    if (u.costUsd === null) out.unmeasured.cost++; else if (seen) seen.costUsd = Math.max(seen.costUsd, u.costUsd); else out.costUsd += u.costUsd;
+    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) { if (seen) seen.tokens[k] = Math.max(seen.tokens[k], u.tokens[k]); else out.tokens[k] += u.tokens[k]; }
     const api = numOrNull(ev?.duration_api_ms);
-    if (api === null) out.unmeasured.apiMs++; else out.apiMs += api;
+    if (api === null) out.unmeasured.apiMs++; else if (seen) seen.apiMs = Math.max(seen.apiMs, api); else out.apiMs += api;
     const m = ev?.modelUsage && typeof ev.modelUsage === 'object' ? Object.keys(ev.modelUsage).sort() : [];
     for (const x of m) models.add(x);
     out.items.push({format, exitCode: r?.meta?.exitCode ?? null, signal: r?.meta?.signal ?? null, finished: !!r?.meta?.finished,
-      costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
+      sessionId: sid, costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
   }
+  for (const v of bySession.values()) { out.costUsd += v.costUsd; out.apiMs += v.apiMs; for (const k of Object.keys(out.tokens)) out.tokens[k] += v.tokens[k]; }
   out.costUsd = +out.costUsd.toFixed(6);
   out.models = [...models].sort();
   return out;
@@ -344,6 +351,36 @@ export function loadWarnings(load) {
   if (!(cpus > 0)) return [];
   const over = [['開始時', load.start?.[0]], ['終了時', load.end?.[0]], ['実行中の最大', load.max1m]].filter(([, v]) => typeof v === 'number' && v > cpus);
   return over.length ? [`警告：負荷（1分平均の${over.map(([k, v]) => `${k}${v.toFixed(1)}`).join('・')}）がCPU数${cpus}を超えたため、時間（実時間）の比較は当てにならない。API時間で比べる。`] : [];
+}
+
+// #2179 --isolated-configの試行の設定directoryへ置く保存済みログイン（<設定directory>/.credentials.json）。親のClaude Codeは
+// CLAUDE_CODE_OAUTH_TOKENをBashの子processへ渡さないため、環境変数だけでは試行の中のhost-session claudeが認証できない（Not logged in）。
+// 利用者がログイン済みの環境で経路1が通るのと同じく、子がファイルから認証できるようにする。tokenが無ければnull。値は返すだけで記録しない。
+export function isolatedCredentials(env) {
+  const token = env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (typeof token !== 'string' || !token) return null;
+  return JSON.stringify({claudeAiOauth: {accessToken: token, refreshToken: null, expiresAt: null, scopes: ['user:inference'], subscriptionType: null}});
+}
+
+// tokenを書いた認証fileの登録と削除（#2179）。fileは--keepでも必ず消す。
+// removeAll：登録した全てを消す。removeOne：1試行のfileだけを消す（置く前の失敗でfがnullなら何も消さない。並列の他の試行のfileを消さない）。
+// どちらも全て消せたらtrue。消せなければ呼出し元が試行の失敗として記録する。exitHook(proc)は、process終了時（捕まえていない例外を含む）に全てを消す（同期処理だけ）。
+export function credFileRegistry(onError = () => {}) {
+  const files = new Set();
+  const rm = list => {
+    let ok = true;
+    for (const f of list) { try { fs.rmSync(f, {force: true}); files.delete(f); } catch (e) { ok = false; onError(e); } }
+    return ok;
+  };
+  return {
+    add: f => { files.add(f); },
+    has: f => files.has(f),
+    removeAll: () => rm([...files]),
+    // 消せずに残っているfile（呼出し元が失敗の記録に使う。tokenの値ではなくpathだけ）。
+    remaining: () => [...files],
+    removeOne: f => (f ? rm([f]) : true),
+    exitHook: proc => { proc.on('exit', () => { rm([...files]); }); },
+  };
 }
 
 // 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
