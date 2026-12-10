@@ -752,6 +752,26 @@ for(const [mode,setup,cause] of [
  if(mode==='a changed HEAD')assert(/--previous-reviewにも使えない/.test(done.failure.action)&&/是正の編集の前に--complete/.test(done.failure.action),done.failure.action);
 });
 
+// #2179: a parent run with --no-session-persistence leaves the subagent's meta.json without its transcript. The run still
+// fails, with a cause saying a new --output-dir cannot help in this session; with no meta.json the old cause stays.
+test('claude-subagent --complete: a finished subagent without its transcript is failed as not saved, never completed',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared);
+ const file=path.join(f.configDirectory,'projects','-p',`session-${agentId}`,'subagents',`agent-${agentId}.jsonl`);
+ fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'failed');assert.equal(done.failure.cause,'subagent-record-not-saved',done.error);
+ assert.match(done.failure.action,/やり直さない/);assert.match(done.failure.action,/--no-session-persistence/);
+ assert.equal(fs.existsSync(path.join(f.options.outputDir,'result.txt')),false);
+});
+test('claude-subagent --complete: an unfinished subagent without its transcript keeps the subagent-record cause',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{finished:false});
+ const file=path.join(f.configDirectory,'projects','-p',`session-${agentId}`,'subagents',`agent-${agentId}.jsonl`);
+ fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'failed');assert.equal(done.failure.cause,'subagent-record',done.error);
+});
 test('review diff of a subdirectory target is rooted at the repository top level',t=>{
  const root=tempDir('asc-sub-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(path.join(repo,'sub'),{recursive:true});fs.mkdirSync(path.join(repo,'other'));
