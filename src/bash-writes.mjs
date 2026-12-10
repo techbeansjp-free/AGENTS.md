@@ -210,9 +210,8 @@ export function ascArgs(v){
 export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 // The ASC start command (ascArgs): {dir, paths of --path}, or null.
 // #2179: worktree-create runs the start of the worktree it makes ({create: true}). It names the Skill as start does, so the
-// edit-context hook marks the ASC entry line given; it gives no section (they come with the first change, as before: given
-// at worktree-create, the precheck added requests on a fix task in the bench, and a document-only task paid for the code
-// sections).
+// edit-context hook marks the ASC entry line given; it gives no section (a document-only task would pay for the code
+// sections). The check before a change comes with the first read of code (reads below) or the first change.
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;
@@ -257,9 +256,13 @@ function perlInPlace(a){
  for(const ch of a.slice(1)){if(ch==='i')return true;if(!/[a-zA-Z]/.test(ch)||'IMmeExCdD0'.includes(ch))return false;}
  return false;
 }
-// {starts: [{dir, paths}], writes: [path|null], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
+// #2179: commands that only read the files they name (the reads of code before the first change; src/edit-context.mjs
+// gives the check before a change with them). Every literal word that is not an option counts (a pattern or a line count
+// too: the caller keeps only paths of code).
+const READERS=new Set(['cat','head','tail','less','more','nl','bat','wc','diff','grep','egrep','fgrep','rg','awk']);
+// {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
 function analyse(cmd,depth){
- const writes=[],starts=[],texts=[];
+ const writes=[],starts=[],texts=[],reads=[];
  for(const r of cmd.redirs){
   if(['>','>>','>|','&>','&>>','<>'].includes(r.op)&&r.target){
    if(r.target.v.startsWith('&')||(/^\d+$/.test(r.target.v)&&r.op==='>&'))continue;
@@ -269,13 +272,14 @@ function analyse(cmd,depth){
   if(r.op==='>&'&&r.target&&!/^\d+$|^-$/.test(r.target.v)&&!DEVICE.test(r.target.v))writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
  }
  const cw=commandWords(cmd.words);
- if(!cw.length)return {writes,starts,texts,cd:null};
+ if(!cw.length)return {writes,starts,texts,reads,cd:null};
  const name=base(cw[0]),args=cw.slice(1);
  const lit=a=>a.expand?{v:a.v,expand:true}:a.v;
  const st=ascStart(cw);if(st)starts.push(st);
  const text=textOf(cw);if(text)texts.push(text);
- if(name==='cd')return {writes,starts,texts,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
- if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
+ if(name==='cd')return {writes,starts,texts,reads,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
+ if(READERS.has(name)){for(const a of nonOptions(args))if(!a.expand)reads.push(a.v);}
+ else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
  else if(name==='sed'||name==='gsed'){
   let inPlace=false,script=false;const files=[];
   for(let j=0;j<args.length;j++){
@@ -287,6 +291,7 @@ function analyse(cmd,depth){
    files.push(args[j]);
   }
   if(inPlace)for(const f of script?files:files.slice(1))writes.push(lit(f));
+  else for(const f of script?files:files.slice(1))if(!f.expand)reads.push(f.v);
  }
  else if(name==='perl'&&args.some(a=>perlInPlace(a.v))){
   const files=[];for(let j=0;j<args.length;j++){const a=args[j].v;if(/^-[a-zA-Z]*[eE]$/.test(a)){j++;continue;}if(a.startsWith('-'))continue;files.push(args[j]);}
@@ -323,12 +328,12 @@ function analyse(cmd,depth){
    for(const c of code)writes.push(...codeWrites(lang,c));
   }
  }
- return {writes,starts,texts,cd:null};
+ return {writes,starts,texts,reads,cd:null};
 }
-// {starts: [{dir, paths}], writes: [{path, base}], texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
+// {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 export function readCommand(command,depth=0){
- const starts=[],writes=[],texts=new Set();let cdBase='.';
+ const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth);
   for(const w of r.writes){
@@ -336,11 +341,12 @@ export function readCommand(command,depth=0){
    writes.push({path:w,base:cdBase});
   }
   for(const s of r.starts)starts.push({...s,base:cdBase});
+  if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});
   for(const t of r.texts)texts.add(t);
   if(r.cd!==null){
    const d=r.cd;
    cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
   }
  }
- return {starts,writes,texts:[...texts]};
+ return {starts,writes,reads,texts:[...texts]};
 }

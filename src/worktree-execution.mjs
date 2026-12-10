@@ -49,7 +49,7 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
-export const HOOK_DELIVERY='本文は最初の変更の結果と一緒にhookが「ASCの案内」として届ける。先に読まない。届かなければその場でpathの節を読む';
+export const HOOK_DELIVERY='本文はworktreeのコードを読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける。先に読まない。届かなければその場でpathの節を読む';
 export function startGuidance(paths,{env=process.env}={}){
  const hook=env.CLAUDECODE==='1';
  const of=(relative,sections)=>{
@@ -137,7 +137,7 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookが最初の変更で届ける（届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードを読む操作か最初の変更で届ける（届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
 // notice that only asks for start to be run again with every path (the notice above already says when to).
 export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
