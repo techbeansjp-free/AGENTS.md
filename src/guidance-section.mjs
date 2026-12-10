@@ -83,7 +83,11 @@ const commits=(paths,texts=[])=>texts.includes('commit');
 // left out come at their own operation (STEP_SECTIONS of src/merge-guard.mjs) or are named in rest. A block with its own
 // heading is taken from that section of the file. The edit-context hook gave about 13 KB per bench trial before.
 // The Docker paragraph stays with the first change (review M1 on #2179): its rules (-p, labels, --rm) hold before the
-// first docker command, and Docker run by an npm script or make has no command of its own to give it at.
+// first docker command, and Docker run by an npm script or make has no command of its own to give it at. It, the logs
+// paragraph and the snapshot paragraph are their own sections (impl-*), given only where they apply (C5).
+// #2179 (C5): words of an edit that make the Docker and the logs/metrics/alerts paragraphs apply.
+export const DOCKER_WORD=/docker|compose|container|devcontainer|コンテナ/i;
+export const LOG_WORD=/(?:logger|logging|console\s*\.\s*(?:log|info|warn|error|debug)|\blog\s*\.\s*(?:info|warn|error|debug|trace)|slog|syslog|println|metrics?|alert|telemetry|tracing|prometheus|statsd|opentelemetry|sentry|datadog|grafana|pagerduty)|ログ|メトリクス|アラート/i;
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
@@ -92,8 +96,17 @@ export const SECTIONS=[
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
  // worktree-verify comes with its own command (the paragraph is about its result).
- {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に','検証でDockerを使う場合は','ログ・metric・alertを','ビルド・テストにsnapshot'],
-  rest:'`worktree-verify`の段落はその命令の結果と一緒に届く',match:changesCode},
+ {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
+  rest:'`worktree-verify`の段落はその命令の結果と一緒に、Docker・ログ・snapshotの段落は当てはまるprojectや編集でだけ届く',match:changesCode},
+ // #2179 (C5): the three paragraphs that only some projects or edits need, each whole when it applies (ctx of
+ // projectContext in src/edit-context.mjs; none is given where no ctx is passed, e.g. the start listing). An unreadable
+ // project (null) gives them (fail-open); a mention in the edit's own text or path gives them too.
+ {id:'impl-docker',heading:'実装と検証の実行',leads:['検証でDockerを使う場合は'],label:`${IMPLEMENTATION}#実装と検証の実行のDockerの段落`,when:'docker',
+  match:(paths,texts,unknown,ctx)=>changesCode(paths,texts,unknown)&&!!ctx&&(ctx.docker!==false||DOCKER_WORD.test(`${paths.join(' ')} ${ctx.text??''}`))},
+ {id:'impl-logs',heading:'実装と検証の実行',leads:['ログ・metric・alertを'],label:`${IMPLEMENTATION}#実装と検証の実行のログ・metric・alertの段落`,when:'logs',
+  match:(paths,texts,unknown,ctx)=>changesCode(paths,texts,unknown)&&!!ctx&&(typeof ctx.text!=='string'||LOG_WORD.test(ctx.text))},
+ {id:'impl-workspace',heading:'実装と検証の実行',leads:['ビルド・テストにsnapshot'],label:`${IMPLEMENTATION}#実装と検証の実行のsnapshotの段落`,when:'workspace',
+  match:(paths,texts,unknown,ctx)=>changesCode(paths,texts,unknown)&&!!ctx&&ctx.workspace!==false},
  {id:'writing',heading:'人に読ませる文章を書く',file:WRITING,writing:true,match:writes},
  {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
  {id:'writing-review',heading:'文章を推敲し、場面に合わせる',file:WRITING,writing:true,match:writes},
@@ -113,7 +126,7 @@ export const SECTIONS=[
 export const WRITING_FULL=SECTIONS.filter(s=>s.writing&&!s.brief).map(s=>s.id);
 // Every section that applies to the paths (and texts of a commit or a PR being written), in order; no path or an unknown
 // one (a write or start whose path is not known statically) gives the common and the general section.
-export const sectionsFor=(paths,texts=[],unknown=false)=>SECTIONS.filter(s=>s.match(paths,texts,unknown));
+export const sectionsFor=(paths,texts=[],unknown=false,ctx)=>SECTIONS.filter(s=>s.match(paths,texts,unknown,ctx));
 // The writing sections only: a Bash command that writes the text of a commit or a PR and changes no file.
 export const textSectionsFor=texts=>SECTIONS.filter(s=>s.writing&&s.match([],texts));
 // The most specific section of the paths (the first non-common match).

@@ -16,7 +16,7 @@ import {editAuthzWord,editContext,preToolUse} from '../src/edit-context.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const rules=sectionText(fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8'),'認可を変えるとき');
-const state=t=>{const dir=tempDir('asc-authz-edit-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir};};
+const state=t=>{const dir=tempDir('asc-authz-edit-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir,probe:()=>({docker:false,workspace:false})};};
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
 const edit=(sid,file,tool_input,tool_name='Edit')=>({session_id:sid,cwd:'/w',tool_name,tool_input:{file_path:`/w/${file}`,...tool_input}});
 
@@ -118,7 +118,8 @@ test('fail-open: an error in reading the text gives the other sections and no ru
  const opts=state(t);
  const bad={get old_string(){throw new Error('boom');}};
  const r=editContext({session_id:'x',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/doc.mjs',edits:[bad]}},opts);
- assert.deepEqual(r.sections,['precheck','implementation']);
+ // An edit text that cannot be read also gives the logs paragraph (C5 fail-open).
+ assert.deepEqual(r.sections,['precheck','implementation','impl-logs']);
  for(const tool_name of ['Edit','Write','MultiEdit']){
   const out=preToolUse({session_id:`p-${tool_name}`,cwd:'/w',tool_name,tool_input:{file_path:'/w/src/doc.mjs',old_string:'a',new_string:'canEdit(u,d)',content:'canEdit(u,d)',edits:[{old_string:'a',new_string:'canEdit(u,d)'}]}},opts);
   const h=ctx(out);

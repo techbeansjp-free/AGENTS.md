@@ -57,7 +57,7 @@ export function startGuidance(paths,{env=process.env}={}){
   const file=skillFile(relative);
   let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
   // A section the hook gives in part (leads, #2179) is named whole here: a Host without the hook reads the whole section.
-  const found=sections.map(s=>[s.heading,sectionText(markdown,s.heading),s]).filter(([,t,s])=>t&&(Array.isArray(s.leads)||Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES));
+  const found=[...new Map(sections.map(s=>[s.heading,s])).values()].map(s=>[s.heading,sectionText(markdown,s.heading),s]).filter(([,t,s])=>t&&(Array.isArray(s.leads)||Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES));
   return found.length?{path:file,sections:found.map(([h])=>h),...(hook?{}:{bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)})}:null;
  };
  const all=sectionsFor(paths),main=of(IMPLEMENTATION,all.filter(s=>!s.file)),writing=of(WRITING,all.filter(s=>s.file===WRITING));
@@ -71,7 +71,7 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  const cli=path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'&&fs.existsSync(launcher)?launcher:path.join(root,'bin','asc-v05.mjs');
  // POSIX shells expand $ and ` inside double quotes (a ref may hold them): single quotes there; Windows as quotePath.
  const q=x=>platform==='win32'?quotePath(x,platform):/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
- return `変更とtestをcommitした後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}（lightなら軽い道、normalなら独立レビュー）`;
+ return `commit後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`;
 }
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths),guidance=startGuidance(paths);
@@ -137,21 +137,29 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えるまで再実行しない）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookが最初の変更で届ける（届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+// #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
+// notice that only asks for start to be run again with every path (the notice above already says when to).
+export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
+const NESTED_NOTICE=/^Nested AGENTS\.md\/CLAUDE\.md are not scanned/;
 // When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
 export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
+// #2179 (C4): in a Host whose hook gives the sections (guidance.delivery) the path of the reference is given from the package
+// root (the CLI's bin/ is beside it; CREATED_NOTICE says so), not as an absolute path.
+const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.url));const r=path.relative(root,file);return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r.split(path.sep).join('/'):file;};
 export function createdView(created,start,next){
  const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;
  const view=start?.error?{error:start.error}:{
-  ...(start?.guidance?{guidance:start.guidance}:{}),
+  // The delivery line is in the notice (CREATED_NOTICE); path and sections stay for a Host without the hook.
+  ...(start?.guidance?{guidance:{path:start.guidance.delivery&&start.guidance.path?packageRelative(start.guidance.path):start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
   // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
-   ...(c.notices?.length?{notices:c.notices}:{}),...(c.references?.length?{authority:c.authority}:{})}}:{}),
+   ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
   ...(start&&start.gitManaged===false?{gitManaged:false}:{}),
  };
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
-  ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
+  ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile&&worktreesExclude!=='added'?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
   notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,...(next?{next}:{}),start:view};
 }

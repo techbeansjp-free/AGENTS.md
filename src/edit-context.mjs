@@ -10,7 +10,7 @@
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
- * no Git, no network, no file of the project. #2179: the authorization section (認可を変えるとき) also comes with the first
+ * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
+import {DOCKER_WORD,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
@@ -199,8 +199,92 @@ export function editAuthzWord(input,paths){
  for(const x of strings){const w=authzEditWord(x);if(w)return w;}
  return null;
 }
+
+// #2179 (C5): what decides the Docker, logs and snapshot paragraphs of 実装と検証の実行 (impl-* of src/guidance-section.mjs):
+// {docker, workspace, text}. docker/workspace: true or false by the project's top-level entries (and those two levels of
+// directories down, for Docker), null when the project cannot be read (the paragraph is then given: fail-open).
+// text: the edit's own text (the edit tool's input, or the Bash command), null when it cannot be read.
+const DOCKER_ENTRY=/^(?:Dockerfile(?:\..*)?|.*\.Dockerfile|\.?dockerignore|\.devcontainer(?:\.json)?|(?:docker-)?compose(?:\..+)?\.ya?ml)$/i;
+const WORKSPACE_ENTRY=/^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|lerna\.json|nx\.json|rush\.json|go\.work|turbo\.json)$/;
+const SMALL=262144;
+// A file of the project read for a word (package.json scripts and a Makefile run Docker without a file of their own), at most SMALL bytes; unreadable or larger gives null.
+const readSmall=file=>{const st=fs.statSync(file);return st.isFile()&&st.size<=SMALL?fs.readFileSync(file,'utf8'):null;};
+const SKIP_DIR=/^(?:node_modules|\.git|\.worktrees|\.agent-skill-chain|\.claude|\.agents|\.codex|dist|build|vendor)$/;
+function projectFacts(cwd){
+ if(typeof cwd!=='string'||!path.isAbsolute(cwd))return {docker:null,workspace:null};
+ try{
+  // The project root: cwd, or the nearest ancestor holding .git (at most 6 levels up).
+  let root=cwd;for(let d=cwd,i=0;i<6;i++,d=path.dirname(d)){if(fs.existsSync(path.join(d,'.git'))){root=d;break;}if(path.dirname(d)===d)break;}
+  const entries=fs.readdirSync(root,{withFileTypes:true});
+  // Three states each: found (true), looked everywhere and none (false), or not everywhere looked (null: given, fail-open).
+  let docker=entries.some(e=>DOCKER_ENTRY.test(e.name)),workspace=entries.some(e=>WORKSPACE_ENTRY.test(e.name)),dockerUnknown=false,workspaceUnknown=false;
+  // Two levels down (services/api/Dockerfile), at most 60 directories per level; a directory that cannot be read, and the
+  // ones past the limit, are not looked at (unknown, not "none").
+  const scan=(dir,depth)=>{
+   let items;try{items=fs.readdirSync(dir,{withFileTypes:true});}catch{dockerUnknown=true;return false;}
+   if(items.some(e=>DOCKER_ENTRY.test(e.name)))return true;
+   if(depth<=0)return false;
+   const dirs=items.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name));
+   if(dirs.length>60)dockerUnknown=true;
+   return dirs.slice(0,60).some(e=>scan(path.join(dir,e.name),depth-1));
+  };
+  if(!docker){
+   const dirs=entries.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name));
+   if(dirs.length>60)dockerUnknown=true;
+   docker=dirs.slice(0,60).some(e=>scan(path.join(root,e.name),1));
+  }
+  // package.json: workspaces, and a docker word in its scripts; a Makefile: a docker or compose word. A file that cannot
+  // be read (too large, not JSON) leaves what it decides unknown unless it was found already.
+  if(entries.some(e=>e.name==='package.json')){
+   let raw=null;try{raw=readSmall(path.join(root,'package.json'));}catch{raw=null;}
+   if(raw===null){dockerUnknown=true;workspaceUnknown=true;}
+   else{
+    if(/docker/i.test(raw))docker=true;
+    try{if(JSON.parse(raw)?.workspaces)workspace=true;}catch{workspaceUnknown=true;}
+   }
+  }
+  const make=entries.find(e=>/^(?:GNUmakefile|Makefile|makefile)$/.test(e.name));
+  if(make){let t=null;try{t=readSmall(path.join(root,make.name));}catch{t=null;}if(t===null)dockerUnknown=true;else if(/docker|compose/i.test(t))docker=true;}
+  if(entries.some(e=>e.name==='Cargo.toml')){let c=null;try{c=readSmall(path.join(root,'Cargo.toml'));}catch{c=null;}if(c===null)workspaceUnknown=true;else if(/^\[workspace\]/m.test(c))workspace=true;}
+  return {docker:docker?true:dockerUnknown?null:false,workspace:workspace?true:workspaceUnknown?null:false};
+ }catch{return {docker:null,workspace:null};}
+}
+// A file an edit writes that decides a fact (the project's Docker or workspace files; the file does not exist yet when the hook
+// runs, so the edit itself says so): {docker?:true, workspace?:true}. Cached negative facts are replaced by it (projectFactsOf).
+const CONFIG_TOUCH=(paths,text)=>{
+ const out={};
+ for(const p of paths??[]){
+  const b=path.posix.basename(String(p));
+  if(DOCKER_ENTRY.test(b)||/^(?:GNUmakefile|Makefile|makefile)$/.test(b)&&DOCKER_WORD.test(text??''))out.docker=true;
+  if(WORKSPACE_ENTRY.test(b)||(b==='package.json'&&/workspaces/.test(text??''))||(b==='Cargo.toml'&&/\[workspace\]/.test(text??'')))out.workspace=true;
+  if(b==='package.json'&&DOCKER_WORD.test(text??''))out.docker=true;
+ }
+ return out;
+};
+function editText(input){
+ try{
+  const t=input?.tool_input??{},texts=input?.tool_name==='Bash'?[t.command]:[t.file_path,t.old_string,t.new_string,t.content,t.new_source];
+  if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
+  const strings=texts.filter(x=>typeof x==='string');
+  return strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT?null:strings.join('\n');
+ }catch{return null;}
+}
+const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
+// The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
+function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
+ const file=markerOf(sid,stateDir,'facts',aid);
+ let f=null;
+ try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const c=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(c?.docker)&&[true,false,null].includes(c?.workspace))f={docker:c.docker,workspace:c.workspace};}}catch{/* probe */}
+ const cached=f!==null;
+ f??=probe(cwd);
+ // An edit that writes a Docker or workspace file turns a cached "none" into "found" (the file is not there yet to be probed).
+ const merged={docker:touch.docker?true:(f.docker??null),workspace:touch.workspace?true:(f.workspace??null)};
+ const changed=!cached||merged.docker!==(f.docker??null)||merged.workspace!==(f.workspace??null);
+ if(changed){try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify(merged),{flag:cached?'w':'wx',mode:0o600});}catch{/* probed again next time */}}
+ return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
+}
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
-export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
+export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
  // Every section given already: nothing to read or lex.
@@ -213,7 +297,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  let authzWord=null;
  if((target.trigger==='edit'||target.trigger==='write')&&!fs.existsSync(markerOf(sid,stateDir,AUTHZ,aid))){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- const matched=target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown);
+ // The facts for the conditional paragraphs: the project's own (probed once per session and subagent, then read from a
+ // small marker file: a project without Docker or workspace would otherwise be listed again at every Bash call) and the
+ // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
+ const wantFacts=target.trigger!=='text'&&CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
+ let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ const matched=target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
  const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
  // #2179: the brief of a commit is not given when the whole writing sections are given already or come in this call.
@@ -240,7 +329,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
  // is not given again with the first change of code.
  const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
- const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある（このsessionで読んだか、Skill(asc)で本文を受け取っていれば読み直さない）。\n`:'';
+ // #2179 (C6): the Skill tool first (the model that reads the file directly went on to explore with more requests); the path for a Host without it.
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は\`asc\` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}）。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.

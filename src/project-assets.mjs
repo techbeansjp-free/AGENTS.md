@@ -23,7 +23,7 @@ export const REVIEW_AGENT_NAME='asc-independent-reviewer',REVIEW_AGENT_PATH=`.cl
 export function reviewAgentBytes(){
  return Buffer.from(`---
 name: ${REVIEW_AGENT_NAME}
-description: ASCの独立レビュー専用。\`host-session claude\`が認証か版で止まったとき、先に\`host-session claude-subagent\`で依頼を用意してから起動する（用意の前に起動しない）。promptには用意の出力の\`request\`のpathを一字も変えずに書き、終わったら\`host-session claude-subagent --complete <output-dir> --agent-id <agentId>\`で記録する。読取りツールだけで対象と差分を確かめ、指摘を返す。
+description: ASCの独立レビュー専用。\`host-session claude-subagent\`で依頼を用意した後だけ起動し、promptにはその\`request\`のpathを書く。読取りだけで差分を確かめ指摘を返す。
 tools: Read, Glob, Grep
 ---
 
@@ -36,7 +36,7 @@ ASCの独立Reviewerとして、依頼で示されたfile（request.md）を読�
 }
 // Hashes of every definition a release has distributed. A release that changes reviewAgentBytes adds the previous
 // hash here, or updates stop on an ownership conflict for every user of the earlier definition.
-export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
+export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4','7f2ef1a439e219fb92dffa21c85d53950c55bbc043b8449e44bbdf2d73a0d5a5'];
 export const reviewAgentPreimages=()=>[...new Set([...REVIEW_AGENT_RELEASED_SHA256,hash(reviewAgentBytes())])];
 const hostOwned=name=>hostEntry.test(name)||name===REVIEW_AGENT_PATH;
 const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.exec(name)[1]}:name===REVIEW_AGENT_PATH?{kind:'host-agent',host:'.claude'}:{kind:'asset'};
