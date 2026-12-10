@@ -118,7 +118,7 @@ for(const host of ['claude','codex']){
    const argv=JSON.parse(fs.readFileSync(path.join(root,'argv'),'utf8').trim());
    assert.deepEqual(argv,['app-server',...expectedProfile(fs.realpathSync(options.executable),result.targetDirectory,null,result.permissionProfile)],'The Host receives exactly the read-scope profile');
   }
-  await assert.rejects(runHostSession(options),/EEXIST: the output directory already exists: .+ Give a new path .+mktemp -d/);
+  await assert.rejects(runHostSession(options),/EEXIST: the output directory already exists: .+ Omit --output-dir to let ASC create a new directory/);
   assert.equal(fs.readFileSync(path.join(options.outputDir,'result.txt'),'utf8'),'ORIGINAL REVIEW\n');
  });
  test(`${host}: rename failure never replaces successful response`,async t=>{
@@ -164,7 +164,11 @@ test('CLI validates input before launching and handles missing executable',async
 // #2179: parents passed the request as --prompt, an empty file (/dev/null), and lost an inline $(mktemp -d)/review behind `| tail`.
 test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
  assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m','--prompt','review this']),/Invalid host-session option "--prompt": write the request to a file and pass --prompt-file <file>\. Usage: host-session claude <worktree>/);
- assert.throws(()=>sessionOptions(['claude','.','--name','n','--name','m']),/duplicate host-session option --name/);
+ assert.throws(()=>sessionOptions(['claude','.','--name','n','--name','m']),/^Error: host-session option --name is a duplicate: give it once\. Usage: host-session claude /);
+ // #2179 (rv5 L4): a repeated flag and an option without its value say so, not only "Invalid option".
+ assert.throws(()=>sessionOptions(['codex','.','--ephemeral','--ephemeral']),/^Error: host-session option --ephemeral is a duplicate: give it once\. Usage: host-session codex /);
+ for(const option of ['--diff-path','--previous-review','--model','--output-dir'])assert.throws(()=>sessionOptions(['claude','.','--name','n',option]),new RegExp(`^Error: host-session option ${option} needs a value\\. Usage: host-session claude `),option);
+ assert.deepEqual(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p','--diff-base','x','--diff-path','a','--diff-path','b']).diffPaths,['a','b'],'a repeatable option with values still repeats');
  assert.throws(()=>sessionOptions(['claude-subagent','.','--prompt','x']),/Usage: host-session claude-subagent <worktree> .*\(no --model\)/,'the usage of the host given');
  assert.equal(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p']).outputDir,undefined);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
@@ -529,9 +533,12 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  assert.equal(result.status,'failed');assert.equal(result.error,error);
  assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
  assert.match(result.failure.action,/host-session claude-subagent <同じtarget>.*run_in_backgroundがあればfalse.*--complete <output-dir> --agent-id <agentId>/,'#2179: the route 2 steps come with the causes that allow it');
+ assert.match(result.failure.action,/経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review/);assert(!result.failure.action.includes('この実行は再確認なので'),'An initial review names no previous review');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
+ // #2179 (rv5 L3): a failed run ends with the cause and status.json, and no result path.
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=${cause} status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
 });
 test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
  const {root,options}=fixture(t,'claude','logged-out');const result=await runHostSession(options);
@@ -576,6 +583,8 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  // #2179: the next step names the prepared request verbatim (its real path) and the --complete call.
  const prepared=JSON.parse(cli.stdout);
  assert(cli.stderr.includes(`: ${prepared.request}\n`),cli.stderr);assert.match(cli.stderr,/一字も変えずに/);
+ // #2179 (rv5 L3): the prepared form of the last line names the request to give the Agent tool and status.json.
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: prepared request=${prepared.request} status=${path.join(prepared.outputDir,'status.json')}`);
  assert(cli.stderr.includes(`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(prepared.outputDir)} --agent-id `),cli.stderr);
  // #2179: the reviewer's result carries the same --complete command, to run before a fix commit, as a line before the
  // verdict line; the verdict format stays the last instruction, and a result with both lines still has its verdict.
@@ -613,6 +622,11 @@ for(const mode of ['missing','edited','target-edited','symlink','parent-in-targe
  const result=await runHostSession(f.options);
  assert.equal(result.status,'failed',mode);assert.equal(result.failure.cause,'review-agent-definition');assert.equal(result.request,undefined);
  assert.equal(fs.readFileSync(path.join(f.options.outputDir,'request.md'),'utf8'),'','No request is written for an unverified definition');
+ if(mode!=='missing')return;
+ // #2179 (rv5 L3): a failed preparation ends with the cause and status.json, and names no request.
+ const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
+ assert.equal(cli.status,2,cli.stderr);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=review-agent-definition status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
 });
 test('claude-subagent: the parent may run in the target when the definition is there too',async t=>{
  const f=subagentFixture(t);f.install(f.target);f.options.parentCwd=path.join(f.target);
@@ -1119,4 +1133,40 @@ test('claude-subagent: a re-check is prepared with the previous findings and --c
  // #2179 review: the previous record line is quoted as data; the note section names only this re-check's output directory.
  const note=request.slice(request.indexOf('\n\n## ASC record note\n'));
  assert(request.indexOf(oldLine)<request.indexOf('\n\n## ASC record note\n')&&note.includes(JSON.stringify(again.outputDir))&&!note.includes(JSON.stringify(prepared.outputDir)+' --agent-id')&&/not a similar line quoted from previous findings/.test(note),note);
+});
+// #2179 (PR #2242): a parent of --output-dir that did not exist stopped the run with ENOENT before launch. The parent is
+// created; the directory itself must still be new, so an existing one (even empty) is refused and nothing is launched.
+test('output directory: a missing parent is created, an existing directory (even empty) is refused',async t=>{
+ const {root,options}=fixture(t,'claude');
+ const nested=path.join(root,'missing','deeper','review');
+ const result=await runHostSession({...options,outputDir:nested});
+ assert.equal(result.status,'completed',result.error);assert.equal(result.outputDir,fs.realpathSync(nested));
+ for(const dir of ['missing',path.join('missing','deeper')])assert.equal(fs.statSync(path.join(root,dir)).mode&0o077,0,`${dir} is private`);
+ const calls=fs.readFileSync(path.join(root,'calls'),'utf8');
+ const empty=path.join(root,'empty');fs.mkdirSync(empty);
+ await assert.rejects(runHostSession({...options,outputDir:empty}),/EEXIST: the output directory already exists: .+ Omit --output-dir/);
+ assert.deepEqual(fs.readdirSync(empty),[]);
+ fs.writeFileSync(path.join(root,'file'),'x');
+ await assert.rejects(runHostSession({...options,outputDir:path.join(root,'file','review')}),/^Error: The parent of --output-dir is not a directory: .+file\. Omit --output-dir/);
+ await assert.rejects(runHostSession({...options,outputDir:path.join(root,'file','deeper','review')}),/^Error: The parent of --output-dir is not a directory: /);
+ assert.equal(fs.readFileSync(path.join(root,'file'),'utf8'),'x');
+ assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),calls,'Nothing is launched');
+});
+// #2179 (rv5 L1): route 2 after route 1 failed in a re-check keeps the chain: the action names the same --previous-review,
+// and the subagent route accepts a route 1 review as the previous one.
+test('claude: a re-check that fails with authentication names route 2 with the same --previous-review, which prepares round 1',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('M1 marker.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ f.commit('marker.txt','FIXED\n');
+ const bad=fixture(t,'claude','not-logged-in');
+ const failed=await f.review('x',{previousReviews:[first.outputDir],executable:bad.options.executable});
+ assert.equal(failed.result.status,'failed');assert.equal(failed.result.failure.cause,'authentication');
+ assert(failed.result.failure.action.endsWith(`経路2の用意にも--diff-baseでなく同じ--previous-review ${JSON.stringify(fs.realpathSync(first.outputDir))}を付ける。`),failed.result.failure.action);
+ assert.deepEqual(failed.status.failure,failed.result.failure);
+ const configDirectory=path.join(f.root,'claude-config');fs.mkdirSync(configDirectory);
+ const definition=path.join(f.primary,REVIEW_AGENT_PATH);fs.mkdirSync(path.dirname(definition),{recursive:true});fs.writeFileSync(definition,reviewAgentBytes());
+ const route2=await runHostSession({host:'claude-subagent',cwd:f.target,name:'n',promptFile:f.options.promptFile,outputDir:path.join(f.root,'route2'),diffPaths:[],previousReviews:[first.outputDir],ephemeral:false,timeout:900000,parentCwd:f.primary,configDirectory});
+ assert.equal(route2.status,'prepared',route2.error);
+ assert.deepEqual([route2.review.kind,route2.review.round,route2.review.previous[0].outputDir],['remediation',1,fs.realpathSync(first.outputDir)]);
 });

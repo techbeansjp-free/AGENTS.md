@@ -53,7 +53,7 @@ test('a reviewer without a prepared request.md is refused; one with it passes',t
  assert.equal(decide(agent(`Read ${req} first`,fg)),null);
  assert.equal(decide(agent(`Read ${req} first`,fg,'Task')),null);
  const none=decide(agent('Review the diff of this branch.',fg));
- assert.equal(none.decision,'deny');assert(none.reason.includes('host-session claude-subagent')&&none.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う'));
+ assert.equal(none.decision,'deny');assert(none.reason.includes('host-session claude-subagent')&&none.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う')&&none.reason.includes('再確認では`--diff-base`の代わりに経路1と同じ`--previous-review'),none.reason);
  assert.equal(decide(agent('Read relative/request.md',fg)).decision,'deny');
  assert.equal(decide(agent(`Read ${req}.bak`,fg)).decision,'deny');
  assert.equal(decide(agent(`Read ${prepared(t,{status:'completed',request:'self'})}`,fg)).decision,'deny','not prepared');

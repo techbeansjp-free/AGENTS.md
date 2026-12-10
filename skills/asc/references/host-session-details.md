@@ -34,8 +34,10 @@ Claude Codeの任意例は、導入済み版の`claude --help`で`-p`・`--tools
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \
   --name '<Issue番号> 独立レビュー' --diff-base <base> \
-  --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
+  --prompt-file /absolute/review-request.txt
 ```
+
+再確認では`--diff-base`の代わりに、前回のレビューの`--previous-review <前回の出力先>`を付ける。経路1の再確認が失敗してこの経路にした場合も、その実行と同じ`--previous-review`を付け、初回として用意し直さない（鎖が途切れる）。
 
 このコマンドは親セッションと同じdirectory（親のBashのcwd）で実行する。CLIはそこから親のproject root（Gitのtop level）を求め、そこに配布どおりの定義があることを要求する。主要checkout・対象worktree・親のcwdからrootまでの間にある定義は、あれば配布どおりであることを確かめる。同じ名前（`name: asc-independent-reviewer`）を持つ別のfileがprojectの`.claude/agents/`やuserの定義（Claude Codeの設定directoryの`agents/`。既定は`~/.claude/agents/`）にあれば止まる。projectに定義が無い場所では同名のuser定義が使われ、user定義は`tools`を限らないこともあるためである。確かめた後、追加指示・依頼・差分をまとめた`request.md`を出力先に書き、`status: prepared`（終了コード0）を返す。条件を満たさなければ`failed`で止まり、サブエージェントを起動しない。Claude Codeはセッションの開始時に定義を読み込むため、定義を登録・復元した後は新しいセッションでこの経路を使う。
 
@@ -46,7 +48,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/wo
 サブエージェントが終わったら、Agentツールが返した`agentId`で完了処理を行う。親は応答を書き写さない。
 
 ```sh
-node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete /absolute/new-review-result --agent-id <agentId>
+node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete <用意の出力先（status.jsonのoutputDir）> --agent-id <agentId>
 ```
 
 CLIはClaude Codeが残すサブエージェントの記録（設定directoryの`projects/`の下の`subagents/agent-<agentId>.jsonl`）を読み、記録が`asc-independent-reviewer`のもので、準備の後に始まり、確かめたproject rootのセッションで動き、この`request.md`を読み、Read・Glob・Grepだけを使って終わっていることを照合する。照合できればその最後の応答を`result.txt`に写し、判定とhashを`review`に記録し、HEAD・差分のsha256・定義を確かめ直して`completed`を記録する。再確認も、準備のときに`--diff-base`の代わりに`--previous-review`を付ければ同じ手順で行える。記録が見つからない・照合できない場合は`failed`（`subagent-record`）で、`result.txt`を作らない。HEADか差分が変わっていれば`failed`（`target-changed`）とする。`failed`の結果は採用しない。記録の読取りはこの照合のためだけに行い、記録を編集しない。
