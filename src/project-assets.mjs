@@ -174,6 +174,8 @@ export function embeddedAscEntryV1(projectCopy){
 // (null or the same exception), so the relay fallback does not change with the generator.
 // Rollout (#2234, two stages): stage 1 proves v2 while still writing v1; stage 2 writes v2 and keeps v1 for proof. Once
 // a release proves v2, its text is fixed: changing it needs another proving release first.
+// Stage 2 shipped in v0.5.384 and was reverted after a bench regression: this release writes v1 again and keeps v2
+// proven only, so entries v0.5.384 wrote update back to v1.
 export function embeddedAscEntryV2(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
@@ -181,9 +183,8 @@ export function embeddedAscEntryV2(projectCopy){
 [プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この\`SKILL.md\`」と相対参照（link・\`../\`・\`references/\`）の基準は、この入口でなく正本のディレクトリ\`.agent-skill-chain/skills/asc/\`とする（例：\`references/workspace.md\`→\`.agent-skill-chain/skills/asc/references/workspace.md\`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
 `+text.slice(frontmatter.length));
 }
-// The embedded generator this release writes (#2234 stage 2: v2; stage 1 wrote v1). Every generator in ascEntryGenerators
-// is proven, so an earlier release's v1 entry is updated and this release can be rolled back to stage 1.
-export const embeddedAscEntry=embeddedAscEntryV2;
+// The embedded generator this release writes (#2234 stage 1: v1). Every generator in ascEntryGenerators is proven.
+export const embeddedAscEntry=embeddedAscEntryV1;
 const ascEntryGenerators=[embeddedAscEntryV1,embeddedAscEntryV2];
 function provenEntry(repo,name,previous){
  const skill=hostEntry.exec(name)[2];
@@ -254,9 +255,8 @@ function catalog(packageRoot,hosts){
   metadata.set(name,skillFrontmatter(assets.get(prefix+`skills/${name}/SKILL.md`),name));
   if(hosts.includes('.agents'))validateCodexDisplayMetadata(packageRoot,name);
  }
- // #2092 stage 2: the asc entry carries the project copy's body, so Skill(asc) delivers it without a second read; the
- // relay stays when the body holds a form the generator refuses. Releases from #2095 on prove both forms. #2234 stage 2:
- // the body is embedded unchanged (generator v2), its references resolving from the project copy's directory.
+ // #2092 stage 2: the asc entry carries the project copy's body (generator v1), so Skill(asc) delivers it without a second
+ // read; the relay stays when the body holds a form v1 does not rebase. Releases from #2095 on prove both forms.
  // A body the generator rejects (a reference that leaves the distribution) also keeps the relay, never stopping install
  // or uninstall.
  let ascEntry=null;
