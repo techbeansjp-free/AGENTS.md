@@ -958,7 +958,10 @@ test('#2234 generator v3 on the shipped ASC Skill: shorter than v1, every body r
  const copy=fs.readFileSync(path.join(f.work,ascCopy)),v1=embeddedAscEntryV1(copy),v3=embeddedAscEntryV3(copy);assert(v1&&v3);
  assert(v3.length<v1.length,`${v3.length} < ${v1.length}`);
  const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v3.toString().endsWith(body));
- const heading=v3.toString().slice(0,v3.length-Buffer.byteLength(body));
+ const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
+ assert(targets.length>30);
+ for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
+ const text=v3.toString(),heading=text.slice(0,text.length-body.length);
  // The heading names no document of the Skill (v2's example went with reading it before worktree-create).
  assert.doesNotMatch(heading,/references\/[^`]*\.md/);
  const cli=/（CLIは`([^`]+)`）/.exec(heading)[1];assert(fs.existsSync(path.join(f.work,cli)),cli);
@@ -973,7 +976,7 @@ for(const [label,generator] of [['v1',embeddedAscEntryV1],['v2',embeddedAscEntry
  const updated=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(updated.applied,true);assert.deepEqual(updated.conflicts,[]);
  const v3Updated=embeddedAscEntryV3(fs.readFileSync(path.join(f.work,ascCopy)));assert.match(v3Updated.toString(),/Stage 2 package revision/);
  for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),v3Updated);
- // A ${label} entry (written by an earlier release) is owned: no conflict, updated to v3.
+ // A proven v1 or v2 entry (written by an earlier release) is owned: no conflict, updated to v3.
  const {bytes}=embedAscEntries(f,generator);assert.notDeepEqual(bytes,v3Updated);
  const preview=projectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(preview.conflicts,[]);
  assert.deepEqual(preview.changes.filter(c=>ascEntries.includes(c.path)).map(c=>[c.path,c.action]).sort(),ascEntries.map(e=>[e,'update']).sort());
@@ -984,13 +987,13 @@ for(const [label,generator] of [['v1',embeddedAscEntryV1],['v2',embeddedAscEntry
  embedAscEntries(f,generator);
  const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
  for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
-})
+});
 for(const [label,generator] of [['v1',embeddedAscEntryV1],['v2',embeddedAscEntryV2]])test(`#2234 stage 2: a ${label} entry is proven from the runtime copy when the project copy is edited`,t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
  embedAscEntries(f,generator);
  fs.appendFileSync(path.join(f.work,ascCopy),'\nOwner edit\n');
  assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).conflicts,[ascCopy]);
-})
+});
 for(const [label,generator] of [['v1',embeddedAscEntryV1],['v2',embeddedAscEntryV2]])test(`#2234 stage 2: a hand-edited ${label} entry conflicts and is not overwritten, whether or not the record names the edit`,t=>{
  for(const entry of ascEntries){
   const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
@@ -1003,7 +1006,7 @@ for(const [label,generator] of [['v1',embeddedAscEntryV1],['v2',embeddedAscEntry
   result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert(result.conflicts.includes(entry));
   assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),edited);
  }
-})
+});
 test('an edited embedded ASC entry conflicts and is not overwritten',t=>{
  for(const entry of ascEntries){
   const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
