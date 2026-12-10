@@ -505,7 +505,7 @@ export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory
  }
  return found;
 }
-/** #2179: a finished subagent whose meta.json was written but whose transcript was not (session persistence off). */
+/** #2179: a finished review subagent whose meta.json was written but whose transcript was not (session persistence off). */
 export function subagentTranscriptNotSaved(agentId,configDirectory=claudeConfigDirectory()){
  const projects=path.join(configDirectory,'projects');
  let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return false;}
@@ -515,7 +515,7 @@ export function subagentTranscriptNotSaved(agentId,configDirectory=claudeConfigD
   for(const session of sessions){
    if(!session.isDirectory())continue;
    const meta=path.join(projects,project.name,session.name,'subagents',`agent-${agentId}.meta.json`);
-   try{if(JSON.parse(fs.readFileSync(meta,'utf8')).finished===true&&!fs.existsSync(meta.replace(/\.meta\.json$/,'.jsonl')))return true;}catch{/* no meta here */}
+   try{const value=JSON.parse(fs.readFileSync(meta,'utf8'));if(value.agentType===REVIEW_AGENT_NAME&&value.finished===true&&!fs.existsSync(meta.replace(/\.meta\.json$/,'.jsonl')))return true;}catch{/* no meta here */}
   }
  }
  return false;

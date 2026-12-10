@@ -761,12 +761,12 @@ test('claude-subagent --complete: a finished subagent without its transcript is 
  fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'failed');assert.equal(done.failure.cause,'subagent-record-not-saved',done.error);
- assert.match(done.failure.action,/やり直さない/);assert.match(done.failure.action,/--no-session-persistence/);
+ for(const part of [/やり直さない/,/--no-session-persistence/,/経路1（host-session claude）/,/未完了のまま止めてmergeせず/,/書き写した結果で完了にしない/])assert.match(done.failure.action,part);
  assert.equal(fs.existsSync(path.join(f.options.outputDir,'result.txt')),false);
 });
-test('claude-subagent --complete: an unfinished subagent without its transcript keeps the subagent-record cause',async t=>{
+for(const [mode,options] of [['an unfinished subagent',{finished:false}],['another agent type',{agentType:'general-purpose'}]])test(`claude-subagent --complete: ${mode} without its transcript keeps the subagent-record cause`,async t=>{
  const f=subagentFixture(t);f.install(f.primary);
- const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{finished:false});
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,options);
  const file=path.join(f.configDirectory,'projects','-p',`session-${agentId}`,'subagents',`agent-${agentId}.jsonl`);
  fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
