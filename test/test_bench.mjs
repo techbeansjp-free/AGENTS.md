@@ -590,10 +590,10 @@ test('summarizeChildren: 同じsession_idの--resumeの累計を二重に足さ�
     json(['--session-id', 'a'], ev('a', 0.2, 1000, 3000)),
     json(['--resume', 'a', '-n', '済: x'], {...ev('a', 0.2, 1000, 0), num_turns: 0, local_command: 'rename'}),
     json(['--session-id', 'b'], ev('b', 0.1, 400, 2000)),
-    json(['--resume', 'b'], ev('b', 0.15, 600, 500)),
+    json(['--resume', 'b'], ev('b', 0.15, 600, 2500)),
     json([], resultEv(0.01, 10, 100)),
   ]);
-  assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [5, 0.36, 1610, 5600, {cost: 0, tokens: 0, apiMs: 0}]);
+  assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [5, 0.36, 1610, 5600, {cost: 0, tokens: 0, apiMs: 0}], 'API時間も累計なので最大値（3000＋2500＋100）');
   assert.deepEqual(c.items.map(i => i.sessionId), ['a', 'a', 'b', 'b', null]);
 });
 

@@ -40,7 +40,7 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 - `-p`・`--print`のある起動を子sessionとし、出力（`--output-format json`の1つのobject、`--verbose`の配列、`stream-json`の行）の結果のeventから費用・token・`duration_api_ms`を取る（`summarizeChildren`）。結果のeventは引数の`--output-format`（`--output-format=…`も）が`json`・`stream-json`の起動だけから読み、text・形式不明の出力は内容がJSONに見えても読まない（欠測）。それ以外の起動（`--help`・`--version`等）は数えるだけ（`otherInvocations`）。
 - 試行の費用・token（`costUsd`・`tokens`）と、API時間（`apiMs`）は本体と子sessionの合計（`withChildren`）。本体だけの値は`top`、子sessionの回数・費用・token・API時間・model・起動ごとの値は`children`に残す。合計（`totals`）・Standardの中央値・基準値との差はこの合計を使う。合否（`decidePass`）には使わない。
-- 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）、tokenの値が1つも無い`usage`（`{}`等。明示の`0`は計測値）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。`host-session claude`の改名（`--resume`で`/rename`を送る。#2179）はjson出力で、モデルを呼ばなければ費用0として数える。`--resume`の結果は会話の累計を返すため、同じ`session_id`の結果は費用・tokenの最大値を1回だけ数える（shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
+- 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）、tokenの値が1つも無い`usage`（`{}`等。明示の`0`は計測値）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。`host-session claude`の改名（`--resume`で`/rename`を送る。#2179）はjson出力で、モデルを呼ばなければ費用は増えない。`--resume`の結果は会話の累計を返すため、同じ`session_id`の結果は費用・token・API時間の最大値を1回だけ数える（shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
 - 表の子sessionの欄は、回数・費用・tokenの合計で、欠測の子sessionがあれば`≥`、全部が欠測なら`-`とする（0と出さない）。下限（`≥`）のAPI時間の秒は、丸めると下限より強い主張になるため切り捨てて出す（欠測の無い値は丸める）。
 - 子sessionのmodelは`conditions.childModelsObserved`に記録し、比べる条件（`modelsObserved`）に入れない（ASCが選ぶレビューのmodelは比べたい対象のため）。
 - 試行の中のshellの設定（`~/.zshrc`等）が`PATH`の先頭に別の`claude`を足すと、shimを通らず数えられない。shimを通らなかったことは機械では検出しない。
