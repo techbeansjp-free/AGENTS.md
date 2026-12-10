@@ -282,9 +282,21 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.equal(run('b',create).output,'');
  assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','implementation']);
  assert.deepEqual(editContext({session_id:'c',cwd:'/w/.worktrees/20261210_000000-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','implementation'],'cwd in a worktree');
- // start before it on the main thread.
+ // A start of code (or without --path) before it; a start of documents only does not count (review M-2: a document-only
+ // task does not pay for the code sections when it reads code), nor does the entry line of a document's first write.
  run('d','node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md');
- assert.deepEqual(run('d','cat src/a.mjs').sections,['precheck','implementation'],'after start');
+ assert.equal(run('d','cat src/a.mjs').output,'','after a start of documents only');
+ // A start of code gives them itself (its result comes before the first write); the read after it adds nothing.
+ assert.deepEqual(run('d','node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs').sections,['precheck','implementation']);
+ assert.equal(run('d','cat src/a.mjs').output,'','given once');
+ // After a compaction (forgetGiven) the start's mark is gone too; a read in a worktree still counts (below).
+ forgetGiven('d',{stateDir:opts.stateDir});
+ assert.equal(run('d','cat src/a.mjs').output,'','no mark after the compaction, not in a worktree');
+ editContext({session_id:'d3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/x.md'}},opts);
+ assert.equal(run('d3','cat src/a.mjs').output,'','after the first write of a document');
+ // A directory, no path or a variable cd: not read code here (the write gives them, as before).
+ assert.equal(bash('grep -rn parsePort src/; rg parsePort').trigger,null);
+ assert.equal(bash('cd "$WT" && cat src/a.mjs').trigger,null);
  // Outside ASC work: an investigation or a review reads code and gets nothing; a document-only read gets nothing.
  assert.equal(run('e','cat src/a.mjs test/a.test.mjs').output,'');
  assert.equal(run('e',`${create}; cat README.md`).output,'','a document read');

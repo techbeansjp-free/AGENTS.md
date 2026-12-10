@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {DOCKER_WORD,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
+import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
@@ -200,7 +200,7 @@ export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
  }catch{return none;}
 }
 // The marker of the line naming where the ASC procedure is (not a section id).
-const ENTRY='entry';
+const ENTRY='entry',WORK='work';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 // #2179: the sections a read of code gives, before the first change (the owner's decision: the check comes before the write).
 const READ_SECTIONS=['precheck','implementation'];
@@ -317,9 +317,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  if(!target.trigger)return {output:'',section:null};
- // #2179: a read of code gives the check before a change only inside ASC work (worktree-create or start in this call or
- // before it on the main thread, or a path or cwd in an ASC worktree): an investigation or a review elsewhere gets nothing.
- if(target.trigger==='read'&&!(target.create||target.worktree||(!(typeof aid==='string'&&aid)&&fs.existsSync(markerOf(sid,stateDir,ENTRY,aid)))))return {output:'',section:null};
+ // #2179: a read of code gives the check before a change only inside ASC work on code (worktree-create or a start of code
+ // in this call or before it, or a path or cwd in an ASC worktree): an investigation or a review elsewhere gets nothing.
+ // The mark of ASC work on code (WORK): worktree-create, or a start whose paths are not documents only (a start of
+ // docs/x.md, or the entry line given with a document's first write, does not make a later read of code pay for them).
+ if(target.create||(target.trigger==='start'&&changesCode(target.paths,[],target.unknown))){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,WORK,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}}
+ if(target.trigger==='read'&&!(target.create||target.worktree||fs.existsSync(markerOf(sid,stateDir,WORK,aid))))return {output:'',section:null};
  // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
  // reading it gives no such section (fail-open), never fewer of the others.
  let authzWord=null;
