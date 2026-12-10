@@ -174,8 +174,8 @@ export function embeddedAscEntryV1(projectCopy){
 // (null or the same exception), so the relay fallback does not change with the generator.
 // Rollout (#2234, two stages): stage 1 proves v2 while still writing v1; stage 2 writes v2 and keeps v1 for proof. Once
 // a release proves v2, its text is fixed: changing it needs another proving release first.
-// Stage 2 shipped in v0.5.384 and was reverted after a bench regression: this release writes v1 again and keeps v2
-// proven only, so entries v0.5.384 wrote update back to v1.
+// Stage 2 shipped in v0.5.384 and was reverted after a bench regression (v0.5.385 wrote v1 again). v2 is no longer
+// written and stays proven only, so entries v0.5.384 wrote are updated to the form this release writes.
 export function embeddedAscEntryV2(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
@@ -187,8 +187,8 @@ export function embeddedAscEntryV2(projectCopy){
 // v2's example path (references/workspace.md) and its unresolved CLI path (`../../bin/asc.mjs`) went with the parent
 // reading at the repo root before `worktree-create` in 10/10 bench trials (v0.5.384; 0/10 with v1), so v3 states the base
 // without an example and gives the CLI's path from the project root once.
-// Rollout: v3 follows the same two stages as v2 (prove it in one release, write it in a later one); its text is fixed
-// once a release proves it. v2 stays proven because v0.5.384 wrote it.
+// Rollout: v3 follows the same two stages as v2. Stage 1 (v0.5.387) proved it while writing v1; stage 2 (this release)
+// writes it. Its text is fixed once a release proves it. v2 stays proven because v0.5.384 wrote it.
 export function embeddedAscEntryV3(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
@@ -196,8 +196,9 @@ export function embeddedAscEntryV3(projectCopy){
 [プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この\`SKILL.md\`」と相対参照（link・\`../\`・\`references/\`）の基準は、この入口でなく正本のディレクトリ\`.agent-skill-chain/skills/asc/\`とする（CLIは\`.agent-skill-chain/bin/asc.mjs\`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
 `+text.slice(frontmatter.length));
 }
-// The embedded generator this release writes (#2234: v1). Every generator in ascEntryGenerators is proven.
-export const embeddedAscEntry=embeddedAscEntryV1;
+// The embedded generator this release writes (#2234 stage 2: v3; earlier releases wrote v1, v0.5.384 wrote v2). Every
+// generator in ascEntryGenerators is proven, so v1 and v2 entries are updated and this release can be rolled back.
+export const embeddedAscEntry=embeddedAscEntryV3;
 const ascEntryGenerators=[embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3];
 function provenEntry(repo,name,previous){
  const skill=hostEntry.exec(name)[2];
@@ -268,8 +269,9 @@ function catalog(packageRoot,hosts){
   metadata.set(name,skillFrontmatter(assets.get(prefix+`skills/${name}/SKILL.md`),name));
   if(hosts.includes('.agents'))validateCodexDisplayMetadata(packageRoot,name);
  }
- // #2092 stage 2: the asc entry carries the project copy's body (generator v1), so Skill(asc) delivers it without a second
- // read; the relay stays when the body holds a form v1 does not rebase. Releases from #2095 on prove both forms.
+ // #2092 stage 2: the asc entry carries the project copy's body, so Skill(asc) delivers it without a second read; the
+ // relay stays when the body holds a form the generator refuses. Releases from #2095 on prove both forms. #2234 stage 2:
+ // the body is embedded unchanged (generator v3), its references resolving from the project copy's directory.
  // A body the generator rejects (a reference that leaves the distribution) also keeps the relay, never stopping install
  // or uninstall.
  let ascEntry=null;

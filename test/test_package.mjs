@@ -212,9 +212,17 @@ assert.equal(fs.existsSync(path.join(ordinary,'.git')),false);
  const inventory=JSON.parse(fs.readFileSync(path.join(ordinary,'.agent-skill-chain/distribution.json'))).files;
  for(const name of Object.keys(inventory)){
   const bytes=fs.readFileSync(path.join(ordinary,name),'utf8');assert(!bytes.includes(packageRoot));
+  // #2234 stage 2: the asc Host entry ends with the project copy's body unchanged, so links in that body resolve from
+  // .agent-skill-chain/skills/asc/; the heading paragraph's own link resolves from the entry.
+  const ascEntry=/^\.(agents|claude)\/skills\/asc\/SKILL\.md$/.test(name);let body=bytes.length;
+  if(ascEntry){
+   const copy=fs.readFileSync(path.join(ordinary,'.agent-skill-chain/skills/asc/SKILL.md'),'utf8'),tail=copy.slice(/^---\n[\s\S]*?\n---\n/.exec(copy)[0].length);
+   assert(bytes.endsWith(tail)&&bytes.length>tail.length,name);body=bytes.length-tail.length;
+  }
   if(name.endsWith('.md')&&!name.includes('/managed-runtime/'))for(const match of bytes.matchAll(/\]\(([^)]+)\)/g)){
    const link=match[1].split('#')[0];if(!link||/^[a-z]+:/i.test(link))continue;
-   assert(fs.existsSync(path.resolve(path.dirname(path.join(ordinary,name)),link)),`${name}: ${link}`);
+   const base=match.index>=body?path.join(ordinary,'.agent-skill-chain/skills/asc'):path.dirname(path.join(ordinary,name));
+   assert(fs.existsSync(path.resolve(base,link)),`${name}: ${link}`);
   }
  }
  const moved=path.join(root,'moved project');fs.renameSync(ordinary,moved);
