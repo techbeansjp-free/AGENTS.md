@@ -8,8 +8,7 @@ import {SETTINGS_HOOKS,readTriggerText,reviewAgentBytes} from '../src/project-as
 // page, and stay out of what Agents read at their entry.
 const OVERVIEW='v05/OVERVIEW.md';
 // About one A4 page: some 1,600 full-width characters (3 bytes each in UTF-8) with ASCII identifiers mixed in.
-// Raised 6000 -> 6200 by #2179: a sixth default hook (prompt-context) takes one table row and one switch.
-const OVERVIEW_MAX_BYTES=6200;
+const OVERVIEW_MAX_BYTES=6000;
 const bytes=fs.readFileSync(OVERVIEW),text=bytes.toString('utf8'),plain=text.replaceAll('\\|','|');
 
 // Opt-in hooks (optIn: their flag) are not default: the overview lists them as not installed by default, with the flag.
