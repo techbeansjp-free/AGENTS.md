@@ -84,7 +84,9 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  for(const [k,redirect] of ['2>/dev/null','>/dev/null 2>&1','1>/dev/null 2>&1','2>err.txt','&>/dev/null'].entries())
   assert(context(preToolUse(bash(`node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light ${redirect}`,`s5-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),redirect);
  assert(context(preToolUse(bash('out=$(node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light)','s6'),{stateDir})).includes(blocks('merge-grant')[0]));
- // A plain merge-check, also piped (its stderr is not piped), marks it given.
+ // re-check L (r3): bash's |& pipes stderr too, where tail or grep may cut it.
+ assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light |& tail -5','s8'),{stateDir})).includes(blocks('merge-grant')[0]));
+ // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
  assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light | jq .','s7'),{stateDir})));
  // A subagent has its own Context: it gets the rule itself.
  assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));

@@ -249,7 +249,7 @@ export function stepGuidance(input,options={}){
 // (no --after-merge, no help) whose stderr is not thrown away gives nothing here and marks the rule given: merge-check
 // prints the same blocks itself (on stderr, also on a Host without hooks). Any other merge-check (--after-merge prints
 // the post-merge rules only; a command with any redirection or capture, which may throw stderr away or keep it from the
-// model: `2>/dev/null`, `>/dev/null 2>&1`, `2>file`, `$(…)`) counts as a `gh pr` command and the hook gives the rule (review
+// model: stderr to the null device or a file, stdout to the null device with `2>&1`, `|&`, `$(…)`) counts as a `gh pr` command and the hook gives the rule (review
 // M1, N1): a wrong guess gives the rule once more, never drops it.
 // model-selection: with the result of the first subagent launch (Agent or Task, any type; `host-session`). Later launches
 // follow it; a prompt that speaks of delegation gets it before any launch (src/prompt-context.mjs).
@@ -260,8 +260,8 @@ function ghPrCall(cw){
  return pos[0]==='pr'&&pos.length>1;
 }
 const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
-// Any redirection (>, >>, 2>, &>, >&, 2>&1...) or command substitution anywhere in the command.
-const STDERR_MAYBE_LOST=/>|\$\(|`/;
+// Any redirection (>, >>, 2>, &>, >&, 2>&1...), a pipe of stderr (|&) or a command substitution anywhere in the command.
+const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
 const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
 const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
