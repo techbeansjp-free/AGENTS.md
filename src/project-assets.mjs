@@ -148,7 +148,7 @@ function distributedAscSkill(bytes){
 // relay, and only a later release writes it, so each release can be rolled back to the one before by the ordinary
 // procedure. A changed generator follows the same order: keep this one for proof, add the new one, write it later.
 const ascEntryDirectory='.claude/skills/asc',ascProjectDirectory=prefix+'skills/asc';
-export function embeddedAscEntry(projectCopy){
+export function embeddedAscEntryV1(projectCopy){
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc'),body=text.slice(frontmatter.length);
  if(/!`|\$ARGUMENTS|\$[0-9]|\$\{CLAUDE_/.test(body))return null;
  // Reference forms v1 does not rebase (reference definitions, <...> or titled link targets, HTML attributes) would stay
@@ -168,6 +168,22 @@ export function embeddedAscEntry(projectCopy){
 [プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文を、相対参照をこの入口の位置へ書き換えて下に埋め込んである。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
 `+rewritten);
 }
+// #2234: generator v2 drops the rebasing, which adds `../../../.agent-skill-chain/` to each of ~33 references (~1.3k
+// characters read on every Skill(asc) call). The body stays byte-identical to the project copy, and the heading paragraph
+// states once that its references resolve from the project copy's directory. It refuses exactly the bodies v1 refuses
+// (null or the same exception), so the relay fallback does not change with the generator.
+// Rollout (#2234, two stages): stage 1 proves v2 while still writing v1; stage 2 writes v2 and keeps v1 for proof. Once
+// a release proves v2, its text is fixed: changing it needs another proving release first.
+export function embeddedAscEntryV2(projectCopy){
+ if(embeddedAscEntryV1(projectCopy)===null)return null;
+ const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
+ return Buffer.from(frontmatter+`
+[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この\`SKILL.md\`」と相対参照（link・\`../\`・\`references/\`）の基準は、この入口でなく正本のディレクトリ\`.agent-skill-chain/skills/asc/\`とする（例：\`references/workspace.md\`→\`.agent-skill-chain/skills/asc/references/workspace.md\`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
+`+text.slice(frontmatter.length));
+}
+// The embedded generator this release writes (#2234 stage 1: v1). Every generator in ascEntryGenerators is proven.
+export const embeddedAscEntry=embeddedAscEntryV1;
+const ascEntryGenerators=[embeddedAscEntryV1,embeddedAscEntryV2];
 function provenEntry(repo,name,previous){
  const skill=hostEntry.exec(name)[2];
  if(skill==='asc'&&hash(entryBytes(skill))===previous[name])return true;
@@ -181,8 +197,8 @@ function provenEntry(repo,name,previous){
  // excluded as a precaution: regenerating from an embedded entry adds the heading paragraph again, so it never matches.
  // The runtime copy is converted with this release's distributedAscSkill; a later change to that conversion makes this
  // path unprovable (a conflict, never an adoption).
-  if(skill==='asc'&&source!==name)try{
-   const embedded=embeddedAscEntry(source.startsWith(prefix+'managed-runtime/')?distributedAscSkill(bytes):bytes);
+  if(skill==='asc'&&source!==name)for(const generator of ascEntryGenerators)try{
+   const embedded=generator(source.startsWith(prefix+'managed-runtime/')?distributedAscSkill(bytes):bytes);
    if(embedded&&hash(embedded)===previous[name])return true;
   }catch{ /* not a known generated preimage */ }
  }
