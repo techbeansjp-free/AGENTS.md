@@ -43,11 +43,22 @@ export function artifactPath(root, hash) {
 }
 
 // Real directory (not symlink) below the root. Throws if absent unless create.
+// When create is set and the directory was absent, its parent is fsynced so the
+// new entry survives power loss. A concurrent creator (EEXIST) is not an error:
+// the entry is re-checked and the parent is fsynced as well, because the other
+// writer may not have reached its own fsync yet.
 async function ensureDir(fs, dir, create) {
-  let st = await fs.lstat(dir).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  const lstatOrNull = () => fs.lstat(dir).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  let st = await lstatOrNull();
   if (!st && create) {
-    await fs.mkdir(dir, {mode: 0o700});
+    try {
+      await fs.mkdir(dir, {mode: 0o700});
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
     st = await fs.lstat(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new CasError('UNSAFE_PATH', `not a real directory: ${dir}`);
+    await fsyncDir(fs, path.dirname(dir));
   }
   if (!st) return false;
   if (st.isSymbolicLink() || !st.isDirectory()) throw new CasError('UNSAFE_PATH', `not a real directory: ${dir}`);
@@ -72,6 +83,14 @@ async function readRegular(fs, file) {
   } finally {
     await h.close();
   }
+}
+
+// Every entry on the path to the file: the file in its shard, the shard in
+// sha256/, sha256/ in artifacts/, artifacts/ in root. A directory may have been
+// made by a concurrent writer (seen by lstat, so no EEXIST) or by an earlier run
+// that stopped before its fsync, so success is never reported on its fsync alone.
+async function syncEntries(fs, root, L, shard) {
+  for (const d of [shard, L.sha, L.artifacts, root]) await fsyncDir(fs, d);
 }
 
 /**
@@ -112,10 +131,11 @@ export async function putArtifact(root, data, {fs = fsp} = {}) {
       if (e.code !== 'EEXIST') throw e;
       const existing = await readRegular(fs, target);
       if (sha256Hex(existing) !== hash) throw new CasError('CORRUPT', `stored content does not match its hash: ${hash}`);
+      // a concurrent writer may have linked but not yet fsynced: make the entry durable before reporting success
+      await syncEntries(fs, root, L, shard);
       return {sha256: hash, size: data.length, path: target, created: false};
     }
-    await fsyncDir(fs, shard);
-    await fsyncDir(fs, L.sha); // shard directory entry itself
+    await syncEntries(fs, root, L, shard);
     return {sha256: hash, size: data.length, path: target, created: true};
   } finally {
     if (tmpMade) await fs.unlink(tmp).catch(() => undefined);
@@ -157,7 +177,9 @@ export async function inspectStore(root, expectedHashes, {fs = fsp} = {}) {
   const tmp = [];
   const rel = (p) => path.relative(root, p);
 
-  if (await ensureDir(fs, L.sha, false)) {
+  // artifacts/ itself must be a real directory: a symlink would lead the scan outside the root
+  const hasArtifacts = await ensureDir(fs, L.artifacts, false);
+  if (hasArtifacts && (await ensureDir(fs, L.sha, false))) {
     for (const shardEnt of await fs.readdir(L.sha, {withFileTypes: true})) {
       const shardPath = path.join(L.sha, shardEnt.name);
       if (!shardEnt.isDirectory() || !/^[0-9a-f]{2}$/.test(shardEnt.name)) {
@@ -180,7 +202,7 @@ export async function inspectStore(root, expectedHashes, {fs = fsp} = {}) {
       }
     }
   }
-  if (await ensureDir(fs, L.tmp, false)) {
+  if (hasArtifacts && (await ensureDir(fs, L.tmp, false))) {
     for (const ent of await fs.readdir(L.tmp)) tmp.push(rel(path.join(L.tmp, ent)));
   }
   const missing = [...expected].filter((h) => !found.has(h));

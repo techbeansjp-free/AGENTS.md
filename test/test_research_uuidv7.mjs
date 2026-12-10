@@ -65,6 +65,13 @@ test('74bit field overflow advances the timestamp by 1ms instead of wrapping', (
   assert.ok(isUuidv7Bytes(second));
 });
 
+test('rejects seedBits outside 0..74 or not an integer', () => {
+  for (const bad of [-1, 75, 1.5, NaN, '73', null]) {
+    assert.throws(() => createUuidv7Generator({seedBits: bad}), RangeError);
+  }
+  for (const ok of [0, 74]) assert.ok(isUuidv7Bytes(createUuidv7Generator({seedBits: ok})()));
+});
+
 test('rejects invalid clock values', () => {
   for (const bad of [-1, NaN, 2 ** 48, 1.5]) {
     const gen = createUuidv7Generator({now: () => bad});

@@ -24,16 +24,46 @@ const USAGE = `usage:
   node bench/research-graph/run.mjs dump-fixture [--fixture golden|generated] [--sizes 1000] [--seed 2220] [--out <file>]
 --extを省くと環境変数GRAPHQLITE_EXTを使う。どちらも無ければ方式B（GraphQLite）の項目はnot_runになる（passとは数えない）。`;
 
-const { values: opt, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    ext: { type: 'string' }, 'ext-sha256': { type: 'string' }, sizes: { type: 'string' }, seed: { type: 'string' },
-    out: { type: 'string' }, work: { type: 'string' }, keep: { type: 'boolean' }, timing: { type: 'boolean' },
-    'confirm-quiet-machine': { type: 'boolean' }, trials: { type: 'string' }, engine: { type: 'string' }, fixture: { type: 'string' },
-  },
-});
+let parsed;
+try {
+  parsed = parseArgs({
+    allowPositionals: true,
+    options: {
+      ext: { type: 'string' }, 'ext-sha256': { type: 'string' }, sizes: { type: 'string' }, seed: { type: 'string' },
+      out: { type: 'string' }, work: { type: 'string' }, keep: { type: 'boolean' }, timing: { type: 'boolean' },
+      'confirm-quiet-machine': { type: 'boolean' }, trials: { type: 'string' }, engine: { type: 'string' }, fixture: { type: 'string' },
+    },
+  });
+} catch (e) {
+  // 未知のoptionや値の欠落（parseArgsの例外）も、不正な引数として終了値2にする
+  process.stderr.write(`${e.message}\n${USAGE}\n`);
+  process.exit(2);
+}
+const { values: opt, positionals } = parsed;
 const cmd = positionals[0];
-const seed = Number(opt.seed ?? 2220);
+
+// 不正な引数は終了値2で止める（NaNや未知の値を黙って既定動作・空の計測にしない）
+function badArg(message) {
+  process.stderr.write(`${message}\n${USAGE}\n`);
+  process.exit(2);
+}
+function intArg(name, fallback, min) {
+  const raw = opt[name] ?? String(fallback);
+  if (!/^-?\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < min) badArg(`--${name} must be an integer >= ${min}: ${raw}`);
+  return Number(raw);
+}
+function sizesArg(fallback) {
+  const raw = opt.sizes ?? fallback;
+  return raw.split(',').map((t) => {
+    if (!/^\d+$/.test(t) || !Number.isSafeInteger(Number(t)) || Number(t) < 1) badArg(`--sizes must be a comma-separated list of integers >= 1: ${raw}`);
+    return Number(t);
+  });
+}
+if (opt.engine !== undefined && !['cte', 'graph', 'both'].includes(opt.engine)) badArg(`--engine must be cte, graph or both: ${opt.engine}`);
+if (opt.fixture !== undefined && !['golden', 'generated'].includes(opt.fixture)) badArg(`--fixture must be golden or generated: ${opt.fixture}`);
+const seed = intArg('seed', 2220, 0);
+const trials = intArg('trials', 30, 1);
+if (opt.sizes !== undefined) sizesArg('');
 const extPath = opt.ext ?? process.env.GRAPHQLITE_EXT ?? null;
 
 function emit(obj) {
@@ -107,7 +137,7 @@ function runCheck() {
   const haveExt = ext.status === 'ok';
   const notRun = { status: 'not_run', reason: 'GraphQLite extension not provided (--ext or GRAPHQLITE_EXT)' };
   const work = opt.work ?? mkdtempSync(join(tmpdir(), 'asc-research-graph-'));
-  const sizes = (opt.sizes ?? '1000').split(',').map(Number).filter(Boolean);
+  const sizes = sizesArg('1000');
   const fixtures = [goldenFixture(), ...sizes.map((n) => generateFixture({ seed, nodes: n }))];
   const result = { env, extension: ext, work: opt.keep ? work : null, shape: queryShapeCheck(), fixtures: [] };
 
@@ -320,8 +350,7 @@ function runPerf() {
   const engine = opt.engine ?? 'both';
   const engines = engine === 'both' ? ['cte', 'graph'] : [engine];
   if (engines.includes('graph') && ext.status !== 'ok') { process.stderr.write('graph engine requires --ext\n'); process.exit(2); }
-  const trials = Number(opt.trials ?? 30);
-  const sizes = (opt.sizes ?? '1000,10000,100000').split(',').map(Number).filter(Boolean);
+  const sizes = sizesArg('1000,10000,100000');
   const work = opt.work ?? mkdtempSync(join(tmpdir(), 'asc-research-graph-perf-'));
   const rnd = mulberry32(seed ^ 0x5eed);
   const res = { env: environment(), extension: ext, trials, seed, engines, sizes: [] };
@@ -396,7 +425,7 @@ function runPerf() {
 }
 
 function runDump() {
-  const fx = opt.fixture === 'generated' ? generateFixture({ seed, nodes: Number((opt.sizes ?? '1000').split(',')[0]) }) : goldenFixture();
+  const fx = opt.fixture === 'generated' ? generateFixture({ seed, nodes: sizesArg('1000')[0] }) : goldenFixture();
   emit(fx);
 }
 

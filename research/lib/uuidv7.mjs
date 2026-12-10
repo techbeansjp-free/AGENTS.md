@@ -52,10 +52,11 @@ function build(ms, field) {
 
 /**
  * Create an independent monotonic generator. `now` (ms) and `random(n)` are
- * injectable for tests; `seedBits` (<=74, default 73 = one bit of headroom) is for
+ * injectable for tests; `seedBits` (integer 0..74, default 73 = one bit of headroom) is for
  * tests of the overflow branch. Returns a function producing 16-byte Buffers.
  */
 export function createUuidv7Generator({now = Date.now, random = randomBytes, seedBits = 73} = {}) {
+  if (!Number.isInteger(seedBits) || seedBits < 0 || seedBits > 74) throw new RangeError('seedBits must be an integer from 0 to 74');
   let lastMs = -1n;
   let field = 0n;
   return function nextBytes() {

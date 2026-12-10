@@ -161,3 +161,85 @@ test('inspectStore on an empty root reports everything expected as missing', () 
   const h = sha256Hex('a');
   assert.deepEqual(await inspectStore(root, [h]), {missing: [h], mismatched: [], unexpected: [], tmp: []});
 }));
+
+test('concurrent puts into a fresh root and the same shard all succeed', () => withRoot(async (root) => {
+  // contents chosen to share a shard: same and different bytes race on mkdir of artifacts/, sha256/, .tmp/ and the shard
+  const seen = new Map();
+  let a;
+  let b;
+  for (let i = 0; !b; i++) {
+    const d = Buffer.from(`race ${i}`);
+    const k = sha256Hex(d).slice(0, 2);
+    if (seen.has(k)) [a, b] = [seen.get(k), d];
+    else seen.set(k, d);
+  }
+  assert.equal(sha256Hex(a).slice(0, 2), sha256Hex(b).slice(0, 2));
+  const inputs = [a, a, a, b, b, Buffer.from('other shard')];
+  const results = await Promise.all(inputs.map((d) => putArtifact(root, d)));
+  for (const [i, r] of results.entries()) {
+    assert.equal(r.sha256, sha256Hex(inputs[i]));
+    assert.ok((await readArtifact(root, r.sha256)).data.equals(inputs[i]));
+  }
+  assert.equal(results.filter((r) => r.sha256 === sha256Hex(a) && r.created).length, 1);
+  assert.equal(results.filter((r) => r.sha256 === sha256Hex(b) && r.created).length, 1);
+  assert.deepEqual(tmpEntries(root), []);
+}));
+
+// Records every directory/file whose handle was fsynced.
+function syncRecorder() {
+  const synced = [];
+  return {
+    synced,
+    fs: {
+      ...fsp,
+      async open(p, ...rest) {
+        const h = await fsp.open(p, ...rest);
+        const sync = h.sync.bind(h);
+        h.sync = async () => { await sync(); synced.push(String(p)); };
+        return h;
+      },
+    },
+  };
+}
+
+test('new directories are made durable by fsyncing their parents; the EEXIST path fsyncs the shard', () => withRoot(async (root) => {
+  const data = Buffer.from('durable');
+  const hash = sha256Hex(data);
+  const artifacts = path.join(root, 'artifacts');
+  const sha = path.join(artifacts, 'sha256');
+  const shard = path.join(sha, hash.slice(0, 2));
+  const first = syncRecorder();
+  assert.equal((await putArtifact(root, data, {fs: first.fs})).created, true);
+  // root holds artifacts/, artifacts/ holds sha256/ and .tmp/, sha256/ holds the shard, the shard holds the file
+  for (const d of [root, artifacts, sha, shard]) assert.ok(first.synced.includes(d), `fsync of ${d}`);
+  assert.ok(first.synced.some((p) => p.startsWith(path.join(artifacts, '.tmp') + path.sep)), 'fsync of the temp file');
+
+  const again = syncRecorder();
+  assert.equal((await putArtifact(root, data, {fs: again.fs})).created, false);
+  // directories made by someone else (no mkdir here) are still fsynced along the whole path
+  for (const d of [root, artifacts, sha, shard]) assert.ok(again.synced.includes(d), `EEXIST path fsync of ${d}`);
+}));
+
+test('mkdir losing a race (EEXIST) re-checks the entry: a symlink placed by the winner is refused', () => withRoot(async (root) => {
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  const racing = {
+    ...fsp,
+    async mkdir(p, opts) {
+      if (path.basename(p) === 'artifacts') {
+        fs.symlinkSync(elsewhere, p);
+        const e = new Error('EEXIST'); e.code = 'EEXIST'; throw e;
+      }
+      return fsp.mkdir(p, opts);
+    },
+  };
+  await rejects(putArtifact(root, Buffer.from('x'), {fs: racing}), 'UNSAFE_PATH');
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+}));
+
+test('inspectStore refuses a symlinked artifacts directory', () => withRoot(async (root) => {
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(path.join(elsewhere, 'sha256'), {recursive: true});
+  fs.symlinkSync(elsewhere, path.join(root, 'artifacts'));
+  await rejects(inspectStore(root, []), 'UNSAFE_PATH');
+}));

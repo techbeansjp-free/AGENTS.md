@@ -142,8 +142,41 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 
 ### 実行時に直してよいものと逸脱
 
-- **配線の修正は許す**：`graph-lib.mjs`・`projector.mjs`・`run.mjs`・`crash-child.mjs`の、実行できない・例外で止まる等の不具合の修正。直した内容と理由を結果の記録に残し、直した後に全項目をやり直す。方式Bの配線（投影、`cypher_rows`の読み取り、論理digest、故障注入、トランザクション）は、計画の時点で一度も実行していない（下の「確かめられなかったこと」）。
-- **逸脱として扱う**：`queries/`・`oracle.mjs`・`oracle/golden-expected.json`・`fixture.mjs`・合格条件・閾値の変更。理由・変更前後の差・観測済みの結果を記録し、全caseをやり直す。結果を見てから合格に寄せる変更はしない。
+- **配線の修正は許す**：`graph-lib.mjs`・`projector.mjs`・`run.mjs`・`crash-child.mjs`の、実行できない・例外で止まる等の不具合の修正。ただし下の「逸脱として扱う」に当たる関数・定数には触れないものに限る。直した内容・理由・直す前後のfileのSHA-256を結果の記録に残し、直した後に全項目をやり直す。方式Bの配線（投影、`cypher_rows`の読み取り、論理digest、故障注入、トランザクション）は、計画の時点で一度も実行していない（下の「確かめられなかったこと」）。
+- **逸脱として扱う**：理由・変更前後の差・観測済みの結果を記録し、全caseをやり直す。結果を見てから合格に寄せる変更はしない。対象は次のとおり。
+  - `queries/`・`oracle.mjs`（`SPEC`・`expandGolden`を含む）・`oracle/golden-expected.json`・`fixture.mjs`・合格条件・閾値の変更。
+  - 結果の正規化・比較・合否判定・固定版の照合・投影の型の写し方・digest・DDLの変更。配線の修正と同じfileにあっても、次は逸脱である。
+    - `graph-lib.mjs`：`canonCell`・`canonRows`・`diffParts`・`typed`（`invalid-uuid`の扱いを含む）、`PINNED_EXTENSION`・`checkExtension`、`projectToGraph`の型の写し方、`graphLogicalDigest`、`SOURCE_DDL`（索引を含む）。
+    - `run.mjs`：`compare`、`summarizeStatuses`、`queryShapeCheck`、`fixtureCases`、`crashCheck`の合格式、`staleCheck`、`transactionCheck`、`planQ5Reverse`の正規表現、`sourceUnchanged`の期待table一覧。
+  - 判断に迷う変更は逸脱として扱う。
+- **判定に関わるfileのSHA-256**：本実行の前に、次の値と実際のfileを照合する（手順0）。1つでも違えば、その差を上の区分に当てはめて結果の記録に残す。この文書自身は自己参照になるため一覧から除く（この文書は`git log`で変更の有無を確かめる）。値は計画の改訂（下の「計画の改訂履歴」の第2版）の時点のもの。
+
+| file | SHA-256 |
+| --- | --- |
+| `bench/research-graph/README.md` | `7aa75ee7e3582184d1e5c1c68c6aaea59f58047a0355bb029fe8018fe63e579b` |
+| `bench/research-graph/crash-child.mjs` | `e8a72e8401eb030bb192ce8a16882913b9c329c865a694d190d40642d73fe079` |
+| `bench/research-graph/fixture.mjs` | `7b24ca3ee488e8d3ce5f433fffd2a304480ad5fed8c4b263b39615531c274dce` |
+| `bench/research-graph/graph-lib.mjs` | `55b3f36b3f6be128e3beee55044e5a588500c2d5d5e444a86feb8b51bf2cf871` |
+| `bench/research-graph/oracle.mjs` | `6cee710d83bf4aaca65ba45d5779cd882fd7d8ac10b5392e0924f8b27f3787f5` |
+| `bench/research-graph/oracle/golden-expected.json` | `6ac846ac99080d6dcb42882232c155079fb0413d99ff6bbae61a54f70a8bae8a` |
+| `bench/research-graph/projector.mjs` | `58bbe0300d47460e763b31822861903cef2f084602e12afec63cfe795f1a9069` |
+| `bench/research-graph/queries/Q1.cypher` | `f3e00ec594b4e0dbfd207e867cbf79aa93c5a2d578875ec7eb26de1067d5a156` |
+| `bench/research-graph/queries/Q1.sql` | `0275161bf64a6bea5e174a6e37cdd6eb667899ccf75872f0fe3bd7f2ac88418c` |
+| `bench/research-graph/queries/Q2.cypher` | `7a7725dde5ec8dc058bb7902ae6f53c09c9dff2bf46f40028eba0109efb284bf` |
+| `bench/research-graph/queries/Q2.sql` | `841e738ec895d56c23dc180296473c5fde201a33edda598eda2dbe0ca4005a61` |
+| `bench/research-graph/queries/Q3.cypher` | `57c62b9effc203f94ecf84e9a597475151c034da1a3eaf31b729ae1d469c7546` |
+| `bench/research-graph/queries/Q3.sql` | `5ea2043165c6454c962b151e02ffac7971fa1e07c5d3442f6b715a83147e9bad` |
+| `bench/research-graph/queries/Q4.cypher` | `5992cb55e8346f89b13f3a18fc1641093e55f1ed2a96f24e546df6e4934bbcc2` |
+| `bench/research-graph/queries/Q4.sql` | `371a3939e322e68fef40a7d71e6e288ddc3fbb899f4a0e45c94c8bbbbe443375` |
+| `bench/research-graph/queries/Q5.cypher` | `6201a90a71dbdae85f63d838ac36b951ece3cf0faf2cc9448434f5deb9f76d77` |
+| `bench/research-graph/queries/Q5.sql` | `832a05db49490141c6ff78ba98e1bb5ee600cd9511832ab394e0fcfa48358cfa` |
+| `bench/research-graph/queries/Q6.cypher` | `9e1068ac1a80b650aadabac3bd3ff4271f022d64053fa89b1731bd9a7766c812` |
+| `bench/research-graph/queries/Q6.sql` | `6b6c09642162078015c0ca08bb2a442bb81721ee039018530a0d7d9cab64ee10` |
+| `bench/research-graph/queries/Q7.cypher` | `1699c82c2d57bda1afb24cb22708fd8fbb05635cc150d9f4a070838aa0456c19` |
+| `bench/research-graph/queries/Q7.sql` | `ee94d9a489b995bc51c6e8bdc9030f3bb48dbb5e1973a94276cbb80a4fa5cb67` |
+| `bench/research-graph/queries/Q8.cypher` | `8ca9bde7c4fae0bcd975a35c36230fffcd8d837440d6a7a5517f46f5c8fd0b21` |
+| `bench/research-graph/queries/Q8.sql` | `462bea8c4ea3a7768b3af6b4d809cbb0196b049b7657692a6e7748dc355dcc6c` |
+| `bench/research-graph/run.mjs` | `5316cfb5087f2874214cb094455a3d6b6ebb8622aabdacd2e9d8a5c56a14f6b6` |
 
 ### ライセンス・配布・依存・脆弱性の確認項目
 
@@ -185,6 +218,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 ```sh
 # 0. 計画のcommitを確かめる（このファイルと bench/research-graph/ が変わっていないこと）
 git log -1 --format=%H -- bench/research-graph docs/evidence/2220-graphqlite-study
+git ls-files bench/research-graph | xargs shasum -a 256   # 「判定に関わるfileのSHA-256」の表と全行一致すること
 
 # 1. 固定版を、新しい空のdirectoryへ取得して照合し、名前を変えて写す
 gh release download v1.0.0 --repo colliery-io/graphqlite --pattern graphqlite-macos-x86_64.dylib --dir "$DL"
@@ -240,6 +274,15 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 - sourceからのbuildがreleaseのbinaryと一致するか。
 - 拡張に組み込まれた全sourceのライセンスの網羅的な確認（`src/`の主なfileと`Makefile`のbuild対象を見ただけ）。
 - OSVの照会したpackage名がこのprojectのものか。
+
+## 計画の改訂履歴
+
+本実行の前（結果を1件も観測していない時点）の改訂だけを記す。本実行の後の変更は、この計画を上書きせず逸脱として結果の記録に残す。
+
+| 版 | commit | 内容 |
+| --- | --- | --- |
+| 初版 | `00fd06e61`（事前登録。rebase後は`62edb9ff8`、内容は同一） | 計画・固定oracle・試験器を事前登録した |
+| 第2版 | この表を足したcommit | 独立レビューの指摘による改訂。(1)「実行時に直してよいものと逸脱」で、配線と同じfileにある判定・比較・正規化・照合・digest・DDLの関数と定数を逸脱として明記した。(2) 判定に関わるfileのSHA-256の表と、手順0での照合を足した。(3) `run.mjs`が不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、不正な`--sizes`、parseできない引数）を終了値2で拒否するようにした。合格条件・閾値・問い合わせ・期待値・fixtureは変えていない |
 
 ## 見直しの条件
 

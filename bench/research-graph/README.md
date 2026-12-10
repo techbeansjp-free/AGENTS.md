@@ -45,7 +45,7 @@ node bench/research-graph/run.mjs dump-fixture --fixture golden
 - 逆向きの再帰（Q5）が`links_by_target`索引を使い、`links`を全件走査しないことを`EXPLAIN QUERY PLAN`で確かめる（[ADR 0003](../../v05/ARCHITECTURE_DECISION_0003.md)の知見）。
 - 正本が投影の前後で変わらず、拡張のschemaが正本に作られていないことを確かめる（投影が動かなかった場合は`not_run`）。
 
-結果は項目ごとに`pass`・`fail`・`error`・`not_run`のどれかになる。拡張を渡さなければ方式B（GraphQLite）の項目はすべて`not_run`になり、`summary.verdict`は`incomplete`、終了値は3になる。`not_run`をpassとして扱わない。終了値は、すべてpassなら0、failがあれば1、errorがあれば2、passとnot_runだけなら3。
+結果は項目ごとに`pass`・`fail`・`error`・`not_run`のどれかになる。拡張を渡さなければ方式B（GraphQLite）の項目はすべて`not_run`になり、`summary.verdict`は`incomplete`、終了値は3になる。`not_run`をpassとして扱わない。終了値は、すべてpassなら0、failがあれば1、errorがあれば2、passとnot_runだけなら3。不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、1以上の整数の並びでない`--sizes`、parseできない引数）は、何も実行せず終了値2で止める。
 
 `perf`は、規模ごとに正本の作成時間・投影時間・DB fileの大きさ・RSS、Qごとの問い合わせ時間（同じ接続のwarmと、接続を開き直すcold）を試行数だけ記録し、生の値と中央値・P95を出す。方式の順序は試行ごとにseed固定の乱数で入れ替える。試験器の鮮度の確認（正本のdigestの再計算）はGraphQLiteの費用ではないので、coldの接続時間に含めず`graph:freshness-check`として別に記録する。投影は1件ずつの`cypher('CREATE …')`で行う（GraphQLiteの大量投入APIはPython・Rustのbindingにしか無い）ため、投影時間はこの試験器の方法での値である。1回目の試行で結果を期待値と照合し、`correctness`に残す（速くても誤った答えを比較に使わない）。RSSはprocess全体の値なので、方式ごとのRSSは`--engine cte`と`--engine graph`を別processで測る。
 
