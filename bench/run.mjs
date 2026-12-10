@@ -84,7 +84,7 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
 // ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
-const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null};
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null, out: null};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -99,6 +99,18 @@ function release(target) {
   if (!state.keep) removeCreated(state.root, target);
 }
 const creds = credFileRegistry(e => process.stderr.write(`認証fileの削除に失敗: ${e.code ?? 'error'}\n`));
+// 割込み・process終了の経路で認証fileを消せなかったとき、試行の結果JSONは書けないので、tokenを含まない失敗の記録を結果の隣（--out無しなら一時領域）へ書き、終了値を非0にする。
+function reportCredFailure(reason) {
+  const left = creds.remaining();
+  if (!left.length) return;
+  process.exitCode = 2;
+  try {
+    const base = state.out ?? path.join(os.tmpdir(), `asc-bench-${process.pid}`);
+    const files = left.map(f => (state.root && f.startsWith(state.root + path.sep) ? `<root>${f.slice(state.root.length)}` : path.basename(f)));
+    fs.writeFileSync(`${base}.cred-failure.json`, JSON.stringify({schema: 'asc-bench-cred-failure/v1', reason, files, note: '認証fileを消せず、tokenが残り得る。手で消す'}, null, 2) + '\n');
+  } catch { /* 記録できなくても、stderrの通知と非0の終了値は残る */ }
+  process.stderr.write(`認証fileを消せなかった（tokenが残り得る）: ${left.length}件\n`);
+}
 function cleanupAll() {
   creds.removeAll();
   if (state.keep || !state.root) return;
@@ -119,6 +131,7 @@ function onSignal(signal) {
   for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
   state.ledgers.clear();
   cleanupAll();
+  reportCredFailure(signal);
   process.exit(signal === 'SIGINT' ? 130 : signal === 'SIGHUP' ? 129 : 143);
 }
 
@@ -389,7 +402,9 @@ async function main() {
   process.once('SIGTERM', onSignal);
   process.once('SIGHUP', onSignal);
   // 捕まえていない例外などの終了経路でも、tokenを書いたfileは残さない（同期処理だけ）。
+  state.out = o.out;
   creds.exitHook(process);
+  process.on('exit', () => reportCredFailure('exit'));
   const masks = [[fs.realpathSync(root), '<root>'], [root, '<root>'], [os.homedir(), '<home>']];
   try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
   if (state.userTmp) masks.push([state.userTmp, '<usertmp>'], [userTmp.replace(/\/$/, ''), '<usertmp>']);

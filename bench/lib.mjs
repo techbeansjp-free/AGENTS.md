@@ -369,6 +369,8 @@ export function credFileRegistry(onError = () => {}) {
     add: f => { files.add(f); },
     has: f => files.has(f),
     removeAll: () => rm([...files]),
+    // 消せずに残っているfile（呼出し元が失敗の記録に使う。tokenの値ではなくpathだけ）。
+    remaining: () => [...files],
     removeOne: f => (f ? rm([f]) : true),
     exitHook: proc => { proc.on('exit', () => { rm([...files]); }); },
   };

@@ -1016,6 +1016,7 @@ test('credFileRegistry.removeOne: 置く前に失敗した試行（fがnull）�
     const dir = path.join(d, 'isdir');
     fs.mkdirSync(dir);
     bad.add(dir);
+    assert.deepEqual(bad.remaining(), [dir]);
     assert.equal(bad.removeOne(dir), false, '消せなければfalse（呼出し元が失敗として記録する）');
   } finally {
     fs.rmSync(d, {recursive: true, force: true});
@@ -1081,6 +1082,49 @@ setInterval(() => {}, 1000);
     }
   });
 }
+
+test('run.mjs --isolated-config --keep: SIGTERMで認証fileを消せなくても（設定directoryが書込み不可）、tokenを含まない失敗の記録を書き、非0で終わる（#2179）', {timeout: 120000, skip: process.platform === 'win32' || process.getuid?.() === 0}, async () => {
+  const d = tempDir('bench-sig-cred-fail-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  const token = 'sk-ant-oat01-' + 'Mw4'.repeat(12);
+  // 偽のclaude：認証fileを読んだ後に、設定directoryを書込み不可にして待つ（削除がEACCESになる）。
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const fs = require('fs');
+console.log('READY ' + fs.existsSync(require('path').join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json')));
+fs.chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+  const p = spawn(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--keep', '--timeout-sec', '100', '--out', out], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  let stderr = '';
+  p.stderr.on('data', c => { stderr += c; });
+  const exited = new Promise(res => p.on('close', c => res(c)));
+  let root = null;
+  try {
+    let ready = false;
+    for (let i = 0; i < 900 && !ready; i++) {
+      root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+      ready = !!root && ['T1-1', 'T1-2'].every(id => { try { return (fs.statSync(path.join(root, id, 'config')).mode & 0o200) === 0 && fs.existsSync(path.join(root, id, 'config', '.credentials.json')); } catch { return false; } });
+      if (!ready) await sleep(100);
+    }
+    assert.ok(ready, `設定directoryが書込み不可にならない: ${stderr}`);
+    p.kill('SIGTERM');
+    const code = await exited;
+    assert.equal(code, 2, '消せなければ終了値2（割込みの143ではなく、測れなかった扱い）');
+    const rec = JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8'));
+    assert.equal(rec.schema, 'asc-bench-cred-failure/v1');
+    assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
+    assert.ok(!JSON.stringify(rec).includes(token), '記録にtokenを書かない');
+    assert.match(stderr, /認証fileを消せなかった/);
+  } finally {
+    if (root) for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
+    if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); await exited; }
+    if (root) fs.rmSync(root, {recursive: true, force: true});
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
 
 test('run.mjs: 試行が一時領域へ新しい名前を作り既存の名前を上書きすると、tmpCreatedとtmpWarningsに入る（#2179）', {timeout: 120000}, () => {
   const d = tempDir('bench-tmpwrite-');
