@@ -183,9 +183,22 @@ export function embeddedAscEntryV2(projectCopy){
 [プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この\`SKILL.md\`」と相対参照（link・\`../\`・\`references/\`）の基準は、この入口でなく正本のディレクトリ\`.agent-skill-chain/skills/asc/\`とする（例：\`references/workspace.md\`→\`.agent-skill-chain/skills/asc/references/workspace.md\`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
 `+text.slice(frontmatter.length));
 }
-// The embedded generator this release writes (#2234 stage 1: v1). Every generator in ascEntryGenerators is proven.
+// #2234 generator v3: the v2 body (byte-identical to the project copy) with a heading paragraph that names no document.
+// v2's example path (references/workspace.md) and its unresolved CLI path (`../../bin/asc.mjs`) went with the parent
+// reading at the repo root before `worktree-create` in 10/10 bench trials (v0.5.384; 0/10 with v1), so v3 states the base
+// without an example and gives the CLI's path from the project root once.
+// Rollout: v3 follows the same two stages as v2 (prove it in one release, write it in a later one); its text is fixed
+// once a release proves it. v2 stays proven because v0.5.384 wrote it.
+export function embeddedAscEntryV3(projectCopy){
+ if(embeddedAscEntryV1(projectCopy)===null)return null;
+ const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
+ return Buffer.from(frontmatter+`
+[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この\`SKILL.md\`」と相対参照（link・\`../\`・\`references/\`）の基準は、この入口でなく正本のディレクトリ\`.agent-skill-chain/skills/asc/\`とする（CLIは\`.agent-skill-chain/bin/asc.mjs\`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。
+`+text.slice(frontmatter.length));
+}
+// The embedded generator this release writes (#2234: v1). Every generator in ascEntryGenerators is proven.
 export const embeddedAscEntry=embeddedAscEntryV1;
-const ascEntryGenerators=[embeddedAscEntryV1,embeddedAscEntryV2];
+const ascEntryGenerators=[embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3];
 function provenEntry(repo,name,previous){
  const skill=hostEntry.exec(name)[2];
  if(skill==='asc'&&hash(entryBytes(skill))===previous[name])return true;
