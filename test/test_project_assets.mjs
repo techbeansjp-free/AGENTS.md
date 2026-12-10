@@ -972,19 +972,23 @@ test('#2234 stage 1: a v2 entry is proven from the runtime copy when the project
  assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).conflicts,[ascCopy]);
 });
 test('#2234 stage 1: a hand-edited v2 entry conflicts and is not overwritten, whether or not the record names the edit',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
- const {recordFile,saved,bytes}=embedAscEntries(f,embeddedAscEntryV2);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);
- f.write(ascEntries[0],edited);
- let result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[ascEntries[0]]);
- assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
- // A record that claims the edited bytes is not proof: no generator makes them from the recorded copy.
- saved.files[ascEntries[0]]=createHash('sha256').update(edited).digest('hex');fs.writeFileSync(recordFile,JSON.stringify(saved));
- result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert(result.conflicts.includes(ascEntries[0]));
- assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
+ for(const entry of ascEntries){
+  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+  const {recordFile,saved,bytes}=embedAscEntries(f,embeddedAscEntryV2);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);
+  f.write(entry,edited);
+  let result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[entry]);
+  assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),edited);
+  // A record that claims the edited bytes is not proof: no generator makes them from the recorded copy.
+  saved.files[entry]=createHash('sha256').update(edited).digest('hex');fs.writeFileSync(recordFile,JSON.stringify(saved));
+  result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert(result.conflicts.includes(entry));
+  assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),edited);
+ }
 });
 test('an edited embedded ASC entry conflicts and is not overwritten',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
- const {bytes}=embedAscEntries(f);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);f.write(ascEntries[0],edited);
- const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[ascEntries[0]]);
- assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
+ for(const entry of ascEntries){
+  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+  const {bytes}=embedAscEntries(f);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);f.write(entry,edited);
+  const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[entry]);
+  assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),edited);
+ }
 });

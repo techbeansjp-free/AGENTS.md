@@ -174,6 +174,8 @@ export function embeddedAscEntryV1(projectCopy){
 // (null or the same exception), so the relay fallback does not change with the generator.
 // Rollout (#2234, two stages): stage 1 proves v2 while still writing v1; stage 2 writes v2 and keeps v1 for proof. Once
 // a release proves v2, its text is fixed: changing it needs another proving release first.
+// Stage 2 shipped in v0.5.384 and was reverted after a bench regression: this release writes v1 again and keeps v2
+// proven only, so entries v0.5.384 wrote update back to v1.
 export function embeddedAscEntryV2(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
