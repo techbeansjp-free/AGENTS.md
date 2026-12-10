@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -84,7 +84,7 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
 // ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
-const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null};
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), credFiles: new Set(), tmpRoots: [], userTmp: null};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -98,7 +98,12 @@ function release(target) {
   state.created = state.created.filter(t => t !== target);
   if (!state.keep) removeCreated(state.root, target);
 }
+// tokenを書いたfileは--keepでも必ず消す（残さない）。
+function removeCredFiles(only = null) {
+  for (const f of only ? [only] : [...state.credFiles]) { try { fs.rmSync(f, {force: true}); state.credFiles.delete(f); } catch (e) { process.stderr.write(`認証fileの削除に失敗: ${e.code ?? 'error'}\n`); } }
+}
 function cleanupAll() {
+  removeCredFiles();
   if (state.keep || !state.root) return;
   for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
   state.created = [];
@@ -252,7 +257,7 @@ function isUserTmp(root) { try { return !!state.userTmp && fs.realpathSync(root)
 
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
-  let ledgerDir = null;
+  let ledgerDir = null, credFile = null;
   const tmpBefore = snapshotTmp(state.tmpRoots);
   try {
     const dir = path.join(root, id);
@@ -268,6 +273,14 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       state.ledgers.set(ledgerDir, masks);
       track(tmpDir);
       if (configDir) track(configDir);
+      if (configDir) {
+        const cred = isolatedCredentials(process.env);
+        if (cred) {
+          credFile = path.join(configDir, '.credentials.json');
+          state.credFiles.add(credFile);
+          fs.writeFileSync(credFile, cred, {mode: 0o600});
+        }
+      }
       fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
       const env = trialEnv(process.env, {tmpDir, shimDir, configDir});
@@ -275,13 +288,15 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
-      // 試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
+      // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
+      removeCredFiles(credFile);
       release(tmpDir);
       if (configDir) release(configDir);
     }
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
   } finally {
+    removeCredFiles(credFile);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。

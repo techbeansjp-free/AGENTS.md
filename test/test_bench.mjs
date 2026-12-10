@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -939,6 +939,7 @@ const c = process.env.CLAUDE_CONFIG_DIR;
 console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
 `, {mode: 0o755});
     const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CONFIG_DIR: parentConfig, ASC_NOTIFY: '0'};
+    delete env.CLAUDE_CODE_OAUTH_TOKEN;
     const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8', timeout: 110000});
     assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
     const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
@@ -951,6 +952,47 @@ console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
     assert.ok(result.conditions.env.passedToTrial.includes('CLAUDE_CONFIG_DIR'));
     assert.equal(result.conditions.asc.source, null);
     for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
+    fs.rmSync(root, {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('isolatedCredentials: tokenがあれば保存済みログインのJSONを、無ければnullを返す（#2179）', () => {
+  assert.equal(isolatedCredentials({}), null);
+  assert.equal(isolatedCredentials({CLAUDE_CODE_OAUTH_TOKEN: ''}), null);
+  assert.equal(JSON.parse(isolatedCredentials({CLAUDE_CODE_OAUTH_TOKEN: 'tok-abc'})).claudeAiOauth.accessToken, 'tok-abc');
+});
+
+test('run.mjs --isolated-config --keep: tokenを試行の設定directoryの認証fileへ置き（mode 600）、試行の後に消し、記録のどこにも残さない（#2179）', {timeout: 120000}, () => {
+  const d = tempDir('bench-isolated-cred-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp]) fs.mkdirSync(x);
+    const token = 'sk-ant-oat01-' + 'Zq7'.repeat(12);
+    // 偽のclaude：環境変数のtokenが親のBashで落ちるのを模し、認証fileの有無・mode・値の一致だけを出す。値そのものは標準出力・標準エラーへも出す（伏せ字の確認）。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const f = path.join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
+const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+console.log('CRED mode=' + (fs.statSync(f).mode & 0o777).toString(8) + ' same=' + (j.claudeAiOauth.accessToken === process.env.CLAUDE_CODE_OAUTH_TOKEN));
+console.log('LEAK ' + j.claudeAiOauth.accessToken);
+console.error('LEAK ' + j.claudeAiOauth.accessToken);
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0', CLAUDE_CODE_OAUTH_TOKEN: token};
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    for (const id of ['T1-1', 'T1-2']) {
+      assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /CRED mode=600 same=true/);
+      assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), '--keepでも認証fileは消す');
+    }
+    const all = [];
+    const walk = p => { for (const e of fs.readdirSync(p, {withFileTypes: true})) { const q = path.join(p, e.name); if (e.isDirectory()) walk(q); else all.push(q); } };
+    walk(root);
+    all.push(out);
+    for (const f of all) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
+    assert.ok(!r.stdout.includes(token) && !r.stderr.includes(token), '標準出力・標準エラーにtokenを出さない');
     fs.rmSync(root, {recursive: true, force: true});
   } finally {
     fs.rmSync(d, {recursive: true, force: true});

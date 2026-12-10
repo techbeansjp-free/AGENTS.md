@@ -346,6 +346,15 @@ export function loadWarnings(load) {
   return over.length ? [`警告：負荷（1分平均の${over.map(([k, v]) => `${k}${v.toFixed(1)}`).join('・')}）がCPU数${cpus}を超えたため、時間（実時間）の比較は当てにならない。API時間で比べる。`] : [];
 }
 
+// #2179 --isolated-configの試行の設定directoryへ置く保存済みログイン（<設定directory>/.credentials.json）。親のClaude Codeは
+// CLAUDE_CODE_OAUTH_TOKENをBashの子processへ渡さないため、環境変数だけでは試行の中のhost-session claudeが認証できない（Not logged in）。
+// 利用者がログイン済みの環境で経路1が通るのと同じく、子がファイルから認証できるようにする。tokenが無ければnull。値は返すだけで記録しない。
+export function isolatedCredentials(env) {
+  const token = env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (typeof token !== 'string' || !token) return null;
+  return JSON.stringify({claudeAiOauth: {accessToken: token, refreshToken: null, expiresAt: null, scopes: ['user:inference'], subscriptionType: null}});
+}
+
 // 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
 export function secretMasks(env) {
   return Object.entries(trialEnv(env)).filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD/.test(k) && String(v).length >= 8).map(([, v]) => [String(v), '<redacted>']);
