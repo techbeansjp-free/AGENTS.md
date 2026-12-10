@@ -267,6 +267,10 @@ const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
 // command (a pipe of its stdout aside) marks the rule given. A lone & runs it in the background (review r5 L4).
 const MAY_NOT_RUN=/&|\|\||;|\n|(?:^|\s)(?:if|then|else|elif|while|until|for|do|case)(?=\s)/;
 const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
+// Review (final HEAD) M1: a merge-check whose CLI path does not resolve prints nothing. A path word must name an existing
+// file (relative to the hook's cwd; one with $, ~ or ` cannot be checked and does not mark); a bare name (on PATH, npx) is
+// taken as it is. Argument errors are covered by the CLI, which prints the rules before it reports the usage.
+const cliPresent=(cw,cwd)=>{const w=cw[ascCommandAt(cw)-1]??'';if(!w.includes('/'))return true;if(/[$~`]/.test(w))return false;try{return fs.statSync(path.resolve(typeof cwd==='string'?cwd:process.cwd(),w)).isFile();}catch{return false;}};
 const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
  const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
@@ -276,7 +280,7 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,mergeCheckBefore)){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){

@@ -13,11 +13,13 @@ import {preToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {actionRules} from '../src/action-rules.mjs';
-import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND} from '../src/project-assets.mjs';
+import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 
 const tmp=()=>tempDir('asc-rule-delivery-');
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const context=out=>out?JSON.parse(out).hookSpecificOutput.additionalContext:'';
+// The CLI as a path that exists: a merge-check marks the rule given only when its CLI path resolves (review, final HEAD M1).
+const CLI=JSON.stringify(path.resolve('bin/asc-v05.mjs'));
 const bash=(command,sid='s1')=>({session_id:sid,tool_name:'Bash',tool_input:{command},cwd:'/w'});
 
 test('ruleText gives every block of the section, leaves out the blocks already read, and nothing when all are read',()=>{
@@ -82,7 +84,11 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  assert.equal(context(preToolUse(bash('gh issue view 3','s2'),{stateDir})),'');
  assert.equal(context(preToolUse(bash('gh pr view --help','s2'),{stateDir})),'');
  // merge-check prints the section itself: the hook marks it given and gives nothing at the next gh pr.
- assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s3'),{stateDir})));
+ assert(noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light`,'s3'),{stateDir})));
+ // Review (final HEAD) M1: a CLI path that does not resolve (here, relative to the hook's cwd /w) or cannot be checked
+ // prints nothing: the hook gives the rule.
+ for(const [k,c] of ['node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node ~/x/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','node $D/bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light'].entries())
+  assert(context(preToolUse(bash(c,`s3-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
  assert(!context(preToolUse(bash('gh pr view 1','s3'),{stateDir})).includes(blocks('merge-grant')[1]));
  // review M1: merge-check --after-merge prints only the post-merge rules, and a merge-check whose stderr is thrown away
  // prints nothing the model reads: both give the rule like a gh pr command.
@@ -99,9 +105,21 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  { const b=bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s9-bg');b.tool_input.run_in_background=true;
   assert(context(preToolUse(b,{stateDir})).includes(blocks('merge-grant')[0])); }
  // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
- assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light | jq .','s7'),{stateDir})));
+ assert(noRule(preToolUse(bash(`node ${CLI} merge-check o/r 1 --head x --base main --light | jq .`,'s7'),{stateDir})));
  // A subagent has its own Context: it gets the rule itself.
  assert(context(preToolUse({...bash('gh pr view 1'),agent_id:'a1'},{stateDir})).includes(blocks('merge-grant')[0]));
+});
+
+// Review (final HEAD) M1: the hook marks the rule given at a merge-check whose arguments it does not parse, so the CLI
+// prints the rules also when it stops at a usage error (not for --after-merge, which prints only its own rules, or help).
+test('merge-check prints the merge rules also when its arguments are wrong',()=>{
+ const first=blocks('merge-grant')[0];
+ for(const args of [['o/r','1','--reveiw-status','s.json','--head','x','--base','main'],['o/r','x','--head','x','--base','main','--light'],['o/r','1','--head']]){
+  const r=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check',...args],{encoding:'utf8'});
+  assert.notEqual(r.status,0,args.join(' '));assert(r.stderr.includes(first),args.join(' '));assert.match(r.stderr,/Usage:/);
+ }
+ const after=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check','o/r','1','--head','--after-merge'],{encoding:'utf8'});
+ assert(!after.stderr.includes(first));
 });
 
 test('the first subagent launch gives the model rule once; a refused merge does not use the merge rule up',()=>{
@@ -114,6 +132,16 @@ test('the first subagent launch gives the model rule once; a refused merge does 
  const denied=JSON.parse(preToolUse(bash('gh pr merge 12 --merge','m3'),{stateDir})).hookSpecificOutput;
  assert.equal(denied.permissionDecision,'deny');assert.equal(denied.additionalContext,undefined);
  assert(context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
+});
+
+// Review (final HEAD) L2: the shell pre-filter (PROMPT_CANDIDATES of src/project-assets.mjs) and PROMPT_WORDS are two
+// lists; every word of either, with and without its optional letters, is a hit of the other, so neither drifts alone.
+test('the shell pre-filter and PROMPT_WORDS hold the same words',()=>{
+ const forms=alt=>[alt.replace(/(.)\?/g,'$1'),alt.replace(/.\?/g,'')];
+ const words=re=>re.source.split('|');
+ const shell=new RegExp(PROMPT_CANDIDATES,'i'),js=Object.values(PROMPT_WORDS);
+ for(const re of js)for(const alt of words(re))for(const w of forms(alt))assert(shell.test(w),`PROMPT_WORDS has ${w}; the shell pre-filter does not`);
+ for(const alt of PROMPT_CANDIDATES.split('|').filter(a=>!a.includes('\\\\u')))for(const w of forms(alt))assert(js.some(re=>re.test(w)),`the shell pre-filter has ${w}; PROMPT_WORDS does not`);
 });
 
 test('the prompt hook is a default UserPromptSubmit hook whose shell starts Node only on its words',()=>{
