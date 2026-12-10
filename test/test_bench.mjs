@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -998,6 +998,46 @@ console.error('LEAK ' + j.claudeAiOauth.accessToken);
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
+
+test('credFileRegistry.removeOne: 置く前に失敗した試行（fがnull）は、並列の他の試行の認証fileを消さず、removeAllは全てを消す（#2179）', () => {
+  const d = tempDir('bench-cred-registry-');
+  try {
+    const a = path.join(d, 'a.json'), b = path.join(d, 'b.json');
+    fs.writeFileSync(a, 'x'); fs.writeFileSync(b, 'y');
+    const reg = credFileRegistry();
+    reg.add(a); reg.add(b);
+    assert.equal(reg.removeOne(null), true);
+    assert.ok(fs.existsSync(a) && fs.existsSync(b), 'nullでは他の試行のfileを消さない');
+    assert.equal(reg.removeOne(a), true);
+    assert.ok(!fs.existsSync(a) && fs.existsSync(b), '自分のfileだけを消す');
+    assert.equal(reg.removeAll(), true);
+    assert.ok(!fs.existsSync(b));
+    const bad = credFileRegistry(() => {});
+    const dir = path.join(d, 'isdir');
+    fs.mkdirSync(dir);
+    bad.add(dir);
+    assert.equal(bad.removeOne(dir), false, '消せなければfalse（呼出し元が失敗として記録する）');
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+for (const [name, tail, status] of [['正常終了', '', 0], ['捕まえていない例外', "throw new Error('boom');", 1]]) {
+  test(`credFileRegistry.exitHook: ${name}で終わっても、認証fileを消す（#2179）`, () => {
+    const d = tempDir('bench-cred-exit-');
+    try {
+      const f = path.join(d, 'cred.json');
+      const code = `import fs from 'node:fs';import {credFileRegistry} from ${JSON.stringify(path.join(BENCH_DIR, 'lib.mjs'))};
+const reg = credFileRegistry(); fs.writeFileSync(${JSON.stringify(f)}, 'secret'); reg.add(${JSON.stringify(f)}); reg.exitHook(process);
+${tail}`;
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8'});
+      assert.equal(r.status, status, r.stderr);
+      assert.ok(!fs.existsSync(f), '終了時に消す');
+    } finally {
+      fs.rmSync(d, {recursive: true, force: true});
+    }
+  });
+}
 
 for (const [signal, code] of [['SIGINT', 130], ['SIGHUP', 129], ['SIGTERM', 143]]) {
   test(`run.mjs --isolated-config --keep: ${signal}で終わっても、tokenを書いた認証fileを消し、作業領域にtokenを残さない（#2179）`, {timeout: 120000}, async () => {

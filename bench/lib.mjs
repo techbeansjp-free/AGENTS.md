@@ -355,6 +355,25 @@ export function isolatedCredentials(env) {
   return JSON.stringify({claudeAiOauth: {accessToken: token, refreshToken: null, expiresAt: null, scopes: ['user:inference'], subscriptionType: null}});
 }
 
+// tokenを書いた認証fileの登録と削除（#2179）。fileは--keepでも必ず消す。
+// removeAll：登録した全てを消す。removeOne：1試行のfileだけを消す（置く前の失敗でfがnullなら何も消さない。並列の他の試行のfileを消さない）。
+// どちらも全て消せたらtrue。消せなければ呼出し元が試行の失敗として記録する。exitHook(proc)は、process終了時（捕まえていない例外を含む）に全てを消す（同期処理だけ）。
+export function credFileRegistry(onError = () => {}) {
+  const files = new Set();
+  const rm = list => {
+    let ok = true;
+    for (const f of list) { try { fs.rmSync(f, {force: true}); files.delete(f); } catch (e) { ok = false; onError(e); } }
+    return ok;
+  };
+  return {
+    add: f => { files.add(f); },
+    has: f => files.has(f),
+    removeAll: () => rm([...files]),
+    removeOne: f => (f ? rm([f]) : true),
+    exitHook: proc => { proc.on('exit', () => { rm([...files]); }); },
+  };
+}
+
 // 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
 export function secretMasks(env) {
   return Object.entries(trialEnv(env)).filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD/.test(k) && String(v).length >= 8).map(([, v]) => [String(v), '<redacted>']);
