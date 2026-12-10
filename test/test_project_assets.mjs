@@ -921,8 +921,8 @@ test('an embedded ASC entry is proven from the runtime copy when the project cop
  const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);
  for(const entry of ascEntries)assert(result.conflicts.includes(entry),entry);
 });
-// #2234 stage 1: this release writes generator v1 and also proves v2 (written by v0.5.384) and v3 (the shorter entry a
-// later release writes), so a project updated by those releases can still be updated, or rolled back, by this one.
+// #2234 stage 1: this release writes generator v1 and also proves v2 (written by v0.5.384) and v3 (written by v0.5.388,
+// then reverted), so a project updated by those releases can still be updated, or rolled back, by this one.
 test('#2234 stage 1: this release writes generator v1',()=>{assert.equal(embeddedAscEntry,embeddedAscEntryV1);});
 test('#2234 generator v2 embeds the project copy body unchanged, states the reference base once and refuses what v1 refuses',()=>{
  const input='---\nname: asc\ndescription: d\n---\n\n# T\n[r](references/a.md#x) [o](../x/SKILL.md) [s](#y) [u](https://e.x/a) `../../bin/asc.mjs` `references/b.md` `start`\n';
@@ -975,7 +975,7 @@ for(const [label,generator] of [['v2',embeddedAscEntryV2],['v3',embeddedAscEntry
  const updated=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(updated.applied,true);assert.deepEqual(updated.conflicts,[]);
  const v1Updated=embeddedAscEntryV1(fs.readFileSync(path.join(f.work,ascCopy)));assert.match(v1Updated.toString(),/Stage 1 package revision/);
  for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),v1Updated);
- // A proven v2 or v3 entry (v2 written by v0.5.384, v3 by a later release) is owned: no conflict, updated (rolled back) to v1.
+ // A proven v2 or v3 entry (v2 written by v0.5.384, v3 by v0.5.388) is owned: no conflict, updated (rolled back) to v1.
  const {bytes}=embedAscEntries(f,generator);assert.notDeepEqual(bytes,v1Updated);
  const preview=projectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(preview.conflicts,[]);
  assert.deepEqual(preview.changes.filter(c=>ascEntries.includes(c.path)).map(c=>[c.path,c.action]).sort(),ascEntries.map(e=>[e,'update']).sort());
