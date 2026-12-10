@@ -278,6 +278,7 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model <変更ごとに選んだモデル>`/);
  assert.match(o.review,/--timeout-ms/);assert.match(o.review,/この用意より前に起動しない/);
  assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデルのうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
+ assert.match(o.review,/\(3\) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`、`model`は\(1\)で選んだモデル）/,'the subagent route keeps the chosen model');
  assert.match(o.review,/`request`のpathを一字も変えずに書く/);assert.match(o.review,/--complete <output-dir> --agent-id <agentId>/);
  assert(o.review.indexOf('host-session claude-subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');
  assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/`run_in_background`があれば`false`/);

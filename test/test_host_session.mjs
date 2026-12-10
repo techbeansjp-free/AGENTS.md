@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,testGapRemediation} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,testGapRemediation,preparedNextStep} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
@@ -677,6 +677,10 @@ test('claude: a completed initial review of an authorization diff with findings 
 
 // #2179: a recorded initial review whose findings are all Low ends with the test-gap rule (before the authorization rules);
 // a High or Medium (every Low is fixed then), no finding, a re-check or an unfinished run gets nothing.
+// #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
+test('preparedNextStep names the model of route 1 for the Agent call',()=>{
+ assert.match(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1で選んだモデル）、promptには次のpathを一字も変えずに書く/);
+});
 test('testGapRemediation: only a completed initial review with Low findings only',t=>{
  const state=(verdict,o={})=>({status:'completed',review:{kind:'initial',verdict},...o});
  const text=testGapRemediation(state({high:0,medium:0,low:2}));
