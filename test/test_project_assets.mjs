@@ -9,7 +9,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry,embeddedAscEntryV1,embeddedAscEntryV2} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
@@ -863,9 +863,9 @@ function relayAscEntries(f){
  for(const entry of ascEntries){f.write(entry,bytes);saved.files[entry]=createHash('sha256').update(bytes).digest('hex');}
  fs.writeFileSync(recordFile,JSON.stringify(saved));return bytes;
 }
-function embedAscEntries(f){
+function embedAscEntries(f,generator=embeddedAscEntry){
  const recordFile=path.join(f.work,'.agent-skill-chain/distribution.json'),saved=JSON.parse(fs.readFileSync(recordFile,'utf8'));
- const bytes=embeddedAscEntry(fs.readFileSync(path.join(f.work,ascCopy)));assert(bytes);
+ const bytes=generator(fs.readFileSync(path.join(f.work,ascCopy)));assert(bytes);
  for(const entry of ascEntries){f.write(entry,bytes);saved.files[entry]=createHash('sha256').update(bytes).digest('hex');}
  fs.writeFileSync(recordFile,JSON.stringify(saved));return {recordFile,saved,bytes};
 }
@@ -920,6 +920,67 @@ test('an embedded ASC entry is proven from the runtime copy when the project cop
  const runtime='.agent-skill-chain/managed-runtime/skills/asc/SKILL.md';saved.files[runtime]='a'.repeat(64);fs.writeFileSync(recordFile,JSON.stringify(saved));
  const result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);
  for(const entry of ascEntries)assert(result.conflicts.includes(entry),entry);
+});
+// #2234 stage 1: this release writes generator v1 and also proves v2 (the shorter entry a later release writes), so a
+// project updated by that release can still be updated, or rolled back, by this one.
+test('#2234 stage 1: this release writes generator v1',()=>{assert.equal(embeddedAscEntry,embeddedAscEntryV1);});
+test('#2234 generator v2 embeds the project copy body unchanged, states the reference base once and refuses what v1 refuses',()=>{
+ const input='---\nname: asc\ndescription: d\n---\n\n# T\n[r](references/a.md#x) [o](../x/SKILL.md) [s](#y) [u](https://e.x/a) `../../bin/asc.mjs` `references/b.md` `start`\n';
+ // The exact text is fixed: a release that proves it can only prove these bytes (changing it needs another proving release).
+ assert.equal(embeddedAscEntryV2(Buffer.from(input)).toString(),'---\nname: asc\ndescription: d\n---\n\n[プロジェクトのASC Skill](../../../.agent-skill-chain/skills/asc/SKILL.md)の本文をそのまま下に埋め込んである。本文の「この`SKILL.md`」と相対参照（link・`../`・`references/`）の基準は、この入口でなく正本のディレクトリ`.agent-skill-chain/skills/asc/`とする（例：`references/workspace.md`→`.agent-skill-chain/skills/asc/references/workspace.md`）。正本を読み直さず、この本文を指定されたGoalと権限の範囲で実行する。入口が欠落していれば導入状態を確認し、旧WorkflowやPATH上の別版へ推測で切り替えない。Skillの登録は外部操作や権限拡張の承認ではない。\n'+input.slice('---\nname: asc\ndescription: d\n---\n'.length));
+ for(const syntax of ['!`date`','$ARGUMENTS','$1','${CLAUDE_SKILL_DIR}'])assert.equal(embeddedAscEntryV2(Buffer.from(input+syntax+'\n')),null,syntax);
+ for(const form of ['[id]: references/x.md','[t](<references/x y.md>)','[t](references/x.md "title")','<a href="references/x.md">x</a>'])assert.equal(embeddedAscEntryV2(Buffer.from(input+form+'\n')),null,form);
+ assert.throws(()=>embeddedAscEntryV2(Buffer.from(input+'[e](../../../../outside.md)\n')),/leaves the distribution/);
+});
+test('#2234 generator v2 on the shipped ASC Skill: shorter than v1, and every body reference resolves from the project copy',t=>{
+ const f=fixture(t);projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
+ const copy=fs.readFileSync(path.join(f.work,ascCopy)),v1=embeddedAscEntryV1(copy),v2=embeddedAscEntryV2(copy);assert(v1&&v2);
+ assert(v2.length<v1.length,`${v2.length} < ${v1.length}`);
+ const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v2.toString().endsWith(body));
+ const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
+ assert(targets.length>30);
+ for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
+ // The heading's fixed example must name a file the shipped Skill still has (renaming it needs another proving release).
+ const example=/（例：`(references\/[^`]+)`→`(\.agent-skill-chain\/skills\/asc\/references\/[^`]+)`）/.exec(v2.toString());assert(example);
+ assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),example[1])),example[1]);assert(fs.existsSync(path.join(f.work,example[2])),example[2]);
+});
+test('#2234 stage 1: an unedited v2 entry is owned, updated to v1 and removed by uninstall; a v1 install updates as before',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ const v1=embeddedAscEntryV1(fs.readFileSync(path.join(f.work,ascCopy)));
+ for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),v1);
+ // A v1 install (the current form) updates with a changed package and no conflict.
+ fs.appendFileSync(path.join(f.pkg,'skills/asc/SKILL.md'),'\nStage 1 package revision\n');
+ const updated=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(updated.applied,true);assert.deepEqual(updated.conflicts,[]);
+ const v1Updated=embeddedAscEntryV1(fs.readFileSync(path.join(f.work,ascCopy)));assert.match(v1Updated.toString(),/Stage 1 package revision/);
+ for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),v1Updated);
+ // A v2 entry (written by a later release) is owned: no conflict, updated (rolled back) to v1.
+ const {bytes}=embedAscEntries(f,embeddedAscEntryV2);assert.notDeepEqual(bytes,v1Updated);
+ const preview=projectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(preview.conflicts,[]);
+ assert.deepEqual(preview.changes.filter(c=>ascEntries.includes(c.path)).map(c=>[c.path,c.action]).sort(),ascEntries.map(e=>[e,'update']).sort());
+ assert.equal(projectAssets(f.work,{packageRoot:f.pkg,apply:true}).applied,true);
+ for(const entry of ascEntries)assert.deepEqual(fs.readFileSync(path.join(f.work,entry)),v1Updated);
+ assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).changes,[]);
+ // Uninstall removes an unedited v2 entry.
+ embedAscEntries(f,embeddedAscEntryV2);
+ const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
+ for(const entry of ascEntries){assert(!removal.conflicts.includes(entry),entry);assert(removal.changes.some(c=>c.path===entry&&c.action==='delete'),entry);}
+});
+test('#2234 stage 1: a v2 entry is proven from the runtime copy when the project copy is edited',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ embedAscEntries(f,embeddedAscEntryV2);
+ fs.appendFileSync(path.join(f.work,ascCopy),'\nOwner edit\n');
+ assert.deepEqual(projectAssets(f.work,{packageRoot:f.pkg}).conflicts,[ascCopy]);
+});
+test('#2234 stage 1: a hand-edited v2 entry conflicts and is not overwritten, whether or not the record names the edit',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
+ const {recordFile,saved,bytes}=embedAscEntries(f,embeddedAscEntryV2);const edited=Buffer.concat([bytes,Buffer.from('\nOwner note\n')]);
+ f.write(ascEntries[0],edited);
+ let result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[ascEntries[0]]);
+ assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
+ // A record that claims the edited bytes is not proof: no generator makes them from the recorded copy.
+ saved.files[ascEntries[0]]=createHash('sha256').update(edited).digest('hex');fs.writeFileSync(recordFile,JSON.stringify(saved));
+ result=projectAssets(f.work,{packageRoot:f.pkg,apply:true});assert.equal(result.applied,false);assert(result.conflicts.includes(ascEntries[0]));
+ assert.deepEqual(fs.readFileSync(path.join(f.work,ascEntries[0])),edited);
 });
 test('an edited embedded ASC entry conflicts and is not overwritten',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true};projectAssets(f.work,options);
