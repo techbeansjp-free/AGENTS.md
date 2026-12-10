@@ -570,7 +570,7 @@ const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session
 // model: in the #2179 bench 5 of 6 parents chose opus for route 1, whose authentication failure moved them here, and every
 // subagent ran the parent model (sonnet): the definition fixes no model, so the Agent call names it.
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1で選んだモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,

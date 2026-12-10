@@ -656,6 +656,8 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
  assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
+ // #2179: Low findings only: the test-gap rule comes too, just before the authorization rules.
+ assert.deepEqual(Object.keys(done).slice(-2),['testGapRemediation','authorizationRemediation']);
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
  assert.equal(none.status,'completed',none.error);assert.equal('authorizationRemediation' in none,false,'No findings');
@@ -665,6 +667,9 @@ test('claude-subagent --complete: a diff without authorization lines gets no rem
  const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{text:'Low: a typo\nASC-REVIEW high=0 medium=0 low=1'});
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.equal('authorizationRemediation' in done,false);
+ // #2179: Low findings only on the subagent route: the test-gap rule is the last field and is recorded.
+ assert.equal(Object.keys(done).at(-1),'testGapRemediation');assert.match(done.testGapRemediation,/テストを足し/);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8')).testGapRemediation,done.testGapRemediation,'Recorded');
 });
 test('claude: a completed initial review of an authorization diff with findings ends with the remediation rules',async t=>{
  const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
@@ -679,7 +684,7 @@ test('claude: a completed initial review of an authorization diff with findings 
 // a High or Medium (every Low is fixed then), no finding, a re-check or an unfinished run gets nothing.
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
 test('preparedNextStep names the model of route 1 for the Agent call',()=>{
- assert.match(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1で選んだモデル）、promptには次のpathを一字も変えずに書く/);
+ assert.match(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く/);
 });
 test('testGapRemediation: only a completed initial review with Low findings only',t=>{
  const state=(verdict,o={})=>({status:'completed',review:{kind:'initial',verdict},...o});
