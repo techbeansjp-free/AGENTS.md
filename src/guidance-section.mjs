@@ -91,13 +91,13 @@ export const LOG_WORD=/(?:logger|logging|console\s*\.\s*(?:log|info|warn|error|d
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
- {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令の結果と一緒に届く',match:paths=>paths.some(isTest)},
+ {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令で届く',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
  // worktree-verify comes with its own command (the paragraph is about its result).
  {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
-  rest:'`worktree-verify`の段落はその命令の結果と一緒に、Docker・ログ・snapshotの段落は当てはまるprojectや編集でだけ届く',match:changesCode},
+  rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},
  // #2179 (C5): the three paragraphs that only some projects or edits need, each whole when it applies (ctx of
  // projectContext in src/edit-context.mjs; none is given where no ctx is passed, e.g. the start listing). An unreadable
  // project (null) gives them (fail-open); a mention in the edit's own text or path gives them too.
@@ -194,7 +194,8 @@ export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  if(Array.isArray(section.leads)){
   const parts=section.leads.map(l=>typeof l==='string'?{heading:section.heading,lead:l}:l).map(({heading,lead})=>{const w=sectionText(markdown,heading);return w?blockText(w,lead):null;});
   if(!parts.length||parts.some(p=>!p))return null;
-  const text=parts.join('\n\n');
+  // A list item right after another block needs no blank line (#2179: the writing brief is ten such blocks).
+  const text=parts.map((p,i)=>i&&LIST_ITEM.test(p)?`\n${p}`:i?`\n\n${p}`:p).join('');
   // What the already-read match uses (#2179): each block as written in the file, blank lines kept; text is compact.
   const matches=section.leads.map(l=>typeof l==='string'?{heading:section.heading,lead:l}:l).map(({heading,lead})=>blockText(sectionText(markdown,heading),lead,{verbatim:true}));
   if(Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;

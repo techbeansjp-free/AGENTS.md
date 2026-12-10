@@ -59,7 +59,7 @@
           "reference": ["skills/asc/references/coordination.md#Contextの更新と引継ぎ"]},
         {"id": "coordinator-split", "summary": "進行役と担当の読取りの分担", "entry": "進行役は元要求・契約・範囲・依存から割り当て",
           "reference": ["skills/asc/references/coordination.md#進行役と担当の分担"]},
-        {"id": "implementation-sections", "summary": "実装・検証・テストの前に該当する節を読む", "entry": "実装・検証を進める場合は[変更前の確認]",
+        {"id": "implementation-sections", "summary": "実装・検証・テストの前に該当する節を読む", "entry": "実装・検証の前は[変更前の確認]",
           "injection": [
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#変更前の確認"},
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#実装と検証の実行"},
