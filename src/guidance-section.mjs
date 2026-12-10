@@ -71,7 +71,7 @@ const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEM
 // about changing behaviour; a typo fix in README.md does not need them).
 // implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
 // write whose path is not known statically next to known ones (unknown), counts as more than documents.
-const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.some(p=>!isDocument(p));
+export const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.some(p=>!isDocument(p));
 // writing: the three sections of the rules for text people read, given together (one set; #2076).
 // Text documents only (README.md, docs/x.md, notes.txt; not an image under docs/).
 // #2179: the whole three sections come with a text document and with the text of a PR or an Issue (texts 'pr', 'issue');

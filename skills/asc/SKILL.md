@@ -29,7 +29,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 複数Issue、並列worktree、Context交代・compaction後・中断再開、PR後の修復、進捗報告・判断質問では[調整と引継ぎ](references/coordination.md)を読む。進行役は元要求・契約・範囲・依存から割り当て、詳細の調査は担当へ任せる。
 
-実装・検証の前は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える前と機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。Claude Codeでは前の3節（機能を消す前を除く）を最初の変更の結果と一緒にhookが届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
+実装・検証の前は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える前と機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。Claude Codeでは前の3節（機能を消す前を除く）をhookがBashでコードを読んだ時か変更の時に届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
 
 ## 独立レビューと提出
 
