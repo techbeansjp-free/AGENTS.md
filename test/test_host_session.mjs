@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
@@ -43,7 +43,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',async()=>{
  if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
  if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
- if(args.includes('--resume')){if(${JSON.stringify(mode)}==='rename-mutate')await mutate();console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
+ if(args.includes('--resume')){fs.appendFileSync(${JSON.stringify(path.join(root,'rename-input'))},input);if(${JSON.stringify(mode)}==='rename-mutate')await mutate();if(${JSON.stringify(mode)}==='rename-json-error'){console.log(JSON.stringify({type:'result',is_error:true,num_turns:0,result:'rename refused'}));process.exit(0);}if(${JSON.stringify(mode)}==='rename-local'){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${mode==='empty'?"''":`(fs.existsSync(${JSON.stringify(path.join(root,'review.txt'))})?fs.readFileSync(${JSON.stringify(path.join(root,'review.txt'))},'utf8'):'ORIGINAL REVIEW')`},...${JSON.stringify(claudeEnding(mode))},modelUsage:{['resolved-'+value('--model')]:{outputTokens:4}}}));
  process.exit(${mode==='run-fail'?3:mode==='cut-error'?1:0});});
  `:`
@@ -162,6 +162,16 @@ test('CLI validates input before launching and handles missing executable',async
  const help=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','--help'],{encoding:'utf8'});assert.equal(help.status,0);assert.match(help.stdout,/ephemeral/);
 });
 
+test('claude: the rename sends /rename and records whether a model was called; an error result fails only the naming',async t=>{
+ const local=fixture(t,'claude','rename-local');const done=await runHostSession(local.options);
+ assert.equal(done.status,'completed');assert.equal(done.naming,'completed');
+ assert.equal(fs.readFileSync(path.join(local.root,'rename-input'),'utf8'),'/rename 済: 自動: '+local.options.name.replace(/^自動: /,''));
+ const status=JSON.parse(fs.readFileSync(path.join(local.options.outputDir,'status.json'),'utf8'));
+ assert.deepEqual(status.rename.result,{localCommand:'rename',numTurns:0,isError:false});
+ const failed=fixture(t,'claude','rename-json-error');const result=await runHostSession(failed.options);
+ assert.equal(result.status,'completed');assert.equal(result.naming,'failed');
+ assert.equal(fs.readFileSync(path.join(failed.options.outputDir,'result.txt'),'utf8'),'ORIGINAL REVIEW\n');
+});
 test('Claude rename model is explicit and does not change review model',async t=>{
  const {root,options}=fixture(t,'claude');options.renameModel='small-authorized';
  const result=await runHostSession(options);assert.equal(result.naming,'completed');
@@ -338,10 +348,17 @@ test('claude review arguments confine reads by launch settings and never grant p
   assert.equal(args.includes('--no-session-persistence'),ephemeral);assert.equal(args.includes('-n'),!ephemeral);
  }
 });
-test('claude rename arguments expose no tools',()=>{
+// #2179: the rename is the local /rename command (no model call); a Claude Code that sends it to the model has no tools.
+test('claude rename runs /rename with JSON output and, if a model is called, exposes no tools',()=>{
  const args=claudeRenameArguments({sessionId:'s',name:'自動: n',model:'m'});
  assert.equal(args[args.indexOf('--tools')+1],'');assert.equal(args[args.indexOf('--allowedTools')+1],'');
  assert.equal(args[args.indexOf('-n')+1],'済: 自動: n');assert.equal(args[args.indexOf('--max-turns')+1],'1');
+ assert.equal(args[args.indexOf('--resume')+1],'s');assert.equal(args[args.indexOf('--output-format')+1],'json');
+ assert(!args.includes('--no-session-persistence'));
+ assert.equal(claudeRenameInput('自動: n'),'/rename 済: 自動: n');
+ // The fields claude -p --output-format json 2.1.339 returned for /rename after --resume.
+ assert.deepEqual(claudeRenameRecord(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed to: 済: 自動: n'})),{localCommand:'rename',numTurns:0,isError:false});
+ for(const text of ['RENAME ONLY','','{"type":"assistant"}','[1]'])assert.equal(claudeRenameRecord(text),null,'Output that is not a result never throws');
 });
 
 // #1800: Codex read scope comes from a named permissions profile. Live counterexamples are in docs/evidence/1800-review-read-scope-rest/.
