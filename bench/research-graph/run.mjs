@@ -232,8 +232,8 @@ function runCheck() {
         fr.checks.crash = safe(() => crashCheck(dir, srcPath, before.digest));
       }
     } else {
-      // 拡張が無いのか、照合に通ったのに投影が動かなかったのかを区別して残す
-      const skipped = haveExt ? { status: 'not_run', reason: 'projection did not run to completion' } : notRun;
+      // 拡張が無いのか、投影が動かなかったのか、投影は動いたが公開した世代を開けなかったのかを区別して残す
+      const skipped = !haveExt ? notRun : { status: 'not_run', reason: projected ? 'published projection could not be opened' : 'projection did not run to completion' };
       for (const k of ['projectionMatchesSource', 'rebuild']) fr.checks[k] = skipped;
       if (fx.name === 'golden') for (const k of ['staleProjectionRefused', 'transaction', 'crash']) fr.checks[k] = skipped;
     }

@@ -176,7 +176,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
 | `bench/research-graph/queries/Q7.sql` | `ee94d9a489b995bc51c6e8bdc9030f3bb48dbb5e1973a94276cbb80a4fa5cb67` |
 | `bench/research-graph/queries/Q8.cypher` | `8ca9bde7c4fae0bcd975a35c36230fffcd8d837440d6a7a5517f46f5c8fd0b21` |
 | `bench/research-graph/queries/Q8.sql` | `462bea8c4ea3a7768b3af6b4d809cbb0196b049b7657692a6e7748dc355dcc6c` |
-| `bench/research-graph/run.mjs` | `8e890e75044b614dade03748ade54a16af414cb36b052c14ee5ddcfd61fc620c` |
+| `bench/research-graph/run.mjs` | `7270c08d455c2c21fb993568b3e4f3db48ed2522ae0abf0368bf380481e7e56f` |
 
 ### ライセンス・配布・依存・脆弱性の確認項目
 
@@ -288,6 +288,7 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 | 初版 | `00fd06e61`（事前登録。rebase後は`62edb9ff8`、内容は同一） | 計画・固定oracle・試験器を事前登録した |
 | 第2版 | この表を足したcommit | 独立レビューの指摘による改訂。(1)「実行時に直してよいものと逸脱」で、配線と同じfileにある判定・比較・正規化・照合・digest・DDLの関数と定数を逸脱として明記した。(2) 判定に関わるfileのSHA-256の表と、手順0での照合を足した。(3) `run.mjs`が不正な引数（`--engine`・`--fixture`の未知の値、整数でない`--seed`・`--trials`、不正な`--sizes`、parseできない引数）を終了値2で拒否するようにした。合格条件・閾値・問い合わせ・期待値・fixtureは変えていない |
 | 第3版 | この行を足したcommit | PR #2245の外部の自動レビュー（CodeRabbit）の指摘による改訂。本実行の前で、結果は1件も観測していない。(1) `fixture.mjs`：Q6の引数選びで、再現先ごとに全記録を走査していたのを、研究ごとのRun一覧と再現先の一覧を1回ずつ作る形に直した。生成する内容は変えていない（seed 2220・2221・2222×1,000・10,000・100,000ノードの合成fixture9件とgolden fixtureの`dump-fixture`の出力のSHA-256が、変更前とすべて一致）。(2) `graph-lib.mjs`：`checkExtension`は、通常fileでない・読めない拡張pathを例外にせず`error`で返す（照合する値と条件は同じ）。`projectToGraph`は、投影する記録・linkとmetaに残す正本のdigestを、正本の同じ読取りtransactionで読み、metaに世代の識別子`generation`を足した（型の写し方は変えていない）。`sourceLogicalDigest`はrecordとlinkを同じ読取りtransactionで読む（計算する値は同じ）。(3) `projector.mjs`：拡張のロードに失敗したら接続を閉じる。グラフの接続を開けなくても正本の接続を閉じる。`buildGeneration`・`openPublished`は`generation`を返す。(4) `run.mjs`：`crashCheck`の合格式に世代の確認を足した（公開前に止まれば前の世代のまま、公開後なら前と違う新しい世代）。合格条件の表の「障害（G05）」の行はもともとこれを求めており、論理digestだけでは同じ正本から作った前後の世代を区別できなかった。`sourceUnchanged`は、拡張の照合に通っても投影が最後まで動かなければ`not_run`にする（表の「正本の保全」の行の「投影が動かなかった場合は`not_run`」に合わせた。期待table一覧は同じ）、同じ場合に投影に続く項目（`projectionMatchesSource`・`rebuild`・`staleProjectionRefused`・`transaction`・`crash`）の`not_run`の理由を「拡張が無い」でなく「投影が動かなかった」にした。`check`・`validate-cypher`は結果のJSONを書き終えてから終了する（`process.exit()`で、pipeへの出力が64 KiBで切れていた）。空の`--ext`（環境変数へ落とさない）と、64桁の小文字16進でない`--ext-sha256`を終了値2で拒否する。同じ`--work`での並行実行を`<work>/.run.lock`で止める。`HARNESS_VERSION`を2にした。(5) `perf`（性能の節。案・未承認）：coldを先頭の1 caseだけでなく全caseで測り（「試行数」の行のとおり）、`graph:freshness-check`は正本のdigestの再計算だけを測る。「試行数」の行の「Bは拡張のロードと鮮度の確認を含む」は、同じ節の鮮度の確認の行と試験器（鮮度の確認を別に記録する）と食い違っていたので、「鮮度の確認は含まない」に揃えた。(6) 手順0に、未commit・未追跡の変更を`git status`で確かめる行を足し、手順1で取得先と拡張の置き場のdirectoryを作るようにした。合格条件の表・閾値の案・問い合わせ・期待値・fixtureの内容は変えていない。方式Bの配線（世代の確認を含む）は、この版でも拡張を使って実行していない |
+| 第3版の補足 | この行を足したcommit | 第3版の独立レビューの指摘（Low）による文言の修正。`run.mjs`で、投影は最後まで動いたが公開した世代を開けなかった場合に、続く項目の`not_run`の理由を「投影が動かなかった」でなく「公開した投影を開けなかった」とした。判定（status）は変えていない。合格条件・閾値・問い合わせ・期待値・fixtureも変えていない。値はこの補足の時点のSHA-256に更新した |
 
 ## 見直しの条件
 
