@@ -51,6 +51,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 - 依頼には、前回の指摘（`result.txt`）、前回のHEADからの是正差分、範囲の規則が自動で入る。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
 - 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
 - 前回のレビューの後に是正のcommitが無い場合（HEADが同じ）、追跡fileに未commitの変更がある場合、前回が最後の再確認でHigh・Mediumが無い場合、再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。
+- 初回か1回目の再確認がHigh・Mediumを報告すると、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則と、次の再確認のコマンド（同じHost・モデル・依頼file、新しい`--output-dir`）をそのまま書く。2回目の再確認では、判断者への報告を書く。この行も`result.txt`のhashに入り、次の再確認の依頼には前回の指摘として入れない。
 - `--diff-base`・`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、再確認を分けず、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
 - 前回の結果に判定行が無い場合、前回が追跡fileの未commitの変更を含んで起動された（または作業treeの記録が無い）場合、同じ前回を2回渡した場合も、起動せずに止まる。初回のレビューも、変更をcommitしてから起動する（未commitの変更を含めたレビューは、`--previous-review`にも`merge-check --review-status`にも使えない）。
 

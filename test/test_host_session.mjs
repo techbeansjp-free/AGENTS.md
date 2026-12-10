@@ -10,6 +10,7 @@ import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
@@ -940,6 +941,36 @@ test('claude: the first review asks for other places of the same kind and record
  // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
  const plain=await f.review('No verdict here.\nASC-REVIEW high=0 medium=0 low=0 trailing\n',{diffBase:f.branch});
  assert.equal(plain.status.status,'completed');assert.equal(plain.status.review.verdict,null);
+});
+// #2179 (v0.5.390): 12/12 parents read only `cat result.txt` after a review with High/Medium and never re-checked. ASC adds
+// the rule and the exact next command just before the verdict line; the verdict and its hash still hold, and the line is
+// not sent back to the re-check Reviewer as a finding.
+test('claude: a result with High/Medium carries the re-check line before its verdict; the printed command runs the re-check',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('M1 rounding; same kind: none.\nASC-REVIEW high=0 medium=1 low=1\n',{diffBase:f.branch,promptFile:f.options.promptFile,name:'12 独立レビュー',model:'opus'});
+ const text=fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8'),lines=text.trimEnd().split('\n');
+ assert.equal(lines.at(-1),'ASC-REVIEW high=0 medium=1 low=1');assert.deepEqual(first.status.review.verdict,{high:0,medium:1,low:1});assert.equal(first.status.review.resultSha256,sha(text));
+ const note=lines.at(-2),next=`${fs.realpathSync(first.outputDir)}-recheck1`;
+ assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：High・Mediumを記録で残さず')&&note.includes('同じ検証を通してcommitしてから、1回だけ再確認をする: node '),note);
+ assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
+ f.commit('marker.txt','FIXED\n');
+ // The shell splits the printed words, as when the parent pastes them.
+ const args=spawnSync('sh',['-c',`printf '%s\\n' ${note.slice(note.indexOf(' host-session ')+' host-session '.length,note.indexOf(' && cat '))}`],{encoding:'utf8'}).stdout.trimEnd().split('\n');
+ const options=sessionOptions(args);
+ assert.deepEqual([options.previousReviews,options.outputDir,options.model],[[fs.realpathSync(first.outputDir)],next,'opus']);
+ fs.writeFileSync(path.join(f.root,'review.txt'),'M1 resolved.\nASC-REVIEW high=0 medium=1 low=0\n');
+ // The fixture's fake Host, never the real one the parsed options name.
+ const second=await runHostSession({...f.options,...options,executable:f.options.executable,cwd:f.target,diffPaths:[]});
+ assert.equal(second.status,'completed',second.error);assert.equal(second.review.round,1);
+ const sent=fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1);
+ assert(sent.includes('M1 rounding; same kind: none.')&&!sent.includes('ASCの是正'),'The previous findings are sent without ASC\'s line');
+ const last=fs.readFileSync(path.join(next,'result.txt'),'utf8').trimEnd().split('\n');
+ assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${next} `)&&last.at(-2).includes(`--output-dir ${fs.realpathSync(first.outputDir)}-recheck2`),last.at(-2));
+ // Low only: recorded, not fixed by default (review.md), so no line; a fenced verdict keeps its fence intact.
+ const low=await f.review('L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{diffBase:f.branch});
+ assert.equal(fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8'),'L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n\n','unchanged');
+ const fenced=await f.review('H1\n```\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
+ assert.deepEqual(fenced.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(fenced.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```\nASC-REVIEW/);
 });
 test('claude: --previous-review sends the previous findings, the fix diff since its HEAD and the limited scope, once per round',async t=>{
  const f=recheckFixture(t);

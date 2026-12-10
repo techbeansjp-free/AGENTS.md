@@ -10,8 +10,9 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
+import {ascCli,shellArg} from './guidance-section.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -625,6 +626,35 @@ export function subagentRecordSection(outputDir,cli=CLI){
 function withAuthorizationRemediation(state){
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
+// #2179 (v0.5.390): in 12/12 trials the parent fixed some findings after a review with High/Medium and never ran the
+// re-check; 4 discarded the CLI output (>/dev/null) and all read the result through `cat result.txt`, whose verdict line
+// is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
+// 「重要度別の是正と再レビュー」 and the exact next command. It is ASC's line, labelled so; the hash covers it.
+export function remediationNote(state,cli=ascCli()){
+ const review=state.review,verdict=parseVerdict(state.resultText);
+ if(!review||!verdict||verdict.high+verdict.medium===0)return null;
+ const head=`${REMEDIATION_NOTE_MARK}（host-sessionが追記。Reviewerの文ではない）：`;
+ if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ const q=x=>shellArg(x),next=`${state.outputDir.replace(/-recheck\d+$/,"")}-recheck${review.round+1}`,subagent=state.host==='claude-subagent';
+ const name=state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')+` 再確認${review.round+1}`;
+ const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
+ const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘をLowと挙げられた同じ種類の箇所も含めてすべて直し';
+ return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする: ${command}${split}`;
+}
+/** The result with the note just before the verdict line, only where the verdict still parses the same. */
+export function withRemediationNote(text,state,cli=ascCli()){
+ let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch{/* a note only */}
+ if(!note)return text;
+ const lines=text.split('\n'),verdict=JSON.stringify(parseVerdict(text));
+ const at=lines.findLastIndex(line=>/^ASC-REVIEW high=/.test(line.replace(/^[`*_\s]+/,'')));
+ for(const index of [at,at-1]){
+  if(index<0)continue;
+  const candidate=[...lines.slice(0,index),note,...lines.slice(index)].join('\n');
+  if(JSON.stringify(parseVerdict(candidate))===verdict)return candidate;
+ }
+ return text;
+}
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
@@ -642,8 +672,9 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   const roots=subagentRoots(fs.realpathSync(run.cwd),location);
   if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
   // From here the response is the subagent's own; later checks keep it but fail the run.
-  fs.writeFileSync(path.join(outputDir,'result.txt'),run.response+'\n',{flag:'wx',mode:0o600});
-  completeReviewRecord(state.review,run.response+'\n');
+  const resultText=withRemediationNote(run.response+'\n',state);
+  fs.writeFileSync(path.join(outputDir,'result.txt'),resultText,{flag:'wx',mode:0o600});
+  completeReviewRecord(state.review,resultText);
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
@@ -724,6 +755,8 @@ export async function runHostSession(options){
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
+ // The request file of this run, for the next re-check command in the result (remediationNote).
+ if(review)state.promptFile=path.resolve(options.promptFile);
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
@@ -804,7 +837,11 @@ export async function runHostSession(options){
   // result that no longer matches the recorded tree. The subagent route makes the same check at --complete.
   if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
-  if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
+  if(!subagent){
+   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
+   if(resultText!==response)fs.writeFileSync(resultFile,resultText,{mode:0o600});
+   completeReviewRecord(state.review,resultText);
+  }
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
