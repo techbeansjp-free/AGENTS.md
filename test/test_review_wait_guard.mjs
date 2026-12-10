@@ -132,7 +132,7 @@ test('hook: the decision reaches the output through toolDecision and preToolUse'
  const out=JSON.parse(preToolUse(input,{decision:{env:{ASC_REVIEW_WAIT:'1'}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
  assert.match(out.hookSpecificOutput.permissionDecisionReason,/設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え/);
- // #2179: any launch may carry the model-selection rule once (advisory); never a decision for other subagent types.
+ // #2179: each session's first launch may carry the model-selection rule (advisory); never a decision for other subagent types.
  const d=tempDir('asc-review-wait-');try{assert.doesNotMatch(preToolUse(agent('x',{},'Agent','Explore'),{stateDir:d}),/permissionDecision|証拠にしない/);}finally{fs.rmSync(d,{recursive:true,force:true});}
 });
 

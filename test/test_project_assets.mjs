@@ -460,7 +460,7 @@ test('the inventory bound includes retained preimages as well as all seventeen r
 });
 
 test('a record from a release with a larger bound is read for rollback, keeping its unknown assets; broken records are still refused (#2166)',t=>{
- const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=343;
+ const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true},record='.agent-skill-chain/distribution.json',bound=345;
  const sha=value=>createHash('sha256').update(value).digest('hex');
  projectAssets(f.work,{...options,apply:true});
  const written=JSON.parse(fs.readFileSync(path.join(f.work,record)));assert.equal(written.assetLimit,bound);
