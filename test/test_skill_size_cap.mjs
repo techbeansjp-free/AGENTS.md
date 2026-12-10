@@ -9,7 +9,8 @@ import fs from 'node:fs';import {fileURLToPath} from 'node:url';
 // (the earlier approval of about 500 B: https://github.com/techbeansjp-free/AGENTS.md/issues/2076#issuecomment-7409775259).
 // Lowered 36500 -> 24600 by #2116 stage 3 (rules moved to references; kept tighter than ceil500 on purpose).
 // Lowered 24600 -> 23500 by #2179 (the review and post-merge rules are printed by risk-check and merge-check).
-const SKILL_MD_BYTE_CAP=23500;
+// Lowered 23500 -> 18500 by #2179 (the merge-grant and model-selection rules are given whole by hooks and merge-check).
+const SKILL_MD_BYTE_CAP=18500;
 test('skills/asc/SKILL.md whole-file UTF-8 size stays within the K5 cap (#1987)',()=>{
  const bytes=fs.statSync(fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url))).size;
  // ratchet: after a shrink the cap must be lowered in the same PR (ceil to 500 B of the current size).

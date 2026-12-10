@@ -12,10 +12,11 @@ import {ruleText,RULES,PROMPT_WORDS} from '../src/rule-delivery.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
 import {actionRules} from '../src/action-rules.mjs';
 import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND} from '../src/project-assets.mjs';
 
-const tmp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'asc-rule-delivery-'));
+const tmp=()=>tempDir('asc-rule-delivery-');
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const context=out=>out?JSON.parse(out).hookSpecificOutput.additionalContext:'';
 const bash=(command,sid='s1')=>({session_id:sid,tool_name:'Bash',tool_input:{command},cwd:'/w'});
@@ -53,6 +54,12 @@ test('the prompt hook gives each rule once per session on its words, and nothing
  assert.equal(promptContext({prompt:'マージ'},{stateDir,env:{}}),'');
  assert.equal(promptContext({session_id:'p3',prompt:'gcdを追加して'},{stateDir,env:{}}),'');
  assert.equal(promptContext(null,{stateDir,env:{}}),'');
+ // review r4 M2: a prompt the secret guard blocks gives nothing and does not use the rule up.
+ const secret='このtoken ghp_abcdefghijklmnopqrstuvwxyz0123456789 で認証してmergeまで許可';
+ assert.equal(promptContext({session_id:'p5',prompt:secret},{stateDir,env:{}}),'');
+ assert(context(promptContext({session_id:'p5',prompt:'mergeまで許可'},{stateDir,env:{}})).includes(blocks('merge-grant')[0]));
+ // With the guard off for this person, the prompt is sent and the rule comes with it.
+ assert(context(promptContext({session_id:'p6',prompt:secret},{stateDir,env:{ASC_SECRET_GUARD:'0'}})).includes(blocks('merge-grant')[0]));
  // The output is UserPromptSubmit context, never a block.
  const out=JSON.parse(promptContext({session_id:'p4',prompt:'release'},{stateDir,env:{}}));
  assert.equal(out.hookSpecificOutput.hookEventName,'UserPromptSubmit');assert.equal(out.decision,undefined);
@@ -86,6 +93,9 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  assert(context(preToolUse(bash('out=$(node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light)','s6'),{stateDir})).includes(blocks('merge-grant')[0]));
  // re-check L (r3): bash's |& pipes stderr too, where tail or grep may cut it.
  assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light |& tail -5','s8'),{stateDir})).includes(blocks('merge-grant')[0]));
+ // review r4 M1: a merge-check that may not run (after &&, ||, ;, in if) gives the rule.
+ for(const [k,c] of ['gh pr checks 1 --watch && node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','false || node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','cd w; node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','if true; then node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light; fi'].entries())
+  assert(context(preToolUse(bash(c,`s9-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
  // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
  assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light | jq .','s7'),{stateDir})));
  // A subagent has its own Context: it gets the rule itself.

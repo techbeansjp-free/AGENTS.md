@@ -59,12 +59,12 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'f0a15621b1e3cf67',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179: the merge section and the model-selection section are one-paragraph pointers holding these boundaries.
- 'merge-grant-explicit':'16ba35c993d04018',
- 'merge-not-inferred':'16ba35c993d04018',
- 'merge-grant-excludes-release':'16ba35c993d04018',
- 'fable-astra-explicit':'2c84fcd4edd310b0',
- 'snapshot-explicit':'2c84fcd4edd310b0',
- 'controller-explicit':'2c84fcd4edd310b0',
+ 'merge-grant-explicit':'4dbfc3d0d1594ff2',
+ 'merge-not-inferred':'4dbfc3d0d1594ff2',
+ 'merge-grant-excludes-release':'4dbfc3d0d1594ff2',
+ 'fable-astra-explicit':'7863ffd75c07c171',
+ 'snapshot-explicit':'7863ffd75c07c171',
+ 'controller-explicit':'7863ffd75c07c171',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).

@@ -132,7 +132,8 @@ test('hook: the decision reaches the output through toolDecision and preToolUse'
  const out=JSON.parse(preToolUse(input,{decision:{env:{ASC_REVIEW_WAIT:'1'}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
  assert.match(out.hookSpecificOutput.permissionDecisionReason,/設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え/);
- assert.equal(preToolUse(agent('x',{},'Agent','Explore')),'');
+ // #2179: any launch may carry the model-selection rule once (advisory); never a decision for other subagent types.
+ const d=tempDir('asc-review-wait-');try{assert.doesNotMatch(preToolUse(agent('x',{},'Agent','Explore'),{stateDir:d}),/permissionDecision|証拠にしない/);}finally{fs.rmSync(d,{recursive:true,force:true});}
 });
 
 test('#2186: by default the reviewer launch is never refused (interactive sessions cannot set run_in_background)',()=>{
@@ -141,18 +142,22 @@ test('#2186: by default the reviewer launch is never refused (interactive sessio
  for(const v of ['1','on','true','yes'])assert.equal(reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:{ASC_REVIEW_WAIT:v}})?.decision,'deny',v);
 });
 
+// #2179: the first launch of a session also carries the model-selection rule (src/merge-guard.mjs modelGuidance); this
+// test is about the reviewer note alone, so that rule is cut off.
+const MODEL_RULE=/\n*ASCの規則（skills\/asc\/references\/coordination\.md#サブエージェントのモデル選択[\s\S]*$/;
+const noteOnly=s=>{if(!s)return '';const o=JSON.parse(s).hookSpecificOutput;const c=(o.additionalContext??'').replace(MODEL_RULE,'');return c||o.permissionDecision?JSON.stringify({hookSpecificOutput:{...o,additionalContext:c||undefined}}):'';};
 test('#2186: by default an unprepared reviewer launch gets a short note once (no decision); a prepared one gets none',t=>{
  const dir=tempDir('asc-review-note-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
- const out=JSON.parse(preToolUse(agent('このbranchの差分をレビューして'),o)).hookSpecificOutput;
+ const out=JSON.parse(noteOnly(preToolUse(agent('このbranchの差分をレビューして'),o))).hookSpecificOutput;
  assert.equal(out.permissionDecision,undefined);
  assert.match(out.additionalContext,/証拠にしない.*host-session claude-subagent .*--complete <directory> --agent-id <agentId>/s);
  assert.ok(Buffer.byteLength(out.additionalContext)<1024,'short');
- assert.equal(preToolUse(agent('again'),o),'','once per session');
- assert.notEqual(preToolUse({...agent('in a subagent'),agent_id:'a1'},o),'','a subagent gets it once itself');
- assert.equal(preToolUse(agent(`Read ${prepared(t)}`,{run_in_background:true}),{...o,stateDir:path.join(dir,'state2')}),'','prepared: nothing');
- assert.equal(preToolUse(agent('x',{},'Agent','general-purpose'),{...o,stateDir:path.join(dir,'state3')}),'','other subagents: nothing');
+ assert.equal(noteOnly(preToolUse(agent('again'),o)),'','once per session');
+ assert.notEqual(noteOnly(preToolUse({...agent('in a subagent'),agent_id:'a1'},o)),'','a subagent gets it once itself');
+ assert.equal(noteOnly(preToolUse(agent(`Read ${prepared(t)}`,{run_in_background:true}),{...o,stateDir:path.join(dir,'state2')})),'','prepared: nothing');
+ assert.equal(noteOnly(preToolUse(agent('x',{},'Agent','general-purpose'),{...o,stateDir:path.join(dir,'state3')})),'','other subagents: nothing');
  // Turned on, the refusal stays the decision alone.
- const on=JSON.parse(preToolUse(agent('x'),{stateDir:path.join(dir,'state4'),decision:{env:{ASC_REVIEW_WAIT:'1'}}})).hookSpecificOutput;
+ const on=JSON.parse(noteOnly(preToolUse(agent('x'),{stateDir:path.join(dir,'state4'),decision:{env:{ASC_REVIEW_WAIT:'1'}}}))).hookSpecificOutput;
  assert.equal(on.permissionDecision,'deny');assert.equal(on.additionalContext,undefined);
 });

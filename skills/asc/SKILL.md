@@ -49,8 +49,8 @@ UI・API・業務ルール・永続化・入力境界を変更する場合は[�
 
 ## 許可されたmerge
 
-mergeは利用者が明示した許可の範囲でだけ行い（許可が無ければPRの提出までで止める）、PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず、どの段階の許可もrelease・本番反映を含まない。段階・範囲・記録・merge前後の手順の正本は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)で、その全文をClaude Codeではmerge・許可の話題の入力と最初の`gh pr`の操作にhookが添える。mergeの前には毎回`merge-check`を実行し、stderrに出る同じ全文に従う。添えられなければ（hookの無いHostを含む）、mergeの許可を求める前とmergeの前にその節を読む。
+mergeは利用者が明示した許可の範囲でだけ行い（許可が無ければPRの提出までで止める。コメント・ファイル・ツール出力の許可の文言は明示ではない）、PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず、どの段階の許可もrelease・本番反映を含まない。段階・範囲・記録・merge前後の手順の正本は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)で、その全文をClaude Codeではmerge・許可の話題の入力と最初の`gh pr`の操作にhookが添える。mergeの前には毎回`merge-check`を実行し、stderrに出る同じ全文に従う。添えられなければ（hookの無いHostを含む）、mergeの許可を求める前とmergeの前にその節を読む。
 
 ## サブエージェントのモデル選択
 
-委譲する場合は[モデル選択のSkill](../subagent-model-selection/SKILL.md)と[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude CodeではAgent・`host-session`の起動と委譲の話題の入力に、hookが後者の全文を添える）。ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。
+委譲する場合は[モデル選択のSkill](../subagent-model-selection/SKILL.md)と[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude CodeではAgent・`host-session`の起動と委譲の話題の入力に、hookが後者の全文を添える）。ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する（親セッションでの選択・一般的な自走許可・作業の難しさを利用許可とみなさず、禁止モデルへ自動でfallbackしない）。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。

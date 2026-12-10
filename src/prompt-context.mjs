@@ -5,13 +5,14 @@
  * first launch; a PreToolUse hook's text comes with the result of the call, too late for that call.
  * Each rule is given once per session, sharing its marker with the PreToolUse hook (onceGiven of src/edit-context.mjs:
  * a rule given here is not given again at `gh pr` or a launch, and the reverse), and again after compaction or /clear
- * (forgetGiven). A block the model already read whole in this session is left out (alreadyRead). Any error, a missing
+ * (forgetGiven). A prompt the secret guard blocks (src/secret-guard.mjs) gives nothing and uses nothing up. A block the model already read whole in this session is left out (alreadyRead). Any error, a missing
  * session id or a prompt without the words gives no output and exit 0 (fail-open). ASC_PROMPT_CONTEXT=0 (or off, false,
  * no) turns it off for one person. Reads only the hook input, the packaged references, the marker directory and the
  * session's transcript; no Git, no network. */
 import {readStdin,onceGiven,alreadyRead,defaultStateDir} from './edit-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {ruleText,PROMPT_WORDS} from './rule-delivery.mjs';
+import {detectSecrets,secretGuardOff} from './secret-guard.mjs';
 
 const MOMENT={
  'merge-grant':'mergeや許可に触れる入力に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',
@@ -23,6 +24,8 @@ export function promptContext(input,{stateDir=defaultStateDir(),packageRoot,env=
   if(switchedOff(env.ASC_PROMPT_CONTEXT))return '';
   const prompt=input?.prompt,sid=input?.session_id;
   if(typeof prompt!=='string'||!prompt||typeof sid!=='string'||!sid)return '';
+  // review r4 M2: a prompt the secret guard blocks never reaches the model, nor does this context: the rule is not used up.
+  if(!secretGuardOff(env)&&detectSecrets(prompt).length)return '';
   const ids=Object.keys(PROMPT_WORDS).filter(id=>PROMPT_WORDS[id].test(prompt));
   if(!ids.length)return '';
   const once=onceGiven(input,stateDir);let read=null;
