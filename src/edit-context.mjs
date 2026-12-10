@@ -313,7 +313,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
- const target=hookTargets(input);
+ let target=hookTargets(input);
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  // The mark of ASC work on code (WORK, below) by worktree-create, also when the call does nothing else (review M-3).
@@ -324,7 +324,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // WORK is also made by a start whose paths are not documents only (a start of docs/x.md, or the entry line given with a
  // document's first write, does not make a later read of code pay for them).
  if(target.trigger==='start'&&changesCode(target.paths,[],target.unknown)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,WORK,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}}
- if(target.trigger==='read'&&!(target.create||target.worktree||fs.existsSync(markerOf(sid,stateDir,WORK,aid))))return {output:'',section:null};
+ // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
+ // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
+ if(target.trigger==='read'&&(!(target.create||target.worktree||fs.existsSync(markerOf(sid,stateDir,WORK,aid)))||READ_SECTIONS.every(id=>fs.existsSync(markerOf(sid,stateDir,id,aid))))){
+  if(!target.texts)return {output:'',section:null};
+  target={trigger:'text',paths:[],unknown:false,texts:target.texts};
+ }
  // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
  // reading it gives no such section (fail-open), never fewer of the others.
  let authzWord=null;

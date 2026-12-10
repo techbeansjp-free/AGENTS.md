@@ -257,9 +257,32 @@ function perlInPlace(a){
  return false;
 }
 // #2179: commands that only read the files they name (the reads of code before the first change; src/edit-context.mjs
-// gives the check before a change with them). Every literal word that is not an option counts (a pattern or a line count
-// too: the caller keeps only paths of code).
+// gives the check before a change with them). The literal operands count (the caller keeps only paths of code); the value
+// of an option (READER_OPTIONS) and the search pattern of grep/rg or the program of awk (the first operand unless
+// -e/-f gives it) do not: `grep -n 'foo.mjs' README.md` reads no code (review: CodeRabbit). A word not known as an option
+// value may still count; it only gives the sections early.
 const READERS=new Set(['cat','head','tail','less','more','nl','bat','wc','diff','grep','egrep','fgrep','rg','awk']);
+// short: the letters taking a value (the rest of the word or the next word); long: the long options taking one (`=` or the
+// next word); given: the letters and long options that give the pattern or the program (the first operand is then a file).
+const GREP={short:'efABCmdD',long:new Set(['regexp','file','include','exclude','exclude-dir','exclude-from','context','after-context','before-context','max-count','devices','directories','label','binary-files','color','colour']),given:'ef',givenLong:new Set(['regexp','file']),first:true};
+const READER_OPTIONS={grep:GREP,egrep:GREP,fgrep:GREP,
+ rg:{short:'efgtTABCmMjdEr',long:new Set(['regexp','file','glob','iglob','type','type-not','type-add','type-clear','after-context','before-context','context','max-count','max-columns','threads','max-depth','encoding','replace','sort','sortr','pre','pre-glob','ignore-file','max-filesize','colors','color','context-separator','field-context-separator','field-match-separator','path-separator','engine','dfa-size-limit','regex-size-limit']),given:'ef',givenLong:new Set(['regexp','file']),first:true},
+ awk:{short:'fvF',long:new Set(['file','assign','field-separator']),given:'f',givenLong:new Set(['file']),first:true},
+ head:{short:'nc',long:new Set(['lines','bytes'])},tail:{short:'nc',long:new Set(['lines','bytes'])}};
+// The operands a reader reads (words; the caller drops the ones with an expansion).
+function readerFiles(name,args){
+ const o=READER_OPTIONS[name];
+ const files=[];let end=false,given=false;
+ for(let j=0;j<args.length;j++){
+  const v=args[j].v;
+  if(end||v==='-'||!v.startsWith('-')){if(!(name==='awk'&&/^[A-Za-z_]\w*=/.test(v)))files.push(args[j]);continue;}
+  if(v==='--'){end=true;continue;}
+  if(!o)continue;
+  if(v.startsWith('--')){const n=v.slice(2).split('=')[0];if(o.givenLong?.has(n))given=true;if(o.long.has(n)&&!v.includes('='))j++;continue;}
+  for(let i=1;i<v.length;i++){const c=v[i];if(o.short.includes(c)){if(o.given?.includes(c))given=true;if(i===v.length-1)j++;break;}}
+ }
+ return o?.first&&!given?files.slice(1):files;
+}
 // {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
 function analyse(cmd,depth){
  const writes=[],starts=[],texts=[],reads=[];
@@ -277,8 +300,14 @@ function analyse(cmd,depth){
  const lit=a=>a.expand?{v:a.v,expand:true}:a.v;
  const st=ascStart(cw);if(st)starts.push(st);
  const text=textOf(cw);if(text)texts.push(text);
- if(name==='cd')return {writes,starts,texts,reads,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
- if(READERS.has(name)){for(const a of nonOptions(args))if(!a.expand)reads.push(a.v);}
+ // cd's options (-L, -P, -e, -@, --) are not the directory; `cd -` (the previous directory) is not static (review: CodeRabbit).
+ if(name==='cd'){
+  let k=0;while(args[k]&&/^-[LPe@]+$/.test(args[k].v))k++;
+  if(args[k]?.v==='--')k++;
+  const d=args[k];
+  return {writes,starts,texts,reads,cd:!d?{v:'~',expand:true}:d.v==='-'?{v:'-',expand:true}:lit(d)};
+ }
+ if(READERS.has(name)){for(const a of readerFiles(name,args))if(!a.expand)reads.push(a.v);}
  else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
  else if(name==='sed'||name==='gsed'){
   let inPlace=false,script=false;const files=[];
@@ -287,6 +316,8 @@ function analyse(cmd,depth){
    if(a==='-i'||a==='--in-place'){inPlace=true;if(args[j+1]?.v==='')j++;continue;}
    if(/^--in-place=/.test(a)||/^-[nErsuz]*i/.test(a)){inPlace=true;continue;}
    if(a==='-e'||a==='-f'||a==='--expression'||a==='--file'){script=true;j++;continue;}
+   // A script joined to its option (-e'1,20p', -ne1p, --expression=p) or in a cluster ending with it (-ne '1p'; review: CodeRabbit).
+   if(/^--(?:expression|file)=/.test(a)||/^-[nErsuz]*[ef]/.test(a)){script=true;if(/^-[nErsuz]*[ef]$/.test(a))j++;continue;}
    if(a.startsWith('-'))continue;
    files.push(args[j]);
   }
@@ -311,6 +342,8 @@ function analyse(cmd,depth){
   if(c>=0&&args[c+1]?.expand&&/^\$(?:\{[^}]*\}|\w+|\([^)]*\))$/.test(args[c+1].v.trim()))writes.push({v:args[c+1].v,expand:true});
   else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
    for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
+   // The reads too, from the inner cwd (review: CodeRabbit; `bash -c 'cat src/a.mjs'`).
+   for(const r of inner.reads)reads.push(r.path.startsWith('/')||r.base==='.'?r.path:`${r.base}/${r.path}`);
    starts.push(...inner.starts);texts.push(...inner.texts);}
  }
  else{

@@ -267,6 +267,19 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.deepEqual(bash('cat "$D/src/a.mjs"'),{trigger:null,paths:[],unknown:false},'not static');
  assert.equal(bash('cat .agent-skill-chain/skills/asc/SKILL.md src/../.claude/x.mjs').trigger,null,'ASC and Host files');
  assert.equal(bash('cat src/a.mjs > /w/src/b.mjs').trigger,'write','a read and a write: the write');
+ // Review (CodeRabbit): a search pattern, an awk program or an option value is not a read path.
+ for(const c of ["grep -n 'foo.mjs' README.md","rg 'a.mjs'","rg -g '*.mjs' foo","grep -rn foo --include '*.mjs' docs/","awk '/x.mjs/' README.md","awk -F , -f prog.awk README.md","head -n 20 README.md"])
+  assert.equal(bash(c).trigger,null,c);
+ assert.deepEqual(bash("grep -e 'x' src/a.mjs; rg -A 3 --glob=*.md foo -- src/b.mjs; awk -v n=1 '{print}' src/c.mjs; grep -nfoo src/d.mjs").paths,['src/a.mjs','src/b.mjs','src/c.mjs','src/d.mjs'],'the files after the pattern or the program');
+ // A script joined to sed's option (-e'1,20p', --expression=) keeps the only file; in place too.
+ assert.deepEqual(bash("sed -n -e'1,20p' src/a.mjs; sed -n --expression=1p src/b.mjs; sed -ne '1p' src/c.mjs").paths,['src/a.mjs','src/b.mjs','src/c.mjs']);
+ assert.deepEqual(bash("sed -i -e's/a/b/' src/a.mjs").paths,['src/a.mjs'],'the file written in place');
+ // cd's options are not the directory (also for a write); `cd -` is not static.
+ assert.deepEqual(bash('cd -P /w/.worktrees/x-8-port && cat src/a.mjs'),{trigger:'read',paths:['.worktrees/x-8-port/src/a.mjs'],unknown:false,worktree:true});
+ assert.deepEqual(bash('cd -L -- /w/sub && echo x > a.mjs').paths,['sub/a.mjs']);
+ assert.equal(bash('cd - && cat src/a.mjs').trigger,null);
+ // The reads of bash -c, from its inner cwd.
+ assert.deepEqual(bash("cd /w/.worktrees/x-8-port && bash -c 'cd lib && cat a.mjs'").paths,['.worktrees/x-8-port/lib/a.mjs']);
  // The bench's first call: worktree-create with the read of the code to fix.
  const first=run('a',`${create}; cat src/port.mjs; ls . test*; cat package.json`);
  assert.deepEqual(first.sections,['precheck','implementation']);
@@ -303,6 +316,17 @@ test('a read of code inside ASC work gives the check before a change and the gen
  // Outside ASC work: an investigation or a review reads code and gets nothing; a document-only read gets nothing.
  assert.equal(run('e','cat src/a.mjs test/a.test.mjs').output,'');
  assert.equal(run('e',`${create}; cat README.md`).output,'','a document read');
+ // Review (CodeRabbit): a read outside ASC work, or with its sections given, keeps the writing sections of a commit or a
+ // PR in the same command (as without the read).
+ assert.deepEqual(run('t1','cat src/a.mjs && git commit -m fix').sections,['writing-brief']);
+ assert.deepEqual(run('t2','cat src/a.mjs && gh pr create --title x --body y').sections,['writing','writing-facts','writing-review']);
+ assert.match(ctx(run('t3','cat src/a.mjs && git commit -m fix').output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
+ run('t4',create);
+ assert.deepEqual(run('t4','cat src/a.mjs && git commit -m fix').sections,['precheck','implementation','writing-brief'],'inside ASC work: both');
+ run('t5',create);run('t5','cat src/a.mjs');
+ const t5=run('t5','cat src/b.mjs && git commit -m fix');
+ assert.deepEqual(t5.sections,['writing-brief'],'the read sections given: the text alone');
+ assert.match(ctx(t5.output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
  assert.deepEqual(editContext({session_id:'e',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).sections,['precheck','implementation'],'the write still gives them when no read did');
  // A subagent in a worktree gets them itself; its marker is not the main thread's (and no entry line).
  const sub=editContext({session_id:'f',agent_id:'agent-1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts);
