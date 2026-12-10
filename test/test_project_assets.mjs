@@ -877,7 +877,7 @@ test('the embedded ASC entry generator v1 rebases references, keeps fragments an
  for(const form of ['[id]: references/x.md','[t](<references/x y.md>)','[t](references/x.md "title")','<a href="references/x.md">x</a>'])assert.equal(embeddedAscEntryV1(Buffer.from(input+form+'\n')),null,form);
  assert.throws(()=>embeddedAscEntryV1(Buffer.from(input+'[e](../../../../outside.md)\n')),/leaves the distribution/);
 });
-test('the shipped ASC Skill embeds with every rebased reference resolving in an installed project',t=>{
+test('generator v1 (proven only) on the shipped ASC Skill: every rebased reference resolves in an installed project',t=>{
  const f=fixture(t);projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
  const text=embeddedAscEntryV1(fs.readFileSync(path.join(f.work,ascCopy))).toString();
  const targets=[...text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...text.matchAll(/`(\.\.\/[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));

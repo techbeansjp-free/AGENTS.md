@@ -174,8 +174,8 @@ export function embeddedAscEntryV1(projectCopy){
 // (null or the same exception), so the relay fallback does not change with the generator.
 // Rollout (#2234, two stages): stage 1 proves v2 while still writing v1; stage 2 writes v2 and keeps v1 for proof. Once
 // a release proves v2, its text is fixed: changing it needs another proving release first.
-// Stage 2 shipped in v0.5.384 and was reverted after a bench regression: this release writes v1 again and keeps v2
-// proven only, so entries v0.5.384 wrote update back to v1.
+// Stage 2 shipped in v0.5.384 and was reverted after a bench regression (v0.5.385 wrote v1 again). v2 is no longer
+// written and stays proven only, so entries v0.5.384 wrote are updated to the form this release writes.
 export function embeddedAscEntryV2(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
@@ -187,8 +187,8 @@ export function embeddedAscEntryV2(projectCopy){
 // v2's example path (references/workspace.md) and its unresolved CLI path (`../../bin/asc.mjs`) went with the parent
 // reading at the repo root before `worktree-create` in 10/10 bench trials (v0.5.384; 0/10 with v1), so v3 states the base
 // without an example and gives the CLI's path from the project root once.
-// Rollout: v3 follows the same two stages as v2 (prove it in one release, write it in a later one); its text is fixed
-// once a release proves it. v2 stays proven because v0.5.384 wrote it.
+// Rollout: v3 follows the same two stages as v2. Stage 1 (v0.5.387) proved it while writing v1; stage 2 (this release)
+// writes it. Its text is fixed once a release proves it. v2 stays proven because v0.5.384 wrote it.
 export function embeddedAscEntryV3(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
