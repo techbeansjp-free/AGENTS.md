@@ -5,7 +5,7 @@ import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
-import {skillFile} from './guidance-section.mjs';
+import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -260,11 +260,15 @@ export function verdictLine(r,jsonFile){
 // and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
 // output directory each run. #2179: the model hint of host-session.md 一括実行, here before the first launch (a reviewer
 // opus found a decimal-percent rounding bug 3/3 that sonnet found 0/3).
-export function reviewLaunch(worktree,base){
- const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir "$(mktemp -d)/review"`;
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは次の順に行う。`+
-  `(1) 依頼fileを書き、\`host-session claude ${args} --model <変更ごとに選んだモデル>\`を実行してoutput-dirのresult.txtを読む（\`--model\`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は\`--timeout-ms\`で指定し、外部の\`timeout\`で包まない。\`--output-dir\`は実行ごとにまだ無いpath）。`+
-  '(2) status.jsonのfailure.causeがunsupported-versionかauthenticationのときだけ、`--model`を除いた同じ引数の`host-session claude-subagent`（新しい`--output-dir`）で依頼を用意する。サブエージェントasc-independent-reviewerは、この用意より前に起動しない。'+
-  '(3) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`、`model`は(1)で選んだモデルをAgentツールが受ける名前で）、promptには用意の出力の`request`のpathを一字も変えずに書く（`/tmp`と`/private/tmp`のような別名や自作の依頼fileでは`--complete`が照合できない）。'+
-  '(4) 終わったら`host-session claude-subagent --complete <output-dir> --agent-id <agentId>`で記録する（照合できない結果は採用しない）。';
+// #2179 (v0.5.383): with the subagent steps here, 3/3 trials prepared or tried route 2 before route 1 and then switched
+// (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
+// `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
+// steps are in the failure.action of the two causes that allow it (host-session.mjs).
+// The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
+export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
+ const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
+  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
+  '（出力の最後の行にも結果とstatus.jsonのpathが出る。`--model`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
+  '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }

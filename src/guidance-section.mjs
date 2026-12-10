@@ -182,6 +182,15 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
  }
  return path.join(root,relative);
 }
+// #2179: the ASC CLI as the project runs it: its .agent-skill-chain/bin/asc.mjs launcher when the package is that
+// project's managed runtime, else the package's bin/asc-v05.mjs (nextCommand and the risk-check review step name the same).
+export function ascCli(packageRoot=defaultPackageRoot()){
+ const root=path.resolve(packageRoot),launcher=path.join(path.dirname(root),'bin','asc.mjs');
+ return path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'&&fs.existsSync(launcher)?launcher:path.join(root,'bin','asc-v05.mjs');
+}
+// One argument of a shown command. POSIX shells expand $ and ` inside double quotes (a path or ref may hold them):
+// single quotes there, none for a plain word; Windows: double quotes.
+export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
 // {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
 // already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of

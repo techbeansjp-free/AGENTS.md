@@ -20,7 +20,7 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
 
 `--name`には接頭辞を付けない名前を渡す。`自動: `・`済: `はCLIが付ける。先頭に付けて渡しても重複しないよう取り除き、残りが空ならエラーにする。
 
-依頼ファイルに元要求・対象・契約・レビュー手順を含める。出力先の親directoryは事前に用意し、実行ごとに未作成のdirectoryを指定する（例：`--output-dir "$(mktemp -d)/review"`。固定の`/tmp/...`を使い回すと、前の実行の残りで`EEXIST`になる）。既存directoryは上書きしない。`claude`・`codex`では`--model`を省かない。待機の上限は`--timeout-ms`で指定し、`timeout`コマンドで包まない（macOSには無い）。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
+依頼ファイルに元要求・対象・契約・レビュー手順を含める。`--output-dir`を省けば、ASCが実行ごとに新しいdirectoryを一時領域に作る。指定するなら実行ごとに未作成のdirectoryにし（例：`D=$(mktemp -d)/review`を変数に残して`--output-dir "$D"`。固定の`/tmp/...`を使い回すと`EEXIST`になる）、既存directoryは上書きしない。出力の最後の行（stderr）に状態と`result.txt`・`status.json`のpathが出る。共有の一時領域を探して別の実行の結果を読まない。`claude`・`codex`では`--model`を省かない。待機の上限は`--timeout-ms`で指定し、`timeout`コマンドで包まない（macOSには無い）。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
 
 CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設定で付ける。Claude Codeは対象worktreeを起動先にして`--restricted --tools Read,Glob,Grep`等で限り、Codexは実行ごとに生成したpermissions profileで限る。起動先・制限の仕組み、対象HEADの検査、起動前に止まる条件は[Hostごとの起動](host-session-details.md#hostごとの起動)にある。managed設定・managed hookのある環境、Bashが必要なレビュー、対象が主要checkoutそのもの、認証を設定fileに頼る環境では、起動の前にそこを読む。未commit差分もレビュー対象に含める場合は、その内容と検証対象の一致を依頼側で維持する。
 
