@@ -765,6 +765,9 @@ test('claude-subagent --complete: a finished subagent without its transcript is 
  for(const part of [/やり直さない/,/--no-session-persistence/,/経路1（host-session claude）/,/未完了のまま止めてmergeせず/,/書き写した結果で完了にしない/,/確かめられず/,/移動・削除/,/保存する起動なら、新しい--output-dirで用意からやり直す/])assert.match(done.failure.action,part);
  // The CLI cannot see the parent's setting (the transcript may have been moved, as here): the error says likely, not certain.
  assert.match(done.error,/likely the parent session does not save session records, or the transcript was moved or deleted/);
+ // The table of what the user does says the same as the action.
+ const row=fs.readFileSync(new URL('../skills/asc/references/host-session-details.md',import.meta.url),'utf8').split('\n').find(line=>line.includes('`subagent-record-not-saved`'));
+ for(const part of [/--no-session-persistence/,/確かめられず/,/移動・削除/,/書き写した結果で代えない/,/やり直さない/,/経路の1/,/未完了のまま止めてmergeせず/,/保存する起動なら、新しい出力先で用意からやり直す/])assert.match(row??'',part);
  assert.equal(fs.existsSync(path.join(f.options.outputDir,'result.txt')),false);
 });
 for(const [mode,options] of [['an unfinished subagent',{finished:false}],['another agent type',{agentType:'general-purpose'}]])test(`claude-subagent --complete: ${mode} without its transcript keeps the subagent-record cause`,async t=>{
