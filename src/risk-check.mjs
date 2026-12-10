@@ -258,12 +258,13 @@ export function verdictLine(r,jsonFile){
 // The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
 // shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
 // and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
-// output directory each run.
+// output directory each run. #2179: the model hint of host-session.md 一括実行, here before the first launch (a reviewer
+// opus found a decimal-percent rounding bug 3/3 that sonnet found 0/3).
 export function reviewLaunch(worktree,base){
  const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir "$(mktemp -d)/review"`;
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは次の順に行う。`+
-  `(1) 依頼fileを書き、\`host-session claude ${args} --model <変更ごとに選んだモデル>\`を実行してoutput-dirのresult.txtを読む（\`--model\`は必須。待機の上限は\`--timeout-ms\`で指定し、外部の\`timeout\`で包まない。\`--output-dir\`は実行ごとにまだ無いpath）。`+
+  `(1) 依頼fileを書き、\`host-session claude ${args} --model <変更ごとに選んだモデル>\`を実行してoutput-dirのresult.txtを読む（\`--model\`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は\`--timeout-ms\`で指定し、外部の\`timeout\`で包まない。\`--output-dir\`は実行ごとにまだ無いpath）。`+
   '(2) status.jsonのfailure.causeがunsupported-versionかauthenticationのときだけ、`--model`を除いた同じ引数の`host-session claude-subagent`（新しい`--output-dir`）で依頼を用意する。サブエージェントasc-independent-reviewerは、この用意より前に起動しない。'+
-  '(3) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`）、promptには用意の出力の`request`のpathを一字も変えずに書く（`/tmp`と`/private/tmp`のような別名や自作の依頼fileでは`--complete`が照合できない）。'+
+  '(3) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`、`model`は(1)で選んだモデルをAgentツールが受ける名前で）、promptには用意の出力の`request`のpathを一字も変えずに書く（`/tmp`と`/private/tmp`のような別名や自作の依頼fileでは`--complete`が照合できない）。'+
   '(4) 終わったら`host-session claude-subagent --complete <output-dir> --agent-id <agentId>`で記録する（照合できない結果は採用しない）。';
 }
