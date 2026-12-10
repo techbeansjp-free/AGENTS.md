@@ -1147,7 +1147,8 @@ test('output directory: a missing parent is created, an existing directory (even
  await assert.rejects(runHostSession({...options,outputDir:empty}),/EEXIST: the output directory already exists: .+ Omit --output-dir/);
  assert.deepEqual(fs.readdirSync(empty),[]);
  fs.writeFileSync(path.join(root,'file'),'x');
- await assert.rejects(runHostSession({...options,outputDir:path.join(root,'file','review')}),/EEXIST|ENOTDIR/);
+ await assert.rejects(runHostSession({...options,outputDir:path.join(root,'file','review')}),/^Error: The parent of --output-dir is not a directory: .+file\. Omit --output-dir/);
+ await assert.rejects(runHostSession({...options,outputDir:path.join(root,'file','deeper','review')}),/^Error: The parent of --output-dir is not a directory: /);
  assert.equal(fs.readFileSync(path.join(root,'file'),'utf8'),'x');
  assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),calls,'Nothing is launched');
 });

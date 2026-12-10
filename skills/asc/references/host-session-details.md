@@ -48,7 +48,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/wo
 サブエージェントが終わったら、Agentツールが返した`agentId`で完了処理を行う。親は応答を書き写さない。
 
 ```sh
-node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete /absolute/new-review-result --agent-id <agentId>
+node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete <用意の出力先（status.jsonのoutputDir）> --agent-id <agentId>
 ```
 
 CLIはClaude Codeが残すサブエージェントの記録（設定directoryの`projects/`の下の`subagents/agent-<agentId>.jsonl`）を読み、記録が`asc-independent-reviewer`のもので、準備の後に始まり、確かめたproject rootのセッションで動き、この`request.md`を読み、Read・Glob・Grepだけを使って終わっていることを照合する。照合できればその最後の応答を`result.txt`に写し、判定とhashを`review`に記録し、HEAD・差分のsha256・定義を確かめ直して`completed`を記録する。再確認も、準備のときに`--diff-base`の代わりに`--previous-review`を付ければ同じ手順で行える。記録が見つからない・照合できない場合は`failed`（`subagent-record`）で、`result.txt`を作らない。HEADか差分が変わっていれば`failed`（`target-changed`）とする。`failed`の結果は採用しない。記録の読取りはこの照合のためだけに行い、記録を編集しない。

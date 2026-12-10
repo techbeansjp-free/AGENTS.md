@@ -715,7 +715,9 @@ export async function runHostSession(options){
  if(options.outputDir===undefined)options={...options,outputDir:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review')};
  // #2179: a missing parent is created (a parent stopped with ENOENT before launch); the directory itself must still be
  // new, so an existing one (even empty) is refused and nothing is overwritten.
- fs.mkdirSync(path.dirname(path.resolve(options.outputDir)),{recursive:true,mode:0o700});
+ const parent=path.dirname(path.resolve(options.outputDir));
+ try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
+ catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw Error(`The parent of --output-dir is not a directory: ${parent}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause:error});}
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
  catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Omit --output-dir to let ASC create a new directory for this run, or give a path that does not exist yet`,{cause:error});}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
@@ -806,7 +808,7 @@ export async function runHostSession(options){
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
-  if(previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
+  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
  return state;
 }
