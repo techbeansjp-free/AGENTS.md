@@ -99,8 +99,11 @@ function release(target) {
   if (!state.keep) removeCreated(state.root, target);
 }
 // tokenを書いたfileは--keepでも必ず消す（残さない）。
+// 全て消せたらtrue。消せなければ（--keepで設定directoryが残ると）tokenが残るので、呼出し元が試行の失敗として記録する。
 function removeCredFiles(only = null) {
-  for (const f of only ? [only] : [...state.credFiles]) { try { fs.rmSync(f, {force: true}); state.credFiles.delete(f); } catch (e) { process.stderr.write(`認証fileの削除に失敗: ${e.code ?? 'error'}\n`); } }
+  let ok = true;
+  for (const f of only ? [only] : [...state.credFiles]) { try { fs.rmSync(f, {force: true}); state.credFiles.delete(f); } catch (e) { ok = false; process.stderr.write(`認証fileの削除に失敗: ${e.code ?? 'error'}\n`); } }
+  return ok;
 }
 function cleanupAll() {
   removeCredFiles();
@@ -122,7 +125,7 @@ function onSignal(signal) {
   for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
   state.ledgers.clear();
   cleanupAll();
-  process.exit(signal === 'SIGINT' ? 130 : 143);
+  process.exit(signal === 'SIGINT' ? 130 : signal === 'SIGHUP' ? 129 : 143);
 }
 
 function initRepo(dir, message) {
@@ -289,14 +292,14 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
       // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
-      removeCredFiles(credFile);
+      if (!removeCredFiles(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
       release(tmpDir);
       if (configDir) release(configDir);
     }
   } catch (e) {
     r.harnessError = String(e?.message ?? e).slice(0, 500);
   } finally {
-    removeCredFiles(credFile);
+    if (!removeCredFiles(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
@@ -390,6 +393,9 @@ async function main() {
   const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
+  process.once('SIGHUP', onSignal);
+  // 捕まえていない例外などの終了経路でも、tokenを書いたfileは残さない（同期処理だけ）。
+  process.on('exit', () => { removeCredFiles(); });
   const masks = [[fs.realpathSync(root), '<root>'], [root, '<root>'], [os.homedir(), '<home>']];
   try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
   if (state.userTmp) masks.push([state.userTmp, '<usertmp>'], [userTmp.replace(/\/$/, ''), '<usertmp>']);

@@ -999,6 +999,49 @@ console.error('LEAK ' + j.claudeAiOauth.accessToken);
   }
 });
 
+for (const [signal, code] of [['SIGINT', 130], ['SIGHUP', 129], ['SIGTERM', 143]]) {
+  test(`run.mjs --isolated-config --keep: ${signal}で終わっても、tokenを書いた認証fileを消し、作業領域にtokenを残さない（#2179）`, {timeout: 120000}, async () => {
+    const d = tempDir('bench-sig-cred-');
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp');
+    fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+    const token = 'sk-ant-oat01-' + 'Qx9'.repeat(12);
+    // 偽のclaude：認証fileを読めたことを出して待ち続ける。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const f = require('path').join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
+console.log('CRED ' + require('fs').readFileSync(f, 'utf8').includes(process.env.CLAUDE_CODE_OAUTH_TOKEN));
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+    const p = spawn(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--keep', '--timeout-sec', '100'], {env, stdio: ['ignore', 'pipe', 'pipe']});
+    let stderr = '';
+    p.stderr.on('data', c => { stderr += c; });
+    const exited = new Promise(res => p.on('close', c => res(c)));
+    try {
+      let root = null, ready = false;
+      for (let i = 0; i < 900 && !ready; i++) {
+        root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+        const cred = id => root && path.join(root, id, 'config', '.credentials.json');
+        ready = !!root && ['T1-1', 'T1-2'].every(id => fs.existsSync(cred(id)) && fs.existsSync(path.join(root, id, 'trace.jsonl')) && fs.statSync(path.join(root, id, 'trace.jsonl')).size > 0);
+        if (!ready) await sleep(100);
+      }
+      assert.ok(ready, `認証fileが置かれない: ${stderr}`);
+      p.kill(signal);
+      assert.equal(await exited, code);
+      for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), `認証fileを消す: ${id}`);
+      const walk = q => fs.readdirSync(q, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(q, e.name)) : [path.join(q, e.name)]);
+      for (const f of walk(root)) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
+      fs.rmSync(root, {recursive: true, force: true});
+    } finally {
+      if (p.exitCode === null && p.signalCode === null) {
+        p.kill('SIGINT');
+        if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
+      }
+      fs.rmSync(d, {recursive: true, force: true});
+    }
+  });
+}
+
 test('run.mjs: 試行が一時領域へ新しい名前を作り既存の名前を上書きすると、tmpCreatedとtmpWarningsに入る（#2179）', {timeout: 120000}, () => {
   const d = tempDir('bench-tmpwrite-');
   try {
