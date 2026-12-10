@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,ascCli,shellArg,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -67,10 +67,7 @@ export function startGuidance(paths,{env=process.env}={}){
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
 export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform}={}){
- const root=path.resolve(packageRoot),launcher=path.join(path.dirname(root),'bin','asc.mjs');
- const cli=path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'&&fs.existsSync(launcher)?launcher:path.join(root,'bin','asc-v05.mjs');
- // POSIX shells expand $ and ` inside double quotes (a ref may hold them): single quotes there; Windows as quotePath.
- const q=x=>platform==='win32'?quotePath(x,platform):/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
+ const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  return `commit後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`;
 }
 function describeProject({repo,gitManaged},paths){

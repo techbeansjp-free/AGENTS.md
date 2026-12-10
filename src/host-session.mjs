@@ -15,6 +15,13 @@ import {previousReviews,recheckSection,verdictSection,reviewRecord,completeRevie
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
+// #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
+const HOST_SESSION_USAGE={
+ claude:'Usage: host-session claude <worktree> --name <name> --model <model> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
+};
+const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
  // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
  if(args[0]==='claude-subagent'&&args[1]==='--complete'){
@@ -31,18 +38,21 @@ export function sessionOptions(args){
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
   if(args[i]==='--previous-review'&&args[i+1]!==undefined){options.previousReviews.push(args[++i]);continue;}
   const key=names[args[i]];
-  if(!key||args[i+1]===undefined||seen.has(key))throw Error('Invalid or duplicate host-session option');
+  // #2179: a parent passed the request text as --prompt; the error names the argument and the form that works.
+  if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${usage(options.host)}`);
+  if(args[i+1]===undefined||seen.has(key))throw Error(`Invalid or duplicate host-session option ${args[i]}: give it once, with a value. ${usage(options.host)}`);
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
+ for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
  if(options.renameModel!==undefined&&(options.host!=='claude'||!options.renameModel.trim()))throw Error('rename-model requires Claude and a model');
  // The subagent is started by the parent Claude Code session, so options of a launched Host do not apply.
  if(subagent&&(options.ephemeral||['executable','timeout','model'].some(key=>seen.has(key))))throw Error('claude-subagent takes no executable, model, timeout or ephemeral option; the parent session starts the subagent');
+ if(options.outputDir!==undefined&&!options.outputDir.trim())throw Error('Missing host-session outputDir: omit --output-dir to let ASC create a new directory');
  if(options.diffBase!==undefined&&(!options.diffBase.trim()||options.diffBase.startsWith('-')))throw Error('Invalid diff-base');
  if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
@@ -455,12 +465,14 @@ export function claudeMissingOptions(helpText,ephemeral){
  * from the error, stderr and an error result of the Host (never a model's normal response), and the patterns name
  * known messages rather than any word such as "timeout".
  */
+// #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
- {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file> --output-dir <新しいdirectory>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけasc-independent-reviewerを起動し、promptには出力のrequestのpathを一字も変えずに書き、終わったら--complete <output-dir> --agent-id <agentId>で記録する）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
+ {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
+ {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
+ {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。'+ROUTE2+'にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
  // #2179: before subagent-record. Claude Code with session persistence off (claude -p --no-session-persistence) still
  // writes the subagent's meta.json but not its transcript, so a new --output-dir fails the same way in this session.
@@ -582,6 +594,20 @@ const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session
 // subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete. The
 // model: in the #2179 bench 5 of 6 parents chose opus for route 1, whose authentication failure moved them here, and every
 // subagent ran the parent model (sonnet): the definition fixes no model, so the Agent call names it.
+/**
+ * #2179: the last line of the CLI output (stderr, after the JSON): the state and the files to read next, so that a parent
+ * piping the output through `tail` keeps them (one parent lost the output directory and read another run's result).
+ */
+export function hostSessionSummary(state){
+ const value=text=>/\s/.test(text)?JSON.stringify(text):text,dir=state.outputDir,parts=[`ASC host-session: ${state.status}`];
+ const verdict=state.review?.verdict;
+ if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
+ if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
+ if(state.failure)parts.push(`cause=${state.failure.cause}`);
+ if(state.authorizationRemediation)parts.push('authorization-rules=status.json#authorizationRemediation');
+ parts.push(`status=${value(path.join(dir,'status.json'))}`);
+ return parts.join(' ');
+}
 export function preparedNextStep(state,cli=CLI){
  return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
 }
@@ -652,7 +678,9 @@ export async function runHostSession(options){
  // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
  const headNote=host==='codex'?'Use absolute paths (or git -C targetDirectory). Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.':'Use absolute paths. Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote} Do not modify files or use external write tools.`;
- const prompt=fs.readFileSync(options.promptFile,'utf8');if(!prompt.trim())throw Error('Empty session prompt');
+ const prompt=fs.readFileSync(options.promptFile,'utf8');
+ // #2179: a parent passed the null device (an empty request) as the request file.
+ if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
  // These checks, like diff errors, stop before any output.
  const previousDirs=options.previousReviews??[];
@@ -680,6 +708,8 @@ export async function runHostSession(options){
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
+ // #2179: without --output-dir, a new directory of this run (a parent read another trial's result from a shared area).
+ if(options.outputDir===undefined)options={...options,outputDir:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review')};
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
  catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Give a new path that does not exist yet for every run, for example --output-dir "$(mktemp -d)/review"`,{cause:error});}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));

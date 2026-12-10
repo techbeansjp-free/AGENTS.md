@@ -161,6 +161,33 @@ test('CLI validates input before launching and handles missing executable',async
  assert.equal(invalid.status,1);assert.match(invalid.stderr,/Invalid/);
  const help=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','--help'],{encoding:'utf8'});assert.equal(help.status,0);assert.match(help.stdout,/ephemeral/);
 });
+// #2179: parents passed the request as --prompt, an empty file (/dev/null), and lost an inline $(mktemp -d)/review behind `| tail`.
+test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
+ assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m','--prompt','review this']),/Invalid host-session option "--prompt": write the request to a file and pass --prompt-file <file>\. Usage: host-session claude <worktree>/);
+ assert.throws(()=>sessionOptions(['claude','.','--name','n','--name','m']),/duplicate host-session option --name/);
+ assert.throws(()=>sessionOptions(['claude-subagent','.','--prompt','x']),/Usage: host-session claude-subagent <worktree> .*\(no --model\)/,'the usage of the host given');
+ assert.equal(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p']).outputDir,undefined);
+ const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
+ await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
+ fs.writeFileSync(options.promptFile,'review\n');
+ const tmp=tempDir('asc-session-tmp-');t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const q=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+ const run=pipe=>spawnSync('/bin/sh',['-c',`${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)} ${pipe}`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
+ const last=run('2>&1 | tail -1').stdout.trim();
+ const m=/^ASC host-session: completed result=(\S+) status=(\S+)$/.exec(last);assert(m,last);
+ assert.equal(fs.readFileSync(m[1],'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(m[2],'utf8')).status,'completed');
+ assert(fs.realpathSync(m[1]).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
+ const other=run('2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+ // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
+ for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
+  const own=tempDir('asc-session-pipe-');t.after(()=>fs.rmSync(own,{recursive:true,force:true}));
+  const redirect=pipe.startsWith('2>&1')?' 2>&1':'',reader=pipe.replace(/^2>&1 /,'');
+  const out=spawnSync('/bin/sh',['-c',`{ ${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)}${redirect}; echo "exit=$?" >&3; } 3>&2 ${reader}`],{encoding:'utf8',env:{...process.env,TMPDIR:own}});
+  assert.match(out.stderr,/exit=0\n?$/,pipe+': '+out.stderr);
+  const dirs=fs.readdirSync(own).map(d=>path.join(own,d,'review','status.json')).filter(s=>fs.existsSync(s));
+  assert.equal(dirs.length,1,pipe);assert.equal(JSON.parse(fs.readFileSync(dirs[0],'utf8')).status,'completed',pipe);
+ }
+});
 
 test('claude: the rename sends /rename and records whether a model was called; an error result fails only the naming',async t=>{
  const local=fixture(t,'claude','rename-local');const done=await runHostSession(local.options);
@@ -501,6 +528,7 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  const {options}=fixture(t,'claude',mode);const result=await runHostSession(options);
  assert.equal(result.status,'failed');assert.equal(result.error,error);
  assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
+ assert.match(result.failure.action,/host-session claude-subagent <同じtarget>.*run_in_backgroundがあればfalse.*--complete <output-dir> --agent-id <agentId>/,'#2179: the route 2 steps come with the causes that allow it');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
@@ -672,6 +700,10 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  const done=JSON.parse(out.stdout);assert.equal(done.status,'completed');assert.equal(Object.keys(done).at(-1),'authorizationRemediation');
  assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
  assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
+ // #2179: the summary is the last line (stderr); the rules come again right before it.
+ const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
+ const rule=done.authorizationRemediation.trimEnd().split('\n');
+ assert.deepEqual(errLines.slice(-1-rule.length,-1),rule,'the rules end on the line right before the summary');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
