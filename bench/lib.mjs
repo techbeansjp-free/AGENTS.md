@@ -346,6 +346,36 @@ export function loadWarnings(load) {
   return over.length ? [`警告：負荷（1分平均の${over.map(([k, v]) => `${k}${v.toFixed(1)}`).join('・')}）がCPU数${cpus}を超えたため、時間（実時間）の比較は当てにならない。API時間で比べる。`] : [];
 }
 
+// #2179 --isolated-configの試行の設定directoryへ置く保存済みログイン（<設定directory>/.credentials.json）。親のClaude Codeは
+// CLAUDE_CODE_OAUTH_TOKENをBashの子processへ渡さないため、環境変数だけでは試行の中のhost-session claudeが認証できない（Not logged in）。
+// 利用者がログイン済みの環境で経路1が通るのと同じく、子がファイルから認証できるようにする。tokenが無ければnull。値は返すだけで記録しない。
+export function isolatedCredentials(env) {
+  const token = env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (typeof token !== 'string' || !token) return null;
+  return JSON.stringify({claudeAiOauth: {accessToken: token, refreshToken: null, expiresAt: null, scopes: ['user:inference'], subscriptionType: null}});
+}
+
+// tokenを書いた認証fileの登録と削除（#2179）。fileは--keepでも必ず消す。
+// removeAll：登録した全てを消す。removeOne：1試行のfileだけを消す（置く前の失敗でfがnullなら何も消さない。並列の他の試行のfileを消さない）。
+// どちらも全て消せたらtrue。消せなければ呼出し元が試行の失敗として記録する。exitHook(proc)は、process終了時（捕まえていない例外を含む）に全てを消す（同期処理だけ）。
+export function credFileRegistry(onError = () => {}) {
+  const files = new Set();
+  const rm = list => {
+    let ok = true;
+    for (const f of list) { try { fs.rmSync(f, {force: true}); files.delete(f); } catch (e) { ok = false; onError(e); } }
+    return ok;
+  };
+  return {
+    add: f => { files.add(f); },
+    has: f => files.has(f),
+    removeAll: () => rm([...files]),
+    // 消せずに残っているfile（呼出し元が失敗の記録に使う。tokenの値ではなくpathだけ）。
+    remaining: () => [...files],
+    removeOne: f => (f ? rm([f]) : true),
+    exitHook: proc => { proc.on('exit', () => { rm([...files]); }); },
+  };
+}
+
 // 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
 export function secretMasks(env) {
   return Object.entries(trialEnv(env)).filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD/.test(k) && String(v).length >= 8).map(([, v]) => [String(v), '<redacted>']);
