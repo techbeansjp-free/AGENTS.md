@@ -189,6 +189,8 @@ export function embeddedAscEntryV2(projectCopy){
 // without an example and gives the CLI's path from the project root once.
 // Rollout: v3 follows the same two stages as v2 (prove it in one release, write it in a later one); its text is fixed
 // once a release proves it. v2 stays proven because v0.5.384 wrote it.
+// Stage 2 shipped in v0.5.388 and was reverted: it showed no measurable cost benefit over v1 and a lower T2 quality, so
+// this release writes v1 again and keeps v3 (and v2) proven only, so entries v0.5.388 wrote update back to v1.
 export function embeddedAscEntryV3(projectCopy){
  if(embeddedAscEntryV1(projectCopy)===null)return null;
  const text=projectCopy.toString(),frontmatter=skillFrontmatter(projectCopy,'asc');
