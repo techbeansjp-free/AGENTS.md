@@ -305,9 +305,20 @@ test('a read of code inside ASC work gives the check before a change and the gen
  // A start of code gives them itself (its result comes before the first write); the read after it adds nothing.
  assert.deepEqual(run('d','node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs').sections,['precheck','implementation']);
  assert.equal(run('d','cat src/a.mjs').output,'','given once');
- // After a compaction (forgetGiven) the start's mark is gone too; a read in a worktree still counts (below).
+ // After a compaction (forgetGiven) the sections come again with the next read: the mark of the work stays (review M-2).
  forgetGiven('d',{stateDir:opts.stateDir});
- assert.equal(run('d','cat src/a.mjs').output,'','no mark after the compaction, not in a worktree');
+ assert.deepEqual(run('d','cat src/a.mjs').sections,['precheck','implementation'],'the mark of a start of code stays after the compaction');
+ run('d2',create);forgetGiven('d2',{stateDir:opts.stateDir});
+ assert.deepEqual(run('d2','cat src/a.mjs').sections,['precheck','implementation'],'so does the mark of worktree-create');
+ // Review M-1: a start of documents only before it: a read of code in the worktree (or after worktree-create) gives
+ // nothing; a later start of code does.
+ run('w1',create);run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path v05/USAGE.md');
+ assert.equal(run('w1','cd /w/.worktrees/x-8-port && cat src/edit-context.mjs').output,'','a document-only task in a worktree');
+ assert.equal(editContext({session_id:'w1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/a.mjs'}},opts).output,'','cwd in the worktree');
+ assert.deepEqual(run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path src/a.mjs').sections,['precheck','implementation'],'a start of code after it');
+ // A read-only subagent (agent_type Explore, Plan) in a worktree gets nothing; another subagent does.
+ for(const agent_type of ['Explore','Plan'])assert.equal(editContext({session_id:'x',agent_id:'ro-'+agent_type,agent_type,cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output,'',agent_type);
+ assert.deepEqual(editContext({session_id:'x',agent_id:'impl',agent_type:'general-purpose',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','implementation']);
  editContext({session_id:'d3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/x.md'}},opts);
  assert.equal(run('d3','cat src/a.mjs').output,'','after the first write of a document');
  // A directory, no path or a variable cd: not read code here (the write gives them, as before).
@@ -322,7 +333,9 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.deepEqual(run('t2','cat src/a.mjs && gh pr create --title x --body y').sections,['writing','writing-facts','writing-review']);
  assert.match(ctx(run('t3','cat src/a.mjs && git commit -m fix').output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
  run('t4',create);
- assert.deepEqual(run('t4','cat src/a.mjs && git commit -m fix').sections,['precheck','implementation','writing-brief'],'inside ASC work: both');
+ const t4=run('t4','cat src/a.mjs && git commit -m fix');
+ assert.deepEqual(t4.sections,['precheck','implementation','writing-brief'],'inside ASC work: both');
+ assert.match(ctx(t4.output).additionalContext,/^ASCの案内（Bashで読んだコード src\/a\.mjs を変える前に読む節と、commit messageを書く操作に当てはまる節/,'the header names both');
  run('t5',create);run('t5','cat src/a.mjs');
  const t5=run('t5','cat src/b.mjs && git commit -m fix');
  assert.deepEqual(t5.sections,['writing-brief'],'the read sections given: the text alone');

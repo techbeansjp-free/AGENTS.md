@@ -263,8 +263,8 @@ function perlInPlace(a){
 // value may still count; it only gives the sections early.
 const READERS=new Set(['cat','head','tail','less','more','nl','bat','wc','diff','grep','egrep','fgrep','rg','awk']);
 // short: the letters taking a value (the rest of the word or the next word); long: the long options taking one (`=` or the
-// next word); given: the letters and long options that give the pattern or the program (the first operand is then a file).
-const GREP={short:'efABCmdD',long:new Set(['regexp','file','include','exclude','exclude-dir','exclude-from','context','after-context','before-context','max-count','devices','directories','label','binary-files','color','colour']),given:'ef',givenLong:new Set(['regexp','file']),first:true};
+// next word; not grep's --color, whose value is optional); given: the letters and long options that give the pattern or the program (the first operand is then a file).
+const GREP={short:'efABCmdD',long:new Set(['regexp','file','include','exclude','exclude-dir','exclude-from','context','after-context','before-context','max-count','devices','directories','label','binary-files']),given:'ef',givenLong:new Set(['regexp','file']),first:true};
 const READER_OPTIONS={grep:GREP,egrep:GREP,fgrep:GREP,
  rg:{short:'efgtTABCmMjdEr',long:new Set(['regexp','file','glob','iglob','type','type-not','type-add','type-clear','after-context','before-context','context','max-count','max-columns','threads','max-depth','encoding','replace','sort','sortr','pre','pre-glob','ignore-file','max-filesize','colors','color','context-separator','field-context-separator','field-match-separator','path-separator','engine','dfa-size-limit','regex-size-limit']),given:'ef',givenLong:new Set(['regexp','file']),first:true},
  awk:{short:'fvF',long:new Set(['file','assign','field-separator']),given:'f',givenLong:new Set(['file']),first:true},
