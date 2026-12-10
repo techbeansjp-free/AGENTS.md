@@ -1,7 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch} from '../src/risk-check.mjs';
+import {nextCommand} from '../src/worktree-execution.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -275,17 +276,30 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.equal(riskCheck(r.dir,'main').review,undefined);
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
- assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model <変更ごとに選んだモデル>`/);
- assert.match(o.review,/--timeout-ms/);assert.match(o.review,/この用意より前に起動しない/);
+ // #2179 (v0.5.383): route 1 alone, as one command that keeps the output directory and reads the result.
+ assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review" && cat "\$D\/review\/result\.txt"`/);
+ assert.match(o.review,/--timeout-ms/);
  assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
- assert.match(o.review,/\(3\) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`、`model`は\(1\)で選んだモデルをAgentツールが受ける名前で）/,'the subagent route keeps the chosen model');
- assert.match(o.review,/`request`のpathを一字も変えずに書く/);assert.match(o.review,/--complete <output-dir> --agent-id <agentId>/);
- assert(o.review.indexOf('host-session claude-subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');
- assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/`run_in_background`があれば`false`/);
+ assert.match(o.review,/`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う/);
+ assert.doesNotMatch(o.review,/--complete|Agentツール/,'the route 2 steps come with the failure that allows it');
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
 }));
-
+// #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
+// (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
+test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
+ const base=tempDir('asc-review-launch-');
+ try{
+  const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
+  fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
+  const wt='/p/a b$(id)',ref="x`y`'z";
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/^commit後: node (.+) risk-check (.+) --base (.+)$/);assert(head);
+  const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
+  assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
+  assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");
+  assert(reviewLaunch(wt,'main',{packageRoot:managed,platform:'win32'}).includes(' --diff-base "main" '),'Windows: double quotes');
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
+});
 // #2179 Walk Test: a dirty tree was refused without the file names, and the refusal ended the output (files [], no
 // authorization rules, no review line), so resumed Agents moved a work note into .git/info/exclude or went on without the rules.
 test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
