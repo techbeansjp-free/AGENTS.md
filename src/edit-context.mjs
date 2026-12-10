@@ -88,20 +88,20 @@ export function hookTargets(input){
  const {starts,writes,texts}=readCommand(t.command);
  const withTexts=r=>texts.length?{...r,texts}:r;
  const textOnly=texts.length?{trigger:'text',paths:[],unknown:false,texts}:none;
- const startPaths=[];let startUnknown=false;
+ const startPaths=[];let startUnknown=false;const create=starts.some(s=>s.create);
  for(const s of starts){
   // --path is relative to the project directory given to start (a later worktree, also outside cwd).
   if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
   for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
  }
- if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly;
+ if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown,...(create?{create:true}:{})}):textOnly;
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
   const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
- return paths.length||unknown?withTexts({trigger:'write',paths,unknown}):textOnly;
+ return paths.length||unknown?withTexts({trigger:'write',paths:[...new Set(paths)],unknown}):textOnly;
 }
 // The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
 const uid=()=>typeof process.getuid==='function'?process.getuid():null;
@@ -183,7 +183,7 @@ const ENTRY='entry';
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'};
 // Said once before the writing sections: the text of this very call is written already.
-const WRITING_NOTE='人に読ませる文章（報告・PR本文・commit message・文書）の規則である。このsessionで以後に書く文章すべてに使う。この操作で書いた文章が沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
+const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
 // #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
 // new_source), or of a Bash command that statically writes the file (a here-document, sed -i...; a real-host run wrote
 // src/doc.mjs with `cat > src/doc.mjs <<'E'`), that names authorization by the narrow set of src/authz-line.mjs (canEdit,
@@ -321,7 +321,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
  const given=found.filter(x=>!seen.includes(x));
  if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
- const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
+ const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:target.create?'worktree-createのstart（--pathなし）に当てはまる既定の':`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
  // (The writing sections of an earlier commit or PR do not count: they say nothing of the ASC procedure.)
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
@@ -340,9 +340,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if(!mine.length)return {output:'',section:null};
  if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
- // #2179: the operation (where) is named in the first header that needs it; the later ones of the same output say so.
- const named=mine.findIndex(({s})=>!s.common&&!byText(s));
- const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':byText(s)?`書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする`:i===named?`${where}節`:'同じ操作に当てはまる節'}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ // #2179: the operation (where) and the once-per-session note are said once, in a line before the sections; each section
+ // then names only its source (with what of it comes elsewhere). The authorization section by the edit's text keeps its
+ // own header (it says why it comes and that it comes after the edit).
+ const top=mine.some(({s})=>!byText(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
+ const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${byText(s)?`ASCの案内（${g.source}。書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする。このsessionでは1回だけ示す）`:`【${g.source}${s.common?'。変更の前に1回':''}】`}\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};

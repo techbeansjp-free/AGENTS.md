@@ -37,8 +37,10 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  for(const p of general)assert.equal(cc.includes(p),!/^(?:任意の `worktree-verify|検証でDockerを使う場合は|ログ・metric・alertを|ビルド・テストにsnapshot)/.test(p),p.slice(0,20));
  assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
- assert.match(cc,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`の段落はその命令の結果と一緒に、Docker・ログ・snapshotの段落は当てはまるprojectや編集でだけ届く）。編集するpath src\/a\.mjs/);
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\nASCの案内（編集するpath src\/a\.mjs に当てはまる節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】/);
+ assert.match(cc,/\n【skills\/asc\/references\/implementation\.md#実装と検証の実行（要点。`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く）】\n/);
+ // #2179: the operation and the once-per-session note are said once, in the line before the sections.
+ assert.equal(cc.split('このsessionで1回だけ示す').length,2,'the note once');
  const fc=ctx(first.output).additionalContext;
  assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
@@ -217,6 +219,28 @@ test('CLI and the project launcher: bad input gives no output and exit 0; the la
  pin('0.0.0-mismatch');
  const bad=spawnSync(process.execPath,[path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{encoding:'utf8',input:input.replace('launcher','launcher2'),env});
  assert.equal(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.stderr,'','a broken runtime does not fail the tool');
+});
+
+// #2179: worktree-create runs the start of the worktree it makes: the general sections come with its result, before the
+// first write (a T1 trial wrote, tested, committed and ran risk-check in one call, so the first write was too late).
+test('worktree-create is a start without --path: the common and general sections come with it, and the first write gives only the rest',t=>{
+ const opts=state(t);
+ const create='node .agent-skill-chain/bin/asc.mjs worktree-create . 7 feature gcd main 2>&1 | head -40';
+ assert.deepEqual(bash(create),{trigger:'start',paths:[],unknown:true,create:true});
+ assert.deepEqual(bash(`${create} && cd .worktrees/*-7-gcd && cat src/math.mjs`).create,true,'with the first reads in the same call');
+ assert.equal(bash('node .agent-skill-chain/bin/asc.mjs worktree-list .').trigger,null);
+ const r=editContext({session_id:'w',cwd:'/w',tool_name:'Bash',tool_input:{command:create}},opts);
+ assert.deepEqual(r.sections,['precheck','implementation']);
+ const text=ctx(r.output).additionalContext;
+ assert.match(text,/^ASCの案内（worktree-createのstart（--pathなし）に当てはまる既定の節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line: the Skill named worktree-create');
+ // The write, test and commit of one call: the test section and the brief of the writing rules only, the paths once each.
+ const w=editContext({session_id:'w',cwd:'/w',tool_name:'Bash',tool_input:{command:"cat >> src/math.mjs <<'E'\nx\nE\nsed -i '' s/a/b/ test/math.test.mjs\ncat >> test/math.test.mjs <<'E'\ny\nE\ngit add -A && git commit -qm 'feat: gcd'"}},opts);
+ assert.deepEqual(w.sections,['test','writing-brief']);
+ const wt=ctx(w.output).additionalContext;
+ assert.match(wt,/^ASCの案内（Bashで書き込むpath src\/math\.mjs, test\/math\.test\.mjs に当てはまる節。/,'no entry line, each path once');
+ assert(!wt.includes('変更前の確認'),'given with worktree-create');
+ // The list items of the brief follow each other without blank lines.
+ assert(wt.includes('\n- 確認した事実は言い切る')&&!wt.includes('\n\n- 推測や判断は'),'the items of the brief, one per line');
 });
 
 test('a subagent (agent_id) gets each section once itself; the ASC entry line comes once per main session, not from start or in a subagent',t=>{
@@ -422,9 +446,9 @@ test('a code-only session gets no writing rules; its first commit gets the brief
  const commit=run('Bash',{command:'git add -A && git commit -m "feat: a"'});
  assert.deepEqual(commit.sections,['writing-brief'],'only the brief: a commit is not a change of files');
  const text=ctx(commit.output).additionalContext;
- assert.match(text,/^人に読ませる文章（報告・PR本文・commit message・文書）の規則である。[^\n]*`git commit --amend`[^\n]*`gh pr edit`/,'the note first: the text of this call is written already');
+ assert.match(text,/^ASCの案内（commit messageを書く操作に当てはまる節。各節はこのsessionで1回だけ示す）\n次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。[^\n]*`git commit --amend`[^\n]*`gh pr edit`/,'the note before the rules: the text of this call is written already');
  assert(!text.includes('ASCの手順（作業場所の決定'),'no ASC entry line for a commit');
- assert.match(text,/ASCの案内（skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く。commit messageを書く操作に当てはまる節。/);
+ assert.match(text,/\n【skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く】\n/);
  const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
  // The blocks of the brief, verbatim; the rest of the three sections is not in it.
  for(const b of ['利用者が使っている言語で書く。','- 確認した事実は言い切る','- 推測や判断は、そうとわかる形で書く','- 未確認の点、未実施の作業','- 一文は短く、一文に一つの内容。','- 作業完了の報告：','- commit message：','- commit messageとPR本文で、Issueを閉じるkeyword','- 原因調査：','- 調査・比較・ベンチマークの報告：']){
