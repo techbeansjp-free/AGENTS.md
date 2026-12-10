@@ -107,6 +107,19 @@ test('riskCheck: light when the base enables it, a test command passes and the c
  try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['src/util.mjs']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
 }));
 
+test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2179)',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const work=tempDir('asc-reltmp-');
+ try{
+  fs.mkdirSync(path.join(work,'rel'));
+  const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8',cwd:work,env:{...process.env,TMPDIR:'rel',TMP:'rel',TEMP:'rel'}});
+  assert.equal(cli1.status,0,cli1.stderr);
+  const file=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];
+  assert(file&&path.isAbsolute(file),'absolute path: '+file);
+  assert(fs.existsSync(file));
+  const full=JSON.parse(fs.readFileSync(file,'utf8'));assert(path.isAbsolute(full.testLog),'testLog absolute: '+full.testLog);
+ }finally{fs.rmSync(work,{recursive:true,force:true});}
+}));
+
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert(has(o,/disabled/));
  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});
@@ -262,7 +275,7 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.equal(riskCheck(r.dir,'main').review,undefined);
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
- assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model sonnet`/);
+ assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model <変更ごとに選んだモデル>`/);
  assert.match(o.review,/--timeout-ms/);assert.match(o.review,/この用意より前に起動しない/);
  assert.match(o.review,/`request`のpathを一字も変えずに書く/);assert.match(o.review,/--complete <output-dir> --agent-id <agentId>/);
  assert(o.review.indexOf('host-session claude-subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');

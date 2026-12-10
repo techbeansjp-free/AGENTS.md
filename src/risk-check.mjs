@@ -219,7 +219,7 @@ export function riskCheck(worktree,base){
   if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
-   const logDir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
+   const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
    let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
    out.testLog=logFile;
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
@@ -239,7 +239,7 @@ export function riskCheck(worktree,base){
  * written (the CLI then prints the JSON as before: nothing is lost). */
 export function saveResult(result){
  try{
-  const dir=result.testLog?path.dirname(result.testLog):fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-')),file=path.join(dir,'risk-check.json');
+  const dir=result.testLog?path.dirname(result.testLog):path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
   fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
  }catch{return null;}
 }
@@ -257,12 +257,12 @@ export function verdictLine(r,jsonFile){
 // One line right after path (before the authorization rules, whose long guidance lines pushed it past a `| head -15`).
 // The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
 // shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
-// and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a ready --model and a new
+// and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
 // output directory each run.
 export function reviewLaunch(worktree,base){
  const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir "$(mktemp -d)/review"`;
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは次の順に行う。`+
-  `(1) 依頼fileを書き、\`host-session claude ${args} --model sonnet\`を実行してoutput-dirのresult.txtを読む（\`--model\`は必須。待機の上限は\`--timeout-ms\`で指定し、外部の\`timeout\`で包まない。\`--output-dir\`は実行ごとにまだ無いpath）。`+
+  `(1) 依頼fileを書き、\`host-session claude ${args} --model <変更ごとに選んだモデル>\`を実行してoutput-dirのresult.txtを読む（\`--model\`は必須。待機の上限は\`--timeout-ms\`で指定し、外部の\`timeout\`で包まない。\`--output-dir\`は実行ごとにまだ無いpath）。`+
   '(2) status.jsonのfailure.causeがunsupported-versionかauthenticationのときだけ、`--model`を除いた同じ引数の`host-session claude-subagent`（新しい`--output-dir`）で依頼を用意する。サブエージェントasc-independent-reviewerは、この用意より前に起動しない。'+
   '(3) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`）、promptには用意の出力の`request`のpathを一字も変えずに書く（`/tmp`と`/private/tmp`のような別名や自作の依頼fileでは`--complete`が照合できない）。'+
   '(4) 終わったら`host-session claude-subagent --complete <output-dir> --agent-id <agentId>`で記録する（照合できない結果は採用しない）。';
