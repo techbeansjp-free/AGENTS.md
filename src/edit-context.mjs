@@ -505,7 +505,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
 // #2186: with the refusal off (the default), a reviewer launched without a prepared request is not stopped; this short note
 // (once per session or subagent) says that its result is no review evidence (`--complete` accepts only a prepared
 // directory, src/host-session.mjs) and how to prepare one. It reaches the model with the subagent's result.
-const REVIEW_UNPREPARED_NOTE=`ASCの案内：このasc-independent-reviewerの起動は、\`host-session claude-subagent\`で用意した依頼（status.jsonがpreparedのrequest.md）を示していないため、結果は\`--complete\`で照合できず、独立レビューの証拠にしない。証拠にするには、依頼fileを書いて\`host-session claude-subagent <worktree> --name '<Issue> 独立レビュー' --diff-base <base> --prompt-file <依頼file> --output-dir <新しいdirectory>\`で用意し（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`）、status.jsonのrequestの絶対pathだけを依頼文に書いて起動し、終わったら\`host-session claude-subagent --complete <directory> --agent-id <agentId>\`を実行する（${REVIEW_DOC}）。`;
+const REVIEW_UNPREPARED_NOTE=`ASCの案内：このasc-independent-reviewerの起動は、\`host-session claude-subagent\`で用意した依頼（status.jsonがpreparedのrequest.md）を示していないため、結果は\`--complete\`で照合できず、独立レビューの証拠にしない。この経路は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使う。その場合に証拠にするには、依頼fileを書いて\`host-session claude-subagent <worktree> --name '<Issue> 独立レビュー' --diff-base <base> --prompt-file <依頼file>\`で用意し（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`）、status.jsonのrequestの絶対pathだけを依頼文に書いて起動し、終わったら\`host-session claude-subagent --complete <directory> --agent-id <agentId>\`を実行する（${REVIEW_DOC}）。`;
 export function reviewUnpreparedGuidance(input,options={}){
  if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return '';
  const t=input.tool_input;

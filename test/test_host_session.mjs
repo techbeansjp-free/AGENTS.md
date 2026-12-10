@@ -161,6 +161,23 @@ test('CLI validates input before launching and handles missing executable',async
  assert.equal(invalid.status,1);assert.match(invalid.stderr,/Invalid/);
  const help=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','--help'],{encoding:'utf8'});assert.equal(help.status,0);assert.match(help.stdout,/ephemeral/);
 });
+// #2179: parents passed the request as --prompt, an empty file (/dev/null), and lost an inline $(mktemp -d)/review behind `| tail`.
+test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
+ assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m','--prompt','review this']),/Invalid host-session option "--prompt": write the request to a file and pass --prompt-file <file>\. Usage: host-session claude <worktree>/);
+ assert.throws(()=>sessionOptions(['claude','.','--name','n','--name','m']),/duplicate host-session option --name/);
+ assert.equal(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p']).outputDir,undefined);
+ const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
+ await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
+ fs.writeFileSync(options.promptFile,'review\n');
+ const tmp=tempDir('asc-session-tmp-');t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const q=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+ const run=pipe=>spawnSync('/bin/sh',['-c',`${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)} ${pipe}`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
+ const last=run('2>&1 | tail -1').stdout.trim();
+ const m=/^ASC host-session: completed result=(\S+) status=(\S+)$/.exec(last);assert(m,last);
+ assert.equal(fs.readFileSync(m[1],'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(m[2],'utf8')).status,'completed');
+ assert(fs.realpathSync(m[1]).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
+ const other=run('2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+});
 
 test('claude: the rename sends /rename and records whether a model was called; an error result fails only the naming',async t=>{
  const local=fixture(t,'claude','rename-local');const done=await runHostSession(local.options);
@@ -501,6 +518,7 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  const {options}=fixture(t,'claude',mode);const result=await runHostSession(options);
  assert.equal(result.status,'failed');assert.equal(result.error,error);
  assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
+ assert.match(result.failure.action,/host-session claude-subagent <同じtarget>.*run_in_backgroundがあればfalse.*--complete <output-dir> --agent-id <agentId>/,'#2179: the route 2 steps come with the causes that allow it');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));

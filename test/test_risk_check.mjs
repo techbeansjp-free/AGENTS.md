@@ -275,13 +275,12 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.equal(riskCheck(r.dir,'main').review,undefined);
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
- assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --output-dir "\$\(mktemp -d\)\/review" --model <変更ごとに選んだモデル>`/);
- assert.match(o.review,/--timeout-ms/);assert.match(o.review,/この用意より前に起動しない/);
+ // #2179 (v0.5.383): route 1 alone, as one command that keeps the output directory and reads the result.
+ assert.match(o.review,/`D=\$\(mktemp -d\)\/review; node ".+\/bin\/asc-v05\.mjs" host-session claude ".+" --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file <依頼file> --output-dir "\$D"; cat "\$D\/result\.txt"`/);
+ assert.match(o.review,/--timeout-ms/);
  assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
- assert.match(o.review,/\(3\) Agentツールでasc-independent-reviewerを起動し（`run_in_background`があれば`false`、`model`は\(1\)で選んだモデルをAgentツールが受ける名前で）/,'the subagent route keeps the chosen model');
- assert.match(o.review,/`request`のpathを一字も変えずに書く/);assert.match(o.review,/--complete <output-dir> --agent-id <agentId>/);
- assert(o.review.indexOf('host-session claude-subagent')<o.review.indexOf('Agentツール')&&o.review.indexOf('Agentツール')<o.review.indexOf('--complete'),'prepare, launch, complete in this order');
- assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/`run_in_background`があれば`false`/);
+ assert.match(o.review,/`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う/);
+ assert.doesNotMatch(o.review,/--complete|Agentツール/,'the route 2 steps come with the failure that allows it');
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
 }));
