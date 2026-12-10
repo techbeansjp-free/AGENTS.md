@@ -36,7 +36,7 @@ export function sessionOptions(args){
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model> (for example sonnet); the route 2 command host-session claude-subagent takes no --model`:''));
+ for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
