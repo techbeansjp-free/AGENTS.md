@@ -116,6 +116,7 @@ test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2
   const file=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];
   assert(file&&path.isAbsolute(file),'absolute path: '+file);
   assert(fs.existsSync(file));
+  const full=JSON.parse(fs.readFileSync(file,'utf8'));assert(path.isAbsolute(full.testLog),'testLog absolute: '+full.testLog);
  }finally{fs.rmSync(work,{recursive:true,force:true});}
 }));
 
