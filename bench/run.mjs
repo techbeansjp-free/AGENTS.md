@@ -84,7 +84,7 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
 // ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
-const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null, out: null};
+const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null, out: null, credReported: false};
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -104,6 +104,9 @@ function reportCredFailure(reason) {
   const left = creds.remaining();
   if (!left.length) return;
   process.exitCode = 2;
+  // 最初の理由（signal）を残す。signalの後のexit handlerの再試行は、終了値だけを決める。
+  if (state.credReported) return;
+  state.credReported = true;
   try {
     const base = state.out ?? path.join(os.tmpdir(), `asc-bench-${process.pid}`);
     const files = left.map(f => (state.root && f.startsWith(state.root + path.sep) ? `<root>${f.slice(state.root.length)}` : path.basename(f)));
@@ -132,7 +135,7 @@ function onSignal(signal) {
   state.ledgers.clear();
   cleanupAll();
   reportCredFailure(signal);
-  process.exit(signal === 'SIGINT' ? 130 : signal === 'SIGHUP' ? 129 : 143);
+  process.exit(creds.remaining().length ? 2 : signal === 'SIGINT' ? 130 : signal === 'SIGHUP' ? 129 : 143);
 }
 
 function initRepo(dir, message) {
@@ -304,7 +307,8 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       if (configDir) release(configDir);
     }
   } catch (e) {
-    r.harnessError = String(e?.message ?? e).slice(0, 500);
+    // 先に記録した認証fileの削除失敗を上書きしない。
+    r.harnessError = [r.harnessError, String(e?.message ?? e).slice(0, 500)].filter(Boolean).join('; ');
   } finally {
     if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。

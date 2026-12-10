@@ -1113,6 +1113,7 @@ setInterval(() => {}, 1000);
     p.kill('SIGTERM');
     const code = await exited;
     assert.equal(code, 2, '消せなければ終了値2（割込みの143ではなく、測れなかった扱い）');
+    assert.equal(JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8')).reason, 'SIGTERM', 'exit handlerの再試行で理由を上書きしない');
     const rec = JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8'));
     assert.equal(rec.schema, 'asc-bench-cred-failure/v1');
     assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
@@ -1122,6 +1123,35 @@ setInterval(() => {}, 1000);
     if (root) for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
     if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); await exited; }
     if (root) fs.rmSync(root, {recursive: true, force: true});
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --isolated-config --keep: 試行の途中で認証fileを消せなければ（signalなし）、その試行をharnessErrorにし、記録を書き、終了値2で終わる（#2179）', {timeout: 120000, skip: process.platform === 'win32' || process.getuid?.() === 0}, () => {
+  const d = tempDir('bench-cred-fail-e2e-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  const token = 'sk-ant-oat01-' + 'Hn5'.repeat(12);
+  // 偽のclaude：設定directoryを書込み不可にして、そのまま終わる。
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+require('fs').chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
+console.log('done');
+`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+  const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+  const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+  try {
+    assert.equal(r.status, 2, `終了値2: ${r.stderr}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    for (const t of res.trials) assert.match(t.harnessError ?? '', /認証fileの削除に失敗/, '試行の失敗として記録する');
+    const rec = JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8'));
+    assert.equal(rec.reason, 'exit');
+    assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
+    assert.ok(!JSON.stringify(rec).includes(token) && !fs.readFileSync(out, 'utf8').includes(token) && !r.stdout.includes(token) && !r.stderr.includes(token), 'tokenを出さない');
+  } finally {
+    for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
+    fs.rmSync(root, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
