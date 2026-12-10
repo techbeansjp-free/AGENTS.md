@@ -5,7 +5,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {ruleText,RULES,PROMPT_WORDS} from '../src/rule-delivery.mjs';
@@ -94,8 +93,11 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
  // re-check L (r3): bash's |& pipes stderr too, where tail or grep may cut it.
  assert(context(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light |& tail -5','s8'),{stateDir})).includes(blocks('merge-grant')[0]));
  // review r4 M1: a merge-check that may not run (after &&, ||, ;, in if) gives the rule.
- for(const [k,c] of ['gh pr checks 1 --watch && node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','false || node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','cd w; node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','if true; then node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light; fi'].entries())
+ for(const [k,c] of ['gh pr checks 1 --watch && node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','false || node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','cd w; node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','if true; then node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light; fi','node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light &'].entries())
   assert(context(preToolUse(bash(c,`s9-${k}`),{stateDir})).includes(blocks('merge-grant')[0]),c);
+ // review r5 L4: run in the background, its stderr may not come back with the result.
+ { const b=bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light','s9-bg');b.tool_input.run_in_background=true;
+  assert(context(preToolUse(b,{stateDir})).includes(blocks('merge-grant')[0])); }
  // A plain merge-check, also piped with | (stdout only; its stderr is not piped), marks it given.
  assert(noRule(preToolUse(bash('node bin/asc-v05.mjs merge-check o/r 1 --head x --base main --light | jq .','s7'),{stateDir})));
  // A subagent has its own Context: it gets the rule itself.

@@ -264,8 +264,8 @@ const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
 const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
 // A merge-check that may not run (review r4 M1): after && or || or ;, in a list or a compound command
 // (`gh pr checks 1 --watch && merge-check …`, `if …; then merge-check …; fi`). Only a merge-check that is the whole
-// command (a pipe of its stdout aside) marks the rule given.
-const MAY_NOT_RUN=/&&|\|\||;|\n|(?:^|\s)(?:if|then|else|elif|while|until|for|do|case)(?=\s)/;
+// command (a pipe of its stdout aside) marks the rule given. A lone & runs it in the background (review r5 L4).
+const MAY_NOT_RUN=/&|\|\||;|\n|(?:^|\s)(?:if|then|else|elif|while|until|for|do|case)(?=\s)/;
 const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
 const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
@@ -276,7 +276,7 @@ const giveRule=(id,moment,options)=>{
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&anyCommand(command,mergeCheckBefore)){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,mergeCheckBefore)){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
