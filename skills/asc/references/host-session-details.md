@@ -29,7 +29,7 @@ Claude Codeの任意例は、導入済み版の`claude --help`で`-p`・`--tools
 
 ## Claude Codeのサブエージェントで行う
 
-`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。順序は、次の用意→Agentツールでの起動→`--complete`とし、用意の前にAgentツールで起動しない（用意の無い起動の結果は証拠にならず、レビューをやり直すことになる）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
+`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。親セッションが記録を保存しない起動（`claude -p --no-session-persistence`等）では`--complete`が照合できないので使わない。順序は、次の用意→Agentツールでの起動→`--complete`とし、用意の前にAgentツールで起動しない（用意の無い起動の結果は証拠にならず、レビューをやり直すことになる）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \
@@ -72,6 +72,7 @@ Claude Codeが記録に自ら足す次の形だけは、依頼の改変やtool�
 | 子のClaude Codeが認証に失敗した（`authentication`）。ASCはtokenを読まず・書かない。`Not logged in`で、親のHostが環境変数`CLAUDE_CODE_OAUTH_TOKEN`だけで認証している場合は、親がBashの子processへこのtokenを渡さず、`--restricted`は利用者設定の`env`・`apiKeyHelper`も読まない。`Invalid API key`・401・期限切れの場合は、認証情報は届いているが無効である | 認証情報が届かない場合は、経路の2（`host-session claude-subagent`。親の認証を使う）にするか、keychain等へ`/login`した環境で経路の1を使う。無効な場合は、環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする |
 | サブエージェントの定義が無い・配布と異なる・同名の別定義がある（`review-agent-definition`） | `project-assets <project-directory> --register-claude-skill --apply`で登録する。編集された定義は`project-assets`の差分表示で競合として現れるので、配布どおりに戻す。同名のuser定義等は除く。直した後は新しいセッションで使う |
 | サブエージェントの記録を照合できない（`subagent-record`） | 書き写した結果で代えない。`agentId`を確かめ、照合できなければ新しいサブエージェントでやり直す |
+| サブエージェントの`meta.json`だけがあり応答の記録が無い（`subagent-record-not-saved`。多くは親セッションが記録を保存しない起動（`claude -p --no-session-persistence`等）による。CLIはその設定を確かめられず、記録が後から移動・削除された場合も同じに見える） | 書き写した結果で代えない。親が記録を保存しない起動なら、同じセッションでやり直しても失敗するので、やり直さない。経路の1を使っていなければそれを使い、使えなければ未完了のまま止めてmergeせず、記録を保存する設定で親セッションを起動し直す。親が記録を保存する起動なら、新しい出力先で用意からやり直す |
 | managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |
 | 差分が上限を超える | `--diff-path`で範囲を分けて、範囲ごとにレビューする。すべての範囲のレビューが揃うまで未完了とする |
 | レビューにBash・テストの実行が要る | 実装担当の同じ対象での実行記録を照合する。照合できなければ許可された実行担当へ依頼する |

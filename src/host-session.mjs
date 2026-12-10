@@ -448,6 +448,10 @@ const failureCauses=[
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file> --output-dir <新しいdirectory>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけasc-independent-reviewerを起動し、promptには出力のrequestのpathを一字も変えずに書き、終わったら--complete <output-dir> --agent-id <agentId>で記録する）にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
+ // #2179: before subagent-record. Claude Code with session persistence off (claude -p --no-session-persistence) still
+ // writes the subagent's meta.json but not its transcript, so a new --output-dir fails the same way in this session.
+ // The CLI cannot read the parent's setting, and a transcript moved or deleted afterwards looks the same: likely, not certain.
+ {cause:'subagent-record-not-saved',pattern:/^Subagent transcript is missing for a finished agent/,action:'サブエージェントの終了の記録（meta.json）はあるが、応答の記録が無く、照合できない。多くは親セッションが記録を保存しない起動（claude -p --no-session-persistence等）による。ただしCLIはその設定を確かめられず、記録が後から移動・削除された場合も同じに見える。どちらでも、書き写した結果で完了にしない。親が記録を保存しない起動なら、このセッションでは新しい--output-dirで用意し直しても同じく失敗するので、やり直さない。経路1（host-session claude）をまだ使っていなければ、それで独立レビューを行う。使えなければ独立レビューは未完了のまま止めてmergeせず、記録を保存する設定（--no-session-persistenceを外す）で親セッションを起動し直すよう利用者へ示す。親が記録を保存する起動なら、新しい--output-dirで用意からやり直す。'},
  {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ、新しい--output-dirで用意（host-session claude-subagent）からやり直し、新しいサブエージェントのpromptには出力のrequestのpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは照合できない）。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
@@ -501,6 +505,21 @@ export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory
   }
  }
  return found;
+}
+/** #2179: a finished review subagent with its meta.json but no transcript (likely session persistence off; a moved or deleted transcript looks the same). */
+export function subagentTranscriptNotSaved(agentId,configDirectory=claudeConfigDirectory()){
+ const projects=path.join(configDirectory,'projects');
+ let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return false;}
+ for(const project of dirs){
+  if(!project.isDirectory())continue;
+  let sessions;try{sessions=fs.readdirSync(path.join(projects,project.name),{withFileTypes:true});}catch{continue;}
+  for(const session of sessions){
+   if(!session.isDirectory())continue;
+   const meta=path.join(projects,project.name,session.name,'subagents',`agent-${agentId}.meta.json`);
+   try{const value=JSON.parse(fs.readFileSync(meta,'utf8'));if(value.agentType===REVIEW_AGENT_NAME&&value.finished===true&&!fs.existsSync(meta.replace(/\.meta\.json$/,'.jsonl')))return true;}catch{/* no meta here */}
+  }
+ }
+ return false;
 }
 export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const fail=reason=>{throw Error(`Subagent record ${reason}: ${file}`);};
@@ -569,6 +588,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
  state.status='running';state.agentId=agentId;save();
  try{
   const files=findSubagentRecord(agentId,configDirectory);
+  if(!files.length&&subagentTranscriptNotSaved(agentId,configDirectory))throw Error(`Subagent transcript is missing for a finished agent ${agentId} (only its meta.json under ${path.join(configDirectory,'projects')}): likely the parent session does not save session records, or the transcript was moved or deleted`);
   if(files.length!==1)throw Error(`Subagent record ${files.length?'is ambiguous':'is missing'} for agent ${agentId} under ${path.join(configDirectory,'projects')}`);
   const run=readSubagentRecord({file:files[0],agentId,requestFile:state.request,startedAt:state.startedAt});
   state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt,response:run.responseSource,hostAdded:run.hostAdded,rejectedTools:run.rejectedTools};

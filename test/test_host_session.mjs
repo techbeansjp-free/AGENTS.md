@@ -752,6 +752,32 @@ for(const [mode,setup,cause] of [
  if(mode==='a changed HEAD')assert(/--previous-reviewにも使えない/.test(done.failure.action)&&/是正の編集の前に--complete/.test(done.failure.action),done.failure.action);
 });
 
+// #2179: a parent run with --no-session-persistence leaves the subagent's meta.json without its transcript (a moved or
+// deleted transcript looks the same). The run still fails, with a cause saying a new --output-dir cannot help in such a
+// session; with no meta.json the old cause stays.
+test('claude-subagent --complete: a finished subagent without its transcript is failed as likely not saved, never completed',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared);
+ const file=path.join(f.configDirectory,'projects','-p',`session-${agentId}`,'subagents',`agent-${agentId}.jsonl`);
+ fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'failed');assert.equal(done.failure.cause,'subagent-record-not-saved',done.error);
+ for(const part of [/やり直さない/,/--no-session-persistence/,/経路1（host-session claude）/,/未完了のまま止めてmergeせず/,/書き写した結果で完了にしない/,/確かめられず/,/移動・削除/,/保存する起動なら、新しい--output-dirで用意からやり直す/])assert.match(done.failure.action,part);
+ // The CLI cannot see the parent's setting (the transcript may have been moved, as here): the error says likely, not certain.
+ assert.match(done.error,/likely the parent session does not save session records, or the transcript was moved or deleted/);
+ // The table of what the user does says the same as the action.
+ const row=fs.readFileSync(new URL('../skills/asc/references/host-session-details.md',import.meta.url),'utf8').split('\n').find(line=>line.includes('`subagent-record-not-saved`'));
+ for(const part of [/--no-session-persistence/,/確かめられず/,/移動・削除/,/書き写した結果で代えない/,/やり直さない/,/経路の1/,/未完了のまま止めてmergeせず/,/保存する起動なら、新しい出力先で用意からやり直す/])assert.match(row??'',part);
+ assert.equal(fs.existsSync(path.join(f.options.outputDir,'result.txt')),false);
+});
+for(const [mode,options] of [['an unfinished subagent',{finished:false}],['another agent type',{agentType:'general-purpose'}]])test(`claude-subagent --complete: ${mode} without its transcript keeps the subagent-record cause`,async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,options);
+ const file=path.join(f.configDirectory,'projects','-p',`session-${agentId}`,'subagents',`agent-${agentId}.jsonl`);
+ fs.renameSync(file,path.join(f.root,'moved-transcript.jsonl'));
+ const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
+ assert.equal(done.status,'failed');assert.equal(done.failure.cause,'subagent-record',done.error);
+});
 test('review diff of a subdirectory target is rooted at the repository top level',t=>{
  const root=tempDir('asc-sub-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(path.join(repo,'sub'),{recursive:true});fs.mkdirSync(path.join(repo,'other'));
