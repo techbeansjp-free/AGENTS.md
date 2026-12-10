@@ -34,8 +34,10 @@ Claude Codeの任意例は、導入済み版の`claude --help`で`-p`・`--tools
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \
   --name '<Issue番号> 独立レビュー' --diff-base <base> \
-  --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
+  --prompt-file /absolute/review-request.txt
 ```
+
+再確認では`--diff-base`の代わりに、前回のレビューの`--previous-review <前回の出力先>`を付ける。経路1の再確認が失敗してこの経路にした場合も、その実行と同じ`--previous-review`を付け、初回として用意し直さない（鎖が途切れる）。
 
 このコマンドは親セッションと同じdirectory（親のBashのcwd）で実行する。CLIはそこから親のproject root（Gitのtop level）を求め、そこに配布どおりの定義があることを要求する。主要checkout・対象worktree・親のcwdからrootまでの間にある定義は、あれば配布どおりであることを確かめる。同じ名前（`name: asc-independent-reviewer`）を持つ別のfileがprojectの`.claude/agents/`やuserの定義（Claude Codeの設定directoryの`agents/`。既定は`~/.claude/agents/`）にあれば止まる。projectに定義が無い場所では同名のuser定義が使われ、user定義は`tools`を限らないこともあるためである。確かめた後、追加指示・依頼・差分をまとめた`request.md`を出力先に書き、`status: prepared`（終了コード0）を返す。条件を満たさなければ`failed`で止まり、サブエージェントを起動しない。Claude Codeはセッションの開始時に定義を読み込むため、定義を登録・復元した後は新しいセッションでこの経路を使う。
 

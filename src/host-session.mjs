@@ -33,14 +33,17 @@ export function sessionOptions(args){
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
-  if(args[i]==='--ephemeral'&&!options.ephemeral){options.ephemeral=true;continue;}
-  if(args[i]==='--diff-path'&&args[i+1]!==undefined){options.diffPaths.push(args[++i]);continue;}
+  // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
+  if(args[i]==='--ephemeral'){if(options.ephemeral)throw Error(`host-session option --ephemeral is a duplicate: give it once. ${usage(options.host)}`);options.ephemeral=true;continue;}
+  if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
+  if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
-  if(args[i]==='--previous-review'&&args[i+1]!==undefined){options.previousReviews.push(args[++i]);continue;}
+  if(args[i]==='--previous-review'){options.previousReviews.push(args[++i]);continue;}
   const key=names[args[i]];
   // #2179: a parent passed the request text as --prompt; the error names the argument and the form that works.
   if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${usage(options.host)}`);
-  if(args[i+1]===undefined||seen.has(key))throw Error(`Invalid or duplicate host-session option ${args[i]}: give it once, with a value. ${usage(options.host)}`);
+  if(seen.has(key))throw Error(`host-session option ${args[i]} is a duplicate: give it once. ${usage(options.host)}`);
+  if(args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
@@ -466,7 +469,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
@@ -710,8 +713,11 @@ export async function runHostSession(options){
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
  // #2179: without --output-dir, a new directory of this run (a parent read another trial's result from a shared area).
  if(options.outputDir===undefined)options={...options,outputDir:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review')};
+ // #2179: a missing parent is created (a parent stopped with ENOENT before launch); the directory itself must still be
+ // new, so an existing one (even empty) is refused and nothing is overwritten.
+ fs.mkdirSync(path.dirname(path.resolve(options.outputDir)),{recursive:true,mode:0o700});
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
- catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Give a new path that does not exist yet for every run, for example --output-dir "$(mktemp -d)/review"`,{cause:error});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Omit --output-dir to let ASC create a new directory for this run, or give a path that does not exist yet`,{cause:error});}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
@@ -798,7 +804,9 @@ export async function runHostSession(options){
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
   state.status=subagent?'prepared':'completed';
- }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
+ }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
+  // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
+  if(previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
  return state;
 }
