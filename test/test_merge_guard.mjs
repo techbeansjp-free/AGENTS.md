@@ -151,7 +151,10 @@ test('a host-session launch gets the review request once per session and the rou
   'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
- assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-model']);
+ // #2179: the model paragraph only, with the hint for changes whose counterexamples are hard to find.
+ const model=guidanceOf(REVIEW_LAUNCH_SECTIONS.find(s=>s.id==='review-model')).text;
+ assert.match(model,/^独立レビューのモデルは/);assert.match(model,/数値計算・入力の型と検証・認可・データ消失・並行処理/);assert.match(model,/利用を許可されたモデルのうち推論能力の最も高いもの/);assert.doesNotMatch(model,/配布パッケージ/);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
 });

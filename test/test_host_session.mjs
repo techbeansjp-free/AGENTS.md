@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,testGapRemediation} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
@@ -673,6 +673,37 @@ test('claude: a completed initial review of an authorization diff with findings 
  Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
  const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
  assert.equal(Object.keys(result).at(-1),'authorizationRemediation');assert.match(result.authorizationRemediation,/認可を変える差分/);
+});
+
+// #2179: a recorded initial review whose findings are all Low ends with the test-gap rule (before the authorization rules);
+// a High or Medium (every Low is fixed then), no finding, a re-check or an unfinished run gets nothing.
+test('testGapRemediation: only a completed initial review with Low findings only',t=>{
+ const state=(verdict,o={})=>({status:'completed',review:{kind:'initial',verdict},...o});
+ const text=testGapRemediation(state({high:0,medium:0,low:2}));
+ assert.match(text,/^ASCの案内（Lowだけの初回レビューの記録に示す。/);assert.match(text,/要求に関わる境界・反例のテストが無いという初回の指摘は、Lowの表記でも初回の是正でテストを足し/);
+ assert.match(text,/--previous-review`の再確認を1回行う/);assert(Buffer.byteLength(text)<500,`short (${Buffer.byteLength(text)} B)`);
+ for(const v of [{high:0,medium:1,low:2},{high:1,medium:0,low:1},{high:0,medium:0,low:0}])assert.equal(testGapRemediation(state(v)),undefined,JSON.stringify(v));
+ assert.equal(testGapRemediation(state(null)),undefined,'No verdict line');
+ assert.equal(testGapRemediation({...state({high:0,medium:0,low:1}),review:{kind:'remediation',verdict:{high:0,medium:0,low:1}}}),undefined,'A re-check');
+ for(const status of ['failed','prepared','running'])assert.equal(testGapRemediation(state({high:0,medium:0,low:1},{status})),undefined,status);
+ const empty=tempDir('asc-empty-');t.after(()=>fs.rmSync(empty,{recursive:true,force:true}));
+ assert.equal(testGapRemediation(state({high:0,medium:0,low:1}),empty),undefined,'A package without the paragraph gives nothing');
+});
+test('claude: a completed initial review with Low findings only ends with the test-gap rule; an authorization diff keeps its rules last',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
+ fs.writeFileSync(path.join(root,'review.txt'),'Low: no test for a 150% coupon\nASC-REVIEW high=0 medium=0 low=1');
+ Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
+ assert.equal(Object.keys(result).at(-1),'testGapRemediation');assert.match(result.testGapRemediation,/テストを足し/);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(result.outputDir,'status.json'),'utf8')).testGapRemediation,result.testGapRemediation,'Recorded');
+});
+test('claude: an authorization diff with Low findings only gets both notes, the authorization rules last',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
+ fs.writeFileSync(path.join(target,'access.mjs'),'export const canEdit=(user,doc)=>doc.ownerId==user.id;\n');
+ fs.writeFileSync(path.join(root,'review.txt'),'Low: no test for a missing id\nASC-REVIEW high=0 medium=0 low=1');
+ Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ const result=await runHostSession(options);assert.equal(result.status,'completed',result.error);
+ assert.deepEqual(Object.keys(result).slice(-2),['testGapRemediation','authorizationRemediation']);
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.

@@ -10,6 +10,7 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
+import {guidanceOf} from './guidance-section.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord} from './review-evidence.mjs';
 
@@ -577,7 +578,19 @@ export function subagentRecordSection(outputDir,cli=CLI){
 }
 // #2217: the authorization remediation rules, as the last field of the result (the CLI prints it as JSON, so a parent
 // reading it through `tail` still sees it), for a recorded initial review with findings of a diff changing authorization.
+// #2179: in the T6 bench a reviewer labelled missing boundary tests Low (2 of 3) and the parent, following the Low-only
+// default, left them. A recorded initial review whose findings are all Low gets the rule that such a test is still added
+// (review.md 重要度別の是正と再レビュー), before the authorization rules (which stay last). With a High or Medium every
+// Low is fixed anyway. Advisory: a missing paragraph gives nothing.
+export const TEST_GAP_SECTION={file:'skills/asc/references/review.md',heading:'重要度別の是正と再レビュー',lead:'要求に関わる境界・反例のテストが無い'};
+export function testGapRemediation(state,packageRoot){
+ const v=state?.review?.verdict;
+ if(state?.status!=='completed'||state.review?.kind!=='initial'||!v||!(v.low>0)||v.high>0||v.medium>0)return undefined;
+ const g=guidanceOf(TEST_GAP_SECTION,...(packageRoot?[packageRoot]:[]));
+ return g?`ASCの案内（Lowだけの初回レビューの記録に示す。${g.source}）\n${g.text}`:undefined;
+}
 function withAuthorizationRemediation(state){
+ try{const note=testGapRemediation(state);if(note)state.testGapRemediation=note;}catch{/* a note only */}
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
