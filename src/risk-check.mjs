@@ -5,8 +5,7 @@ import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {skillFile} from './guidance-section.mjs';
+import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -265,9 +264,10 @@ export function verdictLine(r,jsonFile){
 // (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
 // `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
 // steps are in the failure.action of the two causes that allow it (host-session.mjs).
-export function reviewLaunch(worktree,base){
- const cli=JSON.stringify(fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url))),wt=JSON.stringify(path.resolve(worktree));
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
+// The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
+export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
+ const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review"; cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。`--model`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';

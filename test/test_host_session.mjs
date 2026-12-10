@@ -178,6 +178,15 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  assert.equal(fs.readFileSync(m[1],'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(m[2],'utf8')).status,'completed');
  assert(fs.realpathSync(m[1]).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
  const other=run('2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+ // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
+ for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
+  const own=tempDir('asc-session-pipe-');t.after(()=>fs.rmSync(own,{recursive:true,force:true}));
+  const redirect=pipe.startsWith('2>&1')?' 2>&1':'',reader=pipe.replace(/^2>&1 /,'');
+  const out=spawnSync('/bin/sh',['-c',`{ ${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)}${redirect}; echo "exit=$?" >&3; } 3>&2 ${reader}`],{encoding:'utf8',env:{...process.env,TMPDIR:own}});
+  assert.match(out.stderr,/exit=0\n?$/,pipe+': '+out.stderr);
+  const dirs=fs.readdirSync(own).map(d=>path.join(own,d,'review','status.json')).filter(s=>fs.existsSync(s));
+  assert.equal(dirs.length,1,pipe);assert.equal(JSON.parse(fs.readFileSync(dirs[0],'utf8')).status,'completed',pipe);
+ }
 });
 
 test('claude: the rename sends /rename and records whether a model was called; an error result fails only the naming',async t=>{
@@ -693,7 +702,8 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
  // #2179: the summary is the last line (stderr); the rules come again right before it.
  const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
- assert.match(errLines.slice(-6).join('\n'),/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
+ const rule=done.authorizationRemediation.trimEnd().split('\n');
+ assert.deepEqual(errLines.slice(-1-rule.length,-1),rule,'the rules end on the line right before the summary');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});

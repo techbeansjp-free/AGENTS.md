@@ -17,9 +17,9 @@ import {previousReviews,recheckSection,verdictSection,reviewRecord,completeRevie
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> --model <model> --diff-base <base> --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base>] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> --diff-base <base> --prompt-file <request file> [--output-dir <new directory>] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> --model <model> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
