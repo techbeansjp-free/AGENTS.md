@@ -85,10 +85,10 @@ function loopbackOperation(n,words){
  if(n==='aws'){
   // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
   // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles
-  // and others create IAM, S3 and SNS resources; s3 with --source-region reads and deletes the source without it):
+  // and others create IAM, S3 and SNS resources; s3 with --source-region, also abbreviated as argparse allows, reads and deletes the source without it):
   // those, and any service not listed, stay asked (fail-closed).
   const [svc='',op='']=awsWords(rest);
-  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>/^--source-region(?:=|$)/.test(v)))&&allLoopback(optionValues(rest,'--endpoint-url'));
+  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>v.length>2&&v.startsWith('--')&&'--source-region'.startsWith(v.split('=')[0])))&&allLoopback(optionValues(rest,'--endpoint-url'));
  }
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
