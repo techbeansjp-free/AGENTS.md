@@ -58,7 +58,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2161 adds src/authz-guidance.mjs and src/authz-line.mjs: 341. #2192 adds src/review-evidence.mjs: 342.
 // #2179 adds src/action-rules.mjs (the rules merge-check and risk-check print): 343. #2179 adds src/rule-delivery.mjs and
 // src/prompt-context.mjs (the rules that left the entry, given by the hooks): 345. #2246 adds src/wait-loop.mjs: 346.
-const maxAssets=346;
+// #2257 adds src/probe.mjs: 347.
+const maxAssets=347;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
