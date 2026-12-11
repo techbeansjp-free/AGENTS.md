@@ -19,7 +19,7 @@ const HEADER='ASC: Contextが要約または新しいものに置き換わった
 // The record's issue-filing lines marked to be done without asking are summarized so an Agent that does not re-read the
 // rules after compaction still learns the operation, its condition and the one command that checks the rest.
 const MARK='（聞かずに行う）',MAX_RECORD=65536,MAX_MARKED=5,MAX_MARKED_TEXT=200;
-const FOOTER='次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。';
+const FOOTER='次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/references/merge-grant.md「許可の段階と範囲」に従って照合する。';
 
 // Control and format characters (C0, C1, bidi overrides, zero-width) and lone surrogates are dropped, the text is cut by
 // code points, and the corner brackets that quote it are replaced so the quoted condition cannot close its quote.
@@ -197,17 +197,18 @@ export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJso
 }
 
 // The entry rules re-sent after compaction or /clear (#2116): permission boundaries that no operation triggers (so no
-// hook gives them before the act) and whose summary could be read as a grant. Blocks of skills/asc/SKILL.md, given
-// whole; the rest stays in the entry, and the footer names where. Bounded by RULES_MAX_BYTES (held by a test).
+// hook gives them before the act) and whose summary could be read as a grant. Blocks of skills/asc/SKILL.md and (#2179:
+// the merge section left the entry) of merge-grant.md#許可の段階と範囲, given whole; the footer names where the rest is.
+// Bounded by RULES_MAX_BYTES (held by a test).
 export const RESEND_SECTIONS=[
  {id:'no-inferred-permission',heading:'進め方の原則',lead:'**許可されていない操作は推定しない**',file:'skills/asc/SKILL.md'},
- {id:'merge-grant-explicit',heading:'許可されたmerge',lead:'mergeの許可は利用者が明示して与える。',file:'skills/asc/SKILL.md'},
+ {id:'merge-grant-explicit',heading:'許可の段階と範囲',lead:'mergeの許可は利用者が明示して与える。',file:'skills/asc/references/merge-grant.md'},
 ];
 export const RULES_MAX_BYTES=1536;
 // The head also gives the gist of two rules whose blocks are too long to re-send (the check of grants after compaction,
-// and that no merge grant includes a release), with where they are; each 「…」 is SKILL.md's wording (held by a test).
-export const RULES_HEAD='ASC 入口の規則（compaction・/clearの後に再送。要点と、skills/asc/SKILL.mdの本文の写し。許可の段階の表と他の規則は同fileの「進め方の原則」「許可されたmerge」にある）:\n'
- +'要点：compactionで原文を確かめられない許可は「要約の記述で代えず、既定の段階として扱う」（記録のある「常に許可」の例外と取消しは「許可されたmerge」の照合の段落）。merge許可はrelease・本番反映を含まない（同節の「どの段階のmerge許可も、release」の段落）。';
+// and that no merge grant includes a release), with where they are; each 「…」 is merge-grant.md's wording (held by a test).
+export const RULES_HEAD='ASC 入口の規則（compaction・/clearの後に再送。要点と本文の写し。他の規則はskills/asc/SKILL.md「進め方の原則」とreferences/merge-grant.md「許可の段階と範囲」）:\n'
+ +'要点：compactionで原文を確かめられない許可は「要約の記述で代えず、既定の段階として扱う」（記録のある「常に許可」の例外と取消しは`merge-check`の照合の段落）。merge許可はrelease・本番反映を含まない（同節の「どの段階のmerge許可も、release」の段落）。';
 /** The re-sent entry rules, or '' (a missing block, over RULES_MAX_BYTES in all, or an error gives none). */
 export function resendRules(packageRoot){
  try{

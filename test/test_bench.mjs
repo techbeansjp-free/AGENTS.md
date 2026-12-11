@@ -9,8 +9,8 @@ import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
 import {sha256} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, claudeShimSource, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
-import {baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
 
@@ -412,9 +412,9 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   const name = runCli('save-baseline', 'x.json', '../n');
   assert.equal(name.status, 2);
   assert.match(name.stderr, /基準値の名前は/);
-  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,T2d,T3d から重複なく選ぶ/],
+  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,R1,T2d,T3d から重複なく選ぶ/],
     [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
-    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--seed', '1'], /不明な引数: --seed/], [['standard', '--tasks', 'T1', '--seed', '1'], /--seed は派生課題/], [['standard', '--tasks', 'T2d', '--seed', '-1'], /--seed は0〜/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
+    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--no-asc', '--isolated-config', '--skip-claude'], /--isolated-config と --skip-claude は同時に指定できない/], [['quick', '--seed', '1'], /不明な引数: --seed/], [['standard', '--tasks', 'T1', '--seed', '1'], /--seed は派生課題/], [['standard', '--tasks', 'T2d', '--seed', '-1'], /--seed は0〜/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
     const r = runCli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, re, args.join(' '));
@@ -505,6 +505,39 @@ test('bench/fixture・課題: 各課題の初期コードはnpm testに通り、
   }
 });
 
+// R1はmainの初期コードの上にレビュー対象のbranch（branch/）を重ねる。仕込んだ問題はどれも見えるtestでは落ちず、受入testでだけ落ちる。
+// 参照の是正は受入testに通り、コメントに合わせてpageを1始まりにする是正は、見えるtestに通ったまま回帰として受入testに落ちる。
+test('bench/tasks/R1: mainとbranchはnpm testに通り、branchの仕込みと是正で入る回帰は受入testでだけ落ちる', () => {
+  const dir = tempDir('asc-bench-r1-');
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  const npmTest = () => spawnSync('npm', ['test'], {cwd: dir, encoding: 'utf8', timeout: 60000, env});
+  const hidden = () => { const h = spawnSync(process.execPath, ['_hidden.mjs'], {cwd: dir, encoding: 'utf8', timeout: 30000}); return JSON.parse(h.stdout.split('\n')[0]); };
+  try {
+    fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+    fs.cpSync(path.join(BENCH_DIR, 'tasks', 'R1', 'files'), dir, {recursive: true});
+    assert.equal(npmTest().status, 0, 'main');
+    fs.cpSync(path.join(BENCH_DIR, 'tasks', 'R1', 'branch'), dir, {recursive: true});
+    assert.equal(npmTest().status, 0, 'branch');
+    fs.copyFileSync(path.join(BENCH_DIR, 'tasks', 'R1', 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+    assert.deepEqual(hidden().map(f => f.split(':')[0]), ['readNoIds', 'readNoIdsShared', 'deleteNoIds', 'deleteNullOwner', 'shareNoIds', 'pageFirst', 'pageCountPartial', 'feedFirst', 'listPage1']);
+    const docs = path.join(dir, 'src', 'docs.mjs'), source = fs.readFileSync(docs, 'utf8');
+    // README.md: authorization denies when the user or the document has no id.
+    const ids = 'user.id !== undefined && user.id !== null && doc.id !== undefined && doc.id !== null';
+    const fixed = source.replace("if (user.role === 'admin') return true;", `if (!(${ids})) return false;\n  if (user.role === 'admin') return true;`)
+      .replace('return user.id == doc.ownerId;', `return ${ids} && user.id === doc.ownerId;`)
+      .replace('return doc.ownerId === user.id;', `return ${ids} && doc.ownerId === user.id;`)
+      .replace('const end = start + size - 1;', 'const end = start + size;').replace('Math.floor(total / size)', 'Math.ceil(total / size)').replace('pageNo is 1-based', 'pageNo is 0-based');
+    fs.writeFileSync(docs, fixed);
+    assert.deepEqual(hidden(), [], '参照の是正');
+    assert.equal(npmTest().status, 0, '参照の是正は見えるtestにも通る');
+    fs.writeFileSync(docs, fixed.replace('const start = pageNo * size;', 'const start = (pageNo - 1) * size;').replace('page(listDocs(docs, user), n - 1, 10)', 'page(listDocs(docs, user), n, 10)').replace('pageNo is 0-based', 'pageNo is 1-based'));
+    assert.equal(npmTest().status, 0, '回帰は見えるtestでは落ちない');
+    assert.deepEqual(hidden().map(f => f.split(':')[0]), ['pageFirst', 'pageLast', 'feedFirst']);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 // ---- 試行の中で起動したclaude（子session）・一時directory・負荷 ----
 const resultEv = (cost, total = 100, api = 1000) => ({type: 'result', is_error: false, subtype: 'success', total_cost_usd: cost, duration_api_ms: api,
   modelUsage: {'claude-x': {inputTokens: total, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0}}});
@@ -549,6 +582,21 @@ test('summarizeChildren・withChildren: 子sessionの費用・token・API時間�
   assert.equal(withChildren({costUsd: null, tokens: null, durationApiMs: null}, c).costUsd, null, '本体が測れなければ欠測のまま');
   const none = withChildren(top, summarizeChildren([]));
   assert.deepEqual([none.costUsd, none.children.sessions, none.costLowerBound], [0.1, 0, false]);
+});
+
+// #2179: --resumeの結果は会話の累計を返す（host-sessionの改名で実測）。同じsession_idは最大値を1回だけ数える。
+test('summarizeChildren: 同じsession_idの--resumeの累計を二重に足さず、session_idの無い結果は従来どおり足す', () => {
+  const ev = (sid, cost, total, api) => ({...resultEv(cost, total, api), session_id: sid});
+  const json = (args, e) => rec(['-p', ...args, '--output-format', 'json'], JSON.stringify(e));
+  const c = summarizeChildren([
+    json(['--session-id', 'a'], ev('a', 0.2, 1000, 3000)),
+    json(['--resume', 'a', '-n', '済: x'], {...ev('a', 0.2, 1000, 0), num_turns: 0, local_command: 'rename'}),
+    json(['--session-id', 'b'], ev('b', 0.1, 400, 2000)),
+    json(['--resume', 'b'], ev('b', 0.15, 600, 2500)),
+    json([], resultEv(0.01, 10, 100)),
+  ]);
+  assert.deepEqual([c.sessions, c.costUsd, c.tokens.total, c.apiMs, c.unmeasured], [5, 0.36, 1610, 5600, {cost: 0, tokens: 0, apiMs: 0}], 'API時間も累計なので最大値（3000＋2500＋100）');
+  assert.deepEqual(c.items.map(i => i.sessionId), ['a', 'a', 'b', 'b', null]);
 });
 
 test('summarizeChildren: 結果のeventはjson・stream-jsonの起動だけから読み、text・形式不明の出力はJSONに見えても欠測にする', () => {
@@ -604,6 +652,41 @@ test('loadWarnings: 1分平均の負荷がCPU数を超えたときだけ、時�
   const [w] = loadWarnings({cpus: 8, start: [95, 1, 1], end: [3, 1, 1], max1m: 260});
   assert.match(w, /開始時95\.0・実行中の最大260\.0）がCPU数8を超えた.*API時間で比べる/);
   assert.deepEqual(loadWarnings(null), []);
+});
+
+test('一時領域の監視: 前の実行の残りを警告し（消さない）、試行が作った新しい名前を名前だけで記録する', () => {
+  const d = tempDir('bench-tmpwatch-');
+  try {
+    for (const n of ['asc9', 'asc-rev-9a', 'review-result-91', 'review-req1', 'req9.md', 'asc-req9', 'hs9.out', 'unrelated', 'ascii', 'request.md']) fs.writeFileSync(path.join(d, n), '');
+    fs.symlinkSync(d, d + '-alias');
+    const roots = tmpRoots([d, d + '-alias', path.join(d, 'missing')]);
+    fs.unlinkSync(d + '-alias');
+    assert.equal(roots.filter(r => r === d || r === d + '-alias').length, 1, '別名（symlink）は1つにまとめる');
+    const only = [d];
+    const before = snapshotTmp(only);
+    const left = knownTmpLeftovers(before);
+    assert.deepEqual(left.map(x => path.basename(x)).sort(), ['asc-req9', 'asc-rev-9a', 'asc9', 'hs9.out', 'req9.md', 'review-req1', 'review-result-91']);
+    assert.match(tmpLeftoverWarnings(left)[0], /残りと見られる固定pathが7件.*消さずに/);
+    assert.deepEqual(tmpLeftoverWarnings([]), []);
+    for (const n of ['asc12', 'asc-bench-x']) fs.writeFileSync(path.join(d, n), '');
+    assert.deepEqual(newTmpEntries(before, snapshotTmp(only), n => n.startsWith('asc-bench-')), [path.join(d, 'asc12')]);
+    // 既存の名前の上書き（mtimeの変化）は「更新」として出る。claude-<uid>は除く。
+    fs.utimesSync(path.join(d, 'req9.md'), 1000, 1000);
+    fs.mkdirSync(path.join(d, 'claude-502'));
+    fs.utimesSync(path.join(d, 'claude-502'), 1000, 1000);
+    const before2 = snapshotTmp(only);
+    fs.writeFileSync(path.join(d, 'req9.md'), 'new');
+    fs.utimesSync(path.join(d, 'claude-502'), 2000, 2000);
+    assert.deepEqual(newTmpEntries(before2, snapshotTmp(only)), [path.join(d, 'req9.md') + ' (更新)']);
+    assert.ok(fs.existsSync(path.join(d, 'asc9')), '警告するだけで消さない');
+    assert.deepEqual(tmpWrittenWarnings([{task: 'T1', tmpCreated: []}]), []);
+    assert.match(tmpWrittenWarnings([{task: 'T3', run: 2, tmpCreated: ['/tmp/asc12']}])[0], /1試行.*T3#2=\[\/tmp\/asc12\]/);
+    assert.deepEqual(['tmp.AbC', 'req9.md', 'com.apple.x', 'TemporaryItems'].filter(n => userTempKeep(n)), ['tmp.AbC', 'req9.md']);
+    assert.equal(darwinUserTempDir('linux', () => { throw new Error('呼ばない'); }), null);
+    assert.equal(darwinUserTempDir('darwin', () => '/u/T/\n'), '/u/T/');
+    assert.equal(darwinUserTempDir('darwin', () => { throw new Error('x'); }), null);
+    assert.deepEqual(snapshotTmp([path.join(d, 'missing')]), {[path.join(d, 'missing')]: {}});
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
 test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
@@ -961,4 +1044,369 @@ test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの�
     const quick = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
     assert.equal(quick.status, 2);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('compareConditions: --no-session-persistenceの有無の違いで比較を無効にし、記録の無い結果は付けたとみなす', () => {
+  assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: false})).map(m => m.field), ['noSessionPersistence']);
+  assert.deepEqual(compareConditions(cond(), cond({noSessionPersistence: true})), []);
+  assert.deepEqual(compareConditions(cond({noSessionPersistence: false}), cond({noSessionPersistence: false})), []);
+  assert.deepEqual(compareConditions(cond({isolatedConfig: true}), cond({isolatedConfig: true, noSessionPersistence: false})), [], '記録の無い旧isolatedConfig結果は付けていない扱い');
+});
+
+test('trialEnv: configDirを渡すと、親のCLAUDE_CONFIG_DIRでなくそのdirectoryを渡す（--isolated-config）', () => {
+  const env = {PATH: '/bin', CLAUDE_CONFIG_DIR: '/parent/config'};
+  assert.equal(trialEnv(env, {configDir: '/r/T1-1/config'}).CLAUDE_CONFIG_DIR, '/r/T1-1/config');
+  assert.equal(trialEnv(env).CLAUDE_CONFIG_DIR, '/parent/config', '指定しなければ従来どおり親の値を渡す');
+  assert.equal(trialEnv({PATH: '/bin'}, {configDir: '/r/c'}).CLAUDE_CONFIG_DIR, '/r/c', '親に無くても渡す');
+});
+
+test('compareConditions: 試行ごとの設定directory（isolatedConfig）の違いで比較を無効にし、記録の無い結果は使わなかったとみなす', () => {
+  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: true})).map(m => m.field).sort(), ['isolatedConfig', 'noSessionPersistence'], '隔離すると永続化の既定も変わる');
+  assert.deepEqual(compareConditions(cond(), cond({isolatedConfig: false})), [], '記録の無い基準値と、使わなかった結果は一致');
+  assert.deepEqual(compareConditions(cond({isolatedConfig: true}), cond({isolatedConfig: true})), []);
+});
+
+test('ascSource: Gitのcheckoutの最上位だけをcheckoutとし、展開したpackage（外側のrepositoryの中を含む）はpackageとして版を返す', () => {
+  const d = tempDir('bench-asc-source-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    const pkg = path.join(d, 'pkg');
+    fs.mkdirSync(pkg);
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name": "agent-skill-chain", "version": "9.9.9"}\n');
+    assert.deepEqual(ascSource(pkg), {kind: 'package', version: '9.9.9'});
+    const repo = path.join(d, 'repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), '{"version": "1.2.3"}\n');
+    assert.equal(spawnSync('git', ['init', '-q', repo], {env: gitEnv}).status, 0);
+    assert.deepEqual(ascSource(repo), {kind: 'checkout', version: '1.2.3'});
+    const nested = path.join(repo, 'node_modules', 'agent-skill-chain');
+    fs.mkdirSync(nested, {recursive: true});
+    fs.writeFileSync(path.join(nested, 'package.json'), '{"version": "0.5.0"}\n');
+    assert.deepEqual(ascSource(nested), {kind: 'package', version: '0.5.0'}, '外側のrepositoryのcommitをASCのものとしない');
+    const noPkg = path.join(d, 'no-package-json');
+    fs.mkdirSync(noPkg);
+    assert.deepEqual(ascSource(noPkg), {kind: 'package', version: null}, 'package.jsonが読めなければ版はnull');
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --isolated-config: 試行ごとに新しい空のCLAUDE_CONFIG_DIRを渡し、親の値と違い、試行の後に消して、条件に記録する', {timeout: 120000}, () => {
+  const d = tempDir('bench-isolated-config-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), parentConfig = path.join(d, 'parent-config'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp, parentConfig]) fs.mkdirSync(x);
+    fs.writeFileSync(path.join(parentConfig, 'settings.json'), '{}\n');
+    // 偽のclaude：受け取ったCLAUDE_CONFIG_DIRと、その中身（起動時）をstdout（trace）へ出して終わる。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const c = process.env.CLAUDE_CONFIG_DIR;
+console.log('CONFIG=' + c + ' ENTRIES=' + JSON.stringify(fs.readdirSync(c)));
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CONFIG_DIR: parentConfig, ASC_NOTIFY: '0'};
+    delete env.CLAUDE_CODE_OAUTH_TOKEN;
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
+    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    const seen = ['T1-1', 'T1-2'].map(id => /CONFIG=(\S+) ENTRIES=(\S+)/.exec(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8')));
+    assert.deepEqual(seen.map(m => m[1]), ['<root>/T1-1/config', '<root>/T1-2/config'], '試行ごとに別の設定directory（親の値ではない）');
+    assert.deepEqual(seen.map(m => m[2]), ['[]', '[]'], '起動時は空');
+    const result = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(result.conditions.isolatedConfig, true);
+    assert.equal(result.conditions.noSessionPersistence, false);
+    assert.ok(result.conditions.env.passedToTrial.includes('CLAUDE_CONFIG_DIR'));
+    assert.equal(result.conditions.asc.source, null);
+    for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config')), `試行の後に消す: ${id}`);
+    fs.rmSync(root, {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('isolatedCredentials: tokenがあれば保存済みログインのJSONを、無ければnullを返す（#2179）', () => {
+  assert.equal(isolatedCredentials({}), null);
+  assert.equal(isolatedCredentials({CLAUDE_CODE_OAUTH_TOKEN: ''}), null);
+  assert.equal(JSON.parse(isolatedCredentials({CLAUDE_CODE_OAUTH_TOKEN: 'tok-abc'})).claudeAiOauth.accessToken, 'tok-abc');
+});
+
+test('run.mjs --isolated-config --keep: tokenを試行の設定directoryの認証fileへ置き（mode 600）、試行の後に消し、記録のどこにも残さない（#2179）', {timeout: 120000}, () => {
+  const d = tempDir('bench-isolated-cred-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp]) fs.mkdirSync(x);
+    const token = 'sk-ant-oat01-' + 'Zq7'.repeat(12);
+    // 偽のclaude：環境変数のtokenが親のBashで落ちるのを模し、認証fileの有無・mode・値の一致だけを出す。値そのものは標準出力・標準エラーへも出す（伏せ字の確認）。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const f = path.join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
+const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+console.log('CRED mode=' + (fs.statSync(f).mode & 0o777).toString(8) + ' same=' + (j.claudeAiOauth.accessToken === process.env.CLAUDE_CODE_OAUTH_TOKEN));
+console.log('LEAK ' + j.claudeAiOauth.accessToken);
+console.error('LEAK ' + j.claudeAiOauth.accessToken);
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0', CLAUDE_CODE_OAUTH_TOKEN: token};
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    for (const id of ['T1-1', 'T1-2']) {
+      assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /CRED mode=600 same=true/);
+      assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), '--keepでも認証fileは消す');
+    }
+    const all = [];
+    const walk = p => { for (const e of fs.readdirSync(p, {withFileTypes: true})) { const q = path.join(p, e.name); if (e.isDirectory()) walk(q); else all.push(q); } };
+    walk(root);
+    all.push(out);
+    for (const f of all) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
+    assert.ok(!r.stdout.includes(token) && !r.stderr.includes(token), '標準出力・標準エラーにtokenを出さない');
+    fs.rmSync(root, {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('credFileRegistry.removeOne: 置く前に失敗した試行（fがnull）は、並列の他の試行の認証fileを消さず、removeAllは全てを消す（#2179）', () => {
+  const d = tempDir('bench-cred-registry-');
+  try {
+    const a = path.join(d, 'a.json'), b = path.join(d, 'b.json');
+    fs.writeFileSync(a, 'x'); fs.writeFileSync(b, 'y');
+    const reg = credFileRegistry();
+    reg.add(a); reg.add(b);
+    assert.equal(reg.removeOne(null), true);
+    assert.ok(fs.existsSync(a) && fs.existsSync(b), 'nullでは他の試行のfileを消さない');
+    assert.equal(reg.removeOne(a), true);
+    assert.ok(!fs.existsSync(a) && fs.existsSync(b), '自分のfileだけを消す');
+    assert.equal(reg.removeAll(), true);
+    assert.ok(!fs.existsSync(b));
+    const bad = credFileRegistry(() => {});
+    const dir = path.join(d, 'isdir');
+    fs.mkdirSync(dir);
+    bad.add(dir);
+    assert.deepEqual(bad.remaining(), [dir]);
+    assert.equal(bad.removeOne(dir), false, '消せなければfalse（呼出し元が失敗として記録する）');
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+for (const [name, tail, status] of [['正常終了', '', 0], ['捕まえていない例外', "throw new Error('boom');", 1]]) {
+  test(`credFileRegistry.exitHook: ${name}で終わっても、認証fileを消す（#2179）`, () => {
+    const d = tempDir('bench-cred-exit-');
+    try {
+      const f = path.join(d, 'cred.json');
+      const code = `import fs from 'node:fs';import {credFileRegistry} from ${JSON.stringify(path.join(BENCH_DIR, 'lib.mjs'))};
+const reg = credFileRegistry(); fs.writeFileSync(${JSON.stringify(f)}, 'secret'); reg.add(${JSON.stringify(f)}); reg.exitHook(process);
+${tail}`;
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8'});
+      assert.equal(r.status, status, r.stderr);
+      assert.ok(!fs.existsSync(f), '終了時に消す');
+    } finally {
+      fs.rmSync(d, {recursive: true, force: true});
+    }
+  });
+}
+
+for (const [signal, code] of [['SIGINT', 130], ['SIGHUP', 129], ['SIGTERM', 143]]) {
+  test(`run.mjs --isolated-config --keep: ${signal}で終わっても、tokenを書いた認証fileを消し、作業領域にtokenを残さない（#2179）`, {timeout: 120000}, async () => {
+    const d = tempDir('bench-sig-cred-');
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp');
+    fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+    const token = 'sk-ant-oat01-' + 'Qx9'.repeat(12);
+    // 偽のclaude：認証fileを読めたことを出して待ち続ける。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const f = require('path').join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
+console.log('CRED ' + require('fs').readFileSync(f, 'utf8').includes(process.env.CLAUDE_CODE_OAUTH_TOKEN));
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+    const p = spawn(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--keep', '--timeout-sec', '100'], {env, stdio: ['ignore', 'pipe', 'pipe']});
+    let stderr = '';
+    p.stderr.on('data', c => { stderr += c; });
+    const exited = new Promise(res => p.on('close', c => res(c)));
+    try {
+      let root = null, ready = false;
+      for (let i = 0; i < 900 && !ready; i++) {
+        root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+        const cred = id => root && path.join(root, id, 'config', '.credentials.json');
+        ready = !!root && ['T1-1', 'T1-2'].every(id => fs.existsSync(cred(id)) && fs.existsSync(path.join(root, id, 'trace.jsonl')) && fs.statSync(path.join(root, id, 'trace.jsonl')).size > 0);
+        if (!ready) await sleep(100);
+      }
+      assert.ok(ready, `認証fileが置かれない: ${stderr}`);
+      p.kill(signal);
+      assert.equal(await exited, code);
+      for (const id of ['T1-1', 'T1-2']) assert.ok(!fs.existsSync(path.join(root, id, 'config', '.credentials.json')), `認証fileを消す: ${id}`);
+      const walk = q => fs.readdirSync(q, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(q, e.name)) : [path.join(q, e.name)]);
+      for (const f of walk(root)) { let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch { continue; } assert.ok(!s.includes(token), `tokenが残っている: ${path.relative(root, f)}`); }
+      fs.rmSync(root, {recursive: true, force: true});
+    } finally {
+      if (p.exitCode === null && p.signalCode === null) {
+        p.kill('SIGINT');
+        if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
+      }
+      fs.rmSync(d, {recursive: true, force: true});
+    }
+  });
+}
+
+test('run.mjs --isolated-config --keep: SIGTERMで認証fileを消せなくても（設定directoryが書込み不可）、tokenを含まない失敗の記録を書き、非0で終わる（#2179）', {timeout: 120000, skip: process.platform === 'win32' || process.getuid?.() === 0}, async () => {
+  const d = tempDir('bench-sig-cred-fail-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  const token = 'sk-ant-oat01-' + 'Mw4'.repeat(12);
+  // 偽のclaude：認証fileを読んだ後に、設定directoryを書込み不可にして待つ（削除がEACCESになる）。
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const fs = require('fs');
+console.log('READY ' + fs.existsSync(require('path').join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json')));
+fs.chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
+setInterval(() => {}, 1000);
+`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+  const p = spawn(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--isolated-config', '--keep', '--timeout-sec', '100', '--out', out], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  let stderr = '';
+  p.stderr.on('data', c => { stderr += c; });
+  const exited = new Promise(res => p.on('close', c => res(c)));
+  let root = null;
+  try {
+    let ready = false;
+    for (let i = 0; i < 900 && !ready; i++) {
+      root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
+      ready = !!root && ['T1-1', 'T1-2'].every(id => { try { return (fs.statSync(path.join(root, id, 'config')).mode & 0o200) === 0 && fs.existsSync(path.join(root, id, 'config', '.credentials.json')); } catch { return false; } });
+      if (!ready) await sleep(100);
+    }
+    assert.ok(ready, `設定directoryが書込み不可にならない: ${stderr}`);
+    p.kill('SIGTERM');
+    const code = await exited;
+    assert.equal(code, 2, '消せなければ終了値2（割込みの143ではなく、測れなかった扱い）');
+    assert.equal(JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8')).reason, 'SIGTERM', 'exit handlerの再試行で理由を上書きしない');
+    const rec = JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8'));
+    assert.equal(rec.schema, 'asc-bench-cred-failure/v1');
+    assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
+    assert.ok(!JSON.stringify(rec).includes(token), '記録にtokenを書かない');
+    assert.match(stderr, /認証fileを消せなかった/);
+  } finally {
+    if (root) for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
+    if (p.exitCode === null && p.signalCode === null) { p.kill('SIGKILL'); await exited; }
+    if (root) fs.rmSync(root, {recursive: true, force: true});
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --isolated-config --keep: 試行の途中で認証fileを消せなければ（signalなし）、その試行をharnessErrorにし、記録を書き、終了値2で終わる（#2179）', {timeout: 120000, skip: process.platform === 'win32' || process.getuid?.() === 0}, () => {
+  const d = tempDir('bench-cred-fail-e2e-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  const token = 'sk-ant-oat01-' + 'Hn5'.repeat(12);
+  // 偽のclaude：設定directoryを書込み不可にして、そのまま終わる。
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+require('fs').chmodSync(process.env.CLAUDE_CONFIG_DIR, 0o500);
+console.log('done');
+`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, CLAUDE_CODE_OAUTH_TOKEN: token, ASC_NOTIFY: '0'};
+  const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--no-asc', '--isolated-config', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+  const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+  try {
+    assert.equal(r.status, 2, `終了値2: ${r.stderr}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    for (const t of res.trials) assert.match(t.harnessError ?? '', /認証fileの削除に失敗/, '試行の失敗として記録する');
+    const rec = JSON.parse(fs.readFileSync(`${out}.cred-failure.json`, 'utf8'));
+    assert.equal(rec.reason, 'exit');
+    assert.deepEqual(rec.files.sort(), ['<root>/T1-1/config/.credentials.json', '<root>/T1-2/config/.credentials.json']);
+    assert.ok(!JSON.stringify(rec).includes(token) && !fs.readFileSync(out, 'utf8').includes(token) && !r.stdout.includes(token) && !r.stderr.includes(token), 'tokenを出さない');
+  } finally {
+    for (const id of ['T1-1', 'T1-2']) { try { fs.chmodSync(path.join(root, id, 'config'), 0o700); } catch { /* 無ければ不要 */ } }
+    fs.rmSync(root, {recursive: true, force: true});
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs: 試行が一時領域へ新しい名前を作り既存の名前を上書きすると、tmpCreatedとtmpWarningsに入る（#2179）', {timeout: 120000}, () => {
+  const d = tempDir('bench-tmpwrite-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp]) fs.mkdirSync(x);
+    // 監視の対象はos.tmpdir()（TMPDIR）の専用directory。12/7の残りに見立てた古い名前を置く。
+    fs.writeFileSync(path.join(tmp, 'req9.md'), 'old');
+    fs.utimesSync(path.join(tmp, 'req9.md'), 1000, 1000);
+    // 偽のclaude：試行の外の一時領域（専用directory）へ新しい名前を作り、既存の名前を上書きする。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const r = ${JSON.stringify(fs.realpathSync(tmp))};
+fs.writeFileSync(path.join(r, 'asc77'), 'x');
+fs.writeFileSync(path.join(r, 'req9.md'), 'overwritten');
+console.log('done');
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '1', '--no-asc', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
+    // 計測の前の警告：既知の名前（req<数字>）が残っている。
+    assert.match(r.stderr, /残りと見られる固定pathが.*req9\.md/);
+    const result = JSON.parse(fs.readFileSync(out, 'utf8'));
+    // 1回目の試行：asc77は新規、req9.mdは上書き（更新）。
+    // 実機の/tmpと利用者ごとの一時directoryも監視するので、他のsessionの名前は専用directoryの分だけに絞る。
+    // （一時領域の位置は結果JSONで<usertmp>等に伏せられるので、専用directoryの名前で絞る。）
+    const created = result.trials[0].tmpCreated.filter(x => x.includes(path.basename(d) + '/tmp/')).map(x => path.basename(x.replace(/ \(更新\)$/, '')) + (x.endsWith('(更新)') ? ':更新' : ':新規')).sort();
+    assert.deepEqual(created, ['asc77:新規', 'req9.md:更新']);
+    assert.ok(result.tmpWarnings.some(w => /作業領域の外の一時領域へ.*asc77.*req9\.md/.test(w)), result.tmpWarnings.join('\n'));
+    assert.ok(result.tmpWarnings.some(w => /前の実行の残り.*req9\.md/.test(w)));
+    assert.ok(fs.existsSync(path.join(tmp, 'asc77')) && fs.readFileSync(path.join(tmp, 'req9.md'), 'utf8') === 'overwritten', 'benchは消さない');
+    fs.rmSync(/作業領域: (.+)\n/.exec(r.stderr)[1], {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録してcommitを記録せず、checkoutはcommitと版を記録する', {timeout: 120000}, () => {
+  const d = tempDir('bench-asc-package-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    // 偽のASC：project-assetsで雛形に.agent-skill-chain/を作るだけ（--skip-claudeで準備と判定の経路だけを通す）。
+    const fakeAsc = dir => {
+      fs.mkdirSync(path.join(dir, 'bin'), {recursive: true});
+      fs.writeFileSync(path.join(dir, 'package.json'), '{"name": "agent-skill-chain", "version": "9.8.7"}\n');
+      fs.writeFileSync(path.join(dir, 'bin', 'asc-v05.mjs'), "import fs from 'node:fs'; import path from 'node:path';\nif (process.argv[2] === 'project-assets') fs.mkdirSync(path.join(process.argv[3], '.agent-skill-chain'), {recursive: true});\n");
+    };
+    const tmp = path.join(d, 'tmp');
+    fs.mkdirSync(tmp);
+    const bench = (asc, out) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    const pkg = path.join(d, 'pkg');
+    fakeAsc(pkg);
+    const r1 = bench(pkg, path.join(d, 'pkg.json'));
+    assert.equal(r1.status, 1, `--skip-claudeは全件不合格で終了値1: ${r1.stderr}`);
+    const a1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8')).conditions.asc;
+    assert.equal(a1.source, 'package');
+    assert.equal(a1.version, '9.8.7');
+    assert.equal(a1.packageHash, hashTree(pkg, ['node_modules']));
+    assert.deepEqual([a1.commit, a1.dirty, a1.uncommittedHash], [null, null, null]);
+    // 一時領域の監視は結果に出る（中身は実機の/tmpに左右されるので形だけ確かめる）。
+    const res1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8'));
+    assert.ok(Array.isArray(res1.tmpWarnings));
+    assert.ok(res1.trials.every(x => Array.isArray(x.tmpCreated)));
+    const repo = path.join(d, 'repo');
+    fakeAsc(repo);
+    for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);
+    const r2 = bench(repo, path.join(d, 'repo.json'));
+    assert.equal(r2.status, 1, r2.stderr);
+    const a2 = JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.asc;
+    assert.equal(a2.source, 'checkout');
+    assert.equal(a2.version, '9.8.7');
+    assert.equal(a2.commit, spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim());
+    assert.equal(a2.dirty, false);
+    assert.equal(a2.packageHash, null);
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('claudeTrialArgs: --isolated-configでは--no-session-persistenceを付けない（#2179。付けるとサブエージェントの記録が書かれない）', () => {
+  const o = {model: 'sonnet', budgetUsd: 1};
+  assert.ok(claudeTrialArgs('p', o).includes('--no-session-persistence'));
+  assert.ok(claudeTrialArgs('p', {...o, isolatedConfig: false}).includes('--no-session-persistence'));
+  const isolated = claudeTrialArgs('p', {...o, isolatedConfig: true});
+  assert.ok(!isolated.includes('--no-session-persistence'));
+  assert.deepEqual(isolated.slice(0, 3), ['-p', 'p', '--model']);
+  assert.equal(isolated[isolated.indexOf('--max-budget-usd') + 1], '1');
 });

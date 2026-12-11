@@ -8,7 +8,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
+import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
@@ -108,6 +108,8 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_MERGE_GUARD:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c=`gh pr merge 12 --merge && echo x > src/a.mjs`;
+ // #2179: the merge-grant rule (its own once-per-session delivery, not this switch's) is used up first.
+ preToolUse(call('gh pr view 12','o'),off);
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
 });
 
@@ -149,7 +151,10 @@ test('a host-session launch gets the review request once per session and the rou
   'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
- assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request']);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-model']);
+ // #2179: the model paragraph only, with the hint for changes whose counterexamples are hard to find.
+ const model=guidanceOf(REVIEW_LAUNCH_SECTIONS.find(s=>s.id==='review-model')).text;
+ assert.match(model,/^独立レビューのモデルは/);assert.match(model,/数値計算・入力の型と検証・認可・データ消失・並行処理/);assert.match(model,/利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの/);assert.match(model,/サブエージェントの経路でも、Agentツールの`model`で同じモデルを（Agentツールが受ける名前で）指定する/);assert.doesNotMatch(model,/配布パッケージ/);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
 });
@@ -189,6 +194,12 @@ test('the submission and review sections are whole blocks under the cap',()=>{
  assert.equal(blockText(fenced,'intro'),'intro:\n```sh\n- not an item\n\nlead x\n```');
  assert.equal(blockText(fenced,'lead x'),null);assert.equal(blockText(fenced,'next'),'next');
  assert.equal(blockText('a\n\n```\nopen','a'),null);
+ // verbatim: the source lines as written (blank lines, indent, fences kept), always a part of the text.
+ const vmd='intro\n\n- x\n\n  more\n- y\n\nlast\n\n```sh\na\n\nb\n```\nafter';
+ for(const lead of ['intro','x','last','after'])assert(vmd.includes(blockText(vmd,lead,{verbatim:true})),lead);
+ assert.equal(blockText(vmd,'intro',{verbatim:true}),'intro\n\n- x\n\n  more\n- y');
+ assert.equal(blockText(vmd,'last',{verbatim:true}),'last\n\n```sh\na\n\nb\n```');
+ assert.equal(blockText('a\n\n```\nopen','a',{verbatim:true}),null);
  // A fence closes only on a line of the same character, at least as long, with nothing after it.
  assert.equal(blockText('intro:\n\n````md\n```js\nx\n```\n````\n\nnext','intro'),'intro:\n````md\n```js\nx\n```\n````');
  assert.equal(blockText('intro:\n\n~~~\n```\n~~~~~\n\nnext','intro'),'intro:\n~~~\n```\n~~~~~');
@@ -217,7 +228,35 @@ test('hook: creation and launch sections join the edit guidance; the request onc
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c='gh pr create --draft -t x -b y';
+ // #2179: the merge-grant rule (its own once-per-session delivery, not this switch's) is used up first.
+ preToolUse(call('gh pr view 12','o'),off);
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
- assert.equal(preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}}),'');
+ // #2179: the merge-grant rule that cannot be read names the section to read instead (src/rule-delivery.mjs ruleText).
+ const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}});
+ assert(!broken.includes(RECORD)&&!broken.includes('permissionDecision'));
+ assert.equal(JSON.parse(broken).hookSpecificOutput.additionalContext.replace(/^ASCの規則（[^\n]*\n/,'').replace(/^ASC: 次の段落を読めなかった。fileで読む: [^\n]*$/,''),'');
+});
+
+// #2179: the blocks the edit guidance leaves out of 実装と検証の実行 and テストを足すとき come with their own command,
+// once per session (or subagent), verbatim, and never as a decision. Docker stays with the first change (review M1).
+test('worktree-verify and a look at CI get their blocks once; other commands, help and quoted text get none',t=>{
+ const dir=tempDir('asc-step-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ assert.deepEqual(STEP_SECTIONS.map(s=>s.id),['step-verify','step-ci']);
+ const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
+ for(const g of [VERIFY,CI])assert(g&&g.text.length>20);
+ assert.match(VERIFY.text,/^任意の `worktree-verify/);assert.match(CI.text,/^CIの遅さや費用が/);
+ const has=(c,g)=>stepGuidance(call(c),{env:{}}).includes(g.text);
+ for(const c of ['node .agent-skill-chain/bin/asc.mjs worktree-verify /w main /o.json','node /p/bin/asc-v05.mjs worktree-verify /w main /o.json'])assert(has(c,VERIFY),c);
+ for(const c of ['gh pr checks 12','gh pr checks 12 --watch','gh run watch 5','gh -R o/r run view 5 --log-failed','gh run list',
+  'gh pr view 12 --json statusCheckRollup,headRefOid','node .agent-skill-chain/bin/asc.mjs merge-check /w 12 --head abc'])assert(has(c,CI),c);
+ for(const c of ['docker compose up -d','echo gh run list','gh pr view 12','gh run --help','npm test','node bin/asc-v05.mjs worktree-create /r 1 fix a main','gh pr create -t checks -b run','node bin/asc-v05.mjs merge-check --help'])
+  assert.equal(stepGuidance(call(c),{env:{}}),'',c);
+ for(const v of ['0','off'])assert.equal(stepGuidance(call('gh pr checks 1'),{env:{ASC_STEP_GUIDANCE:v}}),'',v);
+ // Through the hook: once per session, with no decision; another session gets it again.
+ const opts={stateDir:path.join(dir,'s')};
+ const first=JSON.parse(preToolUse({...call('gh pr checks 1','d1'),cwd:'/w'},opts)).hookSpecificOutput;
+ assert.equal(first.permissionDecision,undefined);assert(first.additionalContext.includes(CI.text));
+ assert.equal(preToolUse({...call('gh run watch 2','d1'),cwd:'/w'},opts),'','once per session');
+ assert(JSON.parse(preToolUse({...call('gh pr checks 1','d2'),cwd:'/w'},opts)).hookSpecificOutput.additionalContext.includes(CI.text));
 });

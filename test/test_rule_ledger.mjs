@@ -14,6 +14,9 @@ import path from 'node:path';
 import {SECTIONS,IMPLEMENTATION,GUIDANCE_MAX_BYTES,guidanceOf} from '../src/guidance-section.mjs';
 import {MERGE_SECTIONS,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS} from '../src/merge-guard.mjs';
 import {RESEND_SECTIONS} from '../src/resume-context.mjs';
+import {ACTION_RULES} from '../src/action-rules.mjs';
+import {RULES,MODEL_SELECTION} from '../src/rule-delivery.mjs';
+import {sectionText,blockText} from '../src/guidance-section.mjs';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -31,12 +34,14 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'review-request-target','review-request-independent','review-no-dedicated-worktree','remediation','light-path','submission-record','closing-keyword',
  'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
  'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
- 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','post-merge','model-selection','fable-astra-explicit',
+ 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge','merge-rules-where','model-selection','fable-astra-explicit',
  'snapshot-explicit','controller-explicit'];
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
- 'merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release','merge-autodeploy',
+ // #2179: the stages, the scope and the auto-deploy rule left the entry (owner decision): the hooks give them whole before a
+ // grant is asked for or a merge is made (prompt-context, gh-pr) and merge-check prints them before every merge.
+ 'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
  'fable-astra-explicit','snapshot-explicit','controller-explicit'];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
@@ -53,15 +58,13 @@ const MUST_STAY_BLOCKS={
  'ask-batched':'f0a15621b1e3cf67',
  'batch-answer-scope':'f0a15621b1e3cf67',
  'principle-parallel':'a0ba6a41a323048e',
- 'merge-grant-explicit':'87ac1ee9a6864bd9',
- 'merge-not-inferred':'87ac1ee9a6864bd9',
- 'merge-grant-stages':'f1254ba9afba3032',
- 'merge-grant-scope':'f00c0d5c5f678c3d',
- 'merge-grant-excludes-release':'3501a0c972ff98a1',
- 'merge-autodeploy':'3501a0c972ff98a1',
- 'fable-astra-explicit':'142c69a47c10b4c3',
- 'snapshot-explicit':'5b4c130456d93c24',
- 'controller-explicit':'14629dcb3b7dd123',
+ // #2179: the merge section and the model-selection section are one-paragraph pointers holding these boundaries.
+ 'merge-grant-explicit':'4dbfc3d0d1594ff2',
+ 'merge-not-inferred':'4dbfc3d0d1594ff2',
+ 'merge-grant-excludes-release':'4dbfc3d0d1594ff2',
+ 'fable-astra-explicit':'7863ffd75c07c171',
+ 'snapshot-explicit':'7863ffd75c07c171',
+ 'controller-explicit':'7863ffd75c07c171',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
@@ -73,6 +76,10 @@ const INJECTED={
  'pr-submit':keys(SUBMIT_SECTIONS),
  'host-session-launch':keys(REVIEW_LAUNCH_SECTIONS),
  'resume-context':keys(RESEND_SECTIONS),
+ // #2179: the rules that left the entry, every block (src/rule-delivery.mjs).
+ 'prompt-context':keys([...RULES['merge-grant'].blocks(),...RULES['model-selection'].blocks()]),
+ 'gh-pr':keys(RULES['merge-grant'].blocks()),
+ 'subagent-launch':keys(RULES['model-selection'].blocks()),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
 function skillSections(markdown){
@@ -97,7 +104,7 @@ test('rule ids are unique and every rule has a carrier',()=>{
  assert.equal(new Set(ids).size,ids.length);
  for(const r of rules){
   assert.match(r.id,/^[a-z0-9-]+$/,r.id);
-  assert(r.entry||r.machine?.length||r.injection?.length||r.reference?.length,`${r.id} has no carrier`);
+  assert(r.entry||r.machine?.length||r.injection?.length||r.delivery?.length||r.reference?.length,`${r.id} has no carrier`);
  }
 });
 
@@ -126,7 +133,8 @@ test('every paragraph and list item of SKILL.md holds the entry text of a rule',
  const entries=rules.map(r=>r.entry).filter(Boolean);
  const blocks=skillBlocks(skill);
  // The entry was shortened by moving whole paragraphs to references (#2116 stage 3): 25 is still well above a misread.
- assert(blocks.length>=25,`only ${blocks.length} blocks read`);
+ // #2179: two sections became one-paragraph pointers: 20 is still well above a misread.
+ assert(blocks.length>=20,`only ${blocks.length} blocks read`);
  for(const b of blocks)assert(entries.some(e=>b.text.includes(e)),`${ledger.skill}:${b.line} has no rule in the ledger: ${b.text.slice(0,80)}`);
 });
 
@@ -156,7 +164,86 @@ test('the whole block of each must-stay rule is unchanged (pinned)',()=>{
 });
 
 test('a rule outside the entry has a machine check or an injection, not only a reference',()=>{
- for(const r of rules.filter(r=>!r.entry))assert(r.machine?.length||r.injection?.length,`${r.id} left the entry with no machine check or injection`);
+ for(const r of rules.filter(r=>!r.entry))assert(r.machine?.length||r.injection?.length||r.delivery?.length,`${r.id} left the entry with no machine check, injection or delivery`);
+});
+
+// #2179: a delivery names a block that a CLI prints at the action (src/action-rules.mjs): the block must be one of that
+// command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
+function deliveredText(d){
+ const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
+ const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
+ const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
+ return g.text;
+}
+// #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
+const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
+ 'submission-record','closing-keyword','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
+ 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge'];
+test('a delivered rule is in the block its command prints',()=>{
+ const delivered=rules.filter(r=>r.delivery?.length);
+ assert.deepEqual(delivered.map(r=>r.id).sort(),[...DELIVERED].sort());
+ // mustStayInEntry means it stays in the entry, delivered or not.
+ for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
+ for(const r of delivered)for(const d of r.delivery){
+  assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
+  assert(deliveredText(d).includes(d.holds??r.entry),`${r.id}: the printed block 「${d.lead}」 does not hold ${d.holds}`);
+ }
+ // Every block a command prints carries a rule of the ledger.
+ for(const [kind,rule] of Object.entries(ACTION_RULES))for(const b of rule.blocks)assert(guidanceOf(b),`${kind}: ${b.lead}`);
+});
+
+// #2179: the blocks the CLIs print are pinned like the must-stay blocks of the entry: shortening one fails here until
+// the change is reviewed and the pin is updated on purpose (#2179: the merge blocks are the whole section that left the entry).
+const DELIVERED_BLOCKS={
+ 'merge:mergeの許可は利用者が明示して与える。':'87ac1ee9a6864bd9',
+ 'merge:| 段階 | 利用者の明示 | 範囲 |':'3b95d23faa28d682',
+ 'merge:「Issueごと」「常に許可」のどちらの許可も':'28bfefa0a37b64bd',
+ 'merge:同じ会話の中では、merge前に毎回':'954a125f21030152',
+ 'merge:どの段階のmerge許可も、release':'450e562cab8fe8c4',
+ 'merge:mergeする前は毎回`merge-check`を実行し':'6a64f7c6f79170ea',
+ 'afterMerge:許可された提出PRのmergeが完了したら':'24e0f3822dbb9dd2',
+ 'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
+ 'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
+ 'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
+ 'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
+ 'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+ 'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+};
+// #2179: the merge section and the model-selection section left the entry and are given whole: the blocks merge-check
+// prints and the hooks give (RULES) are every top-level block of the reference section, in order, so a paragraph added to
+// the section and not to the blocks fails here (it would be given to no one).
+function topBlocks(text){
+ const out=[];let fence=false,prev='';
+ for(const line of text.split('\n')){
+  if(/^\s*(?:```|~~~)/.test(line))fence=!fence;
+  if(!fence&&line.trim()&&!prev.trim()&&!/^\s/.test(line))out.push(line.replace(/^(?:[-*+]|\d+\.) /,''));
+  prev=fence?'x':line;
+ }
+ return out;
+}
+test('the rules that left the entry are given whole: every block of their sections',()=>{
+ assert.deepEqual(RULES['merge-grant'].blocks(),ACTION_RULES.merge.blocks);
+ const grant=sectionText(read('skills/asc/references/merge-grant.md'),'許可の段階と範囲');
+ const starts=topBlocks(grant);
+ assert.equal(starts.length,ACTION_RULES.merge.blocks.length,`${starts.length} blocks in the section`);
+ ACTION_RULES.merge.blocks.forEach((b,k)=>assert(starts[k].startsWith(b.lead),`block ${k}: ${starts[k].slice(0,30)} / ${b.lead}`));
+ // Joined, the blocks are the section (blank lines aside).
+ const squash=t=>t.replace(/\n+/g,'\n').trim();
+ assert.equal(squash(ACTION_RULES.merge.blocks.map(b=>blockText(grant,b.lead)).join('\n')),squash(grant));
+ // The model-selection section is given as one whole section.
+ assert.deepEqual(RULES['model-selection'].blocks(),[MODEL_SELECTION]);
+ assert(guidanceOf(MODEL_SELECTION),'the model-selection section is missing or over the cap');
+ // The entry keeps a pointer to each and the boundaries (pinned in MUST_STAY_BLOCKS).
+ assert(skill.includes('](references/merge-grant.md#許可の段階と範囲)')&&skill.includes('](references/coordination.md#サブエージェントのモデル選択)'));
+});
+
+test('the whole block each CLI prints is unchanged (pinned)',()=>{
+ const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead}`,b]));
+ assert.deepEqual(keys.map(k=>k[0]).sort(),Object.keys(DELIVERED_BLOCKS).sort());
+ for(const [key,b] of keys){
+  const sha=crypto.createHash('sha256').update(guidanceOf(b).text).digest('hex').slice(0,16);
+  assert.equal(sha,DELIVERED_BLOCKS[key],`${key}: the printed block changed; review that the rules still hold, then update the pin`);
+ }
 });
 
 test('every machine carrier exists and exports the named binding',async()=>{
@@ -177,7 +264,7 @@ test('every injection is given by its hook, whole and under the size cap',()=>{
   }
  }
  // Every section a hook injects, claimed or not: guidanceOf gives null over the cap, so an oversized one would be lost.
- for(const s of [...SECTIONS,...MERGE_SECTIONS,...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS,...RESEND_SECTIONS]){
+ for(const s of [...SECTIONS,...MERGE_SECTIONS,...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS,...RESEND_SECTIONS,...RULES['merge-grant'].blocks(),...RULES['model-selection'].blocks()]){
   const g=guidanceOf(s);
   assert(g,`${key(`${s.file??IMPLEMENTATION}#${s.heading}`,s.lead)} is missing, not one block or over ${GUIDANCE_MAX_BYTES} B`);
   assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES);
@@ -193,7 +280,8 @@ test('an injected block holds the entry text of the rule it carries, or its word
    assert(file===ledger.skill||file.startsWith('skills/asc/references/'),`${r.id}: a lead names a block of ${file}`);
    const g=guidanceOf({file,heading,lead:i.lead});
    assert(g,`${r.id}: no block 「${i.lead}」 in ${i.section}`);
-   if(r.entry)assert(g.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
+   // #2179: a pointer in the entry words a rule otherwise than the block; holds names the block's own words then.
+   if(r.entry&&!i.holds?.length)assert(g.text.includes(r.entry),`${r.id}: the block 「${i.lead}」 does not hold ${r.entry}`);
    else assert(i.holds?.length&&i.holds.every(w=>g.text.includes(w)),`${r.id}: the block 「${i.lead}」 does not hold the words of holds`);
   }
  }
@@ -220,7 +308,9 @@ const linkedFiles=sentence=>[...sentence.matchAll(/\]\(([^)\s#]*)(?:#[^)\s]*)?\)
 // (the rule's own words, where the entry is a pointer elsewhere). Else it carries nothing, and the claim is false.
 function carries(r,i){
  const [file,heading]=i.section.split('#');
- const text=guidanceOf({file,heading})?.text;
+ // #2179: a section the hook gives in part (SECTIONS leads) is checked by what it gives.
+ const given=SECTIONS.find(s=>(s.file??IMPLEMENTATION)===file&&s.heading===heading&&Array.isArray(s.leads));
+ const text=guidanceOf(given??{file,heading})?.text;
  if(!text)return false;
  if(text.includes(r.entry))return true;
  if(i.holds?.length)return i.holds.every(w=>text.includes(w));

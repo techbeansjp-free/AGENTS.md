@@ -11,3 +11,47 @@ const authzLine=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?
  return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine);
+
+/* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context
+ * hook while authorization is being written, and for paths that name it. Not authzLine's set: user, account, access,
+ * allow and auth are in most backend code, and the rules (822 B) would come with nearly every session. Here: a compound
+ * starting with can (canEdit, can_delete, userCanEdit), `.can(`, and the words below as parts of an identifier. Words
+ * inside a longer word do not count (canvas, cancel, scan, oracle, miracle). Decided misses, pinned by tests: comment
+ * lines (as authzLine), an HTML/JSX role attribute (role="button"), hyphenated HTTP header names (Content-Security-Policy,
+ * Permissions-Policy) and policy after a word that names no authorization (retryPolicy, cachePolicy). */
+const AUTHZ_EDIT_WORDS=new Set(['permission','permissions','role','roles','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorizes','authorises','authorization','authorisation','authorizer','policy','policies','privilege','privileges','privileged']);
+const NOT_AUTHZ_POLICY=new Set(['retry','cache','caching','eviction','backoff','restart','referrer','security','password','retention','rotation','lifecycle','scaling','update','pull','rate','naming','merge','error']);
+const authzEditPart=(parts,i)=>AUTHZ_EDIT_WORDS.has(parts[i])&&!(/^polic(?:y|ies)$/.test(parts[i])&&i>0&&NOT_AUTHZ_POLICY.has(parts[i-1]));
+const COMMENT_LINE=/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*|<!--)/;
+// A header name is cut at its last word before -Policy (Content-Security-Policy leaves Content-, no authorization word).
+// The role attribute only inside a tag (<div role="button">); an assignment (user.role = 'admin') is read (#2195 review).
+const ROLE_ATTRIBUTE=/(<[A-Za-z][^<>]*?\s)role\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|\{[^}\n]*\})/g,HEADER_NAME=/\b[A-Za-z]+-Policy\b/g;
+// A line longer than this is not read (minified code, generated data): the patterns stay fast on any input (#2179 review
+// L4: a 65,536-character line of a-a-a- took 28 s with the earlier header pattern).
+export const AUTHZ_LINE_MAX=4000;
+/** The first identifier (or `.can(`) of the text that names authorization by the narrow set, or null. Known extra hits,
+ * accepted (one more guidance of about 0.8 KB in the session): can-compounds outside authorization (canUndo, can_retry)
+ * and a chat message's role ({role: 'assistant'}). */
+export function authzEditWord(text){
+ for(const line of String(text).split('\n')){
+  if(line.length>AUTHZ_LINE_MAX)continue;
+  const code=line.replace(/\/\*.*?\*\//g,' ');
+  if(COMMENT_LINE.test(code))continue;
+  const rest=code.replace(ROLE_ATTRIBUTE,'$1 ').replace(HEADER_NAME,' ');
+  if(/\.can\s*\(/.test(rest))return '.can(';
+  for(const id of rest.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]){
+   const parts=words(id);
+   if(parts.some((w,i)=>w==='can'&&i<parts.length-1||authzEditPart(parts,i)))return id;
+  }
+ }
+ return null;
+}
+/** Whether a path names authorization by the same narrow set (src/permissions.mjs, app/policies/post_policy.rb,
+ * src/auth/rbac.ts, UserPolicy.php), or is access.<ext>, an access/ directory or access-control (src/access.mjs of #2116;
+ * not data-access/ or accessibility). The caller limits it to code. */
+export function authzPathName(p){
+ return String(p).split('/').some(segment=>{
+  const stem=segment.replace(/\.[^.]*$/,''),parts=stem.split(/[-._ ]+/).flatMap(words);
+  return /^access$/i.test(stem)||parts.some((w,i)=>w==='access'&&parts[i+1]==='control'||authzEditPart(parts,i));
+ });
+}

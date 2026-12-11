@@ -1,7 +1,8 @@
-// 日常ベンチマーク（#2174）の副作用の無い関数。集計・判定・表の作成だけを行い、実行はrun.mjsが行う。
+// 日常ベンチマーク（#2174）の副作用の無い関数。集計・判定・表の作成だけを行い、実行はrun.mjsが行う（ascSourceはgitで読むだけ）。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 
 export const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -122,14 +123,21 @@ export function decidePass(x) {
   return {pass: reasons.length === 0, reasons};
 }
 
+// 試行のclaude -pの引数。--isolated-configでは--no-session-persistenceを付けない（#2179）：付けるとClaude Codeはサブエージェントの記録
+// （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消すので記録は残らない。
+export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false}) {
+  return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
+    '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budgetUsd)];
+}
 // 試行へ渡す環境変数の許可リスト。値は返すが、記録には名前（envNames）だけを使う。
 // 親のClaude Codeのsession固有の変数（CLAUDE_CODE_SESSION_ID・MESSAGING_*等）は渡さない。
 export const TRIAL_ENV_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'TERM',
   'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'];
 export const TRIAL_ENV_PATTERNS = [/^LC_[A-Z_]+$/, /^ANTHROPIC_[A-Z0-9_]+$/];
 // tmpDirを渡すと、TMPDIR・TMP・TEMPを試行ごとのdirectoryにする（mktemp等の一時pathを試行の間で分ける）。
+// configDirを渡すと、CLAUDE_CONFIG_DIRを親の値でなくそのdirectoryにする（--isolated-config。試行ごとの新しい空の設定directory）。
 // shimDirを渡すと、PATHの先頭に置く（試行の中で起動したclaudeを記録するshim。claudeShimSource）。
-export function trialEnv(env, {tmpDir = null, shimDir = null} = {}) {
+export function trialEnv(env, {tmpDir = null, shimDir = null, configDir = null} = {}) {
   const out = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
@@ -137,8 +145,22 @@ export function trialEnv(env, {tmpDir = null, shimDir = null} = {}) {
   }
   out.ASC_NOTIFY = '0';
   if (tmpDir) out.TMPDIR = out.TMP = out.TEMP = tmpDir;
+  if (configDir) out.CLAUDE_CONFIG_DIR = configDir;
   if (shimDir) out.PATH = out.PATH ? `${shimDir}${path.delimiter}${out.PATH}` : shimDir;
   return out;
+}
+
+// --ascのdirectoryの種類。Gitのcheckoutの最上位ならcheckout（呼出し元がcommitと未commitの変更を記録する）、
+// それ以外（配布tarballを展開・導入したpackage）はpackageとし、呼出し元がpackage.jsonの版と内容のhashを記録する。
+// 別のrepositoryの中に置いたpackageで、外側のrepositoryのcommitをASCのcommitと記録しないよう、最上位のpathを比べる。
+export function ascSource(asc) {
+  // run.mjsのcommit・未commitの取得と同じく利用者のGitの設定（safe.directory等）で読む（判定が割れないように）。
+  const top = spawnSync('git', ['-C', asc, 'rev-parse', '--show-toplevel'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  let version = null;
+  try { version = JSON.parse(fs.readFileSync(path.join(asc, 'package.json'), 'utf8')).version ?? null; } catch { /* 版が読めなければnull */ }
+  const out = String(top.stdout ?? '').trim();
+  if (top.status === 0 && out && fs.realpathSync(out) === fs.realpathSync(asc)) return {kind: 'checkout', version};
+  return {kind: 'package', version};
 }
 
 // PATHからコマンドの実行fileを探す（shimを足す前の本物のclaudeを決めるため）。見つからなければnull。
@@ -274,10 +296,13 @@ function hasTokenValues(ev) {
 // 結果のeventが無い・費用が無いsession（text出力、途中で止められた等）は0とせず欠測として数え、合計は下限になる。
 // 結果のeventは--output-formatがjson・stream-jsonの起動だけから読む（text・形式不明の出力は、内容がJSONに見えても欠測）。
 // tokenの値が1つも無いusage（{}等）も欠測とする。
+// --resumeの起動の結果は、その会話の前の起動を含む累計を返す（#2179。費用・token・モデルを呼んだ改名のduration_api_msで実測。
+// /renameだけの起動のduration_api_msは0）。同じsession_idの結果は費用・token・API時間の最大値を1回だけ数え、二重に足さない
+// （累計は増えるだけなので、最大値がその会話の合計になる）。
 export function summarizeChildren(records) {
   const out = {sessions: 0, otherInvocations: 0, costUsd: 0, tokens: {input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0}, apiMs: 0,
     unmeasured: {cost: 0, tokens: 0, apiMs: 0}, models: [], items: []};
-  const models = new Set();
+  const models = new Set(), bySession = new Map();
   for (const r of records) {
     const args = Array.isArray(r?.meta?.args) ? r.meta.args : null;
     const print = args ? args.includes('-p') || args.includes('--print') : null;
@@ -287,15 +312,19 @@ export function summarizeChildren(records) {
     const ev = format === 'json' || format === 'stream-json' ? resultEventOf(r?.stdout) : null;
     const used = usageOf(ev);
     const u = hasTokenValues(ev) ? used : {...used, tokens: null};
-    if (u.costUsd === null) out.unmeasured.cost++; else out.costUsd += u.costUsd;
-    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) out.tokens[k] += u.tokens[k];
+    const sid = typeof ev?.session_id === 'string' && ev.session_id ? ev.session_id : null;
+    const seen = sid ? bySession.get(sid) ?? {costUsd: 0, apiMs: 0, tokens: Object.fromEntries(Object.keys(out.tokens).map(k => [k, 0]))} : null;
+    if (sid) bySession.set(sid, seen);
+    if (u.costUsd === null) out.unmeasured.cost++; else if (seen) seen.costUsd = Math.max(seen.costUsd, u.costUsd); else out.costUsd += u.costUsd;
+    if (!u.tokens) out.unmeasured.tokens++; else for (const k of Object.keys(out.tokens)) { if (seen) seen.tokens[k] = Math.max(seen.tokens[k], u.tokens[k]); else out.tokens[k] += u.tokens[k]; }
     const api = numOrNull(ev?.duration_api_ms);
-    if (api === null) out.unmeasured.apiMs++; else out.apiMs += api;
+    if (api === null) out.unmeasured.apiMs++; else if (seen) seen.apiMs = Math.max(seen.apiMs, api); else out.apiMs += api;
     const m = ev?.modelUsage && typeof ev.modelUsage === 'object' ? Object.keys(ev.modelUsage).sort() : [];
     for (const x of m) models.add(x);
     out.items.push({format, exitCode: r?.meta?.exitCode ?? null, signal: r?.meta?.signal ?? null, finished: !!r?.meta?.finished,
-      costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
+      sessionId: sid, costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
   }
+  for (const v of bySession.values()) { out.costUsd += v.costUsd; out.apiMs += v.apiMs; for (const k of Object.keys(out.tokens)) out.tokens[k] += v.tokens[k]; }
   out.costUsd = +out.costUsd.toFixed(6);
   out.models = [...models].sort();
   return out;
@@ -322,6 +351,36 @@ export function loadWarnings(load) {
   if (!(cpus > 0)) return [];
   const over = [['開始時', load.start?.[0]], ['終了時', load.end?.[0]], ['実行中の最大', load.max1m]].filter(([, v]) => typeof v === 'number' && v > cpus);
   return over.length ? [`警告：負荷（1分平均の${over.map(([k, v]) => `${k}${v.toFixed(1)}`).join('・')}）がCPU数${cpus}を超えたため、時間（実時間）の比較は当てにならない。API時間で比べる。`] : [];
+}
+
+// #2179 --isolated-configの試行の設定directoryへ置く保存済みログイン（<設定directory>/.credentials.json）。親のClaude Codeは
+// CLAUDE_CODE_OAUTH_TOKENをBashの子processへ渡さないため、環境変数だけでは試行の中のhost-session claudeが認証できない（Not logged in）。
+// 利用者がログイン済みの環境で経路1が通るのと同じく、子がファイルから認証できるようにする。tokenが無ければnull。値は返すだけで記録しない。
+export function isolatedCredentials(env) {
+  const token = env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (typeof token !== 'string' || !token) return null;
+  return JSON.stringify({claudeAiOauth: {accessToken: token, refreshToken: null, expiresAt: null, scopes: ['user:inference'], subscriptionType: null}});
+}
+
+// tokenを書いた認証fileの登録と削除（#2179）。fileは--keepでも必ず消す。
+// removeAll：登録した全てを消す。removeOne：1試行のfileだけを消す（置く前の失敗でfがnullなら何も消さない。並列の他の試行のfileを消さない）。
+// どちらも全て消せたらtrue。消せなければ呼出し元が試行の失敗として記録する。exitHook(proc)は、process終了時（捕まえていない例外を含む）に全てを消す（同期処理だけ）。
+export function credFileRegistry(onError = () => {}) {
+  const files = new Set();
+  const rm = list => {
+    let ok = true;
+    for (const f of list) { try { fs.rmSync(f, {force: true}); files.delete(f); } catch (e) { ok = false; onError(e); } }
+    return ok;
+  };
+  return {
+    add: f => { files.add(f); },
+    has: f => files.has(f),
+    removeAll: () => rm([...files]),
+    // 消せずに残っているfile（呼出し元が失敗の記録に使う。tokenの値ではなくpathだけ）。
+    remaining: () => [...files],
+    removeOne: f => (f ? rm([f]) : true),
+    exitHook: proc => { proc.on('exit', () => { rm([...files]); }); },
+  };
 }
 
 // 試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含み8文字以上の値）を、記録に残す前に伏せるための置換の組。
@@ -485,7 +544,9 @@ export function benchHashes(benchDir, tasks) {
   const out = {};
   for (const t of tasks) {
     const d = path.join(benchDir, 'tasks', t);
-    out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs')))};
+    out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs'))),
+      // レビュー対象のbranchを持つ課題だけ（既存の課題の条件は変えない）。
+      ...(fs.existsSync(path.join(d, 'branch')) ? {branch: hashTree(path.join(d, 'branch')), branchMeta: sha256(fs.readFileSync(path.join(d, 'branch.json')))} : {})};
   }
   return {fixture: hashTree(path.join(benchDir, 'fixture')), tasks: out};
 }
@@ -509,6 +570,10 @@ export function conditionKey(c) {
     'os.arch': c?.os?.arch ?? null,
     nodeMajor: /^v?(\d+)/.exec(String(c?.node ?? ''))?.[1] ?? null,
     skipClaude: !!c?.skipClaude,
+    // 記録の無い（この項目より前の）結果は、親の設定directoryを使った（false）とみなす。
+    isolatedConfig: !!c?.isolatedConfig,
+    // 試行のclaude -pに--no-session-persistenceを付けたか。記録の無い結果は、isolatedConfigでなければ付けた（従来）とみなす（claudeTrialArgsと同じ）。
+    noSessionPersistence: c?.noSessionPersistence ?? !c?.isolatedConfig,
     'hashes.fixture': c?.hashes?.fixture ?? null,
     tasks: Object.keys(tasks).sort().join(','),
     ...Object.fromEntries(Object.entries(tasks).flatMap(([t, h]) => Object.entries(h).map(([k, v]) => [`hashes.tasks.${t}.${k}`, v ?? null]))),
@@ -735,4 +800,69 @@ export function renderStandardComparison(cmp) {
   const T = cmp.total;
   const foot = `| 計 | ${T.basePassed}/${T.baseMeasured} | ${T.passed}/${T.measured} | | 全体${s(T.dRunWallMs)} | | 合計${signed(T.dCostUsd, v => v.toFixed(3))} | 合計${signed(T.dTokens)} | |`;
   return [`${title}：条件は一致${T.lowerBound ? '（欠測があり、費用・tokenの合計の差は下限どうしの差）' : ''}`, ...warn, head, ...lines, foot].join('\n');
+}
+
+// 試行の外の一時領域（/tmpとos.tmpdir()とmacOSの利用者ごとの一時directory）の監視（#2179）。modelはTMPDIRを無視して固定のpath（/tmp/asc9等）へ書くことがあり、
+// 前の実行の残りと衝突する。ここでは検出と警告だけを行い、作業領域の外は消さない。
+// 既知の固定pathの名前（modelが実際に使った形）。
+export const KNOWN_TMP_PATTERNS = [/^asc\d/, /^asc-rev-\d/, /^asc-req/, /^review-result-\d/, /^review-req/, /^req\d/, /^hs\d/];
+// macOSの利用者ごとの一時directoryは他のappも更新し続けるので、新規・更新とも`mktemp -d`の形（tmp.*）と既知の固定名だけを記録する。
+export const userTempKeep = (name, patterns = KNOWN_TMP_PATTERNS) => /^tmp\./.test(name) || patterns.some(p => p.test(name));
+// 試行の有無に関わらず直下で更新され続ける名前（Claude Code自身の作業領域）。更新の検出から除く。
+export const TMP_NOISE = /^(claude-\d+|cc-socks)$/;
+
+// macOSの`mktemp -d`（-tもtemplateも無し）はTMPDIRを見ず、利用者ごとの一時directory（confstr）に作る。
+// そこはbenchのTMPDIRでは変えられないので、同じ場所を監視する。取れなければnull。
+export function darwinUserTempDir(platform = process.platform, run = cmd => { const r = spawnSync(cmd[0], cmd.slice(1), {encoding: 'utf8'}); if (r.status !== 0) throw new Error('getconf'); return r.stdout; }) {
+  if (platform !== 'darwin') return null;
+  try { return run(['getconf', 'DARWIN_USER_TEMP_DIR']).trim() || null; } catch { return null; }
+}
+
+// 監視する一時領域の一覧（重複はrealpathで除く。macOSでは/tmpが/private/tmpへのlink）。
+export function tmpRoots(extra = [], fsApi = fs) {
+  const seen = new Map();
+  for (const r of ['/tmp', ...extra.filter(Boolean)]) {
+    try { const real = fsApi.realpathSync(r); if (!seen.has(real)) seen.set(real, r); } catch { /* 無ければ監視しない */ }
+  }
+  return [...seen.values()];
+}
+
+// 各一時領域の直下の名前とmtime（{領域: {名前: mtimeMs}}）。読めない領域・消えた名前は飛ばす。
+export function snapshotTmp(roots, fsApi = fs) {
+  return Object.fromEntries(roots.map(r => {
+    const m = {};
+    try {
+      for (const n of fsApi.readdirSync(r).sort()) { try { m[n] = fsApi.lstatSync(path.join(r, n)).mtimeMs; } catch { /* 消えた */ } }
+    } catch { /* 読めない領域は空 */ }
+    return [r, m];
+  }));
+}
+
+// beforeに無い名前、またはmtimeが変わった名前（上書き・追記。末尾に「 (更新)」）を`<領域>/<名前>`で返す。
+// ignore(名前, 領域)に当たる名前（bench自身の作業領域等）とTMP_NOISEは除く。
+export function newTmpEntries(before, after, ignore = () => false) {
+  return Object.entries(after).flatMap(([root, names]) => {
+    const old = before[root] ?? {};
+    return Object.entries(names).flatMap(([n, t]) => {
+      if (ignore(n, root) || TMP_NOISE.test(n)) return [];
+      if (!(n in old)) return [`${root}/${n}`];
+      return old[n] !== t ? [`${root}/${n} (更新)`] : [];
+    });
+  });
+}
+
+// 既知の固定pathに当たる既存の名前（計測の前に残っていれば、前の実行の残りで汚れている）。
+export function knownTmpLeftovers(snapshot, patterns = KNOWN_TMP_PATTERNS) {
+  return Object.entries(snapshot).flatMap(([root, names]) => Object.keys(names).filter(n => patterns.some(p => p.test(n))).map(n => `${root}/${n}`));
+}
+
+// 計測の前の警告（消さない）。
+export function tmpLeftoverWarnings(leftovers) {
+  return leftovers.length ? [`警告：一時領域に前の実行の残りと見られる固定pathが${leftovers.length}件ある。modelが同じ名前へ書くと衝突し、別の変更の古い結果を読む恐れがある。消さずに残すので、確認して片付けてから測る：${leftovers.join(' ')}`] : [];
+}
+
+// 計測の後の警告。試行が自分の作業領域の外へ書いた名前（同時に動いた他の試行・他のsessionの作成も含み得る）。
+export function tmpWrittenWarnings(trials) {
+  const bad = trials.filter(t => t.tmpCreated?.length);
+  return bad.length ? [`警告：${bad.length}試行が作業領域の外の一時領域へ新しい名前を作る、または既存の名前を更新した（並列の試行や他のsessionの作成も含み得る）：${bad.map(t => `${t.task}${t.run ? `#${t.run}` : ''}=[${t.tmpCreated.join(' ')}]`).join(' ')}`] : [];
 }

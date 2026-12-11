@@ -1,9 +1,11 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskAuthorization} from './authz-guidance.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
-import {skillFile} from './guidance-section.mjs';
+import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -155,22 +157,72 @@ function localDeployWorkflows(wt,base){
  return [...bad,...deployWorkflows(entries).map(w=>`${w}: runs on push and deploys or releases (deploy on merge)`)];
 }
 
+const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
+// #2179: the next step for a dirty tree. A work note left by a previous session (HANDOFF.md) made resumed Agents add it
+// to .git/info/exclude, which every worktree of the repository shares, or move the user's file out of the repository.
+export const UNCOMMITTED_NEXT='未commitの変更がある間はlight pathを判定しない（normalのまま、testCommandも実行しない）。変更に含めるfileはcommitしてから、もう一度risk-checkを実行する。'+
+ '作業メモ等の変更に含めない未追跡のfileは、消さずにworktreeの外へ移すか、このworktreeだけで無視されるdirectory（中身が`*`の1行だけの`.gitignore`を置いたdirectory）へ移す。後者のdirectoryは、merge後の`post-merge-check`が無視されたfileとして示して片付けを止めるので、中身を確かめ（残すものは外へ移し）、`--allow-ignored <そのdirectory>`を渡す。追跡済みのfileへの変更を含めない場合は、そのfile（stage済みなら`git show :<path>`の内容も）をworktreeの外へ複製してから、`git restore --source=HEAD --staged --worktree -- <path>`でHEADの内容に戻す（移すだけでは削除が、`git restore <path>`だけではstage済みの変更が未commitで残る）。動かしたfileと移した先は報告に書く。'+
+ '`.git/info/exclude`はすべてのworktreeに効くので使わない。';
+
+/** The uncommitted entries of the worktree as `XY path` (`git status`, the same check as before), or null for a clean tree. */
+export function uncommittedOf(worktree){
+ const fields=must(worktree,['status','--porcelain=v1','-z','--untracked-files=all']).split('\0'),entries=[];
+ for(let i=0;i<fields.length;i++){
+  const f=fields[i];if(!f)continue;
+  entries.push(`${f.slice(0,2).trim()} ${f.slice(3)}`);
+  if(/[RC]/.test(f.slice(0,2)))i++;// the source path of a rename or copy
+ }
+ if(!entries.length)return null;
+ return {count:entries.length,listed:entries.slice(0,MAX_LISTED),next:UNCOMMITTED_NEXT};
+}
+
+/** The uncommitted lines of a dirty worktree as files (tracked changes against HEAD, untracked text files as added);
+ * `unread` holds the untracked paths not read (over the limits, binary, not a regular file, unreadable). */
+function pendingFiles(worktree,unread){
+ const top=must(worktree,['rev-parse','--show-toplevel']).trim();
+ const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','--src-prefix=a/','--dst-prefix=b/','-U0','HEAD']));
+ const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
+ for(const p of others.slice(0,MAX_READ_FILES)){
+  // Not read: the gate is normal anyway, and risk-check after the commit reads it from the diff; the path is shown.
+  try{
+   const st=fs.lstatSync(path.join(top,p));if(!st.isFile()||st.size>MAX_READ_BYTES){unread.push(p);continue;}
+   const b=fs.readFileSync(path.join(top,p));if(b.includes(0)){unread.push(p);continue;}
+   files.push({path:p,addedLines:b.toString('utf8').split('\n'),removedLines:[]});
+  }catch{unread.push(p);}
+ }
+ // Over the count limit last, so the listed paths show the files that were skipped for what they are first.
+ unread.push(...others.slice(MAX_READ_FILES));
+ return files;
+}
+
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
-  if(must(worktree,['status','--porcelain']).trim()){out.reasons.push('uncommitted changes; commit before risk-check');return out;}
+  const dirty=uncommittedOf(worktree);
+  // #2179: a dirty tree is still normal (no testCommand, never light), but the refusal names the files and the next step,
+  // and the rest of the output (files, authorization, review) is still given: a refusal used to end here with files []
+  // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
+  const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (files and digest cover merge-base..HEAD only)`]:[];
+  if(dirty){out.uncommitted=dirty;out.reasons.push(...dirtyReasons);}
   const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
-  out.authorization=riskAuthorization(files);
+  // A dirty tree adds its uncommitted lines, so the rules reach a change that is not committed yet (over-inclusive).
+  const unread=[];
+  out.authorization=riskAuthorization(dirty?[...files,...pendingFiles(worktree,unread)]:files);
+  if(unread.length)Object.assign(out.uncommitted,{notReadForAuthorization:unread.slice(0,MAX_LISTED),notReadCount:unread.length});
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
-  Object.assign(out,{reasons:[...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
+  Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
-  if(!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
-   const t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',2,2],timeout:30*60*1000});
-   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`})`);
+  if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
+   // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
+   // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
+   const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
+   let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
+   out.testLog=logFile;
+   if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
    else{
     const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
     if(!h.ok||!s.ok||h.out.trim()!==out.head||s.out.trim())out.reasons.push('testCommand changed the worktree; review, commit and run risk-check again');
@@ -182,12 +234,41 @@ export function riskCheck(worktree,base){
  return out;
 }
 
+/** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
+ * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
+ * written (the CLI then prints the JSON as before: nothing is lost). */
+export function saveResult(result){
+ try{
+  const dir=result.testLog?path.dirname(result.testLog):path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),file=path.resolve(dir,'risk-check.json'); // absolute even with a relative TMPDIR: the path is read from another cwd
+  fs.writeFileSync(file,JSON.stringify(result)+'\n',{mode:0o600});return file;
+ }catch{return null;}
+}
+
+/** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
+export function verdictLine(r,jsonFile){
+ if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
+ return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
+}
+
 // #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed
 // reviewer subagent was refused by the edit-context hook in every review trial, because the request had not been prepared
 // by host-session claude-subagent. Named here, after the gate, the step comes before the launch; the hook is unchanged.
 // One line right after path (before the authorization rules, whose long guidance lines pushed it past a `| head -15`).
-export function reviewLaunch(worktree,base){
- const wt=JSON.stringify(path.resolve(worktree)),args=`${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file <依頼file> --output-dir <未作成のdirectory>`;
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md')}#独立レビューの経路を選ぶ）。Claude Codeでは、依頼fileを書いて\`host-session claude ${args} --model <モデル>\`を実行し、output-dirのresult.txtを読む。`+
-  'サブエージェントasc-independent-reviewerは、これがstatus.jsonのfailure.causeがunsupported-versionかauthenticationで止まったときだけ使い、`--model`を除いた同じ引数の`host-session claude-subagent`で依頼を用意してから、status.jsonのrequestのpathだけを依頼に書いて`run_in_background: false`で起動する（用意していない起動はhookが拒否する）。';
+// The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
+// shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
+// and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
+// output directory each run. #2179: the model hint of host-session.md 一括実行, here before the first launch (a reviewer
+// opus found a decimal-percent rounding bug 3/3 that sonnet found 0/3).
+// #2179 (v0.5.383): with the subagent steps here, 3/3 trials prepared or tried route 2 before route 1 and then switched
+// (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
+// `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
+// steps are in the failure.action of the two causes that allow it (host-session.mjs).
+// The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
+export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
+ const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
+  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
+  '（出力の最後の行にも結果とstatus.jsonのpathが出る。`--model`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
+  '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }

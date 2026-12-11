@@ -1,24 +1,26 @@
 # 別セッションの命名と結果保存
 
-独立レビュー・設計相談を現在のHostの別セッションで実行するときは、開始名を `自動: <Issue・内容>`、正常終了後を `済: 自動: <Issue・内容>` とする。`済`は呼出しが完了した印であり、レビュー合格を意味しない。失敗・時間切れ・中断を済へ改名しない。Host内のサブエージェント機能で表示名を設定できない場合は、依頼名にこの接頭辞を使い、親の結果に実行ID・終了状態を残す。一覧の表示名が変更できたとは報告しない。協議・確認も同じで、下の`host-session`で起動する。Bashから直接起動するなら（記録の要らない試行を含む）、`claude -p`には`-n '自動: <Issue・内容>'`（記録を残さないなら`--no-session-persistence`）、`codex exec`には`--ephemeral`を付ける。Claude Codeでは配布hook（`edit-context --hook`）が、これらの無い直接起動を拒否し、書き直し方を返す。
+独立レビュー・設計相談を現在のHostの別セッションで実行するときは、開始名を `自動: <Issue・内容>`、正常終了後を `済: 自動: <Issue・内容>` とする。`済`は呼出しが完了した印であり、レビュー合格を意味しない。失敗・時間切れ・中断を済へ改名しない。Host内のサブエージェント機能で表示名を設定できない場合は、依頼名にこの接頭辞を使い、親の結果に実行ID・終了状態を残す。一覧の表示名が変更できたとは報告しない。協議・確認も同じで、下の`host-session`で起動する。Bashから直接起動するなら（記録の要らない試行を含む）、`claude -p`には`-n '自動: <Issue・内容>'`（記録を残さないなら`--no-session-persistence`）、`codex exec`には`--ephemeral`を付ける。Claude Codeの配布hookは、`ASC_SESSION_NAMING_DENY=1`のときだけ、これらの無い直接起動を拒否する。
 
 ## 一括実行
 
-配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)と利用者の許可範囲で明示する。独立レビューのモデルは、既定で実装役と同じ中位のモデル（Claude Codeならsonnet）とする。上位のモデルは、認可・データ損失・並行処理・サービス間の契約で不確実性が残る変更に限って選ぶ。
+配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)と利用者の許可範囲で明示する。
+
+独立レビューのモデルは、進行役が変更ごとにモデル選択Skill（難しさ・リスク・失敗時の影響）で選び、その変更の反例を探せる能力を下回らせず、費用削減のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理を変える、反例を見つけにくい変更では、Hostが提供し利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（Claude Codeでは例：opus）を選ぶ。サブエージェントの経路でも、Agentツールの`model`で同じモデルを（Agentツールが受ける名前で）指定する。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
   --name '<Issue番号> 独立レビュー' --model '<選んだモデル>' --rename-model haiku --diff-base <base> \
-  --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
+  --prompt-file /absolute/review-request.txt
 
 node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
   --name '<Issue番号> 独立レビュー' --model '<許可されたCodexモデル>' --diff-base <base> \
-  --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
+  --prompt-file /absolute/review-request.txt
 ```
 
 `--name`には接頭辞を付けない名前を渡す。`自動: `・`済: `はCLIが付ける。先頭に付けて渡しても重複しないよう取り除き、残りが空ならエラーにする。
 
-依頼ファイルに元要求・対象・契約・レビュー手順を含める。出力先の親directoryは事前に用意し、実行ごとに未作成のdirectoryを指定する。既存directoryは上書きしない。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
+依頼ファイルに元要求・対象・契約・レビュー手順を含める。`--output-dir`は省く。ASCが実行ごとに新しいdirectoryを一時領域に作る。指定する場合は実行ごとに未作成のpathにする（無い親directoryは作る。既存のdirectoryは空でも使わず`EEXIST`で止まるので、固定の`/tmp/...`を使い回さない）。出力の最後の行（stderr）に状態と`status.json`のpathが出て、完了なら`result=`（`result.txt`）、用意（`claude-subagent`）なら`request=`（`request.md`）、失敗なら`cause=`も付く。起動前に止まった場合（終了コード1）は、最後の行がその理由で、この実行の`status.json`は作られない。共有の一時領域を探して別の実行の結果を読まない。`claude`・`codex`では`--model`を省かない。待機の上限は`--timeout-ms`で指定し、`timeout`コマンドで包まない（macOSには無い）。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
 
 CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設定で付ける。Claude Codeは対象worktreeを起動先にして`--restricted --tools Read,Glob,Grep`等で限り、Codexは実行ごとに生成したpermissions profileで限る。起動先・制限の仕組み、対象HEADの検査、起動前に止まる条件は[Hostごとの起動](host-session-details.md#hostごとの起動)にある。managed設定・managed hookのある環境、Bashが必要なレビュー、対象が主要checkoutそのもの、認証を設定fileに頼る環境では、起動の前にそこを読む。未commit差分もレビュー対象に含める場合は、その内容と検証対象の一致を依頼側で維持する。
 
@@ -26,7 +28,7 @@ Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動
 
 ## 差分を付ける
 
-Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base <base>`が必須である（無ければ起動前に止まる）。読取りツールだけのReviewerは`git`を実行できず、Claude Codeの`--restricted`では共有のGit metadataも読めないため、付けないと何が変わったかを確かめられない。`codex`はsandboxの中で`git`を実行できるため任意とし、付けない場合は依頼にbase・HEADを書いてReviewerに差分を取らせる（差分の全文で依頼が大きくならない）。変更の無い協議・確認（決める前の設計相談等）では`--diff-base HEAD`を付ける。commit済みの差分は空になり、未commit・未追跡の変更があればそれだけが付く。ASCが対象worktreeで差分を作り、依頼の末尾に付ける。内容は、baseとの合流点から対象HEADまでのcommit済みの変更、未commitの変更、Gitが無視しない未追跡fileである。差分は出力先の`diff.patch`に保存し、`status.json`の`diff`にbase・合流点・HEAD・byte数・sha256、変更path全体の数とhash（`changedPaths`・`changedPathsSha256`）、この実行が含むpath（`coveredPathList`）を残す。Reviewerは結果にsha256を書き、進行役はPRの記録と照合する。
+Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base <base>`が必須である（無ければ起動前に止まる）。読取りツールだけのReviewerは`git`を実行できず、Claude Codeの`--restricted`では共有のGit metadataも読めないため、付けないと何が変わったかを確かめられない。`codex`はsandboxの中で`git`を実行できるため任意とし（ただし`merge-check --review-status`の初回のレビューには必須。差分の記録が無いと照合できず、再確認もmergeの後に止まる）、付けない場合は依頼にbase・HEADを書いてReviewerに差分を取らせる（差分の全文で依頼が大きくならない）。変更の無い協議・確認（決める前の設計相談等）では`--diff-base HEAD`を付ける。commit済みの差分は空になり、未commit・未追跡の変更があればそれだけが付く。ASCが対象worktreeで差分を作り、依頼の末尾に付ける。内容は、baseとの合流点から対象HEADまでのcommit済みの変更、未commitの変更、Gitが無視しない未追跡fileである。差分は出力先の`diff.patch`に保存し、`status.json`の`diff`にbase・合流点・HEAD・byte数・sha256、変更path全体の数とhash（`changedPaths`・`changedPathsSha256`）、この実行が含むpath（`coveredPathList`）を残す。Reviewerは結果にsha256を書き、進行役はPRの記録と照合する。
 
 - 未追跡fileはGitが無視しなければ中身ごと依頼・`diff.patch`に入る。ASCのGitは利用者のglobal ignore（`core.excludesFile`、既定の`~/.config/git/ignore`）を使わず、対象repositoryの`.gitignore`と`.git/info/exclude`だけで判定する。`.env.local`等の秘密fileが無視されていないことは、ASCと同じ条件の`git -c core.excludesFile=/dev/null status --short --untracked-files=all`で実行前に確かめる（通常の`git status`はglobal ignoreで隠したfileを表示しない）。対象外を指すsymlinkは指す先のpathだけが入る。入れ子のrepositoryは名前だけを示す。
 - ASCの`git`は、user・systemの設定とattributes、外部diff・textconvを使わない。対象repository自身の設定と`.gitattributes`は効くため、`filter`の`clean`が設定されていれば作業treeとの比較で実行されうる。信頼できないrepositoryでは、実行前に`.git/config`と`.gitattributes`を確かめる。
@@ -34,8 +36,28 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 
 差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
 
+## 再確認
+
+指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す。
+
+```sh
+node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
+  --name '<Issue番号> 再確認' --model '<選んだモデル>' --rename-model haiku \
+  --previous-review /absolute/first-review-result \
+  --prompt-file /absolute/recheck-request.txt
+```
+
+- ASCは前回の`status.json`と`result.txt`を読む。前回が完了していること、結果のhashが一致すること、前回のHEADが今のHEADの祖先であることを確かめる。満たさなければ起動前に止まる。branchを書き換えた場合は、`--previous-review`を付けずに初回のレビューをやり直す。
+- 依頼には、前回の指摘（`result.txt`）、前回のHEADからの是正差分、範囲の規則が自動で入る。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
+- 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
+- 前回のレビューの後に是正のcommitが無い場合（HEADが同じ）、追跡fileに未commitの変更がある場合、前回が最後の再確認でHigh・Mediumが無い場合、再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。
+- `--diff-base`・`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、再確認を分けず、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
+- 前回の結果に判定行が無い場合、前回が追跡fileの未commitの変更を含んで起動された（または作業treeの記録が無い）場合、同じ前回を2回渡した場合も、起動せずに止まる。初回のレビューも、変更をcommitしてから起動する（未commitの変更を含めたレビューは、`--previous-review`にも`merge-check --review-status`にも使えない）。
+
+Gitの対象では、初回・再確認とも、依頼の末尾に重要度の基準と判定行の指示が付く。Reviewerは結果の最後の行に`ASC-REVIEW high=<n> medium=<n> low=<n>`を書く。`status.json`の`review`には、初回か再確認か（`kind`・`round`）、前回の`status.json`のhash（`previous`）、`result.txt`のhash（`resultSha256`）、判定（`verdict`。最後の行が判定行でなければ`null`）、起動時の作業treeの清浄さ（`worktreeClean`・`worktree`）が残る。完了時にも差分のhashと作業treeの追跡・未追跡fileの数を起動時と照合し、違えば`failed`にする（出力先を対象worktreeの中に置くと未追跡fileが増えて失敗するため、外に置く）。照合は起動時と完了時の比較だけで、レビュー中に変えて完了前に戻した変更は検出しない。レビュー中は対象worktreeを変えない。merge前に、初回から最後の再確認までの`status.json`を順に`merge-check --review-status`へ渡す（[直前確認](merge-grant.md#許可されたmergeの直前)）。`merge-check`は、各レビューの完了と判定行、`result.txt`と判定のhashの一致、各レビューが追跡fileの未commitの変更を含まないこと、初回がPRのmerge baseからの全変更を見たこと（`--diff-path`で分けた場合は全範囲）、各再確認が前のレビューを名指し、そのHEADから続くこと（再確認は2回まで）、最後のレビューでHigh・Mediumが0件、最後のレビューの後にbaseのclean merge以外のcommitが無いことを照合する。出力先はmergeまで消さない。
+
 ## 結果と失敗
 
 `status.json`に処理状態と命名状態が、`result.txt`に応答が保存される。成功コードだけで改名成功やレビュー合格と判定せず、`status.json`の状態と本文を確認する。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）と利用者がすること（`action`）が出るので、[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。改名だけ失敗した場合（`naming: failed`）は、結果を使い、レビューを再実行しない。結果のfileは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。`--timeout-ms`は本体の待機上限（既定15分）で、`running`が残れば未完了として扱う。保存する項目、完了とみなす条件、終了コード、改名の再試行と復旧は[結果と失敗の詳細](host-session-details.md#結果と失敗の詳細)にある。
 
-`host-session claude`が`unsupported-version`か`authentication`で失敗した場合に限り、[Claude Codeのサブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)を読んで使う。Hostの記録を残さない起動と、命名機能が使えないHostは[記録を残さないとき](host-session-details.md#記録を残さないとき)にある。
+`host-session claude`が`unsupported-version`か`authentication`で失敗した場合に限り、[Claude Codeのサブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)を読んで使う。順序は、`host-session claude-subagent`で用意する→Agentツールで起動する→`--complete`で記録する、とし、用意の前に起動しない。再確認（`--previous-review`）が失敗した場合は、用意にも`--diff-base`でなく同じ`--previous-review`を付け、初回として用意し直さない（`failure`の`action`にそのpathが出る）。Hostの記録を残さない起動と、命名機能が使えないHostは[記録を残さないとき](host-session-details.md#記録を残さないとき)にある。

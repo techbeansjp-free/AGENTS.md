@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,ascCli,shellArg,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -46,16 +46,29 @@ export function mainCheckoutHint(directory,error){
 // near the top so a cut output keeps it. Hosts without the hook read the sections from here.
 // The headings and bytes are those of the file named by path (the project's shared copy when there is one).
 // The rules for text people read (#2076) apply to documents: they are another file, named under writing.
-export function startGuidance(paths){
+// #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
+// the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
+// implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
+export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなければその場でpathの節を読む';
+export function startGuidance(paths,{env=process.env}={}){
+ const hook=env.CLAUDECODE==='1';
  const of=(relative,sections)=>{
   if(!sections.length)return null;
   const file=skillFile(relative);
   let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
-  const found=sections.map(s=>[s.heading,sectionText(markdown,s.heading)]).filter(([,t])=>t&&Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES);
-  return found.length?{path:file,sections:found.map(([h])=>h),bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)}:null;
+  // A section the hook gives in part (leads, #2179) is named whole here: a Host without the hook reads the whole section.
+  const found=[...new Map(sections.map(s=>[s.heading,s])).values()].map(s=>[s.heading,sectionText(markdown,s.heading),s]).filter(([,t,s])=>t&&(Array.isArray(s.leads)||Buffer.byteLength(t)<=GUIDANCE_MAX_BYTES));
+  return found.length?{path:file,sections:found.map(([h])=>h),...(hook?{}:{bytes:found.reduce((n,[,t])=>n+Buffer.byteLength(t),0)})}:null;
  };
  const all=sectionsFor(paths),main=of(IMPLEMENTATION,all.filter(s=>!s.file)),writing=of(WRITING,all.filter(s=>s.file===WRITING));
- return main?{...main,...(writing?{writing}:{})}:writing?{writing}:null;
+ const result=main?{...main,...(writing?{writing}:{})}:writing?{writing}:null;
+ return result&&hook?{delivery:HOOK_DELIVERY,...result}:result;
+}
+// #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
+// .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform}={}){
+ const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
+ return `commit後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`;
 }
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths),guidance=startGuidance(paths);
@@ -112,4 +125,38 @@ export function verifyWorktree(directory,base,ownerFile){
   if(p.error||p.status!==0)break;
  }
  return {schema:'asc-worktree-verification/v1',execution:'current-host-worktree',repo,base:baseHead,head:start.head,contractSha256:hash(bytes),contextSha256:start.context.digest,intent:contract.intent,results,...(maskedNames.size?{hostMaskedPaths:[...maskedNames]}:{}),passed:results.length===contract.commands.length&&results.every(r=>r.exit===0&&!r.error),independentReview:'required',deliveryAuthorized:false};
+}
+
+// #2179: what worktree-create prints (one JSON line, about half of the pretty-printed whole on the bench fixture):
+// the location, the next command and what the model acts on in start (the guidance, the project's rules and notices).
+// Left out: what restates the call or the package (issue and slug are in the branch, mode is always worktree, start.repo and start.head are repo
+// and base, schema, execution, snapshot, providerLaunch, skill, obligations, verified, the selection mode, empty paths),
+// the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
+// no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
+// of it; start prints all of it.
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届ける（Readツールで読んだ場合は最初の変更で。届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+// #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
+// notice that only asks for start to be run again with every path (the notice above already says when to).
+export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
+const NESTED_NOTICE=/^Nested AGENTS\.md\/CLAUDE\.md are not scanned/;
+// When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
+export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
+// #2179 (C4): in a Host whose hook gives the sections (guidance.delivery) the path of the reference is given from the package
+// root (the CLI's bin/ is beside it; CREATED_NOTICE says so), not as an absolute path.
+const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.url));const r=path.relative(root,file);return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r.split(path.sep).join('/'):file;};
+export function createdView(created,start,next){
+ const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,...where}=created;delete where.issue;delete where.slug;delete where.mode;
+ const c=start?.context;
+ const view=start?.error?{error:start.error}:{
+  // The delivery line is in the notice (CREATED_NOTICE); path and sections stay for a Host without the hook.
+  ...(start?.guidance?{guidance:{path:start.guidance.delivery&&start.guidance.path?packageRelative(start.guidance.path):start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
+  // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
+  ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
+   ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
+  ...(start&&start.gitManaged===false?{gitManaged:false}:{}),
+ };
+ return {...where,
+  ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
+  ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile&&worktreesExclude!=='added'?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
+  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,...(next?{next}:{}),start:view};
 }

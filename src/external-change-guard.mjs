@@ -217,6 +217,8 @@ export function checkExternal(command,ctx,depth=0){
 
 /** Whether an ASC environment switch is turned off: 0, off, false or no, in any case. */
 export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
+// #2186: a refusal that is not a safety rail is opt-in: only 1, on, true or yes turns it on.
+export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
  * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
@@ -281,17 +283,18 @@ function checkSession(command,depth){
  return null;
 }
 const SESSION_REASON={
- claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
- codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file> --output-dir <新しいdirectory>`で起動する（命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
+ claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --model <model> --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
+ codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
 };
 /** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
  * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default
- * process.env); ASC_SESSION_NAMING_DENY=0 (or off, false, no) turns it off. */
+ * process.env); off by default since #2186; ASC_SESSION_NAMING_DENY=1 (or on, true, yes) turns it on. */
 export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
- if(switchedOff((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
+ // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
+ if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
  return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
 }

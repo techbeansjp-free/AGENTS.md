@@ -18,10 +18,16 @@
  *   completion criteria (closing keywords). `gh pr ready` gets nothing (the record came with create; the rule on
  *   undrafting stays in the entry). ASC_SUBMIT_GUIDANCE=0 turns it off.
  * - starting a separate session with the ASC CLI's `host-session`: what a review request holds once per session, and
- *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off. */
+ *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off.
+ * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
+ *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
 import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
-import {guidanceOf} from './guidance-section.mjs';
+import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
+import {ruleText} from './rule-delivery.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -132,6 +138,9 @@ export const SUBMIT_SECTIONS=[
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
  {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
+ // #2179: the reviewer model hint (counterexamples hard to find: the highest permitted model). The launch example of
+ // risk-check carries it before the first launch; this paragraph serves the later launches (re-checks) of the session.
+ {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
 const HELP=v=>v==='-h'||v==='--help';
@@ -180,4 +189,105 @@ export function reviewLaunchGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
  return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
+}
+
+// #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. An absolute path; a
+// relative one or one starting with $PWD only when the hook's cwd is the command's (no cd or pushd in the command). Any
+// other variable or substitution is not resolved.
+function completeDirectory(cw,cwd,moves){
+ const k=ascCommandAt(cw);
+ if(k<0||cw[k]!=='host-session'||cw[k+1]!=='claude-subagent'||cw[k+2]!=='--complete'||typeof cw[k+3]!=='string')return null;
+ const given=cw[k+3],relative=!path.isAbsolute(given);
+ if(relative&&(moves||typeof cwd!=='string'))return null;
+ const dir=given.replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/,()=>cwd);
+ return dir.includes('$')||dir.includes('`')||!dir?null:path.resolve(cwd??'/',dir);
+}
+/** The authorization remediation rules for a Bash command recording a prepared initial subagent review whose diff
+ * changes authorization, or ''. The context reaches the model with the command's result, which a pipe (`| tail`,
+ * `| grep`) cannot cut. Read only: status.json and the diff in the output directory. */
+export function reviewCompleteGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!/--complete\b/.test(command)||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
+ const dirs=[],moves=/(?:^|[\s;&|(])(?:cd|pushd|popd)(?=\s|$|;)/.test(command);
+ anyCommand(command,cw=>{const d=completeDirectory(cw,input.cwd,moves);if(d)dirs.push(d);return false;});
+ // Every `--complete` of the call is checked: one that qualifies is enough (`--complete A && --complete B`).
+ for(const dir of dirs){
+  let state,real;try{real=fs.realpathSync(dir);state=JSON.parse(fs.readFileSync(path.join(real,'status.json'),'utf8'));}catch{continue;}
+  // The directory host-session recorded must be this one (a copied status.json names another, which --complete refuses).
+  if(state?.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.review?.kind!=='initial'||state.outputDir!==real)continue;
+  if(reviewChangesAuthorization(state))return authorizationRemediationText(...(options.packageRoot?[options.packageRoot]:[]));
+ }
+ return '';
+}
+
+// --- #2179: the blocks of the change sections that only one kind of command needs (guidance only) ---
+// The edit-context hook gives 実装と検証の実行 and テストを足すとき without these blocks (SECTIONS leads of
+// src/guidance-section.mjs); each comes once per session (or subagent) with the result of the first such command:
+// the ASC CLI's worktree-verify (the paragraph is about its result), and a look at CI: gh pr checks, gh run, gh pr view
+// asking for statusCheckRollup, and the ASC CLI's merge-check (it reads the required checks).
+// ASC_STEP_GUIDANCE=0 (or off, false, no) turns it off.
+const ascCall=name=>cw=>{const k=ascCommandAt(cw);return k>=0&&cw[k]===name&&!cw.slice(k+1).some(HELP);};
+function ciCall(cw){
+ if(ascCall('merge-check')(cw))return true;
+ if(!cw.length||base(cw[0])!=='gh'||cw.some(HELP))return false;
+ const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ return pos[0]==='pr'&&(pos[1]==='checks'||pos[1]==='view'&&cw.some(a=>/statusCheckRollup/.test(a)))||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
+}
+export const STEP_SECTIONS=[
+ {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:ascCall('worktree-verify'),hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
+ {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/,moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
+];
+/** The step blocks for a Bash command holding their command, or ''. A block already given in this session (options.once)
+ * is not given again; checked only after the cheap text hint. */
+export function stepGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||switchedOff((options.env??process.env).ASC_STEP_GUIDANCE))return '';
+ const hit=STEP_SECTIONS.filter(s=>s.hint.test(command)&&anyCommand(command,s.call));
+ return hit.map(s=>give([s],`${s.moment}の結果と一緒`,options)).filter(Boolean).join('\n\n');
+}
+
+// --- #2179: the two rules that left the entry (src/rule-delivery.mjs; guidance only, once per session or subagent) ---
+// merge-grant: with the result of the first `gh pr` command (view, checks, create, merge...; not its help): the read of a
+// PR comes before a decision to merge or to ask for a grant. A command running the ASC CLI's merge-check before a merge
+// (no --after-merge, no help) whose stderr is not thrown away gives nothing here and marks the rule given: merge-check
+// prints the same blocks itself (on stderr, also on a Host without hooks). Any other merge-check (--after-merge prints
+// the post-merge rules only; a command with any redirection or capture, which may throw stderr away or keep it from the
+// model: stderr to the null device or a file, stdout to the null device with `2>&1`, `|&`, `$(…)`) counts as a `gh pr` command and the hook gives the rule (review
+// M1, N1), and so does one that may not run (MAY_NOT_RUN): a wrong guess gives the rule once more, never drops it.
+// model-selection: with the result of the first subagent launch (Agent or Task, any type; `host-session`). Later launches
+// follow it; a prompt that speaks of delegation gets it before any launch (src/prompt-context.mjs).
+// options.once(id) marks the rule given (given(id) only reads); options.read(text): the block is already in the Context.
+function ghPrCall(cw){
+ if(!cw.length||base(cw[0])!=='gh'||cw.some(HELP))return false;
+ const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ return pos[0]==='pr'&&pos.length>1;
+}
+const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
+// Any redirection (>, >>, 2>, &>, >&, 2>&1...), a pipe of stderr (|&) or a command substitution anywhere in the command.
+const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
+// A merge-check that may not run (review r4 M1): after && or || or ;, in a list or a compound command
+// (`gh pr checks 1 --watch && merge-check …`, `if …; then merge-check …; fi`). Only a merge-check that is the whole
+// command (a pipe of its stdout aside) marks the rule given. A lone & runs it in the background (review r5 L4).
+const MAY_NOT_RUN=/&|\|\||;|\n|(?:^|\s)(?:if|then|else|elif|while|until|for|do|case)(?=\s)/;
+const mergeCheckBefore=cw=>ascCall('merge-check')(cw)&&!cw.includes('--after-merge');
+// Review (final HEAD) M1: a merge-check whose CLI path does not resolve prints nothing. A path word must name an existing
+// file (relative to the hook's cwd; one with $, ~ or ` cannot be checked and does not mark); a bare name (on PATH, npx) is
+// taken as it is. Argument errors are covered by the CLI, which prints the rules before it reports the usage.
+const cliPresent=(cw,cwd)=>{const w=cw[ascCommandAt(cw)-1]??'';if(!w.includes('/'))return true;if(/[$~`]/.test(w))return false;try{return fs.statSync(path.resolve(typeof cwd==='string'?cwd:process.cwd(),w)).isFile();}catch{return false;}};
+const giveRule=(id,moment,options)=>{
+ if(options.once?.given?.(id))return '';
+ const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
+ // Marked also when every block was read already (text ''): nothing is left to give in this session.
+ return (options.once?.(id)??true)?text:'';
+};
+export function grantGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!GH_PR_HINT.test(command))return '';
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
+}
+export function modelGuidance(input,options={}){
+ const agent=input?.tool_name==='Agent'||input?.tool_name==='Task',command=bash(input);
+ if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,hostSessionCall)))return '';
+ return giveRule('model-selection','サブエージェントの最初の起動（Agent・`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }

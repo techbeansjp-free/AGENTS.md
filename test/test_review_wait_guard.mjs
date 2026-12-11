@@ -15,7 +15,8 @@ function prepared(t,status={status:'prepared',request:'self'},write=true,sub='')
  return request;
 }
 const agent=(prompt,extra={},tool='Agent',type='asc-independent-reviewer')=>({session_id:'s',cwd:'/r',tool_name:tool,tool_input:{subagent_type:type,prompt,...extra}});
-const decide=(input,env={})=>reviewWaitDecision(input,{env});
+// The refusal is opt-in since #2186; these tests turn it on unless they pass their own env.
+const decide=(input,env={ASC_REVIEW_WAIT:'1'})=>reviewWaitDecision(input,{env});
 
 test('a reviewer not run in the foreground is refused, Agent and Task alike, with the same prompt kept',t=>{
  const req=prepared(t);
@@ -52,7 +53,7 @@ test('a reviewer without a prepared request.md is refused; one with it passes',t
  assert.equal(decide(agent(`Read ${req} first`,fg)),null);
  assert.equal(decide(agent(`Read ${req} first`,fg,'Task')),null);
  const none=decide(agent('Review the diff of this branch.',fg));
- assert.equal(none.decision,'deny');assert(none.reason.includes('host-session claude-subagent')&&none.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う'));
+ assert.equal(none.decision,'deny');assert(none.reason.includes('host-session claude-subagent')&&none.reason.includes('host-session-details.md#claude-codeのサブエージェントで行う')&&none.reason.includes('再確認では`--diff-base`の代わりに経路1と同じ`--previous-review'),none.reason);
  assert.equal(decide(agent('Read relative/request.md',fg)).decision,'deny');
  assert.equal(decide(agent(`Read ${req}.bak`,fg)).decision,'deny');
  assert.equal(decide(agent(`Read ${prepared(t,{status:'completed',request:'self'})}`,fg)).decision,'deny','not prepared');
@@ -127,8 +128,36 @@ test('other subagent types, other tools, the switch and broken input give no dec
 test('hook: the decision reaches the output through toolDecision and preToolUse',()=>{
  assert(DECISIONS.includes(reviewWaitDecision));
  const input=agent('x');
- assert.equal(toolDecision(input,{env:{}}).decision,'deny');
- const out=JSON.parse(preToolUse(input,{decision:{env:{}}}));
+ assert.equal(toolDecision(input,{env:{ASC_REVIEW_WAIT:'1'}}).decision,'deny');
+ const out=JSON.parse(preToolUse(input,{decision:{env:{ASC_REVIEW_WAIT:'1'}}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');assert(out.hookSpecificOutput.permissionDecisionReason.includes('run_in_background: false'));
- assert.equal(preToolUse(agent('x',{},'Agent','Explore')),'');
+ assert.match(out.hookSpecificOutput.permissionDecisionReason,/設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え/);
+ // #2179: each session's first launch may carry the model-selection rule (advisory); never a decision for other subagent types.
+ const d=tempDir('asc-review-wait-');try{assert.doesNotMatch(preToolUse(agent('x',{},'Agent','Explore'),{stateDir:d}),/permissionDecision|証拠にしない/);}finally{fs.rmSync(d,{recursive:true,force:true});}
+});
+
+test('#2186: by default the reviewer launch is never refused (interactive sessions cannot set run_in_background)',()=>{
+ for(const input of [{tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'review this'}},{tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:true}},{tool_name:'Task',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}}])
+  assert.equal(reviewWaitDecision(input,{env:{}}),null);
+ for(const v of ['1','on','true','yes'])assert.equal(reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:{ASC_REVIEW_WAIT:v}})?.decision,'deny',v);
+});
+
+// #2179: the first launch of a session also carries the model-selection rule (src/merge-guard.mjs modelGuidance); this
+// test is about the reviewer note alone, so that rule is cut off.
+const MODEL_RULE=/\n*ASCの規則（skills\/asc\/references\/coordination\.md#サブエージェントのモデル選択[\s\S]*$/;
+const noteOnly=s=>{if(!s)return '';const o=JSON.parse(s).hookSpecificOutput;const c=(o.additionalContext??'').replace(MODEL_RULE,'');return c||o.permissionDecision?JSON.stringify({hookSpecificOutput:{...o,additionalContext:c||undefined}}):'';};
+test('#2186: by default an unprepared reviewer launch gets a short note once (no decision); a prepared one gets none',t=>{
+ const dir=tempDir('asc-review-note-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const out=JSON.parse(noteOnly(preToolUse(agent('このbranchの差分をレビューして'),o))).hookSpecificOutput;
+ assert.equal(out.permissionDecision,undefined);
+ assert.match(out.additionalContext,/証拠にしない.*host-session claude-subagent .*--complete <directory> --agent-id <agentId>/s);
+ assert.ok(Buffer.byteLength(out.additionalContext)<1024,'short');
+ assert.equal(noteOnly(preToolUse(agent('again'),o)),'','once per session');
+ assert.notEqual(noteOnly(preToolUse({...agent('in a subagent'),agent_id:'a1'},o)),'','a subagent gets it once itself');
+ assert.equal(noteOnly(preToolUse(agent(`Read ${prepared(t)}`,{run_in_background:true}),{...o,stateDir:path.join(dir,'state2')})),'','prepared: nothing');
+ assert.equal(noteOnly(preToolUse(agent('x',{},'Agent','general-purpose'),{...o,stateDir:path.join(dir,'state3')})),'','other subagents: nothing');
+ // Turned on, the refusal stays the decision alone.
+ const on=JSON.parse(noteOnly(preToolUse(agent('x'),{stateDir:path.join(dir,'state4'),decision:{env:{ASC_REVIEW_WAIT:'1'}}}))).hookSpecificOutput;
+ assert.equal(on.permissionDecision,'deny');assert.equal(on.additionalContext,undefined);
 });

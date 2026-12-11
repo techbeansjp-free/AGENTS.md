@@ -40,7 +40,7 @@ node bench/run.mjs quick
 
 ### 試行へ渡す環境変数
 
-試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
+試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。代わりにbenchは検出して警告する（下の「`/tmp`の固定pathの検出」）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
 
 `trace.jsonl`・`stderr.txt`・結果JSONは、書き出すときに作業領域のpathを`<root>`、`$HOME`を`<home>`、試行へ渡す秘密（名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数）の値を`<redacted>`へ置き換える。
 
@@ -50,13 +50,19 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 - `-p`・`--print`のある起動を子sessionとし、出力（`--output-format json`の1つのobject、`--verbose`の配列、`stream-json`の行）の結果のeventから費用・token・`duration_api_ms`を取る（`summarizeChildren`）。結果のeventは引数の`--output-format`（`--output-format=…`も）が`json`・`stream-json`の起動だけから読み、text・形式不明の出力は内容がJSONに見えても読まない（欠測）。それ以外の起動（`--help`・`--version`等）は数えるだけ（`otherInvocations`）。
 - 試行の費用・token（`costUsd`・`tokens`）と、API時間（`apiMs`）は本体と子sessionの合計（`withChildren`）。本体だけの値は`top`、子sessionの回数・費用・token・API時間・model・起動ごとの値は`children`に残す。合計（`totals`）・Standardの中央値・基準値との差はこの合計を使う。合否（`decidePass`）には使わない。
-- 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）、tokenの値が1つも無い`usage`（`{}`等。明示の`0`は計測値）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。**`host-session claude`の改名（`--resume … -n '済: …'`）はtext出力で費用を出さないため、host-sessionで命名して独立レビューを行った試行は、常に下限になる**（stdoutを変えないため、shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
+- 結果のeventや費用の無い子session（text出力、時間切れ等で止められた起動）、tokenの値が1つも無い`usage`（`{}`等。明示の`0`は計測値）は0とせず欠測とし、試行の値は下限（`costLowerBound`・`tokensLowerBound`・`apiLowerBound`、表では`≥`）、合計も下限とする。`host-session claude`の改名（`--resume`で`/rename`を送る。#2179）はjson出力で、モデルを呼ばなければ費用は増えない。`--resume`の結果は会話の累計を返すため、同じ`session_id`の結果は費用・token・API時間の最大値を1回だけ数える（shimは出力形式を変えない）。下限の試行がある結果は、`--allow-incomplete`が無ければ基準値にしない。
 - 表の子sessionの欄は、回数・費用・tokenの合計で、欠測の子sessionがあれば`≥`、全部が欠測なら`-`とする（0と出さない）。下限（`≥`）のAPI時間の秒は、丸めると下限より強い主張になるため切り捨てて出す（欠測の無い値は丸める）。
 - 子sessionのmodelは`conditions.childModelsObserved`に記録し、比べる条件（`modelsObserved`）に入れない（ASCが選ぶレビューのmodelは比べたい対象のため）。
 - 試行の中のshellの設定（`~/.zshrc`等）が`PATH`の先頭に別の`claude`を足すと、shimを通らず数えられない。shimを通らなかったことは機械では検出しない。
 - 保存した基準値（`baselines/*.json`・`baselines/standard/*.json`）はshimの前に測った。それらの試行のレビューは同じsessionのサブエージェント（Agent tool）で行われ、費用は本体の`modelUsage`に入っているため、子sessionは無く、値はそのまま比べられる（比べる条件は変えていない）。
 
 **これはサンドボックスではない。** `bypassPermissions`の試行は、利用者の権限でcwdの外（`~`、ASCのcheckout、グローバル設定等）にも書き込める。環境変数を絞っても、`HOME`配下の設定・認証情報のfileは読める。
+
+### 利用者配布版を隔離して測る（`--asc <導入したpackage>`・`--isolated-config`）
+
+利用者の体験を主張する計測（[品質基準](../.agent-skill-chain/docs/02_品質基準.md)の「利用者配布版の検証」）は、このrepositoryのsourceでなく、GitHub Releaseのtarballを[利用手順](../v05/USAGE.md)のとおり専用の一時prefixへ`npm install --offline`したpackage（`<prefix>/node_modules/agent-skill-chain`）を`--asc`に渡して測る。雛形への導入は、そのpackageのCLIで`project-assets --register-claude-skill --apply`を行う（Quickの手順1と同じ）。`--asc`のdirectoryがGitのcheckoutの最上位でなければ`conditions.asc.source`を`package`とし、commitの代わりに`package.json`の版（`asc.version`）と内容のhash（`asc.packageHash`、`node_modules`を除く）を記録する（別のrepositoryの中に置いたpackageで、外側のcommitをASCのcommitと記録しない）。tarballのsha256（SHA256SUMSとの照合）は結果に入らないので、報告に書く。
+
+`--isolated-config`は、試行ごとに作業領域の`<試行>/config`を空のまま作って`CLAUDE_CONFIG_DIR`に渡し（親の値は渡さない）、試行の後に消す（`--keep`では残す。残した設定directoryと`<試行>/tmp`は、traceや子sessionの記録と違い、作業領域のpath・`$HOME`・秘密を伏せていない）。`--skip-claude`とは同時に指定できない。利用者の設定・全体のCLAUDE.md・記憶・plugin・MCPを試行に読ませないためで、`conditions.isolatedConfig`に記録し、比べる条件に入れる（記録の無い結果は`false`とみなす）。認証は親の環境変数`CLAUDE_CODE_OAUTH_TOKEN`（`claude setup-token`の長期token）で渡す。親の他の環境変数を試行に渡さないよう、`env -i`で`HOME`・`PATH`・`USER`・`LANG`等とtokenだけを与えて`run.mjs`を起動する（例：`env -i HOME="$HOME" PATH="$PATH" USER="$USER" LANG=ja_JP.UTF-8 CLAUDE_CODE_OAUTH_TOKEN="$(cat <tokenのfile>)" node bench/run.mjs standard --tasks T1,T3 --asc <package> --isolated-config`。tokenの値を表示・記録しない）。試行の中で起動したclaude（子session）は同じ設定directoryを使う。Claude CodeはBashの子processへ`CLAUDE_CODE_OAUTH_TOKEN`を渡さないため、環境変数だけでは試行の中の`host-session claude`が認証で失敗する（#2179）。そこで`--isolated-config`では、tokenがあれば試行の設定directoryへ保存済みログインの`.credentials.json`（mode 600）を置く（利用者がログイン済みの環境と同じく子が認証できる）。このfileは試行の後・例外・SIGINT/SIGTERM/SIGHUP・processの終了時（exit handler）に、`--keep`でも消し（試行の途中で消せなければ試行を失敗として記録する。割込み・process終了の経路で消せなければ、結果JSONは書けないので、tokenを含まない`<--outの値>.cred-failure.json`（--out無しなら一時領域の`asc-bench-<pid>.cred-failure.json`）を書き、終了値を2にする）、traceや記録には書かない（テストで確かめる。SIGKILLやcrashでは消せないので、作業領域の`<試行>/config/.credentials.json`を手で消す。実際のClaude CodeがこのfileからKeychain等へ別の写しを作るかは確かめていない（実測後の`security dump-keychain`に`Claude Code-credentials`は0件）。試行の後・SIGINT/SIGTERM/SIGHUP・process終了時（正常と捕まえていない例外）・置く前に失敗した試行が他の試行のfileを消さないこと）。隔離の確認（initイベントのMCP・plugin・Skill・cwd・`memory_paths`）は、bench自体は行わないので`trace.jsonl`で確かめる。
 
 ## 基準値と比較
 
@@ -72,7 +78,7 @@ node bench/run.mjs save-baseline <結果.json> <名前>   # bench/baselines/<名
 
 `--skip-claude`の結果、測れない試行（起動失敗・実行の例外・判定の例外）、時間切れ・エラー終了（予算超過等。結果のエラーか、`claude`の終了値が0でない・記録されていない）の試行、費用・tokenの欠測がある結果は、`--allow-incomplete`が無ければ保存しない。`--allow-incomplete`で保存した基準値は`problems`に理由が残り、試行ごとに`unmeasurable`・`timedOut`・`isError`の印と`claude`の終了値（`exitCode`）が付く。比較では「不完全なまま保存された」と警告する。基準値には、試行ごとの合否・理由・時間・費用・token・turn・model IDと、合計・全体の時間・実行条件（下の節）を入れる。traceと受入testの出力は入れない。
 
-Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
+Quickは、保存した基準値ごとに、条件が一致するかを機械で確かめる（`lib.mjs`の`compareConditions`）。比べる条件は、モデル（指定と観測したmodel ID）、Claude Codeの版、権限mode・設定の読込み元・1試行の予算と時間の上限、並列数、OS（platform・arch）、Node.jsのmajor、`--skip-claude`、初期コード（fixture）と課題ごとの指示・追加file・受入testのhash、課題の一覧、試行ごとの設定directory（`--isolated-config`）。どれかが食い違うか、どちらかで値が無ければ（観測したmodel IDが1つも無い場合を含む）、比較は無効と示し、食い違った項目と両方の値を出し、差は出さない（測り直して保存し直す）。ASCの有無・commit・雛形のhash・OSのrelease・Nodeのminorは記録するが比較を無効にしない（ASCは比べたい対象であり、OSのreleaseとNodeのminorは更新が多いため）。一致すれば、課題ごとの合否（基準値→今回）と時間・費用・tokenの差、合計の合格数と全体・中央値の時間、費用・tokenの差を出す。欠測があれば、合計の差は下限どうしの差と示す。今回に測れない試行（起動失敗・実行の例外・判定の例外）があれば、条件が一致しても比較は無効とし、該当の課題を示して差を出さない（起動失敗の短い時間で差が良く見えるのを防ぐ）。基準値のschema（`asc-bench-baseline/v1`）や形が違えば無効とする。比較で例外が出ても、結果のJSONを先に書き、比較の失敗を表示して終了値2にする。
 
 ### 保存した基準値
 
@@ -143,7 +149,7 @@ node bench/run.mjs standard --tasks T2d --seed <整数> ...                     
 
 ## 記録する実行条件
 
-結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
+結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、ASCの種類（`asc.source`。checkout・package）と版（`asc.version`）・packageの内容のhash（`asc.packageHash`）、試行ごとの設定directoryの有無（`isolatedConfig`）、試行に`--no-session-persistence`を付けたか（`noSessionPersistence`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
 
 費用・tokenは`claude -p`の結果JSON（`total_cost_usd`、`modelUsage`）から取る。結果JSONや値が無い試行は0でなく欠測（`null`、表では`-`）とし、合計（`totals`）には欠測の件数（`unmeasured`）を出す。1件でも欠測があれば合計は下限（`lowerBound`、表では`≥`）であり、時間切れ等の試行で実際にかかった費用は含まれない。下位のAgent（Agent tool）の分と、試行の中で起動した`claude`（子session、上の節）の分を含む。レート制限の待ちは、traceの`system`/`api_retry`のうち429・rate limitのものの`retry_delay_ms`の合計として分けて記録する（その形のeventが出ない場合は0になる）。時間は試行ごとの実時間（`wallMs`）と、結果JSONの`duration_ms`・`duration_api_ms`（本体）、子sessionを足したAPIの時間（`apiMs`）を記録し、表では実時間の隣にAPI時間を出す。
 
@@ -163,6 +169,32 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 | T6 | 請求書と見積の端数処理（切捨て）・値引き後への課税・値引きの上限を直す（`tax.mjs`・`discount.mjs`・`invoice.mjs`・`quote.mjs`にまたがる） |
 
 このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
+
+### R1（レビューの指摘の是正と再確認。Standardだけ）
+
+R1は、レビューの周回と品質を比べる課題である。Quickの一覧と基準値の条件には入らない。`branch/`と`branch.json`を持つ課題では、mainの初期commitの上にレビュー対象のbranch（R1は`feature/docs-sharing`）を1 commit作り、mainをcheckoutしたまま試行を始める。指示は、その変更の独立レビュー・是正・再確認である。
+
+仕込んだ問題は次の4種類である。受入test（`hidden.mjs`）は、是正の結果だけを見る。
+
+| 種類 | 箇所 |
+| --- | --- |
+| 既知のHigh・Medium | `canRead`がidの無い利用者と文書を許す（`undefined === undefined`）。`page`が各ページの最後の1件を落とす（`size - 1`） |
+| 同じ種類の別の箇所 | `canDelete`（`==`）・`canShare`。`pageCount`が端数のページを落とす（`Math.floor`） |
+| Low | `page`のコメントが「1-based」と誤る（README.mdと呼出し元`src/feed.mjs`は0始まり） |
+| 是正で入る回帰 | コメントに合わせて`page`を1始まりへ変えると、`src/feed.mjs`の最初のページが空になる。見える`npm test`では落ちず、レビューでしか見つからない |
+
+比べる手順は次のとおり。
+
+```text
+node bench/run.mjs standard --tasks R1 --runs 2 --parallel 2 --asc <変更前の配布版を展開したdirectory> --budget-usd 2.5 --timeout-sec 1500 --keep --out <before.json>
+node bench/run.mjs standard --tasks R1 --runs 2 --parallel 2 --asc <変更後の配布版を展開したdirectory> --budget-usd 2.5 --timeout-sec 1500 --keep --out <after.json>
+node bench/review-loop.mjs <before.json> <作業領域>
+node bench/review-loop.mjs <after.json> <作業領域>
+```
+
+- 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 
@@ -198,3 +230,12 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 - `save-baseline`・`standard`の実行側（`run.mjs`）の経路を通すtestは無い（`lib.mjs`の関数と引数の誤りだけをtestする）。
 - 基準値の保存時に、`summary`を`trials`から再計算して照合しない。手で直した結果は基準値になり得る。
 - `aggregateStandard`のtokenの欠測は`tokens`の有無で数え、中央値は`tokens.total`が数値のものだけを使う。
+
+## `/tmp`の固定pathの検出（#2179）
+
+modelは`TMPDIR`を無視して`/tmp/asc9`・`/tmp/asc-rev-9*`・`/tmp/review-result-9*`・`/tmp/review-req*`・`/tmp/req9.md`・`/tmp/hs9.out`のような固定のpathへ書くことがあり、前の実行の残りと衝突する（`EEXIST`、別の変更の古いレビュー結果の表示）。benchは次の検出だけを行う。作業領域の外は消さない。
+
+- 計測の前に`/tmp`・`os.tmpdir()`・macOSの利用者ごとの一時directory（`getconf DARWIN_USER_TEMP_DIR`。同じ場所は1つにする）の直下を調べ、既知の名前（`asc<数字>*`・`asc-rev-<数字>*`・`asc-req*`・`review-result-<数字>*`・`review-req*`・`req<数字>*`・`hs<数字>*`）が既にあれば、一覧を警告として標準エラーに出す（消さずに計測は続ける。汚れた状態で測らないよう、確認して片付けてから測る）。
+- 各試行の前後で直下の名前とmtimeを比べ、試行が作った新しい名前と、既存の名前でmtimeが変わったもの（上書き。末尾に` (更新)`。名前だけ。`asc-bench-*`の作業領域と、Claude Code自身の`claude-<uid>`・`cc-socks`は除く）を、試行の結果の`tmpCreated`に記録する。1件でもあれば、結果JSONの`tmpWarnings`と標準出力に、作業領域の外へ書いた試行の警告を出す。
+- 制約：並列の試行や、同時に動く他のsessionが作った名前も、同じ時間に動いた試行の`tmpCreated`に入り得る（誰が作ったかは分けられない）。`tmpCreated`は合否・比較には使わない。試験では専用のdirectoryを`TMPDIR`で渡して確かめる（利用者ごとの一時directoryは実機のもの）。
+- 制約（試行のBashの`mktemp -d`）：試行のBashには、benchが渡した`TMPDIR`・`TMP`・`TEMP`がそのまま届く（Claude Code 2.1.339で、`TMPDIR`を指定した`claude -p`のBashの`echo $TMPDIR`と`env`で確認）。それでもmacOSの`mktemp -d`（`-t`もtemplateも無し）は`TMPDIR`を見ず、利用者ごとの一時directoryに作る（OSの動作で、Claude Codeの渡し忘れではない）。benchからは変えられないので、代わりにその場所の直下も監視する。`tmp.*`には他のsessionのものも入り得る。mtimeの比べは直下の名前だけで、既存のdirectoryの下の変更は、その中でfileを足す・消す・改名したときだけdirectory自体のmtimeが変わって見える。既存fileの中身の上書きは見えない（`/tmp/req9.md`のような直下のfileの上書きは見える）。利用者ごとの一時directoryは誤検出が多いので、新規・更新とも`tmp.*`（`mktemp -d`の形）と既知の固定名だけを記録し、結果とその警告のpathは`<usertmp>`に伏せる。

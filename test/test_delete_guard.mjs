@@ -17,6 +17,8 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/Users/u',SP='/private/tmp/claude-502/x/scratchpad';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO]};
+// env: {} keeps $TMPDIR and $HOME unset here (the inherited values are tested apart, #2186).
+options.env={};
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options);
 
 const DENY=[
@@ -103,7 +105,7 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
  fs.writeFileSync(path.join(dir,'main/.worktrees/w/.git'),`gitdir: ${dir}/main/.git/worktrees/w\n`);
  assert.deepEqual(repositoryRoots(`${dir}/main/.worktrees/w/src`),[`${dir}/main/.worktrees/w`,`${dir}/main`]);
  assert.deepEqual(repositoryRoots(`${dir}/main`),[`${dir}/main`]);
- const o={home:HOME,projectDir:null,tempDirs:[]};
+ const o={home:HOME,projectDir:null,tempDirs:[],env:{}};
  const at=(command,cwd)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},o);
  assert.equal(at(`rm -rf ${dir}/main/.worktrees/other`,`${dir}/main/.worktrees/w`),null,'another worktree of the same repository');
  assert.equal(at('rm -rf node_modules',`${dir}/main/.worktrees/w`),null);
@@ -148,4 +150,71 @@ test('CLI: the hook denies in its process, and a non-deletion gives exactly the 
  assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision,'deny');
  const plain=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'ls -la'}});
  assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
+});
+
+test('#2186: outside any Git repository a non-POSIX cwd still ends (a child process, so a loop fails by timeout, not hang)',t=>{
+ const dir=tempDir('asc-delete-roots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const mod=new URL('../src/delete-guard.mjs',import.meta.url).href;
+ const code=`import {repositoryRoots} from ${JSON.stringify(mod)};for(const c of ['C:\\\\Users\\\\me\\\\proj','C:/Users/me/proj','relative/dir','.'])process.stdout.write(JSON.stringify(repositoryRoots(c))+'\\n');`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8',timeout:10000});
+ assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
+ assert.deepEqual(r.stdout.trim().split('\n').map(l=>JSON.parse(l)),[[],[],[],[]]);
+});
+test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolute and not the root; the rest stays refused',()=>{
+ const T=options.tempDirs[0];
+ const at=(command,env)=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
+ const env={TMPDIR:`${T}/`,HOME};
+ // Passes: an entry of the temp directory.
+ for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $TMPDIR/asc-work','rm -rf "${TMPDIR}x"','rm -rf "${TMPDIR}/y"','find "$TMPDIR/w" -delete','T2="$TMPDIR/a"; rm -rf "$T2"'])assert.equal(at(c,env),null,c);
+ // Asked (was refused): a path below home but not right under it.
+ for(const c of ['rm -rf $HOME/.npm/_cacache','rm -rf "$HOME/Library/Caches"','rm -rf "${HOME}/.cache/x"',`rm -rf "$HOME/r/repo/dist"`]){
+  const r=at(c,env);assert.equal(r?.decision,'ask',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の確認：/,c);
+ }
+ // Still refused: the roots, home itself and entries right under it, outside home, unknown or unset variables,
+ // modifiers, command substitution, xargs, and a value that is not absolute, is the root or holds white space.
+ const denied=['rm -rf "$TMPDIR"','rm -rf $TMPDIR/*','rm -rf "$TMPDIR/.."','rm -rf "$HOME"','rm -rf $HOME/','rm -rf $HOME/*','rm -rf "$HOME/Documents"',
+  'rm -rf "$HOME/../x"','rm -rf "${HOME%/*}/x"','rm -rf "$OTHER/x"','rm -rf "$TMP/x"','rm -rf "$(echo $TMPDIR)/x"','ls | xargs rm -rf',
+  'sh -c \'rm -rf "$HOME"\'','bash -c "rm -rf \\$TMPDIR"'];
+ for(const c of denied){const r=at(c,env);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);}
+ for(const bad of [{},{TMPDIR:'',HOME:''},{TMPDIR:'/',HOME:'/'},{TMPDIR:'tmp',HOME:'home/u'},{TMPDIR:'/a b',HOME:'/home/a b'},{TMPDIR:'//',HOME:'/./'}]){
+  for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $HOME/.npm/_cacache'])assert.equal(at(c,bad)?.decision,'deny',`${c} ${JSON.stringify(bad)}`);
+ }
+ // A value assigned in the command still wins over the inherited one.
+ assert.equal(at('TMPDIR=/; rm -rf "$TMPDIR/x"',env)?.decision,'ask');
+ assert.equal(at('HOME=/tmp/h; rm -rf "$HOME/x"',env),null);
+});
+test('#2186 review: an assignment, env, unset, eval, source or a function that may change $TMPDIR or $HOME keeps them unknown',()=>{
+ const T=options.tempDirs[0];
+ const at=(command,env={TMPDIR:`${T}/`,HOME})=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
+ for(const c of ['TMPDIR=$HOME sh -c \'rm -rf "$TMPDIR/Documents"\'','env TMPDIR=/ bash -c \'rm -rf $TMPDIR/home/u/x\'','unset TMPDIR; rm -rf "$TMPDIR/etc"',
+  'eval \'TMPDIR=/\'; rm -rf "$TMPDIR/etc"','export -n TMPDIR; sh -c \'rm -rf "$TMPDIR/etc"\'','source ./x.sh; rm -rf "$TMPDIR/a"','. ./x.sh; rm -rf "$TMPDIR/a"',
+  'f(){ TMPDIR=/; }; f; rm -rf "$TMPDIR/etc"','function f { :; }; rm -rf "$TMPDIR/a"','read TMPDIR; rm -rf "$TMPDIR/a"','HOME=/ sh -c \'rm -rf "$HOME/.npm/x"\'',
+  'declare -n R=TMPDIR; rm -rf "$TMPDIR/a"','printf -v HOME %s /; rm -rf "$HOME/.npm/x"']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ // A copy of $HOME keeps the home checks; a cd into it leaves the directory unknown.
+ for(const c of ['H="$HOME"; rm -rf "$H/Documents"','D=$HOME/Documents; rm -rf "$D"','for d in "$HOME/Documents"; do rm -rf "$d"; done','cd "$HOME" && rm -rf Documents','cd $HOME/.npm && rm -rf _cacache']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ assert.equal(at('H="$HOME"; rm -rf "$H/.npm/_cacache"')?.decision,'ask');
+ // Only a usual temp directory is used as $TMPDIR (the Bash tool may have another value from a shell rc file).
+ for(const TMPDIR of ['/h/u','/h/u/tmp','/r/repo','/opt/t'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME})?.decision,'deny',TMPDIR);
+ for(const TMPDIR of ['/tmp','/tmp/claude-1/','/private'+T+'/','/var/tmp/u'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME}),null,TMPDIR);
+});
+test('#2186 re-review: the inherited values are used only in a plain command (allowlisted names, no substitution or here-document)',()=>{
+ const T=options.tempDirs[0];
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env:{TMPDIR:`${T}/`,HOME}});
+ for(const c of ['unset TMP""DIR; rm -rf "$TMPDIR/etc"','printf -v TM\'\'PDIR %s /; rm -rf "$TMPDIR/etc"','a=TMP; b=DIR; printf -v "$a$b" %s /; rm -rf "$TMPDIR/etc"',
+  'sh -c \'. ./x.sh; rm -rf "$TMPDIR/a"\'','bash -c ". ./x.sh && rm -rf \\"\\$TMPDIR/a\\""','BASH_ENV=./x.sh bash -c \'rm -rf "$TMPDIR/a"\'','sudo sh -c \'rm -rf "$TMPDIR/etc"\'',
+  'sudo rm -rf "$TMPDIR/a"','getopts x TMPDIR; rm -rf "$TMPDIR/a"','let x=1; rm -rf "$TMPDIR/a"','set -a; rm -rf "$TMPDIR/a"','if true; then rm -rf "$TMPDIR/a"; fi',
+  'cat <<EOF\nx\nEOF\nrm -rf "$TMPDIR/a"','echo $(true); rm -rf "$TMPDIR/a"','x=$(true); rm -rf "$TMPDIR/a"',
+  'X=/rm unset TMPDIR; rm -rf "$TMPDIR/etc"','X=/rm printf -v TMPDIR %s /; rm -rf "$TMPDIR/etc"','BASH_ENV=./git bash -c \'rm -rf "$TMPDIR/a"\'',
+  'cd() ( : ); cd /tmp/x; rm -rf "$TMPDIR/a"','rm() { :; }; rm -rf "$TMPDIR/a"','true {TMPDIR}>/dev/null; rm -rf "$TMPDIR/x"','IFS=/; rm -rf $TMPDIR/x','true; (( TMPDIR=5 )); rm -rf "$TMPDIR/x"',
+  'echo $((TMPDIR=5)); rm -rf "$TMPDIR/x"','echo $[TMPDIR=0]; rm -rf "$TMPDIR/x"','echo ${PWD:TMPDIR=0}; rm -rf "$TMPDIR/x"']){
+  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ // Plain commands next to the deletion keep it passing.
+ for(const c of ['git add . && rm -rf "$TMPDIR/x"','mkdir -p "$TMPDIR/x" && rm -rf "$TMPDIR/x"','cd "$TMPDIR" && rm -rf x','ls; rm -rf "$TMPDIR/x"','find . -name "*.log" -print; rm -rf "$TMPDIR/x"'])assert.equal(at(c),null,c);
+ // cd without an argument goes to the $HOME the command assigned.
+ assert.equal(at('HOME=/; cd; rm -rf etc')?.decision,'deny');
 });

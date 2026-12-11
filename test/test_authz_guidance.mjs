@@ -1,7 +1,9 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {diffFiles,authorizationPaths,reviewAuthorizationSection,riskAuthorization,AUTHZ_REVIEW_SECTION,AUTHZ_IMPLEMENTATION_SECTION} from '../src/authz-guidance.mjs';
+import {diffFiles,authorizationPaths,reviewAuthorizationSection,riskAuthorization,AUTHZ_REVIEW_SECTION,AUTHZ_IMPLEMENTATION_SECTION,AUTHZ_REMEDIATION_SECTION,authorizationRemediationText,reviewChangesAuthorization,authorizationRemediation} from '../src/authz-guidance.mjs';
+import {reviewCompleteGuidance} from '../src/merge-guard.mjs';
+import {preToolUse} from '../src/edit-context.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -91,7 +93,7 @@ test('the review request gets the authorization rules only for an authorization 
  assert(rules,'The packaged review rules exist under the size limit');
  assert.match(block,/^\n\n## ASC authorization review\n/);
  assert(block.includes('["src/documents.mjs"]')&&block.includes(rules.text),'The whole rule text is sent with the paths');
- for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`','要求が明示的に許す経路'])assert(block.includes(rule),rule);
+ for(const rule of ['Medium以上・blocking','元からある挙動','fail-closed','別Issue','`undefined == null`','要求が明示的に許す経路','`NaN`等','有限の数'])assert(block.includes(rule),rule);
  assert.equal(reviewAuthorizationSection(PLAIN_DIFF),'','Other changes pay nothing');
  assert.equal(reviewAuthorizationSection(AUTHZ_DIFF,'/nonexistent-package'),'','A missing reference gives nothing (no partial rules)');
 });
@@ -119,7 +121,7 @@ test('riskCheck output carries the authorization field right after path, and lea
  const o=riskCheck(a.dir,'main');assert.equal(o.path,'normal');assert.deepEqual(o.authorization.paths,['src/a.mjs']);
  const out=spawnSync(process.execPath,[cli,'risk-check',a.dir,'--base','main'],{encoding:'utf8'}).stdout;
  // #2179: the one-line review launch sits between them, so the rules still come within two lines of the path.
- const keys=JSON.parse(out);assert.deepEqual(Object.keys(keys).slice(5,8),['path','review','authorization'],'Seen with the path even when the output is cut');assert.deepEqual(Object.keys(keys.authorization),['note','guidance','paths']);
+ assert.match(out.split('\n')[0],/^ASC risk-check: path=normal — /);const keys=JSON.parse(out.slice(out.indexOf('\n')));assert.deepEqual(Object.keys(keys).slice(3,6),['path','review','authorization'],'Seen with the path even when the output is cut');assert.deepEqual(Object.keys(keys.authorization),['note','guidance','paths']);
  const b=repo();t.after(()=>fs.rmSync(b.dir,{recursive:true,force:true}));
  b.put('src/a.mjs','export const x=2;\n');b.commit();
  const p=riskCheck(b.dir,'main');assert.equal(p.path,'light',p.reasons.join(';'));
@@ -138,4 +140,74 @@ test('riskCheck reads the removed lines of a removed text file, and still skips 
  assert(o.reasons.some(r=>/src\/acl\.mjs: status removed/.test(r)),'Removing stays normal by its status');
  assert(o.reasons.some(r=>/test\/a\.test\.mjs: removes a test declaration/.test(r)),o.reasons.join(';'));
  assert(o.reasons.some(r=>/src\/blob\.bin: binary file/.test(r)));
+});
+
+// #2217: the Reviewer reported the holes as a Low "type contract, record only" and the parent left them; the rules that the
+// label does not matter, and where a type contract ends, are given when the initial review of such a diff is recorded.
+test('the remediation rules are three blocks of review.md: the label does not matter, no excuse, and where a type contract ends',t=>{
+ const text=authorizationRemediationText();
+ assert.match(text,/^ASCの案内（認可を変える差分の独立レビューの記録に示す。skills\/asc\/references\/review\.md#重要度別の是正と再レビュー・#認可を変える差分/);
+ assert.match(text,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらずMedium以上/);
+ assert.match(text,/「元からある挙動」を理由に残さない/);
+ assert.match(text,/配列でない一覧（文字列等）への`includes`が部分一致で許可になる経路は、型の契約ではなく過剰な許可/);
+ assert.equal(AUTHZ_REMEDIATION_SECTION.leads.length,3);
+ // The whole review section still carries the narrowed rule to the Reviewer.
+ assert.match(guidanceOf(AUTHZ_REVIEW_SECTION).text,/記録で残してよい型の契約は、同じ値を表す別の型（`'1'`と`1`）を同じとみなすかだけ/);
+ const empty=tempDir('asc-no-pkg-');t.after(()=>fs.rmSync(empty,{recursive:true,force:true}));
+ assert.equal(authorizationRemediationText(empty),'','A package without the reference gives nothing');
+});
+function reviewOutput(t,{diff=AUTHZ_DIFF,status='completed',kind='initial',verdict={high:0,medium:0,low:1},host='claude-subagent'}={}){
+ const dir=fs.realpathSync(tempDir('asc-authz-review-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'diff.patch'),diff);
+ const state={schema:'asc-host-session/v1',host,status,outputDir:dir,diff:{file:'diff.patch'},review:{kind,verdict}};
+ fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(state));
+ return {dir,state};
+}
+test('authorizationRemediation: a completed initial review with findings of an authorization diff, nothing else',t=>{
+ const text=authorizationRemediationText();
+ for(const verdict of [{high:0,medium:0,low:1},{high:1,medium:0,low:0},{high:0,medium:2,low:0}])assert.equal(authorizationRemediation(reviewOutput(t,{verdict}).state),text,JSON.stringify(verdict));
+ assert.equal(authorizationRemediation(reviewOutput(t,{verdict:{high:0,medium:0,low:0}}).state),undefined,'No findings');
+ assert.equal(authorizationRemediation(reviewOutput(t,{verdict:null}).state),undefined,'No verdict line');
+ assert.equal(authorizationRemediation(reviewOutput(t,{diff:PLAIN_DIFF}).state),undefined,'No authorization line');
+ assert.equal(authorizationRemediation(reviewOutput(t,{kind:'remediation'}).state),undefined,'A re-check');
+ assert.equal(authorizationRemediation({...reviewOutput(t).state,review:undefined}),undefined,'No review record (a target without Git)');
+ for(const status of ['failed','prepared','running'])assert.equal(authorizationRemediation(reviewOutput(t,{status}).state),undefined,status);
+ const {state}=reviewOutput(t);fs.unlinkSync(path.join(state.outputDir,'diff.patch'));
+ assert.equal(reviewChangesAuthorization(state),false,'A missing diff is no authorization diff');
+ assert.equal(reviewChangesAuthorization({outputDir:state.outputDir}),false,'No diff recorded (a target without Git)');
+});
+test('reviewCompleteGuidance: recording a prepared initial subagent review of an authorization diff gives the rules, whatever pipe follows',t=>{
+ const text=authorizationRemediationText(),call=(command,cwd='/')=>({tool_name:'Bash',tool_input:{command},cwd});
+ const {dir}=reviewOutput(t,{status:'prepared',verdict:null});
+ const cli='node /p/.agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+ for(const c of [`${cli} host-session claude-subagent --complete "${dir}" --agent-id a1 2>&1 | tail -5`,
+  `cd /w && ${cli} host-session claude-subagent --complete ${dir} --agent-id a1 2>&1 | grep -E '"(status|verdict)"|error' | head; git status --short`,
+  `npx agent-skill-chain host-session claude-subagent --complete '${dir}' --agent-id a1`])assert.equal(reviewCompleteGuidance(call(c),{env:{}}),text,c);
+ // $PWD is the hook's cwd; a relative path is read from it.
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete "$PWD/${path.basename(dir)}" --agent-id a1`,path.dirname(dir)),{env:{}}),text);
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${path.basename(dir)} --agent-id a1`,path.dirname(dir)),{env:{}}),text);
+ // Not resolved or not this moment: another variable, a substitution, preparing, help, switched off.
+ for(const c of [`${cli} host-session claude-subagent --complete "$OUT" --agent-id a1`,`${cli} host-session claude-subagent --complete "$(cat d)" --agent-id a1`,
+  `${cli} host-session claude-subagent /w --name n --diff-base main --prompt-file p --output-dir ${dir}`,`${cli} host-session --help --complete ${dir}`,`echo host-session claude-subagent --complete ${dir}`])assert.equal(reviewCompleteGuidance(call(c),{env:{}}),'',c);
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${dir} --agent-id a1`),{env:{ASC_REVIEW_GUIDANCE:'0'}}),'');
+ for(const [name,o] of [['plain diff',{diff:PLAIN_DIFF}],['a re-check',{kind:'remediation'}],['already completed',{status:'completed'}],['the Host route',{host:'claude'}]]){
+  const other=reviewOutput(t,{status:'prepared',verdict:null,...o}).dir;
+  assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${other} --agent-id a1`),{env:{}}),'',name);
+ }
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete /nonexistent/x --agent-id a1`),{env:{}}),'','Unreadable: nothing, no error');
+ // #2217 review: a relative path after cd is not read from the hook's cwd, and a status.json copied from another review
+ // (it names its own directory) gives nothing.
+ for(const c of [`cd ${path.dirname(dir)} && ${cli} host-session claude-subagent --complete ${path.basename(dir)} --agent-id a1`,`cd /w && ${cli} host-session claude-subagent --complete "$PWD/${path.basename(dir)}" --agent-id a1`])assert.equal(reviewCompleteGuidance(call(c,path.dirname(dir)),{env:{}}),'',c);
+ const copy=fs.realpathSync(tempDir('asc-authz-copy-'));t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
+ for(const f of ['status.json','diff.patch'])fs.copyFileSync(path.join(dir,f),path.join(copy,f));
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${copy} --agent-id a1`),{env:{}}),'','Copied status.json');
+ // Several --complete in one call: one that qualifies is enough, wherever it stands.
+ const plain=reviewOutput(t,{status:'prepared',verdict:null,diff:PLAIN_DIFF}).dir;
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${plain} --agent-id a1 && ${cli} host-session claude-subagent --complete ${dir} --agent-id a2`),{env:{}}),text,'A (no authorization) then B');
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete /nonexistent/x --agent-id a1; ${cli} host-session claude-subagent --complete ${dir} --agent-id a2`),{env:{}}),text,'B only (A unreadable)');
+ assert.equal(reviewCompleteGuidance(call(`${cli} host-session claude-subagent --complete ${plain} --agent-id a1 && ${cli} host-session claude-subagent --complete ${plain} --agent-id a2`),{env:{}}),'','None qualifies');
+ // Through the hook: never a decision, the rules arrive with the route section of the same call.
+ const out=JSON.parse(preToolUse({...call(`${cli} host-session claude-subagent --complete ${dir} --agent-id a1 2>&1 | tail -5`),session_id:'s-2217',hook_event_name:'PreToolUse'},{decision:{env:{}},stateDir:tempDir('asc-hook-state-')}));
+ assert.equal(out.hookSpecificOutput.permissionDecision,undefined);
+ assert(out.hookSpecificOutput.additionalContext.includes(text),out.hookSpecificOutput.additionalContext.slice(0,200));
 });

@@ -2,32 +2,37 @@
  * additionalContext (every matching section not given yet; the common 変更前の確認 once, with the first change of more than
  * documents; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
- * gives the general section). The rules for text people read (#2076) come with a text document and with (d) a Bash
+ * gives the general section), and (e) inside ASC work only, a Bash command that writes nothing and reads code of the project
+ * (cat, sed -n, grep...; #2179, the owner's decision: the check before a change and the general section come with that
+ * read's result, before the first write; the sections of the written paths stay with the write). The rules for text people read (#2076) come with a text document and with (d) a Bash
  * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id; again after compaction or /clear, see forgetGiven): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
  * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
- * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
- * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
+ * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
+ * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
+ * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
+ * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
+import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
+import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOff} from './external-change-guard.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance} from './merge-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
 const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)/;
 const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
 // A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
-const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
+const BASH_HINT=/>|\b(?:cat|head|tail|less|more|nl|bat|wc|diff|e?f?grep|rg|awk|tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|worktree-create|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
 // A target that names the temp directory or the home directory is outside the project.
 const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
@@ -44,9 +49,37 @@ export function projectPath(cwd,base,p){
  if(rel===null||rel===''||rel==='..'||rel.startsWith('../')||P.isAbsolute(rel))return null;
  return rel;
 }
-// {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path
+// #2179: a relative write after a `cd` whose directory is a glob (`cd /r/.worktrees/*-7-gcd && cat >> src/math.mjs`, 3 of 13
+// bench trials) is not static: when the cwd was already that worktree, it read as outside cwd and gave nothing, so the first
+// change got no section. The written path is read relative to the globbed directory (its own name, src/math.mjs) only
+// when that directory can be cwd itself: the part before the first glob segment is an ancestor of cwd (not the root
+// directory) and the glob segments match cwd's remaining segments one by one. A directory written from ~ or a
+// variable, a glob from the root, or one that cannot name cwd gives nothing, as before (a glob below cwd is inside it
+// and projectPath reads it).
+const GLOB=/[*?[]/;
+const segmentPattern=g=>{let r='';for(let i=0;i<g.length;i++){const c=g[i];
+ if(c==='*')r+='[^/]*';else if(c==='?')r+='[^/]';
+ else if(c==='['){const e=g.indexOf(']',i+2);if(e<0){r+='\\[';continue;}let body=g.slice(i+1,e);if(body[0]==='!')body='^'+body.slice(1);r+='['+body.replace(/[\\\]]/g,'\\$&')+']';i=e;}
+ else r+=c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+ try{return new RegExp('^'+r+'$');}catch{return null;}};
+export function globbedPath(cwd,base,p){
+ if(typeof base!=='string'||!GLOB.test(base)||/^[~$]/.test(base)||typeof p!=='string'||!p||P.isAbsolute(slash(p))||p.startsWith('~')||GLOB.test(p))return null;
+ if(typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return null;
+ // A trailing slash (`cd /r/.worktrees/*-8-*/`, a T2 bench trial) is not a segment of its own.
+ const root=P.normalize(slash(cwd)).replace(/(?<=.)\/+$/,''),abs=P.normalize(P.isAbsolute(slash(base))?slash(base):P.join(root,slash(base))).replace(/(?<=.)\/+$/,'');
+ const segs=abs.split('/'),g=segs.findIndex(x=>GLOB.test(x));
+ if(g<=1)return null;
+ const fixed=segs.slice(0,g).join('/'),pattern=segs.slice(g);
+ if(!root.startsWith(fixed+'/'))return null;
+ const rest=root.slice(fixed.length+1).split('/');
+ if(rest.length!==pattern.length||pattern.some((x,i)=>x==='..'||!segmentPattern(x)?.test(rest[i])))return null;
+ const r=P.normalize(slash(p));
+ return r==='..'||r.startsWith('../')||r==='.'?null:r;
+}
+// {trigger: 'edit'|'start'|'write'|'read'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path
 // (also next to static ones),
-// texts (only when the command writes the text of a commit or a PR): ['commit'|'pr']}. 'text': such a command that
+// worktree (trigger 'read'): a read path or cwd is inside an ASC worktree (.worktrees/),
+// texts (only when the command writes the text of a commit or a PR): ['commit'|'pr'|'issue']}. 'text': such a command that
 // neither starts ASC nor writes a file.
 export function hookTargets(input){
  const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
@@ -56,24 +89,41 @@ export function hookTargets(input){
   return paths.length?{trigger:'edit',paths,unknown:false}:none;
  }
  if(tool!=='Bash'||typeof t.command!=='string'||!BASH_HINT.test(t.command))return none;
- const {starts,writes,texts}=readCommand(t.command);
+ let {starts,writes,reads,texts}=readCommand(t.command);
  const withTexts=r=>texts.length?{...r,texts}:r;
  const textOnly=texts.length?{trigger:'text',paths:[],unknown:false,texts}:none;
+ // #2179: worktree-create only marks the entry line (create); its start gives no section here.
+ const create=starts.some(s=>s.create);starts=starts.filter(s=>!s.create);
+ const withCreate=r=>create?{...r,create:true}:r;
  const startPaths=[];let startUnknown=false;
  for(const s of starts){
   // --path is relative to the project directory given to start (a later worktree, also outside cwd).
   if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
   for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
  }
- if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly;
+ if(starts.length)return withCreate(startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly);
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
-  const r=projectPath(cwd,w.base,w.path);
+  const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
- return paths.length||unknown?withTexts({trigger:'write',paths,unknown}):textOnly;
+ if(paths.length||unknown)return withCreate(withTexts({trigger:'write',paths:[...new Set(paths)],unknown}));
+ // #2179: a command that writes nothing and reads code of the project (cat, sed -n, grep...): the check before a change
+ // comes with its result, before the first change (editContext gives it only inside ASC work: readGuidance).
+ const read=[];
+ for(const r of reads){
+  const p=projectPath(cwd,r.base,r.path)??globbedPath(cwd,r.base,r.path);
+  if(p!==null&&!UNMATCHED.test(p)&&isCodePath(p))read.push(p);
+ }
+ if(read.length){
+  const worktree=read.some(p=>WORKTREE.test(p))||(typeof cwd==='string'&&WORKTREE.test(slash(cwd)));
+  return withCreate(withTexts({trigger:'read',paths:[...new Set(read)],unknown:false,worktree}));
+ }
+ return withCreate(textOnly);
 }
+// An ASC worktree (worktree-create makes them under .worktrees/ of the repository).
+const WORKTREE=/(?:^|\/)\.worktrees\/[^/]+/;
 // The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
 const uid=()=>typeof process.getuid==='function'?process.getuid():null;
 export const defaultStateDir=()=>path.join(os.tmpdir(),`asc-edit-context-${uid()??'user'}`);
@@ -87,7 +137,8 @@ const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256')
 // After compaction the Context no longer holds what was given before (#2116): forget the once-per-session markers of
 // the main thread of that session, so each section (and the once-only guidance of the other hooks) is given again when
 // next needed. Only this user's own marker directory and only plain files named for that session are removed; a
-// subagent's markers (another hash) are kept. Returns the number removed; never throws.
+// subagent's markers (another hash) are kept, and so are the marks of the work (WORK, DOCS, CREATED: not sections given;
+// #2179 review M-2). Returns the number removed; never throws.
 export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
  if(typeof sessionId!=='string'||!sessionId)return 0;
  const prefix=createHash('sha256').update(sessionId).digest('hex').slice(0,32)+'.';
@@ -96,46 +147,238 @@ export function forgetGiven(sessionId,{stateDir=defaultStateDir()}={}){
   const st=fs.lstatSync(stateDir);
   if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))return 0;
   for(const name of fs.readdirSync(stateDir)){
-   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name))continue;
+   if(!name.startsWith(prefix)||!/^[0-9a-f]{32}\.[A-Za-z0-9-]+$/.test(name)||[NO_DEDUPE,WORK,DOCS,CREATED].some(id=>name===prefix+id))continue;
    const file=path.join(stateDir,name);
    try{if(fs.lstatSync(file).isFile()){fs.unlinkSync(file);removed++;}}catch{/* gone or not ours: keep going */}
   }
  }catch{/* no directory yet: nothing was given */}
+ // #2179: the transcript still holds what was read before; the Context does not. From now on in this session every
+ // section is given, whatever the transcript holds (alreadyRead is not used). Made also when nothing was given yet (the
+ // directory is created): a read before the compaction must not count after it.
+ try{ownDir(stateDir);fs.closeSync(fs.openSync(path.join(stateDir,prefix+NO_DEDUPE),'wx',0o600));}catch{/* there already (EEXIST), or not our directory: alreadyRead also stops at a compaction in the transcript */}
  return removed;
 }
+// #2179: the sections the model already has whole in its Context, so the hook does not give them again (a full read of
+// implementation.md before the first edit duplicated about 5 KB in T1 of the bench). The only signal used is the
+// session's own transcript (transcript_path of the hook input, written by Claude Code): the text of the tool results
+// and user messages of the main thread (Read's line numbers removed), where a section counts only when its whole text
+// appears in one of them. A cut read (`head -80`) or a read in the same call does not count. Every doubt gives the
+// section as before: a subagent (its Context is not the parent's), a compaction or /clear in this session (forgetGiven's
+// marker, or a compact boundary in the transcript), a transcript that is missing, not a regular file, over
+// TRANSCRIPT_LIMIT bytes or unreadable, and any error. The transcript keeps what the Context may no longer hold (Claude Code
+// clears old tool results in a long session without a compact boundary), so only the last RECENT_RECORDS user records
+// count: the read right before the first change, the case this is for. Returns a function text -> boolean.
+const NO_DEDUPE='nodedupe',TRANSCRIPT_LIMIT=4<<20,RECENT_RECORDS=20;
+const LINE_NUMBER=/^ *\d+[\t\u2192]/gm,HAS_LINE_NUMBER=/^ *\d+[\t\u2192]/m;
+export function alreadyRead(input,{stateDir=defaultStateDir()}={}){
+ const none=()=>false;
+ try{
+  const sid=input?.session_id,file=input?.transcript_path;
+  if(typeof sid!=='string'||!sid||(typeof input?.agent_id==='string'&&input.agent_id)||typeof file!=='string'||!path.isAbsolute(file))return none;
+  // Any entry by that name counts (lstat: a link is not followed), and so does an error other than its absence.
+  try{fs.lstatSync(markerOf(sid,stateDir,NO_DEDUPE));return none;}catch(e){if(e?.code!=='ENOENT')return none;}
+  const st=fs.statSync(file);
+  if(!st.isFile()||st.size>TRANSCRIPT_LIMIT)return none;
+  const raw=fs.readFileSync(file,'utf8');
+  if(raw.includes('compact_boundary'))return none;
+  const texts=[],lines=raw.split('\n');
+  const add=t=>{if(typeof t==='string'&&t){texts.push(t);if(HAS_LINE_NUMBER.test(t))texts.push(t.replace(LINE_NUMBER,''));}};
+  for(let i=lines.length-1,seen=0;i>=0&&seen<RECENT_RECORDS;i--){
+   const line=lines[i];
+   if(!line.includes('"user"'))continue;
+   let r;try{r=JSON.parse(line);}catch{continue;}
+   if(r?.type!=='user'||r.isSidechain)continue;
+   seen++;
+   const c=r.message?.content;
+   if(typeof c==='string'){add(c);continue;}
+   if(!Array.isArray(c))continue;
+   for(const b of c){
+    if(b?.type==='text')add(b.text);
+    else if(b?.type==='tool_result'){if(typeof b.content==='string')add(b.content);else if(Array.isArray(b.content))for(const x of b.content)if(x?.type==='text')add(x.text);}
+   }
+  }
+  return text=>typeof text==='string'&&!!text&&texts.some(t=>t.includes(text));
+ }catch{return none;}
+}
 // The marker of the line naming where the ASC procedure is (not a section id).
-const ENTRY='entry';
+const ENTRY='entry',WORK='work',DOCS='docs',CREATED='created';
+// The Host's read-only subagent types (hook input agent_type): they investigate, a read of theirs is not ASC work.
+const READ_ONLY_AGENTS=new Set(['Explore','Plan']);
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
-const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
+// #2179: the sections a read of code gives, before the first change (the owner's decision: the check comes before the write).
+const READ_SECTIONS=['precheck','implementation'];
+const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'};
 // Said once before the writing sections: the text of this very call is written already.
-const WRITING_NOTE='人に読ませる文章（報告・PR本文・commit message・文書）の規則である。このsessionで以後に書く文章すべてに使う。この操作で書いた文章が沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
+const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
+// #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
+// new_source), or of a Bash command that statically writes the file (a here-document, sed -i...; a real-host run wrote
+// src/doc.mjs with `cat > src/doc.mjs <<'E'`), that names authorization by the narrow set of src/authz-line.mjs (canEdit,
+// .can(, permission, role...), for an edit of code (tests too; not documents), or null. Reads the tool input only, never the file; texts over
+// EDIT_TEXT_LIMIT characters together are not read (null). It only adds guidance: no decision depends on it.
+const AUTHZ='authz',EDIT_TEXT_LIMIT=65536;
+export function editAuthzWord(input,paths){
+ if(!paths.some(isCodePath))return null;
+ const t=input?.tool_input??{},texts=input?.tool_name==='Bash'?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
+ if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
+ const strings=texts.filter(x=>typeof x==='string');
+ if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
+ for(const x of strings){const w=authzEditWord(x);if(w)return w;}
+ return null;
+}
+
+// #2179 (C5): what decides the Docker, logs and snapshot paragraphs of 実装と検証の実行 (impl-* of src/guidance-section.mjs):
+// {docker, workspace, text}. docker/workspace: true or false by the project's top-level entries (and those two levels of
+// directories down, for Docker), null when the project cannot be read (the paragraph is then given: fail-open).
+// text: the edit's own text (the edit tool's input, or the Bash command), null when it cannot be read.
+const DOCKER_ENTRY=/^(?:Dockerfile(?:\..*)?|.*\.Dockerfile|\.?dockerignore|\.devcontainer(?:\.json)?|(?:docker-)?compose(?:\..+)?\.ya?ml)$/i;
+const WORKSPACE_ENTRY=/^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|lerna\.json|nx\.json|rush\.json|go\.work|turbo\.json)$/;
+const SMALL=262144;
+// A file of the project read for a word (package.json scripts and a Makefile run Docker without a file of their own), at most SMALL bytes; unreadable or larger gives null.
+const readSmall=file=>{const st=fs.statSync(file);return st.isFile()&&st.size<=SMALL?fs.readFileSync(file,'utf8'):null;};
+const SKIP_DIR=/^(?:node_modules|\.git|\.worktrees|\.agent-skill-chain|\.claude|\.agents|\.codex|dist|build|vendor)$/;
+function projectFacts(cwd){
+ if(typeof cwd!=='string'||!path.isAbsolute(cwd))return {docker:null,workspace:null};
+ try{
+  // The project root: cwd, or the nearest ancestor holding .git (at most 6 levels up).
+  let root=cwd;for(let d=cwd,i=0;i<6;i++,d=path.dirname(d)){if(fs.existsSync(path.join(d,'.git'))){root=d;break;}if(path.dirname(d)===d)break;}
+  const entries=fs.readdirSync(root,{withFileTypes:true});
+  // Three states each: found (true), looked everywhere and none (false), or not everywhere looked (null: given, fail-open).
+  let docker=entries.some(e=>DOCKER_ENTRY.test(e.name)),workspace=entries.some(e=>WORKSPACE_ENTRY.test(e.name)),dockerUnknown=false,workspaceUnknown=false;
+  // Two levels down (services/api/Dockerfile), at most 60 directories per level; a directory that cannot be read, and the
+  // ones past the limit, are not looked at (unknown, not "none").
+  const scan=(dir,depth)=>{
+   let items;try{items=fs.readdirSync(dir,{withFileTypes:true});}catch{dockerUnknown=true;return false;}
+   if(items.some(e=>DOCKER_ENTRY.test(e.name)))return true;
+   if(depth<=0)return false;
+   const dirs=items.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name));
+   if(dirs.length>60)dockerUnknown=true;
+   return dirs.slice(0,60).some(e=>scan(path.join(dir,e.name),depth-1));
+  };
+  if(!docker){
+   const dirs=entries.filter(e=>e.isDirectory()&&!SKIP_DIR.test(e.name));
+   if(dirs.length>60)dockerUnknown=true;
+   docker=dirs.slice(0,60).some(e=>scan(path.join(root,e.name),1));
+  }
+  // package.json: workspaces, and a docker word in its scripts; a Makefile: a docker or compose word. A file that cannot
+  // be read (too large, not JSON) leaves what it decides unknown unless it was found already.
+  if(entries.some(e=>e.name==='package.json')){
+   let raw=null;try{raw=readSmall(path.join(root,'package.json'));}catch{raw=null;}
+   if(raw===null){dockerUnknown=true;workspaceUnknown=true;}
+   else{
+    if(/docker/i.test(raw))docker=true;
+    try{if(JSON.parse(raw)?.workspaces)workspace=true;}catch{workspaceUnknown=true;}
+   }
+  }
+  const make=entries.find(e=>/^(?:GNUmakefile|Makefile|makefile)$/.test(e.name));
+  if(make){let t=null;try{t=readSmall(path.join(root,make.name));}catch{t=null;}if(t===null)dockerUnknown=true;else if(/docker|compose/i.test(t))docker=true;}
+  if(entries.some(e=>e.name==='Cargo.toml')){let c=null;try{c=readSmall(path.join(root,'Cargo.toml'));}catch{c=null;}if(c===null)workspaceUnknown=true;else if(/^\[workspace\]/m.test(c))workspace=true;}
+  return {docker:docker?true:dockerUnknown?null:false,workspace:workspace?true:workspaceUnknown?null:false};
+ }catch{return {docker:null,workspace:null};}
+}
+// A file an edit writes that decides a fact (the project's Docker or workspace files; the file does not exist yet when the hook
+// runs, so the edit itself says so): {docker?:true, workspace?:true}. Cached negative facts are replaced by it (projectFactsOf).
+const CONFIG_TOUCH=(paths,text)=>{
+ const out={};
+ for(const p of paths??[]){
+  const b=path.posix.basename(String(p));
+  if(DOCKER_ENTRY.test(b)||/^(?:GNUmakefile|Makefile|makefile)$/.test(b)&&DOCKER_WORD.test(text??''))out.docker=true;
+  if(WORKSPACE_ENTRY.test(b)||(b==='package.json'&&/workspaces/.test(text??''))||(b==='Cargo.toml'&&/\[workspace\]/.test(text??'')))out.workspace=true;
+  if(b==='package.json'&&DOCKER_WORD.test(text??''))out.docker=true;
+ }
+ return out;
+};
+function editText(input){
+ try{
+  const t=input?.tool_input??{},texts=input?.tool_name==='Bash'?[t.command]:[t.file_path,t.old_string,t.new_string,t.content,t.new_source];
+  if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
+  const strings=texts.filter(x=>typeof x==='string');
+  return strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT?null:strings.join('\n');
+ }catch{return null;}
+}
+const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
+// The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
+function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
+ const file=markerOf(sid,stateDir,'facts',aid);
+ let f=null;
+ try{const st=fs.lstatSync(file);if(st.isFile()&&st.size<200){const c=JSON.parse(fs.readFileSync(file,'utf8'));if([true,false,null].includes(c?.docker)&&[true,false,null].includes(c?.workspace))f={docker:c.docker,workspace:c.workspace};}}catch{/* probe */}
+ const cached=f!==null;
+ f??=probe(cwd);
+ // An edit that writes a Docker or workspace file turns a cached "none" into "found" (the file is not there yet to be probed).
+ const merged={docker:touch.docker?true:(f.docker??null),workspace:touch.workspace?true:(f.workspace??null)};
+ const changed=!cached||merged.docker!==(f.docker??null)||merged.workspace!==(f.workspace??null);
+ if(changed){try{ownDir(stateDir);fs.writeFileSync(file,JSON.stringify(merged),{flag:cached?'w':'wx',mode:0o600});}catch{/* probed again next time */}}
+ return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
+}
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
-export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
+export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
- const target=hookTargets(input);
+ let target=hookTargets(input);
+ // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
+ if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
+ const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
+ // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
+ if(target.create)mark(CREATED);
  if(!target.trigger)return {output:'',section:null};
+ // #2179: a read of code gives the check before a change only inside ASC work on code: a start of code in this call or
+ // before it (WORK; a start whose paths are not documents only), or, unless a start of documents only came before
+ // (DOCS; review M-1: a document-only task in a worktree that reads code to check it does not pay for the code sections),
+ // worktree-create in this call or before it (CREATED) or a path or cwd in an ASC worktree. An investigation or a review
+ // elsewhere, and a read-only subagent (Explore, Plan) anywhere, get nothing. The marks stay after a compaction
+ // (forgetGiven; review M-2): they are the state of the work, not sections given.
+ if(target.trigger==='start')mark(changesCode(target.paths,[],target.unknown)?WORK:DOCS);
+ const has=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
+ const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
+ // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
+ // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
+ if(target.trigger==='read'&&(!work()||READ_SECTIONS.every(has))){
+  if(!target.texts)return {output:'',section:null};
+  target={trigger:'text',paths:[],unknown:false,texts:target.texts};
+ }
+ // The authorization section by the edit's own text (#2179), read only while that section is not given; an error in
+ // reading it gives no such section (fail-open), never fewer of the others.
+ let authzWord=null;
+ if((target.trigger==='edit'||target.trigger==='write')&&!fs.existsSync(markerOf(sid,stateDir,AUTHZ,aid))){try{authzWord=editAuthzWord(input,target.paths);}catch{authzWord=null;}}
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- const pending=(target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[],target.unknown)).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ // The facts for the conditional paragraphs: the project's own (probed once per session and subagent, then read from a
+ // small marker file: a project without Docker or workspace would otherwise be listed again at every Bash call) and the
+ // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
+ const wantFacts=target.trigger!=='text'&&target.trigger!=='read'&&CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
+ let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ // A read: the two sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
+ // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
+ const matched=target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
+ const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
+ const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
+ // #2179: the brief of a commit is not given when the whole writing sections are given already or come in this call.
+ const whole=WRITING_FULL.every(id=>given0(id)||matched.some(s=>s.id===id));
+ const pending=SECTIONS.filter(s=>matched.includes(s)||byText(s)).filter(s=>!(s.brief&&whole)).filter(s=>!given0(s.id));
  // start names the Skill itself: a main-thread start marks the entry line given even when it has no new section (a start
  // of documents after a commit), so a later change of code does not add the line.
  const mainThread=!(typeof aid==='string'&&aid);
  if(target.trigger==='start'&&mainThread){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  if(!pending.length)return {output:'',section:null};
- const given=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
- if(!given.length)return {output:'',section:null};
- const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
+ const found=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
+ if(!found.length)return {output:'',section:null};
+ // #2179: a section the model read whole in this session is marked given without giving it again (alreadyRead).
+ const read=alreadyRead(input,{stateDir});
+ const seen=found.filter(({g})=>{try{return (g.matches??g.parts).every(t=>read(t));}catch{return false;}});
+ if(seen.length){try{ownDir(stateDir);for(const {s} of seen){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));}catch{/* given already */}}}catch{/* unmarked: checked again next time */}}
+ const given=found.filter(x=>!seen.includes(x));
+ if(!given.length)return {output:'',section:null,read:seen.map(({s})=>s.id)};
+ const where=target.trigger==='read'?`Bashで読んだコード ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} を変える前に読む${target.texts?`節と、${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:''}`:target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
  // (The writing sections of an earlier commit or PR do not count: they say nothing of the ASC procedure.)
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
  // inside its coordinator's ASC work).
  // A change of documents gives only the writing sections (#2076), so the line has its own marker: given with them, it
  // is not given again with the first change of code.
- const first=(target.trigger==='edit'||target.trigger==='write')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
- const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある（このsessionで読んだか、Skill(asc)で本文を受け取っていれば読み直さない）。\n`:'';
+ const first=(target.trigger==='edit'||target.trigger==='write'||target.trigger==='read')&&mainThread&&!fs.existsSync(markerOf(sid,stateDir,ENTRY,aid))&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ // #2179 (C6): the Skill tool first (the model that reads the file directly went on to explore with more requests); the path for a Host without it.
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は\`asc\` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}）。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
@@ -145,10 +388,14 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  if(!mine.length)return {output:'',section:null};
  if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
- const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ // #2179: the operation (where) and the once-per-session note are said once, in a line before the sections; each section
+ // then names only its source (with what of it comes elsewhere). The authorization section by the edit's text keeps its
+ // own header (it says why it comes and that it comes after the edit).
+ const top=mine.some(({s})=>!byText(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
+ const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${byText(s)?`ASCの案内（${g.source}。書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする。このsessionでは1回だけ示す）`:`【${g.source}${s.common?'。変更の前に1回':''}】`}\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
- return {output,section:specific.s.id,sections:mine.map(({s})=>s.id)};
+ return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
 }
 // The hook input on stdin (at most 1 MiB, 2 seconds).
 export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={}){
@@ -162,11 +409,11 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
 }
 // #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
-// (an absolute .../request.md whose sibling status.json says prepared). ASC_REVIEW_WAIT=0 (or off, false, no) turns it off.
+// (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
-const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。';
-const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'同じ依頼文のまま、`run_in_background: false`を付けて起動し直す（利用者がこの確認を止めるなら`ASC_REVIEW_WAIT=0`）。';
-const REVIEW_PREPARE_REASON=`独立レビューのsubagentの依頼は、先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --output-dir <新しいdirectory> --diff-base <base>\`（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
+const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。Agentツールに`run_in_background`が無い版（対話session等）ではこの条件を満たせず起動できない。その場合は設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え、レビューは`host-session claude`で行う。';
+const REVIEW_WAIT_REASON=REVIEW_WAIT_CORE+'`run_in_background`がある版では、同じ依頼文のまま`run_in_background: false`を付けて起動し直す。';
+const REVIEW_PREPARE_REASON=`独立レビューのsubagent（経路2）は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使い、依頼は先にASCのCLIで用意する：\`host-session claude-subagent <対象directory> --name '<Issue> <内容>' --prompt-file <依頼file> --diff-base <base>\`（再確認では\`--diff-base\`の代わりに経路1と同じ\`--previous-review <前回の出力先>\`。\`--output-dir\`は省けば新しいdirectoryを作る。導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
 // character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
@@ -214,12 +461,15 @@ export function reviewWaitDecision(input,options={}){
  if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
  const t=input.tool_input;
  if(t?.subagent_type!==REVIEWER)return null;
- if(switchedOff((options.env??process.env).ASC_REVIEW_WAIT))return null;
+ // #2186: off by default. In interactive sessions (fork mode, Claude Code v2.1.302+) the Agent tool has no
+ // run_in_background, so the condition could not be met and every review launch was refused; the review is held to
+ // its prepared request by `host-session claude-subagent --complete` instead. ASC_REVIEW_WAIT=1 turns it on.
+ if(!switchedOn((options.env??process.env).ASC_REVIEW_WAIT))return null;
  // Both conditions are checked before refusing, so one refusal names every fix (real runs refused twice in a row, #2116).
  const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
  if(foreground&&prepared)return null;
  if(prepared)return {decision:'deny',reason:REVIEW_WAIT_REASON};
- return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
+ return {decision:'deny',reason:foreground?REVIEW_PREPARE_REASON:`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`};
 }
 // The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
 // reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
@@ -229,6 +479,9 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
+ // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
+ // a wrong stop there leaves the user unable to implement at all.
+ if(EDIT_TOOLS.has(input?.tool_name))return null;
  const asks=[];
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
@@ -238,18 +491,33 @@ export function toolDecision(input,options={}){
 // than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
 // call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
 // up the section.
-function onceGiven(input,stateDir,mark=true){
+// given(id) (#2179) only reads the marker: a caller that must read a file before giving a section checks it first.
+export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  const sid=input?.session_id;
- if(typeof sid!=='string'||!sid)return ()=>true;
+ if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false});
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
- if(!mark)return id=>!fs.existsSync(at(id));
- return id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}};
+ const given=id=>fs.existsSync(at(id));
+ if(!mark)return Object.assign(id=>!given(id),{given});
+ return Object.assign(id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}},{given});
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
-const OPERATION_GUIDANCE=[mergeGuidance,submitGuidance,reviewLaunchGuidance];
+// #2186: with the refusal off (the default), a reviewer launched without a prepared request is not stopped; this short note
+// (once per session or subagent) says that its result is no review evidence (`--complete` accepts only a prepared
+// directory, src/host-session.mjs) and how to prepare one. It reaches the model with the subagent's result.
+const REVIEW_UNPREPARED_NOTE=`ASCの案内：このasc-independent-reviewerの起動は、\`host-session claude-subagent\`で用意した依頼（status.jsonがpreparedのrequest.md）を示していないため、結果は\`--complete\`で照合できず、独立レビューの証拠にしない。この経路は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使う。その場合に証拠にするには、依頼fileを書いて\`host-session claude-subagent <worktree> --name '<Issue> 独立レビュー' --diff-base <base> --prompt-file <依頼file>\`で用意し（導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`）、status.jsonのrequestの絶対pathだけを依頼文に書いて起動し、終わったら\`host-session claude-subagent --complete <directory> --agent-id <agentId>\`を実行する（${REVIEW_DOC}）。`;
+export function reviewUnpreparedGuidance(input,options={}){
+ if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return '';
+ const t=input.tool_input;
+ if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
+ return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
+}
+// #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
+const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance];
 function operationText(input,options,mark=true){
- const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,options.stateDir??defaultStateDir(),mark)};
+ const stateDir=options.stateDir??defaultStateDir();let read=null;
+ // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir,mark),read:text=>(read??=alreadyRead(input,{stateDir}))(text)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and

@@ -12,13 +12,16 @@ const contains=(a,b)=>{const r=path.relative(a,b);return !r || (!r.startsWith('.
 function git(root,...args){return gitOutput(root,args);}
 function gitPath(root,...args){return fs.realpathSync.native(gitPathOutput(git(root,...args)));}
 function gitOutput(root,args,output='pipe',input,config={}){
+ const p=gitRun(root,args,output,input,config);
+ if(p.error||p.status!==0)throw Error(gitFailureMessage('Migration Git operation failed',p,MIGRATION_GIT_TIMEOUT_MILLISECONDS));return p.stdout;
+}
+function gitRun(root,args,output='pipe',input,config={}){
  // Config given through the environment, so that a key with any subsection (even one with '=') stays one key.
  const entries=Object.entries(config),configEnv=entries.length?Object.fromEntries([['GIT_CONFIG_COUNT',String(entries.length)],
   ...entries.flatMap(([key,value],i)=>[[`GIT_CONFIG_KEY_${i}`,key],[`GIT_CONFIG_VALUE_${i}`,value]])]):{};
- const p=withStdinFile(input,stdin=>spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c','uploadpack.packObjectsHook=',
+ return withStdinFile(input,stdin=>spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c','uploadpack.packObjectsHook=',
  '-c','core.alternateRefsCommand=','-c','protocol.allow=never','-c','protocol.file.allow=always',...args],
  {cwd:root,stdio:[stdin,output,'pipe'],env:{PATH:process.env.PATH,HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0',...configEnv},timeout:MIGRATION_GIT_TIMEOUT_MILLISECONDS,maxBuffer:16*1024*1024}));
- if(p.error||p.status!==0)throw Error(gitFailureMessage('Migration Git operation failed',p,MIGRATION_GIT_TIMEOUT_MILLISECONDS));return p.stdout;
 }
 // Linked worktrees keep administration outside their source directory. Resolve
 // both metadata roots before any destination write, including parent aliases.
@@ -373,6 +376,38 @@ function refreshIndexStat(destination){
  }
 }
 
+export const WORKTREES_EXCLUDE_LINE='/.worktrees/';
+/**
+ * Keep .worktrees out of git status of the checkout it is in (#2196) without changing a tracked file: one line in
+ * <git-common-dir>/info/exclude, which is local to this clone and applies at the root of each of its worktrees.
+ * Nothing is added when a rule already ignores .worktrees. Fail-open: a refused write leaves the creation going and
+ * is reported, because the worktree itself is still correct.
+ */
+export function excludeWorktrees(origin,common){
+ const file=path.join(common,'info','exclude');
+ try{
+  const ignored=(config)=>{const check=gitRun(origin,['check-ignore','-q','--','.worktrees/'],'pipe',undefined,config);
+   if(!check.error&&[0,1].includes(check.status))return check.status===0;
+   throw Error(gitFailureMessage('git check-ignore failed',check,MIGRATION_GIT_TIMEOUT_MILLISECONDS));};
+  if(ignored())return {worktreesExclude:'already-ignored'};
+  const overridden={worktreesExclude:'overridden',worktreesExcludeFile:file,worktreesExcludeReason:'A ! rule of the project (in .gitignore or info/exclude) '+
+   `includes .worktrees again, so ${WORKTREES_EXCLUDE_LINE} would have no effect and is not added; git status of this checkout can list .worktrees/`};
+  // Try the line first from the lowest-ranked exclude source: when a ! rule of the project outranks it, the user chose to see
+  // .worktrees, and the line is never written (nor written again after the user removed it).
+  const probe=fs.mkdtempSync(path.join(os.tmpdir(),'asc-worktrees-exclude-'));
+  let effective;try{const rules=path.join(probe,'exclude');fs.writeFileSync(rules,WORKTREES_EXCLUDE_LINE+'\n');effective=ignored({'core.excludesFile':rules});}
+  finally{fs.rmSync(probe,{recursive:true,force:true});}
+  if(!effective)return overridden;
+  let text='';try{text=fs.readFileSync(file,'utf8');}catch(error){if(error?.code!=='ENOENT')throw error;}
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.appendFileSync(file,(text&&!text.endsWith('\n')?'\n':'')+WORKTREES_EXCLUDE_LINE+'\n');
+  return ignored()?{worktreesExclude:'added',worktreesExcludeFile:file}:overridden;
+ }catch(error){
+  return {worktreesExclude:'skipped',worktreesExcludeFile:file,worktreesExcludeReason:`${error?.message??error}. The worktree is created; `+
+   `git status of this checkout can list .worktrees/ until ${WORKTREES_EXCLUDE_LINE} is added to ${file} (local, never committed). Do not git add .worktrees.`};
+ }
+}
+
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
@@ -382,7 +417,7 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  const origin=fs.realpathSync.native(source);
  demand(gitPath(origin,'rev-parse','--show-toplevel')===origin,'Repository root required');
  const head=git(origin,'rev-parse','--verify',`${base}^{commit}`).toString().trim(),branch=`${type}/${issue}-${slug}`;
- assertGitWorktreesWritable(assertGitMetadataWritable(origin));
+ const common=assertGitMetadataWritable(origin);assertGitWorktreesWritable(common);
  git(origin,'check-ref-format','--branch',branch);
  const refs=git(origin,'for-each-ref','--format=%(refname)',`refs/heads/${branch}`).toString().trim();demand(!refs,'Work branch already exists; choose a distinct slug');
  // Worktree materialization is not an Agent snapshot: validate metadata, then stream
@@ -407,6 +442,7 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  const parent=path.join(origin,'.worktrees');
  try{const st=fs.lstatSync(parent);demand(st.isDirectory()&&!st.isSymbolicLink(),'Worktree parent must be a real directory');}catch(error){if(error.code!=='ENOENT')throw error;fs.mkdirSync(parent);}
  demand(fs.realpathSync.native(parent)===parent,'Worktree parent alias forbidden');
+ const exclude=excludeWorktrees(origin,common);
  const destination=path.join(parent,`${timestamp}-${issue}-${slug}`);
  try{fs.lstatSync(destination);throw Error('Worktree destination already exists');}catch(error){if(error.code!=='ENOENT')throw error;}
  git(origin,'worktree','add','--no-checkout','-b',branch,'--',destination,head);
@@ -442,5 +478,5 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  }
  git(destination,'read-tree',head);
  const indexStat=refreshIndexStat(destination);
- return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat};
+ return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude};
 }

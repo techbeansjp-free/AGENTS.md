@@ -1,7 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch} from '../src/risk-check.mjs';
+import {nextCommand} from '../src/worktree-execution.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -100,7 +101,24 @@ const enable=(cfg=CFG)=>r=>r.put('.agent-skill-chain/light-path.json',JSON.strin
 test('riskCheck: light when the base enables it, a test command passes and the change is small',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const o=riskCheck(r.dir,'main');
  assert.equal(o.path,'light',o.reasons.join(';'));assert.equal(o.schema,'asc-risk-check/v1');assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.digest,/^[0-9a-f]{64}$/);
- const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);assert.equal(JSON.parse(cli1.stdout).path,'light');
+ const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(cli1.status,0);
+ // #2179 (C4): light prints one line; the whole result is the file named at its end (read here, then its directory removed).
+ assert.equal(cli1.stdout.trimEnd().split('\n').length,1,'light: one stdout line');
+ const file1=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];assert(file1&&path.isAbsolute(file1));
+ try{const full=JSON.parse(fs.readFileSync(file1,'utf8'));assert.equal(full.path,'light');assert.equal(full.digest,o.digest);assert.deepEqual(full.files,['src/util.mjs']);assert.equal(full.head,o.head);}finally{fs.rmSync(path.dirname(file1),{recursive:true,force:true});}
+}));
+
+test('riskCheck: the saved JSON path is absolute even with a relative TMPDIR (#2179)',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const work=tempDir('asc-reltmp-');
+ try{
+  fs.mkdirSync(path.join(work,'rel'));
+  const cli1=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8',cwd:work,env:{...process.env,TMPDIR:'rel',TMP:'rel',TEMP:'rel'}});
+  assert.equal(cli1.status,0,cli1.stderr);
+  const file=/全結果のJSON: (.+)$/.exec(cli1.stdout.trimEnd())?.[1];
+  assert(file&&path.isAbsolute(file),'absolute path: '+file);
+  assert(fs.existsSync(file));
+  const full=JSON.parse(fs.readFileSync(file,'utf8'));assert(path.isAbsolute(full.testLog),'testLog absolute: '+full.testLog);
+ }finally{fs.rmSync(work,{recursive:true,force:true});}
 }));
 
 test('riskCheck: a config only in the working tree or the change itself does not count',()=>withRepo(enable({enabled:false}),r=>{r.put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));r.put('src/a.mjs','a\n');r.commit('c');},r=>{
@@ -258,8 +276,140 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.equal(riskCheck(r.dir,'main').review,undefined);
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
- assert.match(o.review,/host-session claude ".+" --name .+ --diff-base main .+ --model/);
- assert.match(o.review,/`--model`を除いた同じ引数の`host-session claude-subagent`/);assert.match(o.review,/run_in_background: false/);
+ // #2179 (v0.5.383): route 1 alone, as one command that keeps the output directory and reads the result.
+ assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review" && cat "\$D\/review\/result\.txt"`/);
+ assert.match(o.review,/--timeout-ms/);
+ assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
+ assert.match(o.review,/`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う/);
+ assert.doesNotMatch(o.review,/--complete|Agentツール/,'the route 2 steps come with the failure that allows it');
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
+}));
+// #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
+// (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
+test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
+ const base=tempDir('asc-review-launch-');
+ try{
+  const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
+  fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
+  const wt='/p/a b$(id)',ref="x`y`'z";
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/^commit後: node (.+) risk-check (.+) --base (.+)$/);assert(head);
+  const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
+  assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
+  assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");
+  assert(reviewLaunch(wt,'main',{packageRoot:managed,platform:'win32'}).includes(' --diff-base "main" '),'Windows: double quotes');
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
+});
+// #2179 Walk Test: a dirty tree was refused without the file names, and the refusal ended the output (files [], no
+// authorization rules, no review line), so resumed Agents moved a work note into .git/info/exclude or went on without the rules.
+test('riskCheck: a dirty tree stays normal and names its files, the next step, the committed files, authorization and review',()=>withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('HANDOFF.md','note\n');
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'normal');assert(has(o,/^uncommitted changes \(1 entry: \?\? HANDOFF\.md\); commit before risk-check, then run it again/),o.reasons.join(';'));
+ assert.deepEqual(o.uncommitted.listed,['?? HANDOFF.md']);assert.equal(o.uncommitted.count,1);
+ assert.match(o.uncommitted.next,/commit/);assert.match(o.uncommitted.next,/worktreeの外/);assert.match(o.uncommitted.next,/`\.git\/info\/exclude`はすべてのworktreeに効くので使わない/);assert.match(o.uncommitted.next,/--allow-ignored <そのdirectory>/);assert.match(o.uncommitted.next,/追跡済みのfile.*複製してから、`git restore --source=HEAD --staged --worktree -- <path>`/);
+ assert.deepEqual(o.files,['src/util.mjs']);assert.match(o.review,/host-session claude/);
+ const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
+ assert(!has(o,/testCommand/),o.reasons.join(';'));
+ // The suggested per-worktree exclusion (a directory whose .gitignore is `*`) makes the same tree light, without .git/info/exclude.
+ fs.mkdirSync(path.join(r.dir,'.asc-local'));fs.writeFileSync(path.join(r.dir,'.asc-local/.gitignore'),'*\n');fs.renameSync(path.join(r.dir,'HANDOFF.md'),path.join(r.dir,'.asc-local/HANDOFF.md'));
+ const c=riskCheck(r.dir,'main');assert.equal(c.path,'light',c.reasons.join(';'));assert.equal(c.uncommitted,undefined);
+ assert.equal(fs.existsSync(path.join(r.dir,'.git/info/exclude'))?fs.readFileSync(path.join(r.dir,'.git/info/exclude'),'utf8').includes('HANDOFF'):false,false);
+}));
+
+// The step for a tracked file (a staged and a further unstaged change) leaves a clean tree, so the same change is light.
+test('riskCheck: the restore step for a tracked file clears both its staged and unstaged changes',()=>withRepo(enable(),r=>{r.put('NOTES.md','base\n');r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('NOTES.md','staged\n');r.git('add','NOTES.md');r.put('NOTES.md','working\n');
+ assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','NOTES.md');assert.equal(riskCheck(r.dir,'main').path,'normal');
+ r.git('restore','--source=HEAD','--staged','--worktree','--','NOTES.md');
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
+}));
+
+test('riskCheck: the dirty list is capped, tracked changes keep their status, a rename lists its new path once',()=>withRepo(enable(),r=>{r.put('src/a.mjs','a\n');r.put('src/b.mjs','b\n');r.commit('c');},r=>{
+ r.put('src/a.mjs','a2\n');r.git('mv','src/b.mjs','src/c.mjs');for(let i=0;i<12;i++)r.put(`n${String(i).padStart(2,'0')}.txt`,'n\n');
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.path,'normal');assert.equal(o.uncommitted.count,14);assert.equal(o.uncommitted.listed.length,10);
+ assert(o.uncommitted.listed.includes('M src/a.mjs'),o.uncommitted.listed.join(','));assert(o.uncommitted.listed.includes('R src/c.mjs'),o.uncommitted.listed.join(','));
+ assert(has(o,/14 entries: .*, 4 more\); commit before risk-check, then run it again/),o.reasons.join(';'));
+}));
+
+test('riskCheck: authorization rules reach an uncommitted change (tracked or untracked) before the commit',()=>{
+ withRepo(enable(),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+  r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.deepEqual(o.authorization?.paths,['src/doc.mjs']);
+  assert(o.authorization.guidance.some(g=>/認可を変えるとき/.test(g)||/implementation\.md/.test(g)),JSON.stringify(o.authorization.guidance).slice(0,200));
+ });
+ // A Git config that changes the diff prefixes (diff.noprefix, diff.mnemonicPrefix) still names the real path.
+ for(const cfg of [['diff.noprefix','true'],['diff.mnemonicPrefix','true']])withRepo(enable(),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+  r.git('config',...cfg);r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/doc.mjs'],cfg.join('='));
+ });
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  r.put('src/access.mjs','export const allowed=(user)=>user.role===\'admin\';\n');r.put('notes.txt','owner said ok\n');
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/access.mjs']);
+ });
+ // Untracked files under a new directory are listed by name; an untracked file not read for authorization is named.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  r.put('notes/a/HANDOFF.md','x\n');fs.writeFileSync(path.join(r.dir,'blob.bin'),Buffer.from([0,1,2]));
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.deepEqual(u.listed,['?? blob.bin','?? notes/a/HANDOFF.md']);assert.deepEqual(u.notReadForAuthorization,['blob.bin']);assert.equal(u.notReadCount,1);
+ });
+ // Every reason a file is not read is named: a symlink (not a regular file), over 1 MiB, over the count limit (200);
+ // the files skipped for what they are come before the ones over the count limit.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+  fs.symlinkSync('src/util.mjs',path.join(r.dir,'a-link'));fs.writeFileSync(path.join(r.dir,'a-big.txt'),'x'.repeat(1024*1024+1));
+  for(let i=0;i<205;i++)r.put(`many/f${String(i).padStart(3,'0')}.txt`,'x\n');
+  const u=riskCheck(r.dir,'main').uncommitted;
+  assert.equal(u.count,207);assert.equal(u.notReadCount,2+7);
+  assert.deepEqual(u.notReadForAuthorization.slice(0,2),['a-big.txt','a-link']);
+  assert.deepEqual(u.notReadForAuthorization.slice(2),['many/f198.txt','many/f199.txt','many/f200.txt','many/f201.txt','many/f202.txt','many/f203.txt','many/f204.txt']);
+ });
+ // A clean change without authorization still gets nothing.
+ withRepo(enable(),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{r.put('scratch.txt','x\n');assert.equal(riskCheck(r.dir,'main').authorization,undefined);});
+});
+
+test('riskCheck: a dirty tree never runs testCommand',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"require('fs').writeFileSync('ran','')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ r.put('HANDOFF.md','note\n');
+ assert.equal(riskCheck(r.dir,'main').path,'normal');assert.equal(fs.existsSync(path.join(r.dir,'ran')),false);
+}));
+
+test('risk-check CLI: the decision is the first stdout line and the testCommand log goes to a file, not the terminal (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e',"console.log('NOISE-OUT');console.error('NOISE-ERR')"]}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=light head=[0-9a-f]{9} digest=[0-9a-f]{64} — /);assert.doesNotMatch(p.stdout+p.stderr,/NOISE/);
+ assert.equal(p.stdout.trimEnd().split('\n').length,1,'light: the verdict line only; the whole result is a file beside the testCommand log (#2179 C4)');
+ const jsonFile=/全結果のJSON: (.+)$/.exec(p.stdout.trimEnd())?.[1];
+ const o=JSON.parse(fs.readFileSync(jsonFile,'utf8'));assert.equal(path.dirname(jsonFile),path.dirname(o.testLog),'beside the log');
+ // light prints the submission rules only (the record and the closing keyword; no review launch).
+ assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
+ assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
+ try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
+}));
+
+test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
+ const l=p.stdout.split('\n')[0];assert.equal(p.stderr,'');assert.match(l,/^ASC risk-check: uncommitted changes \(1\) — commit them, then run risk-check again; this result is not the decision/);assert.doesNotMatch(l,/path=normal/);
+ assert.equal(JSON.parse(p.stdout.slice(p.stdout.indexOf('\n'))).path,'normal');
+}));
+
+test('risk-check: a failing testCommand names its log, and a multi-line reason stays on one verdict line (#2179)',()=>{
+ withRepo(enable({enabled:true,testCommand:['node','-e',"console.error('BOOM');process.exit(3)"]}),r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
+  const o=riskCheck(r.dir,'main');assert(has(o,/testCommand failed \(exit 3\); log: /));assert.match(fs.readFileSync(o.testLog,'utf8'),/BOOM/);
+  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal — .*exit 3/);
+  fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});
+ });
+ const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
+});
+
+// #2179: on normal, the CLI prints the review and submission rules of the packaged review.md to stderr (stdout stays
+// line 1 and the JSON, which names where they went); light prints the submission rules only (the test above).
+test('risk-check CLI: normal prints the review rules to stderr and names them in the JSON (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal/);
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。/);
+ assert.match(p.stderr,/進行役が現在のHostの新規Contextへ独立レビューを依頼する。[\s\S]*許可されたDraft PR提出とCI確認を行い/);
+ assert.doesNotMatch(p.stderr,/読めなかった/);
 }));

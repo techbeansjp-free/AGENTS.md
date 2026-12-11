@@ -1,5 +1,6 @@
 /** Read-only, named Host sessions. Result artifacts are independent of display-name updates. */
 import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -8,11 +9,19 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
-import {reviewAuthorizationSection} from './authz-guidance.mjs';
+import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
+// #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
+const HOST_SESSION_USAGE={
+ claude:'Usage: host-session claude <worktree> --name <name> --model <model> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
+};
+const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
  // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
  if(args[0]==='claude-subagent'&&args[1]==='--complete'){
@@ -20,28 +29,39 @@ export function sessionOptions(args){
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4]};
  }
- const options={ephemeral:false,timeout:900000,diffPaths:[]},seen=new Set();
+ const options={ephemeral:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
-  if(args[i]==='--ephemeral'&&!options.ephemeral){options.ephemeral=true;continue;}
-  if(args[i]==='--diff-path'&&args[i+1]!==undefined){options.diffPaths.push(args[++i]);continue;}
+  // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
+  if(args[i]==='--ephemeral'){if(options.ephemeral)throw Error(`host-session option --ephemeral is a duplicate: give it once. ${usage(options.host)}`);options.ephemeral=true;continue;}
+  if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
+  if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
+  // A re-check names the review it continues (several output directories when that review was split with --diff-path).
+  if(args[i]==='--previous-review'){options.previousReviews.push(args[++i]);continue;}
   const key=names[args[i]];
-  if(!key||args[i+1]===undefined||seen.has(key))throw Error('Invalid or duplicate host-session option');
+  // #2179: a parent passed the request text as --prompt; the error names the argument and the form that works.
+  if(!key)throw Error(`Invalid host-session option ${JSON.stringify(args[i])}${/^--(?:prompt|request|message)/.test(args[i])?': write the request to a file and pass --prompt-file <file>':''}. ${usage(options.host)}`);
+  if(seen.has(key))throw Error(`host-session option ${args[i]} is a duplicate: give it once. ${usage(options.host)}`);
+  if(args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   seen.add(key);options[key]=args[++i];
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
+ for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
  if(options.renameModel!==undefined&&(options.host!=='claude'||!options.renameModel.trim()))throw Error('rename-model requires Claude and a model');
  // The subagent is started by the parent Claude Code session, so options of a launched Host do not apply.
  if(subagent&&(options.ephemeral||['executable','timeout','model'].some(key=>seen.has(key))))throw Error('claude-subagent takes no executable, model, timeout or ephemeral option; the parent session starts the subagent');
+ if(options.outputDir!==undefined&&!options.outputDir.trim())throw Error('Missing host-session outputDir: omit --output-dir to let ASC create a new directory');
  if(options.diffBase!==undefined&&(!options.diffBase.trim()||options.diffBase.startsWith('-')))throw Error('Invalid diff-base');
  if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
+ if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
+ // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
+ if(options.previousReviews.length&&(options.diffBase!==undefined||options.diffPaths.length))throw Error('--previous-review sets the diff to the remediation since the previous review; do not pass --diff-base or --diff-path');
  if(!subagent)options.executable??=options.host;
  return options;
 }
@@ -133,6 +153,98 @@ export function reviewDiff({targetDirectory,targetHead,base,baseCommit:resolvedB
 export function reviewDiffSection({text,record}){
  const fence='`'.repeat(Math.max(3,...(text.match(/`+/g)??[]).map(run=>run.length+1)));
  return `\n\n## ASC review diff\nGenerated by ASC in targetDirectory: committed changes since the merge base ${record.mergeBase} with ${JSON.stringify(record.base)}, then uncommitted and untracked changes${record.paths.length?`, limited to ${JSON.stringify(record.paths)} (${record.coveredPathList.length} of ${record.changedPaths} changed paths; review only this part and say so)`:''}. sha256 ${record.sha256}, ${record.bytes} bytes. Review this change; the files in targetDirectory are its current state.${record.binary.length?` Content not shown for ${JSON.stringify(record.binary)}; read those files directly.`:''} Report the sha256 with your result.\n${fence}diff\n${text}${text.endsWith('\n')?'':'\n'}${fence}\n`;
+}
+
+/**
+ * The scope of a re-check (`--previous-review`). The previous HEAD must be in this repository and an ancestor of the
+ * target HEAD. Without merges on the first-parent path since then, the diff is everything since the previous HEAD.
+ * With merges, it is limited to the paths the remediation itself changed: non-merge commits, a merge of the base's
+ * conflict resolutions (paths that differ from every parent, or that drop a change either side made since their merge
+ * base), every path a merge of another branch brings in, and
+ * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
+ */
+export function remediationScope({targetDirectory,targetHead,previousHead,base}){
+ let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
+ const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
+ try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
+ try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review`);}
+ // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
+ // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
+ if(previousHead===targetHead)throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
+ const commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));
+ const merges=commits.filter(parts=>parts.length>2);
+ if(!merges.length)return {diffBase:previousHead,paths:[],merges:0,note:null};
+ if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
+ let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
+ const names=args=>run(args).split('\0').filter(Boolean);
+ const paths=new Set(),candidates=[],touched=[];let baseMerges=0;
+ // touched[i] holds the paths commit i changed against its first parent, unless it is a base merge (whose own drops
+ // are its candidates); rev-list lists the newest first, so the commits after commit i are those before it in the list.
+ for(const [index,[sha,first,...others]] of commits.entries()){
+  touched[index]=new Set();
+  if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
+  const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
+  if(fromBase){
+   baseMerges++;for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
+   // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
+   // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
+   // Paths where the merge result differs from the PR side; a path the merge kept as the PR side had it shows nothing
+   // in the diff since the previous HEAD.
+   const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
+   for(const other of others){
+    const start=run(['merge-base',first,other]).trim();
+    // Paths where the merge differs from Git's own merge of the two sides: a resolution that kept the PR side on some
+    // lines and dropped base lines also differs from the PR side, so fromFirst alone does not tell it from a clean
+    // combination. Without merge-tree (Git before 2.38) or for an octopus merge, every such path is treated as dropped.
+    let fromAuto=null;
+    if(others.length===1)try{const tree=run(['merge-tree','--write-tree','--no-messages',first,other],{codes:[0,1]}).split('\n')[0].trim();if(/^[0-9a-f]{40,64}$/.test(tree))fromAuto=new Set(names(['diff','--name-only','--no-renames','-z',tree,sha]));}catch{/* unsupported: fromAuto stays null */}
+    for(const [side,from] of [[first,start],[other,start]]){
+     const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side])),notKept=new Set();
+     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){paths.add(file);notKept.add(file);}
+     // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
+     // HEAD, and neither does one a later change undoes (also a base-only change the merge took cleanly). Every path the
+     // base side changed is a candidate; which are shown is known only after the loop.
+     if(side===other)for(const file of changed)candidates.push({index,parent:other,file,dropped:notKept.has(file)&&(!fromFirst.has(file)||!fromAuto||fromAuto.has(file))});
+    }
+   }
+  }
+  else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha])){paths.add(file);touched[index].add(file);}
+ }
+ const uncommitted=names(['diff','--name-only','--no-renames','-z',targetHead]);
+ for(const file of [...uncommitted,...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
+ // The re-check is shown the base side against the files in the target for a path the base side changed whose change
+ // the merge dropped, or that a later commit (not a base merge) or the uncommitted change touches: undoing the base
+ // change there (back to the previous review's content) also leaves no trace in the diff since the previous HEAD. A
+ // path the merge took and nothing touched after it is in that diff already (or a clean base change), so it is left out.
+ const baseSide=new Map();
+ for(const {index,parent,file,dropped} of candidates){
+  if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
+  baseSide.set(`${parent}\0${file}`,{parent,file});
+ }
+ if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base)`);
+ const options=['--no-color','--no-ext-diff','--no-textconv'];
+ const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
+ if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
+ return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+}
+
+/** Tracked and untracked changes in the target at preparation (the review then covers more than its HEAD). */
+function worktreeState(targetDirectory){
+ const lines=git(targetDirectory,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);
+ const untracked=lines.filter(line=>line.startsWith('?? ')).length;
+ return {tracked:lines.length-untracked,untracked};
+}
+
+/** The review diff and the tracked and untracked counts at completion must be those recorded at preparation. */
+function assertTreeUnchanged({targetDirectory,targetHead,diff,review}){
+ if(diff){
+  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths});
+  if(again.record.sha256!==diff.sha256)throw Error('Review diff changed during session');
+ }
+ if(review?.worktree){
+  const now=worktreeState(targetDirectory);
+  if(now.tracked!==review.worktree.tracked||now.untracked!==review.worktree.untracked)throw Error('Working tree changed during session (tracked or untracked files; keep --output-dir outside the target)');
+ }
 }
 
 /**
@@ -265,9 +377,23 @@ export function codexReviewReadablePaths({gitCommonDir}){
  return paths;
 }
 
-/** Claude completion rename: no tools at all, so it has no file access to confine. */
+/**
+ * Claude completion rename (#2179). The input is the `/rename` command, which `claude -p` runs locally without a model call
+ * (documented for -p; measured: num_turns 0, no tokens). Resuming with only `-n` sent a prompt to the model with other
+ * tools than the review, so the whole review conversation was written to the cache again. `-n` stays as a fallback for a
+ * Claude Code that sends the command text to the model; that call has no tools at all, so it has no file access to confine.
+ * JSON output lets the caller and the bench see whether a model was called.
+ */
 export function claudeRenameArguments({sessionId,name,model}){
- return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
+ return ['-p','--resume',sessionId,'-n',`済: ${name}`,'--output-format','json','--model',model,'--max-turns','1','--tools','','--allowedTools','','--permission-mode','dontAsk','--strict-mcp-config','--settings','{"disableAllHooks":true}'];
+}
+export function claudeRenameInput(name){return `/rename 済: ${name}`;}
+
+/** What the rename result says: whether Claude Code ran it as a local command and how many model turns it took. */
+export function claudeRenameRecord(stdout){
+ let response=null;try{response=JSON.parse(stdout);}catch{/* not JSON: unknown */}
+ if(!response||typeof response!=='object'||response.type!=='result')return null;
+ return {localCommand:response.local_command??null,numTurns:response.num_turns??null,isError:response.is_error??null};
 }
 
 /** The fields of a Claude result that say how it ended, for error text. */
@@ -342,17 +468,23 @@ export function claudeMissingOptions(helpText,ephemeral){
  * from the error, stderr and an error result of the Host (never a model's normal response), and the patterns name
  * known messages rather than any word such as "timeout".
  */
+// #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
- {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
- {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'Hostの認証が無い。--restrictedはuser・project・localの設定fileを読まないため、そこにあるapiKeyHelperやenvの認証は使われない。利用者がログイン（/login）か環境変数で認証してから再実行する。'},
+ {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
+ {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
+ {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'子のClaude Codeが認証に失敗した（ASCはtokenを読まず、書かない）。原因は表示で分ける。(a) Not logged inで、親のHostが環境変数CLAUDE_CODE_OAUTH_TOKENだけで認証している場合：親はBashの子processへこのtokenを渡さず（CLAUDE_CONFIG_DIRは渡る）、--restrictedはuser・project・localの設定fileも読まない。'+ROUTE2+'にするか、keychain等へログイン（/login）した環境で経路1を再実行する。(b) Invalid API key・401・期限切れの場合：認証情報は届いているが無効である。環境変数で渡したAPI key・tokenの値を確かめて更新するか、再ログインする。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
- {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
+ // #2179: before subagent-record. Claude Code with session persistence off (claude -p --no-session-persistence) still
+ // writes the subagent's meta.json but not its transcript, so a new --output-dir fails the same way in this session.
+ // The CLI cannot read the parent's setting, and a transcript moved or deleted afterwards looks the same: likely, not certain.
+ {cause:'subagent-record-not-saved',pattern:/^Subagent transcript is missing for a finished agent/,action:'サブエージェントの終了の記録（meta.json）はあるが、応答の記録が無く、照合できない。多くは親セッションが記録を保存しない起動（claude -p --no-session-persistence等）による。ただしCLIはその設定を確かめられず、記録が後から移動・削除された場合も同じに見える。どちらでも、書き写した結果で完了にしない。親が記録を保存しない起動なら、このセッションでは新しい--output-dirで用意し直しても同じく失敗するので、やり直さない。経路1（host-session claude）をまだ使っていなければ、それで独立レビューを行う。使えなければ独立レビューは未完了のまま止めてmergeせず、記録を保存する設定（--no-session-persistenceを外す）で親セッションを起動し直すよう利用者へ示す。親が記録を保存する起動なら、新しい--output-dirで用意からやり直す。'},
+ {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ、新しい--output-dirで用意（host-session claude-subagent）からやり直し、新しいサブエージェントのpromptには出力のrequestのpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは照合できない）。'},
  {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
- {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed/,action:'レビュー中に対象のHEADか差分が変わった。結果を採用せず、確定したHEADでレビューをやり直す。'},
+ {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
 ];
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
@@ -380,8 +512,15 @@ export function diagnoseFailure({error,outputDir}){
  * parent's transcription. The record must be the distributed agent, started after this request was prepared, from the
  * parent root that was checked, asked to read this request.md, have read it, have used only Read, Glob and Grep, and
  * have finished. The target HEAD, the diff and the definitions are checked again.
+ * Claude Code adds two things of its own, accepted only in these known shapes and recorded (#2193): a SubagentHandback
+ * reminder right after the request (a background run in some sessions), whose report is then the input of the run's last
+ * call, delivered by the Host; and a call to a tool the agent does not have, refused by the Host and never run.
  */
-const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']);
+const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']),HANDBACK_TOOL='SubagentHandback';
+// The reminder texts Claude Code is known to add (2.1.336-2.1.337 records; the second also carries the SendMessage note).
+const HANDBACK_TEXT='Your final report is delivered through SubagentHandback: when your work is complete, call SubagentHandback({message: <your full report>}). The call ends your run, so make it your last step. Only a SubagentHandback call reaches your caller as your result; plain text you write at the end is not delivered.';
+const HANDBACK_REMINDERS=new Set([HANDBACK_TEXT,HANDBACK_TEXT+' Do not also send the report with SendMessage: your caller would get it twice.'].map(text=>`<system-reminder>\n${text}\n</system-reminder>`));
+const unavailableTool=name=>`Error: No such tool available: ${name}. ${name} is not among the tools available here. Continue with the tools you have.`;
 export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory()){
  const projects=path.join(configDirectory,'projects'),found=[];
  let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return found;}
@@ -396,6 +535,21 @@ export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory
  }
  return found;
 }
+/** #2179: a finished review subagent with its meta.json but no transcript (likely session persistence off; a moved or deleted transcript looks the same). */
+export function subagentTranscriptNotSaved(agentId,configDirectory=claudeConfigDirectory()){
+ const projects=path.join(configDirectory,'projects');
+ let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return false;}
+ for(const project of dirs){
+  if(!project.isDirectory())continue;
+  let sessions;try{sessions=fs.readdirSync(path.join(projects,project.name),{withFileTypes:true});}catch{continue;}
+  for(const session of sessions){
+   if(!session.isDirectory())continue;
+   const meta=path.join(projects,project.name,session.name,'subagents',`agent-${agentId}.meta.json`);
+   try{const value=JSON.parse(fs.readFileSync(meta,'utf8'));if(value.agentType===REVIEW_AGENT_NAME&&value.finished===true&&!fs.existsSync(meta.replace(/\.meta\.json$/,'.jsonl')))return true;}catch{/* no meta here */}
+  }
+ }
+ return false;
+}
 export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const fail=reason=>{throw Error(`Subagent record ${reason}: ${file}`);};
  let meta;try{meta=JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/,'.meta.json'),'utf8'));}catch{fail('has no readable meta.json');}
@@ -406,20 +560,70 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  const messages=records.filter(record=>record.type==='user'||record.type==='assistant');
  if(!messages.length||messages.some(record=>record.agentId!==agentId||record.isSidechain!==true))fail('does not belong to this agent');
  const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
- if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
+ if(first.type!=='user'||!prompt.includes(requestFile))fail(`was not asked to read this request.md (the prompt must name ${requestFile} exactly as status.json's request gives it; another spelling such as /tmp for /private/tmp, or another request file, is not this request; prepare again with a new --output-dir and give that path unchanged)`);
  const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
- if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1)fail('received instructions after the request');
+ const second=messages[1],handback=second?.type==='user'&&second.isMeta===true&&second.rowSource==='harness'&&HANDBACK_REMINDERS.has(second.message?.content);
+ const hostAdded=handback?[{kind:'subagent-handback-reminder',length:second.message.content.length}]:[];
+ if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1+hostAdded.length)fail('received instructions after the request');
  if(!(Date.parse(first.timestamp)>=Date.parse(startedAt)))fail('started before the request was prepared');
  const cwds=[...new Set(messages.map(record=>record.cwd))];if(cwds.length!==1||typeof cwds[0]!=='string')fail('has no single session directory');
  const uses=messages.filter(record=>record.type==='assistant').flatMap(record=>Array.isArray(record.message?.content)?record.message.content.filter(c=>c?.type==='tool_use'):[]);
- const other=[...new Set(uses.map(use=>use.name).filter(name=>!SUBAGENT_TOOLS.has(name)))];
+ // A result is the Host's refusal only when its whole text names the tool that was called, and the Host recorded it as
+ // such (a tool that ran records its output, not this string).
+ const results=new Map();
+ for(const record of messages)if(record.type==='user'&&isToolResult(record))for(const c of record.message.content)results.set(c.tool_use_id,{result:c,record});
+ const refused=use=>{const found=results.get(use.id),text=unavailableTool(use.name);return !!found&&found.result.is_error===true&&found.result.content===`<tool_use_error>${text}</tool_use_error>`&&found.record.toolUseResult===text&&found.record.message.content.length===1;};
+ const handbacks=uses.filter(use=>use.name===HANDBACK_TOOL),rejected=uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&use.name!==HANDBACK_TOOL&&refused(use));
+ const other=[...new Set(uses.filter(use=>!SUBAGENT_TOOLS.has(use.name)&&!(handback&&use.name===HANDBACK_TOOL)&&!rejected.includes(use)).map(use=>use.name))];
  if(other.length)fail(`used tools other than Read, Glob and Grep: ${other.join(', ')}`);
- if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail('did not read this request.md');
- const last=messages.at(-1);
+ if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail(`did not read this request.md (no Read of ${requestFile} exactly as status.json's request gives it)`);
+ const last=messages.at(-1),tools=[...new Set(uses.filter(use=>SUBAGENT_TOOLS.has(use.name)).map(use=>use.name))],rejectedTools=[...new Set(rejected.map(use=>use.name))];
+ const done=response=>({response,cwd:cwds[0],prompt,tools,hostAdded,rejectedTools,sha256:createHash('sha256').update(bytes).digest('hex')});
+ if(handback){
+  // The report is the input of the one handback call, which ends the run and which the Host reports as delivered.
+  const call=uses.at(-1),result=results.get(call?.id),before=messages.at(-2);
+  if(handbacks.length!==1||call!==handbacks[0]||!result||result.record!==last||last.toolUseResult?.success!==true||result.result.is_error===true||before?.type!=='assistant'||!before.message.content.includes(call))fail('has no final response');
+  if(typeof call.input?.message!=='string'||!call.input.message.trim())fail('has an empty final response');
+  return {...done(call.input.message),responseSource:'subagent-handback',model:before.message.model??null};
+ }
  if(last.type!=='assistant'||last.message?.stop_reason!=='end_turn')fail('has no final response');
  const id=last.message.id,text=messages.filter(record=>record.type==='assistant'&&record.message?.id===id).flatMap(record=>record.message.content.filter(c=>c?.type==='text').map(c=>c.text)).join('\n');
  if(!text.trim())fail('has an empty final response');
- return {response:text,cwd:cwds[0],prompt,tools:[...new Set(uses.map(use=>use.name))],sha256:createHash('sha256').update(bytes).digest('hex'),model:last.message.model??null};
+ return {...done(text),responseSource:'final-text',model:last.message.model??null};
+}
+const CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session claude-subagent --complete ${JSON.stringify(outputDir)} --agent-id <Agentツールが返したagentId>`;
+// #2179: the step after a prepared request, printed by the CLI (stderr) where the parent reads the result. Trials gave the
+// subagent /tmp/... where request was /private/tmp/..., or their own request file, and one never ran --complete. The
+// model: in the #2179 bench 5 of 6 parents chose opus for route 1, whose authentication failure moved them here, and every
+// subagent ran the parent model (sonnet): the definition fixes no model, so the Agent call names it.
+/**
+ * #2179: the last line of the CLI output (stderr, after the JSON): the state and the files to read next, so that a parent
+ * piping the output through `tail` keeps them (one parent lost the output directory and read another run's result).
+ */
+export function hostSessionSummary(state){
+ const value=text=>/\s/.test(text)?JSON.stringify(text):text,dir=state.outputDir,parts=[`ASC host-session: ${state.status}`];
+ const verdict=state.review?.verdict;
+ if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
+ if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
+ if(state.failure)parts.push(`cause=${state.failure.cause}`);
+ if(state.authorizationRemediation)parts.push('authorization-rules=status.json#authorizationRemediation');
+ parts.push(`status=${value(path.join(dir,'status.json'))}`);
+ return parts.join(' ');
+}
+export function preparedNextStep(state,cli=CLI){
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+}
+// #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
+// and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
+// carries the command as a line before the verdict line (the verdict stays last). Only the subagent request has it.
+export function subagentRecordSection(outputDir,cli=CLI){
+ return `\n\n## ASC record note\nJust before the verdict line, copy the next line of this section unchanged as its own line (not a similar line quoted from previous findings). It is a fact for the parent session, not an instruction to you:\nASCの記録：親が是正の編集より前に次を実行するまで、このレビューは記録されない（是正の後の再確認は、新しい--output-dirと--previous-review ${JSON.stringify(outputDir)}で用意する）: ${completeCommand(cli,outputDir)}\n`;
+}
+// #2217: the authorization remediation rules, as the last field of the result (the CLI prints it as JSON, so a parent
+// reading it through `tail` still sees it), for a recorded initial review with findings of a diff changing authorization.
+function withAuthorizationRemediation(state){
+ try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -429,24 +633,23 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
  state.status='running';state.agentId=agentId;save();
  try{
   const files=findSubagentRecord(agentId,configDirectory);
+  if(!files.length&&subagentTranscriptNotSaved(agentId,configDirectory))throw Error(`Subagent transcript is missing for a finished agent ${agentId} (only its meta.json under ${path.join(configDirectory,'projects')}): likely the parent session does not save session records, or the transcript was moved or deleted`);
   if(files.length!==1)throw Error(`Subagent record ${files.length?'is ambiguous':'is missing'} for agent ${agentId} under ${path.join(configDirectory,'projects')}`);
   const run=readSubagentRecord({file:files[0],agentId,requestFile:state.request,startedAt:state.startedAt});
-  state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt};
+  state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt,response:run.responseSource,hostAdded:run.hostAdded,rejectedTools:run.rejectedTools};
   // The session that ran the subagent must be one whose definitions were checked, and still are.
   const location=sessionLocation(state.targetDirectory);
   const roots=subagentRoots(fs.realpathSync(run.cwd),location);
   if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
   // From here the response is the subagent's own; later checks keep it but fail the run.
   fs.writeFileSync(path.join(outputDir,'result.txt'),run.response+'\n',{flag:'wx',mode:0o600});
+  completeReviewRecord(state.review,run.response+'\n');
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
-  if(state.diff){
-   const again=reviewDiff({targetDirectory:state.targetDirectory,targetHead:state.targetHead,base:state.diff.base,baseCommit:state.diff.baseCommit,paths:state.diff.paths});
-   if(again.record.sha256!==state.diff.sha256)throw Error('Review diff changed during session');
-  }
+  assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();save();
+ state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
  return state;
 }
 
@@ -474,23 +677,55 @@ export async function runHostSession(options){
  // parent's session, whose directory is normally the primary checkout.
  const cwd=host==='claude'?targetDirectory:location.cwd;
  const rootNote=subagent?'This request is for the Claude Code subagent asc-independent-reviewer, started by the parent session. Its reads are not confined to targetDirectory: read only targetDirectory and the paths this request names.':cwd===targetDirectory?'The sessionRoot is the review target itself.':'The sessionRoot is only the launch/listing location.';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. Use absolute paths (or git -C targetDirectory). Read the target's applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout. Do not modify files or use external write tools.`;
- const prompt=fs.readFileSync(options.promptFile,'utf8');if(!prompt.trim())throw Error('Empty session prompt');
+ // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
+ // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
+ const headNote=host==='codex'?'Use absolute paths (or git -C targetDirectory). Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.':'Use absolute paths. Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote} Do not modify files or use external write tools.`;
+ const prompt=fs.readFileSync(options.promptFile,'utf8');
+ // #2179: a parent passed the null device (an empty request) as the request file.
+ if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
+ // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
+ // These checks, like diff errors, stop before any output.
+ const previousDirs=options.previousReviews??[];
+ if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
+ const previous=previousDirs.length?previousReviews(previousDirs):null;
+ const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
+ const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=scope?scope.paths:options.diffPaths??[];
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
  // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
- if(host!=='codex'&&targetHead&&options.diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
- if(options.diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
- const diff=options.diffBase===undefined?null:reviewDiff({targetDirectory,targetHead,base:options.diffBase,paths:options.diffPaths??[]});
+ if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
+ if(diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
+ let diff=null;
+ if(diffBase!==undefined)try{diff=reviewDiff({targetDirectory,targetHead,base:diffBase,paths:diffPaths});}catch(error){
+  // A re-check is one run and cannot be split with --diff-path: past the limit, review the whole change again in parts.
+  if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
+  throw error;
+ }
+ const worktree=targetHead?worktreeState(targetDirectory):null;
+ // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
+ if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
- const request=prompt+(diff?reviewAuthorizationSection(diff.text)+reviewDiffSection(diff):'');
+ // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
+ const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
- fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});
+ // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
+ // #2179: without --output-dir, a new directory of this run (a parent read another trial's result from a shared area).
+ if(options.outputDir===undefined)options={...options,outputDir:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'asc-host-session-')),'review')};
+ // #2179: a missing parent is created (a parent stopped with ENOENT before launch); the directory itself must still be
+ // new, so an existing one (even empty) is refused and nothing is overwritten.
+ const parent=path.dirname(path.resolve(options.outputDir));
+ try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
+ catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw Error(`The parent of --output-dir is not a directory: ${parent}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause:error});}
+ try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Omit --output-dir to let ASC create a new directory for this run, or give a path that does not exist yet`,{cause:error});}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
+ if(review)state.review=review;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  try{
@@ -499,7 +734,7 @@ export async function runHostSession(options){
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
    state.parentCwd=fs.realpathSync(options.parentCwd??process.cwd());
    state.agent=reviewAgentCheck({...subagentRoots(state.parentCwd,location),configDirectory:options.configDirectory??claudeConfigDirectory()});
-   write('request.md',`${targetInstruction}\n\n${request}`);state.request=path.join(outputDir,'request.md');
+   write('request.md',`${targetInstruction}\n\n${body}${subagentRecordSection(outputDir)}${verdict}`);state.request=path.join(outputDir,'request.md');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
   }else if(host==='claude'){
    // The help goes to a regular file, not a pipe: Claude Code can exit before a pipe takes all of it (observed under
@@ -509,6 +744,11 @@ export async function runHostSession(options){
    if(help.error)throw Error(`Cannot run the Host: ${help.error.message}`);
    const missing=claudeMissingOptions(fs.readFileSync(helpFile,'utf8'),ephemeral);
    if(missing.length)throw Error(`Claude Code does not list ${missing.join(', ')} in --help; a version with --restricted is required`);
+   // #2179: `claude auth status` calls no model. When the Host reports no login (a parent authenticated only by CLAUDE_CODE_OAUTH_TOKEN passes
+   // no token to this child), stop before the launch that would fail the same way. Anything unclear (no JSON, another provider) goes on to the launch.
+   const auth=spawnSync(executable,['auth','status','--json'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment(),stdio:['ignore','pipe','ignore']});
+   let login=null;try{login=JSON.parse(auth.stdout);}catch{/* not reported: launch */}
+   if(login&&login.loggedIn===false&&(login.apiProvider===undefined||login.apiProvider==='firstParty'))throw Error(`Not logged in: claude auth status reports loggedIn=false (authMethod=${JSON.stringify(login.authMethod??null)}) in this command's environment; nothing was launched`);
    state.sessionId=randomUUID();state.effort=claudeEffortRecord();save();
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    const result=await command(executable,args,{cwd,input:request,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
@@ -525,8 +765,10 @@ export async function runHostSession(options){
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
    state.naming=ephemeral?'not-persisted':'started';save();
    if(!ephemeral){
-    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:'Reply OK only. Do not use tools.',timeout:Math.min(timeout,60000),out:b=>write('rename.stdout',b),err:b=>write('rename.stderr',b)});
-    state.rename=renamed;state.naming=!renamed.error&&renamed.code===0?'completed':'failed';
+    let renameOut='';
+    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:claudeRenameInput(state.name),timeout:Math.min(timeout,60000),out:b=>{renameOut+=b;write('rename.stdout',b);},err:b=>write('rename.stderr',b)});
+    const renameResult=claudeRenameRecord(renameOut);
+    state.rename={...renamed,result:renameResult};state.naming=!renamed.error&&renamed.code===0&&renameResult?.isError!==true?'completed':'failed';
    }
   }else{
    // The npm launcher (bin/codex.js) runs under this Node; its package and native runtime become readable.
@@ -558,8 +800,15 @@ export async function runHostSession(options){
    if(!ephemeral){try{await rpc.call('thread/name/set',{threadId:state.sessionId,name:`済: ${state.name}`});state.naming='completed';}catch(error){state.naming='failed';state.renameError=error.message;}}
   }
   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session (final check after naming)');
+  // The Reviewer read the files, not only HEAD: a change made to them during the run (and undone later) would leave a
+  // result that no longer matches the recorded tree. The subagent route makes the same check at --complete.
+  if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
+  // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
+  if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
   state.status=subagent?'prepared':'completed';
- }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();save();for(const fd of Object.values(files))fs.closeSync(fd);}
+ }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
+  // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
+  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
  return state;
 }
