@@ -77,12 +77,14 @@ const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])
 function loopbackOperation(n,rest){
  const pos=positionals(rest);
  if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
- if(n==='kubectl'||n==='oc')return allLoopback(optionValues(rest,'--server','-s'));
+ // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
+ const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
+ if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));
  if(n==='helm')return pos.some(v=>/^(?:install|upgrade|uninstall|delete|rollback)$/.test(v))&&!pos.includes('push')&&allLoopback(optionValues(rest,'--kube-apiserver'));
  if(n==='docker'||n==='podman'){
   // push SOURCE [DESTINATION] (podman): every positional after push; buildx --push: every tag, and no other output or cache export.
   if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2),loopbackImage);
-  if(rest.some(v=>/^(?:--output|--cache-to)(?:=|$)|^-o/.test(v)))return false;
+  if(rest.some(v=>/^(?:--output|--cache-to)(?:=|$)|^-o/.test(v))||joined('t')||joined('o'))return false;
   return allLoopback(optionValues(rest,'--tag','-t'),loopbackImage);
  }
  return false;
@@ -97,8 +99,18 @@ export function externalOperation(cw){
 function listedOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
- // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const run=rest.slice(i+1).filter(v=>v!=='--');while(run[0]?.startsWith('-'))run.shift();return externalOperation(commandWords(run));}
+ // npm exec / pnpm dlx / yarn dlx run the next command. The subcommand is the first word that is neither an option nor the
+ // word after a value-taking option (--registry X exec); the command run is the part after the first `--`, else, since an
+ // option may take the next word, the first suffix that is a listed operation (fail-closed: read from every position).
+ if(['npm','pnpm','yarn','bun'].includes(n)){
+  let i=0;while(i<rest.length&&rest[i].startsWith('-')){i+=!rest[i].includes('=')&&rest[i+1]!==undefined&&!rest[i+1].startsWith('-')&&!['exec','dlx','x'].includes(rest[i+1])?2:1;}
+  if(['exec','dlx','x'].includes(rest[i])){
+   const after=rest.slice(i+1),dash=after.indexOf('--');
+   if(dash>=0)return externalOperation(commandWords(after.slice(dash+1)));
+   for(let k=0;k<after.length;k++){if(after[k].startsWith('-'))continue;const op=externalOperation(commandWords(after.slice(k)));if(op)return op;}
+   return null;
+  }
+ }
  const pos=positionals(rest);
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){

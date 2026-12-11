@@ -88,7 +88,11 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   ['Authorization: Bearer Zq9xK2mWvT7pL4','Authorizationの値'],
   // #2186 review: a random part beside a test word, a one-label host, a second URL after a local one (M3, M4, M5).
   ['password=Kq7vZ2Lm-test-9xW4','パスワード等の代入'],["client_secret: 'Xk9q2Lm8Rw_mock_Zp4Tq7'",'パスワード等の代入'],['token=test1Xk9qLm2Rw7Zp4','パスワード等の代入'],['api_key=build_test_4eC39HqLyjWDarjt','パスワード等の代入'],
-  [`postgres://app:${pass}@test:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@invalid/`,'URL内の認証情報'],[`REDIS=redis://u:x@localhost,https://admin:${pass}@db.corp.internal/`,'URL内の認証情報']];
+  [`postgres://app:${pass}@test:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@invalid/`,'URL内の認証情報'],[`REDIS=redis://u:x@localhost,https://admin:${pass}@db.corp.internal/`,'URL内の認証情報'],
+  // A multi-host string sends the credentials to every host: local only when all are (recheck M7).
+  [`mongodb://admin:${pass}@localhost:27017,db2.prod.corp:27017/app`,'URL内の認証情報'],[`postgresql://app:${pass}@127.0.0.1:5432,db.corp.internal:5432/db`,'URL内の認証情報']];
+ assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
+ assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
  for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
  // The strong signatures stay blocked even with a test word or a local host around them.
  for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);
