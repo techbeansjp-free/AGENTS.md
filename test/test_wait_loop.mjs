@@ -36,6 +36,13 @@ const ADVISED=[
  'while [ "$(curl --retry 3 -so /dev/null -w %{http_code} localhost:3000)" -ne 200 ]; do sleep 1; done',
  // Full-PR review L2: a loop in a command or process substitution outside any loop.
  'out=$(until grep -q ok /tmp/r.log; do sleep 5; done; cat /tmp/r.log)','diff <(while true; do sleep 1; done) x',
+ // Recheck r2 M1: a counter that is only shown, a comparison of something else, an option such as echo -ne, and the
+ // clock only shown are no bound.
+ 'n=0; until [ "$(curl -so /dev/null -w %{http_code} localhost:3000)" -eq 200 ]; do n=$((n+1)); echo "attempt $n"; sleep 2; done',
+ 'start=$(date +%s); until curl -sf localhost:3000; do echo -ne "\\r$(( $(date +%s)-start ))s"; sleep 1; done',
+ 'while [ "$(pgrep -c vitest)" -gt 0 ]; do ((i++)); sleep 1; done',
+ 'while true; do echo $SECONDS; sleep 1; done',
+ 'i=0; until (( $(curl -so /dev/null -w %{http_code} localhost:3000) == 200 )); do ((i++)); sleep 1; done',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
@@ -65,6 +72,15 @@ const QUIET=[
  'tries=30; while (( tries-- > 0 )); do curl -sf localhost:3000 && break; sleep 1; done',
  'i=0; until curl -sf localhost:3000; do ((i++)); (( i == 30 )) && exit 1; sleep 1; done',
  'n=30; until curl -sf localhost:3000; do (( --n != 0 )) || exit 1; sleep 1; done',
+ // Recheck r2 M1: the counter or the clock compared by name, in every step and comparison spelling.
+ 'start=$(date +%s); until curl -sf localhost:3000; do (( $(date +%s) - start < 60 )) || exit 1; sleep 1; done',
+ 'start=$(date +%s); until curl -sf localhost:3000; do [ $(( $(date +%s) - start )) -gt 300 ] && exit 1; sleep 1; done',
+ 'start=$(date +%s); until curl -sf localhost:3000; do now=$(date +%s); [ $((now-start)) -gt 300 ] && exit 1; sleep 1; done',
+ 'i=0; until curl -sf localhost:3000; do i=$(expr $i + 1); test $i -ge 30 && exit 1; sleep 1; done',
+ 'i=0; until curl -sf localhost:3000; do let i++; [[ "$i" -ge 30 ]] && exit 1; sleep 1; done',
+ 'n=30; until curl -sf localhost:3000; do ((n=n-1)); [ "$n" -le 0 ] && exit 1; sleep 1; done',
+ 'i=0; until curl -sf localhost:3000; do i+=1; [ $i -ge 30 ] && exit 1; sleep 1; done',
+ 'until (( i++ >= 30 )); do curl -sf localhost:3000 && break; sleep 1; done',
 ];
 const advised=f=>f.self.length+f.kill.length>0||f.unbounded||f.never;
 

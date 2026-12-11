@@ -7,10 +7,8 @@
  * This reads the command statically (the lexer of src/bash-writes.mjs; nothing is run) and gives advice only: the call
  * is never refused or asked (edit-context's PreToolUse hook adds the text as additionalContext; it reaches the model
  * with the call's result, also of a run_in_background call, which returns at once). ASC_WAIT_GUIDANCE=0 turns it off.
- * Bounded (not advised): for/select loops, a timeout wrapper around the shell that runs the loop, a loop that compares
- * a counter or the clock (an increment or decrement, $((…)), $[…], let, expr or `date +%s` together with
- * -lt/-le/-gt/-ge/-eq/-ne or (( <, >, ==, != )) ),
- * and $SECONDS. Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
+ * Bounded (not advised): for/select loops, a timeout wrapper around the shell that runs the loop, and a loop that
+ * compares the clock or a counter it changes, by name (boundedLoop). Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
  * loop runs for days. */
 import {lex} from './bash-writes.mjs';
 import {switchedOff} from './external-change-guard.mjs';
@@ -64,10 +62,38 @@ function fullPattern(words){
 function matches(pattern,text){
  try{return new RegExp(pattern).test(text);}catch{return text.includes(pattern);}
 }
-// A decrement is `n--` (not an option such as `--retry`) or `--n` inside (( )).
-const BOUND_STEP=/\+\+|\+=|-=|[A-Za-z_]\w*--(?![\w-])|\(\([^)]*--[A-Za-z_]|\$\(\(|\$\[|\blet\b|\bexpr\b|date\s+\+%s/;
-const BOUND_TEST=/-(?:lt|le|gt|ge|eq|ne)\b|\(\([^)]*(?:[<>]|==|!=)/;
-const boundedText=s=>/\$\{?SECONDS\b/.test(s)||BOUND_STEP.test(s)&&BOUND_TEST.test(s);
+// Bounded: a comparison in [ ], test, [[ ]] or (( )) one of whose operands is the clock (`date +%s`, $SECONDS) or a
+// counter the loop changes (x=$((…)), x=$[…], x=$(expr …), x=$(date +%s), x+=/x-=, x++/x--/++x/--x or x=… in arithmetic,
+// let x…). Linking the counter to the comparison by name keeps a counter shown only for display (`echo "attempt $n"`)
+// or an option such as `echo -ne` from passing for a bound.
+const CLOCK=/date\s+\+%s|\$\{?SECONDS\b/;
+const COMPARE=/^-(?:lt|le|gt|ge|eq|ne)$/;
+const unquote=v=>v.replace(/["']/g,'');
+// The arithmetic text of a word: the whole of (( … )), and each $(( … )) and $[ … ].
+const arithmetic=v=>[...(v.startsWith('((')?[v.slice(2,-2)]:[]),...[...v.matchAll(/\$\(\(([\s\S]*?)\)\)|\$\[([^\]]*)\]/g)].map(m=>m[1]??m[2])];
+const STEP_ARITH=/([A-Za-z_]\w*)\s*(?:\+\+|--|[-+*/]?=(?!=))|(?:\+\+|--)\s*([A-Za-z_]\w*)/g;
+function counters(words,cmds){
+ const names=new Set();
+ for(const raw of words){
+  const v=unquote(raw);
+  const a=/^([A-Za-z_]\w*)(?:[-+]=|=\$(?:\(\(|\[|\(\s*(?:expr|date\s+\+%s)\b))/.exec(v);if(a)names.add(a[1]);
+  for(const code of arithmetic(v))for(const m of code.matchAll(STEP_ARITH))names.add(m[1]??m[2]);
+ }
+ for(const w of cmds)if(base(w[0]??'')==='let')for(const arg of w.slice(1)){const m=/^([A-Za-z_]\w*)/.exec(arg);if(m)names.add(m[1]);}
+ return names;
+}
+function boundedLoop(words,cmds){
+ const names=counters(words,cmds),name=x=>new RegExp(`\\b${x}\\b`);
+ const counted=o=>CLOCK.test(o)||[...names].some(x=>new RegExp(`\\$\\{?${x}\\b`).test(o)||arithmetic(o).some(c=>name(x).test(c)));
+ const pair=w=>w.some((v,j)=>COMPARE.test(v)&&(counted(w[j-1]??'')||counted(w[j+1]??'')));
+ for(const w of cmds)if(/^(?:\[|test)$/.test(base(w[0]??''))&&pair(w))return true;
+ for(const raw of words){
+  const v=unquote(raw);
+  if(v.startsWith('[[')&&pair(v.slice(2).replace(/\]\]$/,'').trim().split(/\s+/)))return true;
+  if(v.startsWith('((')){const c=v.slice(2,-2);if(/[<>]|==|!=/.test(c)&&(CLOCK.test(c)||[...names].some(x=>name(x).test(c))))return true;}
+ }
+ return false;
+}
 
 /** The wait-loop findings of a Bash command: {self: [pattern of a pgrep -f in a loop or a pkill -f that matches the
  * command], kill: [the same for pkill], unbounded: boolean, never: boolean (a loop condition greps /dev/null)}. whole is
@@ -145,8 +171,8 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
   const joined=ops.every(v=>v===(l.kind==='while'?'&&':'||'));
   if(cond.some(({w,neg})=>/^(?:read|getopts)$/.test(base(w[0]??''))||joined&&(l.kind==='while')!==neg&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
   const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
-  const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
-  if(sleeps&&!boundedText(text))f.unbounded=true;
+  const words=toks.slice(l.start,l.end).filter(t=>t.t==='w').map(t=>t.v);
+  if(sleeps&&!boundedLoop(words,cmds.filter(c=>c.at>l.start&&c.at<l.end).map(c=>unwrap(c.words).words)))f.unbounded=true;
  }
  return f;
 }
