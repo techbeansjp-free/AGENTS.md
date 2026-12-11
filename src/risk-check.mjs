@@ -258,8 +258,8 @@ export function verdictLine(r,jsonFile){
 // The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
 // shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
 // and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
-// output directory each run. #2179: the model hint of host-session.md 一括実行, here before the first launch (a reviewer
-// opus found a decimal-percent rounding bug 3/3 that sonnet found 0/3).
+// output directory each run. #2260: the model is decided by host-session (a reviewer opus found a decimal-percent
+// rounding bug 3/3 that sonnet found 0/3, and parents still chose sonnet), so the line no longer asks for --model.
 // #2179 (v0.5.383): with the subagent steps here, 3/3 trials prepared or tried route 2 before route 1 and then switched
 // (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
 // `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
@@ -268,7 +268,7 @@ export function verdictLine(r,jsonFile){
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
-  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
-  '（出力の最後の行にも結果とstatus.jsonのpathが出る。`--model`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
+  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
+  '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }

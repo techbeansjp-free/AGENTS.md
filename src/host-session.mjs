@@ -17,8 +17,8 @@ import {previousReviews,recheckSection,verdictSection,reviewRecord,completeRevie
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> --model <model> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> [--model <model>] [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
  'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
@@ -48,7 +48,9 @@ export function sessionOptions(args){
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
+ // #2260: --model is optional; ASC decides the Reviewer model (reviewModelChoice).
+ for(const key of ['cwd','name','promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
+ if(options.model!==undefined&&!options.model.trim())throw Error('Invalid model: omit --model to let ASC choose the Reviewer model');
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
@@ -308,6 +310,54 @@ export function claudeReviewArguments({model,sessionId,instruction,ephemeral,nam
 }
 
 /**
+ * #2260: the Reviewer model is decided by ASC, not by the parent (in the #2179 bench parents chose sonnet in 4 of 21
+ * reviews where the rule asked for opus). The floor is the project setting, read from the base commit (a branch cannot
+ * lower its own review), or else the strong default of the Host. A weaker or unknown --model is raised to the floor
+ * with a notice; a stronger one is used. Only the user, through the setting at the base, lowers the floor.
+ * Claude order: fable > opus > sonnet > haiku. Fable is never the default (ASC uses it only when the user names it).
+ * Codex models have no order known to ASC, so a given --model is used as is.
+ */
+export const REVIEW_MODEL_CONFIG='.agent-skill-chain/review-model.json';
+export const CLAUDE_REVIEW_DEFAULT_MODEL='opus';
+const CLAUDE_MODEL_RANK={haiku:1,sonnet:2,opus:3,fable:4};
+/** The strength of a Claude model name (alias, full ID, a provider prefix, a [1m] suffix), or null when unknown. */
+export function claudeModelRank(name){
+ const match=/^(?:[a-z0-9-]+\.)*(?:claude-(?:\d+(?:[-.]\d+)*-)?)?(haiku|sonnet|opus|fable)(?:$|[-.@:[])/i.exec(String(name??'').trim());
+ return match?CLAUDE_MODEL_RANK[match[1].toLowerCase()]:null;
+}
+/** The project setting for this Host at the base commit: {state:'set',model} | absent | invalid | no-base. */
+export function reviewModelSetting(targetDirectory,base,host){
+ if(!base)return {state:'no-base'};
+ const key=host==='codex'?'codex':'claude',invalid=reason=>({state:'invalid',reason});
+ let commit,listed;
+ try{commit=git(targetDirectory,['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();listed=git(targetDirectory,['ls-tree','--full-tree','--name-only',commit,'--',REVIEW_MODEL_CONFIG]);}catch{return invalid('unreadable at the base');}
+ if(!listed.trim())return {state:'absent',base:commit};
+ let config;try{config=JSON.parse(git(targetDirectory,['show',`${commit}:${REVIEW_MODEL_CONFIG}`]));}catch{return invalid('not readable JSON at the base');}
+ if(!config||typeof config!=='object'||Array.isArray(config))return invalid('not a JSON object');
+ if(config[key]===undefined)return {state:'absent',base:commit};
+ if(typeof config[key]!=='string'||!/^[A-Za-z0-9][\w.:@[\]/-]{0,127}$/.test(config[key]))return invalid(`"${key}" is not a model name`);
+ return {state:'set',model:config[key],base:commit};
+}
+export function reviewModelChoice({host,requested,setting={state:'no-base'}}){
+ const project=setting.state==='set'?setting.model:null,notes=[];
+ if(setting.state==='invalid')notes.push(`${REVIEW_MODEL_CONFIG} at the base is ignored (${setting.reason})`);
+ const record=(model,source)=>({model,requested:requested??null,source,setting:setting.state,notice:notes.length?notes.join('; '):null});
+ if(host==='codex'){
+  if(requested!==undefined)return record(requested,'requested');
+  if(project)return record(project,'project');
+  throw Error(`host-session codex needs --model <model>, or "codex" in ${REVIEW_MODEL_CONFIG} at the base: ASC knows no strength order of Codex models`);
+ }
+ const floor=project??CLAUDE_REVIEW_DEFAULT_MODEL,source=project?'project':'default';
+ if(requested===undefined||requested===floor)return record(floor,requested===undefined?source:'requested');
+ const given=claudeModelRank(requested),least=claudeModelRank(floor);
+ if(given!==null&&least!==null&&given>=least)return record(requested,'requested');
+ notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':'is weaker than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
+ return record(floor,source);
+}
+/** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
+export const REVIEW_PROMPT_CACHE_TTL='5m';
+
+/**
  * Codex review permissions. `sandbox: read-only` limits writes only, so the app-server gets a named profile built on
  * the shared Codex sandbox base (`:root` denied, `:minimal` read, macOS shared temporaries denied under both spellings,
  * the Codex runtime and Node read). It adds read-only grants for the given paths (shared Git metadata, developer
@@ -443,9 +493,9 @@ function hostEnvironment(){
 }
 
 /** Run a restricted Host invocation and retain its exit status independently of its output. */
-function command(executable,args,{cwd,input,timeout,out,err}){
+function command(executable,args,{cwd,input,timeout,out,err,env=hostEnvironment()}){
  return new Promise(resolve=>{
-  const child=spawn(executable,args,{cwd,env:hostEnvironment(),stdio:['pipe','pipe','pipe']});let error;
+  const child=spawn(executable,args,{cwd,env,stdio:['pipe','pipe','pipe']});let error;
   const timer=setTimeout(()=>{error='Host command timeout';child.kill('SIGKILL');},timeout);
   child.stdout.on('data',out);child.stderr.on('data',err);
   child.on('error',e=>{error=e.message;});child.stdin.on('error',e=>{error??=e.message;});
@@ -469,7 +519,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
@@ -633,7 +683,7 @@ export function hostSessionSummary(state){
  return parts.join(' ');
 }
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には ${state.model??'opus'} をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
@@ -691,7 +741,8 @@ export function sessionDisplayName(name){
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
  const displayName=sessionDisplayName(options.name);
- const {host,model,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
+ const {host,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
+ let model;
  const location=sessionLocation(options.cwd),{targetDirectory,targetHead,readHead,gitCommonDir}=location;
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
  // its permission profile and keeps the primary checkout as the thread cwd for listing. A subagent runs in the
@@ -729,6 +780,8 @@ export async function runHostSession(options){
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ // #2260: the Reviewer model, from the base the review is recorded against (a non-Git target or Codex without a base has none).
+ const modelChoice=reviewModelChoice({host,requested:options.model,setting:reviewModelSetting(targetDirectory,targetHead?(previous?previous.base:options.diffBase):undefined,host)});model=modelChoice.model;
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
@@ -747,6 +800,7 @@ export async function runHostSession(options){
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
+ state.modelChoice=modelChoice;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  try{
@@ -770,9 +824,11 @@ export async function runHostSession(options){
    const auth=spawnSync(executable,['auth','status','--json'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment(),stdio:['ignore','pipe','ignore']});
    let login=null;try{login=JSON.parse(auth.stdout);}catch{/* not reported: launch */}
    if(login&&login.loggedIn===false&&(login.apiProvider===undefined||login.apiProvider==='firstParty'))throw Error(`Not logged in: claude auth status reports loggedIn=false (authMethod=${JSON.stringify(login.authMethod??null)}) in this command's environment; nothing was launched`);
-   state.sessionId=randomUUID();state.effort=claudeEffortRecord();save();
+   state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=REVIEW_PROMPT_CACHE_TTL;save();
+   // Only the child gets the TTL; the rename resumes the same session with the same environment.
+   const reviewEnv={...hostEnvironment(),CLAUDE_CODE_PROMPT_CACHE_TTL:REVIEW_PROMPT_CACHE_TTL};
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
-   const result=await command(executable,args,{cwd,input:request,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
+   const result=await command(executable,args,{cwd,input:request,timeout,env:reviewEnv,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
    // The result is read before the exit status, so that a failed or cut run still records its models and reasons.
    let response=null;try{response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));}catch{/* no or partial result */}
@@ -787,7 +843,7 @@ export async function runHostSession(options){
    state.naming=ephemeral?'not-persisted':'started';save();
    if(!ephemeral){
     let renameOut='';
-    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:claudeRenameInput(state.name),timeout:Math.min(timeout,60000),out:b=>{renameOut+=b;write('rename.stdout',b);},err:b=>write('rename.stderr',b)});
+    const renamed=await command(executable,claudeRenameArguments({sessionId:state.sessionId,name:state.name,model:options.renameModel??model}),{cwd,input:claudeRenameInput(state.name),timeout:Math.min(timeout,60000),env:reviewEnv,out:b=>{renameOut+=b;write('rename.stdout',b);},err:b=>write('rename.stderr',b)});
     const renameResult=claudeRenameRecord(renameOut);
     state.rename={...renamed,result:renameResult};state.naming=!renamed.error&&renamed.code===0&&renameResult?.isError!==true?'completed':'failed';
    }

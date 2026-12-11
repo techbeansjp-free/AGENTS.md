@@ -1,0 +1,145 @@
+// #2260: host-session decides the Reviewer model (the parent may only raise it) and gives the Claude Reviewer a 5-minute
+// prompt-cache TTL in the child environment only. The fake Hosts record the actual launch arguments and environment.
+import {tempDir} from './helpers/temp-dir.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {sessionOptions,runHostSession,claudeModelRank,reviewModelChoice,REVIEW_MODEL_CONFIG} from '../src/host-session.mjs';
+
+delete process.env.CODEX_SANDBOX;
+
+function git(cwd,...args){
+ const result=spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
+ assert.equal(result.status,0,result.stderr);return result.stdout.trim();
+}
+
+/** A repository whose base commit optionally holds the project setting, a branch commit, and a fake Host. */
+function fixture(t,host,{setting,branchSetting}={}){
+ const root=tempDir('asc-model-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);git(repo,'init','-q');
+ fs.writeFileSync(path.join(repo,'a.txt'),'base\n');
+ if(setting!==undefined){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,REVIEW_MODEL_CONFIG),setting);}
+ git(repo,'add','-A');git(repo,'commit','-qm','base');const base=git(repo,'rev-parse','HEAD');
+ git(repo,'checkout','-qb','work');fs.writeFileSync(path.join(repo,'a.txt'),'change\n');
+ // A branch cannot lower its own review: a setting it commits is not read.
+ if(branchSetting!==undefined){fs.mkdirSync(path.join(repo,'.agent-skill-chain'),{recursive:true});fs.writeFileSync(path.join(repo,REVIEW_MODEL_CONFIG),branchSetting);}
+ git(repo,'add','-A');git(repo,'commit','-qm','work');
+ const executable=path.join(root,'host'),record=path.join(root,'calls');
+ const claude=`
+ if(process.argv.includes('--help')){console.log(['--restricted','--no-session-persistence','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt','-n, --name'].join('\\n'));process.exit(0);}
+ if(process.argv[2]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
+ const args=process.argv.slice(2);
+ fs.appendFileSync(${JSON.stringify(record)},JSON.stringify({args,ttl:process.env.CLAUDE_CODE_PROMPT_CACHE_TTL??null})+'\\n');
+ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>{
+  if(args.includes('--resume')){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'ok'}));return;}
+  console.log(JSON.stringify({type:'result',session_id:args[args.indexOf('--session-id')+1],is_error:false,subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',result:'REVIEW\\nASC-REVIEW high=0 medium=0 low=0'}));
+ });`;
+ const codex=`
+ import {createInterface} from 'node:readline';
+ if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}
+ const send=m=>console.log(JSON.stringify(m));
+ createInterface({input:process.stdin}).on('line',line=>{
+  const m=JSON.parse(line);if(m.method==='initialized')return;
+  fs.appendFileSync(${JSON.stringify(record)},JSON.stringify({method:m.method,params:m.params??null,ttl:process.env.CLAUDE_CODE_PROMPT_CACHE_TTL??null})+'\\n');
+  if(m.method==='initialize')return send({id:m.id,result:{}});
+  if(m.method==='thread/start')return send({id:m.id,result:{thread:{id:'t1'},activePermissionProfile:{id:m.params.permissions,extends:null}}});
+  if(m.method==='thread/name/set')return send({id:m.id,result:{}});
+  if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'u1'}}});send({method:'item/completed',params:{threadId:'t1',item:{type:'agentMessage',text:'REVIEW\\nASC-REVIEW high=0 medium=0 low=0'}}});return send({method:'turn/completed',params:{threadId:'t1',turn:{id:'u1',status:'completed'}}});}
+ });`;
+ writeNodeExecutable(executable,`import fs from 'node:fs';\n${host==='codex'?codex:claude}`,0o700);
+ const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the change.');
+ const options={host,cwd:repo,name:'2260 model',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:60000,diffBase:base};
+ const calls=()=>fs.readFileSync(record,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+ return {root,repo,base,options,calls};
+}
+const modelOf=args=>args[args.indexOf('--model')+1];
+
+test('Claude model names are ranked fable > opus > sonnet > haiku; other names are unknown',()=>{
+ for(const [name,rank] of [['haiku',1],['sonnet',2],['opus',3],['fable',4],['claude-opus-5-5',3],['opus[1m]',3],['claude-3-5-sonnet-20241022',2],['claude-fable-5-2',4],['us.anthropic.claude-opus-4-1-20250805-v1:0',3],['claude-opus-4-1@20250805',3],['claude-haiku-4-5',1]])assert.equal(claudeModelRank(name),rank,name);
+ for(const name of ['opusplan','default','best','test-model','m','','gpt-5'])assert.equal(claudeModelRank(name),null,name);
+});
+
+test('--model is optional for claude and codex; an empty --model is refused',()=>{
+ assert.equal(sessionOptions(['claude','/w','--name','n','--prompt-file','p','--diff-base','main']).model,undefined);
+ assert.equal(sessionOptions(['codex','/w','--name','n','--prompt-file','p']).model,undefined);
+ assert.throws(()=>sessionOptions(['claude','/w','--name','n','--model',' ','--prompt-file','p']),/omit --model/);
+});
+
+test('the choice: default, raised, stronger, unknown, project setting; codex without an order',()=>{
+ assert.deepEqual(reviewModelChoice({host:'claude',requested:undefined}),{model:'opus',requested:null,source:'default',setting:'no-base',notice:null});
+ assert.equal(reviewModelChoice({host:'claude',requested:'fable'}).model,'fable');
+ assert.match(reviewModelChoice({host:'claude',requested:'sonnet'}).notice,/weaker than the Reviewer floor; using opus/);
+ assert.match(reviewModelChoice({host:'claude',requested:'opusplan'}).notice,/not a Claude model ASC can rank; using opus/);
+ const project={state:'set',model:'sonnet'};
+ assert.equal(reviewModelChoice({host:'claude',requested:undefined,setting:project}).model,'sonnet');
+ assert.equal(reviewModelChoice({host:'claude',requested:'haiku',setting:project}).model,'sonnet');
+ assert.equal(reviewModelChoice({host:'claude',requested:'opus',setting:project}).model,'opus');
+ assert.match(reviewModelChoice({host:'claude',requested:undefined,setting:{state:'invalid',reason:'x'}}).notice,/ignored \(x\)/);
+ assert.equal(reviewModelChoice({host:'claude-subagent',requested:undefined}).model,'opus');
+ assert.equal(reviewModelChoice({host:'codex',requested:'any-codex-model'}).model,'any-codex-model');
+ assert.equal(reviewModelChoice({host:'codex',requested:undefined,setting:{state:'set',model:'cx'}}).model,'cx');
+ assert.throws(()=>reviewModelChoice({host:'codex',requested:undefined}),/needs --model <model>, or "codex"/);
+});
+
+const before=process.env.CLAUDE_CODE_PROMPT_CACHE_TTL;
+for(const [label,given,setup,expected,notice] of [
+ ['omitted --model uses the strong default',undefined,{},'opus',null],
+ ['a weaker --model is raised with a notice','sonnet',{},'opus',/weaker/],
+ ['a stronger --model is used','fable',{},'fable',null],
+ ['an unknown name falls back to the default with a notice','test-model',{},'opus',/not a Claude model ASC can rank/],
+ ['the project setting at the base lowers the floor',undefined,{setting:'{"claude":"sonnet"}'},'sonnet',null],
+ ['a weaker --model than the project setting is raised to it','haiku',{setting:'{"claude":"sonnet"}'},'sonnet',/weaker/],
+ ['a setting committed on the branch is not read',undefined,{branchSetting:'{"claude":"haiku"}'},'opus',null],
+ ['an invalid setting at the base keeps the default with a notice',undefined,{setting:'not json'},'opus',/ignored/],
+])test(`claude: ${label}`,async t=>{
+ const f=fixture(t,'claude',setup);if(given!==undefined)f.options.model=given;
+ const result=await runHostSession(f.options);
+ assert.equal(result.status,'completed',result.error);
+ const [review,rename]=f.calls();
+ assert.equal(modelOf(review.args),expected,'The Reviewer is launched with the decided model');
+ assert.equal(modelOf(rename.args),expected,'The rename resumes with the same model');
+ assert.equal(review.ttl,'5m','The Reviewer child gets the 5-minute cache TTL');assert.equal(rename.ttl,'5m');
+ assert.equal(process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,before,'The parent environment is unchanged');
+ const status=JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8'));
+ assert.equal(status.model,expected);assert.equal(status.modelChoice.requested,given??null);assert.equal(status.promptCacheTtl,'5m');
+ if(notice)assert.match(status.modelChoice.notice,notice);else assert.equal(status.modelChoice.notice,null);
+});
+
+test('claude: a re-check reads the setting from the first review\'s base',async t=>{
+ const f=fixture(t,'claude',{setting:'{"claude":"sonnet"}'});const first=await runHostSession(f.options);
+ assert.equal(first.status,'completed',first.error);
+ fs.writeFileSync(path.join(f.repo,'a.txt'),'fix\n');git(f.repo,'commit','-qam','fix');
+ const {diffBase:omitted,...rest}=f.options;assert(omitted);
+ const recheck=await runHostSession({...rest,outputDir:f.options.outputDir+'-2',previousReviews:[first.outputDir]});
+ assert.equal(recheck.status,'completed',recheck.error);assert.equal(recheck.model,'sonnet');assert.equal(recheck.modelChoice.setting,'set');
+});
+
+test('the CLI prints the notice of a raised --model before the summary line',t=>{
+ const f=fixture(t,'claude');
+ const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude',f.repo,'--name','n','--model','haiku','--prompt-file',f.options.promptFile,'--diff-base',f.base,'--output-dir',f.options.outputDir,'--executable',f.options.executable],{encoding:'utf8'});
+ assert.equal(cli.status,0,cli.stderr);
+ const lines=cli.stderr.trim().split('\n');
+ assert.match(lines.at(-2),/^ASC model: --model haiku is weaker than the Reviewer floor; using opus/);assert.match(lines.at(-1),/^ASC host-session: completed/);
+});
+
+for(const [label,given,setting,expected] of [['a given --model passes through','any-codex-model',undefined,'any-codex-model'],['the project setting is used without --model',undefined,'{"codex":"cx-model"}','cx-model']])test(`codex: ${label}, and no TTL is set`,async t=>{
+ const f=fixture(t,'codex',{setting});if(given!==undefined)f.options.model=given;
+ const result=await runHostSession(f.options);assert.equal(result.status,'completed',result.error);
+ const start=f.calls().find(call=>call.method==='thread/start');
+ assert.equal(start.params.model,expected);assert.equal(start.ttl,null,'The cache TTL is a Claude Code setting only');
+});
+
+test('codex: without --model or a project setting, it stops before any output',async t=>{
+ const f=fixture(t,'codex');
+ await assert.rejects(runHostSession(f.options),/needs --model <model>, or "codex"/);assert(!fs.existsSync(f.options.outputDir));
+});
+
+test('claude-subagent: the prepared request records the decided model and the next step names it',async t=>{
+ const f=fixture(t,'claude',{setting:'{"claude":"sonnet"}'});
+ const {preparedNextStep}=await import('../src/host-session.mjs');
+ assert.match(preparedNextStep({model:'sonnet',request:'/r/request.md',outputDir:'/r'}),/model には sonnet をAgentツールが受ける名前で/);
+ assert.equal(sessionOptions(['claude-subagent',f.repo,'--name','n','--prompt-file','p','--diff-base','main']).model,undefined);
+});
