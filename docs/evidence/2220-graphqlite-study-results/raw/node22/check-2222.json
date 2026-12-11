@@ -1,0 +1,2520 @@
+{
+  "env": {
+    "harnessVersion": 2,
+    "node": "v22.13.0",
+    "sqlite": "3.47.2",
+    "platform": "darwin",
+    "arch": "x64",
+    "osRelease": "25.6.0",
+    "cpu": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+    "startedAt": "2026-12-11T06:29:49.274Z",
+    "files": {
+      "graph-lib.mjs": "ab55bf3ea734e2f3bf1916cf4b5ea40008dfeb1927660419c79b20c1a96762d2",
+      "fixture.mjs": "dfc7f940c675661948220e74e2fe2b48f402dc6eda60a569e26c969da9242f9b",
+      "oracle.mjs": "6cee710d83bf4aaca65ba45d5779cd882fd7d8ac10b5392e0924f8b27f3787f5",
+      "projector.mjs": "e52c2d0eb90ffe6e9a36cec03380bff099141b7f7621adbdd98e82bb4d0d8777",
+      "crash-child.mjs": "e8a72e8401eb030bb192ce8a16882913b9c329c865a694d190d40642d73fe079",
+      "run.mjs": "7270c08d455c2c21fb993568b3e4f3db48ed2522ae0abf0368bf380481e7e56f",
+      "oracle/golden-expected.json": "6ac846ac99080d6dcb42882232c155079fb0413d99ff6bbae61a54f70a8bae8a",
+      "queries/Q1.sql": "0275161bf64a6bea5e174a6e37cdd6eb667899ccf75872f0fe3bd7f2ac88418c",
+      "queries/Q1.cypher": "f3e00ec594b4e0dbfd207e867cbf79aa93c5a2d578875ec7eb26de1067d5a156",
+      "queries/Q2.sql": "841e738ec895d56c23dc180296473c5fde201a33edda598eda2dbe0ca4005a61",
+      "queries/Q2.cypher": "7a7725dde5ec8dc058bb7902ae6f53c09c9dff2bf46f40028eba0109efb284bf",
+      "queries/Q3.sql": "5ea2043165c6454c962b151e02ffac7971fa1e07c5d3442f6b715a83147e9bad",
+      "queries/Q3.cypher": "57c62b9effc203f94ecf84e9a597475151c034da1a3eaf31b729ae1d469c7546",
+      "queries/Q4.sql": "371a3939e322e68fef40a7d71e6e288ddc3fbb899f4a0e45c94c8bbbbe443375",
+      "queries/Q4.cypher": "5992cb55e8346f89b13f3a18fc1641093e55f1ed2a96f24e546df6e4934bbcc2",
+      "queries/Q5.sql": "832a05db49490141c6ff78ba98e1bb5ee600cd9511832ab394e0fcfa48358cfa",
+      "queries/Q5.cypher": "6201a90a71dbdae85f63d838ac36b951ece3cf0faf2cc9448434f5deb9f76d77",
+      "queries/Q6.sql": "6b6c09642162078015c0ca08bb2a442bb81721ee039018530a0d7d9cab64ee10",
+      "queries/Q6.cypher": "9e1068ac1a80b650aadabac3bd3ff4271f022d64053fa89b1731bd9a7766c812",
+      "queries/Q7.sql": "ee94d9a489b995bc51c6e8bdc9030f3bb48dbb5e1973a94276cbb80a4fa5cb67",
+      "queries/Q7.cypher": "1699c82c2d57bda1afb24cb22708fd8fbb05635cc150d9f4a070838aa0456c19",
+      "queries/Q8.sql": "462bea8c4ea3a7768b3af6b4d809cbb0196b049b7657692a6e7748dc355dcc6c",
+      "queries/Q8.cypher": "8ca9bde7c4fae0bcd975a35c36230fffcd8d837440d6a7a5517f46f5c8fd0b21"
+    }
+  },
+  "extension": {
+    "status": "ok",
+    "sha256": "cc4c8e36ee66b4c14edc51442a5ab5063e5abf777284f291bb3081c555ccbfe4",
+    "bytes": 974392,
+    "fileName": "graphqlite.dylib",
+    "pinned": {
+      "version": "v1.0.0",
+      "commit": "6210368cf4b0d02f595b2bbd7d12421a68113c26",
+      "asset": "graphqlite-macos-x86_64.dylib",
+      "sha256": "cc4c8e36ee66b4c14edc51442a5ab5063e5abf777284f291bb3081c555ccbfe4"
+    },
+    "overriddenSha256": false
+  },
+  "work": null,
+  "shape": {
+    "status": "pass"
+  },
+  "fixtures": [
+    {
+      "name": "golden",
+      "seed": null,
+      "records": 66,
+      "links": 78,
+      "sourceDigest": "aec876742d283e0f9d2666e2cb7691590bc1a2817fa6c4b05cd65fceebb0738b",
+      "cases": [
+        {
+          "query": "Q1",
+          "params": {
+            "id": "C1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "C4"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "C3"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "E1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "DC1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "DC2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "R1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "R2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "R4"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "R1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "R8"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "R4"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "A2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "A1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "E4"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "A4"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "N3"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "A3"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "U1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "U2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "U8"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "X1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "X2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "R1"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "R2"
+          },
+          "expectedSource": "hand-written",
+          "oracleVsHand": {
+            "status": "pass"
+          },
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        }
+      ],
+      "checks": {
+        "projection": {
+          "status": "pass"
+        },
+        "uuidRoundTripSource": {
+          "status": "pass"
+        },
+        "planQ5Reverse": {
+          "status": "pass",
+          "plan": [
+            "CO-ROUTINE dn",
+            "SETUP",
+            "SEARCH l USING COVERING INDEX links_by_target (target_id=? AND relation=?)",
+            "RECURSIVE STEP",
+            "SCAN dn",
+            "SEARCH l USING COVERING INDEX links_by_target (target_id=? AND relation=?)",
+            "SCAN dn",
+            "USE TEMP B-TREE FOR DISTINCT"
+          ]
+        },
+        "projectionMatchesSource": {
+          "status": "pass",
+          "graph": {
+            "nodes": 66,
+            "edges": 78,
+            "digest": "aec876742d283e0f9d2666e2cb7691590bc1a2817fa6c4b05cd65fceebb0738b"
+          }
+        },
+        "rebuild": {
+          "status": "pass"
+        },
+        "staleProjectionRefused": {
+          "status": "pass",
+          "opened": "stale"
+        },
+        "transaction": {
+          "status": "pass",
+          "before": 0,
+          "insideTx": 1,
+          "afterRollback": 0,
+          "afterCommit": 1
+        },
+        "crash": {
+          "status": "pass",
+          "points": {
+            "empty:after_nodes": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "missing",
+              "graphMatchesSource": null,
+              "previousGeneration": null,
+              "generation": null,
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db.tmp",
+                "knowledge.db.tmp-journal"
+              ]
+            },
+            "empty:after_edges": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "missing",
+              "graphMatchesSource": null,
+              "previousGeneration": null,
+              "generation": null,
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db.tmp",
+                "knowledge.db.tmp-journal"
+              ]
+            },
+            "empty:before_publish": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "missing",
+              "graphMatchesSource": null,
+              "previousGeneration": null,
+              "generation": null,
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db.tmp"
+              ]
+            },
+            "empty:after_publish": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "ok",
+              "graphMatchesSource": true,
+              "previousGeneration": null,
+              "generation": "818cb9b6-a344-4998-af53-653d0a34d1d1",
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db"
+              ]
+            },
+            "previous:after_nodes": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "ok",
+              "graphMatchesSource": true,
+              "previousGeneration": "f1217a69-9222-400a-b60b-12b600df6cc8",
+              "generation": "f1217a69-9222-400a-b60b-12b600df6cc8",
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db",
+                "knowledge.db.tmp",
+                "knowledge.db.tmp-journal"
+              ]
+            },
+            "previous:after_edges": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "ok",
+              "graphMatchesSource": true,
+              "previousGeneration": "dc0552a9-995e-4832-a9e7-a16c69b93958",
+              "generation": "dc0552a9-995e-4832-a9e7-a16c69b93958",
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db",
+                "knowledge.db.tmp",
+                "knowledge.db.tmp-journal"
+              ]
+            },
+            "previous:before_publish": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "ok",
+              "graphMatchesSource": true,
+              "previousGeneration": "c9da72bc-55d2-4d1d-9fcc-8746ead62ca4",
+              "generation": "c9da72bc-55d2-4d1d-9fcc-8746ead62ca4",
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db",
+                "knowledge.db.tmp"
+              ]
+            },
+            "previous:after_publish": {
+              "status": "pass",
+              "signal": "SIGKILL",
+              "sourceUnchanged": true,
+              "opened": "ok",
+              "graphMatchesSource": true,
+              "previousGeneration": "03e2307b-9462-4f7f-8ece-7a8ddec6aeb0",
+              "generation": "3d6b4730-891c-4e98-8ffe-76d87c07a43a",
+              "generationOk": true,
+              "leftovers": [
+                "knowledge.db"
+              ]
+            }
+          }
+        },
+        "sourceUnchanged": {
+          "status": "pass",
+          "tables": [
+            "links",
+            "links_by_source",
+            "links_by_target",
+            "records",
+            "records_by_research",
+            "sqlite_autoindex_links_1",
+            "sqlite_autoindex_records_1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "generated-seed2222-n1000",
+      "seed": 2222,
+      "records": 980,
+      "links": 1561,
+      "sourceDigest": "7abdd3052b3e68a65e19a294f30fe8984f985305c565abe4a1bc883c24a247b8",
+      "cases": [
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b1"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000112"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000113"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005d"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000bf"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000121"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000122"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000024"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000025"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000044"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000053"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000086"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000087"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000a6"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e8"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000108"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000117"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000011"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000000f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000006"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006c"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000068"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000d7"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cd"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cb"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000005"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000067"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        }
+      ],
+      "checks": {
+        "projection": {
+          "status": "pass"
+        },
+        "uuidRoundTripSource": {
+          "status": "pass"
+        },
+        "projectionMatchesSource": {
+          "status": "pass",
+          "graph": {
+            "nodes": 980,
+            "edges": 1561,
+            "digest": "7abdd3052b3e68a65e19a294f30fe8984f985305c565abe4a1bc883c24a247b8"
+          }
+        },
+        "rebuild": {
+          "status": "pass"
+        },
+        "sourceUnchanged": {
+          "status": "pass",
+          "tables": [
+            "links",
+            "links_by_source",
+            "links_by_target",
+            "records",
+            "records_by_research",
+            "sqlite_autoindex_links_1",
+            "sqlite_autoindex_records_1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "generated-seed2222-n10000",
+      "seed": 2222,
+      "records": 9800,
+      "links": 15333,
+      "sourceDigest": "65869d10f6706fb958acd06fccd01c9cbf9f5d15ceb2be6340cd69f82beb4211",
+      "cases": [
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b1"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000112"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000113"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005d"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000bf"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000121"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000122"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000024"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000025"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000044"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000053"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000086"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000087"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000a6"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e8"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000108"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000117"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000011"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000000f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000006"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006c"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000068"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000d7"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cd"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cb"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000005"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000067"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        }
+      ],
+      "checks": {
+        "projection": {
+          "status": "pass"
+        },
+        "uuidRoundTripSource": {
+          "status": "pass"
+        },
+        "projectionMatchesSource": {
+          "status": "pass",
+          "graph": {
+            "nodes": 9800,
+            "edges": 15333,
+            "digest": "65869d10f6706fb958acd06fccd01c9cbf9f5d15ceb2be6340cd69f82beb4211"
+          }
+        },
+        "rebuild": {
+          "status": "pass"
+        },
+        "sourceUnchanged": {
+          "status": "pass",
+          "tables": [
+            "links",
+            "links_by_source",
+            "links_by_target",
+            "records",
+            "records_by_research",
+            "sqlite_autoindex_links_1",
+            "sqlite_autoindex_records_1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "generated-seed2222-n100000",
+      "seed": 2222,
+      "records": 98000,
+      "links": 153354,
+      "sourceDigest": "d60db71a1d5fd5c9076e28481873b40135b7ba63785ec1779bc65ac463915c6a",
+      "cases": [
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000004f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b1"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000112"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q1",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000113"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005d"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000005e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000bf"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c0"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000121"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q2",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000122"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q3",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q4",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000024"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000025"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000044"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000053"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000086"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000087"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000a6"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000b5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e8"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000e9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000108"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q5",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000117"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000011"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000000f"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000006"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006e"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-00000000006c"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000068"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000d7"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cd"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q6",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000cb"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000005"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-000000000067"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q7",
+          "params": {
+            "id": "01936a00-0000-7000-8000-0000000000c9"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000001"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-000000000063"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        },
+        {
+          "query": "Q8",
+          "params": {
+            "rid": "01936a00-0000-7000-8000-0000000000c5"
+          },
+          "expectedSource": "oracle.mjs",
+          "cte": {
+            "status": "pass"
+          },
+          "cypher": {
+            "status": "pass"
+          }
+        }
+      ],
+      "checks": {
+        "projection": {
+          "status": "pass"
+        },
+        "uuidRoundTripSource": {
+          "status": "pass"
+        },
+        "projectionMatchesSource": {
+          "status": "pass",
+          "graph": {
+            "nodes": 98000,
+            "edges": 153354,
+            "digest": "d60db71a1d5fd5c9076e28481873b40135b7ba63785ec1779bc65ac463915c6a"
+          }
+        },
+        "rebuild": {
+          "status": "pass"
+        },
+        "sourceUnchanged": {
+          "status": "pass",
+          "tables": [
+            "links",
+            "links_by_source",
+            "links_by_target",
+            "records",
+            "records_by_research",
+            "sqlite_autoindex_links_1",
+            "sqlite_autoindex_records_1"
+          ]
+        }
+      }
+    }
+  ],
+  "summary": {
+    "counts": {
+      "pass": 370,
+      "fail": 0,
+      "error": 0,
+      "not_run": 0
+    },
+    "verdict": "pass"
+  }
+}
