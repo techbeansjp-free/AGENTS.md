@@ -1,0 +1,152 @@
+/** Wait loops that never end (#2246). Agents waited for a background run with `until ! pgrep -f "npm run quality";
+ * do sleep 5; done` and similar loops started with run_in_background; nothing bounded them, and Claude Code does not
+ * stop a subagent's background shells when the subagent ends, so they ran for days. A Bash command run by Claude Code
+ * keeps its text in the argv of the shell that runs it, so `pgrep -f <pattern>` with a pattern found in the command also
+ * finds that shell (Linux) or the other shells waiting the same way and other sessions' commands (macOS pgrep leaves out
+ * only its own ancestors): the loop never sees the process gone.
+ * This reads the command statically (the lexer of src/bash-writes.mjs; nothing is run) and gives advice only: the call
+ * is never refused or asked (edit-context's PreToolUse hook adds the text as additionalContext; it reaches the model
+ * with the call's result, also of a run_in_background call, which returns at once). ASC_WAIT_GUIDANCE=0 turns it off.
+ * Bounded (not advised): for/select loops, a timeout wrapper around the shell that runs the loop, a loop that compares
+ * a counter or the clock (an increment, $((…)), let, expr or `date +%s` together with -lt/-le/-gt/-ge or (( < )) ),
+ * and $SECONDS. Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
+ * loop runs for days. */
+import {lex} from './bash-writes.mjs';
+import {switchedOff} from './external-change-guard.mjs';
+
+const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
+const KEYWORDS=new Set(['then','else','elif','if','fi','!','{','}','time','esac']);
+const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin','doas','env']);
+const SHELL=/^(?:ba|z|da|k)?sh$/;
+const HINT=/\b(?:until|while|pgrep|pkill)\b/;
+const base=v=>v.split('/').at(-1);
+// Options of pgrep/pkill that take a value (procps and BSD): the value is not the pattern.
+const VALUE_OPTION=/^-[ugGPstUFJcM]$|^--(?:signal|euid|uid|group|parent|session|terminal|pidfile|ns|nslist|runstates|cgroup)$/;
+
+// The command words after variable assignments and wrappers; timeout/gtimeout are reported (they bound what they run).
+function unwrap(words){
+ let k=0,timeout=false;
+ for(;;){
+  while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
+  const w=words[k];
+  if(w===undefined)return {words:[],timeout};
+  const n=base(w);
+  if(n==='timeout'||n==='gtimeout'){
+   k++;while(words[k]?.startsWith('-')){if(/^-[sk]$|^--(?:signal|kill-after)$/.test(words[k]))k++;k++;}
+   if(/^\d/.test(words[k]??''))timeout=true;
+   k++;continue;
+  }
+  if(!WRAPPERS.has(n))return {words:words.slice(k),timeout};
+  k++;while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||n==='env'&&/^[A-Za-z_]\w*=/.test(words[k])))k++;
+ }
+}
+// The pattern of `pgrep -f`/`pkill -f` (the first operand), or null without -f.
+function fullPattern(words){
+ let full=false;
+ for(let k=1;k<words.length;k++){
+  const w=words[k];
+  if(w==='--')return full?words[k+1]??null:null;
+  if(w==='--full'){full=true;continue;}
+  if(VALUE_OPTION.test(w)){k++;continue;}
+  if(/^-[A-Za-z]+$/.test(w)){if(w.includes('f'))full=true;continue;}
+  if(/^-\w+$/.test(w)||w.startsWith('--'))continue;
+  return full?w:null;
+ }
+ return null;
+}
+// Whether the pattern (an extended regular expression) matches the text; an expression JavaScript cannot read is
+// compared as plain text.
+function matches(pattern,text){
+ try{return new RegExp(pattern).test(text);}catch{return text.includes(pattern);}
+}
+const BOUND_STEP=/\+\+|\+=|-=|\$\(\(|\blet\b|\bexpr\b|date\s+\+%s/;
+const BOUND_TEST=/-(?:lt|le|gt|ge)\b|\(\([^)]*[<>]/;
+const boundedText=s=>/\$\{?SECONDS\b/.test(s)||BOUND_STEP.test(s)&&BOUND_TEST.test(s);
+
+/** The wait-loop findings of a Bash command: {self: [pattern of a pgrep -f in a loop or a pkill -f that matches the
+ * command], kill: [the same for pkill], unbounded: boolean, never: boolean (a loop condition greps /dev/null)}. whole is
+ * the text of the outermost command (the argv of the shell that runs it); looped: the command runs inside a loop. */
+export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,looped=false}={}){
+ const f={self:[],kill:[],unbounded:false,never:false};
+ if(typeof command!=='string'||depth>3||!HINT.test(command))return f;
+ let toks;try{toks=lex(command);}catch{return f;}
+ const loops=[],stack=[],cmds=[];let atCmd=true,cur=null;
+ for(let k=0;k<toks.length;k++){
+  const t=toks[k];
+  if(t.t==='op'){if(SEP.has(t.v)){atCmd=true;cur=null;}continue;}
+  if(t.t==='redir'){
+   if(t.v==='<<'||t.v==='<<-')cur?.redirs.push({op:t.v,heredoc:t.heredoc??''});
+   else if(toks[k+1]?.t==='w'){cur?.redirs.push({op:t.v,target:toks[k+1].v});k++;}
+   continue;
+  }
+  if(atCmd){
+   if(t.v==='while'||t.v==='until'){stack.push({kind:t.v,start:k,doAt:-1});continue;}
+   if(t.v==='for'||t.v==='select'){stack.push({kind:'for',start:k,doAt:-1});atCmd=false;continue;}
+   if(t.v==='do'){const top=stack.at(-1);if(top&&top.doAt<0)top.doAt=k;continue;}
+   if(t.v==='done'){const top=stack.pop();if(top){top.end=k;loops.push(top);}atCmd=false;continue;}
+   if(KEYWORDS.has(t.v)||!cur&&/^[A-Za-z_]\w*=/.test(t.v))continue;
+   cur={at:k,words:[t.v],redirs:[]};cmds.push(cur);atCmd=false;continue;
+  }
+  cur?.words.push(t.v);
+ }
+ // A loop left open (no done) still waits: it ends at the end of the command.
+ for(const l of stack){l.end=toks.length;loops.push(l);}
+ const inLoop=(c,from=l=>l.start,to=l=>l.end)=>looped||loops.some(l=>c.at>from(l)&&c.at<to(l));
+ // A command substitution in a loop (`while [ -n "$(pgrep -f x)" ]`) runs in the loop too.
+ for(const l of loops)for(const t of toks.slice(l.start,l.end))for(const code of t.subs??[]){
+  const g=waitLoopFindings(code,{depth:depth+1,bounded:true,whole,looped:true});f.self.push(...g.self);f.kill.push(...g.kill);
+ }
+ for(const c of cmds){
+  const {words,timeout}=unwrap(c.words);
+  const n=words.length?base(words[0]):'';
+  if(n==='pgrep'||n==='pkill'){
+   const p=fullPattern(words);
+   if(p!==null&&p!==''&&matches(p,whole)&&(n==='pkill'||inLoop(c)))f[n==='pkill'?'kill':'self'].push(p);
+  }
+  if(/^(?:e|f)?grep$|^rg$/.test(n)&&inLoop(c,l=>l.start,l=>l.doAt<0?l.end:l.doAt)
+   &&(words.slice(1).includes('/dev/null')||c.redirs.some(r=>r.op==='<'&&r.target==='/dev/null')))f.never=true;
+  // The code a shell runs (sh -c, eval, a shell reading a here-document) is read the same way; a timeout around it bounds it.
+  const inner=[];
+  if(SHELL.test(n)){
+   const i=words.findIndex((v,j)=>j>0&&/^-[a-z]*c[a-z]*$/.test(v));
+   if(i>0&&words[i+1]!==undefined)inner.push(words[i+1]);
+   else if(!words.slice(1).some(v=>!v.startsWith('-')))for(const r of c.redirs)if(r.heredoc!==undefined)inner.push(r.heredoc);
+  }
+  if(n==='eval')inner.push(words.slice(1).join(' '));
+  for(const code of inner){
+   const g=waitLoopFindings(code,{depth:depth+1,bounded:bounded||timeout,whole,looped});
+   f.self.push(...g.self);f.kill.push(...g.kill);f.unbounded||=g.unbounded;f.never||=g.never;
+  }
+ }
+ if(!bounded)for(const l of loops){
+  if(l.kind==='for')continue;
+  const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
+  const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
+  if(sleeps&&!boundedText(text))f.unbounded=true;
+ }
+ return f;
+}
+
+const FIX='待つ対象そのもの（例：`npm run quality`）を`run_in_background`で起動して完了の通知を待つか、起動した処理のPIDを`wait <PID>`・`kill -0 <PID>`で待つ。ループには上限を付ける（例：`for i in $(seq 1 120); do <条件> && break; sleep 5; done`）。';
+const STOP='背景で起動したshellは、Claude Codeではサブエージェントが終わっても止まらない。既に起動していて終わらないと分かったら、その場で止める（Claude CodeではTaskStop等。名前による一括停止はしない）。';
+const SUBAGENT_NOTE='ASCの案内：サブエージェントが`run_in_background`で起動したshellは、サブエージェントが報告を返して終わっても止まらない。報告を返す前に、自分が背景で起動したshellが終わったかを確かめ、残っていれば止める（Claude CodeではTaskStop等）。このサブエージェントで1回だけ示す。';
+/** The advice for one Bash call (edit-context's operation guidance), or ''. options.env (ASC_WAIT_GUIDANCE=0 turns it off),
+ * options.once (once per session or subagent, for the subagent note). */
+export function waitLoopGuidance(input,options={}){
+ if(input?.tool_name!=='Bash')return '';
+ if(switchedOff((options.env??process.env).ASC_WAIT_GUIDANCE))return '';
+ const t=input.tool_input??{},command=t.command;
+ if(typeof command!=='string')return '';
+ const f=waitLoopFindings(command);
+ const why=[
+  ...[...new Set(f.self)].map(p=>`\`pgrep -f\`の型（\`${p}\`）が、この命令を実行するshell自身の命令行（Linux）や、同じように待つ別のshell・別のsessionの命令にも一致するので、ループが終わらない`),
+  ...[...new Set(f.kill)].map(p=>`\`pkill -f\`の型（\`${p}\`）が、この命令を実行するshellや別のsessionの同じ命令にも一致し、それらも止める`),
+  ...(f.never?['ループの条件が`/dev/null`を読む`grep`で、成立しない']:[]),
+  ...(f.unbounded?['`until`/`while`のループが`sleep`で待ち、回数・時間の上限が無い（条件が成立しなければ止まらない）']:[]),
+ ];
+ const parts=[];
+ if(why.length)parts.push(`ASCの案内（終わらない待機の恐れ。命令は止めていない）：${why.join('。')}。${FIX}${STOP}`);
+ const sub=typeof input.agent_id==='string'&&input.agent_id&&t.run_in_background===true;
+ if(sub&&(options.once?.('background-shell')??true))parts.push(SUBAGENT_NOTE);
+ return parts.join('\n');
+}
