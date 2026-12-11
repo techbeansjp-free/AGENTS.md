@@ -627,7 +627,7 @@ function withAuthorizationRemediation(state){
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
 // #2179 (v0.5.390): in 12/12 trials the parent fixed some findings after a review with High/Medium and never ran the
-// re-check; 4 discarded the CLI output (>/dev/null) and all read the result through `cat result.txt`, whose verdict line
+// re-check; 4 discarded the CLI output (redirected to the null device) and all read the result through `cat result.txt`, whose verdict line
 // is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
 // 「重要度別の是正と再レビュー」 and the exact next command. It is ASC's line, labelled so; the hash covers it.
 export function remediationNote(state,cli=ascCli()){
