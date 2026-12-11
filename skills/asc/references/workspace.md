@@ -7,3 +7,18 @@
 既存worktreeを再開するときは、名前だけを理由に拒否・自動改名しない。複数Issueの作業はそれぞれのrepo・Issue・branch・baseを照合する。Issue番号がない場合はPR番号や日付を代用せず、プロジェクトのIssueなし作業規約を確認し、未定義なら命名に必要な情報だけ確認する（Issueの無いASCの更新は、[配布版の更新の手順](asc-update.md)の名前を使い、確認しない）。Git未管理の作業にIssue作成やGit導入を強制しない。
 
 ASCの設置場所と作業対象は別に扱う。Git未管理の統合ディレクトリに複数repoがある場合、共通ルールと各repo固有ルールを確認し、対象ごとの許可範囲・作業場所・変更・検証結果を分離する。共通ルールから別repoへの変更許可を推定しない。repoをまたぐ変更は必要な統合テストも実施し、子repoを親の単一commitとして扱わない。未管理ファイルは勝手に追加・削除しない。
+
+## Codexのsandboxの中で作業する
+
+Codexの`workspace-write`のsandboxでは、書込みを許した領域の中でも`.git`が読み取り専用になり、Agentは`worktree-create`もcommitもできない（commitは`.git/worktrees/<name>/index.lock`を作れずに失敗する）。Agentに作業場所の作成とcommitまで任せる場合は、利用者がCodexをrepository rootで起動し、`writable_roots`にGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`）だけを加える。広がる権限はこの`.git`だけである。
+
+```sh
+codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<git-common-dir>"]'
+```
+
+- worktreeの中で起動したCodexは、加えてもcommitできない（そのworktreeの管理領域が読取り専用のまま）。repository rootで起動したCodexから、worktreeの中でcommitする。
+- 加えると、Agentはこのcloneのrefs・hooks・config・すべてのworktreeとbranchの管理情報も書き換えられる。加えるかは利用者が決め、Agentは自分のsandboxを広げない。加えない場合、作業場所の作成とcommitは利用者がsandboxの外で行う。
+- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの設定の行を実際のpathで示す。`.git`を書けずに止まった場合は、そのmessageが同じ値を示す。
+- 独立レビューの`host-session`はsandboxの中では完了しない。親のCodexが承認を求められる場合は、同じコマンドだけを実行ごとの承認でsandboxの外で実行する（[原因が`host-sandbox`の行](host-session-details.md#経路が使えないときに利用者がすること)）。
+
+macOS・codex-cli 0.171.0で実測した（`codex sandbox`。LinuxとWindowsは未確認）。詳細は[v0.5利用手順](../../../v05/USAGE.md#codexのsandboxで作業場所を作る)にある。

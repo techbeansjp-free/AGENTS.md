@@ -145,11 +145,20 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  // #2179: one JSON line of what the model acts on; start's own echo and package fields are left out (start prints them).
  const raw=execFileSync(process.execPath,[cli,'worktree-create',f.source,'45','fix','one-line',head],{encoding:'utf8'});
  assert.equal(raw.trimEnd().split('\n').length,1);const one=JSON.parse(raw);
- for(const k of ['issue','slug','indexStat'])assert.equal(one[k],undefined,k);
+ for(const k of ['issue','slug','indexStat','repositoryRoot','gitCommonDir'])assert.equal(one[k],undefined,k);
  for(const k of ['schema','repo','head','execution','snapshot','providerLaunch','skill','obligations','verified'])assert.equal(one.start[k],undefined,`start.${k}`);
  const c=one.start.context;assert.equal('paths' in c,false,'no empty paths');assert(c.references.length>0&&/does not grant permissions/.test(c.authority),'the authority line with the selected rules');
  assert.equal('authority' in createdView({repo:'/r',branch:'b',base:'x'},{context:{references:[],digest:'d',notices:[]}},null).start.context,false,'no authority without a selected rule');
  const failed=createdView({repo:'/r',branch:'b',base:'x'},{error:'boom'},null);assert.deepEqual(failed.start,{error:'boom'});assert.match(failed.notice,/startは失敗した/);assert.doesNotMatch(failed.notice,/startは実行済み/);assert.equal('next' in failed,false);
+ // #2254: under a parent Codex sandbox (CODEX_SANDBOX) the output says how the user lets the Agent commit in the worktree.
+ const made={repo:'/r/.worktrees/w',branch:'b',base:'x',repositoryRoot:'/r',gitCommonDir:'/r/.git'},begun={context:{references:[],digest:'d',notices:[]}};
+ const inCodex=createdView(made,begun,null,{CODEX_SANDBOX:'seatbelt'});
+ assert.match(inCodex.codexSandbox,/codex -C \/r --sandbox workspace-write -c 'sandbox_workspace_write\.writable_roots=\["\/r\/\.git"\]'/);
+ assert.match(inCodex.codexSandbox,/worktreeの中で起動したCodexはcommitできない/);assert.match(inCodex.codexSandbox,/加えるかは利用者が決め、Agentは自分のsandboxを広げない/);
+ assert.match(inCodex.codexSandbox,/実行ごとに利用者の承認を得てsandboxの外で実行する/);assert.match(inCodex.codexSandbox,/references\/workspace\.md/);
+ for(const k of ['repositoryRoot','gitCommonDir'])assert.equal(k in inCodex,false,k);
+ assert.equal('codexSandbox' in createdView(made,begun,null,{}),false,'nothing is added outside a Codex sandbox');
+ assert.match(createdView({...made,repositoryRoot:'C:\\r',gitCommonDir:'C:\\r\\.git'},begun,null,{CODEX_SANDBOX:'1'}).codexSandbox,/writable_roots=\["C:\\\\r\\\\\.git"\]/,'Windows paths stay valid TOML');
  assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);

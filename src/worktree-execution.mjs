@@ -144,8 +144,24 @@ export const CREATED_START_FAILED='作成済み。repoで作業し（branchを�
 // #2179 (C4): in a Host whose hook gives the sections (guidance.delivery) the path of the reference is given from the package
 // root (the CLI's bin/ is beside it; CREATED_NOTICE says so), not as an absolute path.
 const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.url));const r=path.relative(root,file);return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r.split(path.sep).join('/'):file;};
-export function createdView(created,start,next){
- const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,...where}=created;delete where.issue;delete where.slug;delete where.mode;
+/**
+ * #2254 (owner decision): how a Codex user lets the Agent commit in a worktree created inside a workspace-write sandbox.
+ * Codex keeps every .git inside its writable roots read-only, and the admin directory of the worktree it was started in
+ * stays read-only even with the common directory added; started at the repository root with only the common directory
+ * in writable_roots, git commit in the new worktree succeeded (measured on macOS, codex-cli 0.171.0, codex sandbox).
+ */
+export function codexSandboxCommitNotice(root,common){
+ // JSON string escapes are valid TOML basic-string escapes (as in gitMetadataNotWritableMessage).
+ return `Codexのsandbox（CODEX_SANDBOX）の中で作成した。このworktreeでcommitするには、利用者がCodexをrepository rootで起動し、writable_rootsにGitの共通の管理領域だけを加える：`+
+  `codex -C ${shellArg(root)} --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=${JSON.stringify([common])}'`+
+  `（config.tomlなら[sandbox_workspace_write]にwritable_roots = ${JSON.stringify([common])}）。worktreeの中で起動したCodexはcommitできない（そのworktreeの管理領域が読取り専用のまま）。`+
+  '加えると、Agentはこのcloneのrefs・hooks・config・すべてのworktreeとbranchの管理情報を書き換えられる。加えるかは利用者が決め、Agentは自分のsandboxを広げない。加えない場合のcommitは利用者がsandboxの外で行う。'+
+  `独立レビューのhost-sessionは、実行ごとに利用者の承認を得てsandboxの外で実行する（${skillFile('skills/asc/references/workspace.md')}）。`;
+}
+
+// #2254: under a parent Codex sandbox (CODEX_SANDBOX) the output also says how the user lets the Agent commit there.
+export function createdView(created,start,next,environment=process.env){
+ const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,repositoryRoot,gitCommonDir,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;
  const view=start?.error?{error:start.error}:{
   // The delivery line is in the notice (CREATED_NOTICE); path and sections stay for a Host without the hook.
@@ -158,5 +174,7 @@ export function createdView(created,start,next){
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
   ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile&&worktreesExclude!=='added'?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
-  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,...(next?{next}:{}),start:view};
+  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,
+  ...(environment.CODEX_SANDBOX&&repositoryRoot&&gitCommonDir?{codexSandbox:codexSandboxCommitNotice(repositoryRoot,gitCommonDir)}:{}),
+  ...(next?{next}:{}),start:view};
 }

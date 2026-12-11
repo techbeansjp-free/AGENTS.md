@@ -478,5 +478,6 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  }
  git(destination,'read-tree',head);
  const indexStat=refreshIndexStat(destination);
- return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude};
+ // #2254: the repository root and the Git common directory, for the commit guidance under a parent Codex sandbox (createdView).
+ return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude,repositoryRoot:origin,gitCommonDir:common};
 }
