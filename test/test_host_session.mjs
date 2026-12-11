@@ -805,7 +805,7 @@ for(const [mode,setup,cause] of [
  ['an unfinished run',(f,p)=>subagentRecord(f,p,{finished:false}),'subagent-record'],
  ['no final response',(f,p)=>subagentRecord(f,p,{stop:'tool_use'}),'subagent-record'],
  ['a session outside the checked root',(f,p)=>subagentRecord(f,p,{cwd:f.target}),'subagent-record'],
- ['a changed HEAD',(f,p)=>{git(f.target,'commit','--allow-empty','-m','later');return subagentRecord(f,p);},'target-changed'],
+ ['a changed HEAD',(f,p)=>{git(f.target,'commit','--allow-empty','-m','later');return subagentRecord(f,p,{text:'M1.\nASC-REVIEW high=0 medium=1 low=0'});},'target-changed'],
  ['a changed diff',(f,p)=>{fs.writeFileSync(path.join(f.target,'new file.txt'),'CHANGED');return subagentRecord(f,p);},'target-changed'],
  ['a user definition added after preparing',(f,p)=>{fs.mkdirSync(path.join(f.configDirectory,'agents'));fs.writeFileSync(path.join(f.configDirectory,'agents','r.md'),'---\nname: asc-independent-reviewer\n---\n');return subagentRecord(f,p);},'review-agent-definition'],
 ])test(`claude-subagent --complete: ${mode} is failed, never completed`,async t=>{
@@ -819,6 +819,8 @@ for(const [mode,setup,cause] of [
  if(mode==='no Read of the request')assert(done.error.includes(`did not read this request.md (no Read of ${prepared.request} exactly`),done.error);
  // #2179: a fix committed before --complete fails this output; the action says to prepare anew, not to re-check from it.
  if(mode==='a changed HEAD')assert(/--previous-reviewにも使えない/.test(done.failure.action)&&/是正の編集の前に--complete/.test(done.failure.action),done.failure.action);
+ // #2179: a failed run cannot be continued with --previous-review, so its result carries no re-check line.
+ if(mode==='a changed HEAD')assert.equal(fs.readFileSync(path.join(f.options.outputDir,'result.txt'),'utf8'),'M1.\nASC-REVIEW high=0 medium=1 low=0\n');
 });
 
 // #2179: a parent run with --no-session-persistence leaves the subagent's meta.json without its transcript (a moved or
@@ -971,6 +973,36 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert.equal(fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8'),'L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n\n','unchanged');
  const fenced=await f.review('H1\n```\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
  assert.deepEqual(fenced.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(fenced.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```\nASC-REVIEW/);
+});
+// #2179 review of this change: the other routes, the last round, a split first review, a long name, and a Reviewer line
+// that starts like ASC's line (only ASC's own line before the verdict is left out of the next request).
+test('claude/codex: the re-check line per route and round; a Reviewer line like it is still sent to the re-check',async t=>{
+ const mark='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
+ const noteOf=dir=>{const lines=fs.readFileSync(path.join(dir,'result.txt'),'utf8').trimEnd().split('\n');assert.match(lines.at(-1),/^ASC-REVIEW /);return lines.at(-2);};
+ const c=recheckFixture(t,'codex');
+ const codex=await c.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:c.branch});
+ const codexNote=noteOf(codex.outputDir);
+ assert(codexNote.startsWith(mark)&&codexNote.includes(` host-session codex ${shellArg(c.target)} `)&&codexNote.includes(" --model test-model ")&&codexNote.includes(`&& cat ${fs.realpathSync(codex.outputDir)}-recheck1/result.txt`),codexNote);
+ // A Reviewer line that starts with ASC's label (here, a finding about this very line) is a finding, not ASC's line.
+ const f=recheckFixture(t);
+ const own=`${mark}の文が長い（Reviewerの指摘）。`;
+ const first=await f.review(`${own}\nM1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n`,{diffBase:f.branch});
+ f.commit('marker.txt','FIX 1\n');
+ const second=await f.review('M1 still.\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[first.outputDir]});
+ assert(second.sent.includes(own)&&second.sent.includes('M1 rounding.')&&!second.sent.includes('1回だけ再確認をする'),'Only ASC\'s own line is left out');
+ f.commit('marker.txt','FIX 2\n');
+ const third=await f.review('M1 still.\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[second.outputDir]});
+ assert.equal(third.status.review.round,2);
+ assert.equal(noteOf(third.outputDir),`${mark}2回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`);
+ assert.equal(third.status.review.resultSha256,sha(fs.readFileSync(path.join(third.outputDir,'result.txt'))));
+ // A first review split with --diff-path names the other parts; a long name is cut to pass the 200-character limit.
+ const g=recheckFixture(t);g.commit('a.txt','A\n');g.commit('b.txt','B\n');
+ const long='長'.repeat(200);
+ const split=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch,diffPaths:['a.txt'],name:long});
+ const splitNote=noteOf(split.outputDir);
+ assert(splitNote.endsWith('（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）'),splitNote);
+ const printed=/--name '([^']+)'/.exec(splitNote)[1];
+ assert(printed.length<=200&&printed.endsWith(' 再確認1')&&printed.startsWith('長長'),printed);
 });
 test('claude: --previous-review sends the previous findings, the fix diff since its HEAD and the limited scope, once per round',async t=>{
  const f=recheckFixture(t);
@@ -1156,6 +1188,9 @@ test('claude-subagent: a re-check is prepared with the previous findings and --c
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.deepEqual(done.review.verdict,{high:0,medium:1,low:0});
  assert.equal(done.review.resultSha256,sha(fs.readFileSync(path.join(f.options.outputDir,'result.txt'))));
+ // #2179: route 2 prints its own re-check command: no --model, no cat (the parent starts the subagent), the same request file.
+ const noteLine=fs.readFileSync(path.join(f.options.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+ assert(noteLine.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&noteLine.includes(' host-session claude-subagent ')&&noteLine.includes(` --prompt-file ${shellArg(path.resolve(f.options.promptFile))} `)&&!noteLine.includes('--model')&&!noteLine.includes('&& cat'),noteLine);
  fs.writeFileSync(path.join(f.target,'marker.txt'),'FIXED\n');git(f.target,'commit','-am','fix');
  const again=await runHostSession({...f.options,diffBase:undefined,previousReviews:[f.options.outputDir],outputDir:f.options.outputDir+'-recheck'});
  assert.equal(again.status,'prepared',again.error);assert.equal(again.review.round,1);
