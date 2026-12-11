@@ -65,5 +65,9 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
 // #2247 review L2: only the part from the findings heading goes to a re-check, unless a finding was written before it.
 test('findingsPart: from the findings heading; the whole result without it or with a finding before it',()=>{
  assert.equal(findingsPart('Summary: Medium 1 is below.\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0'),'## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0');
- for(const text of ['no heading\nASC-REVIEW high=0 medium=0 low=0','- **High 1**: x\n## ASC findings\n- M1','### [Medium] 2. y\n## ASC findings\n- L1','1. High: z\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
+ for(const text of ['no heading\nASC-REVIEW high=0 medium=0 low=0','- **High 1**: x\n## ASC findings\n- M1','### [Medium] 2. y\n## ASC findings\n- L1','1. High: z\n## ASC findings\n',
+  // #2247 re-check 1 Low: a finding only in a table row before the heading (a High there must not be dropped).
+  '| # | Severity | Finding |\n|---|---|---|\n| H1 | High | x |\n## ASC findings\n- L1','| M1 | **Medium** | y |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
+ // A table of confirmed points without a High or Medium cell is still left out.
+ assert.equal(findingsPart('| Point | Result |\n|---|---|\n| rounding | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
 });
