@@ -46,8 +46,51 @@ export function commandWords(words){
  }
 }
 
+// #2186 R5 (owner, 2026-12-08): an operation whose endpoint is explicitly a loopback host (localhost, 127.0.0.1, ::1)
+// changes nothing outside the machine (LocalStack, a local registry, kind via its server URL, Verdaccio), so it is not asked.
+// Only an explicit endpoint counts: a context name (kind-*), a tag (:dev), `gh run rerun` and a variable ($URL) stay asked.
+const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
+export function loopbackEndpoint(v){
+ if(typeof v!=='string'||!v||/[$`]/.test(v))return false;
+ if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)){try{return LOOPBACK_HOST.test(new URL(v).hostname);}catch{return false;}}
+ // host[:port][/path] (a registry in an image reference, a server without a scheme).
+ const host=v.startsWith('[')?v.slice(0,v.indexOf(']')+1):v.split(/[/:]/)[0];
+ return host.length>0&&LOOPBACK_HOST.test(host)&&(v.length===host.length||/^[:/]/.test(v.slice(host.length)));
+}
+// The values of an option (--opt v, --opt=v; short is the one-letter form).
+function optionValues(ws,long,short){
+ const out=[];
+ for(let i=0;i<ws.length;i++){
+  if(ws[i]===long||short&&ws[i]===short){if(ws[i+1]!==undefined)out.push(ws[++i]);}
+  else if(ws[i].startsWith(long+'='))out.push(ws[i].slice(long.length+1));
+ }
+ return out;
+}
+const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
+// An image reference names a registry only before a '/' (docker reads `localhost:dev` as the image localhost, tag dev, on Docker Hub).
+const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(v);
+// Whether the endpoint the operation changes is given and is loopback, by tool.
+function loopbackOperation(n,rest){
+ if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
+ if(n==='kubectl'||n==='oc')return allLoopback(optionValues(rest,'--server','-s'));
+ if(n==='helm')return allLoopback(optionValues(rest,'--kube-apiserver'));
+ if(['npm','pnpm','yarn','bun'].includes(n))return allLoopback(optionValues(rest,'--registry'));
+ if(n==='docker'||n==='podman'){
+  const pos=positionals(rest);
+  // docker push <image>, docker image push <image>; with --push (buildx build), every tag.
+  if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2,pos[0]==='push'?2:3),loopbackImage);
+  return allLoopback(optionValues(rest,'--tag','-t'),loopbackImage);
+ }
+ return false;
+}
+
 /** The listed operation of one command (its words after wrappers), or null. */
 export function externalOperation(cw){
+ const op=listedOperation(cw);
+ if(!op)return null;
+ try{return loopbackOperation(base(cw[0]),cw.slice(1))?null:op;}catch{return op;}
+}
+function listedOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.

@@ -16,7 +16,7 @@ const pass='Tr0ub4dor-3';
 
 test('each kind is detected and named, never echoed',()=>{
  const cases=[[gh,'GitHubのtoken'],[`export AWS_ACCESS_KEY_ID=${aws}`,'AWSのアクセスキー'],[`${key}\nb3Blbn`,'秘密鍵'],[slack,'Slackのtoken'],
-  [`https://admin:${pass}@staging.example.test/`,'URL内の認証情報'],['Authorization: Basic dXNlcjpwYXNzd29yZA==','Authorizationの値'],[`DB_PASSWORD=${pass}`,'パスワード等の代入'],[`{"api_key": "${pass}"}`,'パスワード等の代入']];
+  [`https://admin:${pass}@staging.corp.internal/`,'URL内の認証情報'],['Authorization: Basic dXNlcjpwYXNzd29yZA==','Authorizationの値'],[`DB_PASSWORD=${pass}`,'パスワード等の代入'],[`{"api_key": "${pass}"}`,'パスワード等の代入']];
  for(const [text,kind] of cases)assert.ok(detectSecrets(`これを使って ${text}`).includes(kind),kind);
 });
 
@@ -68,10 +68,25 @@ test('pasted code reading another value (a member path or a call) is not an assi
  const jwt=['ey','JhbGciOiJIUzI1NiJ9','.ey','JzdWIiOiIxMjM0In0','.SflKxwRJSMeKKF2QT4fwpM'].join('');
  for(const text of [`token=${jwt}`,'password = hashedPassword',`DB_PASSWORD=${pass}`,'password=Summer.2024','password=Hello.Monkey','password=Hello.getKey()','password=sea.Summer(2024)','password=hello.monkey','password=sea.monkey','password=pa$$word()','password=pa$$.monkey','password=Hello.Monkey.key','password=hello.World.token','password=love(Kitty)','password=f(Hunter2)','password=summer2024()','password=_Summer(abc)','password=Summer(2024)','password=Xk9(q!Lm#2','password=Correct.Horse.Battery','password=Pa$$.word','token=ya29.a0AfH6SMBxyz'])assert.deepEqual(detectSecrets(text),['パスワード等の代入'],text);
  // The member-path exception is the assignment kind's only: a URL password with a dot is still found.
- assert.deepEqual(detectSecrets(`https://admin:pass.word@db.example.test/`),['URL内の認証情報']);
+ assert.deepEqual(detectSecrets(`https://admin:pass.word@db.corp.internal/`),['URL内の認証情報']);
 });
 
 test('the block reason says only this send was cancelled, the session goes on, and how to turn the guard off for oneself',()=>{
  const reason=blockReason(['パスワード等の代入']);
  assert.match(reason,/この送信だけを取り消した/);assert.match(reason,/sessionは続いている/);assert.match(reason,/ASC_SECRET_GUARD=0/);
+});
+
+test('#2186 R6: the generic kinds skip short values, known test values and the credentials of a loopback or reserved example host',()=>{
+ // Not detected: the owner's decision (2026-12-08) accepts that a weak real password of these shapes slips through.
+ for(const text of ['password=test1234','DB_PASSWORD=changeme','api_key=dummy-api-key-value','token: "sample_token_value"','password=Passw0rd','secret=placeholder','password=hunter2',
+  'Authorization: Bearer test-token-value','Authorization: Basic dummy_basic_value',
+  `postgres://app:${pass}@localhost:5432/db`,`redis://u:${pass}@127.0.0.1:6379`,`http://u:${pass}@[::1]:8080/`,`https://admin:${pass}@api.example.com/`,`https://admin:${pass}@db.example.test/`,`mysql://root:${pass}@myapp.localhost/x`])
+  assert.deepEqual(detectSecrets(text),[],text);
+ // Still detected: a real-looking value, a non-reserved host, a host that only starts or ends like a reserved one.
+ const cases=[[`password=${pass}`,'パスワード等の代入'],['password=attestation-Xk9q2',  'パスワード等の代入'],['api_key=Latest9Zq7Rw','パスワード等の代入'],
+  [`postgres://app:${pass}@db.corp.internal:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@localhost.evil.io/`,'URL内の認証情報'],[`https://admin:${pass}@example.com.evil.io/`,'URL内の認証情報'],
+  ['Authorization: Bearer Zq9xK2mWvT7pL4','Authorizationの値']];
+ for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
+ // The strong signatures stay blocked even with a test word or a local host around them.
+ for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);
 });

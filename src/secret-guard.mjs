@@ -12,6 +12,16 @@ import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 const MAX_INPUT=4*1024*1024;
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
+// #2186 R6 (owner, 2026-12-08): the generic kinds (an assignment, a URL's credentials, an Authorization value) skip what is
+// not a usable secret in practice, while the strong signatures above them (a private key, AKIA/ASIA, ghp_/github_pat_, xox,
+// sk-) stay blocked whatever the value: a value shorter than 8 characters, a known test value (test, dummy, sample,
+// changeme... alone, with digits, or as a separated part of the value) and the credentials of a URL whose host is loopback or a
+// reserved example/test name (RFC 2606, 6761). Not entropy: the owner accepted that a weak real password such as test1234 or
+// a password on a local database slips through.
+const MIN_VALUE=8;
+const TEST_WORD='test|dummy|sample|example|changeme|change_me|placeholder|fake|mock|redacted|foo|foobar|hoge|fuga|password|passw0rd|secret|pass|admin|root|letmein|qwerty';
+const TEST_VALUE=new RegExp(`^(?:${TEST_WORD})[-_.]?\\d*$|(?:^|[-_.])(?:test|dummy|sample|example|changeme|placeholder|fake|mock|redacted)(?:[-_.]|\\d|$)`,'i');
+const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[\w-]+\.)*(?:example|test|invalid|localhost)|(?:[\w-]+\.)*example\.(?:com|net|org))$/i;
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
 // In pasted code an assignment often reads another value: a member path whose last part names a secret (response.data.token,
 // this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call, also on a lowercase receiver chain, with no argument (digit-free name) or one lowercase-start argument
@@ -32,8 +42,8 @@ const PATTERNS=[
  ['GitHubのtoken',/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/],
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
- ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+[A-Za-z0-9+/=._~-]{8,}/i],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@/gi],
+ ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
+ ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@(\[[^\]\s]*\]|[^\s/:?#]*)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -45,7 +55,7 @@ export function detectSecrets(text){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
    const value=match[1];
-   if(value.length>=6&&!PLACEHOLDER.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))){kinds.push(kind);break;}
+   if(value.length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!TEST_VALUE.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&LOCAL_HOST.test(match[2]))){kinds.push(kind);break;}
   }
  }
  return kinds;

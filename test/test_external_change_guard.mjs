@@ -86,3 +86,15 @@ test('hook: an asked call gives only the decision; other calls give exactly the 
  const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
 });
+
+test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags, other hosts and variables still are',()=>{
+ for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
+  'docker push localhost:5000/app:dev','docker push 127.0.0.1:5000/app','docker push [::1]:5000/app','docker image push localhost:5000/x','docker buildx build -t localhost:5000/x --push .','podman push localhost/app',
+  'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
+  'npm publish --registry http://localhost:4873','pnpm publish --registry=http://[::1]:4873/','sh -c "docker push localhost:5000/app"'])
+  assert.equal(decide(c),null,c);
+ for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
+  'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
+  'npm publish --registry https://registry.npmjs.org/','kubectl --server https://10.0.0.1:6443 apply -f x','gh run rerun 123','terraform apply'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
