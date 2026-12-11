@@ -75,9 +75,12 @@ const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
 // A container push (docker, podman) is not excluded: the daemon or builder that pushes may be another machine (a context,
 // a host, a connection, a builder chosen in the command, the environment or the client's configuration), and its
 // localhost is not this machine's.
-function loopbackOperation(n,rest){
+function loopbackOperation(n,words){
+ // Words after '--' are the arguments of another program (kubectl run … -- curl -s URL), not the tool's options.
+ const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
  const pos=positionals(rest);
- if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
+ // cloudformation package/deploy and deploy push upload to S3 with a client that does not take --endpoint-url.
+ if(n==='aws')return !(pos.includes('cloudformation')&&pos.some(v=>v==='package'||v==='deploy')||pos.includes('deploy')&&pos.includes('push'))&&allLoopback(optionValues(rest,'--endpoint-url'));
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
  if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));

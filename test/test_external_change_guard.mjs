@@ -91,7 +91,7 @@ test('hook: an asked call gives only the decision; other calls give exactly the 
 test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags, other hosts, variables and container pushes still are',()=>{
  for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
-  'sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x'])
+  'sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x','kubectl --server https://127.0.0.1:6443 run p --image=x -- sh'])
   assert.equal(decide(c),null,c);
  for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
   'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
@@ -109,6 +109,10 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   // A container push is asked even to a loopback registry: the daemon or builder may be another machine (re-review M3, M4).
   'docker push localhost:5000/app:dev','docker push 127.0.0.1:5000/app','docker push [::1]:5000/app','docker image push localhost:5000/x','docker buildx build -t localhost:5000/x --push .',
   'sh -c "docker push localhost:5000/app"','DOCKER_CONFIG=/x docker push localhost:5000/a',
+  // Final review H1: words after '--' belong to the program run in the pod; M1: these aws commands upload to S3 without the endpoint.
+  'kubectl run curl --image=curlimages/curl --rm -it --restart=Never -- curl -s http://localhost:8080/health','kubectl create job j --image=x -- tool --server=https://127.0.0.1:6443',
+  'aws --endpoint-url http://localhost:4566 cloudformation deploy --template-file t.yaml --stack-name s --s3-bucket b','aws --endpoint-url http://localhost:4566 cloudformation package --template-file t.yaml --s3-bucket b',
+  'aws --endpoint-url http://localhost:4566 deploy push --application-name a --s3-location s3://b/k',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c)?.decision,'ask',c);
