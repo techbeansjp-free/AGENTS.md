@@ -81,6 +81,12 @@ const QUIET=[
  'n=30; until curl -sf localhost:3000; do ((n=n-1)); [ "$n" -le 0 ] && exit 1; sleep 1; done',
  'i=0; until curl -sf localhost:3000; do i+=1; [ $i -ge 30 ] && exit 1; sleep 1; done',
  'until (( i++ >= 30 )); do curl -sf localhost:3000 && break; sleep 1; done',
+ // Recheck r3 M1: SECONDS without $ in arithmetic, and expr or date +%s in backquotes.
+ 'start=$SECONDS; until curl -sf localhost:3000; do [ $((SECONDS-start)) -gt 300 ] && exit 1; sleep 1; done',
+ 'start=$SECONDS; until curl -sf localhost:3000; do (( SECONDS - start > 300 )) && exit 1; sleep 1; done',
+ 'deadline=$((SECONDS+300)); while (( SECONDS < deadline )); do curl -sf localhost:3000 && break; sleep 1; done',
+ 'i=0; while [ $i -lt 30 ]; do i=`expr $i + 1`; sleep 1; done',
+ 'start=`date +%s`; until curl -sf localhost:3000; do now=`date +%s`; [ $((now-start)) -gt 300 ] && exit 1; sleep 1; done',
 ];
 const advised=f=>f.self.length+f.kill.length>0||f.unbounded||f.never;
 

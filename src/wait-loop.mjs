@@ -62,21 +62,22 @@ function fullPattern(words){
 function matches(pattern,text){
  try{return new RegExp(pattern).test(text);}catch{return text.includes(pattern);}
 }
-// Bounded: a comparison in [ ], test, [[ ]] or (( )) one of whose operands is the clock (`date +%s`, $SECONDS) or a
-// counter the loop changes (x=$((…)), x=$[…], x=$(expr …), x=$(date +%s), x+=/x-=, x++/x--/++x/--x or x=… in arithmetic,
+// Bounded: a comparison in [ ], test, [[ ]] or (( )) one of whose operands is the clock (`date +%s`, SECONDS: $SECONDS,
+// or SECONDS in arithmetic) or a counter the loop changes (x=$((…)), x=$[…], x=$(expr …) or x=`expr …`, x=$(date +%s)
+// or x=`date +%s`, x+=/x-=, x++/x--/++x/--x or x=… in arithmetic,
 // let x…). Linking the counter to the comparison by name keeps a counter shown only for display (`echo "attempt $n"`)
 // or an option such as `echo -ne` from passing for a bound.
-const CLOCK=/date\s+\+%s|\$\{?SECONDS\b/;
+const CLOCK=/date\s+\+%s/;
 const COMPARE=/^-(?:lt|le|gt|ge|eq|ne)$/;
 const unquote=v=>v.replace(/["']/g,'');
 // The arithmetic text of a word: the whole of (( … )), and each $(( … )) and $[ … ].
 const arithmetic=v=>[...(v.startsWith('((')?[v.slice(2,-2)]:[]),...[...v.matchAll(/\$\(\(([\s\S]*?)\)\)|\$\[([^\]]*)\]/g)].map(m=>m[1]??m[2])];
 const STEP_ARITH=/([A-Za-z_]\w*)\s*(?:\+\+|--|[-+*/]?=(?!=))|(?:\+\+|--)\s*([A-Za-z_]\w*)/g;
 function counters(words,cmds){
- const names=new Set();
+ const names=new Set(['SECONDS']);
  for(const raw of words){
   const v=unquote(raw);
-  const a=/^([A-Za-z_]\w*)(?:[-+]=|=\$(?:\(\(|\[|\(\s*(?:expr|date\s+\+%s)\b))/.exec(v);if(a)names.add(a[1]);
+  const a=/^([A-Za-z_]\w*)(?:[-+]=|=(?:\$\(\(|\$\[|(?:\$\(|`)\s*(?:expr|date\s+\+%s)\b))/.exec(v);if(a)names.add(a[1]);
   for(const code of arithmetic(v))for(const m of code.matchAll(STEP_ARITH))names.add(m[1]??m[2]);
  }
  for(const w of cmds)if(base(w[0]??'')==='let')for(const arg of w.slice(1)){const m=/^([A-Za-z_]\w*)/.exec(arg);if(m)names.add(m[1]);}
