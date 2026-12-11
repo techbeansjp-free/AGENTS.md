@@ -408,7 +408,6 @@ export function excludeWorktrees(origin,common){
  }
 }
 
-/** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 /**
  * The main worktree of the clone (the first entry of git worktree list), or null when it is bare or cannot be read (#2254).
  * Called after the worktree exists, so it never throws: the guidance is left out instead.
@@ -422,6 +421,7 @@ function mainWorktree(root){
  }catch{return null;}
 }
 
+/** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
  demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required: lowercase letters and digits, single hyphens between them, at most 80 characters');
