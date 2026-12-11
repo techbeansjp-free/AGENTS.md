@@ -490,9 +490,6 @@ const failureCauses=[
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
- // #2254: what the child Codex app-server prints when the parent's sandbox denies its writes under CODEX_HOME. Last, so
- // that a known cause in the same output wins.
- {cause:'host-sandbox',pattern:/could not create PATH aliases: Operation not permitted|failed to initialize sqlite state runtime/,action:HOST_SANDBOX_ACTION},
 ];
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
 function readTail(file,bytes=16384){
@@ -505,9 +502,12 @@ function errorResultLines(text){
 }
 export function diagnoseFailure({error,outputDir,environment=process.env}){
  const found=diagnoseFromOutput({error,outputDir});
- // #2254: inside a parent Codex sandbox the child fails before any review (an app-server that closes with no known line,
- // or a Claude Code that reports no login because the keychain is denied). Route 2 is not available to a Codex parent.
- if(environment.CODEX_SANDBOX&&['unknown','authentication'].includes(found.cause))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
+ // #2254: inside a parent Codex sandbox the child fails before any review: a Codex app-server closes (its output names
+ // no known cause), or Claude Code reports no login because the keychain is denied. A credential the service rejected
+ // (Invalid API key, 401, expired) keeps its own cause. Without CODEX_SANDBOX nothing changes: the same output can come
+ // from an unwritable home or another parent's sandbox, where route 2 may still apply. Route 2 is not available to a Codex parent.
+ const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line));
+ if(environment.CODEX_SANDBOX&&(found.cause==='unknown'||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
  return found;
 }
 function diagnoseFromOutput({error,outputDir}){
