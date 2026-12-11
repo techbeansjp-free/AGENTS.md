@@ -124,7 +124,7 @@ export function decidePass(x) {
 }
 
 // 試行のclaude -pの引数。--isolated-configでは--no-session-persistenceを付けない（#2179）：付けるとClaude Codeはサブエージェントの記録
-// （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消すので記録は残らない。
+// （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消す。記録（transcript）は消す前に試行の結果dirへ写す（#2258。bench/transcripts.mjs）。
 export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false}) {
   return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
     '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budgetUsd)];
