@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as later,clearTimeout} from 'node:timers';
+import {fileURLToPath} from 'node:url';
 import {localConfig} from './risk-check.mjs';
 import {GIT_NULL_DEVICE} from './source-limits.mjs';
 
@@ -79,7 +80,17 @@ export function runnerInvocation(argv,{file,name},report){
  return {reason:`the runner of ${JSON.stringify(argv).slice(0,160)} is not supported (node:test, jest, vitest, pytest)`};
 }
 
-// ---- Reports: each parser returns the test cases [{file, names:[...], status, kind}] and file-level failures. ----
+// ---- Reports: each parser returns the test cases [{file, names:[...], status, origin}] and file-level failures. ----
+
+const urlPath=v=>{try{return v.startsWith('file:')?fileURLToPath(v):v;}catch{return v;}};
+/** The first source location of a stack outside node internals and node_modules: where an assertion was thrown. */
+export function stackOrigin(text){
+ for(const m of String(text).matchAll(/(file:\/\/\/?[^\s()]+?|\/[^\s():]+|[A-Za-z]:[\\/][^\s():]+):\d+(?::\d+)?/g)){
+  const p=urlPath(m[1]);
+  if(!/[\\/]node_modules[\\/]/.test(p))return p;
+ }
+ return null;
+}
 
 /** node:test TAP. Names nest by 4-space indentation; the YAML block carries failureType, name and code. */
 export function parseTap(text){
@@ -93,10 +104,15 @@ export function parseTap(text){
   desc=desc.replace(/\\#/g,'#').replace(/\\\\/g,'\\');
   const yaml={};
   if(lines[i+1]?.trim()==='---'){
-   for(let j=i+2;j<lines.length&&lines[j].trim()!=='...';j++){const kv=/^\s*(failureType|name|code|location|error): (.*)$/.exec(lines[j]);if(kv&&!(kv[1] in yaml))yaml[kv[1]]=kv[2].replace(/^['"]|['"]$/g,'');}
+   const indent=' '.repeat(t[1].length+2);let inStack=false;yaml.stack='';
+   for(let j=i+2;j<lines.length&&lines[j].trim()!=='...';j++){
+    if(inStack&&lines[j].startsWith(indent+'  ')){yaml.stack+=lines[j].trim()+'\n';continue;}
+    inStack=lines[j]===`${indent}stack: |-`;
+    const kv=/^\s*(failureType|name|code|location|error): (.*)$/.exec(lines[j]);if(kv&&!(kv[1] in yaml))yaml[kv[1]]=kv[2].replace(/^['"]|['"]$/g,'');
+   }
   }
   const names=[...stack.slice(0,level),desc];
-  const loc=/^file:\/\/(.*?)(?::\d+:\d+)?$/.exec(yaml.location??'');
+  const loc=/^(file:\/\/.*?)(?::\d+:\d+)?$/.exec(yaml.location??'');
   let status;
   if(directive)status='skipped';
   else if(t[2]==='ok')status='pass';
@@ -105,7 +121,7 @@ export function parseTap(text){
   else if(yaml.failureType==='testCodeFailure'&&yaml.code==='ERR_TEST_FAILURE'&&yaml.error==='test failed'&&!yaml.name)status='file-failure';
   else if(/^(?:testCodeFailure|hookFailure|cancelledByParent|uncaughtException|unhandledRejection)$/.test(yaml.failureType??'')&&/Error$/.test(yaml.name??''))status='error';
   else status='unclassifiable';
-  cases.push({file:loc?decodeURIComponent(loc[1]):null,names,status});
+  cases.push({file:loc?urlPath(loc[1]):null,names,status,origin:status==='assertion-failure'?stackOrigin(yaml.stack):null});
  }
  return cases;
 }
@@ -126,7 +142,8 @@ export function parseJestJson(text){
     else if(/^(?:\w*Error|Error)\b/.test(msg))status='error';
     else status='unclassifiable';
    }
-   cases.push({file:f.name,names:[...(a.ancestorTitles??[]),a.title],status:status??'unclassifiable'});
+   const origin=status==='assertion-failure'?stackOrigin(String(a.failureMessages?.[0]??'').split('\n').filter(l=>/^\s+at\s/.test(l)).join('\n')):null;
+   cases.push({file:f.name,names:[...(a.ancestorTitles??[]),a.title],status:status??'unclassifiable',origin});
   }
  }
  return cases;
@@ -139,12 +156,12 @@ export function parseJunit(text){
  const cases=[];
  for(const m of String(text).matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)){
   const head=m[1],body=m[2]??'',classname=attr(head,'classname')??'',name=attr(head,'name')??'';
-  let status='pass';
+  let status='pass',lastFrame=null;
   if(/<error\b/.test(body))status='error';
   else if(/<skipped\b/.test(body))status='skipped';
   else if(/<failure\b/.test(body)){
    const fm=/<failure\b([^>]*)>([\s\S]*?)<\/failure>|<failure\b([^>]*)\/>/.exec(body),message=attr(fm[1]??fm[3]??'','message')??'',inner=unxml(fm[2]??'');
-   const last=/:\d+: (\w+)\s*$/.exec(inner)?.[1];
+   lastFrame=/(?:^|\n)([^\n]*?):\d+: (\w+)\s*$/.exec(inner);const last=lastFrame?.[2];
    if(last==='AssertionError'||(!last&&/^(?:assert |AssertionError\b)/.test(message)))status='assertion-failure';
    else if(/^Failed: Timeout\b|\bTimeout\b.*\bexceeded\b/.test(message))status='timeout';
    else if(last&&/(?:Error|Exception|Exit|Interrupt)$/.test(last))status='error';
@@ -152,12 +169,14 @@ export function parseJunit(text){
   }
   // A collection failure is reported as a test named after the module, with an empty classname.
   if(!classname&&status==='error')cases.push({file:null,module:name,names:[],status:'file-failure'});
-  else cases.push({file:null,classname,names:[name],status});
+  else cases.push({file:null,classname,names:[name],status,origin:status==='assertion-failure'?lastFrame?.[1]??null:null});
  }
  return cases;
 }
 
-/** The outcome of the selected test in parsed cases: one of the statuses, or not-found / ambiguous. */
+/** The outcome of the selected test in parsed cases: one of the statuses, or not-found / ambiguous. An assertion failure
+ * counts only when it was thrown in the test file itself: an assert in the product code (an invariant) or in a helper is
+ * not the test's check, so it is unclassifiable (the AI re-check), as is one whose place cannot be read. */
 export function selectOutcome(kind,cases,{file,name},worktree){
  const abs=path.resolve(worktree,file),real=p=>{try{return fs.realpathSync(p);}catch{return p;}},target=real(abs);
  let hits,fileFailed;
@@ -172,8 +191,8 @@ export function selectOutcome(kind,cases,{file,name},worktree){
   hits=cases.filter(c=>c.status!=='file-failure'&&(c.file===null?kind==='node:test':sameFile(c))&&(names.length===1?c.names.at(-1)===names[0]:c.names.join(' > ')===name));
   fileFailed=cases.some(c=>c.status==='file-failure'&&(c.file===null||sameFile(c)||c.names.at(-1)===abs||c.names.at(-1)===target));
  }
- // A failed parent (describe) reports its own failure too; the leaf is the selected test.
- const statuses=[...new Set(hits.map(c=>c.status))];
+ const inTest=c=>c.origin!==null&&c.origin!==undefined&&real(path.resolve(worktree,c.origin))===target;
+ const statuses=[...new Set(hits.map(c=>c.status==='assertion-failure'&&!inTest(c)?'unclassifiable':c.status))];
  if(statuses.length===1)return statuses[0];
  if(statuses.length>1)return 'ambiguous';
  return fileFailed?'error':'not-found';
@@ -191,10 +210,22 @@ function runOnce(worktree,argv,{binPath,timeoutMs}){
   catch(error){resolve({error:error.message});return;}
   const keep=b=>{if(out.length<8192)out+=b.toString('utf8');};
   child.stdout.on('data',keep);child.stderr.on('data',keep);
-  const kill=()=>{try{if(process.platform==='win32')child.kill('SIGKILL');else process.kill(-child.pid,'SIGKILL');}catch{/* gone already */}};
-  const timer=later(()=>{timedOut=true;kill();},timeoutMs);
-  child.on('error',error=>{clearTimeout(timer);resolve({error:error.message});});
-  child.on('close',(code,signal)=>{clearTimeout(timer);if(timedOut)kill();resolve({code,signal,timedOut,tail:out.slice(-2000)});});
+  // The whole tree: the process group on POSIX, taskkill /T on Windows (the runner's workers are grandchildren).
+  const kill=()=>{
+   try{if(process.platform==='win32')spawnSync('taskkill',['/pid',String(child.pid),'/T','/F'],{stdio:'ignore',timeout:10000});else process.kill(-child.pid,'SIGKILL');}catch{/* gone already */}
+  };
+  // probe itself stopped (Ctrl-C, SIGTERM) or exiting: take the run down with it.
+  const onSignal=signal=>{kill();process.exit(signal==='SIGINT'?130:143);};
+  process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);process.once('exit',kill);
+  let done=false,grace;
+  const finish=result=>{
+   if(done)return;done=true;clearTimeout(timer);clearTimeout(grace);
+   process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);process.off('exit',kill);resolve(result);
+  };
+  // At the bound: kill, and do not wait for 'close' longer than a moment (a process that left the group can hold the pipes).
+  const timer=later(()=>{timedOut=true;kill();grace=later(()=>{child.stdout.destroy();child.stderr.destroy();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
+  child.on('error',error=>finish({error:error.message}));
+  child.on('close',(code,signal)=>{if(timedOut)kill();finish({code,signal,timedOut,tail:out.slice(-2000)});});
  });
 }
 
@@ -335,12 +366,18 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
  const tests=pairs.map(p=>({finding:p.finding,test:parseSelector(p.test)}));
  const dir=outputDir(worktree,{review,output}),catalog=review?reviewCatalog(dir):null;
  if(catalog?.catalog==='ok'){const unknown=tests.filter(t=>!catalog.ids.includes(t.finding)).map(t=>t.finding);if(unknown.length)throw Error(`finding not in the review's asc-findings block: ${unknown.join(', ')} (ids: ${catalog.ids.join(', ')})`);}
- // pre runs at the unfixed code: only the new tests may differ from HEAD (untracked files elsewhere are left alone).
- const files=new Set(tests.map(t=>t.test.file)),before=porcelain(worktree);
- const others=changedPaths(before).filter(c=>c.code!=='??'&&!files.has(c.path)).map(c=>c.path);
- if(others.length)throw Error(`probe pre runs at the unfixed HEAD: only the new tests may be uncommitted. Commit or undo first: ${others.slice(0,10).join(', ')}`);
  const head=must(worktree,['rev-parse','HEAD']).trim(),command=declaredCommand(worktree,'HEAD'),file=path.join(dir,CLOSURES_FILE);
  const data=readClosures(file)??{schema:SCHEMA,shadow:true,note:NOTE,review:null,entries:[]};
+ // pre runs at the unfixed code: only the new tests (of this call and of the records not yet committed) may differ from
+ // HEAD. An untracked module or conftest.py could change the result too, so untracked files count (ignored ones do not).
+ const files=new Set([...tests.map(t=>t.test.file),...data.entries.filter(e=>e.pre&&!e.post).map(e=>e.test.file)]),before=porcelain(worktree);
+ const others=changedPaths(before).filter(c=>!files.has(c.path)).map(c=>c.path);
+ if(others.length)throw Error(`probe pre runs at the unfixed HEAD: only the new tests may be uncommitted or untracked. Commit, undo or move away first: ${others.slice(0,10).join(', ')}`);
+ // A record is replaced only by the same round at the same HEAD (pre again before the fix). Ids repeat across review
+ // rounds, so another round's record of the same id is kept: give each round its own --review or --output-dir.
+ const key=catalog?.resultSha256?`${catalog.resultSha256}:`:null;
+ const clash=tests.map(t=>data.entries.find(e=>e.finding===t.finding)).filter(e=>e&&(e.post||e.pre&&e.pre.head!==head||(key&&e.findingKey&&e.findingKey!==`${key}${e.finding}`)));
+ if(clash.length)throw Error(`${clash.map(e=>e.finding).join(', ')} already recorded in ${file} by another round (pre at ${clash[0].pre?.head?.slice(0,12)??'-'}${clash[0].post?', post run':''}): use --review <this round's output> or a new --output-dir for each round`);
  if(catalog)data.review={dir:catalog.dir,statusSha256:catalog.statusSha256,resultSha256:catalog.resultSha256,findingsCatalog:catalog.catalog};
  for(const {finding,test} of tests){
   const entry={finding,findingKey:catalog?.resultSha256?`${catalog.resultSha256}:${finding}`:null,test,command:null,runner:null,env:environment(),pre:null,post:null,closedBy:null,route:AI,reason:null};
@@ -378,8 +415,10 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
  worktree=path.resolve(worktree);
  const dirs=[...reviews.map(r=>outputDir(worktree,{review:r})),...outputs.map(o=>outputDir(worktree,{output:o}))];
  if(!dirs.length)dirs.push(outputDir(worktree,{}));
- const head=must(worktree,['rev-parse','HEAD']).trim(),before=porcelain(worktree),dirty=new Set(changedPaths(before).map(c=>c.path));
+ const head=must(worktree,['rev-parse','HEAD']).trim(),before=porcelain(worktree),changed=changedPaths(before),dirty=new Set(changed.map(c=>c.path));
  const command=declaredCommand(worktree,'HEAD'),summary=[],files=[];
+ // post runs the fix that HEAD holds: with an uncommitted or untracked file the run would test the working tree instead.
+ const unclean=changed.length?`the worktree differs from HEAD (${changed.slice(0,5).map(c=>c.path).join(', ')}${changed.length>5?', ...':''}): commit the fix and the test, then run post again`:null;
  for(const dir of dirs){
   const file=path.join(dir,CLOSURES_FILE),data=readClosures(file);
   if(!data){summary.push({file,reason:'no closures.json (run probe pre first)'});continue;}
@@ -391,6 +430,7 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
    const blob=git(worktree,['show',`${head}:${e.test.file}`]);
    if(!git(worktree,['merge-base','--is-ancestor',e.pre.head,head]).ok)reason='HEAD does not descend from the pre HEAD';
    else if(command.reason)reason=command.reason;
+   else if(unclean)reason=unclean;
    else if(command.configSha256!==e.command?.configSha256)reason='the declared test command changed since pre: run pre again';
    if(!blob.ok)post.testMatch='missing';
    else if(dirty.has(e.test.file))post.testMatch='uncommitted';

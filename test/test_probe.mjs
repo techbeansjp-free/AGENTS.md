@@ -44,6 +44,19 @@ not ok 2 - throws
   stack: |-
     TestContext.<anonymous> (file:///w/a.test.mjs:3:25)
   ...
+# Subtest: invariant
+not ok 6 - invariant
+  ---
+  duration_ms: 1
+  location: 'file:///w/a.test.mjs:12:1'
+  failureType: 'testCodeFailure'
+  error: 'positive'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    check (file:///w/lib.mjs:3:3)
+    TestContext.<anonymous> (file:///w/a.test.mjs:12:30)
+  ...
 # Subtest: passes
 ok 3 - passes
   ---
@@ -78,9 +91,10 @@ not ok 5 - suite
 const JEST=JSON.stringify({testResults:[
  {name:'/w/b.test.js',status:'failed',message:'  ● Test suite failed to run\n\n    Cannot find module \'./nope\' from \'b.test.js\'',assertionResults:[]},
  {name:'/w/a.test.js',status:'failed',message:'',assertionResults:[
-  {ancestorTitles:[],title:'assert fails',fullName:'assert fails',status:'failed',failureDetails:[{matcherResult:{actual:1,expected:2,name:'toBe',pass:false}}],failureMessages:['Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 2\nReceived: 1']},
+  {ancestorTitles:[],title:'assert fails',fullName:'assert fails',status:'failed',failureDetails:[{matcherResult:{actual:1,expected:2,name:'toBe',pass:false}}],failureMessages:['Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 2\nReceived: 1\n    at Object.toBe (/w/a.test.js:2:33)']},
+  {ancestorTitles:[],title:'invariant',fullName:'invariant',status:'failed',failureDetails:[{message:'x'}],failureMessages:['AssertionError [ERR_ASSERTION]: positive\n    at check (/w/lib.js:3:3)\n    at Object.<anonymous> (/w/a.test.js:9:3)']},
   {ancestorTitles:[],title:'throws',fullName:'throws',status:'failed',failureDetails:[{}],failureMessages:['TypeError: Cannot read properties of null (reading \'x\')\n    at Object.x (/w/a.test.js:3:25)']},
-  {ancestorTitles:[],title:'node assert',fullName:'node assert',status:'failed',failureDetails:[{message:'assert.equal(received, expected)'}],failureMessages:['assert.equal(received, expected)\n\nExpected value to be equal to:\n  2\nReceived:\n  1']},
+  {ancestorTitles:[],title:'node assert',fullName:'node assert',status:'failed',failureDetails:[{message:'assert.equal(received, expected)'}],failureMessages:['assert.equal(received, expected)\n\nExpected value to be equal to:\n  2\nReceived:\n  1\n    at Object.equal (/w/a.test.js:4:48)\n    at Promise.then.completed (/w/node_modules/jest-circus/build/utils.js:298:28)']},
   {ancestorTitles:['group'],title:'slow',fullName:'group slow',status:'failed',failureDetails:[{}],failureMessages:['thrown: "Exceeded timeout of 100 ms for a test.\nAdd a timeout value to this test to increase the timeout"']},
   {ancestorTitles:[],title:'passes',fullName:'passes',status:'passed',failureDetails:[],failureMessages:[]},
   {ancestorTitles:[],title:'later',fullName:'later',status:'todo',failureDetails:[],failureMessages:[]}]}]});
@@ -107,24 +121,29 @@ E       RuntimeError: fixture
 test_a.py:10: RuntimeError</error></testcase><testcase classname="test_a.TestK" name="test_m" time="0.001"><failure message="AssertionError: msg&#10;assert False">E       AssertionError: msg
 E       assert False
 
-test_a.py:15: AssertionError</failure></testcase><testcase classname="test_a" name="test_skip" time="0.001"><skipped type="pytest.skip" message="later">later</skipped></testcase><testcase classname="" name="test_b" time="0.000"><error message="collection failure">ImportError while importing test module 'test_b.py'.
+test_a.py:15: AssertionError</failure></testcase><testcase classname="test_a" name="test_invariant" time="0.001"><failure message="AssertionError">def test_invariant():
+&gt;       total(-1, 1)
+
+test_a.py:20:
+lib.py:3: AssertionError</failure></testcase><testcase classname="test_a" name="test_skip" time="0.001"><skipped type="pytest.skip" message="later">later</skipped></testcase><testcase classname="" name="test_b" time="0.000"><error message="collection failure">ImportError while importing test module 'test_b.py'.
 E   ModuleNotFoundError: No module named 'nope'</error></testcase></testsuite></testsuites>`;
 
 const sel=(file,name)=>({file,name});
 test('reports: assertion failure, error, pass, timeout and skip are told apart for each runner',()=>{
  const tap=parseTap(TAP),o=(k,c,f,n)=>selectOutcome(k,c,sel(f,n),W);
- assert.deepEqual(['assert fails','throws','passes','slow','suite > inner','missing'].map(n=>o('node:test',tap,'a.test.mjs',n)),['assertion-failure','error','pass','skipped','timeout','not-found']);
+ assert.deepEqual(['assert fails','throws','passes','slow','suite > inner','missing','invariant'].map(n=>o('node:test',tap,'a.test.mjs',n)),['assertion-failure','error','pass','skipped','timeout','not-found','unclassifiable']);
  const jest=parseJestJson(JEST);
- assert.deepEqual(['assert fails','throws','node assert','group > slow','passes','later','missing'].map(n=>o('jest',jest,'a.test.js',n)),['assertion-failure','error','assertion-failure','timeout','pass','skipped','not-found']);
+ assert.deepEqual(['assert fails','throws','node assert','group > slow','passes','later','missing','invariant'].map(n=>o('jest',jest,'a.test.js',n)),['assertion-failure','error','assertion-failure','timeout','pass','skipped','not-found','unclassifiable']);
  assert.equal(o('jest',jest,'b.test.js','x'),'error','a suite that fails to load is an error, not an assertion');
  const vitest=parseJestJson(VITEST);
  assert.deepEqual(['assert fails','throws','node assert','slow','passes','odd'].map(n=>o('vitest',vitest,'a.test.mjs',n)),['assertion-failure','error','assertion-failure','timeout','pass','unclassifiable']);
  assert.equal(o('vitest',vitest,'b.test.mjs','x'),'error');
  const junit=parseJunit(JUNIT);
- assert.deepEqual(['test_assert_fails','test_throws','test_passes','test_fixture_error','TestK::test_m','test_skip','test_nothing'].map(n=>o('pytest',junit,'test_a.py',n)),['assertion-failure','error','pass','error','assertion-failure','skipped','not-found']);
+ assert.deepEqual(['test_assert_fails','test_throws','test_passes','test_fixture_error','TestK::test_m','test_skip','test_nothing','test_invariant'].map(n=>o('pytest',junit,'test_a.py',n)),['assertion-failure','error','pass','error','assertion-failure','skipped','not-found','unclassifiable']);
  assert.equal(o('pytest',junit,'test_b.py','test_x'),'error','a collection failure (the import fails) is an error');
+ // An assert in the product code (an invariant) is not the test's own check: the place is read from the stack.
  // Two cases of the same name with different results are not a verdict.
- const twice=parseTap('ok 1 - t\n  ---\n  location: \'file:///w/a.test.mjs:1:1\'\n  ...\nnot ok 2 - t\n  ---\n  location: \'file:///w/a.test.mjs:2:1\'\n  failureType: \'testCodeFailure\'\n  name: \'AssertionError\'\n  ...\n');
+ const twice=parseTap('ok 1 - t\n  ---\n  location: \'file:///w/a.test.mjs:1:1\'\n  ...\nnot ok 2 - t\n  ---\n  location: \'file:///w/a.test.mjs:2:1\'\n  failureType: \'testCodeFailure\'\n  name: \'AssertionError\'\n  stack: |-\n    x (file:///w/a.test.mjs:2:1)\n  ...\n');
  assert.equal(selectOutcome('node:test',twice,sel('a.test.mjs','t'),W),'ambiguous');
 });
 
@@ -181,7 +200,7 @@ const RUNNERS={
 test('sum',()=>{assert.equal(sum(2,2),4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{assert.equal(1,1);});
-test('slow',async()=>{await new Promise(r=>setTimeout(r,60000));});
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));});
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));assert.equal(n%2,0);});
 `},
  jest:{
@@ -194,7 +213,7 @@ test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf
 test('sum',()=>{expect(sum(2,2)).toBe(4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{expect(1).toBe(1);});
-test('slow',async()=>{await new Promise(r=>setTimeout(r,60000));},60000);
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));},60000);
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));expect(n%2).toBe(0);});
 `},
  vitest:{
@@ -207,7 +226,7 @@ test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf
 test('sum',()=>{expect(sum(2,2)).toBe(4);});
 test('throws',()=>{null.x;});
 test('passes',()=>{expect(1).toBe(1);});
-test('slow',async()=>{await new Promise(r=>setTimeout(r,60000));},60000);
+test('slow',async()=>{fs.writeFileSync(${JSON.stringify(counter+'.pid')},String(process.pid));await new Promise(r=>setTimeout(r,60000));},60000);
 test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf8')||0);fs.writeFileSync(${JSON.stringify(counter)},String(n+1));expect(n%2).toBe(0);});
 `},
  pytest:{
@@ -216,7 +235,7 @@ test('flaky',()=>{const n=Number(fs.readFileSync(${JSON.stringify(counter)},'utf
   command:()=>[pytestBin()],
   testFile:'test_total.py',fixed:['lib.py','def total(a, b):\n    return a + b\n'],
   names:{sum:'test_sum',throws:'test_throws',passes:'test_passes',slow:'test_slow',flaky:'test_flaky'},
-  source:counter=>`import time
+  source:counter=>`import os, time
 from lib import total
 C = ${JSON.stringify(counter)}
 def test_sum():
@@ -226,6 +245,8 @@ def test_throws():
 def test_passes():
     assert 1 == 1
 def test_slow():
+    with open(C + '.pid', 'w') as f:
+        f.write(str(os.getpid()))
     time.sleep(60)
 def test_flaky():
     with open(C) as f:
@@ -253,6 +274,9 @@ for(const [kind,r] of Object.entries(RUNNERS)){
   assert.equal(by.flaky.outcome,'flaky');assert.equal(by.flaky.route,'ai-recheck');
   const slow=await probePre(dir,[{finding:'slow',test:sel('slow')}],{output:out,timeoutMs:kind==='node:test'?3000:8000});
   assert.equal(slow.findings[0].outcome,'timeout');assert.equal(slow.findings[0].route,'ai-recheck');
+  // The process that ran the slow test is gone with its group (no leftover after a timeout).
+  const pid=Number(fs.readFileSync(`${counter}.pid`,'utf8'));
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'},`process ${pid} of the timed-out run is still alive`);
   assert.equal(git(dir,'status','--porcelain'),status,'probe writes nothing into the worktree');
   const record=JSON.parse(fs.readFileSync(path.join(out,'closures.json'),'utf8'));
   const entry=record.entries.find(e=>e.finding==='sum');
@@ -280,11 +304,23 @@ test('node:test: shared test file, a later round appending to it, an edited test
  {const p=await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out});assert.equal(p.findings[0].status,'pre-recorded',JSON.stringify(p));}
  fs.appendFileSync(path.join(dir,'test/f.test.mjs'),nodeTest('g is 2','assert.equal(g(),2);'));
  assert.equal((await probePre(dir,[{finding:'M2',test:'test/f.test.mjs::g is 2'}],{output:out})).findings[0].status,'pre-recorded');
- write(dir,'lib.mjs','export const f=()=>1;export const g=()=>2;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix 1');
+ // Commit the tests only.
+ git(dir,'add','test/f.test.mjs');git(dir,'commit','-qm','tests only');
+ // The fix left uncommitted: post tests the working tree, so nothing is closed.
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>2;\n');
  let post=await probePost(dir,{outputs:[out]});
+ assert.deepEqual(post.findings.map(f=>f.closed),[false,false]);assert.match(post.findings[0].reason,/differs from HEAD \(lib\.mjs\)/);
+ git(dir,'add','-A');git(dir,'commit','-qm','fix 1');
+ post=await probePost(dir,{outputs:[out]});
  assert.deepEqual(post.findings.map(f=>[f.finding,f.closed,f.testMatch]),[['M1',true,'contained'],['M2',true,'exact']]);
  // Round 2 appends to the same file; post over both rounds reruns round 1 too.
  fs.appendFileSync(path.join(dir,'test/f.test.mjs'),nodeTest('f of 2','assert.equal(f(2),3);'));
+ // Another round's pre of a recorded id into the same file (the default output for every round) is refused, not a silent replacement.
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f of 2'}],{output:out}),/M1 already recorded .* by another round/);
+ // An untracked file other than the new tests could change the result: refused.
+ write(dir,'helper.mjs','1;\n');
+ await assert.rejects(probePre(dir,[{finding:'L1',test:'test/f.test.mjs::f of 2'}],{output:round2}),/uncommitted or untracked.*helper\.mjs/);
+ fs.renameSync(path.join(dir,'helper.mjs'),path.join(round2,'helper.mjs'));
  assert.equal((await probePre(dir,[{finding:'L1',test:'test/f.test.mjs::f of 2'}],{output:round2})).findings[0].status,'pre-recorded');
  write(dir,'lib.mjs','export const f=(x=0)=>x?x+1:1;export const g=()=>2;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix 2');
  post=await probePost(dir,{outputs:[out,round2]});
