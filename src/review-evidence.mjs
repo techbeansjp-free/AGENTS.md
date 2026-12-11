@@ -16,7 +16,7 @@ export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Revie
 /** The heading line under which a Reviewer writes its findings; a re-check gets only that part of the previous result. */
 export const FINDINGS_HEADING='## ASC findings';
 // The start of a line before the findings heading that looks like a High or Medium finding (findingsPart).
-const FINDING_LEAD=[String.raw`^\s*(?:[-*+]|#{1,6}|\d+[.)])?\s*(?:\*\*|__)?\[?`,String.raw`^\s*\|(?:.*\|)?\s*(?:\*\*|__|\`)?\[?`];
+const FINDING_LEAD=[String.raw`^\s*(?:[-*+]|#{1,6}|\d+[.)])?\s*(?:\*\*|__|\`)?\[?`,String.raw`^\s*\|(?:.*\|)?\s*(?:\*\*|__|\`)?\[?`];
 const SEVERE_LINE=[...FINDING_LEAD.map(lead=>RegExp(lead+String.raw`(?:High|Medium)\b`,'i')),...FINDING_LEAD.map(lead=>RegExp(lead+String.raw`[HM]\d+\b`))];
 const looksSevere=line=>SEVERE_LINE.some(pattern=>pattern.test(line));
 /**

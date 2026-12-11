@@ -78,7 +78,7 @@ test('findingsPart: from the findings heading; the whole result without it or wi
  for(const text of ['| High | H1 lost update |\n## ASC findings\n- L1','| **Medium** | M1 x |\n## ASC findings\n','|`High`|x|\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
  assert.equal(findingsPart('| Check | ok |\n| Highlight | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
  // #2247 review M1: a finding labelled only by its id (H1, M2) before the heading keeps the whole result too.
- for(const text of ['H1 canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- H1 lost update: unresolved (a.mjs:3, still)\n## ASC findings\n- M2 x','- **M2 (Medium)**: x\n## ASC findings\n','| H1 | lost update |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
+ for(const text of ['H1 canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- H1 lost update: unresolved (a.mjs:3, still)\n## ASC findings\n- M2 x','- **M2 (Medium)**: x\n## ASC findings\n','| H1 | lost update |\n## ASC findings\n','- `H1` canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- `High`: lost update\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
  for(const text of ['Highlights: ok\n## ASC findings\n','- HTML ok\n## ASC findings\n','- h1 heading ok\n## ASC findings\n','| Point | Result |\n| rounding | ok |\n## ASC findings\n'])assert.equal(findingsPart(text),'## ASC findings\n',text);
 });
 // #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
