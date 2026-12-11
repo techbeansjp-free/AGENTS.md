@@ -9,7 +9,7 @@
 - 計画の固定版：commit `2785e13d8`（「ownerの決裁（測定前）」を足したcommit）。手順0で、`bench/research-graph/`と計画に未commitの変更が無いこと、最後に変えたcommitがこの版であること、24 fileのSHA-256が計画の表と全行一致することを確かめた。
 - 拡張：GraphQLite v1.0.0の`graphqlite-macos-x86_64.dylib`を新しい空のdirectoryへ取得し、SHA-256 `cc4c8e36ee66b4c14edc51442a5ab5063e5abf777284f291bb3081c555ccbfe4`（固定値と一致）を確かめて`graphqlite.dylib`に名前を変えて使った。各JSONの`extension`は`status: ok`・`overriddenSha256: false`。
 - 環境：Node v24.11.0、SQLite 3.50.4、macOS（Darwin 25.6.0）x86_64、Intel Core i7-1068NG7。試験器の`harnessVersion`は2。
-- 生の結果：[raw/](raw/)（`validate.json`、`check-2220.json`・`check-2221.json`・`check-2222.json`、`perf-both.json`・`perf-cte.json`・`perf-graph.json`）。
+- 生の結果：[raw/](raw/)（`validate.json`、`check-2220.json`・`check-2221.json`・`check-2222.json`、`perf-both.json.gz`・`perf-cte.json.gz`・`perf-graph.json.gz`（試行ごとの生の時間を含む。gzipで圧縮）と、そこから試行ごとの時間を除いた`perf-*.summary.json`（中央値・P95・容量・RSS・照合）。下の表の値は`summary.json`から写した）。
 
 ## 結果
 
@@ -59,7 +59,7 @@
 | 100,000ノードの容量：`knowledge.db`が`source.db`の3倍以内 | 68,161,536 byte／45,895,680 byte＝1.49倍 | 合格 |
 | 100,000ノードのRSS：BがAより256 MB以上増えない | 別processの終わりのRSSで、`graph` 1,499,545,600 byte、`cte` 598,777,856 byte。差は約859 MiB | **不合格** |
 
-10,000ノード（記録9,800件・link 15,449件）の検索のBとAの比（B÷A。`perf-both.json`）：
+10,000ノード（記録9,800件・link 15,449件）の検索のBとAの比（B÷A。`perf-both.summary.json`）：
 
 | Q | warmの中央値の比 | warmのP95の比 | coldの中央値の比 | coldのP95の比 |
 | --- | --- | --- | --- | --- |
@@ -72,7 +72,7 @@
 | Q7 | 1.43 | 2.97 | 5.53 | 5.23 |
 | Q8 | 86.36 | 47.24 | 67.24 | 47.76 |
 
-主な値（`perf-both.json`、中央値／P95、ms）：
+主な値（`perf-both.summary.json`、中央値／P95、ms）：
 
 | 規模 | 方式 | Q1 warm | Q2 warm | Q8 warm | Q5 warm | 投影 |
 | --- | --- | --- | --- | --- | --- | --- |
