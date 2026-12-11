@@ -148,7 +148,8 @@ const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.u
  * #2254 (owner decision): how a Codex user lets the Agent commit in a worktree created inside a workspace-write sandbox.
  * Codex keeps every .git inside its writable roots read-only, and the admin directory of the worktree it was started in
  * stays read-only even with the common directory added; started at the repository root with only the common directory
- * in writable_roots, git commit in the new worktree succeeded (measured on macOS, codex-cli 0.171.0, codex sandbox).
+ * in writable_roots, git commit in the worktree succeeded (measured on macOS, codex-cli 0.171.0, codex exec -s workspace-write;
+ * codex sandbox -P :workspace does not apply sandbox_workspace_write.writable_roots).
  */
 export function codexSandboxCommitNotice(root,common){
  // JSON string escapes are valid TOML basic-string escapes (as in gitMetadataNotWritableMessage).

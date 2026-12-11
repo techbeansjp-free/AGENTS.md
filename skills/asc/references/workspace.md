@@ -21,4 +21,4 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 - Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの設定の行を実際のpathで示す。`.git`を書けずに止まった場合は、そのmessageが同じ値を示す。
 - 独立レビューの`host-session`はsandboxの中では完了しない。親のCodexが承認を求められる場合は、同じコマンドだけを実行ごとの承認でsandboxの外で実行する（[原因が`host-sandbox`の行](host-session-details.md#経路が使えないときに利用者がすること)）。
 
-macOS・codex-cli 0.171.0で実測した（`codex sandbox`。LinuxとWindowsは未確認）。詳細は[v0.5利用手順](../../../v05/USAGE.md#codexのsandboxで作業場所を作る)にある。
+macOS・codex-cli 0.171.0の`codex exec -s workspace-write`で実測した（repository rootでの起動はcommitでき、worktreeの中での起動はできなかった。加えない起動は`codex sandbox -P :workspace`でできなかった。LinuxとWindowsは未確認）。詳細は[v0.5利用手順](../../../v05/USAGE.md#codexのsandboxで作業場所を作る)にある。

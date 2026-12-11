@@ -189,7 +189,9 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 - 加えると、Agentはrefs・hooks・configに加えて、同じcloneのすべてのworktreeとbranchの管理情報も書き換えられる。並行して動く別の作業にも及ぶ。hooksとconfigは、後で利用者が実行するGitの操作にも影響する。信頼できる作業だけに使い、作業後に`.git/hooks`と`git config --local --list`を確認する。
 - Codexをworktreeの中で起動すると、そのworktree用の管理領域（`<git-common-dir>/worktrees/<name>`）が読み取り専用のままになり、共通の管理領域を加えてもcommitできなかった。repository rootで起動する。
 - 書込みを許さない場合、Agentは作業場所の作成もcommitもできない。それらは利用者がsandboxの外で行う。
-- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行った。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの起動の行を実際のpathで示す。
+- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行い、codex-cli 0.171.0の`codex exec -s workspace-write`で、repository rootでの起動はworktreeの中でcommitでき、worktreeの中での起動はできないことを確かめ直した。0.171.0の`codex sandbox`は`-P`（permission profile）が必須で、`:workspace`は`sandbox_workspace_write.writable_roots`を適用しない。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- 独立レビューの`host-session`は、このsandboxの中では完了しない（原因`host-sandbox`）。親のCodexが承認を求められる場合（対話のCodexで`approval_policy`が`on-request`等）は、同じコマンドだけを、`exec_command`の`sandbox_permissions: "require_escalated"`で実行ごとに利用者の承認を得てsandboxの外で実行する。macOS・codex-cli 0.171.0で、承認された実行は`host-session codex`・`host-session claude`とも完了した。`codex exec`はapproval policyが`Never`になり、この要求を拒否するため、利用者が自分のterminalで実行する（[原因の表](../skills/asc/references/host-session-details.md#経路が使えないときに利用者がすること)）。
 
 ### Claude Codeのsandboxで作業場所を作る
 
