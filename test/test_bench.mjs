@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, benchRootParent, underClaudeTemp, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -687,6 +687,26 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
+test('benchRootParent: 一時directoryがClaude Codeの一時directory（/tmp/claude-<uid>）の配下なら、作業領域を配下でない候補へ移す（#2224）', () => {
+  // macOSの/tmpは/private/tmpへのlink。realpathの両方の形で判定する。実機のpathに触れない偽のfs。
+  const links = {'/tmp': '/private/tmp', '/tmp/claude-501/s': '/private/tmp/claude-501/s'};
+  const dirs = new Set(['/u/T', '/tmp', '/private/tmp']);
+  const fsApi = {
+    realpathSync: p => { if (p in links) return links[p]; if (p.startsWith('/') ) return p; throw new Error('ENOENT'); },
+    statSync: p => { if (!dirs.has(p)) throw new Error('ENOENT'); return {isDirectory: () => true}; },
+  };
+  for (const d of ['/private/tmp/claude-501', '/private/tmp/claude-501/s/x/scratch', '/tmp/claude-501/s']) assert.equal(underClaudeTemp(d, fsApi), true, d);
+  // 名前が似ているだけの兄弟、/tmp自体、OSの一時directory、/tmpの外は配下ではない。
+  for (const d of ['/private/tmp/claude-501x', '/private/tmp/claude-cache', '/private/tmp/asc-r', '/private/tmp', '/u/T', '/home/u/claude-501']) assert.equal(underClaudeTemp(d, fsApi), false, d);
+  // 配下でなければそのまま使う（従来どおり）。
+  assert.deepEqual(benchRootParent('/u/T', ['/tmp'], fsApi), {dir: '/u/T', relocated: false});
+  // 配下なら、無い候補と配下の候補を飛ばして、最初の配下でない候補へ移す。
+  assert.deepEqual(benchRootParent('/private/tmp/claude-501/s/t', [null, '/missing', '/tmp/claude-501/s', '/u/T', '/tmp'], fsApi), {dir: '/u/T', relocated: true});
+  assert.deepEqual(benchRootParent('/tmp/claude-501/s', [null, '/tmp'], fsApi), {dir: '/tmp', relocated: true});
+  // 移せる候補が無ければ測らない。
+  assert.throws(() => benchRootParent('/private/tmp/claude-501/s', ['/missing'], fsApi), /配下でない置き場所が無い/);
+});
+
 test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
   const d = tempDir('bench-shim-');
   try {
@@ -1234,6 +1254,8 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     const res1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8'));
     assert.ok(Array.isArray(res1.tmpWarnings));
     assert.ok(res1.trials.every(x => Array.isArray(x.tmpCreated)));
+    // 作業領域をClaude Codeの一時directoryの配下から移したかを記録する（#2224。この試験のTMPDIRの場所しだい）。
+    assert.equal(res1.conditions.trialRootRelocated, underClaudeTemp(tmp));
     const repo = path.join(d, 'repo');
     fakeAsc(repo);
     for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);

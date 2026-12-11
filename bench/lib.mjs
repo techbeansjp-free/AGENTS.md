@@ -818,6 +818,26 @@ export function darwinUserTempDir(platform = process.platform, run = cmd => { co
   try { return run(['getconf', 'DARWIN_USER_TEMP_DIR']).trim() || null; } catch { return null; }
 }
 
+// Claude Codeが使う利用者別一時directory（/tmp/claude-<uid>）の配下か（#2224）。その配下に置いたprojectでは、
+// CLAUDE.mdが自動でcontextに入らないことを観測した（Claude Code 2.1.339。除外の規則はClaude Codeの内部で確かめていないので、観測した場所だけを避ける）。
+export function underClaudeTemp(dir, fsApi = fs) {
+  const real = p => { try { return fsApi.realpathSync(p); } catch { return path.resolve(p); } };
+  const rel = path.relative(real('/tmp'), real(dir));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  return /^claude-\d+$/.test(rel.split(path.sep)[0]);
+}
+
+// 作業領域（試行のrepository・TMPDIR・設定directory）を置く親directory。os.tmpdir()がClaude Codeの一時directoryの配下なら、
+// 利用者の条件（CLAUDE.mdの自動読込み）と違う経路を測るので、配下でない最初の候補（macOSの利用者ごとの一時directory、/tmp）へ移す。
+// 移せる候補が無ければ測らない。
+export function benchRootParent(tmpdir, candidates = [], fsApi = fs) {
+  if (!underClaudeTemp(tmpdir, fsApi)) return {dir: tmpdir, relocated: false};
+  for (const c of candidates.filter(Boolean)) {
+    try { if (fsApi.statSync(c).isDirectory() && !underClaudeTemp(c, fsApi)) return {dir: c, relocated: true}; } catch { /* 無い候補は飛ばす */ }
+  }
+  throw new Error('一時directoryがClaude Codeの一時directory（/tmp/claude-<uid>）の配下で、配下でない置き場所が無いため測れない（CLAUDE.mdが自動で読まれない）');
+}
+
 // 監視する一時領域の一覧（重複はrealpathで除く。macOSでは/tmpが/private/tmpへのlink）。
 export function tmpRoots(extra = [], fsApi = fs) {
   const seen = new Map();
