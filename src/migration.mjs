@@ -409,6 +409,19 @@ export function excludeWorktrees(origin,common){
 }
 
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
+/**
+ * The main worktree of the clone (the first entry of git worktree list), or null when it is bare or cannot be read (#2254).
+ * Called after the worktree exists, so it never throws: the guidance is left out instead.
+ */
+function mainWorktree(root){
+ try{
+  const [first='']=String(git(root,'worktree','list','--porcelain','-z')).split('\0\0');
+  const lines=first.split('\0');
+  if(!lines[0].startsWith('worktree ')||lines.includes('bare'))return null;
+  return fs.realpathSync.native(lines[0].slice('worktree '.length));
+ }catch{return null;}
+}
+
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
  demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required: lowercase letters and digits, single hyphens between them, at most 80 characters');
@@ -478,6 +491,7 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  }
  git(destination,'read-tree',head);
  const indexStat=refreshIndexStat(destination);
- // #2254: the repository root and the Git common directory, for the commit guidance under a parent Codex sandbox (createdView).
- return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude,repositoryRoot:origin,gitCommonDir:common};
+ // #2254: the main worktree and the Git common directory, for the commit guidance under a parent Codex sandbox (createdView).
+ // origin may be a linked worktree, where a Codex launch cannot commit; null when the main worktree is bare.
+ return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude,repositoryRoot:mainWorktree(origin),gitCommonDir:common};
 }
