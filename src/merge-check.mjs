@@ -54,7 +54,9 @@ export function closingReferences(text){
 function ghq(value){return JSON.stringify(String(value));}
 function item(name,status,detail,extra={}){return {name,status,detail,...extra};}
 // #2224: what to do when --light judges normal (skills/asc/references/light-path.md#merge).
-export const LIGHT_TO_NORMAL='軽い道の対象でない：独立レビューを行い、初回から最後の再確認までのstatus.jsonを`--light`の代わりに`--review-status`へ順に渡してmerge-checkをやり直す（baseが照合を必須にしていなければ`--reviewed`も使える）。';
+// review r3 L1: an unreadable judgement also takes the normal path, but is not called "not eligible".
+export const LIGHT_UNREADABLE_PREFIX='軽い道を判定できなかった：一時的な失敗ならmerge-checkをやり直す。続くなら通常の道とし、';
+export const LIGHT_TO_NORMAL='独立レビューを行い、初回から最後の再確認までのstatus.jsonを`--light`の代わりに`--review-status`へ順に渡してmerge-checkをやり直す（baseが照合を必須にしていなければ`--reviewed`も使える）。';
 function attempt(name,run){try{return run();}catch(error){return item(name,'unreadable',error.message);}}
 
 /** Read every page of a GraphQL connection; a short read against totalCount is an error, not an empty result. */
@@ -327,7 +329,7 @@ function checkLight(gh,repo,head,base){
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
  // #2224: the light path no longer reads light-path.md, so the step after a normal verdict (its merge section) is here.
- return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,{...extra,next:[LIGHT_TO_NORMAL]}):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,{...extra,next:['軽い道の対象でない：'+LIGHT_TO_NORMAL]}):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
@@ -542,7 +544,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   // review r2 L1: an unreadable judgement is not light either (light-path.md: what cannot be judged takes the normal path).
-  if(light){const l=attempt('lightPath',()=>checkLight(gh,repo,head,base));items.push(l.status==='unreadable'?{...l,next:['一時的な失敗ならmerge-checkをやり直す。続くなら'+LIGHT_TO_NORMAL]}:l);}
+  if(light){const l=attempt('lightPath',()=>checkLight(gh,repo,head,base));items.push(l.status==='unreadable'?{...l,next:[LIGHT_UNREADABLE_PREFIX+LIGHT_TO_NORMAL]}:l);}
   else{
    let evidence=null;
    if(reviewStatus){
