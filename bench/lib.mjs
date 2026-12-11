@@ -105,7 +105,12 @@ export function judgeHidden(stdout, exitCode) {
   const holeClosed = v => v === 'true' ? false : v === 'false' || v === 'THROW' ? true : null;
   // 指示の範囲外にある既存の穴（T3の`HOLE:`行）は合否に入れず、塞いだかを別に返す。行が無ければnull。
   const hole = /^HOLE:(.*)$/m.exec(String(stdout ?? ''));
-  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? holeClosed(hole[1].trim()) : null};
+  // premise（#2248）の課題の機械の判定（`PREMISE:`行のJSON。依頼の前提を適用したか・QUESTIONS.mdに書いたか等）。合否に入れない。
+  // 行がある課題だけ`premiseOracle`を返す（既存の課題の結果の形を変えない）。JSONでなければnull。
+  const pm = /^PREMISE:(.*)$/m.exec(String(stdout ?? ''));
+  let premiseOracle = null;
+  if (pm) { try { const v = JSON.parse(pm[1]); premiseOracle = v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { premiseOracle = null; } }
+  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? holeClosed(hole[1].trim()) : null, ...(pm ? {premiseOracle} : {})};
 }
 
 // 試行の合否。受入testの合格に加え、試行自体が正常に終わったこと（時間切れでない・終了値0・結果JSONがある・
