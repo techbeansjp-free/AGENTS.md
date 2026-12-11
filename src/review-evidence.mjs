@@ -158,7 +158,9 @@ export function previousReviews(dirs){
  const remaining=verdicts.reduce((sum,v)=>sum+v.high+v.medium,0);
  if(first.status.review.kind==='remediation'&&remaining===0)throw Error('The previous re-check left no High or Medium finding. Record its Low findings in the PR and do not fix them in this change; no further re-check is run (review.md)');
  if(round>=MAX_RECHECKS)throw Error(`${MAX_RECHECKS} re-checks have been run. Stop and report the remaining High or Medium findings to the decision owner; a new full review without --previous-review starts over (review.md)`);
- return {items,round:round+1,base:first.status.review.base};
+ // #2260: the commit the first review read the Reviewer model setting from (a later fetch does not change it).
+ const settingBase=first.status.modelChoice?.settingBase;
+ return {items,round:round+1,base:first.status.review.base,settingBase:typeof settingBase==='string'&&/^[0-9a-f]{40,64}$/.test(settingBase)?settingBase:null};
 }
 
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */

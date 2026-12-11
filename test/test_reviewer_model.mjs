@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {sessionOptions,runHostSession,claudeModelRank,reviewModelChoice,REVIEW_MODEL_CONFIG} from '../src/host-session.mjs';
+import {sessionOptions,runHostSession,claudeModelRank,reviewModelChoice,reviewModelSetting,REVIEW_MODEL_CONFIG} from '../src/host-session.mjs';
 
 delete process.env.CODEX_SANDBOX;
 
@@ -71,7 +71,7 @@ test('--model is optional for claude and codex; an empty --model is refused',()=
 });
 
 test('the choice: default, raised, stronger, unknown, project setting; codex without an order',()=>{
- assert.deepEqual(reviewModelChoice({host:'claude',requested:undefined}),{model:'opus',requested:null,source:'default',setting:'no-base',notice:null});
+ assert.deepEqual(reviewModelChoice({host:'claude',requested:undefined}),{model:'opus',requested:null,source:'default',setting:'no-base',settingBase:null,notice:null});
  assert.equal(reviewModelChoice({host:'claude',requested:'fable'}).model,'fable');
  assert.match(reviewModelChoice({host:'claude',requested:'sonnet'}).notice,/weaker than the Reviewer floor; using opus/);
  assert.match(reviewModelChoice({host:'claude',requested:'opusplan'}).notice,/not a Claude model ASC can rank; using opus/);
@@ -110,7 +110,7 @@ for(const [label,given,setup,expected,notice] of [
  ['a weaker --model than the project setting is raised to it','haiku',{setting:'{"claude":"sonnet"}'},'sonnet',/weaker/],
  ['a setting committed on the branch is not read',undefined,{branchSetting:'{"claude":"haiku"}'},'opus',null],
  ['an invalid setting at the base keeps the default with a notice',undefined,{setting:'not json'},'opus',/ignored/],
- ['a setting at a base outside a remote default branch is not read',undefined,{setting:'{"claude":"haiku"}',remote:false},'opus',/not in the history of a remote default branch/],
+ ['a setting at a base outside a remote default branch is not read',undefined,{setting:'{"claude":"haiku"}',remote:false},'opus',/no remote default branch is known.*git remote set-head <remote> --auto/],
  ['a versioned ID is replaced by the floor','claude-opus-4-1',{},'opus',/versioned ID/],
 ])test(`claude: ${label}`,async t=>{
  const f=fixture(t,'claude',setup);if(given!==undefined)f.options.model=given;
@@ -129,7 +129,7 @@ for(const [label,given,setup,expected,notice] of [
 test('claude: --diff-base HEAD does not read a setting the branch committed',async t=>{
  const f=fixture(t,'claude',{branchSetting:'{"claude":"haiku"}'});
  const result=await runHostSession({...f.options,diffBase:'HEAD'});assert.equal(result.status,'completed',result.error);
- assert.equal(modelOf(f.calls()[0].args),'opus');assert.equal(result.modelChoice.setting,'untrusted');assert.match(result.modelChoice.notice,/not in the history of a remote default branch/);
+ assert.equal(modelOf(f.calls()[0].args),'opus');assert.equal(result.modelChoice.setting,'untrusted');assert.match(result.modelChoice.notice,/not in the history of every remote default branch \(not in origin\)/);
 });
 
 test('claude: a re-check reads the setting from the first review\'s base',async t=>{
@@ -139,6 +139,51 @@ test('claude: a re-check reads the setting from the first review\'s base',async 
  const {diffBase:omitted,...rest}=f.options;assert(omitted);
  const recheck=await runHostSession({...rest,outputDir:f.options.outputDir+'-2',previousReviews:[first.outputDir]});
  assert.equal(recheck.status,'completed',recheck.error);assert.equal(recheck.model,'sonnet');assert.equal(recheck.modelChoice.setting,'set');
+});
+
+test('claude: a re-check reads the setting from the commit the first review read, not the moved base ref',async t=>{
+ const f=fixture(t,'claude',{setting:'{"claude":"sonnet"}'});const first=await runHostSession({...f.options,diffBase:'origin/main'});
+ assert.equal(first.status,'completed',first.error);assert.equal(first.model,'sonnet');assert.equal(first.modelChoice.settingBase,f.base);
+ // A later fetch moves origin/main to a commit without the setting.
+ git(f.repo,'checkout','-q','--detach',f.base);git(f.repo,'rm','-q',REVIEW_MODEL_CONFIG);git(f.repo,'commit','-qm','drop setting');
+ git(f.repo,'update-ref','refs/remotes/origin/main',git(f.repo,'rev-parse','HEAD'));git(f.repo,'checkout','-q','work');
+ fs.writeFileSync(path.join(f.repo,'a.txt'),'fix\n');git(f.repo,'commit','-qam','fix');
+ const {diffBase:omitted,...rest}=f.options;assert(omitted);
+ const recheck=await runHostSession({...rest,model:first.model,outputDir:f.options.outputDir+'-2',previousReviews:[first.outputDir]});
+ assert.equal(recheck.status,'completed',recheck.error);assert.equal(recheck.model,'sonnet');assert.equal(recheck.modelChoice.notice,null);assert.equal(recheck.modelChoice.settingBase,f.base);
+});
+
+/** A repository with a top-level and a pkg/ setting, and the remotes given (name -> whether its HEAD contains the base). */
+function settingRepo(t,{top,sub,remotes}){
+ const repo=tempDir('asc-model-setting-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));git(repo,'init','-q');
+ fs.mkdirSync(path.join(repo,'pkg'));fs.writeFileSync(path.join(repo,'pkg','a.txt'),'a\n');
+ for(const [dir,value] of [[repo,top],[path.join(repo,'pkg'),sub]])if(value!==undefined){fs.mkdirSync(path.join(dir,'.agent-skill-chain'),{recursive:true});fs.writeFileSync(path.join(dir,REVIEW_MODEL_CONFIG),value);}
+ git(repo,'add','-A');git(repo,'commit','-qm','root');const root=git(repo,'rev-parse','HEAD');
+ fs.writeFileSync(path.join(repo,'pkg','b.txt'),'b\n');git(repo,'add','-A');git(repo,'commit','-qm','base');const base=git(repo,'rev-parse','HEAD');
+ for(const [name,contains] of Object.entries(remotes)){git(repo,'update-ref',`refs/remotes/${name}/main`,contains?base:root);git(repo,'symbolic-ref',`refs/remotes/${name}/HEAD`,`refs/remotes/${name}/main`);}
+ return {repo,base};
+}
+
+test('the setting is read where the target reads its project rules: a subdirectory target reads its own, not the top one',t=>{
+ const {repo,base}=settingRepo(t,{top:'{"claude":"haiku"}',sub:'{"claude":"sonnet"}',remotes:{origin:true}});
+ assert.deepEqual(reviewModelSetting(path.join(repo,'pkg'),base,'claude'),{state:'set',model:'sonnet',base});
+ assert.deepEqual(reviewModelSetting(repo,base,'claude'),{state:'set',model:'haiku',base});
+ const only=settingRepo(t,{top:'{"claude":"haiku"}',remotes:{origin:true}});
+ assert.deepEqual(reviewModelSetting(path.join(only.repo,'pkg'),only.base,'claude'),{state:'absent',base:only.base},'The top setting does not lower a subdirectory target');
+});
+
+test('the base must be in every remote default branch: a fork\'s own default branch alone does not lower the floor',t=>{
+ const fork=settingRepo(t,{top:'{"claude":"haiku"}',remotes:{origin:true,upstream:false}});
+ const setting=reviewModelSetting(fork.repo,fork.base,'claude');
+ assert.equal(setting.state,'untrusted');assert.match(setting.reason,/not in the history of every remote default branch \(not in upstream\)/);
+ assert.equal(reviewModelChoice({host:'claude',requested:undefined,setting}).model,'opus');
+ const both=settingRepo(t,{top:'{"claude":"haiku"}',remotes:{origin:true,upstream:true}});
+ assert.equal(reviewModelSetting(both.repo,both.base,'claude').model,'haiku');
+});
+
+test('codex without a base: the error says the setting is read only with --diff-base',()=>{
+ assert.throws(()=>reviewModelChoice({host:'codex',requested:undefined}),/at the base \(read only with --diff-base <base>\)/);
+ assert.throws(()=>reviewModelChoice({host:'codex',requested:undefined,setting:{state:'absent'}}),err=>!/read only with/.test(err.message));
 });
 
 test('the CLI prints the notice of a raised --model before the summary line',t=>{
