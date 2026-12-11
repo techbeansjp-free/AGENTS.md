@@ -573,6 +573,10 @@ test('failure excerpts drop credential-like text and unknown causes point to the
 const assertHostSandbox=failure=>{
  assert.equal(failure.cause,'host-sandbox');assert.match(failure.action,/自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する/);
  assert.match(failure.action,/広げて（writable_roots・network・danger-full-access等）続けない/);assert.match(failure.action,/未完了のまま止め、mergeしない/);
+ // Owner decision: the default route is a per-run approval to run the same command outside the sandbox (#2254 criterion 4).
+ assert.match(failure.action,/sandbox_permissions: "require_escalated"/);assert.match(failure.action,/承認は実行のたびに求め、以後の承認を省くprefix_ruleを提案しない/);
+ assert.match(failure.action,/codex execはapproval policyがNeverになり拒否される/);
+ assert(failure.action.indexOf('require_escalated')<failure.action.indexOf('自分のterminal'),'The approval comes first, the own terminal is the fallback');
  assert(!/host-session claude-subagent/.test(failure.action),'Route 2 is not offered to a Codex parent');
 };
 test('a run inside a parent Codex sandbox is diagnosed from CODEX_SANDBOX only (#2254)',t=>{
