@@ -7,7 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, benchRootParent, rootLocationWarnings, underClaudeTemp, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -148,7 +148,7 @@ test('secretMasks: 試行へ渡す秘密の値だけを伏せ、渡さないも�
 
 const cond = (patch = {}) => ({
   model: 'sonnet', modelsObserved: ['m-b', 'm-a'], claudeVersion: '2.1.0 (Claude Code)', permissionMode: 'bypassPermissions', settingSources: 'project',
-  budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', release: '25.0.0', arch: 'arm64'}, node: 'v24.1.0', skipClaude: false,
+  budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', release: '25.0.0', arch: 'arm64'}, node: 'v24.1.0', skipClaude: false, trialRootRelocated: false,
   asc: {enabled: true, commit: 'aaa', templateHash: 't1'},
   hashes: {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'h1'}, T2: {prompt: 'p2', files: 'f2', hidden: 'h2'}}},
   ...patch,
@@ -687,6 +687,38 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
+test('benchRootParent: 一時directoryがClaude Codeの一時directory（/tmp/claude-<uid>）の配下なら、作業領域を配下でない候補へ移す（#2224）', () => {
+  // macOSの/tmpは/private/tmpへのlink。realpathの両方の形で判定する。実機のpathに触れない偽のfs。
+  const links = {'/tmp': '/private/tmp', '/tmp/claude-501/s': '/private/tmp/claude-501/s'};
+  const dirs = new Set(['/u/T', '/tmp', '/private/tmp']);
+  const fsApi = {
+    realpathSync: p => { if (p in links) return links[p]; if (p.startsWith('/') ) return p; throw new Error('ENOENT'); },
+    statSync: p => { if (!dirs.has(p)) throw new Error('ENOENT'); return {isDirectory: () => true}; },
+  };
+  for (const d of ['/private/tmp/claude-501', '/private/tmp/claude-501/s/x/scratch', '/tmp/claude-501/s', '/tmp/claude-501/missing/x']) assert.equal(underClaudeTemp(d, fsApi), true, d);
+  // 無いpathは書いたままの形で判定する（realpathできない）。
+  assert.equal(underClaudeTemp('/tmp/claude-501/missing/x', {...fsApi, realpathSync: p => { if (p === '/tmp') return '/private/tmp'; throw new Error('ENOENT'); }}), true);
+  // 名前が似ているだけの兄弟、/tmp自体、OSの一時directory、/tmpの外は配下ではない。
+  for (const d of ['/private/tmp/claude-501x', '/private/tmp/claude-cache', '/private/tmp/asc-r', '/private/tmp', '/u/T', '/home/u/claude-501']) assert.equal(underClaudeTemp(d, fsApi), false, d);
+  // 配下でなければそのまま使う（従来どおり）。
+  assert.deepEqual(benchRootParent('/u/T', ['/tmp'], fsApi), {dir: '/u/T', relocated: false});
+  // 配下なら、無い候補と配下の候補を飛ばして、最初の配下でない候補へ移す。
+  assert.deepEqual(benchRootParent('/private/tmp/claude-501/s/t', [null, '/missing', '/tmp/claude-501/s', '/u/T', '/tmp'], fsApi), {dir: '/u/T', relocated: true});
+  assert.deepEqual(benchRootParent('/tmp/claude-501/s', [null, '/tmp'], fsApi), {dir: '/tmp', relocated: true});
+  // 移せる候補が無ければ測らない。
+  assert.throws(() => benchRootParent('/private/tmp/claude-501/s', ['/missing'], fsApi), /配下でない置き場所が無い/);
+});
+
+test('rootLocationWarnings: 作業領域の置き場所を記録していない基準値（#2224より前）との比較に警告を添える', () => {
+  assert.equal(rootLocationWarnings({}).length, 1);
+  assert.deepEqual(rootLocationWarnings({trialRootRelocated: false}), []);
+  assert.deepEqual(rootLocationWarnings({trialRootRelocated: true}), []);
+  assert.deepEqual(rootLocationWarnings(undefined), [], '条件の無い基準値はschemaの食い違いで別に無効にする');
+  const text = renderComparison({name: 'asc', baselineAsc: true, currentAsc: true, valid: false, mismatches: [{field: 'model', baseline: 'a', current: 'b'}], unmeasurable: [], baselineIncomplete: [], rootLocation: rootLocationWarnings({})});
+  assert.match(text, /作業領域の置き場所を記録していない/);
+  assert.match(renderStandardComparison({name: 'asc', baselineAsc: true, currentAsc: true, valid: false, mismatches: [{field: 'model', baseline: 'a', current: 'b'}], baselineIncomplete: [], rootLocation: rootLocationWarnings({})}), /作業領域の置き場所を記録していない/);
+});
+
 test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
   const d = tempDir('bench-shim-');
   try {
@@ -870,8 +902,9 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
   let stderr = '';
   p.stderr.on('data', c => { stderr += c; });
   const exited = new Promise(res => p.on('close', code => res(code)));
+  let root = null;
   try {
-    let root = null, ledger = null;
+    let ledger = null;
     for (let i = 0; i < 900 && !ledger; i++) {
       root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
       const dir = root && path.join(root, 'T1-1', 'claude-ledger');
@@ -891,6 +924,8 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
       p.kill('SIGINT');
       if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
     }
+    // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
+    if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
@@ -1210,6 +1245,13 @@ console.log('done');
 
 test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録してcommitを記録せず、checkoutはcommitと版を記録する', {timeout: 120000}, () => {
   const d = tempDir('bench-asc-package-');
+  // Claude Codeの一時directory（/tmp/claude-<数字>）に見立てたdirectory。2回目の実行のTMPDIRをその下に置き、作業領域を外へ移すことを確かめる（#2224）。
+  let fakeClaudeTmp = null;
+  for (let i = 0; i < 5 && !fakeClaudeTmp; i++) {
+    const c = path.join(fs.realpathSync('/tmp'), `claude-${900000000 + Math.floor(Math.random() * 99999999)}`);
+    try { fs.mkdirSync(c); fakeClaudeTmp = c; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  const roots = [];
   try {
     const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
     // 偽のASC：project-assetsで雛形に.agent-skill-chain/を作るだけ（--skip-claudeで準備と判定の経路だけを通す）。
@@ -1220,7 +1262,15 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     };
     const tmp = path.join(d, 'tmp');
     fs.mkdirSync(tmp);
-    const bench = (asc, out) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    assert.ok(fakeClaudeTmp, '見立てのdirectoryを作れない');
+    const claudeSub = path.join(fakeClaudeTmp, 's');
+    fs.mkdirSync(claudeSub);
+    const bench = (asc, out, tmpdir = tmp) => {
+      const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+      const root = /作業領域: (.+)\n/.exec(r.stderr)?.[1] ?? null;
+      if (root) roots.push(root);
+      return {...r, root};
+    };
     const pkg = path.join(d, 'pkg');
     fakeAsc(pkg);
     const r1 = bench(pkg, path.join(d, 'pkg.json'));
@@ -1234,11 +1284,18 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     const res1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8'));
     assert.ok(Array.isArray(res1.tmpWarnings));
     assert.ok(res1.trials.every(x => Array.isArray(x.tmpCreated)));
+    // 作業領域をClaude Codeの一時directoryの配下から移したかを記録する（#2224。この試験のTMPDIRの場所しだい）。作業領域は配下に置かない。
+    assert.equal(res1.conditions.trialRootRelocated, underClaudeTemp(tmp));
+    assert.ok(r1.root && !underClaudeTemp(r1.root), r1.stderr);
     const repo = path.join(d, 'repo');
     fakeAsc(repo);
     for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);
-    const r2 = bench(repo, path.join(d, 'repo.json'));
+    const r2 = bench(repo, path.join(d, 'repo.json'), claudeSub);
     assert.equal(r2.status, 1, r2.stderr);
+    // TMPDIRがClaude Codeの一時directoryの配下なら、作業領域をその外へ移し、標準エラーと結果に残す。
+    assert.ok(r2.root && !underClaudeTemp(r2.root) && !r2.root.startsWith(fakeClaudeTmp + path.sep), r2.stderr);
+    assert.match(r2.stderr, /作業領域をその外に置く/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.trialRootRelocated, true);
     const a2 = JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.asc;
     assert.equal(a2.source, 'checkout');
     assert.equal(a2.version, '9.8.7');
@@ -1246,6 +1303,9 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     assert.equal(a2.dirty, false);
     assert.equal(a2.packageHash, null);
   } finally {
+    // 移した作業領域はdの外にできる。
+    for (const r of roots) if (path.basename(r).startsWith('asc-bench-')) fs.rmSync(r, {recursive: true, force: true});
+    if (fakeClaudeTmp) fs.rmSync(fakeClaudeTmp, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
