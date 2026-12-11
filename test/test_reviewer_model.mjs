@@ -93,6 +93,13 @@ test('the choice: default, raised, stronger, unknown, project setting; codex wit
  assert.throws(()=>reviewModelChoice({host:'codex',requested:undefined}),/needs --model <model>, or "codex"/);
 });
 
+test('the decided model passed back as --model (the printed re-check command) is kept without a notice',()=>{
+ for(const [host,requested,setting] of [['claude',undefined,{state:'no-base'}],['claude','fable',{state:'absent'}],['claude',undefined,{state:'set',model:'claude-sonnet-4-5'}],['claude','opus',{state:'set',model:'sonnet'}],['claude','claude-opus-4-1',{state:'absent'}],['codex',undefined,{state:'set',model:'cx'}]]){
+  const first=reviewModelChoice({host,requested,setting}),again=reviewModelChoice({host,requested:first.model,setting});
+  assert.equal(again.model,first.model,`${host} ${requested}`);assert.equal(again.notice,null,`${host} ${requested}`);
+ }
+});
+
 const before=process.env.CLAUDE_CODE_PROMPT_CACHE_TTL;
 for(const [label,given,setup,expected,notice] of [
  ['omitted --model uses the strong default',undefined,{},'opus',null],
