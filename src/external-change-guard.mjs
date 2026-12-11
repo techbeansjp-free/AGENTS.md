@@ -53,9 +53,10 @@ const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
 export function loopbackEndpoint(v){
  if(typeof v!=='string'||!v||/[$`]/.test(v))return false;
  if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)){try{return LOOPBACK_HOST.test(new URL(v).hostname);}catch{return false;}}
- // host[:port][/path] (a registry in an image reference, a server without a scheme).
- const host=v.startsWith('[')?v.slice(0,v.indexOf(']')+1):v.split(/[/:]/)[0];
- return host.length>0&&LOOPBACK_HOST.test(host)&&(v.length===host.length||/^[:/]/.test(v.slice(host.length)));
+ // host[:port][/path] without a scheme: client-go reads it as https://<value>, so `localhost:6443@prod.example.io` is
+ // prod.example.io; read it the same way, and take only host[:port][/path] with no userinfo.
+ if(v.includes('@'))return false;
+ try{return LOOPBACK_HOST.test(new URL(`https://${v}`).hostname);}catch{return false;}
 }
 // The values of an option (--opt v, --opt=v; short is the one-letter form, also with the value joined: -tX).
 function optionValues(ws,long,short){
@@ -74,8 +75,13 @@ const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])
 // Whether every destination the listed operation writes to is given and is loopback, by tool. Only the endpoint of the
 // operation counts: npm's --registry is not excluded (a scope's registry in .npmrc or --@scope:registry overrides it, and
 // in npm exec it is where the tool comes from), nor is a helm push (an OCI registry, not the cluster).
-function loopbackOperation(n,rest){
+// A container client that talks to another daemon or builder (a context, a host, a remote connection; in the command or
+// in the hook's environment) pushes from that machine: its localhost is not this machine's, so nothing is excluded.
+const REMOTE_DAEMON_OPTION=/^(?:-H|--host|--context|-c|--remote|-r|--url|--connection|--builder)(?:=|$)|^-[Hc]./;
+const REMOTE_DAEMON_VAR=/\b(?:DOCKER_HOST|DOCKER_CONTEXT|CONTAINER_HOST|CONTAINER_CONNECTION|BUILDX_BUILDER)\b/;
+function loopbackOperation(n,rest,ctx={}){
  const pos=positionals(rest);
+ if((n==='docker'||n==='podman')&&(rest.some(v=>REMOTE_DAEMON_OPTION.test(v))||REMOTE_DAEMON_VAR.test(ctx.text??'')||Object.keys(ctx.env??{}).some(k=>REMOTE_DAEMON_VAR.test(k)&&ctx.env[k])))return false;
  if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
@@ -91,10 +97,10 @@ function loopbackOperation(n,rest){
 }
 
 /** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw){
+export function externalOperation(cw,ctx={}){
  const op=listedOperation(cw);
  if(!op)return null;
- try{return loopbackOperation(base(cw[0]),cw.slice(1))?null:op;}catch{return op;}
+ try{return loopbackOperation(base(cw[0]),cw.slice(1),ctx)?null:op;}catch{return op;}
 }
 function listedOperation(cw){
  if(!cw.length)return null;
@@ -238,14 +244,14 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,text:ctx.text??command,env:ctx.env},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw);
+  const op=externalOperation(cw,{text:ctx.text??command,env:ctx.env});
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
@@ -277,7 +283,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!HINT.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const op=checkExternal(command,{cwd});
+ const op=checkExternal(command,{cwd,env:options.env??process.env});
  if(!op)return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }

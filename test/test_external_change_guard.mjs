@@ -91,7 +91,7 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
  for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
   'docker push localhost:5000/app:dev','docker push 127.0.0.1:5000/app','docker push [::1]:5000/app','docker image push localhost:5000/x','docker buildx build -t localhost:5000/x --push .','podman push localhost/app',
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
-  'podman push localhost/app localhost:5000/app','sh -c "docker push localhost:5000/app"'])
+  'podman push localhost/app localhost:5000/app','sh -c "docker push localhost:5000/app"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x'])
   assert.equal(decide(c),null,c);
  for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
   'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
@@ -102,9 +102,19 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'npm publish --registry http://localhost:4873','pnpm publish --registry=http://[::1]:4873/','helm push chart.tgz oci://ghcr.io/o/charts --kube-apiserver https://127.0.0.1:6443',
   'docker buildx build --push -t localhost:5000/x --cache-to type=registry,ref=ghcr.io/o/x:cache .','docker buildx build -t localhost:5000/x --output=type=image,name=ghcr.io/o/x,push=true .',
   'docker buildx build -t localhost:5000/x -tghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 -shttps://prod.example.io apply -f x',
+  // Re-review (6db66127d) M1: a server without a scheme is read as https://<value>; M2: another daemon or builder pushes.
+  'kubectl --server localhost:6443@prod.example.io apply -f x','helm --kube-apiserver 127.0.0.1:6443@prod.example.io install r c','kubectl --server [::1]:1@evil.io apply -f x',
+  'docker --context=prod push localhost:5000/app','docker -H=ssh://prod push localhost:5000/app','docker -Hssh://prod push localhost:5000/app','DOCKER_HOST=ssh://prod docker push localhost:5000/app',
+  'export DOCKER_CONTEXT=prod && docker push localhost:5000/app','podman --remote push localhost/app','podman --connection=prod push localhost/app','docker buildx build --builder=remote -t localhost:5000/x --push .',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c)?.decision,'ask',c);
  // npm exec without a listed operation inside stays unasked.
  for(const c of ['npm exec --registry http://localhost:4873 -- eslint .','pnpm dlx --package create-vite create-vite app','npm --registry http://localhost:4873 install'])assert.equal(decide(c),null,c);
+});
+
+test('#2186 R5: a remote daemon named in the hook environment (DOCKER_HOST and the like) keeps a loopback push asked',()=>{
+ assert.equal(decide('docker push localhost:5000/app',CWD,{DOCKER_HOST:'ssh://prod'})?.decision,'ask');
+ assert.equal(decide('docker push localhost:5000/app',CWD,{DOCKER_HOST:''}),null);
+ assert.equal(decide('docker push localhost:5000/app',CWD,{}),null);
 });

@@ -93,6 +93,8 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   [`mongodb://admin:${pass}@localhost:27017,db2.prod.corp:27017/app`,'URL内の認証情報'],[`postgresql://app:${pass}@127.0.0.1:5432,db.corp.internal:5432/db`,'URL内の認証情報']];
  assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
  assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
+ // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
+ for(const text of [`redis://u:${pass}@127.0.0.1:6379に繋ぐ`,`postgres://app:${pass}@localhost, それから`])assert.deepEqual(detectSecrets(text),[],text);
  for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
  // The strong signatures stay blocked even with a test word or a local host around them.
  for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);
