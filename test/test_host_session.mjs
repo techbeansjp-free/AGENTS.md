@@ -795,7 +795,7 @@ test('claude: a completed initial review of an authorization diff with findings 
 
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
 test('preparedNextStep names the model ASC decided for the Agent call',()=>{
- assert.match(preparedNextStep({model:'opus',request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には opus をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く/);
+ assert.match(preparedNextStep({model:'opus',request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ opus）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く/);
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.

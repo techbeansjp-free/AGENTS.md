@@ -152,9 +152,9 @@ test('a host-session launch gets the review request once per session and the rou
  // once(id) false: the request was given already in this session, so only the routes.
  assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
  assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-model']);
- // #2260: the model paragraph only: ASC decides the model, the parent passes no --model, and route 2 uses route 1's model.
+ // #2260: the model paragraph only: ASC decides the model (opus for Claude Code), Codex needs --model, and route 2 uses route 1's model.
  const model=guidanceOf(REVIEW_LAUNCH_SECTIONS.find(s=>s.id==='review-model')).text;
- assert.match(model,/^独立レビューのモデルはASCが決め、`--model`は付けない/);assert.match(model,/review-model\.json/);assert.match(model,/経路2のAgentツールの`model`は経路1の`status\.json`の`model`にする/);assert.doesNotMatch(model,/配布パッケージ/);
+ assert.match(model,/^独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う/);assert.match(model,/Codexの.*`--model`が要る/);assert.doesNotMatch(model,/review-model\.json/);assert.match(model,/経路2のAgentツールの`model`は経路1の`status\.json`の`model`にする/);assert.doesNotMatch(model,/配布パッケージ/);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
 });

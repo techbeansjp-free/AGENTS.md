@@ -20,7 +20,7 @@ const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
  claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- codex:'Usage: host-session codex <worktree> --name <name> [--model <model>] [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
  'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
@@ -50,8 +50,8 @@ export function sessionOptions(args){
  }
  if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
  const subagent=options.host==='claude-subagent';
- // #2260: --model is optional; ASC decides the Reviewer model (reviewModelChoice).
- for(const key of ['cwd','name','promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
+ // #2260: Claude Code may omit --model (ASC uses opus); Codex needs it (ASC knows no strength order of Codex models).
+ for(const key of ['cwd','name',...(options.host==='codex'?['model']:[]),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?': host-session codex needs --model <model>':''));
  if(options.model!==undefined&&!options.model.trim())throw Error('Invalid model: omit --model to let ASC choose the Reviewer model');
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  // The request file and the output directory are printed in the one-line re-check command (remediationNote).
@@ -317,15 +317,11 @@ export function claudeReviewArguments({model,sessionId,instruction,ephemeral,nam
 }
 
 /**
- * #2260: the Reviewer model is decided by ASC, not by the parent (in the #2179 bench parents chose sonnet in 4 of 21
- * reviews where the rule asked for opus). The floor is the project setting, read from the base commit when that commit is
- * in the history of every remote default branch (refs/remotes/<remote>/HEAD), so a branch cannot lower its own review by
- * committing a setting and passing that commit (or --diff-base HEAD) as the base; or else the strong default of the Host. A weaker or unknown --model is raised to the floor
- * with a notice; a stronger one is used. Only the user, through the setting at the base, lowers the floor.
- * Claude order: fable > opus > sonnet > haiku. Fable is never the default (ASC uses it only when the user names it).
- * Codex models have no order known to ASC, so a given --model is used as is.
+ * #2260: the Claude Reviewer model is decided by ASC, not by the parent (in the #2179 bench parents chose sonnet in 4 of
+ * 21 reviews where the rule asked for opus). It is opus, or a stronger family alias given as --model (fable); a weaker,
+ * unknown or versioned --model (a versioned ID may be an older generation) is raised to opus with a notice. ASC offers
+ * no way to lower it. Order: fable > opus > sonnet > haiku. Codex models have no order known to ASC: --model is used.
  */
-export const REVIEW_MODEL_CONFIG='.agent-skill-chain/review-model.json';
 export const CLAUDE_REVIEW_DEFAULT_MODEL='opus';
 const CLAUDE_MODEL_RANK={haiku:1,sonnet:2,opus:3,fable:4};
 /**
@@ -336,51 +332,16 @@ export function claudeModelRank(name){
  const match=/^(?:(?:[a-z]+\.)?anthropic\.)?(?:claude-(?:\d+(?:[-.]\d+)*-)?)?(haiku|sonnet|opus|fable)(?:$|[-@:[])/i.exec(String(name??'').trim());
  return match?CLAUDE_MODEL_RANK[match[1].toLowerCase()]:null;
 }
-/**
- * The project setting for this Host at the base commit: {state:'set',model} | absent | invalid | untrusted | no-base.
- * It is read where ASC reads the other project rules of the target (projectContext): <target>/.agent-skill-chain, so a
- * subdirectory target reads its own setting, not the repository top's (#2260 review M1). The base must be in the history
- * of every remote default branch (refs/remotes/<remote>/HEAD, at least one): a fork's own default branch alone does not
- * lower the floor when the upstream remote is known (#2260 review L1).
- */
-export function reviewModelSetting(targetDirectory,base,host){
- if(!base)return {state:'no-base'};
- const key=host==='codex'?'codex':'claude',invalid=reason=>({state:'invalid',reason});
- let commit,listed,file;
- try{
-  commit=git(targetDirectory,['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();
-  file=git(targetDirectory,['rev-parse','--show-prefix']).trim()+REVIEW_MODEL_CONFIG;
-  listed=git(targetDirectory,['ls-tree','--full-tree','--name-only',commit,'--',file]);
- }catch{return invalid('unreadable at the base');}
- if(!listed.trim())return {state:'absent',base:commit};
- let heads=[];try{heads=git(targetDirectory,['for-each-ref','--format=%(refname)','refs/remotes']).split('\n').filter(ref=>/^refs\/remotes\/[^/]+\/HEAD$/.test(ref));}catch{/* none */}
- if(!heads.length)return {state:'untrusted',reason:'no remote default branch is known (refs/remotes/<remote>/HEAD); run git remote set-head <remote> --auto, then run the review again'};
- const outside=heads.filter(ref=>{try{git(targetDirectory,['merge-base','--is-ancestor',commit,ref]);return false;}catch{return true;}});
- if(outside.length)return {state:'untrusted',reason:`the base ${commit.slice(0,12)} is not in the history of every remote default branch (not in ${outside.map(ref=>ref.slice('refs/remotes/'.length,-'/HEAD'.length)).join(', ')})`};
- let config;try{config=JSON.parse(git(targetDirectory,['show',`${commit}:${file}`]));}catch{return invalid('not readable JSON at the base');}
- if(!config||typeof config!=='object'||Array.isArray(config))return invalid('not a JSON object');
- if(config[key]===undefined)return {state:'absent',base:commit};
- if(typeof config[key]!=='string'||!/^[A-Za-z0-9][\w.:@[\]/-]{0,127}$/.test(config[key]))return invalid(`"${key}" is not a model name`);
- return {state:'set',model:config[key],base:commit};
-}
-export function reviewModelChoice({host,requested,setting={state:'no-base'}}){
- const project=setting.state==='set'?setting.model:null,notes=[];
- if(setting.state==='invalid'||setting.state==='untrusted')notes.push(`${REVIEW_MODEL_CONFIG} at the base is ignored (${setting.reason})`);
- // The commit the setting was read from, so a re-check reads the same commit (#2260 review L2).
- const record=(model,source)=>({model,requested:requested??null,source,setting:setting.state,settingBase:setting.base??null,notice:notes.length?notes.join('; '):null});
- if(host==='codex'){
-  if(requested!==undefined)return record(requested,'requested');
-  if(project)return record(project,'project');
-  throw Error(`host-session codex needs --model <model>, or "codex" in ${REVIEW_MODEL_CONFIG} at the base${setting.state==='no-base'?' (read only with --diff-base <base>)':''}: ASC knows no strength order of Codex models`);
- }
- const floor=project??CLAUDE_REVIEW_DEFAULT_MODEL,source=project?'project':'default';
- if(requested===undefined||requested===floor)return record(floor,requested===undefined?source:'requested');
- // The rank does not see the generation, so only an alias (the current model of its family) of a stronger family passes:
- // a versioned ID may be an older, weaker generation (claude-3-opus under a sonnet floor), and goes to the floor.
- const given=claudeModelRank(requested),least=claudeModelRank(floor),alias=/^(?:haiku|sonnet|opus|fable)(?:\[1m\])?$/i.test(requested);
- if(alias&&given!==null&&least!==null&&given>least)return record(requested,'requested');
- notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':given<least?'is weaker than the Reviewer floor':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
- return record(floor,source);
+export function reviewModelChoice({host,requested}){
+ const record=(model,source,notice=null)=>({model,requested:requested??null,source,notice});
+ if(host==='codex')return record(requested,'requested');
+ const floor=CLAUDE_REVIEW_DEFAULT_MODEL;
+ if(requested===undefined)return record(floor,'default');
+ if(requested===floor)return record(floor,'requested');
+ // Only an alias (the current model of its family) of a stronger family passes.
+ const given=claudeModelRank(requested),alias=/^(?:haiku|sonnet|opus|fable)(?:\[1m\])?$/i.test(requested);
+ if(alias&&given!==null&&given>CLAUDE_MODEL_RANK[floor])return record(requested,'requested');
+ return record(floor,'default',`--model ${requested} ${given===null?'is not a Claude model ASC can rank':given<CLAUDE_MODEL_RANK[floor]?'is weaker than the Reviewer default':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer default'}; using ${floor}`);
 }
 /** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
 export const REVIEW_PROMPT_CACHE_TTL='5m';
@@ -711,7 +672,7 @@ export function hostSessionSummary(state){
  return parts.join(' ');
 }
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には ${state.model??'opus'} をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
@@ -898,8 +859,8 @@ export async function runHostSession(options){
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
- // #2260: the Reviewer model, from the base the review is recorded against (a non-Git target or Codex without a base has none).
- const modelChoice=reviewModelChoice({host,requested:options.model,setting:reviewModelSetting(targetDirectory,targetHead?(previous?previous.settingBase??previous.base:options.diffBase):undefined,host)});model=modelChoice.model;
+ // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
+ const modelChoice=reviewModelChoice({host,requested:options.model});model=modelChoice.model;
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
