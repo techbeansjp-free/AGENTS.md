@@ -180,7 +180,7 @@ export function gitMetadataNotWritableMessage(common,code){
  // JSON string escapes are valid TOML basic-string escapes, so Windows paths and quotes stay parseable.
  return `Git metadata is not writable: ${common} (${code}). worktree-create writes the new branch and worktree record there. `+
   'A Host sandbox, file permissions or a read-only mount can cause this. In a Codex workspace-write sandbox .git stays read-only; '+
-  `the user can start Codex at the repository root with the setting sandbox_workspace_write.writable_roots = ${JSON.stringify([common])} `+
+  `the user can start Codex at the repository root (the main worktree, the first entry of git worktree list) with the setting sandbox_workspace_write.writable_roots = ${JSON.stringify([common])} `+
   '(passed with -c or in config.toml). This lets the Agent change refs, hooks, config and every worktree and branch of this clone. '+
   'An Agent must not widen its own sandbox or permissions; ask the user to decide. See v05/USAGE.md.';
 }

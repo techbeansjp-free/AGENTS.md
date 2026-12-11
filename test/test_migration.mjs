@@ -581,6 +581,16 @@ test('worktree-create from a linked worktree in a Codex sandbox names the main w
  const plain=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'2254','fix','no-sandbox','HEAD'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:''}}));
  assert.equal('codexSandbox' in plain,false,'nothing outside a Codex sandbox');
 });
+test('worktree-create from a linked worktree of a bare repository gives no launch line in a Codex sandbox (#2254)',t=>{
+ // The first entry of git worktree list is the bare repository itself, which cannot be the place to start Codex from.
+ const f=fixture(t),bare=path.join(f.root,'bare.git'),linked=path.join(f.root,'bare-linked');
+ execFileSync('git',['clone','-q','--bare',f.source,bare],{stdio:'pipe'});
+ execFileSync('git',['-C',bare,'worktree','add','-q','-b','fix/2254-bare',linked],{stdio:'pipe'});
+ const out=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',linked,'2254','fix','from-bare','HEAD'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}}));
+ assert.equal(typeof out.branch,'string',JSON.stringify(out));
+ assert.equal('codexSandbox' in out,false,'a bare main worktree gives no launch line');
+ for(const k of ['repositoryRoot','gitCommonDir'])assert.equal(k in out,false,k);
+});
 test('a refused exclude write still creates the worktree and says what to add (#2196)',t=>{
  const f=fixture(t),original=fs.appendFileSync,before=fs.readFileSync(excludeOf(f),'utf8');
  fs.appendFileSync=(file,...rest)=>{if(String(file).endsWith(path.join('info','exclude')))throw Object.assign(Error('EACCES: permission denied'),{code:'EACCES'});return original(file,...rest);};

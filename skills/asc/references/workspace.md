@@ -10,7 +10,7 @@ ASCの設置場所と作業対象は別に扱う。Git未管理の統合ディ�
 
 ## Codexのsandboxの中で作業する
 
-Codexの`workspace-write`のsandboxでは、書込みを許した領域の中でも`.git`が読み取り専用になり、Agentは`worktree-create`もcommitもできない（commitは`.git/worktrees/<name>/index.lock`を作れずに失敗する）。Agentに作業場所の作成とcommitまで任せる場合は、利用者がCodexをrepository rootで起動し、`writable_roots`にGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`）だけを加える。広がる権限はこの`.git`だけである。
+Codexの`workspace-write`のsandboxでは、書込みを許した領域の中でも`.git`が読み取り専用になり、Agentは`worktree-create`もcommitもできない（commitは`.git/worktrees/<name>/index.lock`を作れずに失敗する）。Agentに作業場所の作成とcommitまで任せる場合は、利用者がCodexをrepository root（main worktree。`git worktree list`の最初の行。linked worktreeの中の`git rev-parse --show-toplevel`はそのworktreeを返すため使わない）で起動し、`writable_roots`にGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`）だけを加える。広がる権限はこの`.git`だけである。
 
 ```sh
 codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<git-common-dir>"]'
@@ -18,7 +18,7 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 
 - worktreeの中で起動したCodexは、加えてもcommitできない（そのworktreeの管理領域が読取り専用のまま）。repository rootで起動したCodexから、worktreeの中でcommitする。
 - 加えると、Agentはこのcloneのrefs・hooks・config・すべてのworktreeとbranchの管理情報も書き換えられる。加えるかは利用者が決め、Agentは自分のsandboxを広げない。加えない場合、作業場所の作成とcommitは利用者がsandboxの外で行う。
-- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの設定の行を実際のpathで示す。`.git`を書けずに止まった場合は、そのmessageが同じ値を示す。
+- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの設定の行を実際のpathで示す（main worktreeがbareか、読めなければ示さない）。`.git`を書けずに止まった場合は、そのmessageが`writable_roots`の値を示す（起動する場所のpathは示さない）。
 - 独立レビューの`host-session`はsandboxの中では完了しない。親のCodexが承認を求められる場合は、同じコマンドだけを実行ごとの承認でsandboxの外で実行する（[原因が`host-sandbox`の行](host-session-details.md#経路が使えないときに利用者がすること)）。
 
 macOS・codex-cli 0.171.0の`codex exec -s workspace-write`で実測した（repository rootでの起動はcommitでき、worktreeの中での起動はできなかった。加えない起動は`codex sandbox -P :workspace`でできなかった。LinuxとWindowsは未確認）。詳細は[v0.5利用手順](../../../v05/USAGE.md#codexのsandboxで作業場所を作る)にある。
