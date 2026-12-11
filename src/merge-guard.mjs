@@ -138,8 +138,8 @@ export const SUBMIT_SECTIONS=[
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
  {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
- // #2179: the reviewer model hint (counterexamples hard to find: the highest permitted model). The launch example of
- // risk-check carries it before the first launch; this paragraph serves the later launches (re-checks) of the session.
+ // #2260: the reviewer model paragraph: ASC decides the model, the parent passes no --model, and route 2 uses the model
+ // in route 1's status.json. Given once per session at the first host-session launch.
  {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;

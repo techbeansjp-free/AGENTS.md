@@ -311,8 +311,9 @@ export function claudeReviewArguments({model,sessionId,instruction,ephemeral,nam
 
 /**
  * #2260: the Reviewer model is decided by ASC, not by the parent (in the #2179 bench parents chose sonnet in 4 of 21
- * reviews where the rule asked for opus). The floor is the project setting, read from the base commit (a branch cannot
- * lower its own review), or else the strong default of the Host. A weaker or unknown --model is raised to the floor
+ * reviews where the rule asked for opus). The floor is the project setting, read from the base commit when that commit is
+ * in the history of a remote default branch (refs/remotes/<remote>/HEAD), so a branch cannot lower its own review by
+ * committing a setting and passing that commit (or --diff-base HEAD) as the base; or else the strong default of the Host. A weaker or unknown --model is raised to the floor
  * with a notice; a stronger one is used. Only the user, through the setting at the base, lowers the floor.
  * Claude order: fable > opus > sonnet > haiku. Fable is never the default (ASC uses it only when the user names it).
  * Codex models have no order known to ASC, so a given --model is used as is.
@@ -320,18 +321,25 @@ export function claudeReviewArguments({model,sessionId,instruction,ephemeral,nam
 export const REVIEW_MODEL_CONFIG='.agent-skill-chain/review-model.json';
 export const CLAUDE_REVIEW_DEFAULT_MODEL='opus';
 const CLAUDE_MODEL_RANK={haiku:1,sonnet:2,opus:3,fable:4};
-/** The strength of a Claude model name (alias, full ID, a provider prefix, a [1m] suffix), or null when unknown. */
+/**
+ * The family strength of a Claude model name (alias, full ID, a Bedrock-style anthropic. prefix, a [1m] suffix), or null
+ * when unknown. The rank does not see the generation: reviewModelChoice uses it only to pass a stronger family.
+ */
 export function claudeModelRank(name){
- const match=/^(?:[a-z0-9-]+\.)*(?:claude-(?:\d+(?:[-.]\d+)*-)?)?(haiku|sonnet|opus|fable)(?:$|[-.@:[])/i.exec(String(name??'').trim());
+ const match=/^(?:(?:[a-z]+\.)?anthropic\.)?(?:claude-(?:\d+(?:[-.]\d+)*-)?)?(haiku|sonnet|opus|fable)(?:$|[-@:[])/i.exec(String(name??'').trim());
  return match?CLAUDE_MODEL_RANK[match[1].toLowerCase()]:null;
 }
-/** The project setting for this Host at the base commit: {state:'set',model} | absent | invalid | no-base. */
+/** The project setting for this Host at the base commit: {state:'set',model} | absent | invalid | untrusted | no-base. */
 export function reviewModelSetting(targetDirectory,base,host){
  if(!base)return {state:'no-base'};
  const key=host==='codex'?'codex':'claude',invalid=reason=>({state:'invalid',reason});
  let commit,listed;
  try{commit=git(targetDirectory,['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();listed=git(targetDirectory,['ls-tree','--full-tree','--name-only',commit,'--',REVIEW_MODEL_CONFIG]);}catch{return invalid('unreadable at the base');}
  if(!listed.trim())return {state:'absent',base:commit};
+ // Only a base the branch cannot write: an ancestor of a remote default branch (a repository without one is not trusted).
+ let heads=[];try{heads=git(targetDirectory,['for-each-ref','--format=%(refname)','refs/remotes']).split('\n').filter(ref=>/^refs\/remotes\/[^/]+\/HEAD$/.test(ref));}catch{/* none */}
+ const inDefault=heads.some(ref=>{try{git(targetDirectory,['merge-base','--is-ancestor',commit,ref]);return true;}catch{return false;}});
+ if(!inDefault)return {state:'untrusted',reason:`the base ${commit.slice(0,12)} is not in the history of a remote default branch (refs/remotes/<remote>/HEAD)`};
  let config;try{config=JSON.parse(git(targetDirectory,['show',`${commit}:${REVIEW_MODEL_CONFIG}`]));}catch{return invalid('not readable JSON at the base');}
  if(!config||typeof config!=='object'||Array.isArray(config))return invalid('not a JSON object');
  if(config[key]===undefined)return {state:'absent',base:commit};
@@ -340,7 +348,7 @@ export function reviewModelSetting(targetDirectory,base,host){
 }
 export function reviewModelChoice({host,requested,setting={state:'no-base'}}){
  const project=setting.state==='set'?setting.model:null,notes=[];
- if(setting.state==='invalid')notes.push(`${REVIEW_MODEL_CONFIG} at the base is ignored (${setting.reason})`);
+ if(setting.state==='invalid'||setting.state==='untrusted')notes.push(`${REVIEW_MODEL_CONFIG} at the base is ignored (${setting.reason})`);
  const record=(model,source)=>({model,requested:requested??null,source,setting:setting.state,notice:notes.length?notes.join('; '):null});
  if(host==='codex'){
   if(requested!==undefined)return record(requested,'requested');
@@ -349,9 +357,10 @@ export function reviewModelChoice({host,requested,setting={state:'no-base'}}){
  }
  const floor=project??CLAUDE_REVIEW_DEFAULT_MODEL,source=project?'project':'default';
  if(requested===undefined||requested===floor)return record(floor,requested===undefined?source:'requested');
+ // Within the floor's family only the floor itself passes: a versioned ID there may be an older, weaker generation.
  const given=claudeModelRank(requested),least=claudeModelRank(floor);
- if(given!==null&&least!==null&&given>=least)return record(requested,'requested');
- notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':'is weaker than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
+ if(given!==null&&least!==null&&given>least)return record(requested,'requested');
+ notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':given===least?'is not the floor itself (a version in its family may be older)':'is weaker than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
  return record(floor,source);
 }
 /** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */

@@ -17,12 +17,14 @@ function git(cwd,...args){
 }
 
 /** A repository whose base commit optionally holds the project setting, a branch commit, and a fake Host. */
-function fixture(t,host,{setting,branchSetting}={}){
+function fixture(t,host,{setting,branchSetting,remote=true}={}){
  const root=tempDir('asc-model-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);git(repo,'init','-q');
  fs.writeFileSync(path.join(repo,'a.txt'),'base\n');
  if(setting!==undefined){fs.mkdirSync(path.join(repo,'.agent-skill-chain'));fs.writeFileSync(path.join(repo,REVIEW_MODEL_CONFIG),setting);}
  git(repo,'add','-A');git(repo,'commit','-qm','base');const base=git(repo,'rev-parse','HEAD');
+ // The base is in the history of the remote default branch, as after a clone (origin/HEAD -> origin/main).
+ if(remote){git(repo,'update-ref','refs/remotes/origin/main',base);git(repo,'symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');}
  git(repo,'checkout','-qb','work');fs.writeFileSync(path.join(repo,'a.txt'),'change\n');
  // A branch cannot lower its own review: a setting it commits is not read.
  if(branchSetting!==undefined){fs.mkdirSync(path.join(repo,'.agent-skill-chain'),{recursive:true});fs.writeFileSync(path.join(repo,REVIEW_MODEL_CONFIG),branchSetting);}
@@ -59,7 +61,7 @@ const modelOf=args=>args[args.indexOf('--model')+1];
 
 test('Claude model names are ranked fable > opus > sonnet > haiku; other names are unknown',()=>{
  for(const [name,rank] of [['haiku',1],['sonnet',2],['opus',3],['fable',4],['claude-opus-5-5',3],['opus[1m]',3],['claude-3-5-sonnet-20241022',2],['claude-fable-5-2',4],['us.anthropic.claude-opus-4-1-20250805-v1:0',3],['claude-opus-4-1@20250805',3],['claude-haiku-4-5',1]])assert.equal(claudeModelRank(name),rank,name);
- for(const name of ['opusplan','default','best','test-model','m','','gpt-5'])assert.equal(claudeModelRank(name),null,name);
+ for(const name of ['opusplan','default','best','test-model','m','','gpt-5','haiku.opus','opus.haiku'])assert.equal(claudeModelRank(name),null,name);
 });
 
 test('--model is optional for claude and codex; an empty --model is refused',()=>{
@@ -77,6 +79,10 @@ test('the choice: default, raised, stronger, unknown, project setting; codex wit
  assert.equal(reviewModelChoice({host:'claude',requested:undefined,setting:project}).model,'sonnet');
  assert.equal(reviewModelChoice({host:'claude',requested:'haiku',setting:project}).model,'sonnet');
  assert.equal(reviewModelChoice({host:'claude',requested:'opus',setting:project}).model,'opus');
+ // Within the floor's family only the floor passes: a versioned ID may be an older generation.
+ for(const older of ['claude-opus-4-1','claude-3-opus-20240229','claude-opus-5-5'])assert.match(reviewModelChoice({host:'claude',requested:older}).notice,/not the floor itself.*; using opus/,older);
+ assert.equal(reviewModelChoice({host:'claude',requested:'claude-3-opus-20240229',setting:project}).model,'claude-3-opus-20240229','A stronger family than the floor passes');
+ assert.match(reviewModelChoice({host:'claude',requested:undefined,setting:{state:'untrusted',reason:'y'}}).notice,/ignored \(y\)/);
  assert.match(reviewModelChoice({host:'claude',requested:undefined,setting:{state:'invalid',reason:'x'}}).notice,/ignored \(x\)/);
  assert.equal(reviewModelChoice({host:'claude-subagent',requested:undefined}).model,'opus');
  assert.equal(reviewModelChoice({host:'codex',requested:'any-codex-model'}).model,'any-codex-model');
@@ -94,6 +100,8 @@ for(const [label,given,setup,expected,notice] of [
  ['a weaker --model than the project setting is raised to it','haiku',{setting:'{"claude":"sonnet"}'},'sonnet',/weaker/],
  ['a setting committed on the branch is not read',undefined,{branchSetting:'{"claude":"haiku"}'},'opus',null],
  ['an invalid setting at the base keeps the default with a notice',undefined,{setting:'not json'},'opus',/ignored/],
+ ['a setting at a base outside a remote default branch is not read',undefined,{setting:'{"claude":"haiku"}',remote:false},'opus',/not in the history of a remote default branch/],
+ ['a versioned ID in the floor family is replaced by the floor','claude-opus-4-1',{},'opus',/not the floor itself/],
 ])test(`claude: ${label}`,async t=>{
  const f=fixture(t,'claude',setup);if(given!==undefined)f.options.model=given;
  const result=await runHostSession(f.options);
@@ -106,6 +114,12 @@ for(const [label,given,setup,expected,notice] of [
  const status=JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8'));
  assert.equal(status.model,expected);assert.equal(status.modelChoice.requested,given??null);assert.equal(status.promptCacheTtl,'5m');
  if(notice)assert.match(status.modelChoice.notice,notice);else assert.equal(status.modelChoice.notice,null);
+});
+
+test('claude: --diff-base HEAD does not read a setting the branch committed',async t=>{
+ const f=fixture(t,'claude',{branchSetting:'{"claude":"haiku"}'});
+ const result=await runHostSession({...f.options,diffBase:'HEAD'});assert.equal(result.status,'completed',result.error);
+ assert.equal(modelOf(f.calls()[0].args),'opus');assert.equal(result.modelChoice.setting,'untrusted');assert.match(result.modelChoice.notice,/not in the history of a remote default branch/);
 });
 
 test('claude: a re-check reads the setting from the first review\'s base',async t=>{
