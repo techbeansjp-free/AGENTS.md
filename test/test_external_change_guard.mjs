@@ -116,7 +116,7 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'aws --endpoint-url http://localhost:4566 deploy push --application-name a --s3-location s3://b/k',
   // Recheck M1': other awscli customizations and services not listed stay asked.
   'aws --endpoint-url http://localhost:4566 deploy register --instance-name i --region us-east-1','aws --endpoint-url http://localhost:4566 configservice subscribe --s3-bucket b --sns-topic t --iam-role r',
-  'aws --endpoint-url http://localhost:4566 emr create-default-roles',
+  'aws --endpoint-url http://localhost:4566 emr create-default-roles','aws --endpoint-url http://localhost:4566 s3 mv s3://a/k s3://b/k --source-region us-east-1','aws --endpoint-url http://localhost:4566 s3 sync s3://a s3://b --source-region=us-east-1',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c)?.decision,'ask',c);
