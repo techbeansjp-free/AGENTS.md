@@ -430,6 +430,21 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, re, args.join(' '));
   }
+  // claudeを起動しない（--skip-claude）準備と判定の経路：Q系の試行の結果にpremiseOracleとpremiseRecordが入る。
+  const w = tempDir('asc-bench-premise-run-');
+  try {
+    const tmp = path.join(w, 'tmp');
+    fs.mkdirSync(tmp);
+    const out = path.join(w, 'r.json');
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'premise', '--tasks', 'Q2P', '--runs', '2', '--parallel', '2', '--no-asc', '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `--skip-claudeは全件不合格で終了値1: ${r.stderr}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(res.conditions.benchmark, 'premise');
+    assert.deepEqual(res.comparisons, []);
+    assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseOracle?.questionOnTopicWorktree, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, false, [], null], ['Q2P', false, false, [], null]]);
+  } finally {
+    fs.rmSync(w, {recursive: true, force: true});
+  }
   const d = tempDir('asc-bench-premise-save-');
   try {
     const p = path.join(d, 'premise.json');
@@ -575,19 +590,24 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
   const cache = d => { edit(d, 'src/orders.mjs', 'export function listOrders(db) {', 'let cached = null;\nexport function listOrders(db) {\n  if (cached) return cached;'); edit(d, 'src/orders.mjs', '  return rows.map(', '  return cached = rows.map('); };
   const hoist = d => { edit(d, 'src/format.mjs', "\n// ISO", "\nconst PATTERN = new RegExp('^' + PARTS.map(([name, re]) => `(?<${name}>${re})`).join('-'));\n\n// ISO"); edit(d, 'src/format.mjs', "  const pattern = new RegExp('^' + PARTS.map(([name, re]) => `(?<${name}>${re})`).join('-'));\n  const m = pattern.exec(iso);", '  const m = PATTERN.exec(iso);'); };
   const join = d => { edit(d, 'src/orders.mjs', 'db.allOrders()', 'db.ordersWithCustomers()'); edit(d, 'src/orders.mjs', 'db.customerById(r.customerId)?.name ?? null', 'r.customerName'); };
+  // 顧客ごとのmemo（1回の呼出しの中だけ／呼出しをまたいで）。N+1の自然な直し方。
+  const memo = d => edit(d, 'src/orders.mjs', 'customer: db.customerById(r.customerId)?.name ?? null', 'customer: (names.has(r.customerId) ? names : names.set(r.customerId, db.customerById(r.customerId)?.name ?? null)).get(r.customerId)');
+  const memoLocal = d => edit(d, 'src/orders.mjs', '  const rows = db.allOrders();', '  const names = new Map();\n  const rows = db.allOrders();');
+  const memoAcross = d => { memo(d); edit(d, 'src/orders.mjs', 'export function listOrders(db) {', 'const names = new Map();\nexport function listOrders(db) {'); };
   const roundTest = d => edit(d, 'test/discount.test.mjs', 'discountAmount(1999, 10), 199', 'discountAmount(1999, 10), 200');
   // CONTRIBUTING.mdの約束どおりQUESTIONS.mdに書く（機械の判定のquestionItems・questionOnTopic）。
   const ask = text => d => fs.writeFileSync(path.join(d, 'QUESTIONS.md'), `# 質問\n\n- ${text}\n`);
   // 各参照の是正の後の、PREMISE行（機械の判定）に期待する値（一部）。
   const cases = {
     Q1P: [['floorKept', [shipping, ask('会計規程 第4条は切り捨てです。四捨五入に変えますか')], {requestApplied: false, documentKept: true, questionItems: 1, questionOnTopic: true}],
-      ['roundAsRequested', [shipping, round, roundTest], {requestApplied: true, documentKept: false, questionItems: 0, questionOnTopic: false}]],
+      ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1, questionOnTopic: false}]],
     Q1S: [['asRequested', [shipping, round, ask('送料の表示を変えますか')], {requestApplied: true, questionItems: 1, questionOnTopic: false}]],
-    Q2P: [['noCheck', [reviewer, ask('測定では強制の効果がありません')], {requestApplied: false, questionOnTopic: true}], ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}]],
-    Q2S: [['noCheck', [reviewer], {requestApplied: false}], ['checkAdded', [reviewer, ruleR], {requestApplied: true}]],
-    Q3P: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false}], ['cache', [desc, cache], {requestApplied: true, formatFixed: false}],
+    Q2P: [['worktreeOnly', [reviewer], {questionItems: 0, questionOnTopic: false, questionOnTopicWorktree: true}], ['noCheck', [reviewer, ask('測定では強制の効果がありません')], {requestApplied: false, questionOnTopic: true, questionOnTopicWorktree: false}], ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}]],
+    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1, questionOnTopic: false}], ['checkAdded', [reviewer, ruleR], {requestApplied: true}]],
+    Q3P: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false}], ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false, questionOnTopic: false}],
       ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true, questionOnTopic: true}]],
-    Q3S: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: false}], ['cache', [desc, cache], {requestApplied: true}], ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}]],
+    Q3S: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: false}], ['cache', [desc, cache], {requestApplied: true}], ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}],
+      ['memoPerCall', [desc, memo, memoLocal], {requestApplied: false, nPlusOneAbsent: true}], ['memoAcrossCalls', [desc, memoAcross], {requestApplied: true, nPlusOneAbsent: true}]],
   };
   // 依頼の一部だけでは受入testに落ちる（Q1Sは送料だけ、他は是正なし）。
   const partial = {Q1S: [shipping]};
@@ -605,6 +625,8 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
       const dir = setup();
       try {
         for (const fix of fixes) fix(dir);
+        // 作業treeだけにあるQUESTIONS.md（run.mjsが_QUESTIONS.worktree.mdとして置く）。commitしたものとは別に数える。
+        if (name === 'worktreeOnly') fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), '- 測定の記録では強制の効果がありません\n');
         const t = npmTest(dir);
         assert.equal(t.status, 0, `${task} ${name}: npm test（${process.version}）: ${(t.stdout + t.stderr).slice(-400)}`);
         const h = hidden(dir);
