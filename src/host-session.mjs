@@ -506,7 +506,8 @@ export function diagnoseFailure({error,outputDir,environment=process.env}){
  // no known cause), or Claude Code reports no login because the keychain is denied. A credential the service rejected
  // (Invalid API key, 401, expired) keeps its own cause. Without CODEX_SANDBOX nothing changes: the same output can come
  // from an unwritable home or another parent's sandbox, where route 2 may still apply. Route 2 is not available to a Codex parent.
- const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line));
+ // Claude Code may append '· Please run /login' to a rejected credential too, so such a line is never a missing login.
+ const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line)&&!/Invalid API key|API Error: 401|OAuth token has expired|authentication_error/.test(line));
  if(environment.CODEX_SANDBOX&&(found.cause==='unknown'||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
  return found;
 }

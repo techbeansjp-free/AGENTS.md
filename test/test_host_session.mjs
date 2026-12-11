@@ -583,7 +583,7 @@ test('a run inside a parent Codex sandbox is diagnosed from CODEX_SANDBOX only (
  fs.writeFileSync(path.join(root,'stderr.txt'),'Not logged in · Please run /login\n');
  assertHostSandbox(diagnoseFailure({error:'Claude exited 1',outputDir:root,environment:sandbox}));
  // A credential the service rejected, and causes the output names exactly, keep their cause inside a sandbox too.
- for(const line of ['Invalid API key · Fix external API key','API Error: 401 unauthorized','OAuth token has expired']){fs.writeFileSync(path.join(root,'stderr.txt'),line+'\n');assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root,environment:sandbox}).cause,'authentication',line);}
+ for(const line of ['Invalid API key · Fix external API key','API Error: 401 unauthorized','OAuth token has expired','Invalid API key · Please run /login','API Error: 401 {"type":"error"} · Please run /login','OAuth token has expired · Please run /login']){fs.writeFileSync(path.join(root,'stderr.txt'),line+'\n');assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root,environment:sandbox}).cause,'authentication',line);}
  const empty=path.join(root,'missing');
  assert.equal(diagnoseFailure({error:'Host command timeout',outputDir:empty,environment:sandbox}).cause,'timeout');
  assert.equal(diagnoseFailure({error:'Codex did not apply the review permission profile',outputDir:empty,environment:sandbox}).cause,'permission-profile');
