@@ -28,6 +28,8 @@ const ADVISED=[
  'until [ $? -eq 0 ]; do sleep 1; done',
  'while pgrep -f "[n]pm run quality" >/dev/null; do sleep 5; done',
  'pkill -f "npm run quality"',
+ // Recheck L1: these wait for a process to appear; a PID that is gone never comes back.
+ 'until kill -0 "$PID"; do sleep 1; done','while ! kill -0 "$PID"; do sleep 1; done',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
@@ -45,7 +47,7 @@ const QUIET=[
  // Review M1 (#2246): a loop that reads input ends at its end; one that waits on a PID ends with the process.
  "gh pr list --json number -q '.[].number' | while read n; do gh pr view \"$n\"; sleep 1; done",
  'while IFS= read -r id; do echo "$id"; sleep 1; done < ids.txt',
- 'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+ 'while kill -0 "$PID" 2>/dev/null; do sleep 1; done','until ! kill -0 "$PID" 2>/dev/null; do sleep 1; done',
  // Review L3: -x matches the whole command line (not the shell running a longer command).
  "for i in $(seq 1 5); do pgrep -fx 'node server.js' && break; sleep 1; done",
 ];

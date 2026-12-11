@@ -115,8 +115,9 @@ test('a migration Git failure names the exit status',t=>{
 test('local Git children take the null device from one place (#1711)',async()=>{
  const {GIT_NULL_DEVICE}=await import('../src/source-limits.mjs');
  assert.equal(GIT_NULL_DEVICE,process.platform==='win32'?'NUL':'/dev/null');
- // host-masked-paths stats the POSIX device on purpose: it identifies Linux sandbox mounts, not a Git path.
- const allowed=new Set(['source-limits.mjs','host-masked-paths.mjs']);
+ // host-masked-paths stats the POSIX device on purpose: it identifies Linux sandbox mounts, not a Git path. wait-loop
+ // reads the text of an agent's Bash command, where /dev/null is a file the shell names (#2246), not a Git path.
+ const allowed=new Set(['source-limits.mjs','host-masked-paths.mjs','wait-loop.mjs']);
  const src=new URL('../src/',import.meta.url),spelled=[];
  for(const name of fs.readdirSync(src).filter(n=>n.endsWith('.mjs')&&!allowed.has(n)))
   // A POSIX shell redirect in a Claude Code hook command (`2>/dev/null`) is not a Git path.

@@ -125,9 +125,11 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
  if(!bounded)for(const l of loops){
   if(l.kind==='for')continue;
   // A loop that reads input ends at its end (`… | while read n; do …; sleep 1; done`), and one that waits on a PID
-  // (`while kill -0 "$PID"; do sleep 1; done`) ends with that process: the fix this advice gives.
+  // (`while kill -0 "$PID"; do sleep 1; done`, or `until ! kill -0`) ends with that process: the fix this advice gives.
+  // `until kill -0` waits for a process to appear, which a PID that is gone never does: it is still advised.
+  const endsWithProcess=(l.kind==='while')!==(toks[l.start+1]?.v==='!');
   const cond=cmds.filter(c=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)).map(c=>unwrap(c.words).words);
-  if(cond.some(w=>/^(?:read|getopts)$/.test(base(w[0]??''))||base(w[0]??'')==='kill'&&w.includes('-0')))continue;
+  if(cond.some(w=>/^(?:read|getopts)$/.test(base(w[0]??''))||endsWithProcess&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
   const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
   const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
   if(sleeps&&!boundedText(text))f.unbounded=true;
