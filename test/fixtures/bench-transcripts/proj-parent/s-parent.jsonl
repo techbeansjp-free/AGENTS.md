@@ -1,0 +1,16 @@
+{"type":"user","sessionId":"s-parent","message":{"role":"user","content":"T1を直す"}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"読む"}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"@@ROOT@@/repo/src/a.js"}}]}}
+{"type":"user","sessionId":"s-parent","toolUseResult":{"type":"text","file":{"filePath":"@@ROOT@@/repo/src/a.js","content":"abc\n"}},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":"1\tabc\n"}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"Glob","input":{"pattern":"**/*.js"}},{"type":"tool_use","id":"tu3","name":"Grep","input":{"pattern":"x"}}]}}
+{"type":"user","sessionId":"s-parent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","content":"a.js"},{"type":"tool_result","tool_use_id":"tu3","content":"none"}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m3","role":"assistant","content":[{"type":"tool_use","id":"tu4","name":"Bash","input":{"command":"node @@ROOT@@/repo/bin/asc-v05.mjs start . --path src/a.js && grep -n asc-v05.mjs README.md"}}]}}
+{"type":"user","sessionId":"s-parent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu4","content":"ok"}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m4","role":"assistant","content":[{"type":"tool_use","id":"tu5","name":"Bash","input":{"command":"ASC_NOTIFY=0 node \"@@ROOT@@/repo/bin/asc-v05.mjs\" host-session claude --model opus; node bin/asc-v05.mjs start . --path b"}}]}}
+{"type":"user","sessionId":"s-parent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu5","content":"ok"}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m5","role":"assistant","content":[{"type":"tool_use","id":"tu6","name":"Agent","input":{"prompt":"review"}}]}}
+{"type":"user","sessionId":"s-parent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu6","content":[{"type":"text","text":"問題なし"}]}]}}
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m5","role":"assistant","content":[{"type":"tool_use","id":"tu6","name":"Agent","input":{"prompt":"review"}}]}}
+not json
+{"type":"assistant","sessionId":"s-parent","message":{"id":"m6","role":"assistant","content":[{"type":"text","text":"done"}]}}
+{"type":"system","sessionId":"s-parent","content":"出力をfileへ保存: @@CONFIG@@/projects/@@ROOTDASH@@-repo/s-parent/tool-results/x.txt"}
