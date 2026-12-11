@@ -475,6 +475,10 @@ export function claudeMissingOptions(helpText,ephemeral){
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
 const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+// #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
+// CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
+// off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
+const HOST_SANDBOX_ACTION='このhost-sessionは親のCodexのsandboxの中（workspace-write等）で動いた。その中では子のHostが自分の設定・状態（CodexはCODEX_HOME、Claude Codeはkeychain）を使えず、networkも無く、入れ子のsandboxも起動できないため、独立レビューは完了しない。親のsandboxを広げて（writable_roots・network・danger-full-access等）続けない。利用者が自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する。それができなければ独立レビューは未完了のまま止め、mergeしない。Claude Codeの経路2（claude-subagent）はCodexの親からは使えない。';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
@@ -501,7 +505,18 @@ function errorResultLines(text){
  try{const value=JSON.parse(text);if(value?.is_error===true&&typeof value.result==='string')return value.result.split('\n');}catch{/* JSON lines or partial output */}
  return [];
 }
-export function diagnoseFailure({error,outputDir}){
+export function diagnoseFailure({error,outputDir,environment=process.env}){
+ const found=diagnoseFromOutput({error,outputDir});
+ // #2254: inside a parent Codex sandbox the child fails before any review: a Codex app-server closes (its output names
+ // no known cause), or Claude Code reports no login because the keychain is denied. A credential the service rejected
+ // (Invalid API key, 401, expired) keeps its own cause. Without CODEX_SANDBOX nothing changes: the same output can come
+ // from an unwritable home or another parent's sandbox, where route 2 may still apply. Route 2 is not available to a Codex parent.
+ // Claude Code may append '· Please run /login' to a rejected credential too, so such a line is never a missing login.
+ const noLogin=found.cause==='authentication'&&[error??'',found.excerpt??''].some(line=>/^Not logged in|Please run \/login/.test(line)&&!/Invalid API key|API Error: 401|OAuth token has expired|authentication_error/.test(line));
+ if(environment.CODEX_SANDBOX&&(found.cause==='unknown'||noLogin))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
+ return found;
+}
+function diagnoseFromOutput({error,outputDir}){
  const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
  for(const [source,lines] of sources)for(const rule of failureCauses){
   if(rule.errorOnly&&source!=='error')continue;
