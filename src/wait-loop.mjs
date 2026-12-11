@@ -8,7 +8,8 @@
  * is never refused or asked (edit-context's PreToolUse hook adds the text as additionalContext; it reaches the model
  * with the call's result, also of a run_in_background call, which returns at once). ASC_WAIT_GUIDANCE=0 turns it off.
  * Bounded (not advised): for/select loops, a timeout wrapper around the shell that runs the loop, a loop that compares
- * a counter or the clock (an increment, $((…)), let, expr or `date +%s` together with -lt/-le/-gt/-ge or (( < )) ),
+ * a counter or the clock (an increment or decrement, $((…)), $[…], let, expr or `date +%s` together with
+ * -lt/-le/-gt/-ge/-eq/-ne or (( <, >, ==, != )) ),
  * and $SECONDS. Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
  * loop runs for days. */
 import {lex} from './bash-writes.mjs';
@@ -20,8 +21,9 @@ const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin',
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const HINT=/\b(?:until|while|pgrep|pkill)\b/;
 const base=v=>v.split('/').at(-1);
-// Options of pgrep/pkill that take a value (procps and BSD): the value is not the pattern.
-const VALUE_OPTION=/^-[ugGPstUFJcMd]$|^--(?:signal|euid|uid|group|parent|session|terminal|pidfile|ns|nslist|runstates|cgroup|delimiter)$/;
+// Options of pgrep/pkill that take a value (procps and BSD): the value is not the pattern. -c is not one (procps -c is
+// --count, which takes no value).
+const VALUE_OPTION=/^-[ugGPstUFJMd]$|^--(?:signal|euid|uid|group|parent|session|terminal|pidfile|ns|nslist|runstates|cgroup|delimiter)$/;
 
 // The command words after variable assignments and wrappers; timeout/gtimeout are reported (they bound what they run).
 function unwrap(words){
@@ -62,8 +64,9 @@ function fullPattern(words){
 function matches(pattern,text){
  try{return new RegExp(pattern).test(text);}catch{return text.includes(pattern);}
 }
-const BOUND_STEP=/\+\+|\+=|-=|\$\(\(|\blet\b|\bexpr\b|date\s+\+%s/;
-const BOUND_TEST=/-(?:lt|le|gt|ge)\b|\(\([^)]*[<>]/;
+// A decrement is `n--` (not an option such as `--retry`) or `--n` inside (( )).
+const BOUND_STEP=/\+\+|\+=|-=|[A-Za-z_]\w*--(?![\w-])|\(\([^)]*--[A-Za-z_]|\$\(\(|\$\[|\blet\b|\bexpr\b|date\s+\+%s/;
+const BOUND_TEST=/-(?:lt|le|gt|ge|eq|ne)\b|\(\([^)]*(?:[<>]|==|!=)/;
 const boundedText=s=>/\$\{?SECONDS\b/.test(s)||BOUND_STEP.test(s)&&BOUND_TEST.test(s);
 
 /** The wait-loop findings of a Bash command: {self: [pattern of a pgrep -f in a loop or a pkill -f that matches the
@@ -96,9 +99,13 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
  // A loop left open (no done) still waits: it ends at the end of the command.
  for(const l of stack){l.end=toks.length;loops.push(l);}
  const inLoop=(c,from=l=>l.start,to=l=>l.end)=>looped||loops.some(l=>c.at>from(l)&&c.at<to(l));
- // A command substitution in a loop (`while [ -n "$(pgrep -f x)" ]`) runs in the loop too.
- for(const l of loops)for(const t of toks.slice(l.start,l.end))for(const code of t.subs??[]){
-  const g=waitLoopFindings(code,{depth:depth+1,bounded:true,whole,looped:true});f.self.push(...g.self);f.kill.push(...g.kill);
+ // The code of a command or process substitution ($(…), `…`, <(…)) is read the same way. One in a loop
+ // (`while [ -n "$(pgrep -f x)" ]`) runs in the loop too; one outside a loop can hold a loop of its own
+ // (`out=$(until grep -q ok r.log; do sleep 5; done; cat r.log)`), whose findings are kept.
+ for(let k=0;k<toks.length;k++)for(const code of toks[k].subs??[]){
+  const inside=looped||loops.some(l=>k>l.start&&k<l.end);
+  const g=waitLoopFindings(code,{depth:depth+1,bounded:inside||bounded,whole,looped:inside});f.self.push(...g.self);f.kill.push(...g.kill);
+  if(!inside){f.unbounded||=g.unbounded;f.never||=g.never;}
  }
  for(const c of cmds){
   const {words,timeout}=unwrap(c.words);

@@ -32,6 +32,10 @@ const ADVISED=[
  'until kill -0 "$PID"; do sleep 1; done','while ! kill -0 "$PID"; do sleep 1; done','until curl -sf localhost:3000 || kill -0 "$PID"; do sleep 1; done',
  // Recheck M1: the process ending does not end these (the condition is joined with || under while, && under until).
  'while ! curl -sf localhost:3000 || kill -0 "$PID"; do sleep 1; done','until curl -sf localhost:3000 && ! kill -0 "$PID"; do sleep 1; done',
+ // Full-PR review M1: an option such as --retry is no decrement, and a comparison without a counter is no bound.
+ 'while [ "$(curl --retry 3 -so /dev/null -w %{http_code} localhost:3000)" -ne 200 ]; do sleep 1; done',
+ // Full-PR review L2: a loop in a command or process substitution outside any loop.
+ 'out=$(until grep -q ok /tmp/r.log; do sleep 5; done; cat /tmp/r.log)','diff <(while true; do sleep 1; done) x',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
@@ -54,6 +58,13 @@ const QUIET=[
  'until curl -sf localhost:3000 || ! kill -0 "$PID"; do sleep 1; done','while ! curl -sf localhost:3000 && kill -0 "$PID"; do sleep 1; done',
  // Review L3: -x matches the whole command line (not the shell running a longer command).
  "for i in $(seq 1 5); do pgrep -fx 'node server.js' && break; sleep 1; done",
+ // Full-PR review M1: a counter compared with -eq/-ne/==/!=, or counted down with -- or $[ ], is a bound.
+ 'i=0; until curl -sf localhost:3000; do i=$((i+1)); [ "$i" -eq 30 ] && exit 1; sleep 1; done',
+ 'i=0; until curl -sf localhost:3000; do i=$[i+1]; [ "$i" -ne 30 ] || exit 1; sleep 1; done',
+ 'n=30; while [ $n -gt 0 ]; do curl -sf localhost:3000 && break; ((n--)); sleep 1; done',
+ 'tries=30; while (( tries-- > 0 )); do curl -sf localhost:3000 && break; sleep 1; done',
+ 'i=0; until curl -sf localhost:3000; do ((i++)); (( i == 30 )) && exit 1; sleep 1; done',
+ 'n=30; until curl -sf localhost:3000; do (( --n != 0 )) || exit 1; sleep 1; done',
 ];
 const advised=f=>f.self.length+f.kill.length>0||f.unbounded||f.never;
 
@@ -76,6 +87,13 @@ test('other unbounded or self-matching waits are advised; ordinary commands and 
  // Review L3: -d takes a value, so the pattern after -f is still read.
  assert.deepEqual(waitLoopFindings('while pgrep -d , -f "npm run quality"; do sleep 1; done').self,['npm run quality']);
  assert.deepEqual(waitLoopFindings("while pgrep -fx 'node server.js'; do sleep 1; done").self,[]);
+ // Full-PR review L1: procps -c is --count (no value), so the -f after it is still read.
+ assert.deepEqual(waitLoopFindings('while [ "$(pgrep -c -f vitest)" -gt 0 ]; do sleep 2; done').self,['vitest']);
+ // Full-PR review L2: the findings of a loop in a substitution outside any loop are kept, each for its reason.
+ const sub=waitLoopFindings('out=$(until grep -q ok /dev/null; do sleep 5; done; cat /tmp/r.log)');
+ assert.equal(sub.unbounded,true);assert.equal(sub.never,true);
+ assert.deepEqual(waitLoopFindings('cat <(until ! pgrep -f "npm run quality" >/dev/null; do sleep 5; done)').self,['npm run quality']);
+ assert.equal(waitLoopFindings('echo "$(seq 1 3)" <(sort x)').unbounded,false);
  for(const c of [null,undefined,42,'',"until 'unterminated"])assert.doesNotThrow(()=>waitLoopFindings(c));
 });
 
