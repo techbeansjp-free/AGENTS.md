@@ -76,26 +76,35 @@ test('recheckSection: the whole previous result, whatever decoration a finding b
  assert(!section.includes('only the findings of that result'));
 });
 // #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
-test('findingsInventory: ok, missing, invalid and a count that differs from the verdict line',()=>{
+test('findingsInventory: the block just before the verdict line: ok, missing, invalid and a count that differs',()=>{
  const block=items=>`## ASC findings\n- H1 x\n\`\`\`asc-findings\n${items}\n\`\`\`\n`;
  const two='[{"id":"H1","severity":"High"},{"id":"L1","severity":"low"}]';
  assert.deepEqual(findingsInventory(block(two)+'ASC-REVIEW high=1 medium=0 low=1\n'),{status:'ok',count:{high:1,medium:0,low:1}});
  assert.deepEqual(findingsInventory(block(two)+'ASC-REVIEW high=1 medium=1 low=1\n'),{status:'count-mismatch',count:{high:1,medium:0,low:1}});
- assert.deepEqual(findingsInventory(block(two)+'no verdict\n'),{status:'count-mismatch',count:{high:1,medium:0,low:1}});
+ assert.deepEqual(findingsInventory(block(two)),{status:'count-mismatch',count:{high:1,medium:0,low:1}},'No verdict line: the block that ends the result');
+ assert.deepEqual(findingsInventory(block(two)+'no verdict\n'),{status:'missing',count:null},'Text after the block');
  assert.deepEqual(findingsInventory(block('[]')+'ASC-REVIEW high=0 medium=0 low=0\n'),{status:'ok',count:{high:0,medium:0,low:0}});
  assert.deepEqual(findingsInventory('x\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'missing',count:null});
- // #2247 CodeRabbit: an asc-findings example quoted inside an outer fence is not the inventory; the last real one is.
+ // #2247 review chain: only the place before the verdict line is read, so an example quoted elsewhere is never the
+ // inventory, and a block that is not last is missing (the request asks for it last).
  const quoted='`````text\n````text\n```asc-findings\n[]\n```\n````\n`````\n';
- assert.deepEqual(findingsInventory(block('[{"id":"H1","severity":"High"}]')+quoted+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'ok',count:{high:1,medium:0,low:0}});
+ assert.deepEqual(findingsInventory(quoted+block('[{"id":"H1","severity":"High"}]')+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'ok',count:{high:1,medium:0,low:0}});
+ assert.deepEqual(findingsInventory(block('[{"id":"H1","severity":"High"}]')+quoted+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'missing',count:null});
  assert.deepEqual(findingsInventory(block('[]')+block('[{"id":"H1","severity":"High"}]')+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'ok',count:{high:1,medium:0,low:0}});
  for(const items of ['{bad','{"id":"H1","severity":"High"}','[{"id":"H1","severity":"Critical"}]','[{"severity":"High"}]','[null]',
   // #2247 review M1: a severity that is not a string (it would pass String(...) as "high") is invalid, never a throw.
   '[{"id":"H1","severity":["High"]}]','[{"id":"H1","severity":1}]','[{"id":"H1","severity":null}]'])
   assert.deepEqual(findingsInventory(block(items)+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'invalid',count:null},items);
  assert.deepEqual(findingsInventory('```asc-findings\n[]\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'invalid',count:null},'An unclosed block');
- // #2247 review M1: a line that starts with inline code (```x```) is not a fence, so the inventory after it is still read.
- for(const lead of ['```x``` は誤り','```a`b','    ```asc-findings'])
+ // #2247 review M1: a line that starts with inline code (```x```) is not read as a fence.
+ for(const lead of ['```x``` は誤り','```a`b','```x\n'])
   assert.deepEqual(findingsInventory(`${lead}\n${block('[{"id":"H1","severity":"High"}]')}ASC-REVIEW high=1 medium=0 low=0\n`),{status:'ok',count:{high:1,medium:0,low:0}},lead);
+ // #2247 re-check 1: an inventory indented in a list item, and ASC's recorded line between it and the verdict line.
+ const indented='## ASC findings\n- M1 x\n\n    ```asc-findings\n    [{"id":"M1","severity":"Medium"}]\n    ```\n';
+ assert.deepEqual(findingsInventory(indented+'ASC-REVIEW high=0 medium=1 low=0\n'),{status:'ok',count:{high:0,medium:1,low:0}});
+ const note=`${REMEDIATION_NOTE_MARK}直してから再確認をする: node cli`,noted=`${indented}${note}\nASC-REVIEW high=0 medium=1 low=0\n`;
+ assert.equal(findingsInventory(noted,undefined,sha256(note)).status,'ok');
+ assert.equal(findingsInventory(noted).status,'missing','Without the record the line is the Reviewer\'s');
  // The last block counts (a Reviewer that corrects its list).
  assert.equal(findingsInventory(block('[]')+block(two)+'ASC-REVIEW high=1 medium=0 low=1\n').status,'ok');
  // Recorded on a first review only; a re-check record gets no field.

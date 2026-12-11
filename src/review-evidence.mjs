@@ -23,26 +23,30 @@ export const FINDINGS_HEADING='## ASC findings';
 export const FINDINGS_BLOCK='asc-findings';
 const SEVERITIES=['high','medium','low'];
 /**
- * The findings inventory of a result: the last fenced block whose info string is asc-findings, a JSON array with one
- * object per counted finding. It is data to compare, never run. {status:'ok'|'missing'|'invalid'|'count-mismatch',count}:
- * 'count-mismatch' when its counts by severity differ from the verdict line. Recorded only; a later change (the
- * machine re-check) closes a finding by machine only when this is 'ok'. Never throws.
+ * The findings inventory of a result: the block the request asks for just before the verdict line, a line that is only
+ * a fence and asc-findings, a JSON array with one object per counted finding, and its closing fence as the last line
+ * before the verdict line (blank lines and ASC's recorded remediation line, noteSha256, skipped). Other blocks and quoted
+ * examples are never read: #2247 parsed every fence of the result and its review chain found two misreadings in a row
+ * (inline code at a line start, an indented list item), so the place is fixed instead. It is data to compare, never run.
+ * {status:'ok'|'missing'|'invalid'|'count-mismatch',count}: 'count-mismatch' when its counts by severity differ from the
+ * verdict line. Recorded only; a later change (the machine re-check) closes a finding by machine only when this is 'ok'.
+ * Never throws.
  */
-export function findingsInventory(text,verdict=parseVerdict(text)){
- const lines=String(text??'').split(/\r?\n/);let block=null;
- // Every fenced block is skipped whole, so an asc-findings example quoted inside an outer fence is not read (#2247 CodeRabbit).
- for(let at=0;at<lines.length;at++){
-  // CommonMark fences: at most 3 spaces of indent, and a backtick fence's info string has no backtick (a line that
-  // starts with inline code such as ```x``` opens nothing; #2247 review M1).
-  const open=/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[at]);if(!open||(open[1][0]==='`'&&open[2].includes('`')))continue;
-  const end=lines.findIndex((line,index)=>{const close=index>at&&/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);return Boolean(close)&&close[1][0]===open[1][0]&&close[1].length>=open[1].length;});
-  const inventory=open[2].trim()==='asc-findings';
-  if(end<0){if(inventory)return {status:'invalid',count:null};break;}
-  if(inventory)block=lines.slice(at+1,end).join('\n');
-  at=end;
+export function findingsInventory(text,verdict=parseVerdict(text),noteSha256){
+ const lines=withoutRemediationNote(String(text??''),noteSha256).split(/\r?\n/).map(line=>line.trim());
+ const at=verdictLineIndex(lines);let close=(at<0?lines.length:at)-1;
+ while(close>=0&&!lines[close])close--;
+ const fence=/^(`{3,}|~{3,})$/.exec(lines[close]??'');
+ const open=fence?lines.findLastIndex((line,index)=>index<close&&line.startsWith(fence[1][0])&&/^(`{3,}|~{3,})asc-findings$/.test(line)):-1;
+ if(open<0){
+  // An asc-findings block that never closes before the verdict line is a broken inventory, not a missing one.
+  const last=lines.findLastIndex(line=>/^(`{3,}|~{3,})asc-findings$/.test(line));
+  return last>=0&&!lines.slice(last+1).some(line=>/^(`{3,}|~{3,})$/.test(line))?{status:'invalid',count:null}:{status:'missing',count:null};
  }
- if(block===null)return {status:'missing',count:null};
- let items;try{items=JSON.parse(block);}catch{return {status:'invalid',count:null};}
+ const opener=/^(`{3,}|~{3,})/.exec(lines[open])[1],body=lines.slice(open+1,close);
+ // The closing fence is the first one after the opener: a fence line inside means the block before the verdict is another.
+ if(fence[1].length<opener.length||body.some(line=>line.startsWith(opener[0])&&/^(`{3,}|~{3,})$/.test(line)&&line.length>=opener.length))return {status:'missing',count:null};
+ let items;try{items=JSON.parse(body.join('\n'));}catch{return {status:'invalid',count:null};}
  if(!Array.isArray(items)||items.some(item=>!item||typeof item!=='object'||Array.isArray(item)||typeof item.id!=='string'||typeof item.severity!=='string'||!SEVERITIES.includes(item.severity.toLowerCase())))return {status:'invalid',count:null};
  const count=Object.fromEntries(SEVERITIES.map(key=>[key,items.filter(item=>item.severity.toLowerCase()===key).length]));
  return {status:verdict&&SEVERITIES.every(key=>count[key]===verdict[key])?'ok':'count-mismatch',count};
@@ -104,7 +108,7 @@ function fenced(text,info){
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
 export function verdictSection(kind){
  // #2179 design 2.1: a first review also lists its findings as a JSON inventory (data for the machine re-check, not code).
- const inventory=` Under that heading, after the findings, add one fenced block with the info string ${FINDINGS_BLOCK}: a JSON array with one object per finding the verdict line counts, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only"}. For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
+ const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per finding the verdict line counts, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only"}. For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
   :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings.`;
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
@@ -142,7 +146,7 @@ export function completeReviewRecord(record,resultText){
  if(!record)return;
  record.resultSha256=sha256(resultText);record.verdict=parseVerdict(resultText);
  // The findings inventory of a first review, recorded for the machine re-check (#2179); it does not change the verdict.
- if(record.kind==='initial')record.findings=findingsInventory(resultText,record.verdict);
+ if(record.kind==='initial')record.findings=findingsInventory(resultText,record.verdict,record.remediationNoteSha256);
  if(record.verdict===null){
   record.verdictMissing=true;
   record.notice=VERDICT_MISSING_NOTICE;
