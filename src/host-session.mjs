@@ -10,8 +10,10 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
+import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
+import {projectContext} from './project-context.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -52,6 +54,8 @@ export function sessionOptions(args){
  for(const key of ['cwd','name','promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
  if(options.model!==undefined&&!options.model.trim())throw Error('Invalid model: omit --model to let ASC choose the Reviewer model');
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
+ // The request file and the output directory are printed in the one-line re-check command (remediationNote).
+ for(const key of ['promptFile','outputDir'])if(typeof options[key]==='string'&&/[\r\n\x00]/.test(options[key]))throw Error(`Invalid host-session ${key}: a path with a line break`);
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
  if(options.renameModel!==undefined&&(options.host!=='claude'||!options.renameModel.trim()))throw Error('rename-model requires Claude and a model');
@@ -63,7 +67,10 @@ export function sessionOptions(args){
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
- if(options.previousReviews.length&&(options.diffBase!==undefined||options.diffPaths.length))throw Error('--previous-review sets the diff to the remediation since the previous review; do not pass --diff-base or --diff-path');
+ // #2179: 2 of 8 bench re-checks first failed on --diff-base, and one redid the whole review with it instead. A --diff-base
+ // alone is left out with a note (the run is the same); --diff-path would split the re-check, so it is still refused.
+ if(options.previousReviews.length&&options.diffPaths.length)throw Error('--previous-review sets the diff to the remediation since the previous review; do not pass --diff-path (a re-check is not split)');
+ if(options.previousReviews.length&&options.diffBase!==undefined){options.ignoredDiffBase=options.diffBase;delete options.diffBase;}
  if(!subagent)options.executable??=options.host;
  return options;
 }
@@ -227,7 +234,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
- return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+ return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
 /** Tracked and untracked changes in the target at preparation (the review then covers more than its HEAD). */
@@ -706,6 +713,57 @@ export function subagentRecordSection(outputDir,cli=CLI){
 function withAuthorizationRemediation(state){
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
+// #2179 (v0.5.390): in 12/12 trials the parent fixed some findings after a review with High/Medium and never ran the
+// re-check; 4 discarded the CLI output (redirected to the null device) and all read the result through `cat result.txt`, whose verdict line
+// is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
+// 「重要度別の是正と再レビュー」 and the exact next command. It is ASC's line, labelled so; the hash covers it.
+// Every High and Medium is fixed and re-checked (review.md); #2179 (owner, 2026-12-11) keeps the AI re-check and moves
+// the check that a finding is resolved to a machine step in a later change. In the T4-T6 bench (18 trials) no parent
+// fixed the findings of the first review one at a time (one edit, test and commit step; 2 repeated that step after a
+// macOS sed error or a test it broke), so the line adds nothing about batching them.
+export function remediationNote(state,cli=ascCli()){
+ const review=state.review,verdict=parseVerdict(state.resultText);
+ if(!review||!verdict||verdict.high+verdict.medium===0)return null;
+ const head=REMEDIATION_NOTE_MARK;
+ // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
+ const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
+ // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
+ if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
+ // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
+ const stem=review.round?state.outputDir.replace(/-recheck\d+$/,''):state.outputDir;
+ // The last element is cut so that it stays within 255 bytes with the suffix (#2247 CodeRabbit: ENAMETOOLONG).
+ const fit=suffix=>{const base=[...path.basename(stem)];while(base.length&&Buffer.byteLength(base.join('')+suffix)>255)base.pop();return path.join(path.dirname(stem),base.join('')+suffix);};
+ let next=fit(`-recheck${review.round+1}`);
+ for(let n=2;n<100&&(next===state.outputDir||fs.existsSync(next));n++)next=fit(`-recheck${review.round+1}-${n}`);
+ // Every candidate taken: never print a path that exists (#2247 CodeRabbit).
+ if(next===state.outputDir||fs.existsSync(next))throw Error(`every next output directory ${fit(`-recheck${review.round+1}`)} and its -2 to -99 variants already exists; pass a new --output-dir to the re-check`);
+ // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
+ const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
+ while(base.join('').length+suffix.length>200)base.pop();
+ const name=base.join('').trimEnd()+suffix;
+ const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
+ const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
+ const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
+ if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
+ // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
+ return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
+}
+/** The result with the note just before the verdict line, only where the verdict still parses the same. */
+export function withRemediationNote(text,state,cli=ascCli()){
+ // A note only: the review stays completed, and why no line was added goes to stderr.
+ let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
+ if(!note)return text;
+ const lines=text.split('\n'),verdict=JSON.stringify(parseVerdict(text));
+ for(const index of remediationNoteSlots(lines)){
+  const candidate=[...lines.slice(0,index),note,...lines.slice(index)].join('\n');
+  // The hash of the added line, so the next re-check leaves out this line only (withoutRemediationNote).
+  if(JSON.stringify(parseVerdict(candidate))===verdict){if(state.review)state.review.remediationNoteSha256=sha256(note);return candidate;}
+ }
+ return text;
+}
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
@@ -723,11 +781,15 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   const roots=subagentRoots(fs.realpathSync(run.cwd),location);
   if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
   // From here the response is the subagent's own; later checks keep it but fail the run.
-  fs.writeFileSync(path.join(outputDir,'result.txt'),run.response+'\n',{flag:'wx',mode:0o600});
-  completeReviewRecord(state.review,run.response+'\n');
+  const resultFile=path.join(outputDir,'result.txt'),response=run.response+'\n';
+  fs.writeFileSync(resultFile,response,{flag:'wx',mode:0o600});
+  completeReviewRecord(state.review,response);
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
+  // ASC's re-check line only on a completed run: a failed one cannot be continued with --previous-review.
+  const resultText=withRemediationNote(response,state);
+  if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
@@ -739,6 +801,38 @@ function subagentRoots(parentCwd,location){
  const parentRoot=claudeProjectRoot(parentCwd),between=[];
  for(let dir=parentCwd;dir!==parentRoot&&dir.startsWith(parentRoot+path.sep);dir=path.dirname(dir))between.push(dir);
  return {required:[parentRoot],optional:[location.cwd,location.targetDirectory,...between]};
+}
+
+const RULES_FALLBACK='Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work.';
+/**
+ * #2179 (owner decision 4, 2026-12-11): the rules the Reviewer reads first, named in the instruction. In 10 of 12 bench
+ * trials the Reviewer searched the whole worktree for rule files (4-8k characters of listing of the distributed package).
+ * The list is the project context ASC selects for the reviewed paths (start --path) and the package's review.md, each
+ * only when it is a file inside targetDirectory (the Reviewer reads nothing outside it). Without changed paths nested
+ * rules are not scanned, and an unreadable context (a symlink, a bad manifest) gives the old sentence, never a failure.
+ */
+export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
+ if(paths===null)return RULES_FALLBACK;
+ let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
+ const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
+ const relative=path.relative(targetDirectory,skillFile('skills/asc/references/review.md',packageRoot));
+ // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
+ const inside=file=>{try{const real=fs.realpathSync(file),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}};
+ const review=relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&inside(path.join(targetDirectory,relative))?relative.split(path.sep).join('/'):null;
+ const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
+ if(!list.length&&!index)return RULES_FALLBACK;
+ return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(item=>JSON.stringify(item)).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+}
+
+/**
+ * The reviewed paths (relative to the repository top level, as reviewDiff records them) relative to targetDirectory,
+ * for reviewRulesNote: a subdirectory target keeps only the paths under it (#2247 review M2). null when Git cannot
+ * name the target's prefix, so the old sentence is used.
+ */
+export function targetRelativePaths(targetDirectory,paths){
+ if(!paths.length)return [];
+ let prefix;try{prefix=gitPathOutput(git(targetDirectory,['rev-parse','--show-prefix']));}catch{return null;}
+ return prefix?paths.filter(item=>item.startsWith(prefix)).map(item=>item.slice(prefix.length)).filter(Boolean):paths;
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
@@ -761,8 +855,7 @@ export async function runHostSession(options){
  const rootNote=subagent?'This request is for the Claude Code subagent asc-independent-reviewer, started by the parent session. Its reads are not confined to targetDirectory: read only targetDirectory and the paths this request names.':cwd===targetDirectory?'The sessionRoot is the review target itself.':'The sessionRoot is only the launch/listing location.';
  // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
  // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
- const headNote=host==='codex'?'Use absolute paths (or git -C targetDirectory). Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.':'Use absolute paths. Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work. Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote} Do not modify files or use external write tools.`;
+ const headNote=rules=>host==='codex'?`Use absolute paths (or git -C targetDirectory). ${rules} Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.`:`Use absolute paths. ${rules} Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.`;
  const prompt=fs.readFileSync(options.promptFile,'utf8');
  // #2179: a parent passed the null device (an empty request) as the request file.
  if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
@@ -773,6 +866,7 @@ export async function runHostSession(options){
  const previous=previousDirs.length?previousReviews(previousDirs):null;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=scope?scope.paths:options.diffPaths??[];
+ if(scope&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
  // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
  if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
@@ -787,6 +881,9 @@ export async function runHostSession(options){
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
+ // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
+ // paths only its base-side diff shows (#2247 CodeRabbit).
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])])))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
@@ -808,6 +905,13 @@ export async function runHostSession(options){
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
+ // The request file of this run, for the next re-check command in the result (remediationNote).
+ if(review)state.promptFile=path.resolve(options.promptFile);
+ // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
+ if(review&&!subagent){
+  const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
+  state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
+ }
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
  state.modelChoice=modelChoice;
@@ -891,7 +995,11 @@ export async function runHostSession(options){
   // result that no longer matches the recorded tree. The subagent route makes the same check at --complete.
   if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
-  if(!subagent)completeReviewRecord(state.review,fs.readFileSync(path.join(outputDir,'result.txt'),'utf8'));
+  if(!subagent){
+   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
+   if(resultText!==response)fs.writeFileSync(resultFile,resultText,{mode:0o600});
+   completeReviewRecord(state.review,resultText);
+  }
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.

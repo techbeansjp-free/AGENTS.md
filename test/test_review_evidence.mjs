@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -35,6 +35,10 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
  assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
+ for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium.'),kind);
+ assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
+ assert(!verdictSection('remediation').includes('asc-findings'));
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
@@ -61,4 +65,32 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
+});
+// #2247 (2026-12-11): the re-check gets the whole previous result. Narrowing it to the part from the findings heading
+// dropped findings written before it in markdown variants (review M1, M3, M4), so no line is chosen by its look.
+test('recheckSection: the whole previous result, whatever decoration a finding before the findings heading has',()=>{
+ const before=['*H1* lost update','_M1_ rounding','**`High`** x','| a | **H2** | y |','~~~\nM3 inside a fence\n~~~','Summary: confirmed rounding.'];
+ const result=`${before.join('\n')}\n## ASC findings\n- L1 wording\nASC-REVIEW high=2 medium=2 low=1\n`;
+ const section=recheckSection({round:1,previous:[{outputDir:'/o/review',targetHead:'a'.repeat(40),result,status:{review:{}}}]});
+ for(const line of [...before,'- L1 wording','ASC-REVIEW high=2 medium=2 low=1'])assert(section.includes(line),line);
+ assert(!section.includes('only the findings of that result'));
+});
+// #2247 (2026-12-11): ASC asks for the asc-findings block but never parses or records it; reading free text for it
+// failed twice in the review chain, so a consumer (asc probe) reads result.txt itself. The record keeps only the verdict.
+test('completeReviewRecord: an asc-findings block is not read or recorded',()=>{
+ const result='## ASC findings\n- H1 x\n```asc-findings\n[{"id":"H1","severity":"High"}]\n```\nASC-REVIEW high=1 medium=0 low=0\n';
+ const record={kind:'initial'};completeReviewRecord(record,result);
+ assert.deepEqual(record.verdict,{high:1,medium:0,low:0});assert.equal('findings' in record,false);
+});
+
+// #2247 CodeRabbit: only the line whose hash host-session recorded is left out; without a record nothing is.
+test('withoutRemediationNote: only the recorded line, before the verdict or before its fence over blank lines',()=>{
+ const note=`${REMEDIATION_NOTE_MARK}直してから再確認をする: node cli`,own=`${REMEDIATION_NOTE_MARK}Reviewerの指摘`;
+ const plain=`H1\n${note}\nASC-REVIEW high=1 medium=0 low=0\n`;
+ assert.equal(withoutRemediationNote(plain,sha256(note)),'H1\nASC-REVIEW high=1 medium=0 low=0\n');
+ assert.equal(withoutRemediationNote(plain),plain,'No record: ASC added no line');
+ const reviewer=`L1\n${own}\nASC-REVIEW high=0 medium=0 low=1\n`;
+ assert.equal(withoutRemediationNote(reviewer,sha256(note)),reviewer,'A Reviewer line with the label but another text stays');
+ const fenced=`H1\n${note}\n\`\`\`text\n\nASC-REVIEW high=1 medium=0 low=0\n\`\`\`\n`;
+ assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
 });
