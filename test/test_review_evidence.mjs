@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -61,4 +61,9 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
+});
+// #2247 review L2: only the part from the findings heading goes to a re-check, unless a finding was written before it.
+test('findingsPart: from the findings heading; the whole result without it or with a finding before it',()=>{
+ assert.equal(findingsPart('Summary: Medium 1 is below.\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0'),'## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0');
+ for(const text of ['no heading\nASC-REVIEW high=0 medium=0 low=0','- **High 1**: x\n## ASC findings\n- M1','### [Medium] 2. y\n## ASC findings\n- L1','1. High: z\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
 });

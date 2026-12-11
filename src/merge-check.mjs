@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas} from './risk-check.mjs';
-import {verifyEvidenceChain} from './review-evidence.mjs';
+import {verifyEvidenceChain,diffChangesAuthorization} from './review-evidence.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -190,10 +190,24 @@ function treeModes(gh,repo,sha){
  return new Map(t.tree.map(e=>[e.path,e.mode]));
 }
 
+/** A commit's diff as git text from the GitHub commit API, or null when a file has no patch (binary, too large) or the
+ * list may be cut (300 files): an unknown diff counts as authorization (diffChangesAuthorization). */
+function commitDiffText(commit){
+ const files=commit?.files;
+ if(!Array.isArray(files)||files.length>=300)return null;
+ let text='';
+ for(const file of files){
+  if(typeof file?.filename!=='string')return null;
+  if(typeof file.patch!=='string'){if(file.changes===0)continue;return null;}
+  text+=`diff --git a/${file.filename} b/${file.filename}\n--- a/${file.previous_filename??file.filename}\n+++ b/${file.filename}\n${file.patch}\n`;
+ }
+ return text;
+}
 /**
  * The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). With `unrechecked`
  * (the last review reports Medium that needs no re-check: review-evidence recheckRequired), the fix commits after it are
  * accepted and named as not independently re-checked; at least one is required, since those Medium findings are fixed.
+ * A fix commit that changes authorization lines, or whose diff cannot be read, needs the re-check (#2247 review M1).
  */
 function checkReviewed(gh,repo,head,reviewed,base,{unrechecked=false}={}){
  if(reviewed===head)return unrechecked?item('reviewedHead','fail',`the PR HEAD is the reviewed HEAD ${reviewed}, whose review reports Medium findings: fix them all (review.md), commit, and run merge-check again with the same --review-status`):item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
@@ -202,7 +216,10 @@ function checkReviewed(gh,repo,head,reviewed,base,{unrechecked=false}={}){
   if(depth>=20)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within 20 merges from ${head}`,{chain});
   const commit=gh(['api',`repos/${repo}/commits/${sha}`]);
   const parents=(commit.parents??[]).map(p=>p.sha);
-  if(unrechecked&&parents.length===1){fixes.push(sha);sha=parents[0];continue;}
+  if(unrechecked&&parents.length===1){
+   if(diffChangesAuthorization(commitDiffText(commit)))return item('reviewedHead','fail',`${sha} after the reviewed HEAD ${reviewed} changes authorization lines, or its diff cannot be read: run one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again (review.md)`,{chain});
+   fixes.push(sha);sha=parents[0];continue;
+  }
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});

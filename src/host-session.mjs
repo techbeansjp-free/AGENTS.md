@@ -641,19 +641,23 @@ export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  if(!review||!verdict||verdict.high+verdict.medium===0)return null;
  const head=REMEDIATION_NOTE_MARK;
- const required=recheckRequired(verdict,review.authorization);
+ // A first review split with --diff-path sees only its part: the other parts' verdicts and diffs are unknown here, so
+ // the re-check is required (merge-check decides on all parts together; #2247 review M2).
+ const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ const required=split||recheckRequired(verdict,review.authorization);
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
- if(!required)return `${head}${rule}、同じ検証を通してcommitする。再確認はしない（Highが無く、差分が認可に触れないため。review.md）。PRには是正のcommitと検証の結果を書き、独立レビューが是正を確認したとは書かない。`;
+ if(!required)return `${head}${rule}、同じ検証を通してcommitする。再確認はしない（Highが無く、差分が認可に触れないため。review.md。是正が認可の行を変えれば、merge-checkが再確認を求める）。PRには是正のcommitと検証の結果を書き、独立レビューが是正を確認したとは書かない。`;
  const q=x=>shellArg(x),next=`${state.outputDir.replace(/-recheck\d+$/,"")}-recheck${review.round+1}`,subagent=state.host==='claude-subagent';
  // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
  while(base.join('').length+suffix.length>200)base.pop();
  const name=base.join('').trimEnd()+suffix;
- const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
- const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
- return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする: ${command}${split}`;
+ const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
+ const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
+ const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする: ${command}${splitNote}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
@@ -776,6 +780,11 @@ export async function runHostSession(options){
  const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:displayName,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
  // The request file of this run, for the next re-check command in the result (remediationNote).
  if(review)state.promptFile=path.resolve(options.promptFile);
+ // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
+ if(review&&!subagent){
+  const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(options.executable):options.executable):null;
+  state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
+ }
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});

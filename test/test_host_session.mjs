@@ -954,7 +954,7 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert.equal(lines.at(-1),'ASC-REVIEW high=1 medium=0 low=1');assert.deepEqual(first.status.review.verdict,{high:1,medium:0,low:1});assert.equal(first.status.review.resultSha256,sha(text));
  const note=lines.at(-2),next=`${fs.realpathSync(first.outputDir)}-recheck1`;
  assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：High・Mediumを記録で残さず')&&note.includes('同じ検証を通してcommitしてから、1回だけ再確認をする: node '),note);
- assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
+ assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
  f.commit('marker.txt','FIXED\n');
  // The shell splits the printed words, as when the parent pastes them.
  const args=spawnSync('sh',['-c',`printf '%s\\n' ${note.slice(note.indexOf(' host-session ')+' host-session '.length,note.indexOf(' && cat '))}`],{encoding:'utf8'}).stdout.trimEnd().split('\n');
@@ -1008,6 +1008,9 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const long='長'.repeat(200);
  const split=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch,diffPaths:['a.txt'],name:long});
  const splitNote=noteOf(split.outputDir);
+ // #2247 review M2: a split part sees only its own verdict and diff, so even a plain Medium there names the re-check.
+ const splitMedium=await g.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:g.branch,diffPaths:['a.txt']});
+ assert(noteOf(splitMedium.outputDir).includes('1回だけ再確認をする: node '),noteOf(splitMedium.outputDir));
  assert(splitNote.endsWith('（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）'),splitNote);
  const printed=/--name '([^']+)'/.exec(splitNote)[1];
  assert(printed.length<=200&&printed.endsWith(' 再確認1')&&printed.startsWith('長長'),printed);
@@ -1258,4 +1261,16 @@ test('remediationNote: the re-check command for a High or an authorization Mediu
   assert.equal(got,want,`${round} ${authorization} ${verdict}: ${note}`);
  }
  assert.equal(remediationNote(state(0,false,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs'),null);
+});
+// #2247 review M3: the evidence host-session writes (status.json, result.txt, diff.patch) gives merge-check's chain the
+// diff: a plain Medium is let through as not re-checked, and a diff.patch that does not match its hash is unknown.
+test('claude: a plain Medium first review is evidence without a re-check; an edited diff.patch is taken as authorization',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC findings\nM1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ assert.equal(first.status.review.authorization,false);
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.unrechecked,true);
+ fs.appendFileSync(path.join(first.outputDir,'diff.patch'),'+edited\n');
+ const edited=verifyEvidenceChain(loadReviewStatus([first.outputDir]));
+ assert.equal(edited.ok,false);assert.match(edited.reason,/fix all findings together, then run one re-check/);
 });

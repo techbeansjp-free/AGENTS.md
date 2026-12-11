@@ -36,7 +36,11 @@ export const FINDINGS_HEADING='## ASC findings';
  */
 export function findingsPart(text){
  const lines=String(text).split('\n'),at=lines.findIndex(line=>/^#{1,6}\s*ASC findings\s*$/i.test(line.trim()));
- return at<0?String(text):lines.slice(at).join('\n');
+ if(at<0)return String(text);
+ // A line before the heading that starts like a High or Medium finding (a list item, heading or bold label): the
+ // Reviewer did not keep to the layout, so the whole result is passed (#2247 review L2).
+ if(lines.slice(0,at).some(line=>/^\s*(?:[-*+]|#{1,6}|\d+[.)])?\s*(?:\*\*|__)?\[?(?:High|Medium)\b/i.test(line)))return String(text);
+ return lines.slice(at).join('\n');
 }
 const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})$/;
 // A trailing target-metadata line: a short label and one 40- or 64-hex value (sha256, HEAD, commit), nothing else.
