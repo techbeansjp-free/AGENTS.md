@@ -80,12 +80,15 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
  // Not detected: the owner's decision (2026-12-08) accepts that a weak real password of these shapes slips through.
  for(const text of ['password=test1234','DB_PASSWORD=changeme','api_key=dummy-api-key-value','token: "sample_token_value"','password=Passw0rd','secret=placeholder','password=hunter2',
   'Authorization: Bearer test-token-value','Authorization: Basic dummy_basic_value',
-  `postgres://app:${pass}@localhost:5432/db`,`redis://u:${pass}@127.0.0.1:6379`,`http://u:${pass}@[::1]:8080/`,`https://admin:${pass}@api.example.com/`,`https://admin:${pass}@db.example.test/`,`mysql://root:${pass}@myapp.localhost/x`])
+  `postgres://app:${pass}@localhost:5432/db`,`redis://u:${pass}@127.0.0.1:6379`,`http://u:${pass}@[::1]:8080/`,`https://admin:${pass}@api.example.com/`,`https://admin:${pass}@db.example.test/`,`mysql://root:${pass}@myapp.localhost/x`,`url: "postgres://app:${pass}@localhost"`,`(https://u:${pass}@localhost)`])
   assert.deepEqual(detectSecrets(text),[],text);
  // Still detected: a real-looking value, a non-reserved host, a host that only starts or ends like a reserved one.
  const cases=[[`password=${pass}`,'パスワード等の代入'],['password=attestation-Xk9q2',  'パスワード等の代入'],['api_key=Latest9Zq7Rw','パスワード等の代入'],
   [`postgres://app:${pass}@db.corp.internal:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@localhost.evil.io/`,'URL内の認証情報'],[`https://admin:${pass}@example.com.evil.io/`,'URL内の認証情報'],
-  ['Authorization: Bearer Zq9xK2mWvT7pL4','Authorizationの値']];
+  ['Authorization: Bearer Zq9xK2mWvT7pL4','Authorizationの値'],
+  // #2186 review: a random part beside a test word, a one-label host, a second URL after a local one (M3, M4, M5).
+  ['password=Kq7vZ2Lm-test-9xW4','パスワード等の代入'],["client_secret: 'Xk9q2Lm8Rw_mock_Zp4Tq7'",'パスワード等の代入'],['token=test1Xk9qLm2Rw7Zp4','パスワード等の代入'],['api_key=build_test_4eC39HqLyjWDarjt','パスワード等の代入'],
+  [`postgres://app:${pass}@test:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@invalid/`,'URL内の認証情報'],[`REDIS=redis://u:x@localhost,https://admin:${pass}@db.corp.internal/`,'URL内の認証情報']];
  for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
  // The strong signatures stay blocked even with a test word or a local host around them.
  for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);

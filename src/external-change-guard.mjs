@@ -57,28 +57,32 @@ export function loopbackEndpoint(v){
  const host=v.startsWith('[')?v.slice(0,v.indexOf(']')+1):v.split(/[/:]/)[0];
  return host.length>0&&LOOPBACK_HOST.test(host)&&(v.length===host.length||/^[:/]/.test(v.slice(host.length)));
 }
-// The values of an option (--opt v, --opt=v; short is the one-letter form).
+// The values of an option (--opt v, --opt=v; short is the one-letter form, also with the value joined: -tX).
 function optionValues(ws,long,short){
  const out=[];
  for(let i=0;i<ws.length;i++){
   if(ws[i]===long||short&&ws[i]===short){if(ws[i+1]!==undefined)out.push(ws[++i]);}
   else if(ws[i].startsWith(long+'='))out.push(ws[i].slice(long.length+1));
+  else if(short&&ws[i].length>2&&ws[i].startsWith(short)&&!ws[i].startsWith('--'))out.push(ws[i].slice(short.length).replace(/^=/,''));
  }
  return out;
 }
 const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
-// An image reference names a registry only before a '/' (docker reads `localhost:dev` as the image localhost, tag dev, on Docker Hub).
+// An image reference names a registry only before a '/' (docker reads `localhost:dev` as the image localhost, tag dev, on Docker Hub);
+// a transport (docker://, oci:...) is not a loopback reference.
 const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(v);
-// Whether the endpoint the operation changes is given and is loopback, by tool.
+// Whether every destination the listed operation writes to is given and is loopback, by tool. Only the endpoint of the
+// operation counts: npm's --registry is not excluded (a scope's registry in .npmrc or --@scope:registry overrides it, and
+// in npm exec it is where the tool comes from), nor is a helm push (an OCI registry, not the cluster).
 function loopbackOperation(n,rest){
+ const pos=positionals(rest);
  if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
  if(n==='kubectl'||n==='oc')return allLoopback(optionValues(rest,'--server','-s'));
- if(n==='helm')return allLoopback(optionValues(rest,'--kube-apiserver'));
- if(['npm','pnpm','yarn','bun'].includes(n))return allLoopback(optionValues(rest,'--registry'));
+ if(n==='helm')return pos.some(v=>/^(?:install|upgrade|uninstall|delete|rollback)$/.test(v))&&!pos.includes('push')&&allLoopback(optionValues(rest,'--kube-apiserver'));
  if(n==='docker'||n==='podman'){
-  const pos=positionals(rest);
-  // docker push <image>, docker image push <image>; with --push (buildx build), every tag.
-  if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2,pos[0]==='push'?2:3),loopbackImage);
+  // push SOURCE [DESTINATION] (podman): every positional after push; buildx --push: every tag, and no other output or cache export.
+  if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2),loopbackImage);
+  if(rest.some(v=>/^(?:--output|--cache-to)(?:=|$)|^-o/.test(v)))return false;
   return allLoopback(optionValues(rest,'--tag','-t'),loopbackImage);
  }
  return false;
@@ -94,7 +98,7 @@ function listedOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const run=rest.slice(i+1).filter(v=>v!=='--');while(run[0]?.startsWith('-'))run.shift();return externalOperation(commandWords(run));}
  const pos=positionals(rest);
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
