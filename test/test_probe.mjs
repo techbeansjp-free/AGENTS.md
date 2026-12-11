@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,holdsHunks,parseSelector,reviewCatalog,probePre,probePost} from '../src/probe.mjs';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,testFileMatch,parseSelector,reviewCatalog,probePre,probePost} from '../src/probe.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const W='/w';
@@ -162,12 +165,29 @@ test('runner detection: only node --test, jest, vitest and pytest; selection and
  assert.throws(()=>parseSelector('../a.mjs::x'),/relative path/);
 });
 
-test('patch hunks: a later test in the same file keeps the hunk; an edited assertion does not',()=>{
+test('test file at post: only whole lines appended after the pre file keep it; any other change does not',()=>{
  const patch='diff --git a/t.mjs b/t.mjs\n--- a/t.mjs\n+++ b/t.mjs\n@@ -1,1 +1,4 @@\n x\n+test(\'a\',()=>{\n+ assert.equal(f(),1);\n+});\n';
- const hunks=addedHunks(patch);assert.deepEqual(hunks,[["test('a',()=>{",' assert.equal(f(),1);','});']]);
- assert.equal(holdsHunks("x\ntest('a',()=>{\n assert.equal(f(),1);\n});\ntest('b',()=>{});\n",hunks),true);
- assert.equal(holdsHunks("x\ntest('a',()=>{\n return;\n assert.equal(f(),1);\n});\n",hunks),false,'a line inserted into the recorded test breaks it');
- assert.equal(holdsHunks("x\ntest('a',()=>{\n assert.equal(f(),2);\n});\n",hunks),false);
+ assert.deepEqual(addedHunks(patch),[["test('a',()=>{",' assert.equal(f(),1);','});']]);
+ const pre="import {f} from './lib.mjs';\ntest('a',()=>{\n assert.equal(f(),1);\n});\n",rec=b=>({fileSha256:createHash('sha256').update(b).digest('hex'),fileBytes:Buffer.byteLength(b)});
+ const m=(text,from=pre)=>testFileMatch(Buffer.from(text),rec(from));
+ assert.equal(m(pre),'exact');
+ assert.equal(m(pre+"test('b',()=>{});\n"),'contained','a later test appended');
+ assert.equal(m(pre.replace("import {f} from './lib.mjs';",'const f=()=>1;')),'changed','an existing line (the import) rewritten');
+ assert.equal(m('const f=()=>1;\n'+pre),'changed','a line inserted before the pre file');
+ assert.equal(m(pre.replace(' assert.equal(f(),1);',' return;\n assert.equal(f(),1);')),'changed','a line inserted into the recorded test');
+ assert.equal(m(pre.replace('f(),1','f(),2')),'changed');
+ // A pre file without a final newline: text glued onto its last line is a change, a new line is not.
+ const open=pre.slice(0,-1);
+ assert.equal(m(open+' && false',open),'changed');assert.equal(m(open+"\ntest('b',()=>{});",open),'contained');
+ assert.equal(testFileMatch(Buffer.from(pre+'x\n'),{fileSha256:rec(pre).fileSha256}),'changed','a record without its size is never contained');
+});
+
+test('pytest: the selected file not loading, or one name matching several modules, does not take another test\'s result',()=>{
+ const t=sel('tests/test_x.py','test_m');
+ const other={file:null,classname:'b.tests.test_x',names:['test_m'],status:'pass'};
+ assert.equal(selectOutcome('pytest',[other],t,W),'pass','a suffix match alone is taken');
+ assert.equal(selectOutcome('pytest',[{file:null,module:'tests/test_x.py',names:[],status:'file-failure'},other],t,W),'error');
+ assert.equal(selectOutcome('pytest',[other,{...other,classname:'a.tests.test_x'}],t,W),'ambiguous');
 });
 
 // ---- Live fixture projects ----
@@ -408,4 +428,33 @@ test('pre again in the same round after post said so; another round\'s record (a
  write(dir,'lib.mjs','export const f=()=>1;export const g=()=>3;\n');git(dir,'add','-A');git(dir,'commit','-qm','later');
  write(dir,'test/g.test.mjs',NODE_HEAD+nodeTest('g','assert.equal(g(),2);'));
  await assert.rejects(probePre(dir,[{finding:'L1',test:'test/g.test.mjs::g'}],{output:out}),/L1 already recorded .* by another round/);
+});
+
+test('an existing line of a shared test file rewritten in the fix commit is not the recorded test; post runs at the root only',async t=>{
+ const {dir,out}=project(t,{'lib.mjs':'export const f=()=>0;export const g=()=>0;\n','test/f.test.mjs':NODE_HEAD+nodeTest('old','assert.equal(1,1);')},[process.execPath,'--test','test/']);
+ fs.appendFileSync(path.join(dir,'test/f.test.mjs'),nodeTest('f is 1','assert.equal(f(),1);'));
+ assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out})).findings[0].status,'pre-recorded');
+ // The shortcut: the import replaced by a stub, lib.mjs left unfixed.
+ const text=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8');
+ write(dir,'test/f.test.mjs',text.replace("import {f,g} from '../lib.mjs';",'const f=()=>1;'));git(dir,'add','-A');git(dir,'commit','-qm','stub');
+ const post=await probePost(dir,{outputs:[out]});
+ assert.deepEqual([post.findings[0].testMatch,post.findings[0].closed],['changed',false]);
+ await assert.rejects(probePost(path.join(dir,'test'),{outputs:[out]}),/root of a worktree/);
+});
+
+test('a runner that ends normally leaves no process of its group behind',{skip:process.platform==='win32'&&'process groups are POSIX'},async t=>{
+ const {dir,out}=project(t,{'lib.mjs':'export const f=()=>0;\n'},[process.execPath,'--test','test/']);
+ const pidFile=path.join(out,'child.pid');
+ write(dir,'test/f.test.mjs',`import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {spawn} from 'node:child_process';import {f} from '../lib.mjs';
+test('f is 1',()=>{const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});c.unref();fs.writeFileSync(${JSON.stringify(pidFile)},String(c.pid));assert.equal(f(),1);});\n`);
+ assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out})).findings[0].status,'pre-recorded');
+ const pid=Number(fs.readFileSync(pidFile,'utf8'));
+ let alive=true;for(let i=0;i<50&&alive;i++){try{process.kill(pid,0);await delay(100);}catch{alive=false;}}
+ assert.equal(alive,false,`process ${pid} started by the test is still alive`);
+});
+
+test('CLI: --timeout-ms above the timer limit is refused',()=>{
+ const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const r=spawnSync(process.execPath,[bin,'probe','post','.','--timeout-ms','2147483648'],{encoding:'utf8'});
+ assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/probe post/);
 });

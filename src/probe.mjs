@@ -1,7 +1,7 @@
 /** Machine check that a review finding is resolved, with the project's own tests (shadow: recorded, never a verdict).
  * `probe pre` runs one new, uncommitted test at the unfixed HEAD and records that it fails on an assertion (not an error),
  * with the hash of the test's patch and the environment. `probe post` runs every recorded test at the fixed HEAD and checks
- * that the committed test still holds the recorded patch. Only the project's declared testCommand runs
+ * that the committed test file still holds the file pre ran (lines appended after it only). Only the project's declared testCommand runs
  * (.agent-skill-chain/light-path.json at HEAD, or the package.json script it names); probe adds only selection and reporter
  * options. Supported: node:test (TAP), jest and vitest (JSON), pytest (JUnit XML). Anything else, or a result that is not
  * one of pass / assertion failure (pre), goes to the AI re-check: probe never closes it.
@@ -186,6 +186,10 @@ export function selectOutcome(kind,cases,{file,name},worktree){
   const cls=[module,...parts.slice(0,-1)].join('.');
   hits=cases.filter(c=>c.status!=='file-failure'&&c.names[0]===parts.at(-1)&&(c.classname===cls||c.classname.endsWith(`.${cls}`)||cls.endsWith(`.${c.classname}`)));
   fileFailed=cases.some(c=>c.status==='file-failure'&&(c.module===module||module.endsWith(`.${c.module}`)||c.module===file||c.module===file.replace(/\.py$/,'')));
+  // The selected file did not load: a test of the same name elsewhere is not its result. Suffix matches of more than one
+  // class name are other modules' tests (pytest tests/ with a.test_x and b.test_x): ambiguous.
+  if(fileFailed)return 'error';
+  if(new Set(hits.map(c=>c.classname)).size>1)return 'ambiguous';
  }else{
   const sameFile=c=>c.file&&real(c.file)===target;
   const names=name.split(' > ');
@@ -226,7 +230,8 @@ function runOnce(worktree,argv,{binPath,timeoutMs}){
   // At the bound: kill, and do not wait for 'close' longer than a moment (a process that left the group can hold the pipes).
   const timer=later(()=>{timedOut=true;kill();grace=later(()=>{child.stdout.destroy();child.stderr.destroy();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
   child.on('error',error=>finish({error:error.message}));
-  child.on('close',(code,signal)=>{if(timedOut)kill();finish({code,signal,timedOut,tail:out.slice(-2000)});});
+  // A runner that ended normally can leave children behind in its group (no pipe held): take the group down too (POSIX).
+  child.on('close',(code,signal)=>{if(timedOut||process.platform!=='win32')kill();finish({code,signal,timedOut,tail:out.slice(-2000)});});
  });
 }
 
@@ -290,16 +295,14 @@ export function addedHunks(patch){
  return hunks;
 }
 
-/** Each hunk appears as consecutive lines of the text, in order. */
-export function holdsHunks(text,hunks){
- const lines=String(text).split('\n');let from=0;
- for(const h of hunks){
-  let found=-1;
-  for(let i=from;i+h.length<=lines.length;i++)if(h.every((l,k)=>lines[i+k]===l)){found=i;break;}
-  if(found<0)return false;
-  from=found+h.length;
- }
- return true;
+/** The committed test file against the file at pre: exact, contained (the whole pre file unchanged, with whole lines
+ * appended after it: a later round's test in the same file), or changed. A line changed anywhere (an import, a shared
+ * helper, the recorded test) or inserted before its end is changed: the test would no longer be the one pre ran. */
+export function testFileMatch(buf,{fileSha256,fileBytes}){
+ if(sha256(buf)===fileSha256)return 'exact';
+ if(!(Number.isInteger(fileBytes)&&fileBytes>0&&buf.length>fileBytes))return 'changed';
+ if(sha256(buf.subarray(0,fileBytes))!==fileSha256)return 'changed';
+ return buf[fileBytes-1]===0x0a||buf[fileBytes]===0x0a?'contained':'changed';
 }
 
 function testPatch(worktree,file){
@@ -396,7 +399,7 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
     if(r.unsupported)entry.reason=r.unsupported;
     else{
      entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv)};
-     entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fs.readFileSync(abs)),addedHunks:hunks,runs:r.runs,outcome:r.outcome};
+     entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fs.readFileSync(abs)),fileBytes:fs.statSync(abs).size,addedHunks:hunks,runs:r.runs,outcome:r.outcome};
      entry.status=r.outcome==='assertion-failure'?'pre-recorded':'not-machine';
      if(r.outcome!=='assertion-failure')entry.reason=r.outcome==='pass'?'the test passes before the fix: it does not reproduce the finding':`pre outcome is ${r.outcome}, not an assertion failure`;
     }
@@ -415,6 +418,7 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
 /** probe post: at HEAD, rerun every recorded test of the given rounds; closed only on pass in every run with the patch held. */
 export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
  worktree=path.resolve(worktree);
+ if(fs.realpathSync(must(worktree,['rev-parse','--show-toplevel']).trim())!==fs.realpathSync(worktree))throw Error('probe runs at the root of a worktree');
  const dirs=[...reviews.map(r=>outputDir(worktree,{review:r})),...outputs.map(o=>outputDir(worktree,{output:o}))];
  if(!dirs.length)dirs.push(outputDir(worktree,{}));
  const head=must(worktree,['rev-parse','HEAD']).trim(),before=porcelain(worktree),changed=changedPaths(before),dirty=new Set(changed.map(c=>c.path));
@@ -429,14 +433,14 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
    if(!e.pre||e.status==='not-machine'){summary.push({finding:e.finding,closed:false,route:AI,reason:e.reason});continue;}
    const post={head,at:new Date().toISOString(),testMatch:null,runs:[],outcome:null};
    let reason=null;
-   const blob=git(worktree,['show',`${head}:${e.test.file}`]);
+   const blob=spawnSync('git',['show',`${head}:${e.test.file}`],{cwd:worktree,maxBuffer:64*1024*1024});
    if(!git(worktree,['merge-base','--is-ancestor',e.pre.head,head]).ok)reason='HEAD does not descend from the pre HEAD';
    else if(command.reason)reason=command.reason;
    else if(unclean)reason=unclean;
    else if(command.configSha256!==e.command?.configSha256)reason='the declared test command changed since pre: run pre again';
-   if(!blob.ok)post.testMatch='missing';
+   if(blob.error||blob.status!==0)post.testMatch='missing';
    else if(dirty.has(e.test.file))post.testMatch='uncommitted';
-   else post.testMatch=sha256(blob.out)===e.pre.fileSha256?'exact':holdsHunks(blob.out,e.pre.addedHunks)?'contained':'changed';
+   else post.testMatch=testFileMatch(blob.stdout,e.pre);
    if(!reason&&!['exact','contained'].includes(post.testMatch))reason=post.testMatch==='changed'?'the committed test does not hold the patch recorded by pre: run pre again (withdrawing a past test needs the decision-maker\'s record)':`the test is ${post.testMatch} at HEAD`;
    if(!reason){
     const r=await runSelected(worktree,command,e.test,{timeoutMs});
