@@ -402,6 +402,12 @@ test('compareStandard: 測れない試行は中央値と合格率から除いて
 
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 const runCli = (...args) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
+// 判定でnpm testと受入testを実行する起動（派生課題の--skip-claude）は、他のrun.mjsのtestと同じく110秒まで待ち、時間切れを失敗と区別する。
+const runCliLong = (...args) => {
+  const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 110000});
+  if (r.error?.code === 'ETIMEDOUT') throw new Error(`run.mjs ${args.slice(0, 3).join(' ')}: 110秒で終わらなかった（時間切れ。合否ではない）`);
+  return r;
+};
 
 test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-ascと--ascの併用、save-baselineの旧--force・名前）', () => {
   const both = runCli('quick', '--no-asc', '--asc', BENCH_DIR);
@@ -1058,10 +1064,10 @@ test('派生課題T2d（品質の差が出ない課題）: 各規則の細部で
   }));
 });
 
-test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの結果の種を引き継いで比べ、固定課題の基準値とは条件不一致として比べない', {timeout: 120000}, () => {
+test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの結果の種を引き継いで比べ、固定課題の基準値とは条件不一致として比べない', {timeout: 400000}, () => {
   const d = tempDir('bench-derived-run-');
   try {
-    const first = runCli('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--seed', '123', '--out', path.join(d, 'a.json'));
+    const first = runCliLong('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--seed', '123', '--out', path.join(d, 'a.json'));
     assert.equal(first.status, 1, first.stderr);
     assert.match(first.stdout, /派生課題 T2d：T2を元に種123から作った/);
     const a = JSON.parse(fs.readFileSync(path.join(d, 'a.json'), 'utf8'));
@@ -1078,7 +1084,7 @@ test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの�
       assert.ok(c.mismatches.some(m => m.field === 'tasks') && c.mismatches.some(m => m.field === 'hashes.tasks.T3d.hidden'));
     }
     // --seedなしで--againstを渡すと、その結果の種で同じ派生課題を作り、課題のhashは一致する。
-    const second = runCli('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--against', path.join(d, 'a.json'), '--baseline', 'no-asc', '--out', path.join(d, 'b.json'));
+    const second = runCliLong('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--against', path.join(d, 'a.json'), '--baseline', 'no-asc', '--out', path.join(d, 'b.json'));
     assert.equal(second.status, 1, second.stderr);
     const b = JSON.parse(fs.readFileSync(path.join(d, 'b.json'), 'utf8'));
     assert.equal(b.conditions.derived.seed, 123);
@@ -1087,7 +1093,7 @@ test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの�
     assert.deepEqual(vs.mismatches.map(m => m.field).filter(f => f !== 'claudeVersion'), ['modelsObserved'], '--skip-claudeでmodel（と、claudeの無い環境では版）が無いことだけが食い違う');
     assert.ok(vs.baselineIncomplete.length > 0);
     // 種を指定しなければ新しく選ぶ。
-    const third = runCli('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
+    const third = runCliLong('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
     assert.equal(third.status, 1, third.stderr);
     assert.ok(Number.isInteger(JSON.parse(fs.readFileSync(path.join(d, 'c.json'), 'utf8')).conditions.derived.seed));
     const missing = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
