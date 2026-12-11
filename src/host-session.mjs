@@ -473,7 +473,13 @@ const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名�
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
-const HOST_SANDBOX_ACTION='このhost-sessionは親のCodexのsandboxの中（workspace-write等）で動いた。その中では子のHostが自分の設定・状態（CodexはCODEX_HOME、Claude Codeはkeychain）を使えず、networkも無く、入れ子のsandboxも起動できないため、独立レビューは完了しない。親のsandboxを広げて（writable_roots・network・danger-full-access等）続けない。利用者が自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する。それができなければ独立レビューは未完了のまま止め、mergeしない。Claude Codeの経路2（claude-subagent）はCodexの親からは使えない。';
+// Owner decision on #2254 (default route): the parent asks the user to approve this one command outside the sandbox
+// (exec_command with sandbox_permissions "require_escalated"), per run, without a saved prefix_rule. Measured on macOS,
+// codex-cli 0.171.0: both host-session codex and host-session claude completed once approved. codex exec runs with the
+// approval policy Never and rejects the request, so the user's own terminal stays the fallback.
+const HOST_SANDBOX_ACTION='このhost-sessionは親のCodexのsandboxの中（workspace-write等）で動いた。その中では子のHostが自分の設定・状態（CodexはCODEX_HOME、Claude Codeはkeychain）を使えず、networkも無く、入れ子のsandboxも起動できないため、独立レビューは完了しない。親のsandboxの起動設定を広げて（writable_roots・network・danger-full-access等）続けない。'+
+ '親のCodexが承認を求められる場合（対話のCodexでapproval_policyがon-request等）は、同じhost-sessionのコマンドをそのコマンドだけsandboxの外で実行するよう、exec_commandのsandbox_permissions: "require_escalated"と、何をなぜ外で実行するかを書いたjustificationで利用者に承認を求め、承認されたら実行する。承認は実行のたびに求め、以後の承認を省くprefix_ruleを提案しない。'+
+ '承認を求められない場合（codex execはapproval policyがNeverになり拒否される）や利用者が承認しない場合は、利用者が自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する。それもできなければ独立レビューは未完了のまま止め、mergeしない。Claude Codeの経路2（claude-subagent）はCodexの親からは使えない。';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.

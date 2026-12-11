@@ -3,6 +3,7 @@ import {setTimeout} from 'node:timers';
 import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
 import {createdView} from '../src/worktree-execution.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage,WORKTREES_EXCLUDE_LINE} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -145,11 +146,26 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  // #2179: one JSON line of what the model acts on; start's own echo and package fields are left out (start prints them).
  const raw=execFileSync(process.execPath,[cli,'worktree-create',f.source,'45','fix','one-line',head],{encoding:'utf8'});
  assert.equal(raw.trimEnd().split('\n').length,1);const one=JSON.parse(raw);
- for(const k of ['issue','slug','indexStat'])assert.equal(one[k],undefined,k);
+ for(const k of ['issue','slug','indexStat','repositoryRoot','gitCommonDir'])assert.equal(one[k],undefined,k);
  for(const k of ['schema','repo','head','execution','snapshot','providerLaunch','skill','obligations','verified'])assert.equal(one.start[k],undefined,`start.${k}`);
  const c=one.start.context;assert.equal('paths' in c,false,'no empty paths');assert(c.references.length>0&&/does not grant permissions/.test(c.authority),'the authority line with the selected rules');
  assert.equal('authority' in createdView({repo:'/r',branch:'b',base:'x'},{context:{references:[],digest:'d',notices:[]}},null).start.context,false,'no authority without a selected rule');
  const failed=createdView({repo:'/r',branch:'b',base:'x'},{error:'boom'},null);assert.deepEqual(failed.start,{error:'boom'});assert.match(failed.notice,/startは失敗した/);assert.doesNotMatch(failed.notice,/startは実行済み/);assert.equal('next' in failed,false);
+ // #2254: under a parent Codex sandbox (CODEX_SANDBOX) the output says how the user lets the Agent commit in the worktree.
+ const made={repo:'/r/.worktrees/w',branch:'b',base:'x',repositoryRoot:'/r',gitCommonDir:'/r/.git'},begun={context:{references:[],digest:'d',notices:[]}};
+ const inCodex=createdView(made,begun,null,{CODEX_SANDBOX:'seatbelt'},'darwin');
+ assert.match(inCodex.codexSandbox,/codex -C \/r --sandbox workspace-write -c 'sandbox_workspace_write\.writable_roots=\["\/r\/\.git"\]'/);
+ assert.match(inCodex.codexSandbox,/worktreeの中で起動したCodexはcommitできない/);assert.match(inCodex.codexSandbox,/加えるかは利用者が決め、Agentは自分のsandboxを広げない/);
+ assert.match(inCodex.codexSandbox,/実行ごとに利用者の承認を得てsandboxの外で実行する/);assert.match(inCodex.codexSandbox,/references\/workspace\.md/);
+ for(const k of ['repositoryRoot','gitCommonDir'])assert.equal(k in inCodex,false,k);
+ assert.equal('codexSandbox' in createdView(made,begun,null,{}),false,'nothing is added outside a Codex sandbox');
+ // An apostrophe in the path stays inside one shell argument; Windows gets the config.toml line (TOML escapes kept).
+ const quoted=createdView({...made,gitCommonDir:"/o'b/.git"},begun,null,{CODEX_SANDBOX:'1'},'darwin').codexSandbox;
+ assert(quoted.includes(`-c 'sandbox_workspace_write.writable_roots=["/o'\\''b/.git"]'`),quoted);
+ const windows=createdView({...made,repositoryRoot:'C:\\r',gitCommonDir:'C:\\r\\.git'},begun,null,{CODEX_SANDBOX:'1'},'win32').codexSandbox;
+ assert(windows.includes('[sandbox_workspace_write]にwritable_roots = ["C:\\\\r\\\\.git"]を書き、codex -C "C:\\r" --sandbox workspace-writeで起動する'),windows);
+ assert.doesNotMatch(windows,/ -c /,'no single-quoted -c argument for cmd or PowerShell');
+ assert.equal('codexSandbox' in createdView({...made,repositoryRoot:null},begun,null,{CODEX_SANDBOX:'1'}),false,'a bare main worktree gives no launch line');
  assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
@@ -553,6 +569,27 @@ test('worktree creation from a linked worktree writes the exclude of the common 
  assert(fs.readFileSync(excludeOf(f),'utf8').split('\n').includes(WORKTREES_EXCLUDE_LINE));
  assert.equal(fs.existsSync(path.join(f.source,'.git/worktrees/linked/info/exclude')),false);
  assert.equal(porcelain(fs.realpathSync(linked)),'');
+});
+test('worktree-create from a linked worktree in a Codex sandbox names the main worktree to launch from (#2254)',t=>{
+ const f=fixture(t),linked=path.join(f.root,'linked');f.git('worktree','add','-q','-b','fix/2254-linked',linked);
+ const raw=execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',linked,'2254','fix','from-linked','HEAD'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}});
+ const out=JSON.parse(raw),root=fs.realpathSync(f.source),common=fs.realpathSync(path.join(f.source,'.git'));
+ const launch=process.platform==='win32'?`codex -C ${shellArg(root)} --sandbox workspace-write`:`codex -C ${shellArg(root)} --sandbox workspace-write -c ${shellArg(`sandbox_workspace_write.writable_roots=${JSON.stringify([common])}`)}`;
+ assert(out.codexSandbox.includes(launch)&&out.codexSandbox.includes(`writable_roots = ${JSON.stringify([common])}`),out.codexSandbox);
+ assert(!out.codexSandbox.includes(fs.realpathSync(linked)+' '),'not the linked worktree it was run from');
+ for(const k of ['repositoryRoot','gitCommonDir'])assert.equal(k in out,false,k);
+ const plain=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'2254','fix','no-sandbox','HEAD'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:''}}));
+ assert.equal('codexSandbox' in plain,false,'nothing outside a Codex sandbox');
+});
+test('worktree-create from a linked worktree of a bare repository gives no launch line in a Codex sandbox (#2254)',t=>{
+ // The first entry of git worktree list is the bare repository itself, which cannot be the place to start Codex from.
+ const f=fixture(t),bare=path.join(f.root,'bare.git'),linked=path.join(f.root,'bare-linked');
+ execFileSync('git',['clone','-q','--bare',f.source,bare],{stdio:'pipe'});
+ execFileSync('git',['-C',bare,'worktree','add','-q','-b','fix/2254-bare',linked],{stdio:'pipe'});
+ const out=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',linked,'2254','fix','from-bare','HEAD'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}}));
+ assert.equal(typeof out.branch,'string',JSON.stringify(out));
+ assert.equal('codexSandbox' in out,false,'a bare main worktree gives no launch line');
+ for(const k of ['repositoryRoot','gitCommonDir'])assert.equal(k in out,false,k);
 });
 test('a refused exclude write still creates the worktree and says what to add (#2196)',t=>{
  const f=fixture(t),original=fs.appendFileSync,before=fs.readFileSync(excludeOf(f),'utf8');
