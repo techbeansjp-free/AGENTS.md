@@ -21,6 +21,9 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
+// The service and the operation of an aws command (its words that are not options or option values).
+const awsWords=rest=>{const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}return p;};
+const AWS_ENDPOINT_SERVICE=new Set(['s3','s3api','sqs','sns','dynamodb','lambda','kinesis','firehose','secretsmanager','ssm','kms','logs','events','stepfunctions','apigateway','apigatewayv2','cloudformation','ec2','iam','route53','ses','cloudwatch','ecr','opensearch','rds']);
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
 // Operations that only read or change local credentials/config (a kubeconfig, a login token, a query of logs).
 const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-query|stop-query|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
@@ -79,8 +82,13 @@ function loopbackOperation(n,words){
  // Words after '--' are the arguments of another program (kubectl run … -- curl -s URL), not the tool's options.
  const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
  const pos=positionals(rest);
- // cloudformation package/deploy and deploy push upload to S3 with a client that does not take --endpoint-url.
- if(n==='aws')return !(pos.includes('cloudformation')&&pos.some(v=>v==='package'||v==='deploy')||pos.includes('deploy')&&pos.includes('push'))&&allLoopback(optionValues(rest,'--endpoint-url'));
+ if(n==='aws'){
+  // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
+  // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles
+  // and others create IAM, S3 and SNS resources): those, and any service not listed, stay asked (fail-closed).
+  const [svc='',op='']=awsWords(rest);
+  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&allLoopback(optionValues(rest,'--endpoint-url'));
+ }
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
  if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));
@@ -112,7 +120,7 @@ function listedOperation(cw){
  if(n==='sam')return /^(?:deploy|delete|sync)$/.test(a1)?`sam ${a1}`:null;
  if(n==='serverless'||n==='sls')return /^(?:deploy|remove)$/.test(a1)?`${n} ${a1}`:null;
  if(n==='aws'){
-  const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}
+  const p=awsWords(rest);
   const [svc='',op='']=p;
   if(!svc||!op||svc==='configure'||svc==='sso'||svc==='sts'||op==='help'||AWS_LOCAL.test(op))return null;
   if(svc==='s3'){
