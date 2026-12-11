@@ -7,9 +7,11 @@
  * This reads the command statically (the lexer of src/bash-writes.mjs; nothing is run) and gives advice only: the call
  * is never refused or asked (edit-context's PreToolUse hook adds the text as additionalContext; it reaches the model
  * with the call's result, also of a run_in_background call, which returns at once). ASC_WAIT_GUIDANCE=0 turns it off.
- * Bounded (not advised): for/select loops, a timeout wrapper around the shell that runs the loop, and a loop that
- * compares the clock or a counter it changes, by name (boundedLoop). Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
- * loop runs for days. */
+ * Bounded (not advised), criterion 6 of #2246 only: for/select loops, a timeout wrapper around the shell that runs the
+ * loop, and a comparison of the clock or of a counter the loop changes that is in the loop condition or guards a
+ * break/exit/return. Anything else that sleeps in an until/while loop is advised: a wrong advice stops nothing, a missed
+ * loop runs for days. A foreground call is advised too: Claude Code moves a foreground command that outlives its
+ * timeout to the background, where it keeps running. */
 import {lex} from './bash-writes.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 
@@ -62,11 +64,10 @@ function fullPattern(words){
 function matches(pattern,text){
  try{return new RegExp(pattern).test(text);}catch{return text.includes(pattern);}
 }
-// Bounded: a comparison in [ ], test, [[ ]] or (( )) one of whose operands is the clock (`date +%s`, SECONDS: $SECONDS,
-// or SECONDS in arithmetic) or a counter the loop changes (x=$((…)), x=$[…], x=$(expr …) or x=`expr …`, x=$(date +%s)
-// or x=`date +%s`, x+=/x-=, x++/x--/++x/--x or x=… in arithmetic,
-// let x…). Linking the counter to the comparison by name keeps a counter shown only for display (`echo "attempt $n"`)
-// or an option such as `echo -ne` from passing for a bound.
+// A counter or clock comparison (criterion 6 of #2246): a comparison in [ ], test, [[ ]] or (( )) one of whose
+// operands is the clock (`date +%s`, SECONDS) or a counter the loop changes (x=$((…)), x=$[…], x=$(expr …),
+// x=$(date +%s), x+=/x-=, x++/x--/++x/--x or x=… in arithmetic, let x…), linked by name. It bounds the loop only when
+// it is connected to the loop's end: in the loop condition, or guarding a break/exit/return (guardsExit).
 const CLOCK=/date\s+\+%s/;
 const COMPARE=/^-(?:lt|le|gt|ge|eq|ne)$/;
 const unquote=v=>v.replace(/["']/g,'');
@@ -83,21 +84,43 @@ function counters(words,cmds){
  for(const w of cmds)if(base(w[0]??'')==='let')for(const arg of w.slice(1)){const m=/^([A-Za-z_]\w*)/.exec(arg);if(m)names.add(m[1]);}
  return names;
 }
-function boundedLoop(words,cmds){
- const names=counters(words,cmds),name=x=>new RegExp(`\\b${x}\\b`);
+// Whether a command (its words) is a comparison of the clock or of one of the counters.
+function countedComparison(w,names){
+ const name=x=>new RegExp(`\\b${x}\\b`);
  const counted=o=>CLOCK.test(o)||[...names].some(x=>new RegExp(`\\$\\{?${x}\\b`).test(o)||arithmetic(o).some(c=>name(x).test(c)));
  const pair=w=>w.some((v,j)=>COMPARE.test(v)&&(counted(w[j-1]??'')||counted(w[j+1]??'')));
- for(const w of cmds)if(/^(?:\[|test)$/.test(base(w[0]??''))&&pair(w))return true;
- for(const raw of words){
-  const v=unquote(raw);
-  if(v.startsWith('[[')&&pair(v.slice(2).replace(/\]\]$/,'').trim().split(/\s+/)))return true;
-  if(v.startsWith('((')){const c=v.slice(2,-2);if(/[<>]|==|!=/.test(c)&&(CLOCK.test(c)||[...names].some(x=>name(x).test(c))))return true;}
+ const v=unquote(w[0]??'');
+ if(/^(?:\[|test)$/.test(base(v)))return pair(w);
+ if(v.startsWith('[['))return pair(v.slice(2).replace(/\]\]$/,'').trim().split(/\s+/));
+ if(v.startsWith('((')){const c=v.slice(2,-2);return /[<>]|==|!=/.test(c)&&(CLOCK.test(c)||[...names].some(x=>name(x).test(c)));}
+ return false;
+}
+// Whether the command at token `at` guards a break/exit/return (at token indexes in exits): the same && / || list
+// (a { } or ( ) group in it counts as one command: `[ $i -ge 30 ] && { echo timeout; exit 1; }`), or the if … fi whose
+// condition it is in (`if [ $i -ge 30 ]; then exit 1; fi`). A comparison that only shows progress or picks a longer
+// sleep guards nothing.
+const END=new Set([';','\n','&',';;']),CLOSE=/^(?:then|do|done|fi|else|elif|esac)$/;
+function guardsExit(toks,at,exits){
+ for(let k=at+1,d=0;k<toks.length;k++){
+  const {t,v}=toks[k];
+  if(exits.has(k))return true;
+  if(t==='op'){if(v==='(')d++;else if(v===')'){if(!d)break;d--;}else if(!d&&END.has(v))break;continue;}
+  if(t!=='w')continue;
+  if(v==='{')d++;else if(v==='}'){if(!d)break;d--;}else if(!d&&CLOSE.test(v))break;
+ }
+ let k=at-1;
+ while(k>=0&&!(toks[k].t==='w'&&/^(?:if|elif|then|do|done|fi|else|[{}])$/.test(toks[k].v)))k--;
+ if(k<0||!/^(?:if|elif)$/.test(toks[k].v))return false;
+ for(let j=k+1,d=0;j<toks.length;j++){
+  const v=toks[j].t==='w'?toks[j].v:'';
+  if(v==='if')d++;else if(v==='fi'){if(!d)return false;d--;}
+  if(exits.has(j))return true;
  }
  return false;
 }
 
-/** The wait-loop findings of a Bash command: {self: [pattern of a pgrep -f in a loop or a pkill -f that matches the
- * command], kill: [the same for pkill], unbounded: boolean, never: boolean (a loop condition greps /dev/null)}. whole is
+/** The wait-loop findings of a Bash command: {self: [pattern of a pgrep -f in any loop (until, while, for or select)
+ * that matches the command], kill: [the same for pkill -f, also outside a loop], unbounded: boolean, never: boolean (a loop condition greps /dev/null)}. whole is
  * the text of the outermost command (the argv of the shell that runs it); looped: the command runs inside a loop. */
 export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,looped=false}={}){
  const f={self:[],kill:[],unbounded:false,never:false};
@@ -171,9 +194,13 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
   while(ops.length&&(ops.at(-1)===';'||ops.at(-1)==='\n'))ops.pop();
   const joined=ops.every(v=>v===(l.kind==='while'?'&&':'||'));
   if(cond.some(({w,neg})=>/^(?:read|getopts)$/.test(base(w[0]??''))||joined&&(l.kind==='while')!==neg&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
-  const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
-  const words=toks.slice(l.start,l.end).filter(t=>t.t==='w').map(t=>t.v);
-  if(sleeps&&!boundedLoop(words,cmds.filter(c=>c.at>l.start&&c.at<l.end).map(c=>unwrap(c.words).words)))f.unbounded=true;
+  const body=cmds.filter(c=>c.at>l.start&&c.at<l.end).map(c=>({at:c.at,w:unwrap(c.words).words}));
+  if(!body.some(c=>base(c.w[0]??'')==='sleep'))continue;
+  // Bounded only by a counter or clock comparison connected to the end of the loop: in the condition (joined as for
+  // kill -0 above: `while ! curl … || [ $i -lt 30 ]` still waits for curl), or guarding a break/exit/return.
+  const names=counters(toks.slice(l.start,l.end).filter(t=>t.t==='w').map(t=>t.v),body.map(c=>c.w));
+  const exits=new Set(body.filter(c=>/^(?:break|exit|return)$/.test(c.w[0]??'')).map(c=>c.at));
+  if(!body.some(c=>countedComparison(c.w,names)&&(c.at<at?joined:guardsExit(toks,c.at,exits))))f.unbounded=true;
  }
  return f;
 }

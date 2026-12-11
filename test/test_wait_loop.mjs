@@ -43,6 +43,13 @@ const ADVISED=[
  'while [ "$(pgrep -c vitest)" -gt 0 ]; do ((i++)); sleep 1; done',
  'while true; do echo $SECONDS; sleep 1; done',
  'i=0; until (( $(curl -so /dev/null -w %{http_code} localhost:3000) == 200 )); do ((i++)); sleep 1; done',
+ // Full-PR review r4 M1 (criterion 6): a counter comparison bounds the loop only in its condition or guarding a
+ // break/exit/return; one that only shows progress or picks a longer sleep does not.
+ 'i=0; until grep -q done /tmp/log; do i=$((i+1)); [ $((i % 12)) -eq 0 ] && echo "waited $((i*5))s"; sleep 5; done',
+ 'n=0; until curl -sf localhost:3000; do n=$((n+1)); if [ $n -gt 5 ]; then sleep 10; else sleep 1; fi; done',
+ 'i=0; until curl -sf localhost:3000; do ((i++)); (( i % 10 == 0 )) && echo "still waiting"; sleep 1; done',
+ 'n=0; until curl -sf localhost:3000; do ((n++)); if [ $n -gt 5 ]; then sleep 10; fi; curl -sf localhost:3000 && break; sleep 1; done',
+ 'i=0; while ! curl -sf localhost:3000 || [ $i -lt 30 ]; do ((i++)); sleep 1; done',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
@@ -87,6 +94,11 @@ const QUIET=[
  'deadline=$((SECONDS+300)); while (( SECONDS < deadline )); do curl -sf localhost:3000 && break; sleep 1; done',
  'i=0; while [ $i -lt 30 ]; do i=`expr $i + 1`; sleep 1; done',
  'start=`date +%s`; until curl -sf localhost:3000; do now=`date +%s`; [ $((now-start)) -gt 300 ] && exit 1; sleep 1; done',
+ // Full-PR review r4 M1: the comparison guards the exit through a { } group or an if … fi (also in its else).
+ 'i=0; until curl -sf localhost:3000; do ((i++)); [[ "$i" -ge 30 ]] && { echo timeout; exit 1; }; sleep 1; done',
+ 'n=0; until curl -sf localhost:3000; do n=$((n+1)); if [ $n -gt 30 ]; then echo timeout; exit 1; fi; sleep 1; done',
+ 'n=0; until curl -sf localhost:3000; do n=$((n+1)); if [ $n -le 30 ]; then sleep 1; else break; fi; done',
+ 'i=0; while ! curl -sf localhost:3000 && [ $i -lt 30 ]; do ((i++)); sleep 1; done',
 ];
 const advised=f=>f.self.length+f.kill.length>0||f.unbounded||f.never;
 
@@ -131,6 +143,9 @@ test('hook: advice only (never a permission decision), every time, off with ASC_
  }
  assert.match(waitLoopGuidance(call(OBSERVED[0][0])),/`pgrep -f`の型（`npm run quality`）/);
  assert.match(waitLoopGuidance(call(OBSERVED[2][0])),/`\/dev\/null`を読む`grep`/);
+ // A foreground call is advised on an unbounded loop too: Claude Code moves a foreground command that outlives its
+ // timeout to the background ("was moved to the background"), where the loop keeps running.
+ assert.match(waitLoopGuidance(call(OBSERVED[3][0]),{env:{}}),/回数・時間の上限が無い/);
  for(const c of QUIET)assert.equal(waitLoopGuidance(call(c),{env:{}}),'',c);
  assert.equal(waitLoopGuidance(call(OBSERVED[0][0]),{env:{ASC_WAIT_GUIDANCE:'0'}}),'');
  assert.equal(waitLoopGuidance({tool_name:'Edit',tool_input:{command:OBSERVED[0][0]}}),'');
