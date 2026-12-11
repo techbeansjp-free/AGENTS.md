@@ -70,6 +70,7 @@
   "src/verification-assets.mjs",
   "src/verification-git.mjs",
   "src/verification-resources.mjs",
+  "src/wait-loop.mjs",
   "src/workflow.mjs",
   "src/verification-output.mjs",
   "src/worktree-execution.mjs",
