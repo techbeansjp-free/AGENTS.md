@@ -190,14 +190,19 @@ function treeModes(gh,repo,sha){
  return new Map(t.tree.map(e=>[e.path,e.mode]));
 }
 
-/** The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). */
-function checkReviewed(gh,repo,head,reviewed,base){
- if(reviewed===head)return item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
- const chain=[];let sha=head;
+/**
+ * The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). With `unrechecked`
+ * (the last review reports Medium that needs no re-check: review-evidence recheckRequired), the fix commits after it are
+ * accepted and named as not independently re-checked; at least one is required, since those Medium findings are fixed.
+ */
+function checkReviewed(gh,repo,head,reviewed,base,{unrechecked=false}={}){
+ if(reviewed===head)return unrechecked?item('reviewedHead','fail',`the PR HEAD is the reviewed HEAD ${reviewed}, whose review reports Medium findings: fix them all (review.md), commit, and run merge-check again with the same --review-status`):item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
+ const chain=[],fixes=[];let sha=head;
  for(let depth=0;sha!==reviewed;depth++){
   if(depth>=20)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within 20 merges from ${head}`,{chain});
   const commit=gh(['api',`repos/${repo}/commits/${sha}`]);
   const parents=(commit.parents??[]).map(p=>p.sha);
+  if(unrechecked&&parents.length===1){fixes.push(sha);sha=parents[0];continue;}
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});
@@ -205,6 +210,8 @@ function checkReviewed(gh,repo,head,reviewed,base){
   if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
+ if(unrechecked&&!fixes.length)return item('reviewedHead','fail',`no commit after the reviewed HEAD ${reviewed} fixes its Medium findings (only clean merges of ${base}): fix them all (review.md), commit, and run merge-check again`,{chain});
+ if(unrechecked)return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${fixes.length} remediation commit(s) that no independent review re-checked (Medium without High, and no reviewed diff changes authorization: review.md) and ${chain.length} clean merge(s) of ${base}; record those commits in the PR as not re-checked`,{chain,unrechecked:fixes});
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
 }
 
@@ -228,6 +235,7 @@ function checkEvidence(gh,repo,head,base,entries){
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
+ if(chain.unrechecked)return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=${chain.counts.medium} low=${chain.counts.low}: no re-check is required (no High, and no reviewed diff changes authorization: review.md); fix every Medium, and the fix commits are checked below`,{chain:chain.groups,reviewed:chain.reviewed,medium:chain.counts.medium,low:chain.counts.low,unrechecked:true}),reviewed:chain.reviewed,unrechecked:true};
  return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
 }
 
@@ -540,17 +548,17 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
-   let evidence=null;
+   let evidence=null,unrechecked=false;
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,unrechecked=false}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
    // A re-check runs only after a first review (Low only); after a re-check without High or Medium none runs (review.md).
    const lastReview=evidence?.chain?.at?.(-1);
-   const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
+   const after=!reviewStatus||!lastReview||unrechecked?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
     :'; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD';
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,{unrechecked});return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
   }
   let rules=null;

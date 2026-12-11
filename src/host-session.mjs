@@ -12,7 +12,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg} from './guidance-section.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,verdictLineIndex,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,verdictLineIndex,MAX_RECHECKS,REMEDIATION_NOTE_MARK,recheckRequired,diffChangesAuthorization} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -62,7 +62,10 @@ export function sessionOptions(args){
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
- if(options.previousReviews.length&&(options.diffBase!==undefined||options.diffPaths.length))throw Error('--previous-review sets the diff to the remediation since the previous review; do not pass --diff-base or --diff-path');
+ // #2179: 2 of 8 bench re-checks first failed on --diff-base, and one redid the whole review with it instead. A --diff-base
+ // alone is left out with a note (the run is the same); --diff-path would split the re-check, so it is still refused.
+ if(options.previousReviews.length&&options.diffPaths.length)throw Error('--previous-review sets the diff to the remediation since the previous review; do not pass --diff-path (a re-check is not split)');
+ if(options.previousReviews.length&&options.diffBase!==undefined){options.ignoredDiffBase=options.diffBase;delete options.diffBase;}
  if(!subagent)options.executable??=options.host;
  return options;
 }
@@ -630,11 +633,19 @@ function withAuthorizationRemediation(state){
 // re-check; 4 discarded the CLI output (redirected to the null device) and all read the result through `cat result.txt`, whose verdict line
 // is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
 // 「重要度別の是正と再レビュー」 and the exact next command. It is ASC's line, labelled so; the hash covers it.
+// Owner decision 2026-12-11 (narrowed): the re-check command only where recheckRequired holds (a High, or a Medium in a
+// chain whose diff changes authorization); every High and Medium is still fixed. In the T4-T6 bench (18 trials) no parent
+// fixed the findings of the first review one at a time (one edit, test and commit step; 2 repeated that step after a
+// macOS sed error or a test it broke), so the line adds nothing about batching them.
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  if(!review||!verdict||verdict.high+verdict.medium===0)return null;
  const head=REMEDIATION_NOTE_MARK;
+ const required=recheckRequired(verdict,review.authorization);
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
+ // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ if(!required)return `${head}${rule}、同じ検証を通してcommitする。再確認はしない（Highが無く、差分が認可に触れないため。review.md）。PRには是正のcommitと検証の結果を書き、独立レビューが是正を確認したとは書かない。`;
  const q=x=>shellArg(x),next=`${state.outputDir.replace(/-recheck\d+$/,"")}-recheck${review.round+1}`,subagent=state.host==='claude-subagent';
  // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
@@ -642,7 +653,6 @@ export function remediationNote(state,cli=ascCli()){
  const name=base.join('').trimEnd()+suffix;
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
- const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
  return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする: ${command}${split}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
@@ -728,6 +738,7 @@ export async function runHostSession(options){
  const previous=previousDirs.length?previousReviews(previousDirs):null;
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=scope?scope.paths:options.diffPaths??[];
+ if(scope&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
  // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
  if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
@@ -742,6 +753,8 @@ export async function runHostSession(options){
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
+ // Whether a diff of this chain changes authorization (recheckRequired); an older previous review without the record counts as yes.
+ if(review)review.authorization=diffChangesAuthorization(diff?.text)||(previous?.items??[]).some(item=>item.status.review.authorization!==false);
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

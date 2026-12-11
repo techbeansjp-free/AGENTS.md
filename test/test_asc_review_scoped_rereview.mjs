@@ -15,8 +15,11 @@ test('review.md fixes all findings together, then runs one limited re-check, and
     '是正の後に1回だけ、`host-session`を`--previous-review <初回の出力先>`で起動する',
     'ASCは前回の指摘、前回のHEADからの是正差分、範囲の規則を依頼に入れる。',
     'Reviewerは各指摘の解消と、影響範囲の回帰だけを確かめ、全体のレビューをやり直さない。範囲外で見つけた新しい指摘はHigh・Mediumだけを報告する。',
-    '1回目の再確認でHigh・Mediumが残った場合だけ',
-    '2回目でも残れば、是正をやめ、残った指摘を判断者へ報告する。',
+    '1回目の再確認で、3の条件で再確認が要るHigh・Mediumが残った場合だけ',
+    '2回目でもHigh・Mediumが残れば（3の条件によらず）、是正をやめ、残った指摘を判断者へ報告する。',
+    // #2179 owner decision 2026-12-11: the re-check only for a High, an authorization Medium, or a fixed Low-only first review.
+    '再確認が要るのは、Highがある場合、Mediumがあり、レビューした差分が認可を変える場合（認可の過剰な許可のMediumはblockingのため）、2でLowだけの指摘を直した場合の3つだけとする。',
+    'High・Mediumは記録で残さない。',
     '**最後の再確認のLow**：同じPRで直さず、PRへ記録する。',
     '`merge-check --review-status`',
   ]) assert(section.includes(rule), rule);
