@@ -232,7 +232,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
- return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+ return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
 /** Tracked and untracked changes in the target at preparation (the review then covers more than its HEAD). */
@@ -820,8 +820,9 @@ export async function runHostSession(options){
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
- // The rules to read come from the reviewed paths, so the instruction is written after the diff.
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,diff?.record.coveredPathList??[])))} Do not modify files or use external write tools.`;
+ // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
+ // paths only its base-side diff shows (#2247 CodeRabbit).
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])])))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

@@ -1000,7 +1000,7 @@ test('claude: the first review asks for other places of the same kind and record
  const first=await f.review('H1 canRead allows missing ids; same kind: canDelete.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch});
  assert.equal(first.result.status,'completed');
  const result=fs.readFileSync(path.join(first.outputDir,'result.txt'));
- assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),findings:{status:'missing',count:null},remediationNoteSha256:sha(result.toString('utf8').trimEnd().split('\n').at(-2))});
+ assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),remediationNoteSha256:sha(result.toString('utf8').trimEnd().split('\n').at(-2))});
  assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  assert(!first.sent.includes('## ASC re-check after remediation'));
  // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
@@ -1043,10 +1043,10 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  const medium=await f.review('M1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
  const mediumNote=fs.readFileSync(path.join(medium.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
  assert(mediumNote.includes('1回だけ再確認をする: node ')&&mediumNote.includes(`--previous-review ${fs.realpathSync(medium.outputDir)} `),mediumNote);
- // The findings inventory just before the verdict line: recorded as ok, the note goes between its closing fence and the verdict.
+ // An asc-findings block just before the verdict line is not read or recorded; the note goes between its closing fence and the verdict.
  const inventory='## ASC findings\nM1 rounding.\n```asc-findings\n[{"id":"M1","severity":"Medium","basis":"requirement","where":"a.mjs:1","counterexample":"total(0.57) -> 57","expressible":"test"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n';
  const listed=await f.review(inventory,{diffBase:f.branch});
- assert.deepEqual(listed.status.review.findings,{status:'ok',count:{high:0,medium:1,low:0}});
+ assert.equal('findings' in listed.status.review,false);
  assert.match(fs.readFileSync(path.join(listed.outputDir,'result.txt'),'utf8'),/\n```\nASCの是正[^\n]*\nASC-REVIEW high=0 medium=1 low=0\n/);
  assert.deepEqual(listed.status.review.verdict,{high:0,medium:1,low:0});
  // Low only: recorded, not fixed by default (review.md), so no line; a fenced verdict keeps its fence intact.
@@ -1238,6 +1238,25 @@ test('claude: a re-check shows a base change that a remediation commit after a c
  assert.equal(second.result.status,'completed',second.result.error);
  const section=second.sent.slice(second.sent.indexOf('resolve these paths differently from the base'),second.sent.indexOf('## ASC review diff'));
  assert(section.includes('-- shared.txt')&&section.includes('-BOTTOM BASE')&&section.includes('+bottom'),section.slice(0,600));
+});
+// #2247 CodeRabbit: a path only the base-side section shows also gets its nested rules in the instruction.
+test('claude: a re-check names the nested rules of a path only its base-side diff shows',async t=>{
+ const f=recheckFixture(t);
+ for(const dir of [f.primary,f.target])fs.mkdirSync(path.join(dir,'nested'),{recursive:true});
+ fs.writeFileSync(path.join(f.primary,'nested','AGENTS.md'),'nested rules\n');git(f.primary,'add','nested/AGENTS.md');git(f.primary,'commit','-m','rules');
+ git(f.target,'merge','--no-edit',f.branch);
+ f.commit('nested/shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'nested','shared.txt'),'BASE VERSION\n');git(f.primary,'add','nested/shared.txt');git(f.primary,'commit','-m','base');
+ assert.throws(()=>git(f.target,'merge','--no-edit',f.branch),'The merge conflicts on nested/shared.txt');
+ git(f.target,'checkout','--ours','nested/shared.txt');git(f.target,'add','nested/shared.txt');git(f.target,'commit','--no-edit');
+ f.commit('marker.txt','FIX\n');
+ const second=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert(!second.status.diff.coveredPathList.includes('nested/shared.txt'),'Only the base-side section shows it');
+ const launch=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(JSON.parse).filter(call=>!call.includes('--resume')).at(-1);
+ const instruction=launch[launch.indexOf('--append-system-prompt')+1],rules=instruction.slice(instruction.indexOf('Before work, read these rules')).split('. ')[0];
+ assert(rules.includes('"nested/AGENTS.md"'),rules);
 });
 test('claude: a base merge that keeps the PR side on a conflict and the base side elsewhere in the same file shows the dropped base line',async t=>{
  const f=recheckFixture(t);
