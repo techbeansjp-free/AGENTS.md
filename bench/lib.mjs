@@ -593,6 +593,13 @@ export function compareConditions(baseline, current) {
 
 const diff = (b, c) => (typeof b === 'number' && typeof c === 'number' ? c - b : null);
 
+// 作業領域の置き場所（#2224）を記録していない基準値への警告。比べる条件には入れない（前の記録には確かな既定値が無い）が、
+// その基準値はClaude Codeの一時directoryの配下（CLAUDE.mdが自動で読まれない）で測った可能性があるので、比較に添える。
+export function rootLocationWarnings(baselineConditions) {
+  return baselineConditions && typeof baselineConditions.trialRootRelocated !== 'boolean'
+    ? ['警告：この基準値は作業領域の置き場所を記録していない（#2224より前）。Claude Codeの一時directoryの配下（CLAUDE.mdが自動で読まれない）で測ったかを確かめられないので、規約の読込みに関わる差は参考にとどめる。'] : [];
+}
+
 // 基準値と今回の結果の差。次のどれかなら valid=false とし、差は出さない（tasksを空、totalをnull）。
 // - 基準値のschemaや形が違う（mismatchesにschemaを出す）
 // - 条件が食い違う（mismatches）
@@ -606,7 +613,7 @@ export function compareRuns(baseline, current) {
   const baselineIncomplete = Array.isArray(baseline?.problems) ? baseline.problems : [];
   const valid = mismatches.length === 0 && unmeasurable.length === 0;
   const head = {name: baseline?.name ?? null, baselineAsc: baseline?.conditions?.asc?.enabled !== false, currentAsc: current?.conditions?.asc?.enabled !== false,
-    valid, mismatches, unmeasurable, baselineIncomplete};
+    valid, mismatches, unmeasurable, baselineIncomplete, rootLocation: rootLocationWarnings(baseline?.conditions)};
   if (!valid) return {...head, tasks: [], total: null};
   const byTask = new Map(baseline.trials.map(r => [r.task, r]));
   const tasks = current.trials.map(c => {
@@ -627,6 +634,7 @@ export function renderComparison(cmp) {
   if (cmp.error) return `基準値「${cmp.name}」との比較：失敗（${cmp.error}）。結果のJSONは保存した。`;
   const title = `基準値「${cmp.name}」（${ascLabel(cmp.baselineAsc)}）との比較（今回は${ascLabel(cmp.currentAsc)}）`;
   const warn = cmp.baselineIncomplete?.length ? [`警告：この基準値は不完全なまま保存された（${cmp.baselineIncomplete.join('、')}）。差は参考にとどめる。`] : [];
+  warn.push(...(cmp.rootLocation ?? []));
   if (!cmp.valid) {
     if (cmp.mismatches.length) {
       return [`${title}：無効。条件が基準値と一致しないため、差を出さない。測り直して基準値を保存し直す。`,
@@ -755,7 +763,8 @@ export function compareStandard(baseline, current) {
   const mismatches = schemaOk ? compareStandardConditions(baseline.conditions, current.conditions)
     : [{field: 'schema', baseline: baseline?.schema ?? null, current: STANDARD_BASELINE_SCHEMA}];
   const head = {name: baseline?.name ?? null, baselineAsc: baseline?.conditions?.asc?.enabled !== false, currentAsc: current?.conditions?.asc?.enabled !== false,
-    quickBaseline: quick, valid: mismatches.length === 0, mismatches, baselineIncomplete: Array.isArray(baseline?.problems) ? baseline.problems : []};
+    quickBaseline: quick, valid: mismatches.length === 0, mismatches, baselineIncomplete: Array.isArray(baseline?.problems) ? baseline.problems : [],
+    rootLocation: rootLocationWarnings(baseline?.conditions)};
   if (!head.valid) return {...head, tasks: [], total: null};
   // N回（条件のruns）すべてを測れた課題か。
   const fullB = x => !!x && x.measured > 0 && x.measured >= baseline.conditions.runs, fullC = x => !!x && x.measured > 0 && x.measured >= current.conditions.runs;
@@ -787,6 +796,7 @@ export function renderStandardComparison(cmp) {
   if (cmp.error) return `基準値「${cmp.name}」との比較：失敗（${cmp.error}）。結果のJSONは保存した。`;
   const title = `Standardの基準値「${cmp.name}」（${ascLabel(cmp.baselineAsc)}）との比較（今回は${ascLabel(cmp.currentAsc)}）`;
   const warn = cmp.baselineIncomplete?.length ? [`警告：この基準値は不完全なまま保存された（${cmp.baselineIncomplete.join('、')}）。差は参考にとどめる。`] : [];
+  warn.push(...(cmp.rootLocation ?? []));
   if (!cmp.valid) {
     if (cmp.quickBaseline) return `${title}：比べない。Quickの基準値（各課題1回）は中央値と合格率を比べられない。Standardの結果をsave-baselineで保存して比べる。`;
     return [`${title}：無効。条件が基準値と一致しないため、差を出さない。同じ課題・回数で測り直して基準値を保存し直す。`,
@@ -816,6 +826,28 @@ export const TMP_NOISE = /^(claude-\d+|cc-socks)$/;
 export function darwinUserTempDir(platform = process.platform, run = cmd => { const r = spawnSync(cmd[0], cmd.slice(1), {encoding: 'utf8'}); if (r.status !== 0) throw new Error('getconf'); return r.stdout; }) {
   if (platform !== 'darwin') return null;
   try { return run(['getconf', 'DARWIN_USER_TEMP_DIR']).trim() || null; } catch { return null; }
+}
+
+// Claude Codeが使う利用者別一時directory（/tmp/claude-<uid>）の配下か（#2224）。その配下に置いたprojectでは、
+// CLAUDE.mdが自動でcontextに入らないことを観測した（Claude Code 2.1.339。除外の規則はClaude Codeの内部で確かめていないので、観測した場所だけを避ける）。
+// 無いpathも判定できるよう、/tmpとdirの書いたままの形とrealpathの形を組み合わせて比べる（macOSでは/tmpが/private/tmpへのlink）。
+export function underClaudeTemp(dir, fsApi = fs) {
+  const forms = p => { const out = [path.resolve(p)]; try { out.push(fsApi.realpathSync(p)); } catch { /* 無ければ書いたままの形だけ */ } return out; };
+  return forms('/tmp').some(t => forms(dir).some(d => {
+    const rel = path.relative(t, d);
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel) && /^claude-\d+$/.test(rel.split(path.sep)[0]);
+  }));
+}
+
+// 作業領域（試行のrepository・TMPDIR・設定directory）を置く親directory。os.tmpdir()がClaude Codeの一時directoryの配下なら、
+// 利用者の条件（CLAUDE.mdの自動読込み）と違う経路を測るので、配下でない最初の候補（macOSの利用者ごとの一時directory、/tmp）へ移す。
+// 移せる候補が無ければ測らない。
+export function benchRootParent(tmpdir, candidates = [], fsApi = fs) {
+  if (!underClaudeTemp(tmpdir, fsApi)) return {dir: tmpdir, relocated: false};
+  for (const c of candidates.filter(Boolean)) {
+    try { if (fsApi.statSync(c).isDirectory() && !underClaudeTemp(c, fsApi)) return {dir: c, relocated: true}; } catch { /* 無い候補は飛ばす */ }
+  }
+  throw new Error('一時directoryがClaude Codeの一時directory（/tmp/claude-<uid>）の配下で、配下でない置き場所が無いため測れない（CLAUDE.mdが自動で読まれない）');
 }
 
 // 監視する一時領域の一覧（重複はrealpathで除く。macOSでは/tmpが/private/tmpへのlink）。

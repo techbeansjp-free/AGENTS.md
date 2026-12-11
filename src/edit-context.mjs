@@ -25,6 +25,7 @@ import {authzEditWord} from './authz-line.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
+import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -513,7 +514,8 @@ export function reviewUnpreparedGuidance(input,options={}){
  return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
-const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance];
+// #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
+const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,waitLoopGuidance];
 function operationText(input,options,mark=true){
  const stateDir=options.stateDir??defaultStateDir();let read=null;
  // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).

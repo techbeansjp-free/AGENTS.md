@@ -178,7 +178,7 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 Codexを`workspace-write`のsandboxで起動すると、書込みを許した領域の中でも`.git`は読み取り専用になる。`worktree-create`は新しいbranchとworktreeの記録をGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`の結果）に書くため、このままでは作成できない。`worktree-create`は、作成を始める前に、この領域の直下に確認用のファイルを作れるかを確かめる。作れなければ`Git metadata is not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない。sandboxのほか、通常のファイル権限や読み取り専用のmountでも同じmessageになる。直下には書けるが、その下の`worktrees`だけを書けない場合は、次の節の確認で同じく作成前に止まる。`refs`だけを書けない場合は、これらの確認を通り、Git自身のエラーで止まる。その場合は、作業先の`.worktrees`が残り得る。
 
-Agentに作業場所の作成とcommitまで任せる場合は、Codexをrepository rootで起動し、この領域を`writable_roots`に加える。
+Agentに作業場所の作成とcommitまで任せる場合は、Codexをrepository root（main worktree。`git worktree list`の最初の行。linked worktreeの中の`git rev-parse --show-toplevel`はそのworktreeを返すため使わない）で起動し、この領域を`writable_roots`に加える。
 
 ```sh
 codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<git-common-dir>"]'
@@ -189,7 +189,9 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 - 加えると、Agentはrefs・hooks・configに加えて、同じcloneのすべてのworktreeとbranchの管理情報も書き換えられる。並行して動く別の作業にも及ぶ。hooksとconfigは、後で利用者が実行するGitの操作にも影響する。信頼できる作業だけに使い、作業後に`.git/hooks`と`git config --local --list`を確認する。
 - Codexをworktreeの中で起動すると、そのworktree用の管理領域（`<git-common-dir>/worktrees/<name>`）が読み取り専用のままになり、共通の管理領域を加えてもcommitできなかった。repository rootで起動する。
 - 書込みを許さない場合、Agentは作業場所の作成もcommitもできない。それらは利用者がsandboxの外で行う。
-- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行った。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの起動の行を実際のpathで示す。
+- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行い、codex-cli 0.171.0の`codex exec -s workspace-write`で、repository rootでの起動はworktreeの中でcommitでき、worktreeの中での起動はできないことを確かめ直した。0.171.0の`codex sandbox`は`-P`（permission profile）が必須で、`:workspace`は`sandbox_workspace_write.writable_roots`を適用しない。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- 独立レビューの`host-session`は、このsandboxの中では完了しない（原因`host-sandbox`）。親のCodexが承認を求められる場合（対話のCodexで`approval_policy`が`on-request`等）は、同じコマンドだけを、`exec_command`の`sandbox_permissions: "require_escalated"`で実行ごとに利用者の承認を得てsandboxの外で実行する。macOS・codex-cli 0.171.0で、承認された実行は`host-session codex`・`host-session claude`とも完了した。`codex exec`はapproval policyが`Never`になり、この要求を拒否するため、利用者が自分のterminalで実行する（[原因の表](../skills/asc/references/host-session-details.md#経路が使えないときに利用者がすること)）。
 
 ### Claude Codeのsandboxで作業場所を作る
 
@@ -813,6 +815,10 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - 独立レビュー・協議の起動（ASCのCLIの`host-session`。`node …/asc.mjs`・`node …/asc-v05.mjs`、`asc-v05`・`agent-skill-chain`のbin、`npx`・`npm exec`・`pnpm exec`等の前置きを含む。`--help`は除く）：`skills/asc/references/review-request.md`の「依頼文と提出」のうち依頼文に含めるもの（手順・要求・対象・独立確認）の段落をsessionで1回（サブエージェントはそれぞれ1回。上の編集の案内と同じ目印fileを使う）と、`skills/asc/references/review.md`の「独立レビューの経路を選ぶ」をそのたびに。初回は約4.6 KB、2回目以降は約3.0 KB。依頼fileは起動の前に書かれているため、初回の節で欠けに気づいたらその結果を使わず、依頼を直して起動し直す（見出しの行にもそう書く）。1回の目印はcompaction・`/clear`の後に消えるため、その後の最初の起動で再び示す（サブエージェントの目印は残る）。止めるには`ASC_REVIEW_GUIDANCE=0`。
 
 読み方は上の`gh pr merge`と同じである（`&&`等でつないだcommand、前置き、`bash -c`・`eval`・`$(…)`の中を読み、引用符の中の文字だけでは差し込まない。network・別processを使わず、例外では何も差し込まずに通す）。値は`0`・`off`・`false`・`no`（大文字小文字を問わない）で、置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ。それぞれ別に止められ、ほかの判定と案内は残る。
+
+### 終わらない待機に助言する
+
+同じhookは、Bashのcommandが終わらない待機に当たるとき、理由と直し方を`additionalContext`として差し込む。拒否・確認はしない。当たるのは、ループ（`until`・`while`・`for`・`select`）の中の`pgrep -f`で型がcommand自身の文字に一致するもの（Claude Codeが実行するshellの命令行にcommandの全文があるため、Linuxでは自分のshell、macOSでは同じように待つ別のshellや別sessionの命令に一致し、ループが終わらない）、ループの外も含む`pkill -f`の同様の型（そのshellや別sessionの同じ命令も止める）、ループの条件が`/dev/null`を読む`grep`（`until grep`・`while ! grep`だけ）、`sleep`で待つ`until`/`while`のループで上限が無いもの（上限ありとみなすのは次の形だけ：`for`のループ、`timeout <秒>`で包んだshell、時刻（`date +%s`・`SECONDS`）かループ内で変えるカウンタを名前で指す比較（`[`・`test`・`[[ ]]`・`((…))`）が、ループの条件にあるか、`break`・`exit`・`return`を守るもの（同じ`&&`/`||`の並び、またはその比較を条件とする`if … fi`）。進み具合の表示や長い`sleep`の選択にだけ使う比較は上限としない。条件が`read`・`getopts`のループと、条件の`kill -0`が処理の生存中に真になる向き（`while kill -0`・`until ! kill -0`）のループは、入力の終わり・処理の終了で終わるので当てない。条件のcommandが`while`では`&&`以外、`until`では`||`以外でつながると、`kill -0`も比較も上限としない。`pgrep -x`は型を全体一致として照合する）である。前景のBashの呼出しにも当てる（Claude Codeは時間切れの前景の命令を背景へ移し、そこでループは動き続ける）である。直し方は、待つ対象そのものを`run_in_background`で起動して完了の通知を待つ、PIDを`kill -0`のループで待つ（`wait`は同じ命令の中で起動した処理だけ）、ループに上限を付ける、である。サブエージェント（入力に`agent_id`がある）の最初の`run_in_background`のcommandには、報告を返す前に自分が背景で起動したshellを止めることを1回だけ添える（Claude Codeは、サブエージェントが終わってもその背景のshellを止めない）。読み方はcommandの字句だけで（`bash -c`・`eval`・命令置換`$(…)`・処理置換`<(…)`の中を含む）、例外では何も差し込まない。`ASC_WAIT_GUIDANCE=0`（`off`・`false`・`no`）で止める。
 
 ## compaction後に現在地を差し込む
 

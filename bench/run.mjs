@@ -3,23 +3,25 @@
 // token・時間・費用を1つの表とJSONにまとめ、保存した基準値（bench/baselines/）と比べる。評価にAIを使わない。
 // Standardは指定した課題を各N回実行し、課題ごとの合格数と時間・費用・tokenの中央値を、Standardの基準値（bench/baselines/standard/）と比べる。
 // 基準値の保存は明示のコマンドだけで行う：node bench/run.mjs save-baseline <result.json> <名前>（結果のschemaでQuick・Standardを分ける）
+// 派生課題（#2183、T2d・T3d）はStandardで--tasksに指定したときだけ作る。種（--seed）が無ければ新しく選び、--againstの結果に種があればそれを使う。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
+import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
-// Standardだけで使う課題（Quickの一覧と基準値の条件は変えない）。R1はレビューの指摘の是正と再確認（branch/の変更をレビューする）。
-const STANDARD_TASKS = [...QUICK_TASKS, 'R1'];
+// Standardで指定できる課題（固定課題・R1・派生課題）。Quickは固定課題だけ。R1はレビューの指摘の是正と再確認（branch/の変更をレビューする）。
+const STANDARD_TASKS = [...QUICK_TASKS, 'R1', ...Object.keys(DERIVED_TASKS)];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
 const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
-  `        node bench/run.mjs standard --tasks T1,T3 [--runs 3] ${COMMON_FLAGS}\n` +
+  `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] ${COMMON_FLAGS}\n` +
   '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
 const MAX_PARALLEL = 4;
 const DEFAULT_RUNS = 3;
@@ -38,7 +40,7 @@ function parseArgs(argv) {
     if (pos.length !== 2 || pos.some(a => a.startsWith('--'))) throw new Error(USAGE);
     return {mode, result: path.resolve(pos[0]), name: checkBaselineName(pos[1]), overwrite: rest.includes('--overwrite'), allowIncomplete: rest.includes('--allow-incomplete')};
   }
-  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, isolatedConfig: false, out: null, baselines: [], tasks: null, runs: null};
+  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, isolatedConfig: false, out: null, baselines: [], tasks: null, runs: null, seed: null, against: null};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i], v = () => { if (i + 1 >= rest.length) throw new Error(`${a} に値がありません`); return rest[++i]; };
     if (a === '--asc') { o.asc = path.resolve(v()); o.ascGiven = true; }
@@ -54,6 +56,8 @@ function parseArgs(argv) {
     else if (a === '--isolated-config') o.isolatedConfig = true;
     else if (a === '--tasks' && mode === 'standard') o.tasks = v().split(',').map(t => t.trim());
     else if (a === '--runs' && mode === 'standard') o.runs = Number(v());
+    else if (a === '--seed' && mode === 'standard') o.seed = checkSeed(v());
+    else if (a === '--against' && mode === 'standard') o.against = path.resolve(v());
     else throw new Error(`不明な引数: ${a}`);
   }
   if (mode !== 'quick' && mode !== 'standard') throw new Error(USAGE);
@@ -62,6 +66,7 @@ function parseArgs(argv) {
     if (!o.tasks) throw new Error('standardには--tasks（例: T1,T3）が必要');
     if (!o.tasks.length || o.tasks.some(t => !STANDARD_TASKS.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${STANDARD_TASKS.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
     o.tasks = STANDARD_TASKS.filter(t => o.tasks.includes(t));
+    if (o.seed !== null && !o.tasks.some(isDerived)) throw new Error(`--seed は派生課題（${Object.keys(DERIVED_TASKS).join(',')}）を--tasksに含めるときだけ指定できる`);
     o.runs ??= DEFAULT_RUNS;
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
@@ -85,6 +90,8 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 // 作ったもの・動いている子の一覧。例外・中断の後始末に使う。
 // ledgersは伏せ字の済んでいない子sessionの記録（ledgerDir→伏せる値）。どの終了経路でも伏せてから終わる。
 const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null, out: null, credReported: false};
+// 派生課題（課題ID→deriveTaskの結果）。指示・初期コード・受入testを、bench/tasks/のfileの代わりにここから使う。
+const derived = new Map();
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -165,6 +172,10 @@ function prepareTemplate(root, asc) {
 // 雛形を写し、課題の追加fileを重ねる（初期コード）。
 function copyInitial(template, task, dir) {
   fs.cpSync(template, dir, {recursive: true, filter: src => src !== path.join(template, '.git')});
+  if (derived.has(task)) {
+    for (const [rel, content] of derived.get(task).files) { fs.mkdirSync(path.dirname(path.join(dir, rel)), {recursive: true}); fs.writeFileSync(path.join(dir, rel), content); }
+    return;
+  }
   const files = path.join(BENCH, 'tasks', task, 'files');
   if (fs.existsSync(files)) fs.cpSync(files, dir, {recursive: true});
 }
@@ -257,7 +268,8 @@ function judge(root, task, id, repo) {
   const dir = track(path.join(root, id, 'judge'));
   must('git', ['clone', '-q', repo, dir], {env: GIT_ENV});
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
-  fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+  if (derived.has(task)) fs.writeFileSync(path.join(dir, '_hidden.mjs'), derived.get(task).hidden);
+  else fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);
@@ -297,7 +309,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
       const env = trialEnv(process.env, {tmpDir, shimDir, configDir});
-      Object.assign(r, await runClaude(r.repo, fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
+      Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
@@ -343,6 +355,15 @@ function uncommittedHash(asc) {
   return sha256(`${sha256(diff)}\n${hashEntries(untracked.map(f => [f, fs.readFileSync(path.join(asc, f))]))}`);
 }
 
+// --against：比べる相手のStandardの結果（保存していない結果。ASCなしの同じ種の実行等）を、基準値の形にして読む。
+// 不完全さ（standardBaselineProblems）は基準値と同じく警告として示す。保存したStandardの基準値のfileも渡せる。
+function readAgainst(file) {
+  const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (r?.schema === STANDARD_BASELINE_SCHEMA) return r;
+  if (r?.schema !== STANDARD_SCHEMA) throw new Error(`--against はStandardの結果か基準値のJSON: ${path.basename(file)}（schema ${r?.schema ?? 'なし'}）`);
+  return standardBaselineOf(r, path.basename(file).replace(/\.json$/, ''), r.startedAt ?? null, standardBaselineProblems(r));
+}
+
 function readBaselines(names, dir) {
   const files = names.length ? names.map(n => `${n}.json`) : (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort() : []);
   return files.map(f => {
@@ -368,6 +389,15 @@ async function main() {
   if (o.mode === 'save-baseline') return saveBaseline(o);
   const standard = o.mode === 'standard';
   const baselines = readBaselines(o.baselines, standard ? STANDARD_BASELINES : BASELINES);
+  const against = o.against ? readAgainst(o.against) : null;
+  if (against) baselines.push(against);
+  // 派生課題：種を指定しなければ、--againstの結果の種を使い、それも無ければ新しく選ぶ。
+  if (o.tasks.some(isDerived)) {
+    const againstSeed = Number.isInteger(against?.conditions?.derived?.seed) ? against.conditions.derived.seed : null;
+    if (o.seed !== null && againstSeed !== null && o.seed !== againstSeed) process.stderr.write(`警告：--seed ${o.seed} は --against の結果の種 ${againstSeed} と違う。派生課題のhashが一致せず、比較は無効になる\n`);
+    o.seed ??= againstSeed ?? newSeed();
+    for (const t of o.tasks.filter(isDerived)) derived.set(t, deriveTask(t, o.seed));
+  }
   state.keep = o.keep;
   // 試行の本体と、試行の中のshimが起動する本物のclaude。PATHの先頭にshimを足す前に決める。
   // 絶対pathで決められなければ測らない（shimが本物として自分自身を起動しないように）。
@@ -394,14 +424,21 @@ async function main() {
     // 機械の負荷（os.loadavg()）。比べる条件ではなく、時間の比較が当てになるかを示す。
     load,
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
-    hashes: benchHashes(BENCH, o.tasks), skipClaude: o.skipClaude,
+    hashes: benchHashes(BENCH, o.tasks.filter(t => !isDerived(t))), skipClaude: o.skipClaude,
   };
+  // 派生課題のhash（固定課題と同じ形で条件の照合に入る。固定課題の基準値とは課題の一覧とhashが違うため、比較は無効になる）と種。
+  for (const d of derived.values()) conditions.hashes.tasks[d.task] = d.hashes;
+  if (derived.size) conditions.derived = derivedRecord(o.seed, [...derived.values()]);
   // 計測の前の一時領域。前の実行の残りがあれば警告する（消さない）。
   const userTmp = darwinUserTempDir();
   state.userTmp = userTmp && (() => { try { return fs.realpathSync(userTmp); } catch { return null; } })();
   state.tmpRoots = tmpRoots([os.tmpdir(), userTmp]);
   const preexistingTmp = knownTmpLeftovers(snapshotTmp(state.tmpRoots));
-  const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
+  // 作業領域はClaude Codeの一時directoryの配下に置かない（その配下ではCLAUDE.mdが自動で読まれず、利用者と違う経路を測る。#2224）。
+  const rootParent = benchRootParent(os.tmpdir(), [userTmp, '/tmp']);
+  conditions.trialRootRelocated = rootParent.relocated;
+  if (rootParent.relocated) process.stderr.write('一時directoryがClaude Codeの一時directoryの配下のため、作業領域をその外に置く（CLAUDE.mdの自動読込みを利用者と揃える）\n');
+  const root = state.root = fs.mkdtempSync(path.join(rootParent.dir, 'asc-bench-'));
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
   process.once('SIGHUP', onSignal);
@@ -415,6 +452,7 @@ async function main() {
   masks.push(...secretMasks(process.env));
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
+  if (conditions.derived) process.stderr.write(`${renderDerived(conditions.derived)}\n`);
   for (const w of loadWarnings(load)) process.stderr.write(`${w}\n`);
   for (const w of tmpLeftoverWarnings(preexistingTmp)) process.stderr.write(`${maskText(w, masks)}\n`);
   let rows;
@@ -450,6 +488,7 @@ async function main() {
   // 結果JSONの文字列（受入testの出力・エラー文）にも、traceと同じ置換をかける。
   fs.writeFileSync(outPath, maskText(JSON.stringify(result, null, 1), masks) + '\n');
   console.log(standard ? renderStandardTable(result.summary, runWallMs, o.runs) : renderTable(rows, runWallMs));
+  if (conditions.derived) console.log(`\n${renderDerived(conditions.derived)}`);
   for (const c of result.comparisons) console.log(`\n${(standard ? renderStandardComparison : renderComparison)(c)}`);
   for (const w of loadWarnings(load)) console.log(`\n${w}`);
   for (const w of tmpWarnings) console.log(`\n${maskText(w, masks)}`);

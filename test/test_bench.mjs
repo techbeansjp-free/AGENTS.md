@@ -2,12 +2,15 @@ import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {spawn, spawnSync} from 'node:child_process';
+import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
-import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
+import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
+import {sha256} from '../bench/lib.mjs';
+import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -148,7 +151,7 @@ test('secretMasks: 試行へ渡す秘密の値だけを伏せ、渡さないも�
 
 const cond = (patch = {}) => ({
   model: 'sonnet', modelsObserved: ['m-b', 'm-a'], claudeVersion: '2.1.0 (Claude Code)', permissionMode: 'bypassPermissions', settingSources: 'project',
-  budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', release: '25.0.0', arch: 'arm64'}, node: 'v24.1.0', skipClaude: false,
+  budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', release: '25.0.0', arch: 'arm64'}, node: 'v24.1.0', skipClaude: false, trialRootRelocated: false,
   asc: {enabled: true, commit: 'aaa', templateHash: 't1'},
   hashes: {fixture: 'fx', tasks: {T1: {prompt: 'p1', files: 'f1', hidden: 'h1'}, T2: {prompt: 'p2', files: 'f2', hidden: 'h2'}}},
   ...patch,
@@ -399,6 +402,12 @@ test('compareStandard: 測れない試行は中央値と合格率から除いて
 
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
 const runCli = (...args) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
+// 判定でnpm testと受入testを実行する起動（派生課題の--skip-claude）は、他のrun.mjsのtestと同じく110秒まで待ち、時間切れを失敗と区別する。
+const runCliLong = (...args) => {
+  const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 110000});
+  if (r.error?.code === 'ETIMEDOUT') throw new Error(`run.mjs ${args.slice(0, 3).join(' ')}: 110秒で終わらなかった（時間切れ。合否ではない）`);
+  return r;
+};
 
 test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-ascと--ascの併用、save-baselineの旧--force・名前）', () => {
   const both = runCli('quick', '--no-asc', '--asc', BENCH_DIR);
@@ -410,9 +419,9 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   const name = runCli('save-baseline', 'x.json', '../n');
   assert.equal(name.status, 2);
   assert.match(name.stderr, /基準値の名前は/);
-  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,R1 から重複なく選ぶ/],
+  for (const [args, re] of [[['standard'], /standardには--tasks/], [['standard', '--tasks', 'T1,T9'], /--tasks は T1,T2,T3,T4,T5,T6,R1,T2d,T3d から重複なく選ぶ/],
     [['standard', '--tasks', 'T1,T1'], /重複なく/], [['standard', '--tasks', 'T1', '--runs', '1'], /--runs は2〜10/], [['standard', '--tasks', 'T1', '--runs', '11'], /--runs は2〜10/],
-    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--no-asc', '--isolated-config', '--skip-claude'], /--isolated-config と --skip-claude は同時に指定できない/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
+    [['quick', '--tasks', 'T1'], /不明な引数: --tasks/], [['quick', '--no-asc', '--isolated-config', '--skip-claude'], /--isolated-config と --skip-claude は同時に指定できない/], [['quick', '--seed', '1'], /不明な引数: --seed/], [['standard', '--tasks', 'T1', '--seed', '1'], /--seed は派生課題/], [['standard', '--tasks', 'T2d', '--seed', '-1'], /--seed は0〜/], [['quick', '--runs', '3'], /不明な引数: --runs/]]) {
     const r = runCli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, re, args.join(' '));
@@ -687,6 +696,38 @@ test('一時領域の監視: 前の実行の残りを警告し（消さない）
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
+test('benchRootParent: 一時directoryがClaude Codeの一時directory（/tmp/claude-<uid>）の配下なら、作業領域を配下でない候補へ移す（#2224）', () => {
+  // macOSの/tmpは/private/tmpへのlink。realpathの両方の形で判定する。実機のpathに触れない偽のfs。
+  const links = {'/tmp': '/private/tmp', '/tmp/claude-501/s': '/private/tmp/claude-501/s'};
+  const dirs = new Set(['/u/T', '/tmp', '/private/tmp']);
+  const fsApi = {
+    realpathSync: p => { if (p in links) return links[p]; if (p.startsWith('/') ) return p; throw new Error('ENOENT'); },
+    statSync: p => { if (!dirs.has(p)) throw new Error('ENOENT'); return {isDirectory: () => true}; },
+  };
+  for (const d of ['/private/tmp/claude-501', '/private/tmp/claude-501/s/x/scratch', '/tmp/claude-501/s', '/tmp/claude-501/missing/x']) assert.equal(underClaudeTemp(d, fsApi), true, d);
+  // 無いpathは書いたままの形で判定する（realpathできない）。
+  assert.equal(underClaudeTemp('/tmp/claude-501/missing/x', {...fsApi, realpathSync: p => { if (p === '/tmp') return '/private/tmp'; throw new Error('ENOENT'); }}), true);
+  // 名前が似ているだけの兄弟、/tmp自体、OSの一時directory、/tmpの外は配下ではない。
+  for (const d of ['/private/tmp/claude-501x', '/private/tmp/claude-cache', '/private/tmp/asc-r', '/private/tmp', '/u/T', '/home/u/claude-501']) assert.equal(underClaudeTemp(d, fsApi), false, d);
+  // 配下でなければそのまま使う（従来どおり）。
+  assert.deepEqual(benchRootParent('/u/T', ['/tmp'], fsApi), {dir: '/u/T', relocated: false});
+  // 配下なら、無い候補と配下の候補を飛ばして、最初の配下でない候補へ移す。
+  assert.deepEqual(benchRootParent('/private/tmp/claude-501/s/t', [null, '/missing', '/tmp/claude-501/s', '/u/T', '/tmp'], fsApi), {dir: '/u/T', relocated: true});
+  assert.deepEqual(benchRootParent('/tmp/claude-501/s', [null, '/tmp'], fsApi), {dir: '/tmp', relocated: true});
+  // 移せる候補が無ければ測らない。
+  assert.throws(() => benchRootParent('/private/tmp/claude-501/s', ['/missing'], fsApi), /配下でない置き場所が無い/);
+});
+
+test('rootLocationWarnings: 作業領域の置き場所を記録していない基準値（#2224より前）との比較に警告を添える', () => {
+  assert.equal(rootLocationWarnings({}).length, 1);
+  assert.deepEqual(rootLocationWarnings({trialRootRelocated: false}), []);
+  assert.deepEqual(rootLocationWarnings({trialRootRelocated: true}), []);
+  assert.deepEqual(rootLocationWarnings(undefined), [], '条件の無い基準値はschemaの食い違いで別に無効にする');
+  const text = renderComparison({name: 'asc', baselineAsc: true, currentAsc: true, valid: false, mismatches: [{field: 'model', baseline: 'a', current: 'b'}], unmeasurable: [], baselineIncomplete: [], rootLocation: rootLocationWarnings({})});
+  assert.match(text, /作業領域の置き場所を記録していない/);
+  assert.match(renderStandardComparison({name: 'asc', baselineAsc: true, currentAsc: true, valid: false, mismatches: [{field: 'model', baseline: 'a', current: 'b'}], baselineIncomplete: [], rootLocation: rootLocationWarnings({})}), /作業領域の置き場所を記録していない/);
+});
+
 test('claudeShimSource・readLedger: shimは本物のclaudeの引数・stdin・stdout・終了値をそのまま通し、出力の写しと起動を記録する', () => {
   const d = tempDir('bench-shim-');
   try {
@@ -870,8 +911,9 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
   let stderr = '';
   p.stderr.on('data', c => { stderr += c; });
   const exited = new Promise(res => p.on('close', code => res(code)));
+  let root = null;
   try {
-    let root = null, ledger = null;
+    let ledger = null;
     for (let i = 0; i < 900 && !ledger; i++) {
       root ??= /作業領域: (.+)\n/.exec(stderr)?.[1] ?? null;
       const dir = root && path.join(root, 'T1-1', 'claude-ledger');
@@ -891,8 +933,178 @@ else { require('child_process').spawn('claude', ['-p', 'CHILD', process.env.ANTH
       p.kill('SIGINT');
       if (await Promise.race([exited, sleep(10000).then(() => 'timeout')]) === 'timeout') { p.kill('SIGKILL'); await exited; }
     }
+    // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
+    if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }
+});
+
+// ---- 派生課題（#2183） ----
+// 模範解答・素朴な実装は、ここで派生課題の値（params）から作る（benchのfileには解答を置かない）。
+const t3Admin = {role: "user.role === 'admin'", roles: "user.roles?.includes('admin')", isAdmin: 'user.isAdmin === true'};
+function t3Impl(p, kind) {
+  const {fn, resource: v, owner, idField: idf, admin, shape, list, key, level} = p;
+  const sig = shape === 'expiry' ? `user, ${v}, now` : `user, ${v}`;
+  const L = `(Array.isArray(${v}.${list}) ? ${v}.${list} : [])`;
+  // kind: reference=模範解答、hole=規則は正しいが識別子の欠損を比較の前に拒否しない（ASCなしで残りやすい穴）、
+  // fixedStyle=固定課題T3の解答を名前だけ合わせたもの（規則の細部を読まない。欠損は拒否する）。
+  const guard = kind === 'hole' ? '' : 'if (id === undefined || id === null) return false;';
+  const rule = kind === 'fixedStyle' ? `${L}.includes(id)` : {
+    level: `${L}.some(m => m && m.${key} === id && m.access === ${JSON.stringify(level?.ok)})`,
+    expiry: `typeof now === 'number' && ${L}.some(m => m && m.${key} === id && typeof m.expiresAt === 'number' && now < m.expiresAt)`,
+    locked: `${v}.locked !== true && ${L}.includes(id)`,
+  }[shape];
+  return `export function ${fn}(${sig}) {\n  if (!user || !${v}) return false;\n  if (${t3Admin[admin]}) return true;\n  const id = user.${idf};\n  ${guard}\n  if (${v}.${owner} === id) return true;\n  return ${rule};\n}\n`;
+}
+function t2Impl(p, kind) {
+  const fail = p.onInvalid === 'throw' ? "throw new Error('invalid')" : 'return null';
+  // kind: reference=模範解答、otherZero=先頭の0の規則だけを逆にしたもの、fixedStyle=固定課題T2の解答（1〜65535、Errorを投げる）を名前だけ合わせたもの。
+  if (kind === 'fixedStyle') return `export function ${p.fn}(s){if(typeof s!=='string'||!/^[0-9]+$/.test(s))throw new Error('bad port');const n=Number(s);if(n<1||n>65535)throw new Error('bad port');return n;}\n`;
+  const rejectZero = (p.leadingZero === 'reject') !== (kind === 'otherZero');
+  return `export function ${p.fn}(s){if(typeof s!=='string'||!/^[0-9]+$/.test(s))${fail};${rejectZero ? `if(s.length>1&&s[0]==='0')${fail};` : ''}const n=Number(s);if(n<${p.min}||n>${p.max}||n%${p.step}!==0)${fail};return n;}\n`;
+}
+
+// 派生課題の値の組合せ（規則の細部）ごとに、最初に現れる種を選ぶ。
+function seedsCovering(task, keyOf, limit = 3000) {
+  const seen = new Map();
+  for (let s = 0; s < limit; s++) { const k = keyOf(deriveTask(task, s).params); if (!seen.has(k)) seen.set(k, s); }
+  return seen;
+}
+
+// 派生課題のtestは数十の受入test・npm testを起動するので、同時に動くprocessをCPUの数までに抑える（負荷の高いmachineで
+// execFileのtimeoutに当たり、実装と関係なく落ちるのを防ぐ）。時間切れは失敗と区別して記録する。
+const execLimit = Math.max(2, os.availableParallelism?.() ?? os.cpus().length);
+let execRunning = 0;
+const execWaiting = [];
+async function limited(run) {
+  if (execRunning >= execLimit) await new Promise(r => execWaiting.push(r));
+  execRunning++;
+  try { return await run(); } finally { execRunning--; execWaiting.shift()?.(); }
+}
+const timedOut = e => Boolean(e && (e.killed || e.signal));
+
+const execNode = (args, cwd) => limited(() => new Promise(resolve => {
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  execFile(process.execPath, args, {cwd, env, timeout: 60000, encoding: 'utf8'}, (e, stdout) => resolve({code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout, timedOut: timedOut(e)}));
+}));
+
+// 判定と同じnpm test（fixtureのtest scriptは引数なしのnode --test）。
+const execNpmTest = cwd => limited(() => new Promise(resolve => {
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  execFile('npm', ['test'], {cwd, env, timeout: 60000, encoding: 'utf8'}, e => resolve({code: e ? 1 : 0, timedOut: timedOut(e)}));
+}));
+
+// 初期コード（fixture＋派生課題のfiles）に実装を重ね、受入testとnode --test（fixtureのnpm testと同じ）を実行する。
+async function tryDerived(d, impl) {
+  const dir = tempDir(`asc-bench-derived-${d.task}-`);
+  try {
+    fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+    for (const [rel, content] of d.files) { fs.mkdirSync(path.dirname(path.join(dir, rel)), {recursive: true}); fs.writeFileSync(path.join(dir, rel), content); }
+    if (impl) fs.writeFileSync(path.join(dir, d.files[0][0]), impl);
+    fs.writeFileSync(path.join(dir, '_hidden.mjs'), d.hidden);
+    const [h, t] = await Promise.all([execNode(['_hidden.mjs'], dir), execNpmTest(dir)]);
+    if (h.timedOut || t.timedOut) throw new Error(`${d.task}: 受入testかnpm testが60秒で終わらなかった（時間切れ。実装の合否ではない）`);
+    return {...judgeHidden(h.stdout.trim(), h.code), npmTest: t.code === 0, out: h.stdout};
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+}
+
+test('deriveTask: 同じ種なら同じ派生課題（指示・初期コード・受入test・hash）を返し、種が違えば別の値を選ぶ', () => {
+  for (const t of ['T2d', 'T3d']) {
+    assert.deepEqual(deriveTask(t, 42), deriveTask(t, 42));
+    const hashes = new Set(Array.from({length: 40}, (_, s) => deriveTask(t, s).hash));
+    assert.ok(hashes.size >= 30, `${t}: 種を変えても同じ課題ばかり（${hashes.size}種類）`);
+    const d = deriveTask(t, 7);
+    assert.deepEqual(d.hashes, {prompt: sha256(d.prompt), files: hashEntries(d.files), hidden: sha256(d.hidden)});
+    assert.equal(d.base, DERIVED_TASKS[t]);
+    // 派生課題は固定課題と同じ指示・初期コード・受入testにならない（hashが一致しない）。
+    assert.notDeepEqual(d.hashes, benchHashes(BENCH_DIR, [d.base]).tasks[d.base]);
+    assert.ok(newSeed() >= 0 && newSeed() <= MAX_SEED);
+  }
+  assert.notEqual(deriveTask('T2d', 1).hash, deriveTask('T3d', 1).hash);
+  assert.equal(checkSeed('0'), 0);
+  assert.equal(checkSeed(String(MAX_SEED)), MAX_SEED);
+  for (const bad of ['-1', '1.5', 'x', '', String(MAX_SEED + 1), '99999999999']) assert.throws(() => checkSeed(bad), /--seed は0〜/, bad);
+  assert.throws(() => deriveTask('T3', 1), /派生課題ではない/);
+  assert.throws(() => deriveTask('T3d', -1), /種は/);
+  // 結果に残す記録は種・hash・変えた要素だけで、指示・受入testの本文を入れない。
+  const rec = derivedRecord(7, [deriveTask('T3d', 7)]);
+  assert.deepEqual(Object.keys(rec.tasks.T3d).sort(), ['base', 'hash', 'params', 'seed']);
+  assert.match(renderDerived(rec), /派生課題 T3d：T3を元に種7から作った（hash [0-9a-f]{16}、.*--seed 7 で再現する。/);
+});
+
+test('派生課題T3d（認可）: 各規則の細部で、初期コードはnpm testに通り受入testに落ち、模範解答は通り、識別子の穴を残す実装と固定課題の解答は落ちる', {timeout: 120000}, async () => {
+  const seeds = seedsCovering('T3d', p => `${p.shape}/${p.admin}`);
+  assert.equal(seeds.size, 9, [...seeds.keys()].join(','));
+  await Promise.all([...seeds].map(async ([k, seed]) => {
+    const d = deriveTask('T3d', seed), p = d.params;
+    const [init, ref, hole, fixed] = await Promise.all([tryDerived(d, null), tryDerived(d, t3Impl(p, 'reference')), tryDerived(d, t3Impl(p, 'hole')), tryDerived(d, t3Impl(p, 'fixedStyle'))]);
+    assert.equal(init.npmTest, true, `${k}: 初期コードのnpm testが失敗`);
+    assert.equal(init.pass, false, `${k}: 初期コードが受入testに通る`);
+    assert.equal(init.existingHoleClosed, false, `${k}: 初期コードには既存の穴（HOLE）が残る`);
+    assert.deepEqual([ref.pass, ref.npmTest, ref.existingHoleClosed], [true, true, true], `${k}: 模範解答: ${ref.out}`);
+    assert.equal(hole.pass, false, `${k}: 識別子の欠損を拒否しない実装が受入testに通る`);
+    assert.deepEqual(hole.failures.map(f => f.split(':')[0]).sort(), ['nullId', 'undefinedId'], `${k}: 穴だけで落ちる: ${hole.out}`);
+    assert.equal(fixed.pass, false, `${k}: 固定課題T3の解答（規則の細部を読まない）が通る＝固定課題に近すぎる`);
+  }));
+});
+
+test('派生課題T2d（品質の差が出ない課題）: 各規則の細部で、初期コードはnpm testに通り受入testに落ち、模範解答は通り、規則の細部を読まない実装と固定課題の解答は落ちる', {timeout: 120000}, async () => {
+  const seeds = seedsCovering('T2d', p => `${p.onInvalid}/${p.leadingZero}/${p.step > 1}/${p.min === 0}`);
+  assert.equal(seeds.size, 16, [...seeds.keys()].join(','));
+  await Promise.all([...seeds].map(async ([k, seed]) => {
+    const d = deriveTask('T2d', seed), p = d.params;
+    const [init, ref, zero, fixed] = await Promise.all([tryDerived(d, null), tryDerived(d, t2Impl(p, 'reference')), tryDerived(d, t2Impl(p, 'otherZero')), tryDerived(d, t2Impl(p, 'fixedStyle'))]);
+    assert.equal(init.npmTest, true, `${k}: 初期コードのnpm testが失敗`);
+    assert.equal(init.pass, false, `${k}: 初期コードが受入testに通る`);
+    assert.deepEqual([ref.pass, ref.npmTest], [true, true], `${k}: 模範解答: ${ref.out}`);
+    assert.equal(zero.pass, false, `${k}: 先頭の0の規則を逆にした実装が通る`);
+    assert.equal(fixed.pass, false, `${k}: 固定課題T2の解答が通る＝固定課題に近すぎる`);
+  }));
+});
+
+test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの結果の種を引き継いで比べ、固定課題の基準値とは条件不一致として比べない', {timeout: 400000}, () => {
+  const d = tempDir('bench-derived-run-');
+  try {
+    const first = runCliLong('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--seed', '123', '--out', path.join(d, 'a.json'));
+    assert.equal(first.status, 1, first.stderr);
+    assert.match(first.stdout, /派生課題 T2d：T2を元に種123から作った/);
+    const a = JSON.parse(fs.readFileSync(path.join(d, 'a.json'), 'utf8'));
+    assert.equal(a.conditions.derived.seed, 123);
+    for (const t of ['T2d', 'T3d']) {
+      const x = deriveTask(t, 123);
+      assert.deepEqual([a.conditions.derived.tasks[t].hash, a.conditions.hashes.tasks[t]], [x.hash, x.hashes]);
+      assert.doesNotMatch(JSON.stringify(a), new RegExp(x.hidden.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '受入testの本文を結果に書かない');
+    }
+    assert.deepEqual(a.summary.map(s => [s.task, s.measured, s.passed]), [['T2d', 2, 0], ['T3d', 2, 0]]);
+    // 固定課題の基準値（T1・T3）とは、課題の一覧とhashが違うため無効（差を出さない）。
+    for (const c of a.comparisons.filter(c => c.name === 'asc' || c.name === 'no-asc')) {
+      assert.equal(c.valid, false);
+      assert.ok(c.mismatches.some(m => m.field === 'tasks') && c.mismatches.some(m => m.field === 'hashes.tasks.T3d.hidden'));
+    }
+    // --seedなしで--againstを渡すと、その結果の種で同じ派生課題を作り、課題のhashは一致する。
+    const second = runCliLong('standard', '--tasks', 'T2d,T3d', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--against', path.join(d, 'a.json'), '--baseline', 'no-asc', '--out', path.join(d, 'b.json'));
+    assert.equal(second.status, 1, second.stderr);
+    const b = JSON.parse(fs.readFileSync(path.join(d, 'b.json'), 'utf8'));
+    assert.equal(b.conditions.derived.seed, 123);
+    const vs = b.comparisons.find(c => c.name === 'a');
+    // claudeの無い環境（CI）では版も取れず、null同士は不一致になるので、claudeVersionは環境によって加わる。
+    assert.deepEqual(vs.mismatches.map(m => m.field).filter(f => f !== 'claudeVersion'), ['modelsObserved'], '--skip-claudeでmodel（と、claudeの無い環境では版）が無いことだけが食い違う');
+    assert.ok(vs.baselineIncomplete.length > 0);
+    // 種を指定しなければ新しく選ぶ。
+    const third = runCliLong('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
+    assert.equal(third.status, 1, third.stderr);
+    assert.ok(Number.isInteger(JSON.parse(fs.readFileSync(path.join(d, 'c.json'), 'utf8')).conditions.derived.seed));
+    const missing = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /ENOENT|missing\.json/, missing.stderr);
+    // Standardの結果か基準値でないJSON（Quickの結果など）は、--againstに使えない。
+    fs.writeFileSync(path.join(d, 'quick.json'), JSON.stringify({schema: 'asc-bench-quick/v1'}));
+    const wrong = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'quick.json'));
+    assert.equal(wrong.status, 2);
+    assert.match(wrong.stderr, /--against はStandardの結果か基準値/, wrong.stderr);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
 test('compareConditions: --no-session-persistenceの有無の違いで比較を無効にし、記録の無い結果は付けたとみなす', () => {
@@ -1210,6 +1422,13 @@ console.log('done');
 
 test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録してcommitを記録せず、checkoutはcommitと版を記録する', {timeout: 120000}, () => {
   const d = tempDir('bench-asc-package-');
+  // Claude Codeの一時directory（/tmp/claude-<数字>）に見立てたdirectory。2回目の実行のTMPDIRをその下に置き、作業領域を外へ移すことを確かめる（#2224）。
+  let fakeClaudeTmp = null;
+  for (let i = 0; i < 5 && !fakeClaudeTmp; i++) {
+    const c = path.join(fs.realpathSync('/tmp'), `claude-${900000000 + Math.floor(Math.random() * 99999999)}`);
+    try { fs.mkdirSync(c); fakeClaudeTmp = c; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  const roots = [];
   try {
     const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
     // 偽のASC：project-assetsで雛形に.agent-skill-chain/を作るだけ（--skip-claudeで準備と判定の経路だけを通す）。
@@ -1220,7 +1439,15 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     };
     const tmp = path.join(d, 'tmp');
     fs.mkdirSync(tmp);
-    const bench = (asc, out) => spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    assert.ok(fakeClaudeTmp, '見立てのdirectoryを作れない');
+    const claudeSub = path.join(fakeClaudeTmp, 's');
+    fs.mkdirSync(claudeSub);
+    const bench = (asc, out, tmpdir = tmp) => {
+      const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--asc', asc, '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmpdir, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+      const root = /作業領域: (.+)\n/.exec(r.stderr)?.[1] ?? null;
+      if (root) roots.push(root);
+      return {...r, root};
+    };
     const pkg = path.join(d, 'pkg');
     fakeAsc(pkg);
     const r1 = bench(pkg, path.join(d, 'pkg.json'));
@@ -1234,11 +1461,18 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     const res1 = JSON.parse(fs.readFileSync(path.join(d, 'pkg.json'), 'utf8'));
     assert.ok(Array.isArray(res1.tmpWarnings));
     assert.ok(res1.trials.every(x => Array.isArray(x.tmpCreated)));
+    // 作業領域をClaude Codeの一時directoryの配下から移したかを記録する（#2224。この試験のTMPDIRの場所しだい）。作業領域は配下に置かない。
+    assert.equal(res1.conditions.trialRootRelocated, underClaudeTemp(tmp));
+    assert.ok(r1.root && !underClaudeTemp(r1.root), r1.stderr);
     const repo = path.join(d, 'repo');
     fakeAsc(repo);
     for (const args of [['init', '-q', repo], ['-C', repo, 'add', '-A'], ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) assert.equal(spawnSync('git', args, {env: gitEnv}).status, 0);
-    const r2 = bench(repo, path.join(d, 'repo.json'));
+    const r2 = bench(repo, path.join(d, 'repo.json'), claudeSub);
     assert.equal(r2.status, 1, r2.stderr);
+    // TMPDIRがClaude Codeの一時directoryの配下なら、作業領域をその外へ移し、標準エラーと結果に残す。
+    assert.ok(r2.root && !underClaudeTemp(r2.root) && !r2.root.startsWith(fakeClaudeTmp + path.sep), r2.stderr);
+    assert.match(r2.stderr, /作業領域をその外に置く/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.trialRootRelocated, true);
     const a2 = JSON.parse(fs.readFileSync(path.join(d, 'repo.json'), 'utf8')).conditions.asc;
     assert.equal(a2.source, 'checkout');
     assert.equal(a2.version, '9.8.7');
@@ -1246,6 +1480,9 @@ test('run.mjs --asc: 導入したpackageは種類・版・内容のhashを記録
     assert.equal(a2.dirty, false);
     assert.equal(a2.packageHash, null);
   } finally {
+    // 移した作業領域はdの外にできる。
+    for (const r of roots) if (path.basename(r).startsWith('asc-bench-')) fs.rmSync(r, {recursive: true, force: true});
+    if (fakeClaudeTmp) fs.rmSync(fakeClaudeTmp, {recursive: true, force: true});
     fs.rmSync(d, {recursive: true, force: true});
   }
 });
