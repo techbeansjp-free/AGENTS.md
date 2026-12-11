@@ -541,7 +541,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const ms=prData.mergeStateStatus;
   const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --review-status, --reviewed or --light (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
-  if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
+  // review r2 L1: an unreadable judgement is not light either (light-path.md: what cannot be judged takes the normal path).
+  if(light){const l=attempt('lightPath',()=>checkLight(gh,repo,head,base));items.push(l.status==='unreadable'?{...l,next:['一時的な失敗ならmerge-checkをやり直す。続くなら'+LIGHT_TO_NORMAL]}:l);}
   else{
    let evidence=null;
    if(reviewStatus){

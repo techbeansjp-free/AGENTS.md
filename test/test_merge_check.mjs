@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,LIGHT_TO_NORMAL} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
@@ -473,6 +473,7 @@ test('--light passes for a small change when the base enables it, and reads only
  const log=[],result=mergeCheck({...base,reviewed:null,light:true},{runner:runner(lightWorld([['src/util.mjs']]),log),sleep:()=>{}});
  assert.equal(result.passed,true,JSON.stringify(result.items));
  assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
+ assert.equal(result.items.find(i=>i.name==='lightPath').next,undefined,'a pass has no next step');
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
 });
 
@@ -481,6 +482,8 @@ test('--light fails for a protected path, a missing config, a deploy workflow an
   if(w.lightConfig===undefined||w.lightConfig===null)delete w.lightConfig;
   if(w.prFiles[0].filename==='img/a.png')delete w.prFiles[0].patch;
   const result=light(w);assert.equal(result.passed,false);assert.equal(status(result,'lightPath'),'fail');
+  // #2224: the step after a normal verdict is in the item (the light path no longer reads light-path.md#merge).
+  assert.deepEqual(result.items.find(i=>i.name==='lightPath').next,[LIGHT_TO_NORMAL]);assert.match(LIGHT_TO_NORMAL,/独立レビューを行い[\s\S]*`--review-status`へ順に渡して/);
  }
  const w=lightWorld([['src/a.mjs']]);w.workflows={'deploy.yml':'on:\n  push:\njobs:\n  d:\n    steps:\n      - run: npm publish'};
  assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/deploy\.yml/);
@@ -496,6 +499,7 @@ test('--light: without a config file the light path is on by default (#2116), on
  // Only a 404 is absence: another error reading the config fails closed, never the on-by-default absence.
  const err=lightWorld([['docs/guide.md']]);delete err.lightConfig;err.lightConfigError='HTTP 500';
  const e=light(err);assert.equal(e.passed,false);assert.equal(status(e,'lightPath'),'unreadable');
+ assert.deepEqual(e.items.find(i=>i.name==='lightPath').next,['一時的な失敗ならmerge-checkをやり直す。続くなら'+LIGHT_TO_NORMAL]);
  // A repository name containing 404 must not turn a 500 into absence (only gh's HTTP 404 after the route counts).
  const named=lightWorld([['docs/guide.md']]);delete named.lightConfig;named.lightConfigError='HTTP 500';
  const r404=mergeCheck({...base,repo:'o/r',reviewed:null,light:true},{runner:args=>{if(/contents\/\.agent-skill-chain\/light-path\.json/.test(args[1]??''))return {status:1,stdout:'',stderr:'gh: Server Error (HTTP 500) repos/o404/r'};return runner(named)(args);},sleep:()=>{}});
