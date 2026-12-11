@@ -247,7 +247,7 @@ export function saveResult(result){
 /** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
 export function verdictLine(r,jsonFile){
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
- if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: stderrの「通常の道へ上げる条件」に当たれば通常の道で独立レビューを行い、当たらなければ自己確認をして、PRに\`ASC path=light\`の1行を残す（規則はstderrにあり、light-path.mdは読まなくてよい）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: stderrの「通常の道へ上げる条件」に当たれば通常の道で独立レビューを行い、当たらなければ自己確認をして、PRに\`ASC path=light\`の1行を残す（規則はstderrにあり、light-path.mdは読まなくてよい。stderrを読めなかったときは、light-path.mdの「Agentが通常の道へ上げる条件」「省いたときの担保」「merge」の節を読む）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
  return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
 }
 

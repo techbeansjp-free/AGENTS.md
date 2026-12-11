@@ -387,6 +387,8 @@ test('risk-check CLI: the decision is the first stdout line and the testCommand 
  assert.match(p.stderr,/機械が`light`と判定しても、次のどれかに当たれば通常の道で独立レビューを行う。[\s\S]*owner判断の未決事項に依存する。[\s\S]*自己確認を独立レビューと呼ばない。[\s\S]*`ASC path=light \/ gate: risk-checkの結果[\s\S]*`--light`を付ける/);
  assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
  assert.match(p.stdout,/「通常の道へ上げる条件」に当たれば通常の道で独立レビューを行い/);
+ // review r1 M2: stdout alone (stderr dropped) still says where the rules are.
+ assert.match(p.stdout,/stderrを読めなかったときは、light-path\.mdの「Agentが通常の道へ上げる条件」「省いたときの担保」「merge」の節を読む/);
  try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
 }));
 

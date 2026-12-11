@@ -53,6 +53,8 @@ export function closingReferences(text){
 
 function ghq(value){return JSON.stringify(String(value));}
 function item(name,status,detail,extra={}){return {name,status,detail,...extra};}
+// #2224: what to do when --light judges normal (skills/asc/references/light-path.md#merge).
+export const LIGHT_TO_NORMAL='軽い道の対象でない：独立レビューを行い、初回から最後の再確認までのstatus.jsonを`--light`の代わりに`--review-status`へ順に渡してmerge-checkをやり直す（baseが照合を必須にしていなければ`--reviewed`も使える）。';
 function attempt(name,run){try{return run();}catch(error){return item(name,'unreadable',error.message);}}
 
 /** Read every page of a GraphQL connection; a short read against totalCount is an error, not an empty result. */
@@ -324,7 +326,8 @@ function checkLight(gh,repo,head,base){
   for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
- return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
+ // #2224: the light path no longer reads light-path.md, so the step after a normal verdict (its merge section) is here.
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,{...extra,next:[LIGHT_TO_NORMAL]}):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
