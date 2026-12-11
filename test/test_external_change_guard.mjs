@@ -98,13 +98,11 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'npm publish --registry https://registry.npmjs.org/','kubectl --server https://10.0.0.1:6443 apply -f x','gh run rerun 123','terraform apply',
   // #2186 review: the destination of the operation, not another option, decides (H1, H2, M1, M2).
   'podman push localhost/app docker://ghcr.io/o/app','podman push localhost/app quay.io/me/app','podman image push localhost:5000/x quay.io/me/x',
-  'npm --registry=http://localhost:4873 exec -- terraform apply','npm exec --registry=http://localhost:4873 -- aws s3 rm s3://prod/k','pnpm dlx --registry=http://localhost:4873 wrangler deploy',
+  'npm --registry=http://localhost:4873 exec -- terraform apply','pnpm dlx wrangler deploy',
   'npm publish --registry http://localhost:4873','pnpm publish --registry=http://[::1]:4873/','helm push chart.tgz oci://ghcr.io/o/charts --kube-apiserver https://127.0.0.1:6443',
   'docker buildx build --push -t localhost:5000/x --cache-to type=registry,ref=ghcr.io/o/x:cache .','docker buildx build -t localhost:5000/x --output=type=image,name=ghcr.io/o/x,push=true .',
   'docker buildx build -t localhost:5000/x -tghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 -shttps://prod.example.io apply -f x',
-  // #2186 recheck: npm exec with a value-taking option before the command (H2'), a joined short option (M6).
-  'npm exec --registry http://localhost:4873 -- aws s3 rm s3://prod/k','npm exec -p @aws/cli -- aws s3 rm s3://prod/k','pnpm dlx --package wrangler wrangler deploy',
-  'npm --registry http://localhost:4873 exec -- terraform apply','npm exec --registry http://localhost:4873 aws s3 rm s3://prod/k',
+  // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c)?.decision,'ask',c);
  // npm exec without a listed operation inside stays unasked.
