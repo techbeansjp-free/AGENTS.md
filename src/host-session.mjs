@@ -470,6 +470,10 @@ export function claudeMissingOptions(helpText,ephemeral){
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
 const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1で選んだモデルをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+// #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
+// CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
+// off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
+const HOST_SANDBOX_ACTION='このhost-sessionは親のCodexのsandboxの中（workspace-write等）で動いた。その中では子のHostが自分の設定・状態（CodexはCODEX_HOME、Claude Codeはkeychain）を使えず、networkも無く、入れ子のsandboxも起動できないため、独立レビューは完了しない。親のsandboxを広げて（writable_roots・network・danger-full-access等）続けない。利用者が自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する。それができなければ独立レビューは未完了のまま止め、mergeしない。Claude Codeの経路2（claude-subagent）はCodexの親からは使えない。';
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
@@ -486,6 +490,9 @@ const failureCauses=[
  {cause:'unfinished-review',pattern:/^Claude review did not finish normally|^Claude (?:exited \d+|reported an error result) \(.*stop_reason=(?:refusal|max_tokens|model_context_window_exceeded),/,action:'Claudeの応答が正常に終わらなかった（拒否や上限での途中終了。errorの理由の値を見る）。結果を採用しない。上限なら差分を--diff-pathで分け、拒否なら依頼の内容を確かめて再実行する。'},
  {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed|^Working tree changed/,action:'レビュー中に対象のHEAD・差分・作業treeが変わった。結果を採用せず、この出力先は--previous-reviewにも使えない。確定したHEADで、新しい--output-dir（対象worktreeの外）に用意し直してレビューをやり直す（前の完了したレビューがあれば--previous-review、無ければ--diff-base）。claude-subagentでは、是正をcommitした後に前のレビューを--completeするとこうなる。Agentが返ったら是正の編集の前に--completeし、是正の後は--previous-reviewで再確認する。'},
  {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
+ // #2254: what the child Codex app-server prints when the parent's sandbox denies its writes under CODEX_HOME. Last, so
+ // that a known cause in the same output wins.
+ {cause:'host-sandbox',pattern:/could not create PATH aliases: Operation not permitted|failed to initialize sqlite state runtime/,action:HOST_SANDBOX_ACTION},
 ];
 const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
 function readTail(file,bytes=16384){
@@ -496,7 +503,14 @@ function errorResultLines(text){
  try{const value=JSON.parse(text);if(value?.is_error===true&&typeof value.result==='string')return value.result.split('\n');}catch{/* JSON lines or partial output */}
  return [];
 }
-export function diagnoseFailure({error,outputDir}){
+export function diagnoseFailure({error,outputDir,environment=process.env}){
+ const found=diagnoseFromOutput({error,outputDir});
+ // #2254: inside a parent Codex sandbox the child fails before any review (an app-server that closes with no known line,
+ // or a Claude Code that reports no login because the keychain is denied). Route 2 is not available to a Codex parent.
+ if(environment.CODEX_SANDBOX&&['unknown','authentication'].includes(found.cause))return {cause:'host-sandbox',action:HOST_SANDBOX_ACTION,source:'environment',sandbox:redact(String(environment.CODEX_SANDBOX)),diagnosed:found.cause};
+ return found;
+}
+function diagnoseFromOutput({error,outputDir}){
  const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
  for(const [source,lines] of sources)for(const rule of failureCauses){
   if(rule.errorOnly&&source!=='error')continue;

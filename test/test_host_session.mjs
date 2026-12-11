@@ -52,6 +52,8 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  fs.appendFileSync(${JSON.stringify(path.join(root,'cwd'))},process.cwd()+'\\n');
  fs.appendFileSync(${JSON.stringify(path.join(root,'argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
  fs.appendFileSync(${JSON.stringify(path.join(root,'script'))},process.argv[1]+'\\n');
+ // #2254: the two lines a child app-server printed in a parent Codex workspace-write sandbox (codex-cli 0.171.0).
+ if(${JSON.stringify(mode)}==='sandbox-closed'){fs.writeSync(2,'WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted (os error 1)\\nError: Operation not permitted (os error 1)\\n');process.exit(1);}
  let names=0;
  const send=m=>console.log(JSON.stringify(m));
  createInterface({input:process.stdin}).on('line',async line=>{
@@ -557,6 +559,42 @@ test('failure excerpts drop credential-like text and unknown causes point to the
  for(const line of ['OAuth token has expired','API Error: 401 unauthorized']){fs.writeFileSync(path.join(root,'stderr.txt'),line+'\n');assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir:root}).cause,'authentication');}
  const unknown=diagnoseFailure({error:'Claude exited 7',outputDir:path.join(root,'missing')});
  assert.equal(unknown.cause,'unknown');assert.match(unknown.action,/stderr\.txt/);assert.equal(unknown.excerpt,undefined);
+});
+// #2254: a host-session run inside a parent Codex sandbox names that cause, not unknown or route 2's authentication.
+const assertHostSandbox=failure=>{
+ assert.equal(failure.cause,'host-sandbox');assert.match(failure.action,/自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する/);
+ assert.match(failure.action,/広げて（writable_roots・network・danger-full-access等）続けない/);assert.match(failure.action,/未完了のまま止め、mergeしない/);
+ assert(!/host-session claude-subagent/.test(failure.action),'Route 2 is not offered to a Codex parent');
+};
+test('a run inside a parent Codex sandbox is diagnosed from the child output or CODEX_SANDBOX (#2254)',t=>{
+ const root=tempDir('asc-failure-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(root,'stderr.txt'),'WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted (os error 1)\nError: Operation not permitted (os error 1)\n');
+ const output=diagnoseFailure({error:'Codex app-server closed',outputDir:root,environment:{}});
+ assertHostSandbox(output);assert.equal(output.source,'stderr.txt');
+ fs.writeFileSync(path.join(root,'stderr.txt'),'Error: failed to initialize sqlite state runtime under <home>: unable to open database file\n');
+ assert.equal(diagnoseFailure({error:'Codex app-server closed',outputDir:root,environment:{}}).cause,'host-sandbox');
+ const empty=path.join(root,'missing'),sandbox={CODEX_SANDBOX:'seatbelt'};
+ assert.equal(diagnoseFailure({error:'Codex app-server closed',outputDir:empty,environment:{}}).cause,'unknown','Outside a sandbox an unexplained close stays unknown');
+ const closed=diagnoseFailure({error:'Codex app-server closed',outputDir:empty,environment:sandbox});
+ assertHostSandbox(closed);assert.equal(closed.source,'environment');assert.equal(closed.sandbox,'seatbelt');assert.equal(closed.diagnosed,'unknown');
+ const login=diagnoseFailure({error:'Not logged in: claude auth status reports loggedIn=false (authMethod="none") in this command\'s environment; nothing was launched',outputDir:empty,environment:sandbox});
+ assertHostSandbox(login);assert.equal(login.diagnosed,'authentication');
+ // Causes the output names exactly are kept inside a sandbox too.
+ assert.equal(diagnoseFailure({error:'Host command timeout',outputDir:empty,environment:sandbox}).cause,'timeout');
+ assert.equal(diagnoseFailure({error:'Codex did not apply the review permission profile',outputDir:empty,environment:sandbox}).cause,'permission-profile');
+});
+test('codex: an app-server that closes in a parent sandbox ends with host-sandbox (#2254)',async t=>{
+ const {options}=fixture(t,'codex','sandbox-closed');
+ const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.equal(result.error,'Codex app-server closed');assertHostSandbox(result.failure);
+ assert.match(result.failure.excerpt,/could not create PATH aliases/);
+});
+test('claude: no login reported inside a parent Codex sandbox ends with host-sandbox, not route 2 (#2254)',t=>{
+ const {root,options}=fixture(t,'claude','logged-out');
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir,'--executable',options.executable],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}});
+ assert.equal(cli.status,2,cli.stderr);const result=JSON.parse(cli.stdout);assertHostSandbox(result.failure);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=host-sandbox status=${path.join(result.outputDir,'status.json')}`);
+ assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
 });
 
 // The subagent route uses only the distributed definition; the CLI checks it and writes the request with the diff.
