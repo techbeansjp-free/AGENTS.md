@@ -47,7 +47,7 @@ export function commandWords(words){
 }
 
 // #2186 R5 (owner, 2026-12-08): an operation whose endpoint is explicitly a loopback host (localhost, 127.0.0.1, ::1)
-// changes nothing outside the machine (LocalStack, a local registry, kind via its server URL, Verdaccio), so it is not asked.
+// changes nothing outside the machine (LocalStack, kind via its server URL), so it is not asked.
 // Only an explicit endpoint counts: a context name (kind-*), a tag (:dev), `gh run rerun` and a variable ($URL) stay asked.
 const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
 export function loopbackEndpoint(v){
@@ -69,51 +69,27 @@ function optionValues(ws,long,short){
  return out;
 }
 const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
-// An image reference names a registry only before a '/' (docker reads `localhost:dev` as the image localhost, tag dev, on Docker Hub);
-// a transport (docker://, oci:...) is not a loopback reference.
-const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(v);
 // Whether every destination the listed operation writes to is given and is loopback, by tool. Only the endpoint of the
 // operation counts: npm's --registry is not excluded (a scope's registry in .npmrc or --@scope:registry overrides it, and
 // in npm exec it is where the tool comes from), nor is a helm push (an OCI registry, not the cluster).
-// A container client that talks to another daemon or builder (a context, a host, a remote connection; in the command or
-// in the hook's environment) pushes from that machine: its localhost is not this machine's, so nothing is excluded.
-const REMOTE_DAEMON_OPTION=/^(?:-H|--host|--context|-c|--remote|-r|--url|--connection|--builder)(?:=|$)|^-[Hc]./;
-const REMOTE_DAEMON_VAR=/\b(?:DOCKER_HOST|DOCKER_CONTEXT|CONTAINER_HOST|CONTAINER_CONNECTION|BUILDX_BUILDER)\b/;
-// The context chosen by `docker context use` (config.json currentContext) and the builder chosen by `docker buildx use`
-// (buildx/current) live in the Docker config directory, not in the command: only the default context and no chosen builder
-// count as this machine. A config that cannot be located or read is not the default (fail-closed).
-function dockerDefaultDaemon(env){
- const dir=env.DOCKER_CONFIG||(env.HOME?path.join(env.HOME,'.docker'):null);
- if(!dir)return false;
- if(fs.existsSync(path.join(dir,'buildx','current')))return false;
- const file=path.join(dir,'config.json');
- if(!fs.existsSync(file))return true;
- try{const c=JSON.parse(fs.readFileSync(file,'utf8'));return !c?.currentContext||c.currentContext==='default';}catch{return false;}
-}
-function loopbackOperation(n,rest,ctx={}){
+// A container push (docker, podman) is not excluded: the daemon or builder that pushes may be another machine (a context,
+// a host, a connection, a builder chosen in the command, the environment or the client's configuration), and its
+// localhost is not this machine's.
+function loopbackOperation(n,rest){
  const pos=positionals(rest);
- // podman is not excluded: its default connection (podman system connection, a podman machine) is another daemon.
- if(n==='podman')return false;
- if(n==='docker'&&(rest.some(v=>REMOTE_DAEMON_OPTION.test(v))||REMOTE_DAEMON_VAR.test(ctx.text??'')||Object.keys(ctx.env??{}).some(k=>REMOTE_DAEMON_VAR.test(k)&&ctx.env[k])||!dockerDefaultDaemon(ctx.env??{})))return false;
  if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
  if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));
  if(n==='helm')return pos.some(v=>/^(?:install|upgrade|uninstall|delete|rollback)$/.test(v))&&!pos.includes('push')&&allLoopback(optionValues(rest,'--kube-apiserver'));
- if(n==='docker'||n==='podman'){
-  // push <image>: every positional after push; buildx --push: every tag, and no other output or cache export.
-  if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2),loopbackImage);
-  if(rest.some(v=>/^(?:--output|--cache-to)(?:=|$)|^-o/.test(v))||joined('t')||joined('o'))return false;
-  return allLoopback(optionValues(rest,'--tag','-t'),loopbackImage);
- }
  return false;
 }
 
 /** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw,ctx={}){
+export function externalOperation(cw){
  const op=listedOperation(cw);
  if(!op)return null;
- try{return loopbackOperation(base(cw[0]),cw.slice(1),ctx)?null:op;}catch{return op;}
+ try{return loopbackOperation(base(cw[0]),cw.slice(1))?null:op;}catch{return op;}
 }
 function listedOperation(cw){
  if(!cw.length)return null;
@@ -257,14 +233,14 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,text:ctx.text??command,env:ctx.env},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw,{text:ctx.text??command,env:ctx.env});
+  const op=externalOperation(cw);
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
@@ -296,7 +272,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!HINT.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const op=checkExternal(command,{cwd,env:options.env??process.env});
+ const op=checkExternal(command,{cwd});
  if(!op)return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
