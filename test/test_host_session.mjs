@@ -996,7 +996,7 @@ test('claude: the first review asks for other places of the same kind and record
  const first=await f.review('H1 canRead allows missing ids; same kind: canDelete.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch});
  assert.equal(first.result.status,'completed');
  const result=fs.readFileSync(path.join(first.outputDir,'result.txt'));
- assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),findings:{status:'missing',count:null}});
+ assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),findings:{status:'missing',count:null},remediationNoteSha256:sha(result.toString('utf8').trimEnd().split('\n').at(-2))});
  assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  assert(!first.sent.includes('## ASC re-check after remediation'));
  // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
@@ -1045,6 +1045,12 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert.equal(fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8'),'L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n\n','unchanged');
  const fenced=await f.review('H1\n```\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
  assert.deepEqual(fenced.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(fenced.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```\nASC-REVIEW/);
+ // #2247 CodeRabbit: a blank line between the opening fence and the verdict line: the line still goes before the fence.
+ const blank=await f.review('H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
+ assert.deepEqual(blank.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(blank.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```text\n\nASC-REVIEW/);
+ f.commit('marker.txt','BLANK FIX\n');
+ const blankNext=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[blank.outputDir]});
+ assert(blankNext.sent.includes('H1\n')&&!blankNext.sent.includes('1回だけ再確認をする'),'ASC\'s line before a fence with a blank line is left out');
 });
 // #2179 review of this change: the other routes, the last round, a split first review, a long name, and a Reviewer line
 // that starts like ASC's line (only ASC's own line before the verdict is left out of the next request).
@@ -1058,6 +1064,12 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  // A Reviewer line that starts with ASC's label (here, a finding about this very line) is a finding, not ASC's line.
  const f=recheckFixture(t);
  const own=`${mark}の文が長い（Reviewerの指摘）。`;
+ // #2247 CodeRabbit: a Low-only result gets no ASC line, so a Reviewer line with the label just before its verdict stays.
+ const lowOnly=await f.review(`L1 wording.\n${own}\nASC-REVIEW high=0 medium=0 low=1\n`,{diffBase:f.branch});
+ assert.equal(lowOnly.status.review.remediationNoteSha256,undefined);
+ f.commit('marker.txt','LOW FIX\n');
+ const lowRecheck=await f.review('L1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[lowOnly.outputDir]});
+ assert(lowRecheck.sent.includes(own),'The Reviewer line is sent to the re-check');
  const first=await f.review(`${own}\nH1 rounding.\nASC-REVIEW high=1 medium=0 low=0\n`,{diffBase:f.branch});
  f.commit('marker.txt','FIX 1\n');
  const second=await f.review('H1 still.\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[first.outputDir]});
@@ -1074,8 +1086,9 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const splitNote=noteOf(split.outputDir);
  // #2247 review M2: a split part sees only its own verdict and diff, so even a plain Medium there names the re-check.
  const splitMedium=await g.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:g.branch,diffPaths:['a.txt']});
- assert(noteOf(splitMedium.outputDir).includes('1回だけ再確認をする: node '),noteOf(splitMedium.outputDir));
- assert(splitNote.endsWith('（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）'),splitNote);
+ assert(noteOf(splitMedium.outputDir).includes('1回だけ再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),noteOf(splitMedium.outputDir));
+ // #2247 CodeRabbit: the split note comes before the command, which ends the line with the quoted result.txt path.
+ assert(splitNote.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node ')&&splitNote.endsWith(`-recheck1/result.txt`),splitNote);
  const printed=/--name '([^']+)'/.exec(splitNote)[1];
  assert(printed.length<=200&&printed.endsWith(' 再確認1')&&printed.startsWith('長長'),printed);
 });
@@ -1325,6 +1338,13 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   assert.equal(got,want,`${round} ${verdict}: ${note}`);
  }
  assert.equal(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs'),null);
+ // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
+ const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');
+ assert(own.includes('--previous-review /o/review-recheck1 ')&&own.includes('--output-dir /o/review-recheck1-recheck1 '),own);
+ // A re-check named like its own next path (round 1 at -recheck2) gets a suffix instead of itself.
+ const same=remediationNote({...state(1,M),outputDir:'/o/review-recheck2'},'/cli.mjs');
+ assert(same.includes('--output-dir /o/review-recheck2-2 '),same);
+ assert(remediationNote({...state(1,M),outputDir:'/o/review-recheck1'},'/cli.mjs').includes('--output-dir /o/review-recheck2 '));
 });
 // #2179 decision 4: the rules the Reviewer reads first. Only files inside targetDirectory; an unreadable context or an
 // empty one keeps the old sentence, and a missing changed-path list says nested rules are not listed.

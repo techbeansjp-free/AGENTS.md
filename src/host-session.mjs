@@ -13,7 +13,7 @@ import {reviewAuthorizationSection,authorizationRemediation} from './authz-guida
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,verdictLineIndex,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -662,7 +662,11 @@ export function remediationNote(state,cli=ascCli()){
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
- const q=x=>shellArg(x),next=`${state.outputDir.replace(/-recheck\d+$/,"")}-recheck${review.round+1}`,subagent=state.host==='claude-subagent';
+ const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
+ // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
+ const stem=review.round?state.outputDir.replace(/-recheck\d+$/,''):state.outputDir;
+ let next=`${stem}-recheck${review.round+1}`;
+ for(let n=2;n<100&&(next===state.outputDir||fs.existsSync(next));n++)next=`${stem}-recheck${review.round+1}-${n}`;
  // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
  while(base.join('').length+suffix.length>200)base.pop();
@@ -670,18 +674,18 @@ export function remediationNote(state,cli=ascCli()){
  const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
- return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする: ${command}${splitNote}`;
+ // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
+ return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
  let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch{/* a note only */}
  if(!note)return text;
  const lines=text.split('\n'),verdict=JSON.stringify(parseVerdict(text));
- const at=verdictLineIndex(lines);
- for(const index of [at,at-1]){
-  if(index<0)continue;
+ for(const index of remediationNoteSlots(lines)){
   const candidate=[...lines.slice(0,index),note,...lines.slice(index)].join('\n');
-  if(JSON.stringify(parseVerdict(candidate))===verdict)return candidate;
+  // The hash of the added line, so the next re-check leaves out this line only (withoutRemediationNote).
+  if(JSON.stringify(parseVerdict(candidate))===verdict){if(state.review)state.review.remediationNoteSha256=sha256(note);return candidate;}
  }
  return text;
 }

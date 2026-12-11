@@ -54,7 +54,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 - 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
 - 前回のレビューの後に是正のcommitが無い場合（HEADが同じ）、追跡fileに未commitの変更がある場合、前回が最後の再確認でHigh・Mediumが無い場合、再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。
 - 再確認の結果は`## ASC findings`の下に、前回の指摘ごとの「resolved」か「unresolved（file:line、理由）」と、新しい指摘だけを書く。判定行は、unresolvedの前回の指摘をその重要度で数え、新しい指摘を足す。
-- 完了したレビューがHigh・Mediumを報告すると、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則（High・Mediumをすべて直す）と、次の再確認のコマンド（同じHost・モデル・依頼file・既定と違う起動option、新しい`--output-dir`）をそのまま書く。`--diff-path`で分けた初回の範囲では、他の範囲の出力先も続けて渡すことを書く。2回目の再確認でHigh・Mediumが残れば、判断者への報告を書く。この行も`result.txt`のhashに入る。次の再確認の依頼には、判定行の直前にあるこの1行だけを前回の指摘から除いて入れる。
+- 完了したレビューがHigh・Mediumを報告すると、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則（High・Mediumをすべて直す）と、次の再確認のコマンド（同じHost・モデル・依頼file・既定と違う起動option、新しい`--output-dir`）をそのまま書く。`--diff-path`で分けた初回の範囲では、他の範囲の出力先も続けて渡すことを書く。2回目の再確認でHigh・Mediumが残れば、判断者への報告を書く。この行も`result.txt`のhashに入り、行のsha256を`status.json`の`review.remediationNoteSha256`に残す。次の再確認の依頼には、判定行（fenceで囲んだ場合はその開始の行）の直前にあり、記録したsha256と一致するこの1行だけを前回の指摘から除いて入れる（記録が無ければ何も除かない）。
 - `--diff-base`を併せて渡すと、1行の注記を標準エラーに出して無視する（再確認の差分は前回のHEADからの是正差分）。`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、再確認を分けず、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
 - 前回の結果に判定行が無い場合、前回が追跡fileの未commitの変更を含んで起動された（または作業treeの記録が無い）場合、同じ前回を2回渡した場合も、起動せずに止まる。初回のレビューも、変更をcommitしてから起動する（未commitの変更を含めたレビューは、`--previous-review`にも`merge-check --review-status`にも使えない）。
 

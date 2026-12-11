@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart,findingsInventory} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart,findingsInventory,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -74,6 +74,9 @@ test('findingsPart: from the findings heading; the whole result without it or wi
   '| # | Severity | Finding |\n|---|---|---|\n| H1 | High | x |\n## ASC findings\n- L1','| M1 | **Medium** | y |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
  // A table of confirmed points without a High or Medium cell is still left out.
  assert.equal(findingsPart('| Point | Result |\n|---|---|\n| rounding | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
+ // #2247 CodeRabbit: High or Medium in the first cell of a row is kept too; a table of checked points only is still left out.
+ for(const text of ['| High | H1 lost update |\n## ASC findings\n- L1','| **Medium** | M1 x |\n## ASC findings\n','|`High`|x|\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
+ assert.equal(findingsPart('| Check | ok |\n| Highlight | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
 });
 // #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
 test('findingsInventory: ok, missing, invalid and a count that differs from the verdict line',()=>{
@@ -95,4 +98,16 @@ test('findingsInventory: ok, missing, invalid and a count that differs from the 
  const initial={kind:'initial'},recheck={kind:'remediation'};
  completeReviewRecord(initial,block(two)+'ASC-REVIEW high=1 medium=0 low=1\n');completeReviewRecord(recheck,'x\nASC-REVIEW high=0 medium=0 low=0\n');
  assert.equal(initial.findings.status,'ok');assert.equal('findings' in recheck,false);
+});
+
+// #2247 CodeRabbit: only the line whose hash host-session recorded is left out; without a record nothing is.
+test('withoutRemediationNote: only the recorded line, before the verdict or before its fence over blank lines',()=>{
+ const note=`${REMEDIATION_NOTE_MARK}直してから再確認をする: node cli`,own=`${REMEDIATION_NOTE_MARK}Reviewerの指摘`;
+ const plain=`H1\n${note}\nASC-REVIEW high=1 medium=0 low=0\n`;
+ assert.equal(withoutRemediationNote(plain,sha256(note)),'H1\nASC-REVIEW high=1 medium=0 low=0\n');
+ assert.equal(withoutRemediationNote(plain),plain,'No record: ASC added no line');
+ const reviewer=`L1\n${own}\nASC-REVIEW high=0 medium=0 low=1\n`;
+ assert.equal(withoutRemediationNote(reviewer,sha256(note)),reviewer,'A Reviewer line with the label but another text stays');
+ const fenced=`H1\n${note}\n\`\`\`text\n\nASC-REVIEW high=1 medium=0 low=0\n\`\`\`\n`;
+ assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
 });
