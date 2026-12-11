@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {execFile, spawn, spawnSync} from 'node:child_process';
@@ -929,16 +930,28 @@ function seedsCovering(task, keyOf, limit = 3000) {
   return seen;
 }
 
-const execNode = (args, cwd) => new Promise(resolve => {
+// 派生課題のtestは数十の受入test・npm testを起動するので、同時に動くprocessをCPUの数までに抑える（負荷の高いmachineで
+// execFileのtimeoutに当たり、実装と関係なく落ちるのを防ぐ）。時間切れは失敗と区別して記録する。
+const execLimit = Math.max(2, os.availableParallelism?.() ?? os.cpus().length);
+let execRunning = 0;
+const execWaiting = [];
+async function limited(run) {
+  if (execRunning >= execLimit) await new Promise(r => execWaiting.push(r));
+  execRunning++;
+  try { return await run(); } finally { execRunning--; execWaiting.shift()?.(); }
+}
+const timedOut = e => Boolean(e && (e.killed || e.signal));
+
+const execNode = (args, cwd) => limited(() => new Promise(resolve => {
   const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
-  execFile(process.execPath, args, {cwd, env, timeout: 60000, encoding: 'utf8'}, (e, stdout) => resolve({code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout}));
-});
+  execFile(process.execPath, args, {cwd, env, timeout: 60000, encoding: 'utf8'}, (e, stdout) => resolve({code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout, timedOut: timedOut(e)}));
+}));
 
 // 判定と同じnpm test（fixtureのtest scriptは引数なしのnode --test）。
-const execNpmTest = cwd => new Promise(resolve => {
+const execNpmTest = cwd => limited(() => new Promise(resolve => {
   const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
-  execFile('npm', ['test'], {cwd, env, timeout: 60000, encoding: 'utf8'}, e => resolve({code: e ? 1 : 0}));
-});
+  execFile('npm', ['test'], {cwd, env, timeout: 60000, encoding: 'utf8'}, e => resolve({code: e ? 1 : 0, timedOut: timedOut(e)}));
+}));
 
 // 初期コード（fixture＋派生課題のfiles）に実装を重ね、受入testとnode --test（fixtureのnpm testと同じ）を実行する。
 async function tryDerived(d, impl) {
@@ -949,6 +962,7 @@ async function tryDerived(d, impl) {
     if (impl) fs.writeFileSync(path.join(dir, d.files[0][0]), impl);
     fs.writeFileSync(path.join(dir, '_hidden.mjs'), d.hidden);
     const [h, t] = await Promise.all([execNode(['_hidden.mjs'], dir), execNpmTest(dir)]);
+    if (h.timedOut || t.timedOut) throw new Error(`${d.task}: 受入testかnpm testが60秒で終わらなかった（時間切れ。実装の合否ではない）`);
     return {...judgeHidden(h.stdout.trim(), h.code), npmTest: t.code === 0, out: h.stdout};
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
@@ -1041,8 +1055,14 @@ test('run.mjs: 派生課題は種と条件を結果に記録し、--againstの�
     const third = runCli('standard', '--tasks', 'T2d', '--runs', '2', '--no-asc', '--skip-claude', '--baseline', 'no-asc', '--out', path.join(d, 'c.json'));
     assert.equal(third.status, 1, third.stderr);
     assert.ok(Number.isInteger(JSON.parse(fs.readFileSync(path.join(d, 'c.json'), 'utf8')).conditions.derived.seed));
-    const quick = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
-    assert.equal(quick.status, 2);
+    const missing = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'missing.json'));
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /ENOENT|missing\.json/, missing.stderr);
+    // Standardの結果か基準値でないJSON（Quickの結果など）は、--againstに使えない。
+    fs.writeFileSync(path.join(d, 'quick.json'), JSON.stringify({schema: 'asc-bench-quick/v1'}));
+    const wrong = runCli('standard', '--tasks', 'T1', '--against', path.join(d, 'quick.json'));
+    assert.equal(wrong.status, 2);
+    assert.match(wrong.stderr, /--against はStandardの結果か基準値/, wrong.stderr);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
