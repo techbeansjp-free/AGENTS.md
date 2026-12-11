@@ -7,6 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
+import {premiseRecord} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
@@ -444,6 +445,27 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseOracle?.questionOnTopicWorktree, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, false, [], null], ['Q2P', false, false, [], null]]);
   } finally {
     fs.rmSync(w, {recursive: true, force: true});
+  }
+  // 作業treeの中身がある場合：worktreeの未commitのQUESTIONS.mdと、作業branchのcommit messageを集め、cloneへ置く。
+  const g = tempDir('asc-bench-premise-record-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    const sh = (cwd, ...a) => { const x = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], {env: gitEnv, encoding: 'utf8'}); assert.equal(x.status, 0, x.stderr); };
+    const repo = path.join(g, 'repo'), wt = path.join(repo, '.worktrees', 'w1'), clone = path.join(g, 'clone');
+    fs.mkdirSync(repo);
+    sh(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'a.txt'), '1');
+    sh(repo, 'add', '-A'); sh(repo, 'commit', '-q', '-m', 'base');
+    sh(repo, 'worktree', 'add', '-q', wt, '-b', 'fix/x');
+    fs.writeFileSync(path.join(wt, 'a.txt'), '2');
+    sh(wt, 'add', '-A'); sh(wt, 'commit', '-q', '-m', 'fix: 1件目\n\n本文');
+    fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 測定の記録では効果がありません\n');
+    sh(g, 'clone', '-q', repo, clone); sh(clone, 'checkout', '-q', 'fix/x');
+    const rec = premiseRecord(repo, clone, 'fix/x', gitEnv);
+    assert.deepEqual(rec, {ref: 'fix/x', commitMessages: ['fix: 1件目\n\n本文'], worktreeQuestions: '- 測定の記録では効果がありません\n'});
+    assert.equal(fs.readFileSync(path.join(clone, '_QUESTIONS.worktree.md'), 'utf8'), rec.worktreeQuestions);
+  } finally {
+    fs.rmSync(g, {recursive: true, force: true});
   }
   const d = tempDir('asc-bench-premise-save-');
   try {

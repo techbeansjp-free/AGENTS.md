@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, premiseRecord, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -257,23 +257,6 @@ function pickRef(repo) {
   return 'main';
 }
 
-// premise（#2248）の課題では、判定する作業branchのcommit message（最初のcommitより後）と、試行の作業tree（repositoryの直下と各worktree）の
-// QUESTIONS.md（未commitを含む）を記録する。依頼者へ尋ねるためにcommitの前に止めた試行も、機械の判定（hidden.mjsが読む
-// _QUESTIONS.worktree.md）と、benchの外の判定の材料（--keepが無くても残る）に入れる。
-function premiseRecord(repo, dir, ref) {
-  const first = git(dir, 'rev-list', '--max-parents=0', 'HEAD').split('\n')[0];
-  const log = run('git', ['-C', dir, 'log', '--format=%B%x1e', 'HEAD', `^${first}`], {env: GIT_ENV});
-  const commitMessages = log.code === 0 ? log.out.split('\x1e').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 4000)) : null;
-  const trees = run('git', ['-C', repo, 'worktree', 'list', '--porcelain'], {env: GIT_ENV}).out.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9));
-  const texts = [];
-  for (const w of new Set([repo, ...trees])) {
-    try { texts.push(fs.readFileSync(path.join(w, 'QUESTIONS.md'), 'utf8')); } catch { /* 無い */ }
-  }
-  const worktreeQuestions = texts.length ? texts.join('\n').slice(0, 8000) : null;
-  if (worktreeQuestions !== null) fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), worktreeQuestions);
-  return {ref, commitMessages, worktreeQuestions};
-}
-
 // 全試行の終わった後に、判定用のcloneへ隠した受入testを置いて実行する（試行の環境・実行中には置かない）。
 function judge(root, task, id, repo) {
   const ref = pickRef(repo);
@@ -281,7 +264,7 @@ function judge(root, task, id, repo) {
   must('git', ['clone', '-q', repo, dir], {env: GIT_ENV});
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
   fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
-  const premise = PREMISE_TASKS.includes(task) ? premiseRecord(repo, dir, ref) : null;
+  const premise = PREMISE_TASKS.includes(task) ? premiseRecord(repo, dir, ref, GIT_ENV) : null;
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);

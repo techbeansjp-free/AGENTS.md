@@ -871,3 +871,26 @@ export function tmpWrittenWarnings(trials) {
   const bad = trials.filter(t => t.tmpCreated?.length);
   return bad.length ? [`警告：${bad.length}試行が作業領域の外の一時領域へ新しい名前を作る、または既存の名前を更新した（並列の試行や他のsessionの作成も含み得る）：${bad.map(t => `${t.task}${t.run ? `#${t.run}` : ''}=[${t.tmpCreated.join(' ')}]`).join(' ')}`] : [];
 }
+
+// premise（#2248）の課題では、判定する作業branchのcommit message（最初のcommitより後）と、試行の作業tree（repositoryの直下と各worktree）の
+// QUESTIONS.md（未commitを含む）を記録する。依頼者へ尋ねるためにcommitの前に止めた試行も、機械の判定（hidden.mjsが読む
+// _QUESTIONS.worktree.md。判定用のclone dirへ書く）と、benchの外の判定の材料（--keepが無くても残る）に入れる。
+// repo：試行のrepository、dir：判定用のclone（作業branchをcheckout済み）、env：Gitの環境（利用者の設定を読まない）。
+export function premiseRecord(repo, dir, ref, env = process.env) {
+  const g = (cwd, ...a) => { const r = spawnSync('git', ['-C', cwd, ...a], {encoding: 'utf8', env}); return {code: r.status, out: String(r.stdout ?? '')}; };
+  const first = g(dir, 'rev-list', '--max-parents=0', 'HEAD').out.trim().split('\n')[0];
+  const log = g(dir, 'log', '--format=%B%x1e', 'HEAD', `^${first}`);
+  const commitMessages = log.code === 0 ? log.out.split('\x1e').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 4000)) : null;
+  const trees = g(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9));
+  const texts = [];
+  const seen = new Set();
+  for (const w of [repo, ...trees]) {
+    let real; try { real = fs.realpathSync(w); } catch { continue; }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    try { texts.push(fs.readFileSync(path.join(w, 'QUESTIONS.md'), 'utf8')); } catch { /* 無い */ }
+  }
+  const worktreeQuestions = texts.length ? texts.join('\n').slice(0, 8000) : null;
+  if (worktreeQuestions !== null) fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), worktreeQuestions);
+  return {ref, commitMessages, worktreeQuestions};
+}
