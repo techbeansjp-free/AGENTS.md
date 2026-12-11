@@ -24,8 +24,9 @@ function fixture(t,host){
  git(repo,'checkout','-qb','work');fs.writeFileSync(path.join(repo,'a.txt'),'change\n');git(repo,'commit','-qam','work');
  const executable=path.join(root,'host'),record=path.join(root,'calls');
  const claude=`
- if(process.argv.includes('--help')){console.log(['--restricted','--no-session-persistence','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt','-n, --name'].join('\\n'));process.exit(0);}
- if(process.argv[2]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
+ const probe=kind=>fs.appendFileSync(${JSON.stringify(record)},JSON.stringify({probe:kind,ttl:process.env.CLAUDE_CODE_PROMPT_CACHE_TTL??null})+'\\n');
+ if(process.argv.includes('--help')){probe('help');console.log(['--restricted','--no-session-persistence','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt','-n, --name'].join('\\n'));process.exit(0);}
+ if(process.argv[2]==='auth'){probe('auth');console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
  const args=process.argv.slice(2);
  fs.appendFileSync(${JSON.stringify(record)},JSON.stringify({args,ttl:process.env.CLAUDE_CODE_PROMPT_CACHE_TTL??null})+'\\n');
  let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>{
@@ -71,12 +72,13 @@ test('the choice: default opus, raised, stronger alias, unknown, versioned; code
  assert.match(reviewModelChoice({host:'claude',requested:'opusplan'}).notice,/not a Claude model ASC can rank; using opus/);
  // A versioned ID may be an older generation, so it goes to opus even in a stronger family.
  for(const versioned of ['claude-opus-4-1','claude-3-opus-20240229','claude-opus-5-5','claude-fable-5-2'])assert.match(reviewModelChoice({host:'claude',requested:versioned}).notice,/versioned ID.*; using opus/,versioned);
- assert.equal(reviewModelChoice({host:'claude-subagent',requested:undefined}).model,'opus');
+ // An alias is passed on in its canonical form.
+ for(const [given,model] of [[' fable','fable'],['FABLE','fable'],['Fable[1M]','fable[1m]'],[' opus ','opus']])assert.deepEqual([reviewModelChoice({host:'claude',requested:given}).model,reviewModelChoice({host:'claude',requested:given}).notice],[model,null],given);
  assert.deepEqual(reviewModelChoice({host:'codex',requested:'any-codex-model'}),{model:'any-codex-model',requested:'any-codex-model',source:'requested',notice:null});
 });
 
 test('the decided model passed back as --model (the printed re-check command) is kept without a notice',()=>{
- for(const [host,requested] of [['claude',undefined],['claude','fable'],['claude','sonnet'],['claude','claude-opus-4-1'],['codex','cx']]){
+ for(const [host,requested] of [['claude',undefined],['claude','fable'],['claude',' FABLE'],['claude','sonnet'],['claude','claude-opus-4-1'],['codex','cx']]){
   const first=reviewModelChoice({host,requested}),again=reviewModelChoice({host,requested:first.model});
   assert.equal(again.model,first.model,`${host} ${requested}`);assert.equal(again.notice,null,`${host} ${requested}`);
  }
@@ -93,7 +95,9 @@ for(const [label,given,expected,notice] of [
  const f=fixture(t,'claude');if(given!==undefined)f.options.model=given;
  const result=await runHostSession(f.options);
  assert.equal(result.status,'completed',result.error);
- const [review,rename]=f.calls();
+ const calls=f.calls(),[review,rename]=calls.filter(call=>call.args);
+ // --help and auth status run with the parent's environment: the TTL is only for the Reviewer and the rename.
+ assert.deepEqual(calls.filter(call=>call.probe).map(call=>[call.probe,call.ttl]),[['help',before??null],['auth',before??null]]);
  assert.equal(modelOf(review.args),expected,'The Reviewer is launched with the decided model');
  assert.equal(modelOf(rename.args),expected,'The rename resumes with the same model');
  assert.equal(review.ttl,'5m','The Reviewer child gets the 5-minute cache TTL');assert.equal(rename.ttl,'5m');

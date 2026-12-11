@@ -627,6 +627,8 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const f=subagentFixture(t);f.install(f.primary);
  const result=await runHostSession(f.options);
  assert.equal(result.status,'prepared');assert.equal(result.naming,'parent-request-name');assert.equal(result.cwd,f.primary);assert.equal(result.parentCwd,f.primary);
+ // #2260: the parent sets the subagent's model in its Agent call, so ASC records none.
+ assert.equal(result.model,null);assert.equal(result.modelChoice,undefined);
  assert.deepEqual(result.agent,{name:'asc-independent-reviewer',sha256:createHash('sha256').update(reviewAgentBytes()).digest('hex'),parentRoots:[f.primary],checked:[f.definition(f.primary)]});
  const request=fs.readFileSync(result.request,'utf8'),patch=fs.readFileSync(path.join(f.options.outputDir,'diff.patch'),'utf8');
  assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));

@@ -337,10 +337,12 @@ export function reviewModelChoice({host,requested}){
  if(host==='codex')return record(requested,'requested');
  const floor=CLAUDE_REVIEW_DEFAULT_MODEL;
  if(requested===undefined)return record(floor,'default');
- if(requested===floor)return record(floor,'requested');
+ // An alias is compared and passed on in its canonical form (' fable' and 'FABLE' are fable).
+ const name=String(requested).trim(),alias=/^(?:haiku|sonnet|opus|fable)(?:\[1m\])?$/i.test(name)?name.toLowerCase():null;
+ if(alias===floor)return record(floor,'requested');
  // Only an alias (the current model of its family) of a stronger family passes.
- const given=claudeModelRank(requested),alias=/^(?:haiku|sonnet|opus|fable)(?:\[1m\])?$/i.test(requested);
- if(alias&&given!==null&&given>CLAUDE_MODEL_RANK[floor])return record(requested,'requested');
+ const given=claudeModelRank(name);
+ if(alias&&given!==null&&given>CLAUDE_MODEL_RANK[floor])return record(alias,'requested');
  return record(floor,'default',`--model ${requested} ${given===null?'is not a Claude model ASC can rank':given<CLAUDE_MODEL_RANK[floor]?'is weaker than the Reviewer default':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer default'}; using ${floor}`);
 }
 /** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
@@ -860,7 +862,8 @@ export async function runHostSession(options){
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
- const modelChoice=reviewModelChoice({host,requested:options.model});model=modelChoice.model;
+ // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
+ const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
  // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
  // because the subagent's record names the request by the path it was given.
  // #2179: trials reused a fixed /tmp directory left by an earlier run; the error names the fix (and keeps EEXIST).
@@ -886,7 +889,7 @@ export async function runHostSession(options){
  }
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
- state.modelChoice=modelChoice;
+ if(modelChoice)state.modelChoice=modelChoice;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  try{
