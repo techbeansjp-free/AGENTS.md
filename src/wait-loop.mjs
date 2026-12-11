@@ -131,7 +131,12 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
   // `until kill -0` waits for a process to appear, which a PID that is gone never does: it is still advised.
   // The polarity is that of the kill command itself (`until curl … || ! kill -0 "$PID"` also ends with the process).
   const cond=cmds.filter(c=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)).map(c=>({w:unwrap(c.words).words,neg:c.neg}));
-  if(cond.some(({w,neg})=>/^(?:read|getopts)$/.test(base(w[0]??''))||(l.kind==='while')!==neg&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
+  // The process ending ends the loop only when the condition joins its commands with && (while) or || (until) alone:
+  // `while ! curl … || kill -0 "$PID"` still waits for curl after the process is gone, and is advised.
+  const at=l.doAt<0?l.end:l.doAt,ops=toks.slice(l.start+1,at).filter(t=>t.t==='op').map(t=>t.v);
+  while(ops.length&&(ops.at(-1)===';'||ops.at(-1)==='\n'))ops.pop();
+  const joined=ops.every(v=>v===(l.kind==='while'?'&&':'||'));
+  if(cond.some(({w,neg})=>/^(?:read|getopts)$/.test(base(w[0]??''))||joined&&(l.kind==='while')!==neg&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
   const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
   const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
   if(sleeps&&!boundedText(text))f.unbounded=true;

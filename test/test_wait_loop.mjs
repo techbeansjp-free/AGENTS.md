@@ -30,6 +30,8 @@ const ADVISED=[
  'pkill -f "npm run quality"',
  // Recheck L1: these wait for a process to appear; a PID that is gone never comes back.
  'until kill -0 "$PID"; do sleep 1; done','while ! kill -0 "$PID"; do sleep 1; done','until curl -sf localhost:3000 || kill -0 "$PID"; do sleep 1; done',
+ // Recheck M1: the process ending does not end these (the condition is joined with || under while, && under until).
+ 'while ! curl -sf localhost:3000 || kill -0 "$PID"; do sleep 1; done','until curl -sf localhost:3000 && ! kill -0 "$PID"; do sleep 1; done',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
