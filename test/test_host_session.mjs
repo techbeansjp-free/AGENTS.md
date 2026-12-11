@@ -1025,8 +1025,8 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert.equal(second.status,'completed',second.error);assert.equal(second.review.round,1);
  const sent=fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1);
  assert(sent.includes('H1 rounding; same kind: none.')&&!sent.includes('ASCの是正'),'The previous findings are sent without ASC\'s line');
- // Only the findings part of the previous result (C), and the re-check result format (D).
- assert(!sent.includes('Summary: confirmed rounding')&&sent.includes('## ASC findings\nH1 rounding'),'Only the part from the findings heading is sent');
+ // The whole previous result, the summary before the findings heading too (#2247: no narrowing), and the re-check format.
+ assert(sent.includes('Summary: confirmed rounding')&&sent.includes('## ASC findings\nH1 rounding'),'The whole previous result is sent');
  assert(sent.includes('"- <its title>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
  const last=fs.readFileSync(path.join(next,'result.txt'),'utf8').trimEnd().split('\n');
  assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${next} `)&&last.at(-2).includes(`--output-dir ${fs.realpathSync(first.outputDir)}-recheck2`),last.at(-2));
@@ -1353,6 +1353,18 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // #2247 CodeRabbit: a 250-byte last element is cut so that the next one stays within 255 bytes (no ENAMETOOLONG).
  const longNote=remediationNote({...state(0,M),outputDir:`/o/${'a'.repeat(250)}`},'/cli.mjs'),longNext=/--output-dir (\S+) /.exec(longNote)[1];
  assert(longNext.startsWith('/o/aaa')&&longNext.endsWith('-recheck1')&&Buffer.byteLength(longNext.slice(3))===255,longNext);
+ // #2247 CodeRabbit: when -recheck1 and every -recheck1-2..-99 exist, it fails instead of printing an existing path.
+ const taken=tempDir('asc-taken-');
+ try{
+  const out=path.join(taken,'review');
+  for(const name of ['review-recheck1',...Array.from({length:98},(_,i)=>`review-recheck1-${i+2}`)])fs.mkdirSync(path.join(taken,name));
+  assert.throws(()=>remediationNote({...state(0,M),outputDir:out},'/cli.mjs'),/already exists; pass a new --output-dir/);
+  fs.rmdirSync(path.join(taken,'review-recheck1-99'));
+  assert(remediationNote({...state(0,M),outputDir:out},'/cli.mjs').includes(`--output-dir ${out}-recheck1-99 `));
+ }finally{fs.rmSync(taken,{recursive:true,force:true});}
+ // A path with a line break would split the one-line note: the command is refused, and so is such a --prompt-file.
+ assert.throws(()=>remediationNote({...state(0,M),promptFile:'/p\nq.md'},'/cli.mjs'),/contains a line break/);
+ for(const extra of [['--prompt-file','a\nb'],['--prompt-file','p','--output-dir','a\nb']])assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m',...extra]),/a path with a line break/);
 });
 // #2179 decision 4: the rules the Reviewer reads first. Only files inside targetDirectory; an unreadable context or an
 // empty one keeps the old sentence, and a missing changed-path list says nested rules are not listed.

@@ -52,6 +52,8 @@ export function sessionOptions(args){
  const subagent=options.host==='claude-subagent';
  for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`+(key==='model'?`: host-session ${options.host} needs --model <model>; the route 2 command host-session claude-subagent takes no --model`:''));
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
+ // The request file and the output directory are printed in the one-line re-check command (remediationNote).
+ for(const key of ['promptFile','outputDir'])if(typeof options[key]==='string'&&/[\r\n\x00]/.test(options[key]))throw Error(`Invalid host-session ${key}: a path with a line break`);
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
  if(options.renameModel!==undefined&&(options.host!=='claude'||!options.renameModel.trim()))throw Error('rename-model requires Claude and a model');
@@ -669,6 +671,8 @@ export function remediationNote(state,cli=ascCli()){
  const fit=suffix=>{const base=[...path.basename(stem)];while(base.length&&Buffer.byteLength(base.join('')+suffix)>255)base.pop();return path.join(path.dirname(stem),base.join('')+suffix);};
  let next=fit(`-recheck${review.round+1}`);
  for(let n=2;n<100&&(next===state.outputDir||fs.existsSync(next));n++)next=fit(`-recheck${review.round+1}-${n}`);
+ // Every candidate taken: never print a path that exists (#2247 CodeRabbit).
+ if(next===state.outputDir||fs.existsSync(next))throw Error(`every next output directory ${fit(`-recheck${review.round+1}`)} and its -2 to -99 variants already exists; pass a new --output-dir to the re-check`);
  // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
  while(base.join('').length+suffix.length>200)base.pop();
@@ -676,12 +680,15 @@ export function remediationNote(state,cli=ascCli()){
  const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
+ if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
- let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch{/* a note only */}
+ // A note only: the review stays completed, and why no line was added goes to stderr.
+ let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
  if(!note)return text;
  const lines=text.split('\n'),verdict=JSON.stringify(parseVerdict(text));
  for(const index of remediationNoteSlots(lines)){

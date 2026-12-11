@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart,findingsInventory,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsInventory,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -66,20 +66,14 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
 });
-// #2247 review L2: only the part from the findings heading goes to a re-check, unless a finding was written before it.
-test('findingsPart: from the findings heading; the whole result without it or with a finding before it',()=>{
- assert.equal(findingsPart('Summary: Medium 1 is below.\n## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0'),'## ASC findings\n- M1 x\nASC-REVIEW high=0 medium=1 low=0');
- for(const text of ['no heading\nASC-REVIEW high=0 medium=0 low=0','- **High 1**: x\n## ASC findings\n- M1','### [Medium] 2. y\n## ASC findings\n- L1','1. High: z\n## ASC findings\n',
-  // #2247 re-check 1 Low: a finding only in a table row before the heading (a High there must not be dropped).
-  '| # | Severity | Finding |\n|---|---|---|\n| H1 | High | x |\n## ASC findings\n- L1','| M1 | **Medium** | y |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
- // A table of confirmed points without a High or Medium cell is still left out.
- assert.equal(findingsPart('| Point | Result |\n|---|---|\n| rounding | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
- // #2247 CodeRabbit: High or Medium in the first cell of a row is kept too; a table of checked points only is still left out.
- for(const text of ['| High | H1 lost update |\n## ASC findings\n- L1','| **Medium** | M1 x |\n## ASC findings\n','|`High`|x|\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
- assert.equal(findingsPart('| Check | ok |\n| Highlight | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
- // #2247 review M1: a finding labelled only by its id (H1, M2) before the heading keeps the whole result too.
- for(const text of ['H1 canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- H1 lost update: unresolved (a.mjs:3, still)\n## ASC findings\n- M2 x','- **M2 (Medium)**: x\n## ASC findings\n','| H1 | lost update |\n## ASC findings\n','- `H1` canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- `High`: lost update\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
- for(const text of ['Highlights: ok\n## ASC findings\n','- HTML ok\n## ASC findings\n','- h1 heading ok\n## ASC findings\n','| Point | Result |\n| rounding | ok |\n## ASC findings\n'])assert.equal(findingsPart(text),'## ASC findings\n',text);
+// #2247 (2026-12-11): the re-check gets the whole previous result. Narrowing it to the part from the findings heading
+// dropped findings written before it in markdown variants (review M1, M3, M4), so no line is chosen by its look.
+test('recheckSection: the whole previous result, whatever decoration a finding before the findings heading has',()=>{
+ const before=['*H1* lost update','_M1_ rounding','**`High`** x','| a | **H2** | y |','~~~\nM3 inside a fence\n~~~','Summary: confirmed rounding.'];
+ const result=`${before.join('\n')}\n## ASC findings\n- L1 wording\nASC-REVIEW high=2 medium=2 low=1\n`;
+ const section=recheckSection({round:1,previous:[{outputDir:'/o/review',targetHead:'a'.repeat(40),result,status:{review:{}}}]});
+ for(const line of [...before,'- L1 wording','ASC-REVIEW high=2 medium=2 low=1'])assert(section.includes(line),line);
+ assert(!section.includes('only the findings of that result'));
 });
 // #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
 test('findingsInventory: ok, missing, invalid and a count that differs from the verdict line',()=>{
