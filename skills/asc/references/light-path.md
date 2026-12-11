@@ -32,11 +32,14 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 ## 省いたときの担保
 
+上の条件に当たらなければ、独立レビューの代わりに次を行う。
+
 - 実testと、設定された必須CIの成功を確かめる。mergeの時点では`testCommand`を実行しないため、必須CIにtestを含める。
 - 自己確認をする。差分の各行、データの整合、エラー処理、境界条件を見る。testを足したときは[4つの問い](implementation.md#テストを足すとき)に答える。
 - 自己確認を独立レビューと呼ばない。
 - PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`。digestは`risk-check`の`digest`を使う。HEADが変わったら`risk-check`をやり直し、`head`・`digest`とPRの行を合わせる。
 - 軽い道では、独立レビューの依頼の準備（`review.md`・`review-request.md`・`host-session.md`）を読まない。
+- mergeでは`merge-check`に`--review-status`・`--reviewed`の代わりに`--light`を付ける（[merge](#merge)）。
 
 ## merge
 

@@ -9,7 +9,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・Issue番号なし・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
 
-新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。読む対象が決まっていれば作成と同じ呼出しで読む（`worktree-create … && cd <repo-root>/.worktrees/*-<Issue>-<slug> && <読取り>`）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む。
+新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作る（`start`を兼ねる）。読む対象が決まっていれば作成と同じ呼出しで読む（`worktree-create … && cd <repo-root>/.worktrees/*-<Issue>-<slug> && <読取り>`）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、返った規約参照を読む。
 
 ## 進め方の原則
 
@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の規則は[独立レビューと提出](references/review.md#独立レビューと提出)）。
+変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定とstderrの規則に従う（[軽い道](references/light-path.md)の規則もstderrに出るので読まない。`normal`の規則は[独立レビューと提出](references/review.md#独立レビューと提出)）。
 
 ## 専門作業の選択
 

@@ -7,6 +7,7 @@ import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
 export const MERGE_GRANT='skills/asc/references/merge-grant.md';
 export const POST_MERGE='skills/asc/references/post-merge.md';
 export const REVIEW='skills/asc/references/review.md';
+export const LIGHT_PATH='skills/asc/references/light-path.md';
 
 export const ACTION_RULES={
  // Before a merge: the whole section of the stages, their scope, the check of grants and revocations, the release and
@@ -34,7 +35,12 @@ export const ACTION_RULES={
   {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
  ]},
  // risk-check path=light: no independent review, but the submission record and the closing keyword still apply.
+ // #2224: with them, the two sections of light-path.md the Agent acts on (when to go up to normal, what it does without a
+ // review), so the light path needs no read of light-path.md (6.6 KB, mostly the gate the CLI itself runs) and the
+ // conditions arrive right at the decision (5/5 light trials that wrote open owner questions did not go up, #2179).
  submit:{when:'risk-check が light のときに示す',blocks:[
+  {file:LIGHT_PATH,heading:'Agentが通常の道へ上げる条件'},
+  {file:LIGHT_PATH,heading:'省いたときの担保'},
   {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
  ]},
 };

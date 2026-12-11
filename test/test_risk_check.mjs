@@ -380,10 +380,13 @@ test('risk-check CLI: the decision is the first stdout line and the testCommand 
  assert.equal(p.stdout.trimEnd().split('\n').length,1,'light: the verdict line only; the whole result is a file beside the testCommand log (#2179 C4)');
  const jsonFile=/全結果のJSON: (.+)$/.exec(p.stdout.trimEnd())?.[1];
  const o=JSON.parse(fs.readFileSync(jsonFile,'utf8'));assert.equal(path.dirname(jsonFile),path.dirname(o.testLog),'beside the log');
- // light prints the submission rules only (the record and the closing keyword; no review launch).
- assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
- assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
+ // light prints the submission rules (the record and the closing keyword; no review launch) and, #2224, the two
+ // sections of light-path.md the Agent acts on, so the light path reads no light-path.md (the read guarantee of the move).
+ assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/light-path.md#Agentが通常の道へ上げる条件','skills/asc/references/light-path.md#省いたときの担保','skills/asc/references/review.md#独立レビューと提出']});
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/light-path\.md#Agentが通常の道へ上げる条件、skills\/asc\/references\/light-path\.md#省いたときの担保、skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が light/);
+ assert.match(p.stderr,/機械が`light`と判定しても、次のどれかに当たれば通常の道で独立レビューを行う。[\s\S]*owner判断の未決事項に依存する。[\s\S]*自己確認を独立レビューと呼ばない。[\s\S]*`ASC path=light \/ gate: risk-checkの結果[\s\S]*`--light`を付ける/);
  assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);assert.doesNotMatch(p.stderr,/新規Contextへ独立レビューを依頼する|読めなかった/);
+ assert.match(p.stdout,/「通常の道へ上げる条件」に当たれば通常の道で独立レビューを行い/);
  try{assert.match(fs.readFileSync(o.testLog,'utf8'),/NOISE-OUT[\s\S]*NOISE-ERR|NOISE-ERR[\s\S]*NOISE-OUT/);}finally{fs.rmSync(path.dirname(o.testLog),{recursive:true,force:true});}
 }));
 

@@ -171,14 +171,17 @@ test('a rule outside the entry has a machine check or an injection, not only a r
 // command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
 function deliveredText(d){
  const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
- const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
+ // #2224: a block without a lead is a whole section, named by its heading.
+ const block=rule.blocks.find(b=>b.lead===d.lead&&(d.lead||b.heading===d.heading));assert(block,`${d.kind}: no block 「${d.lead??d.heading}」`);
  const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
  return g.text;
 }
 // #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
 const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
  'submission-record','closing-keyword','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
- 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge'];
+ 'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge',
+ // #2224: the light path's escalation conditions and what is done without a review are printed by risk-check on light.
+ 'light-path'];
 test('a delivered rule is in the block its command prints',()=>{
  const delivered=rules.filter(r=>r.delivery?.length);
  assert.deepEqual(delivered.map(r=>r.id).sort(),[...DELIVERED].sort());
@@ -207,6 +210,9 @@ const DELIVERED_BLOCKS={
  'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
  'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
  'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+ // #2224: the two sections of light-path.md the Agent acts on, printed whole on light.
+ 'submit:#Agentが通常の道へ上げる条件':'8604c5a86b0ae5c3',
+ 'submit:#省いたときの担保':'faa4a22f9024cdbe',
  'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
 };
 // #2179: the merge section and the model-selection section left the entry and are given whole: the blocks merge-check
@@ -238,7 +244,7 @@ test('the rules that left the entry are given whole: every block of their sectio
 });
 
 test('the whole block each CLI prints is unchanged (pinned)',()=>{
- const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead}`,b]));
+ const keys=Object.entries(ACTION_RULES).flatMap(([kind,rule])=>rule.blocks.map(b=>[`${kind}:${b.lead??`#${b.heading}`}`,b]));
  assert.deepEqual(keys.map(k=>k[0]).sort(),Object.keys(DELIVERED_BLOCKS).sort());
  for(const [key,b] of keys){
   const sha=crypto.createHash('sha256').update(guidanceOf(b).text).digest('hex').slice(0,16);
