@@ -15,6 +15,10 @@ export const MAX_RECHECKS=2;
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /** The heading line under which a Reviewer writes its findings; a re-check gets only that part of the previous result. */
 export const FINDINGS_HEADING='## ASC findings';
+// The start of a line before the findings heading that looks like a High or Medium finding (findingsPart).
+const FINDING_LEAD=[String.raw`^\s*(?:[-*+]|#{1,6}|\d+[.)])?\s*(?:\*\*|__)?\[?`,String.raw`^\s*\|(?:.*\|)?\s*(?:\*\*|__|\`)?\[?`];
+const SEVERE_LINE=[...FINDING_LEAD.map(lead=>RegExp(lead+String.raw`(?:High|Medium)\b`,'i')),...FINDING_LEAD.map(lead=>RegExp(lead+String.raw`[HM]\d+\b`))];
+const looksSevere=line=>SEVERE_LINE.some(pattern=>pattern.test(line));
 /**
  * The findings of a result for the next re-check: from the first `## ASC findings` line to the end (summaries and tables of
  * confirmed points before it are left out). A result without that line (an older ASC, or a Reviewer that left it out) is
@@ -26,7 +30,8 @@ export function findingsPart(text){
  // A line before the heading that starts like a High or Medium finding (a list item, heading or bold label): the
  // Reviewer did not keep to the layout, so the whole result is passed (#2247 review L2). A table row with a cell that
  // starts with High or Medium (`| H1 | High | ... |`) is one too: leaving it out would drop a High (#2247 re-check 1 Low).
- if(lines.slice(0,at).some(line=>/^\s*(?:[-*+]|#{1,6}|\d+[.)])?\s*(?:\*\*|__)?\[?(?:High|Medium)\b/i.test(line)||/^\s*\|(?:.*\|)?\s*(?:\*\*|__|`)?\[?(?:High|Medium)\b/i.test(line)))return String(text);
+ // A finding labelled only by its id (`H1`, `**M2 (Medium)**`, as in the inventory) is one too (#2247 review M1).
+ if(lines.slice(0,at).some(looksSevere))return String(text);
  return lines.slice(at).join('\n');
 }
 /** The info string of the fenced JSON block that lists a first review's findings (#2179 design 2.1). */
@@ -40,11 +45,14 @@ const SEVERITIES=['high','medium','low'];
  */
 export function findingsInventory(text,verdict=parseVerdict(text)){
  const lines=String(text??'').split(/\r?\n/);let block=null;
+ // Every fenced block is skipped whole, so an asc-findings example quoted inside an outer fence is not read (#2247 CodeRabbit).
  for(let at=0;at<lines.length;at++){
-  const open=/^\s*(`{3,}|~{3,})\s*asc-findings\s*$/.exec(lines[at]);if(!open)continue;
+  const open=/^\s*(`{3,}|~{3,})(.*)$/.exec(lines[at]);if(!open)continue;
   const end=lines.findIndex((line,index)=>index>at&&line.trim().startsWith(open[1][0].repeat(open[1].length))&&/^(?:`{3,}|~{3,})$/.test(line.trim()));
-  if(end<0)return {status:'invalid',count:null};
-  block=lines.slice(at+1,end).join('\n');at=end;
+  const inventory=open[2].trim()==='asc-findings';
+  if(end<0){if(inventory)return {status:'invalid',count:null};break;}
+  if(inventory)block=lines.slice(at+1,end).join('\n');
+  at=end;
  }
  if(block===null)return {status:'missing',count:null};
  let items;try{items=JSON.parse(block);}catch{return {status:'invalid',count:null};}

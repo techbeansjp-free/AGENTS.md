@@ -1030,6 +1030,11 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert(sent.includes('"- <its title>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
  const last=fs.readFileSync(path.join(next,'result.txt'),'utf8').trimEnd().split('\n');
  assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${next} `)&&last.at(-2).includes(`--output-dir ${fs.realpathSync(first.outputDir)}-recheck2`),last.at(-2));
+ // #2247 CodeRabbit: a relative --executable is run from targetDirectory, so the printed command resolves it there too.
+ const relative=path.relative(f.target,f.options.executable);assert(relative.includes('/'),relative);
+ const relRun=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch,executable:relative});
+ assert.equal(relRun.status.status,'completed',relRun.status.error);
+ assert.equal(fs.realpathSync(relRun.status.relaunch.executable),fs.realpathSync(f.options.executable));
  // #2179 (owner, 2026-12-11): the re-check is not narrowed; a Medium alone also gets the re-check command.
  const medium=await f.review('M1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
  const mediumNote=fs.readFileSync(path.join(medium.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
@@ -1345,6 +1350,9 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  const same=remediationNote({...state(1,M),outputDir:'/o/review-recheck2'},'/cli.mjs');
  assert(same.includes('--output-dir /o/review-recheck2-2 '),same);
  assert(remediationNote({...state(1,M),outputDir:'/o/review-recheck1'},'/cli.mjs').includes('--output-dir /o/review-recheck2 '));
+ // #2247 CodeRabbit: a 250-byte last element is cut so that the next one stays within 255 bytes (no ENAMETOOLONG).
+ const longNote=remediationNote({...state(0,M),outputDir:`/o/${'a'.repeat(250)}`},'/cli.mjs'),longNext=/--output-dir (\S+) /.exec(longNote)[1];
+ assert(longNext.startsWith('/o/aaa')&&longNext.endsWith('-recheck1')&&Buffer.byteLength(longNext.slice(3))===255,longNext);
 });
 // #2179 decision 4: the rules the Reviewer reads first. Only files inside targetDirectory; an unreadable context or an
 // empty one keeps the old sentence, and a missing changed-path list says nested rules are not listed.
@@ -1361,6 +1369,11 @@ test('reviewRulesNote: the project context and review.md inside the target; the 
  const outside=path.join(root,'outside');fs.mkdirSync(path.join(outside,'skills','asc','references'),{recursive:true});fs.writeFileSync(path.join(outside,'skills','asc','references','review.md'),'review');
  const without=reviewRulesNote(target,['src/nested/a.mjs'],outside);
  assert(!without.includes('review.md')&&!without.includes('ASC review rules')&&without.includes('"AGENTS.md"'),without);
+ // #2247 CodeRabbit: review.md inside the target that is a symlink to a file outside it is not listed either.
+ const linkedPkg=path.join(target,'linked');fs.mkdirSync(path.join(linkedPkg,'skills','asc','references'),{recursive:true});
+ fs.symlinkSync(path.join(outside,'skills','asc','references','review.md'),path.join(linkedPkg,'skills','asc','references','review.md'));
+ const linkedNote=reviewRulesNote(target,['src/nested/a.mjs'],linkedPkg);
+ assert(!linkedNote.includes('review.md')&&linkedNote.includes('"AGENTS.md"'),linkedNote);
  const fallback="Read the target's applicable AGENTS.md/CLAUDE.md and nested project rules before work.";
  // Nothing to list, and a context that cannot be read (a bad manifest): the old sentence, never a failure.
  const empty=path.join(root,'empty');fs.mkdirSync(empty);

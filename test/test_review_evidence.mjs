@@ -77,6 +77,9 @@ test('findingsPart: from the findings heading; the whole result without it or wi
  // #2247 CodeRabbit: High or Medium in the first cell of a row is kept too; a table of checked points only is still left out.
  for(const text of ['| High | H1 lost update |\n## ASC findings\n- L1','| **Medium** | M1 x |\n## ASC findings\n','|`High`|x|\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
  assert.equal(findingsPart('| Check | ok |\n| Highlight | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
+ // #2247 review M1: a finding labelled only by its id (H1, M2) before the heading keeps the whole result too.
+ for(const text of ['H1 canRead allows missing ids.\n## ASC findings\n- L1 wording\nASC-REVIEW high=1 medium=0 low=1','- H1 lost update: unresolved (a.mjs:3, still)\n## ASC findings\n- M2 x','- **M2 (Medium)**: x\n## ASC findings\n','| H1 | lost update |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
+ for(const text of ['Highlights: ok\n## ASC findings\n','- HTML ok\n## ASC findings\n','- h1 heading ok\n## ASC findings\n','| Point | Result |\n| rounding | ok |\n## ASC findings\n'])assert.equal(findingsPart(text),'## ASC findings\n',text);
 });
 // #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
 test('findingsInventory: ok, missing, invalid and a count that differs from the verdict line',()=>{
@@ -87,6 +90,10 @@ test('findingsInventory: ok, missing, invalid and a count that differs from the 
  assert.deepEqual(findingsInventory(block(two)+'no verdict\n'),{status:'count-mismatch',count:{high:1,medium:0,low:1}});
  assert.deepEqual(findingsInventory(block('[]')+'ASC-REVIEW high=0 medium=0 low=0\n'),{status:'ok',count:{high:0,medium:0,low:0}});
  assert.deepEqual(findingsInventory('x\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'missing',count:null});
+ // #2247 CodeRabbit: an asc-findings example quoted inside an outer fence is not the inventory; the last real one is.
+ const quoted='`````text\n````text\n```asc-findings\n[]\n```\n````\n`````\n';
+ assert.deepEqual(findingsInventory(block('[{"id":"H1","severity":"High"}]')+quoted+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'ok',count:{high:1,medium:0,low:0}});
+ assert.deepEqual(findingsInventory(block('[]')+block('[{"id":"H1","severity":"High"}]')+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'ok',count:{high:1,medium:0,low:0}});
  for(const items of ['{bad','{"id":"H1","severity":"High"}','[{"id":"H1","severity":"Critical"}]','[{"severity":"High"}]','[null]',
   // #2247 review M1: a severity that is not a string (it would pass String(...) as "high") is invalid, never a throw.
   '[{"id":"H1","severity":["High"]}]','[{"id":"H1","severity":1}]','[{"id":"H1","severity":null}]'])

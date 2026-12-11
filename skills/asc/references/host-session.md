@@ -50,7 +50,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 ```
 
 - ASCは前回の`status.json`と`result.txt`を読む。前回が完了していること、結果のhashが一致すること、前回のHEADが今のHEADの祖先であることを確かめる。満たさなければ起動前に止まる。branchを書き換えた場合は、`--previous-review`を付けずに初回のレビューをやり直す。
-- 依頼には、前回の指摘、前回のHEADからの是正差分、範囲の規則が自動で入る。前回の指摘は、`result.txt`の`## ASC findings`の行から後だけを入れる（確認した点の要約・表は入れない）。その行が無い結果は全文を入れる。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
+- 依頼には、前回の指摘、前回のHEADからの是正差分、範囲の規則が自動で入る。前回の指摘は、`result.txt`の`## ASC findings`の行から後だけを入れる（確認した点の要約・表は入れない）。その行が無い結果と、その行より前にHigh・Mediumの指摘の形の行（重要度の語かid（`H1`・`M2`等）で始まる行、どれかのセルがそれで始まる表の行）がある結果は、全文を入れる。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
 - 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
 - 前回のレビューの後に是正のcommitが無い場合（HEADが同じ）、追跡fileに未commitの変更がある場合、前回が最後の再確認でHigh・Mediumが無い場合、再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。
 - 再確認の結果は`## ASC findings`の下に、前回の指摘ごとの「resolved」か「unresolved（file:line、理由）」と、新しい指摘だけを書く。判定行は、unresolvedの前回の指摘をその重要度で数え、新しい指摘を足す。

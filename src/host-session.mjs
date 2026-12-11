@@ -665,8 +665,10 @@ export function remediationNote(state,cli=ascCli()){
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
  const stem=review.round?state.outputDir.replace(/-recheck\d+$/,''):state.outputDir;
- let next=`${stem}-recheck${review.round+1}`;
- for(let n=2;n<100&&(next===state.outputDir||fs.existsSync(next));n++)next=`${stem}-recheck${review.round+1}-${n}`;
+ // The last element is cut so that it stays within 255 bytes with the suffix (#2247 CodeRabbit: ENAMETOOLONG).
+ const fit=suffix=>{const base=[...path.basename(stem)];while(base.length&&Buffer.byteLength(base.join('')+suffix)>255)base.pop();return path.join(path.dirname(stem),base.join('')+suffix);};
+ let next=fit(`-recheck${review.round+1}`);
+ for(let n=2;n<100&&(next===state.outputDir||fs.existsSync(next));n++)next=fit(`-recheck${review.round+1}-${n}`);
  // The printed name must pass sessionOptions' limit of 200 characters, so a long name is cut before the suffix.
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
  while(base.join('').length+suffix.length>200)base.pop();
@@ -741,7 +743,9 @@ export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
  let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
  const relative=path.relative(targetDirectory,skillFile('skills/asc/references/review.md',packageRoot));
- const review=relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&fs.existsSync(path.join(targetDirectory,relative))?relative.split(path.sep).join('/'):null;
+ // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
+ const inside=file=>{try{const real=fs.realpathSync(file),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}};
+ const review=relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&inside(path.join(targetDirectory,relative))?relative.split(path.sep).join('/'):null;
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
  if(!list.length&&!index)return RULES_FALLBACK;
  return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(item=>JSON.stringify(item)).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
@@ -828,7 +832,7 @@ export async function runHostSession(options){
  if(review)state.promptFile=path.resolve(options.promptFile);
  // The launch options the printed re-check command repeats (#2247 review L1): only those that differ from the defaults.
  if(review&&!subagent){
-  const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(options.executable):options.executable):null;
+  const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
