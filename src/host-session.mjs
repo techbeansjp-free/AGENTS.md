@@ -709,7 +709,6 @@ function subagentRoots(parentCwd,location){
  return {required:[parentRoot],optional:[location.cwd,location.targetDirectory,...between]};
 }
 
-/** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
 const RULES_FALLBACK='Read the target\'s applicable AGENTS.md/CLAUDE.md and nested project rules before work.';
 /**
  * #2179 (owner decision 4, 2026-12-11): the rules the Reviewer reads first, named in the instruction. In 10 of 12 bench
@@ -719,6 +718,7 @@ const RULES_FALLBACK='Read the target\'s applicable AGENTS.md/CLAUDE.md and nest
  * rules are not scanned, and an unreadable context (a symlink, a bad manifest) gives the old sentence, never a failure.
  */
 export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
+ if(paths===null)return RULES_FALLBACK;
  let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
  const relative=path.relative(targetDirectory,skillFile('skills/asc/references/review.md',packageRoot));
@@ -728,6 +728,18 @@ export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
  return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(item=>JSON.stringify(item)).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
 }
 
+/**
+ * The reviewed paths (relative to the repository top level, as reviewDiff records them) relative to targetDirectory,
+ * for reviewRulesNote: a subdirectory target keeps only the paths under it (#2247 review M2). null when Git cannot
+ * name the target's prefix, so the old sentence is used.
+ */
+export function targetRelativePaths(targetDirectory,paths){
+ if(!paths.length)return [];
+ let prefix;try{prefix=gitPathOutput(git(targetDirectory,['rev-parse','--show-prefix']));}catch{return null;}
+ return prefix?paths.filter(item=>item.startsWith(prefix)).map(item=>item.slice(prefix.length)).filter(Boolean):paths;
+}
+
+/** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
 export function sessionDisplayName(name){
  const rest=String(name).replace(/^\s*(?:(?:済|自動):\s*)+/u,'').trim();
  if(!rest)throw Error('Session name is empty after removing the 自動: / 済: prefix; pass the name without the prefix');
@@ -773,7 +785,7 @@ export async function runHostSession(options){
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff.
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,diff?.record.coveredPathList??[]))} Do not modify files or use external write tools.`;
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,diff?.record.coveredPathList??[])))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

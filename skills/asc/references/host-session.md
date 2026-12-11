@@ -24,7 +24,7 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
 
 CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設定で付ける。Claude Codeは対象worktreeを起動先にして`--restricted --tools Read,Glob,Grep`等で限り、Codexは実行ごとに生成したpermissions profileで限る。起動先・制限の仕組み、対象HEADの検査、起動前に止まる条件は[Hostごとの起動](host-session-details.md#hostごとの起動)にある。managed設定・managed hookのある環境、Bashが必要なレビュー、対象が主要checkoutそのもの、認証を設定fileに頼る環境では、起動の前にそこを読む。未commit差分もレビュー対象に含める場合は、その内容と検証対象の一致を依頼側で維持する。
 
-Reviewerへの指示には、最初に読む規約のpathを並べる。並べるのは、レビューする差分のpathについて`start --path`と同じproject contextが選んだ規約と、配布パッケージの`review.md`で、どちらも対象worktreeの中のfileだけである（Reviewerは対象worktreeの外を読めない）。project contextが読めない場合や並べるfileが無い場合は、従来どおり該当する規約を自分で探すよう指示する。
+Reviewerへの指示には、最初に読む規約のpathを並べる。並べるのは、レビューする差分のpath（対象がrepositoryの下位directoryなら、その下のpathを対象からの相対にしたもの）について`start --path`と同じproject contextが選んだ規約と、配布パッケージの`review.md`で、どちらも対象worktreeの中のfileだけである（Reviewerは対象worktreeの外を読めない）。project contextが読めない場合や並べるfileが無い場合は、従来どおり該当する規約を自分で探すよう指示する。
 
 Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動前に確認する。必須制限を満たせない場合は未完了。表示名のためにsandboxや承認を解除しない。セッションのjsonl・index・DBを直接編集しない。Claudeのworktree別の保存場所を探したり、Codexの最新セッションを推測して改名したりせず、この実行のIDだけを使う（サブエージェントの完了処理は、Agentツールが返したIDの記録だけを読む）。
 

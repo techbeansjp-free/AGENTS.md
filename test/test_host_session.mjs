@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,remediationNote,reviewRulesNote} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,remediationNote,reviewRulesNote,targetRelativePaths} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -867,6 +867,16 @@ test('review diff of a subdirectory target is rooted at the repository top level
  const part=reviewDiff({targetDirectory,targetHead:head,base,paths:['other/outside.txt']});
  assert(part.text.includes('OUTSIDE_UNTRACKED')&&!part.text.includes('INSIDE_UNTRACKED'),'--diff-path is relative to the top level');
  assert.deepEqual(part.record.coveredPathList,['other/outside.txt']);
+ // #2247 review M2: the rules note uses the paths under the subdirectory target, relative to it; a top-level target keeps them.
+ assert.deepEqual(targetRelativePaths(targetDirectory,whole.record.coveredPathList),['inside.txt']);
+ assert.deepEqual(targetRelativePaths(repo,whole.record.coveredPathList),whole.record.coveredPathList);
+ assert.deepEqual(targetRelativePaths(targetDirectory,[]),[]);
+ fs.mkdirSync(path.join(targetDirectory,'nested'));fs.writeFileSync(path.join(targetDirectory,'nested','AGENTS.md'),'nested rules');
+ const note=reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,['sub/nested/a.mjs','other/b.txt']),root);
+ assert(note.includes('"nested/AGENTS.md"'),note);
+ assert.equal(reviewRulesNote(targetDirectory,null,root),"Read the target's applicable AGENTS.md/CLAUDE.md and nested project rules before work.");
+ // Not a Git directory: null, so the old sentence.
+ const plain=path.join(root,'plain');fs.mkdirSync(plain);assert.equal(targetRelativePaths(plain,['a.mjs']),null);
 });
 test('review diff re-check uses the base commit resolved at preparation when the branch has moved',t=>{
  const root=tempDir('asc-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

@@ -48,7 +48,7 @@ export function findingsInventory(text,verdict=parseVerdict(text)){
  }
  if(block===null)return {status:'missing',count:null};
  let items;try{items=JSON.parse(block);}catch{return {status:'invalid',count:null};}
- if(!Array.isArray(items)||items.some(item=>!item||typeof item!=='object'||Array.isArray(item)||typeof item.id!=='string'||!SEVERITIES.includes(String(item.severity).toLowerCase())))return {status:'invalid',count:null};
+ if(!Array.isArray(items)||items.some(item=>!item||typeof item!=='object'||Array.isArray(item)||typeof item.id!=='string'||typeof item.severity!=='string'||!SEVERITIES.includes(item.severity.toLowerCase())))return {status:'invalid',count:null};
  const count=Object.fromEntries(SEVERITIES.map(key=>[key,items.filter(item=>item.severity.toLowerCase()===key).length]));
  return {status:verdict&&SEVERITIES.every(key=>count[key]===verdict[key])?'ok':'count-mismatch',count};
 }
