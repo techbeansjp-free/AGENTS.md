@@ -13,6 +13,8 @@ import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
+// An empty Docker config directory: the default context and no chosen builder.
+const dockerEnv=t=>{const d=tempDir('asc-docker-config-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {DOCKER_CONFIG:d};};
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
 
 const ASK=[
@@ -87,17 +89,17 @@ test('hook: an asked call gives only the decision; other calls give exactly the 
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
 });
 
-test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags, other hosts and variables still are',()=>{
+test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags, other hosts and variables still are',t=>{
  for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
-  'docker push localhost:5000/app:dev','docker push 127.0.0.1:5000/app','docker push [::1]:5000/app','docker image push localhost:5000/x','docker buildx build -t localhost:5000/x --push .','podman push localhost/app',
+  'docker push localhost:5000/app:dev','docker push 127.0.0.1:5000/app','docker push [::1]:5000/app','docker image push localhost:5000/x','docker buildx build -t localhost:5000/x --push .',
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
-  'podman push localhost/app localhost:5000/app','sh -c "docker push localhost:5000/app"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x'])
-  assert.equal(decide(c),null,c);
+  'sh -c "docker push localhost:5000/app"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x'])
+  assert.equal(decide(c,CWD,dockerEnv(t)),null,c);
  for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
   'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
   'npm publish --registry https://registry.npmjs.org/','kubectl --server https://10.0.0.1:6443 apply -f x','gh run rerun 123','terraform apply',
   // #2186 review: the destination of the operation, not another option, decides (H1, H2, M1, M2).
-  'podman push localhost/app docker://ghcr.io/o/app','podman push localhost/app quay.io/me/app','podman image push localhost:5000/x quay.io/me/x',
+  'podman push localhost/app','podman push localhost/app localhost:5000/app','podman push localhost/app docker://ghcr.io/o/app','podman push localhost/app quay.io/me/app','podman image push localhost:5000/x quay.io/me/x',
   'npm --registry=http://localhost:4873 exec -- terraform apply','pnpm dlx wrangler deploy',
   'npm publish --registry http://localhost:4873','pnpm publish --registry=http://[::1]:4873/','helm push chart.tgz oci://ghcr.io/o/charts --kube-apiserver https://127.0.0.1:6443',
   'docker buildx build --push -t localhost:5000/x --cache-to type=registry,ref=ghcr.io/o/x:cache .','docker buildx build -t localhost:5000/x --output=type=image,name=ghcr.io/o/x,push=true .',
@@ -108,13 +110,29 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'export DOCKER_CONTEXT=prod && docker push localhost:5000/app','podman --remote push localhost/app','podman --connection=prod push localhost/app','docker buildx build --builder=remote -t localhost:5000/x --push .',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
-  assert.equal(decide(c)?.decision,'ask',c);
+  assert.equal(decide(c,CWD,dockerEnv(t))?.decision,'ask',c);
  // npm exec without a listed operation inside stays unasked.
  for(const c of ['npm exec --registry http://localhost:4873 -- eslint .','pnpm dlx --package create-vite create-vite app','npm --registry http://localhost:4873 install'])assert.equal(decide(c),null,c);
 });
 
-test('#2186 R5: a remote daemon named in the hook environment (DOCKER_HOST and the like) keeps a loopback push asked',()=>{
- assert.equal(decide('docker push localhost:5000/app',CWD,{DOCKER_HOST:'ssh://prod'})?.decision,'ask');
- assert.equal(decide('docker push localhost:5000/app',CWD,{DOCKER_HOST:''}),null);
- assert.equal(decide('docker push localhost:5000/app',CWD,{}),null);
+test('#2186 R5: a remote daemon in the hook environment or chosen by docker context use / buildx use keeps a loopback push asked',t=>{
+ const env=dockerEnv(t);
+ assert.equal(decide('docker push localhost:5000/app',CWD,{...env,DOCKER_HOST:'ssh://prod'})?.decision,'ask');
+ assert.equal(decide('docker push localhost:5000/app',CWD,{...env,DOCKER_HOST:''}),null);
+ assert.equal(decide('docker push localhost:5000/app',CWD,env),null);
+ // No Docker config directory to read (no DOCKER_CONFIG, no HOME): not known to be the default daemon.
+ assert.equal(decide('docker push localhost:5000/app',CWD,{})?.decision,'ask');
+ const dir=env.DOCKER_CONFIG;
+ fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify({currentContext:'default'}));
+ assert.equal(decide('docker push localhost:5000/app',CWD,env),null);
+ fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify({currentContext:'prod'}));
+ assert.equal(decide('docker push localhost:5000/app',CWD,env)?.decision,'ask');
+ fs.writeFileSync(path.join(dir,'config.json'),'{broken');
+ assert.equal(decide('docker push localhost:5000/app',CWD,env)?.decision,'ask');
+ fs.rmSync(path.join(dir,'config.json'));
+ fs.mkdirSync(path.join(dir,'buildx'));fs.writeFileSync(path.join(dir,'buildx','current'),'{}');
+ assert.equal(decide('docker buildx build -t localhost:5000/x --push .',CWD,env)?.decision,'ask');
+ // HOME without DOCKER_CONFIG reads $HOME/.docker.
+ const home=tempDir('asc-docker-home-');t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ assert.equal(decide('docker push localhost:5000/app',CWD,{HOME:home}),null);
 });

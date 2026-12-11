@@ -79,16 +79,29 @@ const loopbackImage=v=>typeof v==='string'&&/^(?:localhost|127\.0\.0\.1|\[::1\])
 // in the hook's environment) pushes from that machine: its localhost is not this machine's, so nothing is excluded.
 const REMOTE_DAEMON_OPTION=/^(?:-H|--host|--context|-c|--remote|-r|--url|--connection|--builder)(?:=|$)|^-[Hc]./;
 const REMOTE_DAEMON_VAR=/\b(?:DOCKER_HOST|DOCKER_CONTEXT|CONTAINER_HOST|CONTAINER_CONNECTION|BUILDX_BUILDER)\b/;
+// The context chosen by `docker context use` (config.json currentContext) and the builder chosen by `docker buildx use`
+// (buildx/current) live in the Docker config directory, not in the command: only the default context and no chosen builder
+// count as this machine. A config that cannot be located or read is not the default (fail-closed).
+function dockerDefaultDaemon(env){
+ const dir=env.DOCKER_CONFIG||(env.HOME?path.join(env.HOME,'.docker'):null);
+ if(!dir)return false;
+ if(fs.existsSync(path.join(dir,'buildx','current')))return false;
+ const file=path.join(dir,'config.json');
+ if(!fs.existsSync(file))return true;
+ try{const c=JSON.parse(fs.readFileSync(file,'utf8'));return !c?.currentContext||c.currentContext==='default';}catch{return false;}
+}
 function loopbackOperation(n,rest,ctx={}){
  const pos=positionals(rest);
- if((n==='docker'||n==='podman')&&(rest.some(v=>REMOTE_DAEMON_OPTION.test(v))||REMOTE_DAEMON_VAR.test(ctx.text??'')||Object.keys(ctx.env??{}).some(k=>REMOTE_DAEMON_VAR.test(k)&&ctx.env[k])))return false;
+ // podman is not excluded: its default connection (podman system connection, a podman machine) is another daemon.
+ if(n==='podman')return false;
+ if(n==='docker'&&(rest.some(v=>REMOTE_DAEMON_OPTION.test(v))||REMOTE_DAEMON_VAR.test(ctx.text??'')||Object.keys(ctx.env??{}).some(k=>REMOTE_DAEMON_VAR.test(k)&&ctx.env[k])||!dockerDefaultDaemon(ctx.env??{})))return false;
  if(n==='aws')return allLoopback(optionValues(rest,'--endpoint-url'));
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
  if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));
  if(n==='helm')return pos.some(v=>/^(?:install|upgrade|uninstall|delete|rollback)$/.test(v))&&!pos.includes('push')&&allLoopback(optionValues(rest,'--kube-apiserver'));
  if(n==='docker'||n==='podman'){
-  // push SOURCE [DESTINATION] (podman): every positional after push; buildx --push: every tag, and no other output or cache export.
+  // push <image>: every positional after push; buildx --push: every tag, and no other output or cache export.
   if(pos[0]==='push'||pos[0]==='image'&&pos[1]==='push')return allLoopback(pos.slice(pos[0]==='push'?1:2),loopbackImage);
   if(rest.some(v=>/^(?:--output|--cache-to)(?:=|$)|^-o/.test(v))||joined('t')||joined('o'))return false;
   return allLoopback(optionValues(rest,'--tag','-t'),loopbackImage);
