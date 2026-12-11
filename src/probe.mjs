@@ -1,7 +1,7 @@
 /** Machine check that a review finding is resolved, with the project's own tests (shadow: recorded, never a verdict).
  * `probe pre` runs one new, uncommitted test at the unfixed HEAD and records that it fails on an assertion (not an error),
  * with the hash of the test's patch and the environment. `probe post` runs every recorded test at the fixed HEAD and checks
- * that the committed test file still holds the file pre ran (lines appended after it only). Only the project's declared testCommand runs
+ * that the committed test file is the file pre ran (or a later recorded pre's file that appends to it). Only the project's declared testCommand runs
  * (.agent-skill-chain/light-path.json at HEAD, or the package.json script it names); probe adds only selection and reporter
  * options. Supported: node:test (TAP), jest and vitest (JSON), pytest (JUnit XML). Anything else, or a result that is not
  * one of pass / assertion failure (pre), goes to the AI re-check: probe never closes it.
@@ -295,12 +295,19 @@ export function addedHunks(patch){
  return hunks;
 }
 
-/** The committed test file against the file at pre: exact, contained (the whole pre file unchanged, with whole lines
- * appended after it: a later round's test in the same file), or changed. A line changed anywhere (an import, a shared
- * helper, the recorded test) or inserted before its end is changed: the test would no longer be the one pre ran. */
-export function testFileMatch(buf,{fileSha256,fileBytes}){
- if(sha256(buf)===fileSha256)return 'exact';
+/** A test file's bytes as compared: CRLF as LF, so a checkout that converts line ends matches its blob. */
+export const fileBytesOf=buf=>Buffer.from(Buffer.from(buf).toString('latin1').replace(/\r\n/g,'\n'),'latin1');
+
+/** The committed test file against the file at pre: exact, contained, or changed. contained: the file is exactly the
+ * file of another recorded pre (a later test in the same file, in this round or a later one passed to post), and that
+ * file is this pre file with whole lines appended. Any other change, an appended one included (a rebinding at the end
+ * of a pytest module, a hoisted jest.mock), is changed: the test would no longer be the one pre ran. */
+export function testFileMatch(buf,{fileSha256,fileBytes},peers=[]){
+ buf=fileBytesOf(buf);
+ const hash=sha256(buf);
+ if(hash===fileSha256)return 'exact';
  if(!(Number.isInteger(fileBytes)&&fileBytes>0&&buf.length>fileBytes))return 'changed';
+ if(!peers.some(p=>p?.fileSha256===hash))return 'changed';
  if(sha256(buf.subarray(0,fileBytes))!==fileSha256)return 'changed';
  return buf[fileBytes-1]===0x0a||buf[fileBytes]===0x0a?'contained':'changed';
 }
@@ -399,7 +406,7 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
     if(r.unsupported)entry.reason=r.unsupported;
     else{
      entry.runner={kind:r.kind,version:runnerVersion(worktree,r.kind,command.argv)};
-     entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fs.readFileSync(abs)),fileBytes:fs.statSync(abs).size,addedHunks:hunks,runs:r.runs,outcome:r.outcome};
+     entry.pre={head,at:new Date().toISOString(),tracked,patchSha256:sha256(patch),addedSha256:sha256(JSON.stringify(hunks)),fileSha256:sha256(fileBytesOf(fs.readFileSync(abs))),fileBytes:fileBytesOf(fs.readFileSync(abs)).length,addedHunks:hunks,runs:r.runs,outcome:r.outcome};
      entry.status=r.outcome==='assertion-failure'?'pre-recorded':'not-machine';
      if(r.outcome!=='assertion-failure')entry.reason=r.outcome==='pass'?'the test passes before the fix: it does not reproduce the finding':`pre outcome is ${r.outcome}, not an assertion failure`;
     }
@@ -425,8 +432,10 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
  const command=declaredCommand(worktree,'HEAD'),summary=[],files=[];
  // post runs the fix that HEAD holds: with an uncommitted or untracked file the run would test the working tree instead.
  const unclean=changed.length?`the worktree differs from HEAD (${changed.slice(0,5).map(c=>c.path).join(', ')}${changed.length>5?', ...':''}): commit the fix and the test, then run post again`:null;
- for(const dir of dirs){
-  const file=path.join(dir,CLOSURES_FILE),data=readClosures(file);
+ const loaded=dirs.map(dir=>{const file=path.join(dir,CLOSURES_FILE);return {file,data:readClosures(file)};});
+ // The pre files of every record passed: the states of a shared test file that a later pre ran.
+ const peers=loaded.flatMap(l=>l.data?.entries??[]).filter(e=>e.pre);
+ for(const {file,data} of loaded){
   if(!data){summary.push({file,reason:'no closures.json (run probe pre first)'});continue;}
   files.push(file);
   for(const e of data.entries){
@@ -440,7 +449,7 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
    else if(command.configSha256!==e.command?.configSha256)reason='the declared test command changed since pre: run pre again';
    if(blob.error||blob.status!==0)post.testMatch='missing';
    else if(dirty.has(e.test.file))post.testMatch='uncommitted';
-   else post.testMatch=testFileMatch(blob.stdout,e.pre);
+   else post.testMatch=testFileMatch(blob.stdout,e.pre,peers.filter(p=>p!==e&&p.test.file===e.test.file).map(p=>p.pre));
    if(!reason&&!['exact','contained'].includes(post.testMatch))reason=post.testMatch==='changed'?'the committed test does not hold the patch recorded by pre: run pre again (withdrawing a past test needs the decision-maker\'s record)':`the test is ${post.testMatch} at HEAD`;
    if(!reason){
     const r=await runSelected(worktree,command,e.test,{timeoutMs});

@@ -165,13 +165,15 @@ test('runner detection: only node --test, jest, vitest and pytest; selection and
  assert.throws(()=>parseSelector('../a.mjs::x'),/relative path/);
 });
 
-test('test file at post: only whole lines appended after the pre file keep it; any other change does not',()=>{
+test('test file at post: only a later recorded pre file appending whole lines keeps it; any other change does not',()=>{
  const patch='diff --git a/t.mjs b/t.mjs\n--- a/t.mjs\n+++ b/t.mjs\n@@ -1,1 +1,4 @@\n x\n+test(\'a\',()=>{\n+ assert.equal(f(),1);\n+});\n';
  assert.deepEqual(addedHunks(patch),[["test('a',()=>{",' assert.equal(f(),1);','});']]);
  const pre="import {f} from './lib.mjs';\ntest('a',()=>{\n assert.equal(f(),1);\n});\n",rec=b=>({fileSha256:createHash('sha256').update(b).digest('hex'),fileBytes:Buffer.byteLength(b)});
- const m=(text,from=pre)=>testFileMatch(Buffer.from(text),rec(from));
+ const m=(text,from=pre)=>testFileMatch(Buffer.from(text),rec(from),[rec(text)]);
  assert.equal(m(pre),'exact');
- assert.equal(m(pre+"test('b',()=>{});\n"),'contained','a later test appended');
+ assert.equal(m(pre.replace(/\n/g,'\r\n')),'exact','CRLF in the checkout is the LF blob');
+ assert.equal(m(pre+"test('b',()=>{});\n"),'contained','a later test appended, recorded by its own pre');
+ assert.equal(testFileMatch(Buffer.from(pre+'f=()=>1;\n'),rec(pre)),'changed','an appended line no pre recorded');
  assert.equal(m(pre.replace("import {f} from './lib.mjs';",'const f=()=>1;')),'changed','an existing line (the import) rewritten');
  assert.equal(m('const f=()=>1;\n'+pre),'changed','a line inserted before the pre file');
  assert.equal(m(pre.replace(' assert.equal(f(),1);',' return;\n assert.equal(f(),1);')),'changed','a line inserted into the recorded test');
@@ -179,6 +181,7 @@ test('test file at post: only whole lines appended after the pre file keep it; a
  // A pre file without a final newline: text glued onto its last line is a change, a new line is not.
  const open=pre.slice(0,-1);
  assert.equal(m(open+' && false',open),'changed');assert.equal(m(open+"\ntest('b',()=>{});",open),'contained');
+ assert.equal(testFileMatch(Buffer.from(pre+'x\n'),rec(pre),[rec(pre+'y\n')]),'changed','another pre file is not this one');
  assert.equal(testFileMatch(Buffer.from(pre+'x\n'),{fileSha256:rec(pre).fileSha256}),'changed','a record without its size is never contained');
 });
 
@@ -346,14 +349,21 @@ test('node:test: shared test file, a later round appending to it, an edited test
  write(dir,'lib.mjs','export const f=(x=0)=>x?x+1:1;export const g=()=>2;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix 2');
  post=await probePost(dir,{outputs:[out,round2]});
  assert.deepEqual(post.findings.map(f=>[f.finding,f.closed]),[['M1',true],['M2',true],['L1',true]]);
- // Editing a recorded assertion is not the recorded test any more; a regression fails post.
+ // A regression fails post.
+ write(dir,'lib.mjs','export const f=()=>5;export const g=()=>2;\n');git(dir,'add','-A');git(dir,'commit','-qm','regress');
+ post=await probePost(dir,{outputs:[out,round2]});
+ let by=Object.fromEntries(post.findings.map(f=>[f.finding,f]));
+ assert.equal(by.M1.testMatch,'contained');assert.equal(by.M1.outcome,'assertion-failure');assert.equal(by.M1.closed,false);assert.equal(by.M1.route,'ai-recheck');
+ // Only round 1's records passed: round 2's appended test is a change no pre passed here recorded.
+ assert.equal((await probePost(dir,{outputs:[out]})).findings[0].testMatch,'changed');
+ // Editing a recorded assertion is not the recorded test any more.
  const text=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8');
- write(dir,'test/f.test.mjs',text.replace('assert.equal(g(),2);','assert.equal(g(),0);'));write(dir,'lib.mjs','export const f=()=>5;export const g=()=>0;\n');
+ write(dir,'test/f.test.mjs',text.replace('assert.equal(g(),2);','assert.equal(g(),0);'));write(dir,'lib.mjs','export const f=(x=0)=>x?x+1:1;export const g=()=>0;\n');
  git(dir,'add','-A');git(dir,'commit','-qm','edit');
  post=await probePost(dir,{outputs:[out,round2]});
- const by=Object.fromEntries(post.findings.map(f=>[f.finding,f]));
+ by=Object.fromEntries(post.findings.map(f=>[f.finding,f]));
  assert.equal(by.M2.testMatch,'changed');assert.equal(by.M2.closed,false);assert.match(by.M2.reason,/does not hold the patch/);
- assert.equal(by.M1.outcome,'assertion-failure');assert.equal(by.M1.closed,false);assert.equal(by.M1.route,'ai-recheck');
+ assert.equal(by.M1.testMatch,'changed');assert.equal(by.M1.closed,false);
  // An uncommitted test at post is not the committed test.
  fs.appendFileSync(path.join(dir,'test/f.test.mjs'),'\n');
  assert.equal((await probePost(dir,{outputs:[round2]})).findings[0].testMatch,'uncommitted');
@@ -437,7 +447,11 @@ test('an existing line of a shared test file rewritten in the fix commit is not 
  // The shortcut: the import replaced by a stub, lib.mjs left unfixed.
  const text=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8');
  write(dir,'test/f.test.mjs',text.replace("import {f,g} from '../lib.mjs';",'const f=()=>1;'));git(dir,'add','-A');git(dir,'commit','-qm','stub');
- const post=await probePost(dir,{outputs:[out]});
+ let post=await probePost(dir,{outputs:[out]});
+ assert.deepEqual([post.findings[0].testMatch,post.findings[0].closed],['changed',false]);
+ // The same shortcut appended at the end (a stub registered after the test; node:test runs tests after the module loads).
+ write(dir,'test/f.test.mjs',text+'globalThis.__stub=1;\n');git(dir,'add','-A');git(dir,'commit','-qm','append');
+ post=await probePost(dir,{outputs:[out]});
  assert.deepEqual([post.findings[0].testMatch,post.findings[0].closed],['changed',false]);
  await assert.rejects(probePost(path.join(dir,'test'),{outputs:[out]}),/root of a worktree/);
 });
