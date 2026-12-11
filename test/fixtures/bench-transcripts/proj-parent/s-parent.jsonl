@@ -13,3 +13,4 @@
 {"type":"assistant","sessionId":"s-parent","message":{"id":"m5","role":"assistant","content":[{"type":"tool_use","id":"tu6","name":"Agent","input":{"prompt":"review"}}]}}
 not json
 {"type":"assistant","sessionId":"s-parent","message":{"id":"m6","role":"assistant","content":[{"type":"text","text":"done"}]}}
+{"type":"system","sessionId":"s-parent","content":"出力をfileへ保存: @@CONFIG@@/projects/@@ROOTDASH@@-repo/s-parent/tool-results/x.txt"}

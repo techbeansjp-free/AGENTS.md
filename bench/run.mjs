@@ -283,9 +283,21 @@ function judge(root, task, id, repo) {
 // idは作業領域の中のdirectory名（Quickは課題名、Standardは<課題>-<回>）。runはStandardの回（1から）で、Quickでは付けない。
 function isUserTmp(root) { try { return !!state.userTmp && fs.realpathSync(root) === state.userTmp; } catch { return false; } }
 
+// 設定directoryを消す前に、親・子sessionのtranscriptを試行の結果dirへ写す（#2258。--no-transcriptsで無効）。tokenは[REDACTED-TOKEN]へ置き換える。
+// 写せなくても試行は測れているので、harnessErrorにせずtranscriptsに記録する。試行の例外の経路でも（設定directoryが残っていれば）写す。
+function keepTranscripts(r, root, id, configDir, o, masks) {
+  if (!configDir || o.noTranscripts || r.transcripts || !fs.existsSync(configDir)) return;
+  try {
+    const t = saveTranscripts(configDir, path.join(root, id, 'transcripts'), {masks, tokens: tokenValues(process.env)});
+    r.transcripts = {dir: `<root>/${id}/transcripts`, files: t.files.length, tokenReplaced: t.tokenReplaced, tokenResidual: t.tokenResidual, errors: t.errors};
+  } catch (e) {
+    r.transcripts = {dir: null, files: 0, tokenReplaced: 0, tokenResidual: 0, errors: [`transcriptを写せない: ${e.code ?? 'error'}`]};
+  }
+}
+
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
-  let ledgerDir = null, credFile = null;
+  let ledgerDir = null, credFile = null, configDir = null;
   const tmpBefore = snapshotTmp(state.tmpRoots);
   try {
     const dir = path.join(root, id);
@@ -295,7 +307,8 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     if (!o.skipClaude) {
       // 試行ごとの一時directory（TMPDIR・TMP・TEMP）と、試行の中で起動したclaudeを記録するshim・記録先。
       // --isolated-configでは、試行ごとに新しい空の設定directory（CLAUDE_CONFIG_DIR）を渡し、試行の後に消す（再利用しない）。
-      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin'), configDir = o.isolatedConfig ? path.join(dir, 'config') : null;
+      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin');
+      configDir = o.isolatedConfig ? path.join(dir, 'config') : null;
       ledgerDir = path.join(dir, 'claude-ledger');
       for (const d of [tmpDir, shimDir, ledgerDir, configDir].filter(Boolean)) fs.mkdirSync(d);
       state.ledgers.set(ledgerDir, masks);
@@ -319,12 +332,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
       if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
       release(tmpDir);
-      // 設定directoryを消す前に、親・子sessionのtranscriptを試行の結果dirへ写す（#2258。--no-transcriptsで無効）。tokenは[REDACTED-TOKEN]へ置き換える。
-      // 写せなくても試行は測れているので、harnessErrorにせずtranscriptsに記録する。
-      if (configDir && !o.noTranscripts) {
-        try { const t = saveTranscripts(configDir, path.join(dir, 'transcripts'), {masks, tokens: tokenValues(process.env)}); r.transcripts = {dir: `<root>/${id}/transcripts`, files: t.files.length, tokenReplaced: t.tokenReplaced, tokenResidual: t.tokenResidual, errors: t.errors}; }
-        catch (e) { r.transcripts = {dir: null, files: 0, errors: [`transcriptを写せない: ${e.code ?? 'error'}`]}; }
-      }
+      keepTranscripts(r, root, id, configDir, o, masks);
       if (configDir) release(configDir);
     }
   } catch (e) {
@@ -332,6 +340,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     r.harnessError = [r.harnessError, String(e?.message ?? e).slice(0, 500)].filter(Boolean).join('; ');
   } finally {
     if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
+    keepTranscripts(r, root, id, configDir, o, masks);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。

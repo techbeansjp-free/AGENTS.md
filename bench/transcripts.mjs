@@ -31,31 +31,49 @@ function listFiles(dir, pred, rel = '') {
   return out;
 }
 
-// configDir/projects/の配下のjsonlをdestDirへ写す。projectのdirectory名（cwdの絶対pathを-でつないだ名前。pathの伏せ字が効かない）は落とし、
-// <session>.jsonl・<session>/subagents/agent-<id>.jsonlの形で置く。tokenは先に[REDACTED-TOKEN]へ置き換え（置換数を数える）、次にmasks（作業領域・$HOME等）を伏せる。
-// 書いた後に読み直し、tokenが残ったfileは消して失敗として返す（内容はエラー文へ入れない）。
+// 伏せる秘密の形：生の値とJSONの文字列の中の形（"・\\・制御文字のescape）。長いものから置き換える（一方が他方の一部でも残さない）。
+export function secretForms(tokens) {
+  return [...new Set(tokens.filter(Boolean).flatMap(v => [String(v), JSON.stringify(String(v)).slice(1, -1)]))].sort((x, y) => y.length - x.length);
+}
+
+// pathの伏せ字に、Claude Codeのprojectのdirectory名の形（英数字以外を-にした形。jsonlの中のtool-results等のpathに出る）を足す。
+export function withDashForms(masks) {
+  const dash = masks.filter(([v]) => typeof v === 'string' && v.startsWith('/') && v.length > 1).map(([v, t]) => [v.replace(/[^A-Za-z0-9]/g, '-'), t]);
+  return [...masks, ...dash];
+}
+
+// configDir/projects/の配下のjsonlをdestDirへ写す。projectのdirectory名（cwdの絶対pathを-でつないだ名前）は落とし、
+// <session>.jsonl・<session>/subagents/agent-<id>.jsonlの形で置く。projects/自体とその配下のsymlinkは辿らない。
+// tokenは先に[REDACTED-TOKEN]へ置き換え（置換数を数える）、次にmasks（作業領域・$HOME等と、その-の形）を伏せる。
+// 書いた後に読み直し、tokenが残ったfileは消して失敗として返す（内容はエラー文へ入れない）。途中で失敗しても、写したfileは返す。
 export function saveTranscripts(configDir, destDir, {masks = [], tokens = []} = {}) {
   const src = path.join(configDir, 'projects');
   const res = {dir: destDir, files: [], tokenReplaced: 0, tokenResidual: 0, errors: []};
-  if (!fs.existsSync(src)) return res;
-  const secrets = tokens.filter(Boolean);
-  for (const rel of listFiles(src, n => n.endsWith('.jsonl'))) {
+  let st;
+  try { st = fs.lstatSync(src); } catch { return res; }
+  if (!st.isDirectory()) { res.errors.push('projectsがdirectoryでない（symlink等）ので写さない'); return res; }
+  const secrets = secretForms(tokens), pathMasks = withDashForms(masks);
+  let rels = [];
+  try { rels = listFiles(src, n => n.endsWith('.jsonl')); } catch (e) { res.errors.push(`transcriptの一覧を読めない（${e.code ?? 'error'}）`); }
+  for (const rel of rels) {
     const parts = rel.split(path.sep);
     const name = parts.slice(1).join('/');
     if (!name) continue;
     const to = path.join(destDir, ...parts.slice(1));
-    if (res.files.includes(name)) { res.errors.push(`同じ名前のtranscriptが複数ある: ${maskText(name, masks)}`); continue; }
+    const shown = maskText(name, pathMasks);
+    if (res.files.includes(name)) { res.errors.push(`同じ名前のtranscriptが複数ある: ${shown}`); continue; }
     try {
       let text = fs.readFileSync(path.join(src, rel), 'utf8');
       for (const v of secrets) { res.tokenReplaced += count(text, v); text = text.split(v).join(REDACTED_TOKEN); }
-      text = maskText(text, masks);
+      text = maskText(text, pathMasks);
       fs.mkdirSync(path.dirname(to), {recursive: true});
       fs.writeFileSync(to, text, {mode: 0o600});
-      const left = secrets.reduce((n, v) => n + count(fs.readFileSync(to, 'utf8'), v), 0);
-      if (left) { res.tokenResidual += left; fs.unlinkSync(to); res.errors.push(`tokenが残ったので消した: ${maskText(name, masks)}`); continue; }
+      const saved = fs.readFileSync(to, 'utf8');
+      const left = secrets.reduce((n, v) => n + count(saved, v), 0);
+      if (left) { res.tokenResidual += left; fs.unlinkSync(to); res.errors.push(`tokenが残ったので消した: ${shown}`); continue; }
       res.files.push(name);
     } catch (e) {
-      res.errors.push(`写せない: ${maskText(name, masks)}（${e.code ?? 'error'}）`);
+      res.errors.push(`写せない: ${shown}（${e.code ?? 'error'}）`);
       try { if (fs.existsSync(to)) fs.unlinkSync(to); } catch { /* 消せなければ残る（tokenは置換済みの内容だけを書く） */ }
     }
   }
@@ -66,14 +84,21 @@ const byteLength = c => (typeof c === 'string' ? Buffer.byteLength(c)
   : Array.isArray(c) ? c.reduce((n, b) => n + (b?.type === 'text' ? Buffer.byteLength(String(b.text ?? '')) : b?.type === 'image' ? Buffer.byteLength(String(b.source?.data ?? '')) : 0), 0) : 0);
 
 // Bashのcommandの中のASCのCLI（asc-v05.mjs）の起動から、subcommand名を取る。commandを区切り（; & | 改行 $( ` 括弧）で分け、
-// 各部分の先頭（環境変数の代入の後）がnode（optionを含む）でasc-v05.mjsを起動するもの・asc-v05.mjsを直接実行するものだけを数える。
-// grep等の引数に名前が出るだけのものは数えない。
+// 各部分の先頭（env・環境変数の代入・timeout <秒>・sh -c の引用の後）がnode（optionを含む）でasc-v05.mjsを起動するもの・asc-v05.mjsを直接実行するものだけを数える。
+// grep等の引数に名前が出るだけのもの、heredocの本文は数えない。pathを変数で渡した起動（node "$ASC" start）と、複数行の引用の中の行は区別できない。
 const ASC_PATH = String.raw`(?:"[^"]*asc-v05\.mjs"|'[^']*asc-v05\.mjs'|\S*asc-v05\.mjs)`;
 const ASC_RUN = new RegExp(String.raw`^(?:(?:\S*\/)?node(?:\s+-\S+)*\s+)?${ASC_PATH}\s+([a-z][\w-]*)`);
 export function ascSubcommands(command) {
   const out = [];
-  for (const seg of String(command).split(/[;&|\n(`]|\$\(/)) {
-    const m = ASC_RUN.exec(seg.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(/^(?:exec|time|command)\s+/, ''));
+  const body = String(command).replace(/<<-?\s*(["']?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g, '');
+  for (const seg of body.split(/[;&|\n(`]|\$\(/)) {
+    let x = seg.trim(), prev = null;
+    while (x !== prev) {
+      prev = x;
+      x = x.replace(/^env(?:\s+-\S+)*\s+/, '').replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(/^(?:exec|time|command|nohup)\s+/, '')
+        .replace(/^timeout(?:\s+-\S+)*\s+\S+\s+/, '').replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+["']?/, '');
+    }
+    const m = ASC_RUN.exec(x);
     if (m) out.push(m[1]);
   }
   return out;
@@ -92,10 +117,12 @@ export function summarizeTranscript(text) {
     const c = e?.message?.content;
     if (e?.type === 'assistant' && e.message?.id) turns.add(e.message.id);
     if (!Array.isArray(c)) continue;
+    const nResults = c.filter(b => b?.type === 'tool_result').length;
     for (const b of c) {
       if (b?.type === 'tool_use' && b.id && !uses.has(b.id)) uses.set(b.id, {name: String(b.name ?? ''), input: b.input ?? {}});
       if (b?.type === 'tool_result' && b.tool_use_id && !results.has(b.tool_use_id)) {
-        const fc = e.toolUseResult?.file?.content;
+        // toolUseResultは行に1つなので、tool_resultが1つの行だけでfileの量に使う。
+        const fc = nResults === 1 ? e.toolUseResult?.file?.content : undefined;
         results.set(b.tool_use_id, {bytes: byteLength(b.content), fileBytes: typeof fc === 'string' ? Buffer.byteLength(fc) : null});
       }
     }

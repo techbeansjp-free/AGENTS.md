@@ -66,9 +66,9 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 ### 隔離試行のtranscript（#2258）
 
-`--isolated-config`では、設定directoryを消す前に、その`projects/`の配下のtranscript（jsonl。親のsession・試行の中で起動した子session・サブエージェントの`<session>/subagents/agent-<id>.jsonl`）を`<試行>/transcripts/`へ写す（既定で有効。`--no-transcripts`で無効。`--isolated-config`なしでは指定できない）。projectのdirectory名（cwdの絶対pathを`-`でつないだ名前）は落とす。認証token（`CLAUDE_CODE_OAUTH_TOKEN`と、名前にKEY・TOKEN・SECRET・PASSWORDを含む渡した環境変数の値）は`[REDACTED-TOKEN]`へ置き換え、作業領域・`$HOME`のpathはtraceと同じく伏せる。書いた後に読み直してtokenが残ればそのfileを消す。結果の`trials[].transcripts`に、写したfile数・tokenの置換数（`tokenReplaced`）・書いた後に残った数（`tokenResidual`、0であること）・写せなかった理由を記録する（写せなくても試行の合否・測定には影響しない）。tokenの値は表示しない。
+`--isolated-config`では、設定directoryを消す前に、その`projects/`の配下のtranscript（jsonl。親のsession・試行の中で起動した子session・サブエージェントの`<session>/subagents/agent-<id>.jsonl`）を`<試行>/transcripts/`へ写す（既定で有効。`--no-transcripts`で無効。`--isolated-config`なしでは指定できない）。projectのdirectory名（cwdの絶対pathを`-`でつないだ名前）は落とし、`projects/`自体とその配下のsymlinkは辿らない。試行が例外で終わっても、設定directoryが残っていれば写す。認証token（`CLAUDE_CODE_OAUTH_TOKEN`と、名前にKEY・TOKEN・SECRET・PASSWORDを含む渡した環境変数の値。JSONの文字列の中のescapeの形も、長い順に）は`[REDACTED-TOKEN]`へ置き換え、作業領域・`$HOME`のpathはtraceと同じく伏せる（transcriptでは、jsonlの中のpathに出るprojectのdirectory名の形（`-`でつないだ形）も伏せる。traceと子sessionの記録は従来のまま）。書いた後に読み直してtokenが残ればそのfileを消す。結果の`trials[].transcripts`に、写したfile数・tokenの置換数（`tokenReplaced`）・書いた後に残った数（`tokenResidual`、0であること）・写せなかった理由を記録する（写せなくても試行の合否・測定には影響しない）。tokenの値は表示しない。
 
-集計は`node bench/transcripts.mjs <作業領域>/<試行>/transcripts [--json]`で、sessionごと（fileごと）に、往復（assistantのmessage数）、tool呼出しの名前ごとの回数、Readの対象pathと量（`bytes`はモデルへ返した内容、`fileBytes`はfileの内容。記録に無ければ`-`）、Glob・Grepの回数、BashからのASCのCLI（`asc-v05.mjs`のsubcommand。`grep asc-v05.mjs`のように名前が出るだけのものは数えない）を出す。
+集計は`node bench/transcripts.mjs <作業領域>/<試行>/transcripts [--json]`で、sessionごと（fileごと）に、往復（assistantのmessage数）、tool呼出しの名前ごとの回数、Readの対象pathと量（`bytes`はモデルへ返した内容、`fileBytes`はfileの内容。記録に無ければ`-`）、Glob・Grepの回数、BashからのASCのCLI（`asc-v05.mjs`のsubcommand。`env`・`timeout`・`sh -c`の後の起動も数え、`grep asc-v05.mjs`のように名前が出るだけのものとheredocの本文は数えない。pathを変数で渡した起動と、複数行の引用の中の行は区別できない）を出す。
 
 ## 基準値と比較
 
