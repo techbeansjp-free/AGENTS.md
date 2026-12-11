@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {parseTap,parseJestJson,parseJunit,selectOutcome,runnerInvocation,declaredCommand,addedHunks,holdsHunks,parseSelector,reviewCatalog,probePre,probePost} from '../src/probe.mjs';
+import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvocation,declaredCommand,addedHunks,holdsHunks,parseSelector,reviewCatalog,probePre,probePost} from '../src/probe.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const W='/w';
@@ -141,6 +141,7 @@ test('reports: assertion failure, error, pass, timeout and skip are told apart f
  const junit=parseJunit(JUNIT);
  assert.deepEqual(['test_assert_fails','test_throws','test_passes','test_fixture_error','TestK::test_m','test_skip','test_nothing','test_invariant'].map(n=>o('pytest',junit,'test_a.py',n)),['assertion-failure','error','pass','error','assertion-failure','skipped','not-found','unclassifiable']);
  assert.equal(o('pytest',junit,'test_b.py','test_x'),'error','a collection failure (the import fails) is an error');
+ assert.equal(stackOrigin('x (node:internal/process/task_queues:95:5)\n    at y (file:///w/a.test.mjs:2:1)'),'/w/a.test.mjs','node: frames are not a place');
  // An assert in the product code (an invariant) is not the test's own check: the place is read from the stack.
  // Two cases of the same name with different results are not a verdict.
  const twice=parseTap('ok 1 - t\n  ---\n  location: \'file:///w/a.test.mjs:1:1\'\n  ...\nnot ok 2 - t\n  ---\n  location: \'file:///w/a.test.mjs:2:1\'\n  failureType: \'testCodeFailure\'\n  name: \'AssertionError\'\n  stack: |-\n    x (file:///w/a.test.mjs:2:1)\n  ...\n');
@@ -383,4 +384,28 @@ test('shadow: a review round is read, never written; finding ids are checked aga
  write(dir,'test/h.test.mjs',NODE_HEAD+nodeTest('h','assert.equal(f(),9);'));
  const own=await probePre(dir,[{finding:'X1',test:'test/h.test.mjs::h'}]);
  assert.equal(own.file,path.join(git(dir,'rev-parse','--absolute-git-dir').trim(),'asc-probe','closures.json'));
+});
+
+test('pre again in the same round after post said so; another round\'s record (also one without a pre) is kept',async t=>{
+ const {dir,out}=project(t,{'lib.mjs':'export const f=()=>0;export const g=()=>0;\n'},[process.execPath,'--test','test/']);
+ const review=tempDir('asc-probe-redo-');t.after(()=>fs.rmSync(review,{recursive:true,force:true}));
+ write(review,'result.txt','## ASC findings\n```asc-findings\n[{"id":"M1"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n');
+ const base=git(dir,'rev-parse','HEAD').trim();
+ write(dir,'test/f.test.mjs',NODE_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{review})).findings[0].status,'pre-recorded');
+ // The test was edited during the fix: post says to run pre again.
+ write(dir,'test/f.test.mjs',NODE_HEAD+nodeTest('f is 1','assert.equal(f(),1);assert.equal(f()+1,2);'));write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;\n');
+ git(dir,'add','-A');git(dir,'commit','-qm','fix with an edited test');
+ let post=await probePost(dir,{reviews:[review]});assert.equal(post.findings[0].testMatch,'changed');
+ // pre again at the unfixed code with the edited test, same --review: accepted, and post then closes it.
+ const edited=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8'),fixed=git(dir,'rev-parse','HEAD').trim();
+ git(dir,'checkout','-q','-b','redo',base);write(dir,'test/f.test.mjs',edited);
+ assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{review})).findings[0].status,'pre-recorded');
+ fs.rmSync(path.join(dir,'test/f.test.mjs'));git(dir,'merge','-q','--ff-only',fixed);
+ post=await probePost(dir,{reviews:[review]});assert.deepEqual([post.findings[0].closed,post.findings[0].testMatch],[true,'exact']);
+ // Without --review the round is the HEAD: a record with no pre (no test file then) is not replaced by a later round.
+ assert.equal((await probePre(dir,[{finding:'L1',test:'test/missing.test.mjs::x'}],{output:out})).findings[0].reason,'test file not found: test/missing.test.mjs');
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>3;\n');git(dir,'add','-A');git(dir,'commit','-qm','later');
+ write(dir,'test/g.test.mjs',NODE_HEAD+nodeTest('g','assert.equal(g(),2);'));
+ await assert.rejects(probePre(dir,[{finding:'L1',test:'test/g.test.mjs::g'}],{output:out}),/L1 already recorded .* by another round/);
 });

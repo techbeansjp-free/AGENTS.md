@@ -85,7 +85,8 @@ export function runnerInvocation(argv,{file,name},report){
 const urlPath=v=>{try{return v.startsWith('file:')?fileURLToPath(v):v;}catch{return v;}};
 /** The first source location of a stack outside node internals and node_modules: where an assertion was thrown. */
 export function stackOrigin(text){
- for(const m of String(text).matchAll(/(file:\/\/\/?[^\s()]+?|\/[^\s():]+|[A-Za-z]:[\\/][^\s():]+):\d+(?::\d+)?/g)){
+ // node:internal frames carry path-like parts (node:internal/process/task_queues:95:5): drop them first.
+ for(const m of String(text).replace(/\bnode:[^\s()]+/g,'').matchAll(/(file:\/\/\/?[^\s()]+?|\/[^\s():]+|[A-Za-z]:[\\/][^\s():]+):\d+(?::\d+)?/g)){
   const p=urlPath(m[1]);
   if(!/[\\/]node_modules[\\/]/.test(p))return p;
  }
@@ -373,14 +374,15 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
  const files=new Set([...tests.map(t=>t.test.file),...data.entries.filter(e=>e.pre&&!e.post).map(e=>e.test.file)]),before=porcelain(worktree);
  const others=changedPaths(before).filter(c=>!files.has(c.path)).map(c=>c.path);
  if(others.length)throw Error(`probe pre runs at the unfixed HEAD: only the new tests may be uncommitted or untracked. Commit, undo or move away first: ${others.slice(0,10).join(', ')}`);
- // A record is replaced only by the same round at the same HEAD (pre again before the fix). Ids repeat across review
- // rounds, so another round's record of the same id is kept: give each round its own --review or --output-dir.
- const key=catalog?.resultSha256?`${catalog.resultSha256}:`:null;
- const clash=tests.map(t=>data.entries.find(e=>e.finding===t.finding)).filter(e=>e&&(e.post||e.pre&&e.pre.head!==head||(key&&e.findingKey&&e.findingKey!==`${key}${e.finding}`)));
- if(clash.length)throw Error(`${clash.map(e=>e.finding).join(', ')} already recorded in ${file} by another round (pre at ${clash[0].pre?.head?.slice(0,12)??'-'}${clash[0].post?', post run':''}): use --review <this round's output> or a new --output-dir for each round`);
+ // Ids repeat across review rounds, so a record is replaced only by its own round, and never once closed. The round is the
+ // review result (findingKey) when --review names one, else the HEAD of the earlier pre: pre again after a post that said
+ // "run pre again" works at that HEAD (or with the same --review); another round's record is kept and the call stops.
+ const key=catalog?.resultSha256?`${catalog.resultSha256}:`:null,round=e=>e.head??e.pre?.head??null;
+ const clash=tests.map(t=>data.entries.find(e=>e.finding===t.finding)).filter(e=>e&&(e.closedBy||(key&&e.findingKey?e.findingKey!==`${key}${e.finding}`:round(e)!==head)));
+ if(clash.length)throw Error(`${clash.map(e=>e.finding).join(', ')} already recorded in ${file} by another round${clash[0].closedBy?' and closed':''} (pre at ${round(clash[0])?.slice(0,12)??'-'}): use --review <this round's output> or a new --output-dir for each round`);
  if(catalog)data.review={dir:catalog.dir,statusSha256:catalog.statusSha256,resultSha256:catalog.resultSha256,findingsCatalog:catalog.catalog};
  for(const {finding,test} of tests){
-  const entry={finding,findingKey:catalog?.resultSha256?`${catalog.resultSha256}:${finding}`:null,test,command:null,runner:null,env:environment(),pre:null,post:null,closedBy:null,route:AI,reason:null};
+  const entry={finding,head,findingKey:catalog?.resultSha256?`${catalog.resultSha256}:${finding}`:null,test,command:null,runner:null,env:environment(),pre:null,post:null,closedBy:null,route:AI,reason:null};
   const abs=path.join(worktree,test.file);
   if(command.reason)entry.reason=command.reason;
   else if(!fs.existsSync(abs))entry.reason=`test file not found: ${test.file}`;
