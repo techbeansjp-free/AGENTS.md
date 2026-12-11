@@ -6,7 +6,7 @@
 
 配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。
 
-独立レビューのモデルはASCが決め、`--model`は付けない。下限はbaseの`.agent-skill-chain/review-model.json`（`{"claude":"<model>","codex":"<model>"}`。利用者が書く。baseがremoteの既定branchの履歴に無ければ読まない）か、無ければClaude Codeの`opus`。下限より弱い・判定できない`--model`と、下限と同じ系統の別の版は下限へ上げ、`status.json`の`modelChoice`と標準エラーに注記する（強い指定は通す。Fableは利用者の明示指定がある場合だけ）。CodexのモデルはASCが強さを判定できないため、`--model`か設定が要る。経路2のAgentツールの`model`は経路1の`status.json`の`model`にする。Claude CodeのReviewerはprompt cacheを5分TTLで書く（子の環境だけ）。
+独立レビューのモデルはASCが決め、`--model`は付けない。下限はbaseの`.agent-skill-chain/review-model.json`（`{"claude":"<model>","codex":"<model>"}`。利用者が書く。baseがremoteの既定branchの履歴に無ければ読まない）か、無ければClaude Codeの`opus`。下限より弱い・判定できない`--model`と、版の付いたID（古い世代でありうる）は下限へ上げ、`status.json`の`modelChoice`と標準エラーに注記する（強い系統の別名（`fable`等）は通す。Fableは利用者の明示指定がある場合だけ）。CodexのモデルはASCが強さを判定できないため、`--model`か設定が要る。経路2のAgentツールの`model`は経路1の`status.json`の`model`にする。Claude CodeのReviewerはprompt cacheを5分TTLで書く（子の環境だけ）。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \

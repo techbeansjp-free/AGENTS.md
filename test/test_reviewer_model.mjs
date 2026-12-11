@@ -80,8 +80,11 @@ test('the choice: default, raised, stronger, unknown, project setting; codex wit
  assert.equal(reviewModelChoice({host:'claude',requested:'haiku',setting:project}).model,'sonnet');
  assert.equal(reviewModelChoice({host:'claude',requested:'opus',setting:project}).model,'opus');
  // Within the floor's family only the floor passes: a versioned ID may be an older generation.
- for(const older of ['claude-opus-4-1','claude-3-opus-20240229','claude-opus-5-5'])assert.match(reviewModelChoice({host:'claude',requested:older}).notice,/not the floor itself.*; using opus/,older);
- assert.equal(reviewModelChoice({host:'claude',requested:'claude-3-opus-20240229',setting:project}).model,'claude-3-opus-20240229','A stronger family than the floor passes');
+ for(const older of ['claude-opus-4-1','claude-3-opus-20240229','claude-opus-5-5','claude-fable-5-2'])assert.match(reviewModelChoice({host:'claude',requested:older}).notice,/versioned ID.*; using opus/,older);
+ // A versioned ID of a stronger family may still be an older generation: claude-3-opus is weaker than the current sonnet.
+ assert.equal(reviewModelChoice({host:'claude',requested:'claude-3-opus-20240229',setting:project}).model,'sonnet');
+ assert.equal(reviewModelChoice({host:'claude',requested:'opus[1m]',setting:project}).model,'opus[1m]','An alias of a stronger family passes');
+ assert.equal(reviewModelChoice({host:'claude',requested:'claude-3-sonnet-20240229',setting:{state:'set',model:'haiku'}}).model,'haiku');
  assert.match(reviewModelChoice({host:'claude',requested:undefined,setting:{state:'untrusted',reason:'y'}}).notice,/ignored \(y\)/);
  assert.match(reviewModelChoice({host:'claude',requested:undefined,setting:{state:'invalid',reason:'x'}}).notice,/ignored \(x\)/);
  assert.equal(reviewModelChoice({host:'claude-subagent',requested:undefined}).model,'opus');
@@ -101,7 +104,7 @@ for(const [label,given,setup,expected,notice] of [
  ['a setting committed on the branch is not read',undefined,{branchSetting:'{"claude":"haiku"}'},'opus',null],
  ['an invalid setting at the base keeps the default with a notice',undefined,{setting:'not json'},'opus',/ignored/],
  ['a setting at a base outside a remote default branch is not read',undefined,{setting:'{"claude":"haiku"}',remote:false},'opus',/not in the history of a remote default branch/],
- ['a versioned ID in the floor family is replaced by the floor','claude-opus-4-1',{},'opus',/not the floor itself/],
+ ['a versioned ID is replaced by the floor','claude-opus-4-1',{},'opus',/versioned ID/],
 ])test(`claude: ${label}`,async t=>{
  const f=fixture(t,'claude',setup);if(given!==undefined)f.options.model=given;
  const result=await runHostSession(f.options);

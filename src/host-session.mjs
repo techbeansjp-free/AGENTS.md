@@ -357,10 +357,11 @@ export function reviewModelChoice({host,requested,setting={state:'no-base'}}){
  }
  const floor=project??CLAUDE_REVIEW_DEFAULT_MODEL,source=project?'project':'default';
  if(requested===undefined||requested===floor)return record(floor,requested===undefined?source:'requested');
- // Within the floor's family only the floor itself passes: a versioned ID there may be an older, weaker generation.
- const given=claudeModelRank(requested),least=claudeModelRank(floor);
- if(given!==null&&least!==null&&given>least)return record(requested,'requested');
- notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':given===least?'is not the floor itself (a version in its family may be older)':'is weaker than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
+ // The rank does not see the generation, so only an alias (the current model of its family) of a stronger family passes:
+ // a versioned ID may be an older, weaker generation (claude-3-opus under a sonnet floor), and goes to the floor.
+ const given=claudeModelRank(requested),least=claudeModelRank(floor),alias=/^(?:haiku|sonnet|opus|fable)(?:\[1m\])?$/i.test(requested);
+ if(alias&&given!==null&&least!==null&&given>least)return record(requested,'requested');
+ notes.push(`--model ${requested} ${given===null?'is not a Claude model ASC can rank':least===null?'cannot be compared with the project setting':given<least?'is weaker than the Reviewer floor':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer floor'}; using ${floor} (${source==='project'?REVIEW_MODEL_CONFIG:'the ASC default'}). Only ${REVIEW_MODEL_CONFIG} at the base lowers it`);
  return record(floor,source);
 }
 /** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
