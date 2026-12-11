@@ -24,6 +24,8 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
 
 CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設定で付ける。Claude Codeは対象worktreeを起動先にして`--restricted --tools Read,Glob,Grep`等で限り、Codexは実行ごとに生成したpermissions profileで限る。起動先・制限の仕組み、対象HEADの検査、起動前に止まる条件は[Hostごとの起動](host-session-details.md#hostごとの起動)にある。managed設定・managed hookのある環境、Bashが必要なレビュー、対象が主要checkoutそのもの、認証を設定fileに頼る環境では、起動の前にそこを読む。未commit差分もレビュー対象に含める場合は、その内容と検証対象の一致を依頼側で維持する。
 
+Reviewerへの指示には、最初に読む規約のpathを並べる。並べるのは、レビューする差分のpathについて`start --path`と同じproject contextが選んだ規約と、配布パッケージの`review.md`で、どちらも対象worktreeの中のfileだけである（Reviewerは対象worktreeの外を読めない）。project contextが読めない場合や並べるfileが無い場合は、従来どおり該当する規約を自分で探すよう指示する。
+
 Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動前に確認する。必須制限を満たせない場合は未完了。表示名のためにsandboxや承認を解除しない。セッションのjsonl・index・DBを直接編集しない。Claudeのworktree別の保存場所を探したり、Codexの最新セッションを推測して改名したりせず、この実行のIDだけを使う（サブエージェントの完了処理は、Agentツールが返したIDの記録だけを読む）。
 
 ## 差分を付ける
@@ -38,7 +40,7 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 
 ## 再確認
 
-再確認が要るのは、レビューがHighを報告した場合、Mediumを報告し、そのレビューの鎖のどれかの差分が認可を変える場合（ASCの語の検出。過剰に拾う。差分が分からない場合も含める）、初回のLowだけの指摘を直した場合の3つだけである。それ以外のMediumも記録で残さずすべて直すが、再確認はしない（[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す。
+指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
@@ -52,11 +54,11 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 - 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
 - 前回のレビューの後に是正のcommitが無い場合（HEADが同じ）、追跡fileに未commitの変更がある場合、前回が最後の再確認でHigh・Mediumが無い場合、再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。
 - 再確認の結果は`## ASC findings`の下に、前回の指摘ごとの「resolved」か「unresolved（file:line、理由）」と、新しい指摘だけを書く。判定行は、unresolvedの前回の指摘をその重要度で数え、新しい指摘を足す。
-- 完了したレビューがHigh・Mediumを報告すると、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則（High・Mediumをすべて直す）を書き、再確認が要る場合は次の再確認のコマンド（同じHost・モデル・依頼file・既定と違う起動option、新しい`--output-dir`）をそのまま書く。`--diff-path`で分けた初回の範囲は、他の範囲の判定が分からないため、High・Mediumがあれば再確認が要るとして書く。要らない場合は、再確認をしないことと、PRに是正のcommitを再確認なしと記録することを書く。2回目の再確認でHigh・Mediumが残れば（再確認の要否によらず）、判断者への報告を書く。この行も`result.txt`のhashに入る。次の再確認の依頼には、判定行の直前にあるこの1行だけを前回の指摘から除いて入れる。
+- 完了したレビューがHigh・Mediumを報告すると、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則（High・Mediumをすべて直す）と、次の再確認のコマンド（同じHost・モデル・依頼file・既定と違う起動option、新しい`--output-dir`）をそのまま書く。`--diff-path`で分けた初回の範囲では、他の範囲の出力先も続けて渡すことを書く。2回目の再確認でHigh・Mediumが残れば、判断者への報告を書く。この行も`result.txt`のhashに入る。次の再確認の依頼には、判定行の直前にあるこの1行だけを前回の指摘から除いて入れる。
 - `--diff-base`を併せて渡すと、1行の注記を標準エラーに出して無視する（再確認の差分は前回のHEADからの是正差分）。`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、再確認を分けず、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
 - 前回の結果に判定行が無い場合、前回が追跡fileの未commitの変更を含んで起動された（または作業treeの記録が無い）場合、同じ前回を2回渡した場合も、起動せずに止まる。初回のレビューも、変更をcommitしてから起動する（未commitの変更を含めたレビューは、`--previous-review`にも`merge-check --review-status`にも使えない）。
 
-Gitの対象では、初回・再確認とも、依頼の末尾に重要度の基準と判定行の指示が付く。Reviewerは結果の最後の行に`ASC-REVIEW high=<n> medium=<n> low=<n>`を書く。`status.json`の`review`には、初回か再確認か（`kind`・`round`）、前回の`status.json`のhash（`previous`）、`result.txt`のhash（`resultSha256`）、判定（`verdict`。最後の行が判定行でなければ`null`）、起動時の作業treeの清浄さ（`worktreeClean`・`worktree`）、鎖のどれかの差分が認可を変えるか（`authorization`。再確認の要否に使う）が残る。完了時にも差分のhashと作業treeの追跡・未追跡fileの数を起動時と照合し、違えば`failed`にする（出力先を対象worktreeの中に置くと未追跡fileが増えて失敗するため、外に置く）。照合は起動時と完了時の比較だけで、レビュー中に変えて完了前に戻した変更は検出しない。レビュー中は対象worktreeを変えない。merge前に、初回から最後の再確認までの`status.json`を順に`merge-check --review-status`へ渡す（[直前確認](merge-grant.md#許可されたmergeの直前)）。`merge-check`は、各レビューの完了と判定行、`result.txt`と判定のhashの一致、各レビューが追跡fileの未commitの変更を含まないこと、初回がPRのmerge baseからの全変更を見たこと（`--diff-path`で分けた場合は全範囲）、各再確認が前のレビューを名指し、そのHEADから続くこと（再確認は2回まで）、最後のレビューでHigh・Mediumが0件、最後のレビューの後にbaseのclean merge以外のcommitが無いことを照合する。2回目の再確認より前の最後のレビューのMediumが再確認の要らないもの（Highが無く、どの差分も認可を変えない）なら、その後の是正のcommitを、独立レビューが確認していないcommitとして名指しして通す（是正のcommitが1件も無い場合と、是正のcommitが認可の行を変える、または差分が読めない場合は通さない）。出力先はmergeまで消さない。
+Gitの対象では、初回・再確認とも、依頼の末尾に重要度の基準と判定行の指示が付く。基準には、具体的な入力で誤った値・例外・誤った終了コードが出る指摘はMedium以上、という下限を含む。Reviewerは結果の最後の行に`ASC-REVIEW high=<n> medium=<n> low=<n>`を書く。初回の結果には、`## ASC findings`の下に、判定行が数える指摘ごとの目録（`asc-findings`のfenced block。JSONの配列で、id・重要度・根拠・場所・反例の入力と期待・testで表せるか。二値の判定・境界・認可の指摘では両方の向きの入力の区分も）を書かせる。目録は照合のためのdataで、実行しない。`status.json`の`review`には、初回か再確認か（`kind`・`round`）、前回の`status.json`のhash（`previous`）、`result.txt`のhash（`resultSha256`）、判定（`verdict`。最後の行が判定行でなければ`null`）、起動時の作業treeの清浄さ（`worktreeClean`・`worktree`）、初回では目録と判定行の照合（`findings`。`ok`・`missing`・`invalid`・`count-mismatch`と重要度別の件数。記録だけで、判定にもmerge-checkにも使わない）が残る。完了時にも差分のhashと作業treeの追跡・未追跡fileの数を起動時と照合し、違えば`failed`にする（出力先を対象worktreeの中に置くと未追跡fileが増えて失敗するため、外に置く）。照合は起動時と完了時の比較だけで、レビュー中に変えて完了前に戻した変更は検出しない。レビュー中は対象worktreeを変えない。merge前に、初回から最後の再確認までの`status.json`を順に`merge-check --review-status`へ渡す（[直前確認](merge-grant.md#許可されたmergeの直前)）。`merge-check`は、各レビューの完了と判定行、`result.txt`と判定のhashの一致、各レビューが追跡fileの未commitの変更を含まないこと、初回がPRのmerge baseからの全変更を見たこと（`--diff-path`で分けた場合は全範囲）、各再確認が前のレビューを名指し、そのHEADから続くこと（再確認は2回まで）、最後のレビューでHigh・Mediumが0件、最後のレビューの後にbaseのclean merge以外のcommitが無いことを照合する。出力先はmergeまで消さない。
 
 ## 結果と失敗
 

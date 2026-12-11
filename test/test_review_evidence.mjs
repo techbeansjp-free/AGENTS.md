@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,findingsPart,findingsInventory} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -35,6 +35,10 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
  assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
+ for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium.'),kind);
+ assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
+ assert(!verdictSection('remediation').includes('asc-findings'));
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
@@ -70,4 +74,23 @@ test('findingsPart: from the findings heading; the whole result without it or wi
   '| # | Severity | Finding |\n|---|---|---|\n| H1 | High | x |\n## ASC findings\n- L1','| M1 | **Medium** | y |\n## ASC findings\n'])assert.equal(findingsPart(text),text,text);
  // A table of confirmed points without a High or Medium cell is still left out.
  assert.equal(findingsPart('| Point | Result |\n|---|---|\n| rounding | ok |\n## ASC findings\n- L1'),'## ASC findings\n- L1');
+});
+// #2179 design 2.1: the findings inventory is compared with the verdict line and recorded; it never throws.
+test('findingsInventory: ok, missing, invalid and a count that differs from the verdict line',()=>{
+ const block=items=>`## ASC findings\n- H1 x\n\`\`\`asc-findings\n${items}\n\`\`\`\n`;
+ const two='[{"id":"H1","severity":"High"},{"id":"L1","severity":"low"}]';
+ assert.deepEqual(findingsInventory(block(two)+'ASC-REVIEW high=1 medium=0 low=1\n'),{status:'ok',count:{high:1,medium:0,low:1}});
+ assert.deepEqual(findingsInventory(block(two)+'ASC-REVIEW high=1 medium=1 low=1\n'),{status:'count-mismatch',count:{high:1,medium:0,low:1}});
+ assert.deepEqual(findingsInventory(block(two)+'no verdict\n'),{status:'count-mismatch',count:{high:1,medium:0,low:1}});
+ assert.deepEqual(findingsInventory(block('[]')+'ASC-REVIEW high=0 medium=0 low=0\n'),{status:'ok',count:{high:0,medium:0,low:0}});
+ assert.deepEqual(findingsInventory('x\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'missing',count:null});
+ for(const items of ['{bad','{"id":"H1","severity":"High"}','[{"id":"H1","severity":"Critical"}]','[{"severity":"High"}]','[null]'])
+  assert.deepEqual(findingsInventory(block(items)+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'invalid',count:null},items);
+ assert.deepEqual(findingsInventory('```asc-findings\n[]\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'invalid',count:null},'An unclosed block');
+ // The last block counts (a Reviewer that corrects its list).
+ assert.equal(findingsInventory(block('[]')+block(two)+'ASC-REVIEW high=1 medium=0 low=1\n').status,'ok');
+ // Recorded on a first review only; a re-check record gets no field.
+ const initial={kind:'initial'},recheck={kind:'remediation'};
+ completeReviewRecord(initial,block(two)+'ASC-REVIEW high=1 medium=0 low=1\n');completeReviewRecord(recheck,'x\nASC-REVIEW high=0 medium=0 low=0\n');
+ assert.equal(initial.findings.status,'ok');assert.equal('findings' in recheck,false);
 });

@@ -589,7 +589,7 @@ function reviewChain(specs){
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
   const bytes=JSON.stringify(status);
-  entries.push({file:`/reviews/${index}/status.json`,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round,diffText:spec.diffText});
+  entries.push({file:`/reviews/${index}/status.json`,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
  }
  return entries;
 }
@@ -652,45 +652,6 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  // --light keeps its own gate and reads no review evidence setting.
  const light=world();light.evidenceConfig={required:true};
  assert.equal(mergeCheck({...base,reviewed:null,light:true},{runner:runner(light),sleep:()=>{}}).items.some(i=>i.name==='reviewEvidence'),false);
-});
-// #2179 owner decision (narrowed): a Medium without High, in a chain whose diffs do not change authorization, needs no
-// re-check. Its fix commits pass, named as not re-checked; no fix commit, a High, an authorization diff or an unknown diff fail.
-const PLAIN_DIFF='diff --git a/src/price.mjs b/src/price.mjs\n--- a/src/price.mjs\n+++ b/src/price.mjs\n@@ -1 +1 @@\n-export const total=a=>a;\n+export const total=a=>Math.floor(a);\n';
-const AUTHZ_DIFF='diff --git a/src/doc.mjs b/src/doc.mjs\n--- a/src/doc.mjs\n+++ b/src/doc.mjs\n@@ -1 +1 @@\n-export const canEdit=u=>u.isAdmin;\n+export const canEdit=u=>true;\n';
-test('--review-status: a Medium without High or authorization needs no re-check; its fix commits pass as not re-checked',()=>{
- const FIX_FILES=[{filename:'src/price.mjs',changes:2,patch:'@@ -1 +1 @@\n-export const total=a=>Math.floor(a);\n+export const total=a=>Math.floor(Number(a));'}];
- const fixed=evidenceWorld();fixed.commitInfo[HEAD]={parents:[{sha:REVIEWED}],files:FIX_FILES};
- const ok=withEvidence(fixed,reviewChain([{head:REVIEWED,medium:2,low:1,diffText:PLAIN_DIFF}]));
- assert.equal(ok.passed,true,JSON.stringify(ok.items));
- assert.match(detail(ok,'reviewEvidence'),/medium=2 low=1: no re-check is required \(no High, and no reviewed diff changes authorization/);
- assert.match(detail(ok,'reviewedHead'),new RegExp(`reviewed HEAD ${REVIEWED} plus 1 remediation commit\\(s\\) that no independent review re-checked`));
- assert.doesNotMatch(detail(ok,'reviewedHead'),/needs one re-check/);
- // After a re-check (here the initial High was fixed and re-checked), a remaining plain Medium is the same.
- const afterRecheck=evidenceWorld();afterRecheck.commitInfo[HEAD]={parents:[{sha:'c'.repeat(40)}],files:FIX_FILES};afterRecheck.commitInfo['c'.repeat(40)]={parents:[{sha:REVIEWED}],files:FIX_FILES};
- assert.equal(withEvidence(afterRecheck,reviewChain([{head:REVIEWED,high:1,diffText:PLAIN_DIFF},{head:REVIEWED,medium:1,diffText:PLAIN_DIFF}])).passed,true);
- // The Medium is not fixed: the PR HEAD is the reviewed HEAD.
- const same=evidenceWorld();same.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};
- const unfixed=withEvidence(same,reviewChain([{head:HEAD,mergeBase:MB,medium:1,diffText:PLAIN_DIFF}]));
- assert.equal(status(unfixed,'reviewedHead'),'fail');assert.match(detail(unfixed,'reviewedHead'),/whose review reports Medium findings: fix them all/);
- // A High, a diff that changes authorization, or a diff that cannot be read still needs the re-check.
- for(const [spec,why] of [[{head:REVIEWED,high:1,diffText:PLAIN_DIFF},'high'],[{head:REVIEWED,medium:1,diffText:AUTHZ_DIFF},'authorization'],[{head:REVIEWED,medium:1},'unknown diff']]){
-  const r=withEvidence(fixed,reviewChain([spec]));
-  assert.equal(r.passed,false,why);assert.match(detail(r,'reviewEvidence'),/fix all findings together, then run one re-check/,why);
- }
- // #2247 review M1: a fix commit that changes authorization lines, or whose diff is unknown (no files, a file without a
- // patch, a list that may be cut), is not let through as not re-checked.
- for(const [files,why] of [[[{filename:'src/doc.mjs',changes:2,patch:'@@ -1 +1 @@\n-export const canEdit=u=>u.isAdmin;\n+export const canEdit=u=>true;'}],'authorization'],[undefined,'no files'],[[{filename:'logo.png',changes:1}],'no patch'],[Array.from({length:300},(_,i)=>({filename:`f${i}.mjs`,changes:1,patch:'@@ -1 +1 @@\n-a\n+b'})),'300 files']]){
-  const w=evidenceWorld();w.commitInfo[HEAD]={parents:[{sha:REVIEWED}],files};
-  const r=withEvidence(w,reviewChain([{head:REVIEWED,medium:1,diffText:PLAIN_DIFF}]));
-  assert.equal(r.passed,false,why);assert.match(detail(r,'reviewedHead'),/changes authorization lines, or its diff cannot be read: run one re-check/,why);
- }
- // A file with no change (mode only) and a document naming authorization are not authorization code.
- const doc=evidenceWorld();doc.commitInfo[HEAD]={parents:[{sha:REVIEWED}],files:[{filename:'run.sh',changes:0},{filename:'README.md',changes:1,patch:'@@ -1 +1 @@\n-a\n+admin only'}]};
- assert.equal(withEvidence(doc,reviewChain([{head:REVIEWED,medium:1,diffText:PLAIN_DIFF}])).passed,true);
- // #2192: after the second re-check a plain Medium still stops the loop and goes to the decision owner.
- assert.match(detail(withEvidence(fixed,reviewChain([{head:REVIEWED,high:1,diffText:PLAIN_DIFF},{head:REVIEWED,high:1,diffText:PLAIN_DIFF},{head:REVIEWED,medium:1,diffText:PLAIN_DIFF}])),'reviewEvidence'),/two re-checks are done: stop and report/);
- // An authorization diff earlier in the chain counts for a later Medium.
- assert.equal(withEvidence(afterRecheck,reviewChain([{head:REVIEWED,high:1,diffText:AUTHZ_DIFF},{head:REVIEWED,medium:1,diffText:PLAIN_DIFF}])).passed,false);
 });
 test('--review-status fails remaining High or Medium with the next step, a broken or partial chain and tampered evidence',()=>{
  const remaining=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{medium:1}]));
