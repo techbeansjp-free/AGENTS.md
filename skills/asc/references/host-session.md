@@ -4,13 +4,13 @@
 
 ## 一括実行
 
-配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)と利用者の許可範囲で明示する。
+配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。
 
-独立レビューのモデルは、進行役が変更ごとにモデル選択Skill（難しさ・リスク・失敗時の影響）で選び、その変更の反例を探せる能力を下回らせず、費用削減のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理を変える、反例を見つけにくい変更では、Hostが提供し利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（Claude Codeでは例：opus）を選ぶ。サブエージェントの経路でも、Agentツールの`model`で同じモデルを（Agentツールが受ける名前で）指定する。
+独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う（ASCが出す再確認のコマンドは、決めたモデルを`--model`でそのまま渡す）。強い系統の別名（`fable`等。Fableは利用者の明示指定がある場合だけ）は通し、弱い・判定できない`--model`と版の付いたID（古い世代でありうる）は`opus`へ上げ、`status.json`の`modelChoice`と標準エラーに注記する（`opus`より下げる手段はない）。CodexのモデルはASCが強さを判定できないため、`--model`が要る。経路2のAgentツールの`model`は経路1の`status.json`の`model`にする。Claude CodeのReviewerはprompt cacheを5分TTLで書く（子の環境だけ）。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
-  --name '<Issue番号> 独立レビュー' --model '<選んだモデル>' --rename-model haiku --diff-base <base> \
+  --name '<Issue番号> 独立レビュー' --rename-model haiku --diff-base <base> \
   --prompt-file /absolute/review-request.txt
 
 node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
@@ -20,7 +20,7 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
 
 `--name`には接頭辞を付けない名前を渡す。`自動: `・`済: `はCLIが付ける。先頭に付けて渡しても重複しないよう取り除き、残りが空ならエラーにする。
 
-依頼ファイルに元要求・対象・契約・レビュー手順を含める。`--output-dir`は省く。ASCが実行ごとに新しいdirectoryを一時領域に作る。指定する場合は実行ごとに未作成のpathにする（無い親directoryは作る。既存のdirectoryは空でも使わず`EEXIST`で止まるので、固定の`/tmp/...`を使い回さない）。出力の最後の行（stderr）に状態と`status.json`のpathが出て、完了なら`result=`（`result.txt`）、用意（`claude-subagent`）なら`request=`（`request.md`）、失敗なら`cause=`も付く。起動前に止まった場合（終了コード1）は、最後の行がその理由で、この実行の`status.json`は作られない。共有の一時領域を探して別の実行の結果を読まない。`claude`・`codex`では`--model`を省かない。待機の上限は`--timeout-ms`で指定し、`timeout`コマンドで包まない（macOSには無い）。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
+依頼ファイルに元要求・対象・契約・レビュー手順を含める。`--output-dir`は省く。ASCが実行ごとに新しいdirectoryを一時領域に作る。指定する場合は実行ごとに未作成のpathにする（無い親directoryは作る。既存のdirectoryは空でも使わず`EEXIST`で止まるので、固定の`/tmp/...`を使い回さない）。出力の最後の行（stderr）に状態と`status.json`のpathが出て、完了なら`result=`（`result.txt`）、用意（`claude-subagent`）なら`request=`（`request.md`）、失敗なら`cause=`も付く。起動前に止まった場合（終了コード1）は、最後の行がその理由で、この実行の`status.json`は作られない。共有の一時領域を探して別の実行の結果を読まない。待機の上限は`--timeout-ms`で指定し、`timeout`コマンドで包まない（macOSには無い）。`--executable /absolute/host-binary`で導入済みのHostを選べる。依存の自動導入やHost設定の書換えはしない。
 
 CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設定で付ける。Claude Codeは対象worktreeを起動先にして`--restricted --tools Read,Glob,Grep`等で限り、Codexは実行ごとに生成したpermissions profileで限る。起動先・制限の仕組み、対象HEADの検査、起動前に止まる条件は[Hostごとの起動](host-session-details.md#hostごとの起動)にある。managed設定・managed hookのある環境、Bashが必要なレビュー、対象が主要checkoutそのもの、認証を設定fileに頼る環境では、起動の前にそこを読む。未commit差分もレビュー対象に含める場合は、その内容と検証対象の一致を依頼側で維持する。
 
@@ -44,7 +44,7 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
-  --name '<Issue番号> 再確認' --model '<選んだモデル>' --rename-model haiku \
+  --name '<Issue番号> 再確認' --rename-model haiku \
   --previous-review /absolute/first-review-result \
   --prompt-file /absolute/recheck-request.txt
 ```

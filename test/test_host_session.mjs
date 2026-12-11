@@ -80,7 +80,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
  // 60s matches the cap that host-session puts on each Codex RPC and on the Claude rename.
- return {root,options:{host,cwd:root,model:'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
+ return {root,options:{host,cwd:root,model:host==='claude'?'opus':'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
 }
 
 test('session display name never repeats the 自動: / 済: prefix',()=>{
@@ -213,7 +213,7 @@ test('Claude rename model is explicit and does not change review model',async t=
  const {root,options}=fixture(t,'claude');options.renameModel='small-authorized';
  const result=await runHostSession(options);assert.equal(result.naming,'completed');
  const calls=fs.readFileSync(path.join(root,'calls'),'utf8').trim().split('\n').map(JSON.parse);
- assert.equal(calls[0][calls[0].indexOf('--model')+1],'test-model');
+ assert.equal(calls[0][calls[0].indexOf('--model')+1],options.model);
  assert.equal(calls[1][calls[1].indexOf('--model')+1],'small-authorized');
 });
 
@@ -526,7 +526,8 @@ test('host-session options: diff paths repeat, other options do not, and the sub
  assert.throws(()=>sessionOptions(['claude','.','--model','m',...common,'--diff-base','a','--diff-base','b']),/duplicate/);
  assert.equal(sessionOptions(['claude-subagent','.',...common]).executable,undefined);
  for(const extra of [['--model','m'],['--executable','claude'],['--timeout-ms','1000'],['--ephemeral'],['--rename-model','m']])assert.throws(()=>sessionOptions(['claude-subagent','.',...common,...extra]),/claude-subagent|rename-model/);
- assert.throws(()=>sessionOptions(['claude','.',...common]),/Missing host-session model: .*claude-subagent takes no --model/);
+ // #2260: --model is optional; ASC decides the Reviewer model.
+ assert.equal(sessionOptions(['claude','.',...common]).model,undefined);
 });
 
 // The failure cause reaches status.json and the CLI output in a form the user can act on.
@@ -626,6 +627,8 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const f=subagentFixture(t);f.install(f.primary);
  const result=await runHostSession(f.options);
  assert.equal(result.status,'prepared');assert.equal(result.naming,'parent-request-name');assert.equal(result.cwd,f.primary);assert.equal(result.parentCwd,f.primary);
+ // #2260: the parent sets the subagent's model in its Agent call, so ASC records none.
+ assert.equal(result.model,null);assert.equal(result.modelChoice,undefined);
  assert.deepEqual(result.agent,{name:'asc-independent-reviewer',sha256:createHash('sha256').update(reviewAgentBytes()).digest('hex'),parentRoots:[f.primary],checked:[f.definition(f.primary)]});
  const request=fs.readFileSync(result.request,'utf8'),patch=fs.readFileSync(path.join(f.options.outputDir,'diff.patch'),'utf8');
  assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));
@@ -793,8 +796,8 @@ test('claude: a completed initial review of an authorization diff with findings 
 });
 
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
-test('preparedNextStep names the model of route 1 for the Agent call',()=>{
- assert.match(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1で選んだモデルをAgentツールが受ける名前で）、promptには次のpathを一字も変えずに書く/);
+test('preparedNextStep names the model ASC decided for the Agent call',()=>{
+ assert.match(preparedNextStep({model:'opus',request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ opus）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く/);
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.
