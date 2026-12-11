@@ -1402,6 +1402,24 @@ test('reviewRulesNote: the project context and review.md inside the target; the 
 });
 // #2179 (owner, 2026-12-11): the re-check is not narrowed. A plain Medium first review written by host-session is not
 // merge evidence on its own: merge-check's chain asks for the re-check.
+// #2247 review M2: what runHostSession does with an ignored --diff-base, and with no free next output directory.
+test('claude: a re-check with --diff-base notes it on stderr and runs; no free next directory leaves the result as is',async t=>{
+ const f=recheckFixture(t),errors=[],write=process.stderr.write;
+ const captured=async run=>{process.stderr.write=chunk=>{errors.push(String(chunk));return true;};try{return await run();}finally{process.stderr.write=write;}};
+ // review-1: every next output directory is taken, so the review stays completed with no ASC line and the reason on stderr.
+ for(const name of ['review-1-recheck1',...Array.from({length:98},(_,i)=>`review-1-recheck1-${i+2}`)])fs.mkdirSync(path.join(f.root,name));
+ const text='H1 rounding.\nASC-REVIEW high=1 medium=0 low=0\n';
+ const first=await captured(()=>f.review(text,{diffBase:f.branch}));
+ assert.equal(first.status.status,'completed',first.status.error);
+ const result=fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8');
+ assert(!result.includes('ASCの是正'),result);assert.equal(first.status.review.resultSha256,sha(result));assert.equal(first.status.review.remediationNoteSha256,undefined);
+ assert(errors.some(line=>line.includes('no re-check line was added to result.txt')&&line.includes('already exists')),errors.join(''));
+ // The re-check with --diff-base (as sessionOptions passes it): a note on stderr, and the re-check runs on the remediation diff.
+ f.commit('marker.txt','FIXED\n');errors.length=0;
+ const second=await captured(()=>f.review('- H1 rounding: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],ignoredDiffBase:'main'}));
+ assert.equal(second.status.status,'completed',second.status.error);assert.equal(second.status.review.round,1);
+ assert(errors.some(line=>line.startsWith('ASC: --diff-base main is ignored with --previous-review')),errors.join(''));
+});
 test('claude: a plain Medium first review still needs the re-check in the evidence chain',async t=>{
  const f=recheckFixture(t);
  const first=await f.review('## ASC findings\nM1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});

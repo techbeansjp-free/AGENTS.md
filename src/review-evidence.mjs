@@ -32,8 +32,10 @@ export function findingsInventory(text,verdict=parseVerdict(text)){
  const lines=String(text??'').split(/\r?\n/);let block=null;
  // Every fenced block is skipped whole, so an asc-findings example quoted inside an outer fence is not read (#2247 CodeRabbit).
  for(let at=0;at<lines.length;at++){
-  const open=/^\s*(`{3,}|~{3,})(.*)$/.exec(lines[at]);if(!open)continue;
-  const end=lines.findIndex((line,index)=>index>at&&line.trim().startsWith(open[1][0].repeat(open[1].length))&&/^(?:`{3,}|~{3,})$/.test(line.trim()));
+  // CommonMark fences: at most 3 spaces of indent, and a backtick fence's info string has no backtick (a line that
+  // starts with inline code such as ```x``` opens nothing; #2247 review M1).
+  const open=/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[at]);if(!open||(open[1][0]==='`'&&open[2].includes('`')))continue;
+  const end=lines.findIndex((line,index)=>{const close=index>at&&/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);return Boolean(close)&&close[1][0]===open[1][0]&&close[1].length>=open[1].length;});
   const inventory=open[2].trim()==='asc-findings';
   if(end<0){if(inventory)return {status:'invalid',count:null};break;}
   if(inventory)block=lines.slice(at+1,end).join('\n');

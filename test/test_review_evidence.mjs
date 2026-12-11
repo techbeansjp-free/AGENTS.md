@@ -93,6 +93,9 @@ test('findingsInventory: ok, missing, invalid and a count that differs from the 
   '[{"id":"H1","severity":["High"]}]','[{"id":"H1","severity":1}]','[{"id":"H1","severity":null}]'])
   assert.deepEqual(findingsInventory(block(items)+'ASC-REVIEW high=1 medium=0 low=0\n'),{status:'invalid',count:null},items);
  assert.deepEqual(findingsInventory('```asc-findings\n[]\nASC-REVIEW high=0 medium=0 low=0\n'),{status:'invalid',count:null},'An unclosed block');
+ // #2247 review M1: a line that starts with inline code (```x```) is not a fence, so the inventory after it is still read.
+ for(const lead of ['```x``` は誤り','```a`b','    ```asc-findings'])
+  assert.deepEqual(findingsInventory(`${lead}\n${block('[{"id":"H1","severity":"High"}]')}ASC-REVIEW high=1 medium=0 low=0\n`),{status:'ok',count:{high:1,medium:0,low:0}},lead);
  // The last block counts (a Reviewer that corrects its list).
  assert.equal(findingsInventory(block('[]')+block(two)+'ASC-REVIEW high=1 medium=0 low=1\n').status,'ok');
  // Recorded on a first review only; a re-check record gets no field.
