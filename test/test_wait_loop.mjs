@@ -29,7 +29,7 @@ const ADVISED=[
  'while pgrep -f "[n]pm run quality" >/dev/null; do sleep 5; done',
  'pkill -f "npm run quality"',
  // Recheck L1: these wait for a process to appear; a PID that is gone never comes back.
- 'until kill -0 "$PID"; do sleep 1; done','while ! kill -0 "$PID"; do sleep 1; done',
+ 'until kill -0 "$PID"; do sleep 1; done','while ! kill -0 "$PID"; do sleep 1; done','until curl -sf localhost:3000 || kill -0 "$PID"; do sleep 1; done',
 ];
 const QUIET=[
  'npm run quality','NODENV_VERSION=24.11.0 npm run quality > /tmp/q.log 2>&1','git status','git log --oneline -5',
@@ -48,6 +48,8 @@ const QUIET=[
  "gh pr list --json number -q '.[].number' | while read n; do gh pr view \"$n\"; sleep 1; done",
  'while IFS= read -r id; do echo "$id"; sleep 1; done < ids.txt',
  'while kill -0 "$PID" 2>/dev/null; do sleep 1; done','until ! kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+ // Scoped review M1: the polarity of the kill command itself, also in a compound condition.
+ 'until curl -sf localhost:3000 || ! kill -0 "$PID"; do sleep 1; done','while ! curl -sf localhost:3000 && kill -0 "$PID"; do sleep 1; done',
  // Review L3: -x matches the whole command line (not the shell running a longer command).
  "for i in $(seq 1 5); do pgrep -fx 'node server.js' && break; sleep 1; done",
 ];
@@ -68,6 +70,7 @@ test('other unbounded or self-matching waits are advised; ordinary commands and 
   // Review L2: a /dev/null condition is never true only where the loop waits for it to become true.
  for(const c of ['while grep -q x /dev/null; do sleep 1; done','until ! grep -q x /dev/null; do sleep 1; done'])assert.equal(waitLoopFindings(c).never,false,c);
  assert.equal(waitLoopFindings('while ! grep -q x /dev/null; do sleep 1; done').never,true);
+ assert.equal(waitLoopFindings('while ! curl -s x && grep -q y /dev/null; do sleep 1; done').never,false);
  // Review L3: -d takes a value, so the pattern after -f is still read.
  assert.deepEqual(waitLoopFindings('while pgrep -d , -f "npm run quality"; do sleep 1; done').self,['npm run quality']);
  assert.deepEqual(waitLoopFindings("while pgrep -fx 'node server.js'; do sleep 1; done").self,[]);

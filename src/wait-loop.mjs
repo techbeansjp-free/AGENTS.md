@@ -88,7 +88,8 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
    if(t.v==='do'){const top=stack.at(-1);if(top&&top.doAt<0)top.doAt=k;continue;}
    if(t.v==='done'){const top=stack.pop();if(top){top.end=k;loops.push(top);}atCmd=false;continue;}
    if(KEYWORDS.has(t.v)||!cur&&/^[A-Za-z_]\w*=/.test(t.v))continue;
-   cur={at:k,words:[t.v],redirs:[]};cmds.push(cur);atCmd=false;continue;
+   // neg: the command is negated with `!` (the polarity of that command in a loop condition, not of the whole condition).
+   cur={at:k,words:[t.v],redirs:[],neg:toks[k-1]?.v==='!'};cmds.push(cur);atCmd=false;continue;
   }
   cur?.words.push(t.v);
  }
@@ -106,8 +107,9 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
    const p=fullPattern(words);
    if(p!==null&&p!==''&&matches(p,whole)&&(n==='pkill'||inLoop(c)))f[n==='pkill'?'kill':'self'].push(p);
   }
-  // Never true only where the loop waits for it: `until grep … /dev/null` and `while ! grep … /dev/null`.
-  if(/^(?:e|f)?grep$|^rg$/.test(n)&&loops.some(l=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)&&(l.kind==='until')!==(toks[l.start+1]?.v==='!'))
+  // Never true only where the loop waits for it: `until grep … /dev/null` and `while ! grep … /dev/null` (the `!` of
+  // that grep, also in a compound condition).
+  if(/^(?:e|f)?grep$|^rg$/.test(n)&&loops.some(l=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)&&(l.kind==='until')!==c.neg)
    &&(words.slice(1).includes('/dev/null')||c.redirs.some(r=>r.op==='<'&&r.target==='/dev/null')))f.never=true;
   // The code a shell runs (sh -c, eval, a shell reading a here-document) is read the same way; a timeout around it bounds it.
   const inner=[];
@@ -127,9 +129,9 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
   // A loop that reads input ends at its end (`… | while read n; do …; sleep 1; done`), and one that waits on a PID
   // (`while kill -0 "$PID"; do sleep 1; done`, or `until ! kill -0`) ends with that process: the fix this advice gives.
   // `until kill -0` waits for a process to appear, which a PID that is gone never does: it is still advised.
-  const endsWithProcess=(l.kind==='while')!==(toks[l.start+1]?.v==='!');
-  const cond=cmds.filter(c=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)).map(c=>unwrap(c.words).words);
-  if(cond.some(w=>/^(?:read|getopts)$/.test(base(w[0]??''))||endsWithProcess&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
+  // The polarity is that of the kill command itself (`until curl … || ! kill -0 "$PID"` also ends with the process).
+  const cond=cmds.filter(c=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)).map(c=>({w:unwrap(c.words).words,neg:c.neg}));
+  if(cond.some(({w,neg})=>/^(?:read|getopts)$/.test(base(w[0]??''))||(l.kind==='while')!==neg&&base(w[0]??'')==='kill'&&w.includes('-0')))continue;
   const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
   const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
   if(sleeps&&!boundedText(text))f.unbounded=true;
