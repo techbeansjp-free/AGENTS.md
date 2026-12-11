@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {STANDARD_SCHEMA, premiseRecord, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
+import {STANDARD_SCHEMA, benchRootParent, premiseRecord, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial} from './lib.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -412,7 +412,11 @@ async function main() {
   state.userTmp = userTmp && (() => { try { return fs.realpathSync(userTmp); } catch { return null; } })();
   state.tmpRoots = tmpRoots([os.tmpdir(), userTmp]);
   const preexistingTmp = knownTmpLeftovers(snapshotTmp(state.tmpRoots));
-  const root = state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-bench-'));
+  // 作業領域はClaude Codeの一時directoryの配下に置かない（その配下ではCLAUDE.mdが自動で読まれず、利用者と違う経路を測る。#2224）。
+  const rootParent = benchRootParent(os.tmpdir(), [userTmp, '/tmp']);
+  conditions.trialRootRelocated = rootParent.relocated;
+  if (rootParent.relocated) process.stderr.write('一時directoryがClaude Codeの一時directoryの配下のため、作業領域をその外に置く（CLAUDE.mdの自動読込みを利用者と揃える）\n');
+  const root = state.root = fs.mkdtempSync(path.join(rootParent.dir, 'asc-bench-'));
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
   process.once('SIGHUP', onSignal);
