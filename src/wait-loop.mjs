@@ -21,7 +21,7 @@ const SHELL=/^(?:ba|z|da|k)?sh$/;
 const HINT=/\b(?:until|while|pgrep|pkill)\b/;
 const base=v=>v.split('/').at(-1);
 // Options of pgrep/pkill that take a value (procps and BSD): the value is not the pattern.
-const VALUE_OPTION=/^-[ugGPstUFJcM]$|^--(?:signal|euid|uid|group|parent|session|terminal|pidfile|ns|nslist|runstates|cgroup)$/;
+const VALUE_OPTION=/^-[ugGPstUFJcMd]$|^--(?:signal|euid|uid|group|parent|session|terminal|pidfile|ns|nslist|runstates|cgroup|delimiter)$/;
 
 // The command words after variable assignments and wrappers; timeout/gtimeout are reported (they bound what they run).
 function unwrap(words){
@@ -40,17 +40,20 @@ function unwrap(words){
   k++;while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||n==='env'&&/^[A-Za-z_]\w*=/.test(words[k])))k++;
  }
 }
-// The pattern of `pgrep -f`/`pkill -f` (the first operand), or null without -f.
+// The pattern of `pgrep -f`/`pkill -f` (the first operand), or null without -f; with -x/--exact it is anchored (the
+// whole command line must match, so the shell running a longer command is not matched).
 function fullPattern(words){
- let full=false;
+ let full=false,exact=false;
+ const out=p=>full&&p!==undefined?(exact?`^(?:${p})$`:p):null;
  for(let k=1;k<words.length;k++){
   const w=words[k];
-  if(w==='--')return full?words[k+1]??null:null;
+  if(w==='--')return out(words[k+1]);
   if(w==='--full'){full=true;continue;}
+  if(w==='--exact'){exact=true;continue;}
   if(VALUE_OPTION.test(w)){k++;continue;}
-  if(/^-[A-Za-z]+$/.test(w)){if(w.includes('f'))full=true;continue;}
+  if(/^-[A-Za-z]+$/.test(w)){if(w.includes('f'))full=true;if(w.includes('x'))exact=true;continue;}
   if(/^-\w+$/.test(w)||w.startsWith('--'))continue;
-  return full?w:null;
+  return out(w);
  }
  return null;
 }
@@ -103,7 +106,8 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
    const p=fullPattern(words);
    if(p!==null&&p!==''&&matches(p,whole)&&(n==='pkill'||inLoop(c)))f[n==='pkill'?'kill':'self'].push(p);
   }
-  if(/^(?:e|f)?grep$|^rg$/.test(n)&&inLoop(c,l=>l.start,l=>l.doAt<0?l.end:l.doAt)
+  // Never true only where the loop waits for it: `until grep … /dev/null` and `while ! grep … /dev/null`.
+  if(/^(?:e|f)?grep$|^rg$/.test(n)&&loops.some(l=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)&&(l.kind==='until')!==(toks[l.start+1]?.v==='!'))
    &&(words.slice(1).includes('/dev/null')||c.redirs.some(r=>r.op==='<'&&r.target==='/dev/null')))f.never=true;
   // The code a shell runs (sh -c, eval, a shell reading a here-document) is read the same way; a timeout around it bounds it.
   const inner=[];
@@ -120,6 +124,10 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
  }
  if(!bounded)for(const l of loops){
   if(l.kind==='for')continue;
+  // A loop that reads input ends at its end (`… | while read n; do …; sleep 1; done`), and one that waits on a PID
+  // (`while kill -0 "$PID"; do sleep 1; done`) ends with that process: the fix this advice gives.
+  const cond=cmds.filter(c=>c.at>l.start&&c.at<(l.doAt<0?l.end:l.doAt)).map(c=>unwrap(c.words).words);
+  if(cond.some(w=>/^(?:read|getopts)$/.test(base(w[0]??''))||base(w[0]??'')==='kill'&&w.includes('-0')))continue;
   const sleeps=cmds.some(c=>c.at>l.start&&c.at<l.end&&base(unwrap(c.words).words[0]??'')==='sleep');
   const text=toks.slice(l.start,l.end+1).map(t=>t.v??'').join(' ');
   if(sleeps&&!boundedText(text))f.unbounded=true;
@@ -127,7 +135,7 @@ export function waitLoopFindings(command,{depth=0,bounded=false,whole=command,lo
  return f;
 }
 
-const FIX='待つ対象そのもの（例：`npm run quality`）を`run_in_background`で起動して完了の通知を待つか、起動した処理のPIDを`wait <PID>`・`kill -0 <PID>`で待つ。ループには上限を付ける（例：`for i in $(seq 1 120); do <条件> && break; sleep 5; done`）。';
+const FIX='待つ対象そのもの（例：`npm run quality`）を`run_in_background`で起動して完了の通知を待つか、そのPIDを`while kill -0 <PID> 2>/dev/null; do sleep 5; done`で待つ（`wait <PID>`は同じ命令の中で起動した処理にだけ使える。Bashの呼出しごとにshellは別である）。ループには上限を付ける（例：`for i in $(seq 1 120); do <条件> && break; sleep 5; done`）。';
 const STOP='背景で起動したshellは、Claude Codeではサブエージェントが終わっても止まらない。既に起動していて終わらないと分かったら、その場で止める（Claude CodeではTaskStop等。名前による一括停止はしない）。';
 const SUBAGENT_NOTE='ASCの案内：サブエージェントが`run_in_background`で起動したshellは、サブエージェントが報告を返して終わっても止まらない。報告を返す前に、自分が背景で起動したshellが終わったかを確かめ、残っていれば止める（Claude CodeではTaskStop等）。このサブエージェントで1回だけ示す。';
 /** The advice for one Bash call (edit-context's operation guidance), or ''. options.env (ASC_WAIT_GUIDANCE=0 turns it off),

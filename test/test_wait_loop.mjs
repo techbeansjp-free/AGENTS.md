@@ -42,6 +42,12 @@ const QUIET=[
  'git commit -m "fix: until sleep; while pgrep -f x; do sleep 1; done"',
  "cat <<'EOF' > notes.txt\nwhile true; do sleep 1; done\nEOF",
  'grep -q foo /dev/null || echo none','echo "while true; do sleep 1; done"',
+ // Review M1 (#2246): a loop that reads input ends at its end; one that waits on a PID ends with the process.
+ "gh pr list --json number -q '.[].number' | while read n; do gh pr view \"$n\"; sleep 1; done",
+ 'while IFS= read -r id; do echo "$id"; sleep 1; done < ids.txt',
+ 'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+ // Review L3: -x matches the whole command line (not the shell running a longer command).
+ "for i in $(seq 1 5); do pgrep -fx 'node server.js' && break; sleep 1; done",
 ];
 const advised=f=>f.self.length+f.kill.length>0||f.unbounded||f.never;
 
@@ -57,6 +63,12 @@ test('other unbounded or self-matching waits are advised; ordinary commands and 
  assert.deepEqual(waitLoopFindings('pkill -f "npm run quality"').kill,['npm run quality']);
  // A pattern that does not match the command text (the [n]pm form) is no self-match; the loop is still unbounded.
  assert.deepEqual(waitLoopFindings('while pgrep -f "[n]pm run quality" >/dev/null; do sleep 5; done').self,[]);
+  // Review L2: a /dev/null condition is never true only where the loop waits for it to become true.
+ for(const c of ['while grep -q x /dev/null; do sleep 1; done','until ! grep -q x /dev/null; do sleep 1; done'])assert.equal(waitLoopFindings(c).never,false,c);
+ assert.equal(waitLoopFindings('while ! grep -q x /dev/null; do sleep 1; done').never,true);
+ // Review L3: -d takes a value, so the pattern after -f is still read.
+ assert.deepEqual(waitLoopFindings('while pgrep -d , -f "npm run quality"; do sleep 1; done').self,['npm run quality']);
+ assert.deepEqual(waitLoopFindings("while pgrep -fx 'node server.js'; do sleep 1; done").self,[]);
  for(const c of [null,undefined,42,'',"until 'unterminated"])assert.doesNotThrow(()=>waitLoopFindings(c));
 });
 
