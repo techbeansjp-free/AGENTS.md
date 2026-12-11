@@ -46,6 +46,7 @@
   "src/migration.mjs",
   "src/native-probe.mjs",
   "src/post-merge-check.mjs",
+  "src/probe.mjs",
   "src/project-assets.mjs",
   "src/project-context.mjs",
   "src/project-launcher.mjs",
