@@ -691,12 +691,22 @@ export function subagentRecordSection(outputDir,cli=CLI){
 function withAuthorizationRemediation(state){
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
+// #2268: probe needs the worktree root, even when the review targets a subdirectory. Check only the
+// declaration at the reviewed commit. Whether the runner can use it is for probe to record.
+export function probeWorktree({review,targetDirectory,targetHead},verdict){
+ if(review?.kind!=='initial'||review.round!==0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
+ try{
+  const config=JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`]));
+  const argv=config?.testCommand;
+  if(config?.invalid||!Array.isArray(argv)||!argv.length||!argv.every(s=>typeof s==='string'&&s))return null;
+  return gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
+ }catch{return null;} // Missing or unreadable configuration must not suppress the re-check command.
+}
 // #2179 (v0.5.390): in 12/12 trials the parent fixed some findings after a review with High/Medium and never ran the
 // re-check; 4 discarded the CLI output (redirected to the null device) and all read the result through `cat result.txt`, whose verdict line
 // is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
 // 「重要度別の是正と再レビュー」 and the exact next command. It is ASC's line, labelled so; the hash covers it.
-// Every High and Medium is fixed and re-checked (review.md); #2179 (owner, 2026-12-11) keeps the AI re-check and moves
-// the check that a finding is resolved to a machine step in a later change. In the T4-T6 bench (18 trials) no parent
+// Every High and Medium is fixed and re-checked (review.md), regardless of probe. In the T4-T6 bench (18 trials) no parent
 // fixed the findings of the first review one at a time (one edit, test and commit step; 2 repeated that step after a
 // macOS sed error or a test it broke), so the line adds nothing about batching them.
 export function remediationNote(state,cli=ascCli()){
@@ -724,10 +734,14 @@ export function remediationNote(state,cli=ascCli()){
  const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const root=probeWorktree(state,verdict);
+ const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
+ const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」（idは指摘ID、selectorは相対path::test名）。`:'';
+ const post=root?`「node ${q(cli)} probe post ${args}」。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${rule}、同じ検証を通してcommitしてから、${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
+ return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
