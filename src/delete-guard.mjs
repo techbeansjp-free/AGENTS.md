@@ -4,8 +4,8 @@
  * root (/, home, /tmp, /var/tmp, the OS user temp directory, its contents, the repository root, .git), and asks for one
  * outside the working areas (the repository, the Claude project directory, sub-directories of /tmp, /var/tmp and the user
  * temp directory). The reasons tell the Agent how to go on. It reads the command text lexically (src/bash-writes.mjs;
- * here-document bodies and quoted words of other commands are data) and only stats `.git` upwards from cwd: no process,
- * no network. A command without rm/find/xargs gives null before lexing. Errors are the caller's: it fails open. */
+ * here-document bodies and quoted words of other commands are data), locates `.git` and resolves existing symlinks:
+ * no process, no network. A command without rm/find/xargs gives null before lexing. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,9 +107,15 @@ const ALL={test:c=>ALL_CHARS.test(c.replace(/\[[^\]]*\]/g,'?'))};
 /** {level: 'deny'|'ask', why} or null for one target path (absolute, normalised; a whole-directory glob is cut off). */
 export function judgePath(abs,ctx,{selective=false}={}){
  const parts=abs.split('/');
+ // At a repository root, */dist or **/__pycache__ selects individual targets. Keep the
+ // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
  const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
- const contents=cut>0;
- const base=contents?(strip(parts.slice(0,cut).join('/'))||'/'):abs;
+ const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
+ // Shell startup files can make even * select .git. Only allow the exception after checking the filesystem.
+ const namedChild=cut>0&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)
+  &&parts.slice(cut+1).some(c=>!ALL.test(c))&&!possibleDotTarget(prefix,parts.slice(cut));
+ const contents=cut>0&&!namedChild;
+ const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
  if(protectedRoot(base,ctx)&&!(selective&&!contents))return {level:'deny',kind:'root',why:`${what}はsystem・home・一時dirの根である`};
  if(!contents&&!selective&&[...SYSTEM,ctx.home,...ctx.temps].some(r=>r!=='/'&&under(r,base)))return {level:'deny',kind:'root',why:`${base}はsystem・home・一時dirの根を含む`};
@@ -168,7 +174,102 @@ function expand(w,vars,ctx){
 }
 function matchParen(s,i){let d=0;for(;i<s.length;i++){if(s[i]==='(')d++;else if(s[i]===')'&&--d===0)return i;}return -1;}
 const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
-const absolute=(p,base)=>strip(P.normalize(P.isAbsolute(p)?p:P.join(base,p)));
+// Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
+const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
+const GLOB=/[*?[]/;
+const GLOB_BUDGET=16384;
+// Consider every dot entry at the root, then match the remaining components, including hidden names.
+// Follow directory symlinks here so a match through a hidden alias counts. A broken link or incomplete
+// scan cannot rule out a match. A leading ** can keep consuming directories below the dot entry.
+function possibleDotTarget(dir,parts){
+ const pending=[[dir,0]];
+ const isDirectory=(file,st)=>st.isDirectory()||st.isSymbolicLink()&&fs.statSync(file).isDirectory();
+ let budget=GLOB_BUDGET;
+ try{
+  while(pending.length){
+   const [base,i]=pending.pop(),part=parts[i],last=i===parts.length-1;
+   if(--budget<0)return true;
+   if(!GLOB.test(part)){
+    const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
+    if(!st)continue;
+    if(last)return true;
+    if(isDirectory(next,st))pending.push([next,i+1]);
+    continue;
+   }
+   const root=base===dir;
+   if(!root&&part==='**'&&!last)pending.push([base,i+1]);
+   const entries=fs.opendirSync(base);
+   try{
+    for(let e;(e=entries.readSync());){
+     if(--budget<0)return true;
+     if(root){
+      if(!e.name.startsWith('.'))continue;
+     }else if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     if(last)return true;
+     const next=P.join(base,e.name);
+     if(isDirectory(next,e))pending.push([next,part==='**'?i:i+1]);
+    }
+   }finally{entries.closeSync();}
+  }
+  return false;
+ }catch{return true;}
+}
+// Inspect only candidate parents, never descending through a link. ** may match zero or more directories.
+// Bound the work even with repeated ** or a very large tree. An incomplete scan calls for confirmation.
+function uncertainGlob(dir,parts){
+ const pending=[[dir,0]];
+ let budget=GLOB_BUDGET;
+ try{
+  while(pending.length){
+   const [base,i]=pending.pop(),part=parts[i];
+   if(!part)continue;
+   if(--budget<0||part==='..')return true;
+   if(!GLOB.test(part)){
+    const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
+    if(st?.isSymbolicLink())return true;
+    if(st?.isDirectory())pending.push([next,i+1]);
+    continue;
+   }
+   if(part==='**')pending.push([base,i+1]);
+   const entries=fs.opendirSync(base);
+   try{
+    for(let e;(e=entries.readSync());){
+     if(--budget<0)return true;
+     if(e.name.startsWith('.')&&!part.startsWith('.'))continue;
+     if(!e.isSymbolicLink()&&!e.isDirectory())continue;
+     if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     if(e.isSymbolicLink())return true;
+     if(e.isDirectory())pending.push([P.join(base,e.name),part==='**'?i:i+1]);
+    }
+   }finally{entries.closeSync();}
+  }
+  return false;
+ }catch{return true;}
+}
+function resolvedTarget(raw,follow){
+ const parts=raw.split('/'),leaf=follow?'':parts.pop();
+ let dir='/',missing=false,why=null;
+ for(const [i,part] of parts.entries()){
+  if(!part||part==='.')continue;
+  if(part==='..'){dir=P.dirname(dir);missing=false;continue;}
+  if(GLOB.test(part)){
+   const parents=parts.slice(i).filter(Boolean);
+   if(!missing&&uncertainGlob(dir,parents))why='親のglobがsymlinkを経由しないと確認できない';
+   return {real:P.join(dir,...parents,leaf),why};
+  }
+  const next=P.join(dir,part);
+  try{
+   const st=fs.lstatSync(next,{throwIfNoEntry:false});
+   missing=!st;
+   dir=st?.isSymbolicLink()?fs.realpathSync.native(next):next;
+  }catch(e){
+   // A dangling or cyclic link is unresolvable. An I/O or permission failure is a hook failure.
+   if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;
+   return {real:null,why:'実際のpathを読み取れない'};
+  }
+ }
+ return {real:P.join(dir,leaf),why};
+}
 
 // Assignments of a simple command (NAME=value words, export/local/declare/readonly/typeset, for NAME in ...).
 function assign(cw,words,vars,ctx){
@@ -188,11 +289,18 @@ function assign(cw,words,vars,ctx){
  else if(cw[0].v==='read'||cw[0].v==='mapfile'||cw[0].v==='readarray'){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*$/.test(w.v))vars.set(w.v,{unknown:`入力から読んだ変数 $${w.v} を使う`});}
 }
 // The command words after assignments, wrappers and keywords (sudo, env, timeout N, if, do, ...).
-function commandWords(words){
+function commandWords(words,links){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
   const w=words[k];if(!w)return [];
+  // The lexer also marks [[ ... ]] and (( ... )) as expansions, but their command is known.
+  const unknown=w.expand&&!w.v.startsWith('[[')&&!w.v.startsWith('((');
+  if(links&&(unknown||/^(?:for|while|until|select|function)$/.test(w.v))){
+   links.unordered=true;
+   // Without (), the first command in "function name { ...; }" shares the header's words.
+   if(w.v==='function'&&words[k+2]?.v==='{'){k+=2;continue;}
+  }
   if(!WRAPPERS.has(w.v))return words.slice(k);
   const arg=OPTION_ARG[w.v];k++;
   while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||w.v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
@@ -217,6 +325,9 @@ function deletion(cw){
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
   if(args.some((a,i)=>/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*')&&globMatches(a.v,args[i+1]?.v??'',['.git'])))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
+  const followTest=args.some(a=>a.v==='-follow');
+  const traverse=args.slice(0,i).some(a=>a.v==='-L')||followTest;
+  const follow=['-H','-L'].includes(args[i-1]?.v)||followTest;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
   // comma. -path, -wholename and -regex match whole paths and are not read as selective.
@@ -227,7 +338,7 @@ function deletion(cw){
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra};
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,traverse};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
@@ -241,11 +352,16 @@ function deletion(cw){
 // The simple commands of the tokens as in simpleCommands (src/bash-writes.mjs), with '(' and ')' kept as scope marks so
 // that a cd inside a subshell does not move the paths after it.
 const SEP=new Set(['&&','||',';;','|&','|',';','&','\n']);
-function commands(tokens){
+function commands(tokens,links){
  const out=[];let cur={words:[],redirs:[]};
  const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
  for(let k=0;k<tokens.length;k++){
   const t=tokens[k];
+  if(links&&t.t==='op'){
+   // A background job or a function body can run later. An empty array assignment also contains ().
+   const emptyParens=t.v==='('&&tokens[k+1]?.t==='op'&&tokens[k+1].v===')';
+   if(t.v==='&'||emptyParens&&!/^[A-Za-z_]\w*\+?=$/.test(tokens[k-1]?.v))links.unordered=true;
+  }
   if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
   if(t.t==='op'&&SEP.has(t.v)){push();continue;}
   if(t.t==='redir'){
@@ -278,30 +394,105 @@ const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEA
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
-// The code of the command and process substitutions that run in a simple command (the lexer's subs: an escaped \$( or
-// \` in double quotes is data), when it mentions a deletion.
-// The body of a here-document whose delimiter is not quoted runs its substitutions too.
-const substitutions=cmd=>[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
- ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))].filter(c=>HINT.test(c));
+// For nestedCode, dotglob after bash -O is an option argument, so the shell can still read code from stdin.
+const bashDotglob=(w,i,args)=>w.v==='dotglob'&&/^-[a-zA-Z]*O$/.test(args[i-1]?.v);
+// Inspect the same substitutions and embedded shell commands for both link creation and deletion.
+function nestedCode(cmd,cw,depth){
+ if(depth>=3)return [];
+ const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
+  ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+ const n=cw.length?name(cw[0]):'';
+ if(SHELL.test(n)){
+  const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
+  if(c>0&&cw[c+1])inner.push(cw[c+1].v);
+  else if(cw.slice(1).every((w,i,args)=>w.v.startsWith('-')||n==='bash'&&bashDotglob(w,i,args)))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
+ }
+ if(n==='eval')inner.push(cw.slice(1).map(w=>w.v).join(' '));
+ return inner;
+}
+
+// Link options apply to the whole command. Other copies/moves matter only where paths overlap.
+function copyOperands(cw){
+ const cp=name(cw[0])==='cp';
+ const files=[];let dest,end=false;
+ for(let i=1;i<cw.length;i++){
+  const w=cw[i],a=w.v;
+  if(end||!a.startsWith('-')||a==='-'){files.push(w);continue;}
+  if(a==='--'){end=true;continue;}
+  if(a==='--target-directory'){dest=cw[++i];continue;}
+  if(a.startsWith('--target-directory=')){dest={...w,v:a.slice(a.indexOf('=')+1)};continue;}
+  if(a==='--suffix'){i++;continue;}
+  // -t and -S consume the rest of a short option group or the following word.
+  if(cp&&['--symbolic-link','--link'].includes(a))return {link:true};
+  if(a.startsWith('--'))continue;
+  for(let j=1;j<a.length;j++){
+   if(cp&&(a[j]==='s'||a[j]==='l'))return {link:true};
+   if(a[j]!=='t'&&a[j]!=='S')continue;
+   const value=j+1<a.length?{...w,v:a.slice(j+1)}:cw[++i];
+   if(a[j]==='t')dest=value;
+   break;
+  }
+ }
+ dest??=files.pop();
+ return {dest,source:files.length===1?files[0]:null};
+}
+function staticPath(w,base,ctx){
+ if(!w?.v||w.expand||GLOB.test(w.v))return null;
+ const v=expand(w,new Map(),ctx).values?.[0];
+ return v&&(P.isAbsolute(v)||base!==null&&!GLOB.test(base))?absolute(v,base):null;
+}
+// A moved directory can contain links even if it isn't one. Only exempt deletion of the entry itself.
+function affected(target,moves){
+ if(!moves.size)return false;
+ if(moves.has(null)||moves.get(target)===false)return true;
+ for(let dir=P.dirname(target);;dir=P.dirname(dir)){
+  if(moves.has(dir))return true;
+  if(dir===P.dirname(dir))break;
+ }
+ if(GLOB.test(target)){
+  const parts=target.split('/');
+  for(const dest of moves.keys()){
+   const components=dest.split('/');
+   let i=0;
+   while(i<components.length&&i<parts.length&&parts[i]!=='**'&&globMatches('-name',parts[i],[components[i]]))i++;
+   if(i===components.length||parts[i]==='**')return true;
+  }
+ }
+ return false;
+}
+function recordCopy(cw,base,ctx,links){
+ const {link,dest,source}=copyOperands(cw);
+ if(link){links.explicit=true;return;}
+ const raw=staticPath(dest,base,ctx),src=name(cw[0])==='mv'&&staticPath(source,base,ctx);
+ let ordinary=false;
+ if(src&&!affected(strip(P.normalize(src)),links.moves)){
+  try{ordinary=!fs.lstatSync(strip(src)).isSymbolicLink();}catch{/* unknown source */}
+ }
+ // Compare both spellings, as for the deletion (a parent may already be a symlink).
+ const paths=raw?[strip(P.normalize(raw)),resolvedTarget(raw,true)?.real]:[null];
+ for(const p of paths)if(p!==undefined)links.moves.set(p,ordinary&&links.moves.get(p)!==false);
+}
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
-export function checkDelete(command,ctx,depth=0,vars=new Map()){
- if(typeof command!=='string'||!HINT.test(command))return null;
+export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
+ if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
- for(const cmd of commands(lex(command))){
+ const list=commands(lex(command),links);
+ for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  // Code in command and process substitutions ($(…), `…`, <(…)) runs too.
-  if(depth<3)for(const code of substitutions(cmd)){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
+  const cw=commandWords(cmd.words,links);
+  for(const code of nestedCode(cmd,cw,depth)){
+   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
    ask??=d;
   }
-  const cw=commandWords(cmd.words);
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
+  if(n==='ln')links.explicit=true;
+  if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
   if(n==='cd'||n==='pushd'){
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    // Without an argument cd goes to $HOME: the value the command assigned, if any.
@@ -313,41 +504,46 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    continue;
   }
   if(n==='popd'){base=null;continue;}
-  // Shell code run by sh -c, eval, or a shell reading a here-document/here-string is read the same way.
-  const inner=[];
-  if(SHELL.test(n)&&depth<3){
-   const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
-   if(c>0&&cw[c+1])inner.push(cw[c+1].v);
-   else if(!cw.slice(1).some(w=>!w.v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
-  }
-  if(n==='eval'&&depth<3)inner.push(cw.slice(1).map(w=>w.v).join(' '));
-  for(const code of inner){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
-   if(d?.decision==='deny')return d;
-   ask??=d;
-  }
   const del=deletion(cw);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
+  links.targets??=new Set();
+  // -H follows only the starting point. -L and -follow can leave it via any descendant.
+  if(del.traverse)ask??={decision:'ask',reason:'ASCの削除の確認：findの-L・-followは始点の下のsymlinkも辿るため、削除範囲を利用者が確かめる（確かめられない実行では行わない）。'};
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
    if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');
    for(const v of r.values){
     if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
-    const abs=absolute(v,base);
+    const raw=absolute(v,base),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
-    // From the root of a repository (or above), a -name test also reaches into .git.
-    if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>abs===r||under(r,abs)))
-     return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
-    const j=judgePath(abs,ctx,{selective})??(r.home?{level:'ask',why:`${abs}は引き継いだ$HOMEの下である`}:null);
-    if(j?.level==='deny')return deny(`対象 ${t.v} は、${j.why}`,j.kind);
+    // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
+    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t));
+    if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
+    let j=resolved.why?{level:'ask',why:resolved.why}:null;
+    for(const target of new Set([abs,resolved.real??abs])){
+     // From the root of a repository (or above), a -name test also reaches into .git.
+     if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
+      return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
+     const check=judgePath(target,ctx,{selective});
+     if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
+     j??=check;
+     links.targets.add(target);
+     if(!j&&affected(target,links.moves))j={level:'ask',why:'先行するcp・mvで対象かその親にリンクが置かれる可能性がある'};
+    }
+    if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
     if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
    }
   }
+ }
+ if(links.targets&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
+ // Recheck across nested code once all destinations are known, including later loop iterations.
+ if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
+  if(affected(target,links.moves))return {decision:'ask',reason:`ASCの削除の確認：同じcommandのcp・mvで削除前に ${target} かその親にリンクが置かれる可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`};
  }
  return ask;
 }

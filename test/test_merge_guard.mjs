@@ -1,8 +1,7 @@
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
  * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/merge-grant.md with every other
- * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0, and
- * fail-open.
+ * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +18,8 @@ const H='0123456789abcdef0123456789abcdef01234567';
 const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
 const decide=(command,env={})=>mergeDecision(call(command),{env});
 
+// All refusal messages now limit their variable advice to commands without remote reads.
+const VARIABLE_ADVICE=/完全なSHAを直接書く。同じ命令でremoteを読まない場合だけ、\${HEAD:\?} の形でも渡せる/;
 const DENY=[
  'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
  'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',
@@ -34,26 +35,68 @@ const LIVE=[
  'gh pr merge 12 --match-head-commit $(git ls-remote origin refs/pull/12/head | cut -f1)',
  'H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "$H"',
  'export H="$(gh pr view 1 --json headRefOid -q .headRefOid)"; gh pr merge 1 --match-head-commit "${H:?}"',
+ // The whole Bash command now requires literal IDs after a remote read, even after a reassignment.
+ `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "\${H:?}"`,
 ];
 const PASS=[
  `gh pr merge 12 --merge --match-head-commit ${H}`,`gh pr merge 12 --merge --match-head-commit=${H}`,
- 'gh pr merge 12 --merge --match-head-commit "$HEAD"','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
- // a variable reassigned from a checked value after a live lookup is the checked value
- `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "$H"`,
+ 'gh pr merge 12 --merge --match-head-commit=${CHECKED_SHA:?}','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
  // M2: --disable-auto only turns auto-merge off
- 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
- `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,`gh pr merge 12 --match-head-commit ${'a'.repeat(64)}`,
+ 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12',
+ `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,
 ];
 const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','git merge origin/main','echo "gh pr merge 12"','gh pr merge --help','gh pr create --title merge','gh pr merge 12 --disable-auto'];
 
 test('denies a merge without a full --match-head-commit, through chains, wrappers and shell code',()=>{
  for(const c of DENY){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);}
  for(const c of INVALID){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/完全なcommit ID/,c);}
- for(const c of LIVE){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/remoteから取り直/,c);}
+ for(const c of LIVE){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/同じ命令にremoteを読む呼出し/,c);
+  assert.match(d.reason,VARIABLE_ADVICE);
+  assert.doesNotMatch(d.reason,/確認時に代入した変数を使う/);
+ }
  // Every reason says that an empty variable binds nothing.
  for(const c of [DENY[0],INVALID[0],LIVE[0]])assert.match(decide(c).reason,/\$\{HEAD:\?\}/,c);
  // L2: the value of a value-taking option is not help (`-t -h` is a subject; gh merges).
  for(const c of ['gh pr merge 12 -t -h','gh pr merge 12 --subject --help --merge'])assert.equal(decide(c)?.decision,'deny',c);
+});
+
+test('#2271: a remote read anywhere requires literal IDs, regardless of how values travel',()=>{
+ const read='gh pr view 1 --json headRefOid -q .headRefOid';
+ for(const sep of [' ','=']){
+  const prefix='gh pr merge 1 --merge --match-head-commit'+sep;
+  const merge=prefix+'"${H:?}"';
+  for(const c of [`for H in $(${read}); do ${merge}; done`,`read -r H < <(${read}); ${merge}`,
+   `mapfile -t H < <(${read}); ${merge}`,`readarray H < <(curl url); ${merge}`,`${read} | while read H; do ${merge}; done`,
+   `${read} > h; H=$(cat h); ${merge}`,`wget -O h url; ${merge}`,`git -C repo ls-remote origin; ${merge}`,
+   `${merge}; gh pr checks 1`,`sh -c '${read}'; ${merge}`,`${read}; sh -c '${merge}'`,`echo $(curl url); ${merge}`]){
+   assert.equal(decide(c)?.decision,'deny',c);
+   assert.equal(mergeCalls(c)[0].head,'live',c);
+  }
+  for(const c of [`${read}; ${prefix}${H}`,`curl url; ${prefix}${'f'.repeat(64)}`,`${merge}; ${merge}`,
+   `echo "${read}"; ${merge}`,`H=$(git rev-parse HEAD); ${merge}`,`git log -- ls-remote; ${merge}`,`gh pr merge 1 --disable-auto; ${merge}`])
+   assert.equal(decide(c),null,c);
+ }
+});
+
+test('#2271: reject an expected HEAD that may expand to an empty value',()=>{
+ for(const arg of [' "$HEAD"',' $HEAD',' ${HEAD}','=$HEAD','="${HEAD}"',' ${HEAD:-}',' ${HEAD?}',' ${HEAD:?}suffix']){
+  const d=decide('gh pr merge 1 --merge --match-head-commit'+arg);
+  assert.equal(d?.decision,'deny',arg);
+  assert.match(d.reason,VARIABLE_ADVICE);
+ }
+});
+
+test('#2271: both option forms accept only a full ID (40 or 64 hex digits) or a required nonempty variable',()=>{
+ for(const sep of [' ','=']){
+  const merge='gh pr merge 1 --merge --match-head-commit'+sep;
+  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"','a'.repeat(63),"'${HEAD:?}'",'"\\${HEAD:?}"','"$""{HEAD:?}"']){
+   const d=decide(merge+arg);
+   assert.equal(d?.decision,'deny',merge+arg);
+   assert.match(d.reason,VARIABLE_ADVICE);
+  }
+  for(const arg of [H,H.toUpperCase(),'a'.repeat(64),'${HEAD:?}','"${CHECKED_SHA:?}"'])assert.equal(decide(merge+arg),null,merge+arg);
+ }
 });
 
 test('a bound merge passes; --admin asks; other gh commands and quoted text give nothing',()=>{
@@ -69,14 +112,14 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
 });
 
-test('ASC_MERGE_GUARD=0 turns it off; other tools and broken input give nothing',()=>{
+test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{
  for(const v of ['0','off','false','no']){assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:v}),null,v);assert.equal(mergeGuidance(call('gh pr merge 12'),{env:{ASC_MERGE_GUARD:v}}),'',v);}
  assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1'})?.decision,'deny');
  assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{}}),null);
  assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{}}),null);
  assert.equal(mergeDecision(null,{env:{}}),null);
  const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
- assert.equal(toolDecision(broken,{env:{}}),null);
+ assert.equal(toolDecision(broken,{env:{}})?.decision,'ask');
 });
 
 test('the merge sections are whole, under the cap, and given with every merge',()=>{

@@ -125,12 +125,12 @@ test('fail-open: an error in reading the text gives the other sections and no ru
   const h=ctx(out);
   assert.equal(h.permissionDecision,undefined,tool_name);assert(h.additionalContext.includes('#認可を変えるとき'),tool_name);
  }
- // The CLI hook: the same, and garbage input gives nothing with exit 0.
+ // A complete edit passes. A truncated JSON document cannot establish a tool call (#2271).
  const cli=path.join(root,'bin/asc-v05.mjs'),env={...process.env,TMPDIR:opts.dir};
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,input});
  const ok=run(JSON.stringify(edit('cli','src/doc.mjs',{old_string:'a',new_string:'canEdit(u,d)'})));
  assert.equal(ok.status,0,ok.stderr);const h=ctx(ok.stdout);
  assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes('#認可を変えるとき'));
  const garbage=run('{"session_id":"g","tool_name":"Edit","tool_input":');
- assert.equal(garbage.status,0);assert.equal(garbage.stdout,'');
+ assert.equal(garbage.status,0);assert.equal(ctx(garbage.stdout).permissionDecision,'ask');
 });
