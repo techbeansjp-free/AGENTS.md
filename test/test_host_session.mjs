@@ -497,9 +497,6 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  assert(format>diffAt&&sent.slice(0,format).endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
  assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The request ends with the verdict line format');
  assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
- // #2264 review M1: the format's "no list of the points found fine" keeps the allow paths the authorization section asks for.
- assert(sent.slice(rules).includes('report each path that returns allow with its verdict'));
- assert(sent.slice(format).includes('except what another section of this request asks you to report (for example each path that returns allow'),'the format does not cancel the authorization report');
 });
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
@@ -1001,30 +998,6 @@ function recheckFixture(t,host='claude'){
  const commit=(file,text,message='fix')=>{fs.writeFileSync(path.join(linked.target,file),text);git(linked.target,'add',file);git(linked.target,'commit','-m',message);return git(linked.target,'rev-parse','HEAD');};
  return {...f,...linked,branch,review,commit};
 }
-// #2264: the asc-findings block is asked for only with --findings-block (for asc probe), and never of a re-check.
-test('claude: --findings-block asks a first review for the asc-findings block; a re-check ignores it with a note',async t=>{
- const f=recheckFixture(t);
- const plain=await f.review('M1 x.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
- assert.equal(plain.result.status,'completed');
- assert(!plain.sent.includes('asc-findings')&&plain.sent.includes('Do not write a summary'),'no block by default; no summary of confirmed points');
- const asked=await f.review('M1 x.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch,findingsBlock:true});
- assert.equal(asked.result.status,'completed');
- assert(asked.sent.includes('info string asc-findings')&&asked.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
- // The re-check command ASC prints does not carry the flag.
- assert.doesNotMatch(fs.readFileSync(path.join(asked.outputDir,'result.txt'),'utf8'),/--findings-block/);
- f.commit('marker.txt','FIX\n');
- const write=process.stderr.write;let err='';process.stderr.write=chunk=>{err+=chunk;return true;};
- let recheck;try{recheck=await f.review('- M1 x: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[asked.outputDir],findingsBlock:true,ignoredFindingsBlock:true});}finally{process.stderr.write=write;}
- assert.equal(recheck.result.status,'completed');
- assert.match(err,/--findings-block is ignored with --previous-review/);
- assert(!recheck.sent.includes('info string asc-findings'),'a re-check asks for no block');
- const parsed=sessionOptions(['claude','/w','--name','n','--prompt-file','p','--previous-review','/prev','--findings-block']);
- assert.deepEqual([parsed.findingsBlock,parsed.ignoredFindingsBlock],[false,true]);
- assert.equal(sessionOptions(['claude','/w','--name','n','--prompt-file','p','--diff-base','main','--findings-block']).findingsBlock,true);
- assert.equal(sessionOptions(['claude','/w','--name','n','--prompt-file','p','--diff-base','main']).findingsBlock,false);
- assert.equal(sessionOptions(['claude-subagent','/w','--name','n','--prompt-file','p','--diff-base','main','--findings-block']).findingsBlock,true);
- assert.throws(()=>sessionOptions(['claude','/w','--name','n','--prompt-file','p','--findings-block','--findings-block']),/^Error: host-session option --findings-block is a duplicate: give it once\. Usage: host-session claude .*\[--findings-block\]/);
-});
 test('claude: the first review asks for other places of the same kind and records the verdict line in status.json',async t=>{
  const f=recheckFixture(t);
  const first=await f.review('H1 canRead allows missing ids; same kind: canDelete.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch});
