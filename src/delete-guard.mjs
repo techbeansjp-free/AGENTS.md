@@ -444,9 +444,9 @@ function bracket(pattern,i){
    const end=pattern.indexOf(':]',i+2);
    if(end<0)return;
    const name=pattern.slice(i+2,end);
-   if(!Object.hasOwn(POSIX_CLASSES,name))return;
+   if(!Object.hasOwn(POSIX_CLASSES,name))return {unsupported:true};
    body+=POSIX_CLASSES[name];i=end+1;
-  }else if(c==='['&&/[.=]/.test(pattern[i+1]))return; // Unsupported collation or equivalence.
+  }else if(c==='['&&/[.=]/.test(pattern[i+1]))return {unsupported:true}; // Collation or equivalence.
   else if(c==='\\'){
    const literal=pattern[++i];
    if(!literal)return;
@@ -464,7 +464,8 @@ function globMatches(test,pattern,names){
   else if(c==='*')re+='.*';else if(c==='?')re+='.';
   else if(c==='['){
    const group=bracket(pattern,i+1);
-   if(!group)return true;
+   if(!group){re+='\\[';continue;}
+   if(group.unsupported)return true;
    re+='['+group.body+']';i=group.end;
   }
   else re+=c.replace(/[.+^${}()|\]\\]/g,'\\$&');

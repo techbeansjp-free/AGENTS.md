@@ -127,14 +127,16 @@ test('#2277: partial globs at the repository root can select .git or its content
 
 test('#2277: shell globs and find -name read the entire bracket expression',()=>{
  for(const pattern of ['.[![:digit:]]it','.[^[:digit:]]it','.[[:alpha:][:digit:]]it','.[]g]it',
-  '.[![:upper:]]it','.[[:unknown:]]it','.[[:digit:]it']){
+  '.[![:upper:]]it','.[[:unknown:]]it']){
   for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
    assert.equal(decide(c)?.decision,'deny',c);
  }
- for(const pattern of ['.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t']){
+ for(const pattern of ['.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t','.[[:digit:]it']){
   for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
    assert.equal(decide(c),null,c);
  }
+ assert.equal(decide("find . -name 'x[' -delete"),null);
+ assert.equal(decide('rm -rf foo['),null);
  assert.equal(decide("rm -rf '.[![:digit:]]it'"),null);
  assert.equal(decide("find . -name 'o[[:alpha:][:digit:]]jects' -delete")?.decision,'deny');
 });
