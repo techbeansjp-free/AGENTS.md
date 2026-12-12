@@ -2,7 +2,7 @@
  * (src/bash-writes.mjs lexing; `&&` chains, wrappers such as env and sudo, sh -c and eval are read): no Git, no network.
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
- * - Command substitutions can return an empty value. Only a 40-digit SHA or a checked variable is accepted. The variable
+ * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
  *   must stop the shell if unset or empty (`${HEAD:?}`). `--disable-auto` is not a merge.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as

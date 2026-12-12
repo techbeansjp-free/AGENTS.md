@@ -117,7 +117,11 @@ export function externalOperation(cw){
  }
  if(n==='helm'){
   if(dryRun(rest))return null;
-  return /^(?:install|upgrade|uninstall|delete|rollback|push|test)$/.test(a1)?`helm ${a1}`:null;
+  for(const v of pos){
+   if(/^(?:install|upgrade|uninstall|delete|rollback|push|test)$/.test(v))return `helm ${v}`;
+   if(/^(?:list|ls|get|status|history|show|template|lint|search|repo|dependency|dep|version|env|pull|package|plugin|registry|verify|completion|create)$/.test(v))return null;
+  }
+  return null;
  }
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
  if(['npm','pnpm','yarn','bun'].includes(n)){

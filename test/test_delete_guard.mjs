@@ -147,22 +147,35 @@ test('#2271: parent globs pass for ordinary directories but ask for possible sym
   assert.equal(at(c)?.decision,'ask',c);
  for(const c of ['rm -rf link/n*/x','rm -rf packages/*/node_modules','rm -rf link/*','find link/* -delete'])
   assert.equal(at(c),null,c);
- for(const c of ['rm -rf ./*','rm -rf ./**','rm -rf ./**/.git','rm -rf .git/*/tmp','rm -rf link/*/x; rm -rf /'])
+ for(const c of ['rm -rf ./*','rm -rf ./**','rm -rf ./**/.git','rm -rf .git/*/tmp','rm -rf link/*/x; rm -rf /',
+  'rm -rf .*/objects','rm -rf .*/build','rm -rf .?*/refs'])
   assert.equal(at(c)?.decision,'deny',c);
 });
 
-test('#2271: ask when a missing parent or followed find start could become a link in the same command',t=>{
+test('#2271: ask for recursive deletion alongside a possible link change regardless of the target',t=>{
  const dir=tempDir('asc-delete-missing-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
  fs.mkdirSync(path.join(dir,'existing'));
  for(const c of ['ln -s ~ l && rm -rf l/project-data','mv old l; rm -rf l/data','cp -s src l && rm -rf l/data',
   'cp --symbolic-link src l; rm -rf l/a/b','ln -s ~ l && find -L l -delete','sudo /bin/ln -s ~ l; find -H l -delete',
   'ln -s ~ l && sh -c "rm -rf l/data"','ln -s ~ l && rm -rf l/*/data','sh -c "ln -s ~ l"; rm -rf l/data',
-  'echo $(ln -s ~ l); rm -rf l/data','ln -s ~ existing/l && rm -rf existing/*/data'])
+  'echo $(ln -s ~ l); rm -rf l/data','ln -s ~ existing/l && rm -rf existing/*/data',
+  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','mv src dst && rm -rf existing/tmp','cp src dst && rm -rf missing/data'])
   assert.equal(at(c)?.decision,'ask',c);
- for(const c of ['mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','cp src dst && rm -rf missing/data',
-  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','mv src dst && rm -rf existing/tmp'])
+ for(const c of ['mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','ln -s ~ l && rm -f l','rm -rf ./build'])
   assert.equal(at(c),null,c);
+ assert.equal(at('ln -s ~ l && rm -rf ./build && rm -rf /')?.decision,'deny');
+});
+
+test('#2271: an existing directory or local symlink can be replaced before deletion',t=>{
+ const dir=tempDir('asc-delete-replace-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ const link=path.join(dir,'l');
+ fs.mkdirSync(link);
+ assert.equal(at('rm -rf l && ln -s ~ l && rm -rf l/project-data')?.decision,'ask');
+ fs.renameSync(link,path.join(dir,'local'));
+ fs.symlinkSync('local',link);
+ assert.equal(at('ln -sfn ~ l && rm -rf l/data')?.decision,'ask');
 });
 
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};

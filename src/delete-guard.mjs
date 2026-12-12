@@ -111,7 +111,8 @@ export function judgePath(abs,ctx,{selective=false}={}){
  // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
  const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
  const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
- const namedChild=cut>0&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
+ // A leading dot in the glob itself can select .git or even .. before the named child.
+ const namedChild=cut>0&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
  const contents=cut>0&&!namedChild;
  const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
@@ -207,7 +208,7 @@ function uncertainGlob(dir,parts){
   return false;
  }catch{return true;}
 }
-function resolvedTarget(raw,follow,mayLink){
+function resolvedTarget(raw,follow){
  const parts=raw.split('/'),leaf=follow?'':parts.pop();
  let dir='/',missing=false,why=null;
  for(const [i,part] of parts.entries()){
@@ -215,14 +216,13 @@ function resolvedTarget(raw,follow,mayLink){
   if(part==='..'){dir=P.dirname(dir);missing=false;continue;}
   if(GLOB.test(part)){
    const parents=parts.slice(i).filter(Boolean);
-   if(mayLink||!missing&&uncertainGlob(dir,parents))why='親のglobがsymlinkを経由しないと確認できない';
+   if(!missing&&uncertainGlob(dir,parents))why='親のglobがsymlinkを経由しないと確認できない';
    return {real:P.join(dir,...parents,leaf),why};
   }
   const next=P.join(dir,part);
   try{
    const st=fs.lstatSync(next,{throwIfNoEntry:false});
    missing=!st;
-   if(missing&&mayLink)why='同じcommandで未作成のpathにsymlinkを置く可能性がある';
    dir=st?.isSymbolicLink()?fs.realpathSync.native(next):next;
   }catch(e){
    // A dangling or cyclic link is unresolvable. An I/O or permission failure is a hook failure.
@@ -362,8 +362,7 @@ function changesLinks(cmd,depth){
  if(cmd.scope)return false;
  const cw=commandWords(cmd.words);
  const n=cw.length?name(cw[0]):'';
- if(n==='ln'||n==='mv')return true;
- if(n==='cp'&&cw.slice(1).some(w=>/^-[^-]*[saPdR]|^--(?:symbolic-link|archive|no-dereference)$/.test(w.v)))return true;
+ if(n==='ln'||n==='mv'||n==='cp')return true;
  return nestedCode(cmd,cw,depth).some(code=>commands(lex(code)).some(c=>changesLinks(c,depth+1)));
 }
 
@@ -401,6 +400,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
+  // Even an existing directory or symlink may be replaced. Keep checking for a stronger denial.
+  if(mayLink)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandでsymlinkを作成・移動・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
@@ -412,7 +413,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),mayLink);
+    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t));
     if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
     for(const target of new Set([abs,resolved.real??abs])){

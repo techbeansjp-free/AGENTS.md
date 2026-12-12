@@ -71,6 +71,11 @@ test('#2271: option values are not Helm or cloud verbs, including read verbs bef
   'gcloud --configuration deploy run services list','az --subscription delete vm show -n v','az --query update group list'])
   assert.equal(decide(c),null,c);
 });
+test('#2271: Helm uses the first recognised verb after skipping option values and plugin names',()=>{
+ assert.equal(decide('helm secrets upgrade r ./chart')?.decision,'ask');
+ assert.equal(decide('helm -n test list'),null);
+ assert.equal(decide('helm secrets status upgrade'),null);
+});
 test('#2271: ask for a remote shell, writes to a pod and stdin to an attached process',()=>{
  for(const c of ['oc rsh pod rm -rf /data','oc rsh pod cmd --dry-run','oc -n test rsh pod','oc rsync ./data pod:/data','oc rsync -c web --exclude tmp ./data ns/pod:/data',
   'kubectl attach -i pod','kubectl attach pod --stdin','kubectl attach -ti pod','kubectl attach pod --stdin=true'])
