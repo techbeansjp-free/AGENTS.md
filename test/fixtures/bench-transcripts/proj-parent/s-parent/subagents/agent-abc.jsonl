@@ -1,0 +1,3 @@
+{"type":"assistant","sessionId":"s-parent","agentId":"abc","isSidechain":true,"message":{"id":"a1","role":"assistant","content":[{"type":"tool_use","id":"su1","name":"Read","input":{"file_path":"@@ROOT@@/repo/src/b.js","offset":10,"limit":5}}]}}
+{"type":"user","sessionId":"s-parent","agentId":"abc","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"su1","content":[{"type":"text","text":"10\tline\n"}]}]}}
+{"type":"assistant","sessionId":"s-parent","agentId":"abc","isSidechain":true,"message":{"id":"a2","role":"assistant","content":[{"type":"text","text":"ok"}]}}

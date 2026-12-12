@@ -1,0 +1,3 @@
+{"type":"assistant","sessionId":"s-child","message":{"id":"c1","role":"assistant","content":[{"type":"tool_use","id":"cu1","name":"Read","input":{"file_path":"@@ROOT@@/repo/src/a.js"}}]}}
+{"type":"user","sessionId":"s-child","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"cu1","content":"1\tabc\n"}]}}
+{"type":"assistant","sessionId":"s-child","message":{"id":"c2","role":"assistant","content":[{"type":"text","text":"auth @@TOKEN@@"}]}}

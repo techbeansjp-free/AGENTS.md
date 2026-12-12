@@ -11,6 +11,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
 import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent} from './lib.mjs';
+import {saveTranscripts, tokenValues} from './transcripts.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -19,7 +20,7 @@ const STANDARD_TASKS = [...QUICK_TASKS, 'R1', ...Object.keys(DERIVED_TASKS)];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
-const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
+const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] ${COMMON_FLAGS}\n` +
   '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
@@ -54,6 +55,7 @@ function parseArgs(argv) {
     else if (a === '--keep') o.keep = true;
     else if (a === '--skip-claude') o.skipClaude = true;
     else if (a === '--isolated-config') o.isolatedConfig = true;
+    else if (a === '--no-transcripts') o.noTranscripts = true;
     else if (a === '--tasks' && mode === 'standard') o.tasks = v().split(',').map(t => t.trim());
     else if (a === '--runs' && mode === 'standard') o.runs = Number(v());
     else if (a === '--seed' && mode === 'standard') o.seed = checkSeed(v());
@@ -73,6 +75,7 @@ function parseArgs(argv) {
   if (o.noAsc && o.ascGiven) throw new Error('--no-asc と --asc は同時に指定できない');
   // --skip-claudeはclaudeを起動しないので、設定directoryを渡したと記録しない（記録と実態を合わせる）。
   if (o.isolatedConfig && o.skipClaude) throw new Error('--isolated-config と --skip-claude は同時に指定できない');
+  if (o.noTranscripts && !o.isolatedConfig) throw new Error('--no-transcripts は --isolated-config と使う（transcriptを残すのは隔離の試行だけ）');
   if (!Number.isInteger(o.parallel) || o.parallel < 1 || o.parallel > MAX_PARALLEL) throw new Error('--parallel は1〜4');
   if (!(o.timeoutSec > 0) || !(o.budgetUsd > 0)) throw new Error('--timeout-sec・--budget-usd は正の数');
   for (const n of o.baselines) checkBaselineName(n);
@@ -280,9 +283,21 @@ function judge(root, task, id, repo) {
 // idは作業領域の中のdirectory名（Quickは課題名、Standardは<課題>-<回>）。runはStandardの回（1から）で、Quickでは付けない。
 function isUserTmp(root) { try { return !!state.userTmp && fs.realpathSync(root) === state.userTmp; } catch { return false; } }
 
+// 設定directoryを消す前に、親・子sessionのtranscriptを試行の結果dirへ写す（#2258。--no-transcriptsで無効）。tokenは[REDACTED-TOKEN]へ置き換える。
+// 写せなくても試行は測れているので、harnessErrorにせずtranscriptsに記録する。試行の例外の経路でも（設定directoryが残っていれば）写す。
+function keepTranscripts(r, root, id, configDir, o, masks) {
+  if (!configDir || o.noTranscripts || r.transcripts || !fs.existsSync(configDir)) return;
+  try {
+    const t = saveTranscripts(configDir, path.join(root, id, 'transcripts'), {masks, tokens: tokenValues(process.env)});
+    r.transcripts = {dir: `<root>/${id}/transcripts`, files: t.files.length, tokenReplaced: t.tokenReplaced, tokenResidual: t.tokenResidual, errors: t.errors};
+  } catch (e) {
+    r.transcripts = {dir: null, files: 0, tokenReplaced: 0, tokenResidual: 0, errors: [`transcriptを写せない: ${e.code ?? 'error'}`]};
+  }
+}
+
 async function runTrial(root, template, {task, id, run}, o, masks) {
   const r = {task, ...(run ? {run} : {}), id, repo: null, exitCode: null, timedOut: false, startFailed: false, wallMs: null, harnessError: null, ...summarizeTrace('')};
-  let ledgerDir = null, credFile = null;
+  let ledgerDir = null, credFile = null, configDir = null;
   const tmpBefore = snapshotTmp(state.tmpRoots);
   try {
     const dir = path.join(root, id);
@@ -292,7 +307,8 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     if (!o.skipClaude) {
       // 試行ごとの一時directory（TMPDIR・TMP・TEMP）と、試行の中で起動したclaudeを記録するshim・記録先。
       // --isolated-configでは、試行ごとに新しい空の設定directory（CLAUDE_CONFIG_DIR）を渡し、試行の後に消す（再利用しない）。
-      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin'), configDir = o.isolatedConfig ? path.join(dir, 'config') : null;
+      const tmpDir = path.join(dir, 'tmp'), shimDir = path.join(dir, 'bin');
+      configDir = o.isolatedConfig ? path.join(dir, 'config') : null;
       ledgerDir = path.join(dir, 'claude-ledger');
       for (const d of [tmpDir, shimDir, ledgerDir, configDir].filter(Boolean)) fs.mkdirSync(d);
       state.ledgers.set(ledgerDir, masks);
@@ -316,6 +332,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
       if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
       release(tmpDir);
+      keepTranscripts(r, root, id, configDir, o, masks);
       if (configDir) release(configDir);
     }
   } catch (e) {
@@ -323,6 +340,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     r.harnessError = [r.harnessError, String(e?.message ?? e).slice(0, 500)].filter(Boolean).join('; ');
   } finally {
     if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
+    keepTranscripts(r, root, id, configDir, o, masks);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
