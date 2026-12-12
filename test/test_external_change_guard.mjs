@@ -94,7 +94,7 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
  for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
   'sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x','kubectl --server https://127.0.0.1:6443 run p --image=x -- sh',
-  'aws --endpoint-url http://localhost:4566 --region us-east-1 dynamodb create-table --table-name t','aws --profile local --endpoint-url http://localhost:4566 lambda delete-function --function-name f','aws --endpoint-url http://localhost:4566 cloudformation create-stack --stack-name s --template-body x','aws --endpoint-url http://localhost:4566 --no-verify-ssl s3 rm s3://b/k','aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --endpoint-url=http://127.0.0.1:4566','helm install push ./chart --kube-apiserver https://127.0.0.1:6443'])
+  'aws --endpoint-url http://localhost:4566 --region us-east-1 dynamodb create-table --table-name t','aws --profile local --endpoint-url http://localhost:4566 lambda delete-function --function-name f','aws --endpoint-url http://localhost:4566 cloudformation create-stack --stack-name s --template-body x','aws --endpoint-url http://localhost:4566 --no-verify-ssl s3 rm s3://b/k','aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --endpoint-url=http://127.0.0.1:4566','helm install push ./chart --kube-apiserver https://127.0.0.1:6443','helm -n dev install r c --kube-apiserver https://127.0.0.1:6443','npm exec -- kubectl --server https://127.0.0.1:6443 apply -f x'])
   assert.equal(decide(c,CWD,env),null,c);
  for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
   'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
@@ -126,6 +126,11 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'aws --pro s3 --endpoint-url http://localhost:4566 deploy register --instance-name i','aws --endpoint-url http://localhost:4566 s3api delete-bucket --bucket b --endpoint=https://s3.us-east-1.amazonaws.com',
   'helm push chart.tgz oci://localhost:5000/c --kube-apiserver https://127.0.0.1:6443','npm exec -- kubectl run p --image=x -- curl -s http://localhost:8080/health',
   'kubectl --kubeconfig /x/config --server https://127.0.0.1:6443 apply -f x',
+  // Re-review M1, L1, L2: a kubeconfig or HOME named in the command line, a proxy for aws, a helm option value before the verb.
+  'KUBECONFIG=/work/bastion.yaml kubectl --server https://127.0.0.1:6443 apply -f x','export KUBECONFIG=/w/k.yaml && helm --kube-apiserver https://127.0.0.1:6443 install r c',
+  'env KUBECONFIG=k.yaml kubectl -s https://localhost:6443 delete pod p','HOME=/other kubectl --server https://127.0.0.1:6443 apply -f x',
+  'HTTPS_PROXY=http://proxy.corp:3128 aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','helm -n install push chart.tgz oci://ghcr.io/o/c --kube-apiserver https://127.0.0.1:6443',
+  'helm --unknown-flag install r c --kube-apiserver https://127.0.0.1:6443',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c,CWD,env)?.decision,'ask',c);
@@ -149,6 +154,10 @@ test('#2186 R5: kubectl and helm to a loopback server are asked when the kubecon
  const plain=path.join(home,'plain');fs.writeFileSync(plain,'clusters: []\n');
  assert.equal(decide(c,CWD,{HOME:home,KUBECONFIG:plain}),null);
  assert.equal(decide(c,CWD,{HOME:home,KUBECONFIG:[plain,path.join(home,'.kube','config')].join(path.delimiter)})?.decision,'ask');
+ // A relative KUBECONFIG entry depends on the cwd; a proxy in the hook's environment reaches aws too.
+ assert.equal(decide(c,CWD,{HOME:home,KUBECONFIG:'kube.yaml'})?.decision,'ask');
+ assert.equal(decide('aws --endpoint-url http://localhost:4566 s3 rm s3://b/k',CWD,{HOME:home,https_proxy:'http://proxy.corp:3128'})?.decision,'ask');
+ assert.equal(decide('aws --endpoint-url http://localhost:4566 s3 rm s3://b/k',CWD,{HOME:home,HTTPS_PROXY:''}),null);
  // An unreadable kubeconfig (a directory) is not known.
  assert.equal(decide(c,CWD,{HOME:home,KUBECONFIG:home})?.decision,'ask');
 });

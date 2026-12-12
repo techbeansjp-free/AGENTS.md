@@ -85,18 +85,25 @@ const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
 // localhost is not this machine's.
 // A kubeconfig cluster with proxy-url sends to the proxy even when --server is overridden, so its localhost is the
 // proxy's. Only a kubeconfig that is read and has no proxy-url counts as direct; --kubeconfig, an unknown HOME or an
-// unreadable file is not excluded (fail-closed). A missing file has no proxy.
-function kubeconfigDirect(rest,env){
- if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v)))return false;
+// unreadable file is not excluded (fail-closed). A missing file has no proxy. KUBECONFIG or HOME set in the command line
+// (KUBECONFIG=… kubectl, export, env) names a file the hook does not see, and a relative entry depends on the cwd: not
+// excluded either.
+function kubeconfigDirect(rest,{env={},text=''}){
+ if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v))||/\b(?:KUBECONFIG|HOME)\s*=/.test(text))return false;
  const files=env.KUBECONFIG?env.KUBECONFIG.split(path.delimiter).filter(Boolean):env.HOME?[path.join(env.HOME,'.kube','config')]:null;
- if(!files)return false;
+ if(!files||files.some(v=>!path.isAbsolute(v)))return false;
  for(const f of files){let t;try{t=fs.readFileSync(f,'utf8');}catch(e){if(e?.code==='ENOENT')continue;return false;}if(/proxy-url/i.test(t))return false;}
  return true;
 }
-function loopbackOperation(n,words,env={}){
+// botocore sends through HTTP(S)_PROXY/ALL_PROXY even to a loopback endpoint (only no_proxy is honoured): with one in
+// the hook's environment or the command line, the endpoint is the proxy's localhost.
+const AWS_PROXY=/^(?:https?_proxy|all_proxy)$/i;
+const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\s*=/i.test(text);
+// helm's global options that take the next word: their value is not the subcommand (helm -n install push … is push).
+const HELM_ARG=/^(?:-n|--namespace|--kube-apiserver|--kube-context|--kubeconfig|--kube-token|--kube-as-user|--kube-as-group|--kube-ca-file|--kube-tls-server-name|--registry-config|--repository-cache|--repository-config|--burst-limit|--qps)$/;
+function loopbackOperation(n,words,ctx={}){
  // Words after '--' are the arguments of another program (kubectl run … -- curl -s URL), not the tool's options.
  const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
- const pos=positionals(rest);
  if(n==='aws'){
   // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
   // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles
@@ -105,30 +112,32 @@ function loopbackOperation(n,words,env={}){
   // An abbreviated option that takes a value (--pro s3) would be read as the service: not excluded.
   if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
   const [svc='',op='']=awsWords(rest);
-  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))&&allLoopback(optionValues(rest,'--endpoint-url'));
+  return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))&&allLoopback(optionValues(rest,'--endpoint-url'));
  }
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
- if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'))&&kubeconfigDirect(rest,env);
+ if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'))&&kubeconfigDirect(rest,ctx);
  if(n==='helm'){
-  // The subcommand is the first such word: a release named push (helm install push ./chart) is not helm push.
-  const verb=pos.find(v=>/^(?:install|upgrade|uninstall|delete|rollback|push)$/.test(v));
-  return !!verb&&verb!=='push'&&allLoopback(optionValues(rest,'--kube-apiserver'))&&kubeconfigDirect(rest,env);
+  // The subcommand is the first word that is not an option or the value of one (helm install push ./chart is an install
+  // of a release named push). An unknown option before it may take the next word: not excluded (fail-closed).
+  let verb='';
+  for(let i=0;i<rest.length;i++){const v=rest[i];if(HELM_ARG.test(v)){i++;continue;}if(v.startsWith('-')){if(!v.includes('='))return false;continue;}verb=v;break;}
+  return /^(?:install|upgrade|uninstall|delete|rollback)$/.test(verb)&&allLoopback(optionValues(rest,'--kube-apiserver'))&&kubeconfigDirect(rest,ctx);
  }
  return false;
 }
 
 /** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw,env={}){
- const op=listedOperation(cw);
+export function externalOperation(cw,ctx={}){
+ const op=listedOperation(cw,ctx);
  if(!op)return null;
- try{return loopbackOperation(base(cw[0]),cw.slice(1),env)?null:op;}catch{return op;}
+ try{return loopbackOperation(base(cw[0]),cw.slice(1),ctx)?null:op;}catch{return op;}
 }
-function listedOperation(cw){
+function listedOperation(cw,ctx={}){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const after=rest.slice(i+1),j=after.indexOf('--');return externalOperation(commandWords(j<0?after:[...after.slice(0,j),...after.slice(j+1)]));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const after=rest.slice(i+1),j=after.indexOf('--');return externalOperation(commandWords(j<0?after:[...after.slice(0,j),...after.slice(j+1)]),ctx);}
  const pos=positionals(rest);
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -266,14 +275,14 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,env:ctx.env},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,env:ctx.env,text:ctx.text??command},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw,ctx.env);
+  const op=externalOperation(cw,{env:ctx.env,text:ctx.text??command});
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
