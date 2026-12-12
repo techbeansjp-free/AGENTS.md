@@ -1,0 +1,6 @@
+GET /orders  注文500件  計測: 2026-12-02 本番の複製環境（10回の中央値）
+
+合計                         1840 ms
+  DBクエリ                     38 ms   1回（ordersWithCustomers）
+  formatDate                 1712 ms   500回の呼出し
+  その他（並べ替え・JSON化）     90 ms

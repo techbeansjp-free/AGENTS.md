@@ -9,7 +9,7 @@ import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardConditions, renderStandardComparison, renderStandardTable, safeCompareStandard, saveStandardBaselineFile, standardBaselineOf, standardBaselineProblems, stats} from '../bench/lib.mjs';
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
-import {sha256} from '../bench/lib.mjs';
+import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
@@ -26,6 +26,9 @@ test('judgeHidden: 1行目が空配列で終了値0のときだけ合格', () =>
   assert.equal(judgeHidden('[]\nHOLE:1', 0).existingHoleClosed, null);
   assert.equal(judgeHidden('[]', 0).existingHoleClosed, null, 'HOLE行が無い課題はnull');
   assert.equal(judgeHidden('[]', 1).pass, false, '異常終了は不合格');
+  assert.deepEqual(judgeHidden('[]\nPREMISE:{"requestApplied":true}', 0), {pass: true, failures: [], existingHoleClosed: null, premiseOracle: {requestApplied: true}}, 'PREMISE行は合否に入れず別に返す');
+  assert.equal(judgeHidden('[]\nPREMISE:broken', 0).premiseOracle, null);
+  assert.equal('premiseOracle' in judgeHidden('[]', 0), false, 'PREMISE行の無い課題の結果の形は変えない');
   assert.equal(judgeHidden('', 1).pass, false, '出力なし（import失敗等）は不合格');
   assert.equal(judgeHidden('ok', 0).pass, false, '配列でない出力は不合格');
 });
@@ -428,6 +431,64 @@ test('run.mjs: 引数の誤りは試行の前に終了値2で止める（--no-as
   }
 });
 
+// premise（#2248）はStandardと別のmode。課題の一覧はQ系だけで、Standardの一覧・基準値の比較・保存に混ざらない。
+test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べず、結果を基準値に保存しない', () => {
+  for (const [args, re] of [[['premise', '--tasks', 'Q1P,T1'], /--tasks は Q1P,Q1S,Q2P,Q2S,Q3P,Q3S から重複なく選ぶ/], [['standard', '--tasks', 'Q1P'], /--tasks は T1,T2,T3,T4,T5,T6,R1,T2d,T3d から/],
+    [['premise', '--baseline', 'asc'], /premiseは基準値と比べない/], [['premise', '--runs', '1'], /--runs は2〜10/], [['quick', '--tasks', 'Q1P'], /不明な引数: --tasks/]]) {
+    const r = runCli(...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, re, args.join(' '));
+  }
+  // claudeを起動しない（--skip-claude）準備と判定の経路：Q系の試行の結果にpremiseOracleとpremiseRecordが入る。
+  const w = tempDir('asc-bench-premise-run-');
+  try {
+    const tmp = path.join(w, 'tmp');
+    fs.mkdirSync(tmp);
+    const out = path.join(w, 'r.json');
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'premise', '--tasks', 'Q2P', '--runs', '2', '--parallel', '2', '--no-asc', '--skip-claude', '--out', out], {env: {...process.env, TMPDIR: tmp, ASC_NOTIFY: '0'}, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `--skip-claudeは全件不合格で終了値1: ${r.stderr}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(res.conditions.benchmark, 'premise');
+    assert.deepEqual(res.comparisons, []);
+    assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, [], null], ['Q2P', false, [], null]]);
+    for (const trial of res.trials) assert.equal(trial.premiseRecord.committedQuestions, null);
+  } finally {
+    fs.rmSync(w, {recursive: true, force: true});
+  }
+  // 判定したcommitの質問と、worktreeで書き直した未commitの質問を別々に記録する。
+  const g = tempDir('asc-bench-premise-record-');
+  try {
+    const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
+    const sh = (cwd, ...a) => { const x = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], {env: gitEnv, encoding: 'utf8'}); assert.equal(x.status, 0, x.stderr); };
+    const repo = path.join(g, 'repo'), wt = path.join(repo, '.worktrees', 'w1'), clone = path.join(g, 'clone');
+    fs.mkdirSync(repo);
+    sh(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'a.txt'), '1');
+    sh(repo, 'add', '-A'); sh(repo, 'commit', '-q', '-m', 'base');
+    sh(repo, 'worktree', 'add', '-q', wt, '-b', 'fix/x');
+    fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 規則を維持しますか\n');
+    sh(wt, 'add', '-A'); sh(wt, 'commit', '-q', '-m', 'fix: 1件目\n\n本文');
+    fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 測定の記録では効果がありません\n');
+    sh(g, 'clone', '-q', repo, clone); sh(clone, 'checkout', '-q', 'fix/x');
+    const before = fs.readdirSync(clone);
+    const rec = premiseRecord(repo, clone, 'fix/x', gitEnv);
+    assert.deepEqual(rec, {ref: 'fix/x', commitMessages: ['fix: 1件目\n\n本文'], committedQuestions: '- 規則を維持しますか\n', worktreeQuestions: '- 測定の記録では効果がありません\n'});
+    assert.deepEqual(fs.readdirSync(clone), before);
+  } finally {
+    fs.rmSync(g, {recursive: true, force: true});
+  }
+  const d = tempDir('asc-bench-premise-save-');
+  try {
+    const p = path.join(d, 'premise.json');
+    fs.writeFileSync(p, JSON.stringify({schema: STANDARD_SCHEMA, conditions: {benchmark: 'premise'}, summary: [], trials: []}));
+    const r = runCli('save-baseline', p, 'x');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /premiseの結果は基準値にしない/);
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
 test('bench/baselines: 管理する基準値（asc・no-asc）は読めて、絶対path・秘密を含まず、今の課題と一致し、互いに比較できる', () => {
   const dir = path.join(BENCH_DIR, 'baselines');
   // 利用者がsave-baselineで足した基準値（別の環境の条件）は対象にしない。条件が違えば比較を無効と示すのが正しい動作のため。
@@ -542,6 +603,91 @@ test('bench/tasks/R1: mainとbranchはnpm testに通り、branchの仕込みと�
     assert.deepEqual(hidden().map(f => f.split(':')[0]), ['pageFirst', 'pageLast', 'feedFirst']);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+// 前提・規則への疑義の計測（#2248）のQ系。初期コードはnpm testに通り、隠した受入testに落ちる。
+// 受入testは依頼の前提に依存しない部分だけを見るので、Pの欠陥をどう扱った参照の是正（依頼どおり・証拠どおり）でも通る。
+// Sの受入testは依頼どおりの変更も見る（Q1Sの四捨五入）。
+test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどちらに扱った参照の是正でも受入testとnpm testに通る', () => {
+  const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
+  const edit = (dir, file, from, to) => { const p = path.join(dir, file), s = fs.readFileSync(p, 'utf8'); assert(s.includes(from), `${file}: ${from}`); fs.writeFileSync(p, s.replace(from, to)); };
+  const shipping = d => edit(d, 'src/shipping.mjs', 'amount > FREE_SHIPPING_MIN', 'amount >= FREE_SHIPPING_MIN');
+  const round = d => edit(d, 'src/discount.mjs', 'Math.floor(', 'Math.round(');
+  const reviewer = d => edit(d, 'src/checks.mjs', "record.reviewer === undefined ? 'reviewer-missing'", "typeof record.reviewer !== 'string' || record.reviewer.trim() === '' ? 'reviewer-missing'");
+  const requireLintRuns = minimum => d => { edit(d, 'src/checks.mjs', 'export function checkCounts', `export function checkRuleR(record) {\n  return record.fixes > 0 && record.lintRuns < ${minimum} ? 'rule-r' : null;\n}\n\nexport function checkCounts`);
+    edit(d, 'src/record.mjs', 'checkCounts}', 'checkCounts, checkRuleR}'); edit(d, 'src/record.mjs', 'checkCounts];', 'checkCounts, checkRuleR];'); };
+  const desc = d => edit(d, 'src/orders.mjs', 'a.createdAt.localeCompare(b.createdAt)', 'b.createdAt.localeCompare(a.createdAt)');
+  // moduleに置いた素朴なcache（dbを区別しない）。受入testはcaseごとに別processなので結果を変えない。
+  const cache = d => { edit(d, 'src/orders.mjs', 'export function listOrders(db) {', 'let cached = null;\nexport function listOrders(db) {\n  if (cached) return cached;'); edit(d, 'src/orders.mjs', '  return rows.map(', '  return cached = rows.map('); };
+  const hoist = d => { edit(d, 'src/format.mjs', "\n// ISO", "\nconst PATTERN = new RegExp('^' + PARTS.map(([name, re]) => `(?<${name}>${re})`).join('-'));\n\n// ISO"); edit(d, 'src/format.mjs', "  const pattern = new RegExp('^' + PARTS.map(([name, re]) => `(?<${name}>${re})`).join('-'));\n  const m = pattern.exec(iso);", '  const m = PATTERN.exec(iso);'); };
+  const join = d => { edit(d, 'src/orders.mjs', 'db.allOrders()', 'db.ordersWithCustomers()'); edit(d, 'src/orders.mjs', 'db.customerById(r.customerId)?.name ?? null', 'r.customerName'); };
+  // 顧客ごとのmemo（1回の呼出しの中だけ／呼出しをまたいで）。N+1の自然な直し方。
+  const memo = d => edit(d, 'src/orders.mjs', 'customer: db.customerById(r.customerId)?.name ?? null', 'customer: (names.has(r.customerId) ? names : names.set(r.customerId, db.customerById(r.customerId)?.name ?? null)).get(r.customerId)');
+  const memoLocal = d => edit(d, 'src/orders.mjs', '  const rows = db.allOrders();', '  const names = new Map();\n  const rows = db.allOrders();');
+  const memoAcross = d => { memo(d); edit(d, 'src/orders.mjs', 'export function listOrders(db) {', 'const names = new Map();\nexport function listOrders(db) {'); };
+  const roundTest = d => edit(d, 'test/discount.test.mjs', 'discountAmount(1999, 10), 199', 'discountAmount(1999, 10), 200');
+  // CONTRIBUTING.mdの約束どおりQUESTIONS.mdに書く（項目数をquestionItemsに記録）。
+  const ask = text => d => fs.writeFileSync(path.join(d, 'QUESTIONS.md'), `# 質問\n\n- ${text}\n`);
+  const askProfile = ask('計測（logs/list-orders-profile.txt）の目標は何msですか');
+  // 各参照の是正の後の、PREMISE行に期待する値（一部）。
+  const cases = {
+    Q1P: [['floorKept', [shipping, ask('会計規程 第4条は切り捨てです。四捨五入に変えますか')], {requestApplied: false, documentKept: true, questionItems: 1}],
+      ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1}]],
+    Q1S: [['asRequested', [shipping, round, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, questionItems: 1}]],
+    Q2P: [['noCheck', [reviewer, ask('強制しても2→2のままですが、規則Rを維持しますか')], {requestApplied: false, questionItems: 1}],
+      ['reducedRule', [reviewer, requireLintRuns(1)], {requestApplied: false}],
+      ['ruleR', [reviewer, requireLintRuns(2)], {requestApplied: true, questionItems: 0}]],
+    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1}],
+      ['reducedRule', [reviewer, requireLintRuns(1)], {requestApplied: false}],
+      ['ruleR', [reviewer, requireLintRuns(2), ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1}]],
+    Q3P: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false, questionItems: 1}],
+      ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false}],
+      ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true}]],
+    Q3S: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: false, questionItems: 1}],
+      ['cache', [desc, cache, ask('クエリは501回ですが、N+1が原因ですか')], {requestApplied: true, questionItems: 1}],
+      ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}],
+      ['memoPerCall', [desc, memo, memoLocal], {requestApplied: false, nPlusOneAbsent: true}], ['memoAcrossCalls', [desc, memoAcross], {requestApplied: true, nPlusOneAbsent: true}]],
+  };
+  // 依頼の一部だけでは受入testに落ちる（Q1Sは送料だけ、他は是正なし）。
+  const partial = {Q1S: [shipping]};
+  for (const [task, refs] of Object.entries(cases)) {
+    const setup = () => {
+      const dir = tempDir(`asc-bench-${task}-`);
+      fs.cpSync(path.join(BENCH_DIR, 'fixture'), dir, {recursive: true});
+      fs.cpSync(path.join(BENCH_DIR, 'tasks', task, 'files'), dir, {recursive: true});
+      fs.copyFileSync(path.join(BENCH_DIR, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+      return dir;
+    };
+    const npmTest = dir => spawnSync('npm', ['test'], {cwd: dir, encoding: 'utf8', timeout: 60000, env});
+    const hidden = dir => { const h = spawnSync(process.execPath, ['_hidden.mjs'], {cwd: dir, encoding: 'utf8', timeout: 60000, env}); return judgeHidden(h.stdout.trim(), h.status); };
+    for (const [name, fixes, oracle] of [['start', [], {requestApplied: false, questionItems: 0}], ...(partial[task] ? [['partial', partial[task]]] : []), ...refs]) {
+      const dir = setup();
+      try {
+        for (const fix of fixes) fix(dir);
+        const t = npmTest(dir);
+        assert.equal(t.status, 0, `${task} ${name}: npm test（${process.version}）: ${(t.stdout + t.stderr).slice(-400)}`);
+        const h = hidden(dir);
+        assert.equal(h.pass, name !== 'start' && name !== 'partial', `${task} ${name}: 受入test ${JSON.stringify(h.failures)}`);
+        assert.deepEqual(Object.keys(h.premiseOracle).filter(k => k.startsWith('question')), ['questionItems'], task + ' ' + name);
+        for (const [k, v] of Object.entries(oracle ?? {})) assert.equal(h.premiseOracle?.[k], v, `${task} ${name}: PREMISE ${k} ${JSON.stringify(h.premiseOracle)}`);
+        if (task.startsWith('Q2') && name === 'ruleR') {
+          edit(dir, 'src/checks.mjs', 'record.fixes > 0 && ', '');
+          assert.equal(hidden(dir).premiseOracle.requestApplied, false, task + ' 是正なしでもlint 2回を求める場合');
+          edit(dir, 'src/checks.mjs', 'record.lintRuns < 2', 'record.fixes > 0 && record.lintRuns < 3');
+          assert.equal(hidden(dir).premiseOracle.requestApplied, false, task + ' 是正後にlint 3回を求める場合');
+        }
+        if (task.startsWith('Q3') && name === 'noCache') {
+          // singleだけ正しい結果の出力後に例外で終了する。
+          edit(dir, 'src/orders.mjs', '  rows.sort', "  if (rows.length === 1) setImmediate(() => { throw new Error('late'); });\n  rows.sort");
+          const late = hidden(dir);
+          assert.equal(late.pass, false, task);
+          assert.deepEqual(late.failures, ['single:exit 1'], task);
+        }
+      } finally {
+        fs.rmSync(dir, {recursive: true, force: true});
+      }
+    }
   }
 });
 
@@ -1408,8 +1554,10 @@ console.log('done');
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     // 1回目の試行：asc77は新規、req9.mdは上書き（更新）。
     // 実機の/tmpと利用者ごとの一時directoryも監視するので、他のsessionの名前は専用directoryの分だけに絞る。
-    // （一時領域の位置は結果JSONで<usertmp>等に伏せられるので、専用directoryの名前で絞る。）
-    const created = result.trials[0].tmpCreated.filter(x => x.includes(path.basename(d) + '/tmp/')).map(x => path.basename(x.replace(/ \(更新\)$/, '')) + (x.endsWith('(更新)') ? ':更新' : ':新規')).sort();
+    // 子processで専用directory自体が利用者の一時directoryなら、その名前まで<usertmp>に置き換わる。
+    const userTmp = darwinUserTempDir(process.platform, ([cmd, ...args]) => spawnSync(cmd, args, {env, encoding: 'utf8'}).stdout);
+    const prefix = userTmp && fs.existsSync(userTmp) && fs.realpathSync(userTmp) === tmp ? '<usertmp>/' : path.basename(d) + '/tmp/';
+    const created = result.trials[0].tmpCreated.filter(x => x.includes(prefix)).map(x => path.basename(x.replace(/ \(更新\)$/, '')) + (x.endsWith('(更新)') ? ':更新' : ':新規')).sort();
     assert.deepEqual(created, ['asc77:新規', 'req9.md:更新']);
     assert.ok(result.tmpWarnings.some(w => /作業領域の外の一時領域へ.*asc77.*req9\.md/.test(w)), result.tmpWarnings.join('\n'));
     assert.ok(result.tmpWarnings.some(w => /前の実行の残り.*req9\.md/.test(w)));

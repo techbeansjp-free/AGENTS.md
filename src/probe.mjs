@@ -28,12 +28,18 @@ function git(cwd,args){
 }
 function must(cwd,args){const r=git(cwd,args);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
 
+/** Only the declaration is needed for host-session guidance. Probe checks the script and runner. */
+export function hasTestCommand(cfg){
+ const argv=cfg?.testCommand;
+ return Array.isArray(argv)&&argv.length>0&&argv.every(s=>typeof s==='string'&&s.length>0);
+}
+
 /** The declared test command at a commit: {argv, source, configSha256} or {reason} (not declared, or not usable). */
 export function declaredCommand(worktree,commit='HEAD'){
  const cfg=localConfig(worktree,commit);
  if(cfg?.invalid)return {reason:'.agent-skill-chain/light-path.json cannot be read at HEAD'};
- const argv=cfg?.testCommand;
- if(!(Array.isArray(argv)&&argv.length&&argv.every(s=>typeof s==='string'&&s)))return {reason:'no testCommand is declared (.agent-skill-chain/light-path.json testCommand, an argv array)'};
+ if(!hasTestCommand(cfg))return {reason:'no testCommand is declared (.agent-skill-chain/light-path.json testCommand, an argv array)'};
+ const argv=cfg.testCommand;
  const configSha256=sha256(JSON.stringify(argv)),tool=path.basename(argv[0]);
  // npm test / npm run <script> (pnpm, yarn alike): the script's own command, when it is one plain command.
  if(['npm','pnpm','yarn'].includes(tool)){

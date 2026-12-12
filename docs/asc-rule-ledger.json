@@ -109,6 +109,7 @@
         {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "進行役が現在のHostの新規Contextへ独立レビューを依頼する。", "holds": "独立性はContextで確保し"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "進行役が現在のHostの新規Contextへ独立レビューを依頼する。", "holds": "指摘の是正と再レビューの要否は"}],
+          "machine": [{"file": "src/host-session.mjs", "export": "remediationNote", "does": "是正と再確認を案内し、初回でHighかMediumがあり、対象commitにtestCommandがあればprobe pre・postの手順も示す。probeの結果は判定に使わない"}],
           "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"],
           "basis": {"purpose": "High・Mediumはすべて直し、直した後は独立レビューの再確認（--previous-review）を行う（今の規則を維持し、縮小はしない）。今後、指摘の解消・過去の反例の保持・重要度の下限の確認を機械（projectの宣言済みtestの実行）へ移し、AIの再確認は本体のコードを変えた是正と認可を変える是正で必ず残して、役割を「是正が生んだ新しい誤りの反例を探す」に絞る（2026-12-11 ownerの決定：#2179 問い1は(a)、問い2〜8は推奨どおり。移行はPRを分けて段階的に行い、それまでは今の再確認の規則のまま）",
             "evidence": "#2249の再生（5 HEAD×14反例）：反例は是正前で失敗し是正後に通る（14/14）が、是正起因の回帰はすべて、その時点で誰も書いていなかった入力で起きた。既知の反例だけで閉じれば、上限の無いループに案内が出ない4例が壊れたままmergeに進んでいた。T4〜T6の再確認（N=8）：AIの再確認が直っていない指摘を「解消」と判定した例が1件。いずれも盲検でない、PR 1件の結果",
@@ -225,6 +226,8 @@
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "期待HEAD拘束を使ってmergeする。"}],
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
+            {"file": "src/local-check.mjs", "export": "localCheck", "does": "baseのtestCommandをPRのHEADのclean checkoutで実行し証拠を記録する"},
+            {"file": "src/local-check.mjs", "export": "verifyLocalCheck", "does": "必須checkが無い場合の証拠とlogを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
           ],
           "injection": [
@@ -233,7 +236,7 @@
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]}
           ],
-          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
+          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#必須checkが無い場合", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
         {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "entry": "mergeの前には毎回`merge-check`を実行し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
           "injection": [
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]},

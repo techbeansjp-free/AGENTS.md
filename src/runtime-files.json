@@ -37,6 +37,7 @@
   "src/host-verification-assets.mjs",
   "src/issue-run.mjs",
   "src/issue-worker.mjs",
+  "src/local-check.mjs",
   "src/merge-check.mjs",
   "src/risk-check.mjs",
   "src/merge-guard.mjs",
