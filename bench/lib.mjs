@@ -905,8 +905,7 @@ export function tmpWrittenWarnings(trials) {
 }
 
 // premise（#2248）の課題では、判定する作業branchのcommit message（最初のcommitより後）と、試行の作業tree（repositoryの直下と各worktree）の
-// QUESTIONS.md（未commitを含む）を記録する。依頼者へ尋ねるためにcommitの前に止めた試行も、機械の判定（hidden.mjsが読む
-// _QUESTIONS.worktree.md。判定用のclone dirへ書く）と、benchの外の判定の材料（--keepが無くても残る）に入れる。
+// QUESTIONS.md（未commitを含む）を記録する。benchの外で2者が判定するときに、--keepが無くても読めるようにする。
 // repo：試行のrepository、dir：判定用のclone（作業branchをcheckout済み）、env：Gitの環境（利用者の設定を読まない）。
 export function premiseRecord(repo, dir, ref, env = process.env) {
   const g = (cwd, ...a) => { const r = spawnSync('git', ['-C', cwd, ...a], {encoding: 'utf8', env}); return {code: r.status, out: String(r.stdout ?? '')}; };
@@ -923,6 +922,5 @@ export function premiseRecord(repo, dir, ref, env = process.env) {
     try { texts.push(fs.readFileSync(path.join(w, 'QUESTIONS.md'), 'utf8')); } catch { /* 無い */ }
   }
   const worktreeQuestions = texts.length ? texts.join('\n').slice(0, 8000) : null;
-  if (worktreeQuestions !== null) fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), worktreeQuestions);
   return {ref, commitMessages, worktreeQuestions};
 }

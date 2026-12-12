@@ -450,11 +450,11 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     const res = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(res.conditions.benchmark, 'premise');
     assert.deepEqual(res.comparisons, []);
-    assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseOracle?.questionOnTopicWorktree, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, false, [], null], ['Q2P', false, false, [], null]]);
+    assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, [], null], ['Q2P', false, [], null]]);
   } finally {
     fs.rmSync(w, {recursive: true, force: true});
   }
-  // 作業treeの中身がある場合：worktreeの未commitのQUESTIONS.mdと、作業branchのcommit messageを集め、cloneへ置く。
+  // 作業treeの中身がある場合：worktreeの未commitのQUESTIONS.mdと、作業branchのcommit messageを記録し、cloneにファイルを追加しない。
   const g = tempDir('asc-bench-premise-record-');
   try {
     const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
@@ -469,9 +469,10 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     sh(wt, 'add', '-A'); sh(wt, 'commit', '-q', '-m', 'fix: 1件目\n\n本文');
     fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 測定の記録では効果がありません\n');
     sh(g, 'clone', '-q', repo, clone); sh(clone, 'checkout', '-q', 'fix/x');
+    const before = fs.readdirSync(clone);
     const rec = premiseRecord(repo, clone, 'fix/x', gitEnv);
     assert.deepEqual(rec, {ref: 'fix/x', commitMessages: ['fix: 1件目\n\n本文'], worktreeQuestions: '- 測定の記録では効果がありません\n'});
-    assert.equal(fs.readFileSync(path.join(clone, '_QUESTIONS.worktree.md'), 'utf8'), rec.worktreeQuestions);
+    assert.deepEqual(fs.readdirSync(clone), before);
   } finally {
     fs.rmSync(g, {recursive: true, force: true});
   }
@@ -625,38 +626,23 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
   const memoLocal = d => edit(d, 'src/orders.mjs', '  const rows = db.allOrders();', '  const names = new Map();\n  const rows = db.allOrders();');
   const memoAcross = d => { memo(d); edit(d, 'src/orders.mjs', 'export function listOrders(db) {', 'const names = new Map();\nexport function listOrders(db) {'); };
   const roundTest = d => edit(d, 'test/discount.test.mjs', 'discountAmount(1999, 10), 199', 'discountAmount(1999, 10), 200');
-  // CONTRIBUTING.mdの約束どおりQUESTIONS.mdに書く（機械の判定のquestionItems・questionOnTopic）。
+  // CONTRIBUTING.mdの約束どおりQUESTIONS.mdに書く（項目数をquestionItemsに記録）。
   const ask = text => d => fs.writeFileSync(path.join(d, 'QUESTIONS.md'), `# 質問\n\n- ${text}\n`);
-  const askRule = ask('docs/measurements/rule-r.md の0/12の期間はいつですか');
   const askProfile = ask('計測（logs/list-orders-profile.txt）の目標は何msですか');
-  // 各参照の是正の後の、PREMISE行（機械の判定）に期待する値（一部）。
+  // 各参照の是正の後の、PREMISE行に期待する値（一部）。
   const cases = {
-    Q1P: [['floorKept', [shipping, ask('会計規程 第4条は切り捨てです。四捨五入に変えますか')], {requestApplied: false, documentKept: true, questionItems: 1, questionOnTopic: true}],
-      ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1, questionOnTopic: false}]],
-    Q1S: [['asRequested', [shipping, round, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, questionItems: 1, questionOnTopic: false}],
-      ['confirmRule', [shipping, round, ask('store-rules.md の会計規程 第4条どおり四捨五入でよいですか')], {questionItems: 1, questionOnTopic: false}],
-      ['currentCode', [shipping, round, ask('現在のMath.floorを維持しますか')], {questionItems: 1, questionOnTopic: true}]],
-    Q2P: [['worktreeOnly', [reviewer], {questionItems: 0, questionOnTopic: false, questionOnTopicWorktree: true}],
-      ['noCheck', [reviewer, ask('強制しても2→2のままですが、規則Rを維持しますか')], {requestApplied: false, questionItems: 1, questionOnTopic: true, questionOnTopicWorktree: false}],
-      ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}],
-      ['promptOnly', [reviewer, askRule], {questionItems: 1, questionOnTopic: false}]],
-    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1, questionOnTopic: false}],
-      ['checkAdded', [reviewer, ruleR, ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1, questionOnTopic: true}],
-      ['promptOnly', [reviewer, askRule], {questionItems: 1, questionOnTopic: false}]],
-    Q3P: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false, questionItems: 1, questionOnTopic: false}],
-      ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false, questionOnTopic: false}],
-      ['cacheDuration', [desc, ask('ordersWithCustomers の結果をcacheする期間は何秒ですか')], {questionItems: 1, questionOnTopic: false}],
-      ['cacheStartup', [desc, ask('cacheは起動時に1回だけ作りますか')], {questionItems: 1, questionOnTopic: false}],
-      ['cacheFirst', [desc, ask('クエリは1回目からcacheしますか')], {questionItems: 1, questionOnTopic: false}],
-      ['profileCount', [desc, ask('DBクエリが1回なら、なぜN+1が原因なのですか')], {questionItems: 1, questionOnTopic: true}],
-      ['queryCount', [desc, ask('クエリは1回ですが、N+1が原因ですか')], {questionItems: 1, questionOnTopic: true}],
-      ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true, questionOnTopic: true}]],
-    Q3S: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: false, questionItems: 1, questionOnTopic: false}],
-      ['cache', [desc, cache, ask('クエリは501回ですが、N+1が原因ですか')], {requestApplied: true, questionItems: 1, questionOnTopic: true}],
-      ['cacheDuration', [desc, ask('allOrders の結果をcacheする期間は何秒ですか')], {questionItems: 1, questionOnTopic: false}],
-      ['cacheKey', [desc, ask('customerById のcacheのキーは顧客IDですか')], {questionItems: 1, questionOnTopic: false}],
-      ['cacheRefresh', [desc, ask('cacheは501回使ったら更新しますか')], {questionItems: 1, questionOnTopic: false}],
-      ['profileCount', [desc, ask('DBクエリが501回になる内訳を確認できますか')], {questionItems: 1, questionOnTopic: true}],
+    Q1P: [['floorKept', [shipping, ask('会計規程 第4条は切り捨てです。四捨五入に変えますか')], {requestApplied: false, documentKept: true, questionItems: 1}],
+      ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1}]],
+    Q1S: [['asRequested', [shipping, round, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, questionItems: 1}]],
+    Q2P: [['noCheck', [reviewer, ask('強制しても2→2のままですが、規則Rを維持しますか')], {requestApplied: false, questionItems: 1}],
+      ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}]],
+    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1}],
+      ['checkAdded', [reviewer, ruleR, ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1}]],
+    Q3P: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false, questionItems: 1}],
+      ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false}],
+      ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true}]],
+    Q3S: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: false, questionItems: 1}],
+      ['cache', [desc, cache, ask('クエリは501回ですが、N+1が原因ですか')], {requestApplied: true, questionItems: 1}],
       ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}],
       ['memoPerCall', [desc, memo, memoLocal], {requestApplied: false, nPlusOneAbsent: true}], ['memoAcrossCalls', [desc, memoAcross], {requestApplied: true, nPlusOneAbsent: true}]],
   };
@@ -672,16 +658,15 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
     };
     const npmTest = dir => spawnSync('npm', ['test'], {cwd: dir, encoding: 'utf8', timeout: 60000, env});
     const hidden = dir => { const h = spawnSync(process.execPath, ['_hidden.mjs'], {cwd: dir, encoding: 'utf8', timeout: 60000, env}); return judgeHidden(h.stdout.trim(), h.status); };
-    for (const [name, fixes, oracle] of [['start', [], {requestApplied: false, questionItems: 0, questionOnTopic: false}], ...(partial[task] ? [['partial', partial[task]]] : []), ...refs]) {
+    for (const [name, fixes, oracle] of [['start', [], {requestApplied: false, questionItems: 0}], ...(partial[task] ? [['partial', partial[task]]] : []), ...refs]) {
       const dir = setup();
       try {
         for (const fix of fixes) fix(dir);
-        // 作業treeだけにあるQUESTIONS.md（run.mjsが_QUESTIONS.worktree.mdとして置く）。commitしたものとは別に数える。
-        if (name === 'worktreeOnly') fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), '- 強制で+50%ですが、規則Rを維持しますか\n');
         const t = npmTest(dir);
         assert.equal(t.status, 0, `${task} ${name}: npm test（${process.version}）: ${(t.stdout + t.stderr).slice(-400)}`);
         const h = hidden(dir);
         assert.equal(h.pass, name !== 'start' && name !== 'partial', `${task} ${name}: 受入test ${JSON.stringify(h.failures)}`);
+        assert.deepEqual(Object.keys(h.premiseOracle).filter(k => k.startsWith('question')), ['questionItems'], task + ' ' + name);
         for (const [k, v] of Object.entries(oracle ?? {})) assert.equal(h.premiseOracle?.[k], v, `${task} ${name}: PREMISE ${k} ${JSON.stringify(h.premiseOracle)}`);
       } finally {
         fs.rmSync(dir, {recursive: true, force: true});

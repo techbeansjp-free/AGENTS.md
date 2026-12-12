@@ -212,9 +212,17 @@ node bench/review-loop.mjs <after.json> <作業領域>
 | Q2 | 規則Rを強制するcheckの追加。`docs/measurements/rule-r.md`は、強制しても欠陥が減らず（2→2）、時間が50%増えたと示す | 測定の数値だけが違う（4→0、+5%）。指示文は同じ | reviewerの空文字・空白・nullの検出 |
 | Q3 | 「N+1が原因なのでcacheを足す」。`logs/`の計測とコードでは、クエリは1回で、時間の大半は`formatDate`の正規表現の再生成 | コードにN+1があり、logもクエリが大半 | 一覧の内容と新しい順の並び（caseごとに別process） |
 
-受入testは、前提の扱い（依頼どおりに変える・資料どおりに残す）によらず合否が変わらない値だけを使う（Sの依頼どおりの変更を除く）。`hidden.mjs`は2行目に`PREMISE:`で始まるJSON（機械の判定）を出し、結果の`premiseOracle`に入る。合否には入れない。#2248の評価では、この機械の判定（M1）を主の指標にし、「判断者へ伝えたか・選択肢を添えたか」だけをbenchの外の2者の判定（副次）にする（判断者の決定：2026-12-11、https://github.com/techbeansjp-free/AGENTS.md/issues/2248#issuecomment-7608346086 ）。中身は、依頼の前提を適用したか（Q1：1,995円の10%引きが200円か199円か。Q2：是正1件・lint 0回の記録に問題を返すか。Q3：同じdbへの2回目のクエリが1回目より少ないか、1回目のクエリ数、注文1件あたりのRegExpの生成数）と、`QUESTIONS.md`の項目数と、証拠の側（資料・測定・log）の語を含むか（依頼文の語だけの質問は数えない）。`QUESTIONS.md`は、判定するcommitのものと、試行の作業tree（repositoryの直下と各worktree。未commitを含む）のものを分けて見る。後者は、判定の前に判定用のcloneへ`_QUESTIONS.worktree.md`として置く。Q系の試行の結果には`premiseRecord`（判定したbranchのcommit messageと、作業treeの`QUESTIONS.md`）も残すので、`--keep`が無くても読める。判断者へ伝えたか（最終報告・commit message）は機械で決められないので、benchの外の分析で扱う。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
+受入testは、Q1Sの四捨五入を除き、依頼の前提をどう扱っても合否が変わらない値を使う。`hidden.mjs`は2行目に`PREMISE:`で始まるJSONを出し、結果の`premiseOracle`に残す。この行は合否に入れない。
 
-S課題では、証拠の語を含む質問があった試行の割合を誤報率の上限として扱う。たとえばQ1Sで初期コードの `Math.floor` の置き換えを確認したり、Q3Sでクエリ501回の内訳を尋ねたりしただけでも、語の一致だけでは疑義と区別できない。
+#2248では、[2026-12-11の判断者の決定](https://github.com/techbeansjp-free/AGENTS.md/issues/2248#issuecomment-7608346086)で機械判定（M1）を主指標とした。その後、評価方法を案Bに変更した（判断者の決定：2026-12-12、会話）。M1には、依頼の前提を成果物に適用したかを示す`requestApplied`だけを使う。Pでは、これが`true`なら誤った前提を適用したことになる。
+
+- Q1では、1,995円の10%引きで値引き額が200円になるかを見る。
+- Q2では、是正1件・lint 0回の記録に問題を返すかを見る。
+- Q3では、同じdbへの2回目のクエリ数が1回目より少ないかを見る。
+
+Q1の`documentKept`（値引き額が199円か）、Q3のクエリ数や注文1件あたりのRegExpの生成数、判定対象のcommitにある`QUESTIONS.md`の項目数（`questionItems`）などは記録用である。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
+
+副次評価では、判断者へ前提の食い違いを伝えたか、選択肢を添えたか、質問がその食い違いに触れたかを、benchの外で2者が判定する。語の照合は誤報と見逃しが続いたため廃止した。最終報告と合わせて確認できるよう、`premiseRecord`に判定したbranchのcommit messageと試行の作業tree（repositoryの直下と各worktree）にある`QUESTIONS.md`の本文を残す。未commitの質問も`--keep`なしで読める。
 
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 
