@@ -78,7 +78,11 @@ const allLoopback=vs=>vs.length>0&&vs.every(loopbackEndpoint);
 // botocore sends through HTTP(S)_PROXY/ALL_PROXY even to a loopback endpoint (only no_proxy is honoured): with one in
 // the hook's environment or the command line, the endpoint is the proxy's localhost.
 const AWS_PROXY=/^(?:https?_proxy|all_proxy)$/i;
-const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\s*=/i.test(text);
+// The command line is read as text, not as parsed words: a proxy variable named anywhere (also quoted: HTTP_PROXY'='…),
+// an ANSI-C quoted word ($'…', whose escapes the lexer does not decode as bash does) and a command that sets variables
+// from elsewhere (source, ., eval, set -a, export $(…), env -i) leave the environment of the aws process unknown.
+const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\b/i.test(text)
+ ||text.includes("$'")||/(?:^|[;&|(!{\s])(?:source|\.|eval|set|declare|typeset|readonly)\s/.test(text)||/\bexport\s+[^;&|]*\$/.test(text)||/\benv\s+(?:-\S*\s+)*-[a-zA-Z]*i\b|--ignore-environment/.test(text);
 function loopbackOperation(n,words,ctx={}){
  if(n!=='aws')return false;
  // Words after '--' are not options (aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566 goes to AWS).
