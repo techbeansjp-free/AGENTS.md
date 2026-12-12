@@ -32,7 +32,7 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 ## 省いたときの担保
 
-- 実testと、設定された必須CIの成功を確かめる。mergeの時点では`testCommand`を実行しないため、必須CIにtestを含める。
+- 実testと、設定された必須CIの成功を確かめる。`merge-check`は`testCommand`を実行しない。必須CIにtestを含める。[必須checkが無い場合](merge-grant.md#必須checkが無い場合)は`--light`にも`--local-check <evidence>`を併用できる。
 - 自己確認をする。差分の各行、データの整合、エラー処理、境界条件を見る。testを足したときは[4つの問い](implementation.md#テストを足すとき)に答える。
 - 自己確認を独立レビューと呼ばない。
 - PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`。digestは`risk-check`の`digest`を使う。HEADが変わったら`risk-check`をやり直し、`head`・`digest`とPRの行を合わせる。

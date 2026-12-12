@@ -78,7 +78,7 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:!onBase|| w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:query!==`ref=${w.configRef??'main'}`||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   // The review evidence setting answers on the base like light-path.json (404 when unset).
   if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:!onBase||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
@@ -142,7 +142,11 @@ test('a pending required check is pending, not success; the latest run of a name
 
 test('missing required check settings fail unless the project names the checks',()=>{
  const w=world();w.rules=[{type:'pull_request'}];
- assert.equal(status(run(w),'requiredChecks'),'missing');
+ const missing=run(w);
+ assert.equal(status(missing,'requiredChecks'),'missing');assert.equal(missing.passed,false);
+ assert.match(missing.items.find(i=>i.name==='requiredChecks').detail,/local-check <worktree>.*--local-check <evidence>/);
+ // A local command name alone has no corresponding GitHub check run or status.
+ assert.equal(status(run(w,{requireChecks:['npm test']}),'requiredChecks'),'fail');
  w.statuses=[{context:'ci',state:'success'}];
  assert.equal(status(run(w,{requireChecks:['ci']}),'requiredChecks'),'pass');
  w.protection={required_status_checks:{checks:[],contexts:['ci']}};w.statuses=[{context:'ci',state:'pending'}];
@@ -417,7 +421,7 @@ test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
  const help=spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout;
  for(const text of [skill,grant,review,post]){
   assert.doesNotMatch(text,/gh search issues|gh api graphql/);
-  for(const flag of text.match(/--(?:head|base|reviewed|grant-at|revocation-repo|revocation-owner|after-merge|require-check)\b/g)??[])assert(help.includes(flag),flag);
+  for(const flag of text.match(/--(?:head|base|reviewed|grant-at|revocation-repo|revocation-owner|after-merge|require-check|local-check)\b/g)??[])assert(help.includes(flag),flag);
  }
  assert(grant.includes('exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない'));
  assert(grant.includes('出力はmergeの許可ではない'));
@@ -741,4 +745,155 @@ test('CLI: --review-status reads status.json and result.txt beside it, and --rev
   const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir}});
   assert.equal(exec.status,2,exec.stderr);assert.equal(JSON.parse(exec.stdout).items[0].name,'pullRequest');
  }
+});
+
+// #2272: build loose fixture objects without changing any branch or index. The source has a dirty file,
+// the PR changes the declaration, and only the command from the base should run.
+function localFixture(t,exit=0){
+ const root=tempDir('asc-local-fixture-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(args,input)=>{
+  const p=spawnSync('git',args,{cwd:root,input,encoding:'utf8'});
+  assert.equal(p.status,0,p.stderr);return p.stdout.trim();
+ };
+ git(['init','-q','--template=','--object-format=sha1']);
+ const object=(type,data)=>git(['hash-object','-w','-t',type,'--stdin'],data);
+ const tree=entries=>git(['mktree'],entries.join('\n')+'\n');
+ const blob=(name,body)=>`100644 blob ${object('blob',body)}\t${name}`;
+ const revision=(config,value)=>{
+  const files=[blob('value',value)];
+  if(config)files.push(`040000 tree ${tree([blob('light-path.json',JSON.stringify(config))])}\t.agent-skill-chain`);
+  const who='test <test@example.invalid> 1700000000 +0000';
+  return object('commit',`tree ${tree(files)}\nauthor ${who}\ncommitter ${who}\n\nfixture\n`);
+ };
+ const testCommand=[process.execPath,'-e',`
+  const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
+  if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
+  fs.writeFileSync('untracked','build output');
+  console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`];
+ const config={enabled:false,testCommand},baseSha=revision(config,'base'),head=revision({testCommand:[process.execPath,'-e','process.exit(99)']},'PR');
+ fs.writeFileSync(path.join(root,'value'),'dirty');fs.writeFileSync(path.join(root,'untracked'),'local');
+ const execute=(base=baseSha,nodeArgs=[])=>spawnSync(process.execPath,[...nodeArgs,cli,'local-check',root,'--head',head,'--base',base],{encoding:'utf8',env:{...process.env,TMPDIR:root,TEMP:root,TMP:root}});
+ const p=execute();assert.equal(p.status,exit?2:0,p.stderr+p.stdout);
+ const result=JSON.parse(p.stdout),w=world();
+ w.pr.headRefOid=head;w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:baseSha}};
+ w.configRef=baseSha;w.lightConfig=config;w.compare[`main...${head}`]='ahead';
+ const check=(opts={},log)=>run(w,{head,reviewed:head,localCheck:result.evidence,...opts},log);
+ return {root,baseSha,head,config,result,w,check,execute,revision};
+}
+
+test('local-check executes only the base argv on a clean PR HEAD and merge-check reads its evidence',t=>{
+ const {root,head,baseSha,config,result,check,w}=localFixture(t);
+ assert.equal(result.passed,true);assert.equal(result.exitCode,0);
+ const record=JSON.parse(fs.readFileSync(result.evidence));
+ assert.deepEqual(record.command,config.testCommand);assert.equal(record.head,head);assert.equal(record.base,baseSha);
+ assert(Number.isFinite(Date.parse(record.finishedAt)));
+ assert.equal(fs.readFileSync(result.log,'utf8'),`${head}\nchecked\n`);
+ assert.equal(record.outputSha256,sha256(fs.readFileSync(result.log)));
+ assert.equal(fs.readFileSync(path.join(root,'value'),'utf8'),'dirty');
+ assert(!fs.existsSync(path.join(path.dirname(result.log),'checkout')));
+ const log=[],r=check({},log);
+ assert.equal(r.passed,true,JSON.stringify(r.items));assert.equal(status(r,'requiredChecks'),'pass');
+ assert(log.some(a=>a[1].endsWith(`light-path.json?ref=${baseSha}`)));
+ assert(!log.some(a=>a[1].includes('check-runs')));
+ assert.equal(check({localCheck:null}).passed,false);
+ w.branch.protected=true;w.branch.protection=w.protection;
+ assert.equal(check().passed,true,'protection without required checks');
+ w.evidenceConfig={required:true};assert.equal(check().passed,false,'local-check never replaces a required review');
+ w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:MB},files:[]};
+ assert.equal(check({reviewed:null,reviewStatus:reviewChain([{head}])}).passed,true);
+ delete w.evidenceConfig;
+ // A configured GitHub requirement still wins over valid local evidence.
+ w.rules=world().rules;assert.equal(status(check(),'requiredChecks'),'fail');
+ w.runs=world().runs;assert.equal(status(check({localCheck:'absent'}),'requiredChecks'),'pass');
+ w.rules=[];w.branch.protected=true;w.branch.protection={required_status_checks:{contexts:['ci']}};
+ assert.equal(status(check(),'requiredChecks'),'fail');
+ w.statuses=[{context:'ci',state:'pending'}];assert.equal(status(check(),'requiredChecks'),'pending');
+ delete w.branch.protection;assert.equal(status(check(),'requiredChecks'),'unreadable');
+});
+
+test('local evidence rejects another HEAD, stale base, different or missing argv and unreadable GitHub settings',t=>{
+ const {root,w,check,head,baseSha,execute,revision}=localFixture(t);
+ const reject=(pattern,opts)=>{
+  const r=check(opts),item=r.items.find(i=>i.name==='requiredChecks');
+  assert.equal(r.passed,false);assert.notEqual(item.status,'pass');assert.match(item.detail,pattern);
+ };
+ w.pr.headRefOid=HEAD;reject(/HEAD/);reject(/HEAD/,{head:HEAD,reviewed:HEAD});
+ w.pr.headRefOid=head;
+ w.rules=[{type:'required_status_checks'}];reject(/cannot confirm/);w.rules=[];
+ delete w.branch.commit;reject(/cannot confirm/);w.branch.commit={sha:baseSha};
+ w.branch.commit.sha=MAIN;w.configRef=MAIN;reject(/base has changed/);
+ w.branch.commit.sha=baseSha;w.configRef=baseSha;
+ w.lightConfig={testCommand:['npm','test']};reject(/command differs/);
+ const roots=()=>fs.readdirSync(root).filter(name=>name.startsWith('asc-local-check-'));
+ const before=roots();
+ for(const cfg of [undefined,{}, {testCommand:'npm test'},{testCommand:[]}]){
+  w.lightConfig=cfg;reject(/testCommand/);
+  const p=execute(revision(cfg,'base'));assert.equal(p.status,1);assert.match(p.stderr,/testCommand/);
+  assert.deepEqual(roots(),before);
+ }
+ w.lightConfigError='HTTP 502';reject(/502/);
+ w.fail=a=>a[1].includes('/rules/');reject(/502/);
+});
+
+test('a real non-zero exit is recorded but never counts as a successful local check',t=>{
+ const {result,check}=localFixture(t,9);
+ assert.equal(result.passed,false);assert.equal(JSON.parse(fs.readFileSync(result.evidence)).exitCode,9);
+ const r=check();assert.equal(r.passed,false);assert.match(r.items.find(i=>i.name==='requiredChecks').detail,/exit 9/);
+});
+
+test('local-check and merge-check reject tracked edits, a moved HEAD, timeout and missing executable',t=>{
+ const {root,w,check,execute,revision,baseSha}=localFixture(t);
+ // Shorten only testCommand's timeout in the CLI process, keeping the real spawn and Git calls.
+ const preload=path.join(root,'timeout.cjs');
+ fs.writeFileSync(preload,`
+  const cp=require('node:child_process'),spawn=cp.spawnSync;
+  cp.spawnSync=(file,args,opts)=>spawn(file,args,file===process.execPath?{...opts,timeout:100}:opts);
+  require('node:module').syncBuiltinESMExports();`);
+ for(const [testCommand,expected,nodeArgs] of [
+  [[process.execPath,'-e',"require('node:fs').writeFileSync('value','changed')"],{exitCode:0,unchanged:false}],
+  [['git','checkout','--quiet','--detach',baseSha],{exitCode:0,unchanged:false}],
+  [[process.execPath,'-e','setTimeout(()=>{},5000)'],{error:'ETIMEDOUT'},['--require',preload]],
+  [[path.join(root,'missing-command')],{error:'ENOENT'}]
+ ]){
+  w.lightConfig={testCommand};
+  w.configRef=w.branch.commit.sha=revision(w.lightConfig,'base');
+  const p=execute(w.configRef,nodeArgs);assert.equal(p.status,2,p.stderr+p.stdout);
+  const result=JSON.parse(p.stdout);assert.equal(result.passed,false);
+  for(const [key,value] of Object.entries(expected))assert.equal(result[key],value,p.stdout);
+  if(expected.error==='ETIMEDOUT'&&process.platform!=='win32')assert.equal(result.signal,'SIGTERM');
+  const r=check({localCheck:result.evidence});
+  assert.equal(r.passed,false);assert.equal(status(r,'requiredChecks'),'fail');
+  assert.match(r.items.find(i=>i.name==='requiredChecks').detail,/local-check failed/);
+ }
+});
+
+test('changing either the local evidence or its output after recording fails closed',t=>{
+ const {result,check}=localFixture(t);
+ const original=fs.readFileSync(result.evidence);
+ // Exercise each guard separately: actual spawn failures also have a non-zero or null exit code.
+ for(const failure of [{signal:'SIGTERM'},{error:'ENOENT'}]){
+  const bytes=JSON.stringify({...JSON.parse(original),...failure})+'\n';
+  const localCheck=path.join(path.dirname(result.evidence),sha256(bytes)+'.json');
+  fs.writeFileSync(localCheck,bytes);
+  assert.equal(status(check({localCheck}),'requiredChecks'),'fail');
+ }
+ fs.appendFileSync(result.evidence,' ');
+ assert.match(check().items.find(i=>i.name==='requiredChecks').detail,/evidence hash mismatch/);
+ fs.writeFileSync(result.evidence,original);fs.appendFileSync(result.log,'changed');
+ assert.match(check().items.find(i=>i.name==='requiredChecks').detail,/output hash mismatch/);
+ fs.unlinkSync(result.log);assert.equal(status(check(),'requiredChecks'),'unreadable');
+ fs.unlinkSync(result.evidence);assert.equal(status(check(),'requiredChecks'),'unreadable');
+});
+
+test('CLI: --local-check works before merge only, with a single evidence path',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head}=localFixture(t);
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const opt=['--local-check',result.evidence],ok=exec('--reviewed',head,...opt);
+ assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
+ for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
+  assert.equal(exec(...args).status,1);
 });

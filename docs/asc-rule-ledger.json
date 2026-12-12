@@ -227,6 +227,8 @@
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "期待HEAD拘束を使ってmergeする。"}],
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
+            {"file": "src/local-check.mjs", "export": "localCheck", "does": "baseのtestCommandをPRのHEADのclean checkoutで実行し証拠を記録する"},
+            {"file": "src/local-check.mjs", "export": "verifyLocalCheck", "does": "必須checkが無い場合の証拠とlogを照合する"},
             {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・curl・wget）があれば完全なSHAの直書きだけを許す。--adminは確認にする"}
           ],
           "injection": [
@@ -235,7 +237,7 @@
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]}
           ],
-          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
+          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#必須checkが無い場合", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
         {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "entry": "mergeの前には毎回`merge-check`を実行し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
           "injection": [
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]},
