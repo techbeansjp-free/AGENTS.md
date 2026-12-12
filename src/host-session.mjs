@@ -12,6 +12,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
+import {resolveDeclaredCommand} from './probe.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
@@ -696,9 +697,8 @@ function withAuthorizationRemediation(state){
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
  if(review?.kind!=='initial'||review.round!==0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
-  const config=JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`]));
-  const argv=config?.testCommand;
-  if(config?.invalid||!Array.isArray(argv)||!argv.length||!argv.every(s=>typeof s==='string'&&s))return null;
+  const readJson=file=>JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:${file}`]));
+  if(!resolveDeclaredCommand(readJson('.agent-skill-chain/light-path.json'),()=>readJson('package.json')).argv)return null;
   return gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
  }catch{return null;} // Missing or unreadable configuration must not suppress the re-check command.
 }
@@ -731,17 +731,17 @@ export function remediationNote(state,cli=ascCli()){
  const suffix=` 再確認${review.round+1}`,base=[...state.name.replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'')];
  while(base.join('').length+suffix.length>200)base.pop();
  const name=base.join('').trimEnd()+suffix;
- const splitNote=split?'（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）':'';
+ const splitNote=option=>split?`（--diff-pathで分けた他の範囲の出力先も${option}で続けて渡す）`:'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」（idは指摘ID、selectorは相対path::test名）。`:'';
- const post=root?`「node ${q(cli)} probe post ${args}」。結果によらず`:'';
+ const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote}: ${command}`;
+ return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){

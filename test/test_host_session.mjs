@@ -1051,6 +1051,7 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('1回だけ再確認をする: node '),note);
  assert.equal(first.status.review.remediationNoteSha256,sha(note));
  assert.match(note,/testだけ.*probe pre .*同じ検証を通してcommit.*probe post .*1回だけ再確認/);
+ assert(!note.includes('--diff-path'),note);
  assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
  const runProbe=step=>{
   const command=note.match(new RegExp(`「(node [^」]+ probe ${step} [^」]+)」`))[1];
@@ -1405,11 +1406,22 @@ test('claude: a re-check that fails with authentication names route 2 with the s
  assert.equal(route2.status,'prepared',route2.error);
  assert.deepEqual([route2.review.kind,route2.review.round,route2.review.previous[0].outputDir],['remediation',1,fs.realpathSync(first.outputDir)]);
 });
+test('a split first review names the other outputs for probe post and the re-check',async t=>{
+ const f=recheckFixture(t);
+ fs.mkdirSync(path.join(f.target,'.agent-skill-chain'));
+ f.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:['node','--test']}));
+ const part=await f.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch,diffPaths:['marker.txt']});
+ const note=fs.readFileSync(path.join(part.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+ assert(note.includes(`probe post ${shellArg(f.target)} --review ${shellArg(part.outputDir)}」（--diff-pathで分けた他の範囲の出力先も--reviewで続けて渡す）`),note);
+ assert(note.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),note);
+});
 test('probe guidance uses the reviewed commit, not the current HEAD or uncommitted configuration',t=>{
  const f=recheckFixture(t),file='.agent-skill-chain/light-path.json',targetDirectory=path.join(f.target,'.agent-skill-chain');
  fs.mkdirSync(targetDirectory);
  const declared=JSON.stringify({enabled:false,testCommand:['npm','test']});
- const withCommand=f.commit(file,declared),empty=f.commit(file,'{"testCommand":[]}'),withoutCommand=f.commit(file,'{"enabled":true}');
+ const missingScript=f.commit(file,declared),withCommand=f.commit('package.json','{"scripts":{"test":"node --test"}}');
+ const malformed=f.commit(file,'{"testCommand":'),nonString=f.commit(file,'{"testCommand":["node",42]}');
+ const empty=f.commit(file,'{"testCommand":[]}'),withoutCommand=f.commit(file,'{"enabled":true}');
  const state={targetDirectory,targetHead:withCommand,review:{kind:'initial',round:0}};
  const medium={high:0,medium:1,low:0};
  assert.equal(probeWorktree(state,medium),f.target,'probe runs from the root even for a review of a subdirectory');
@@ -1419,7 +1431,7 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
   assert.equal(remediationNote({...state,resultText:`ASC-REVIEW high=0 medium=0 low=${low}`}),null);
  }
  fs.writeFileSync(path.join(f.target,file),declared);
- for(const targetHead of [empty,withoutCommand,f.head]){
+ for(const targetHead of [missingScript,malformed,nonString,empty,withoutCommand,f.head]){
   const note=remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText:'ASC-REVIEW high=0 medium=1 low=0'});
   assert(note.includes('--previous-review')&&!note.includes('probe '),note);
  }

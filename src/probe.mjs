@@ -30,7 +30,11 @@ function must(cwd,args){const r=git(cwd,args);if(!r.ok)throw Error(`git ${args[0
 
 /** The declared test command at a commit: {argv, source, configSha256} or {reason} (not declared, or not usable). */
 export function declaredCommand(worktree,commit='HEAD'){
- const cfg=localConfig(worktree,commit);
+ return resolveDeclaredCommand(localConfig(worktree,commit),()=>JSON.parse(must(worktree,['show',`${commit}:package.json`])));
+}
+
+/** Share declaration and script validation with host-session, which reads blobs with its own isolated Git settings. */
+export function resolveDeclaredCommand(cfg,readPackage){
  if(cfg?.invalid)return {reason:'.agent-skill-chain/light-path.json cannot be read at HEAD'};
  const argv=cfg?.testCommand;
  if(!(Array.isArray(argv)&&argv.length&&argv.every(s=>typeof s==='string'&&s)))return {reason:'no testCommand is declared (.agent-skill-chain/light-path.json testCommand, an argv array)'};
@@ -39,9 +43,9 @@ export function declaredCommand(worktree,commit='HEAD'){
  if(['npm','pnpm','yarn'].includes(tool)){
   const rest=argv.slice(1),name=rest.length===1&&rest[0]==='test'?'test':rest.length===2&&['run','run-script'].includes(rest[0])?rest[1]:null;
   if(!name)return {reason:`the declared testCommand ${JSON.stringify(argv)} is not "${tool} test" or "${tool} run <script>"`};
-  const pkg=git(worktree,['show',`${commit}:package.json`]);let script;
-  try{script=JSON.parse(pkg.out).scripts?.[name];}catch{script=undefined;}
-  if(!pkg.ok||typeof script!=='string')return {reason:`package.json at HEAD has no scripts.${name}`};
+  let script;
+  try{script=readPackage().scripts?.[name];}catch{script=undefined;}
+  if(typeof script!=='string')return {reason:`package.json at HEAD has no scripts.${name}`};
   // Plain words only: no quotes, variables, globs the shell would expand differently, or operators.
   const words=script.trim().split(/\s+/);
   if(!/^[\w@%+=:,./*-]+(?: [\w@%+=:,./*-]+)*$/.test(script.trim().replace(/\s+/g,' '))||words[0].includes('='))return {reason:`scripts.${name} is not one plain command (${JSON.stringify(script).slice(0,120)})`};
