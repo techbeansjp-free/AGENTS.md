@@ -12,6 +12,26 @@ import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 const MAX_INPUT=4*1024*1024;
 
 // A value that only names a secret (a variable, a template, a mask) is not a secret.
+// #2186 R6 (owner, 2026-12-08): the generic kinds (an assignment, a URL's credentials, an Authorization value) skip what is
+// not a usable secret in practice, while the strong signatures above them (a private key, AKIA/ASIA, ghp_/github_pat_, xox,
+// sk-) stay blocked whatever the value: a value shorter than 8 characters, a known test value (test, dummy, sample,
+// changeme... alone or with digits, or as a part of a value whose separated parts are each one-case letters or digits) and the credentials of a URL whose host is loopback or a
+// reserved example/test name (RFC 2606, 6761). Not entropy: the owner accepted that a weak real password such as test1234 or
+// a password on a local database slips through.
+const MIN_VALUE=8;
+const TEST_WORD='test|dummy|sample|example|changeme|change_me|placeholder|fake|mock|redacted|foo|foobar|hoge|fuga|password|passw0rd|secret|pass|admin|root|letmein|qwerty';
+// A value made of a test word (with digits), or of separated parts that are each one-case letters or digits, one of them a
+// test word (dummy-api-key-value, sample_token_value; not Kq7v-test-9xW4, sk_test_4eC39Hq…, test1Xk9q…).
+const TEST_PART=/^(?:test|dummy|sample|example|changeme|placeholder|fake|mock|redacted)$/i;
+const testValue=v=>new RegExp(`^(?:${TEST_WORD})[-_.]?\\d*$`,'i').test(v)||/^[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+$/.test(v)&&v.split(/[-_.]/).every(p=>/^(?:[a-z]+|[A-Z]+|\d+)$/.test(p))&&v.split(/[-_.]/).some(p=>TEST_PART.test(p));
+const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[\w-]+\.)+(?:example|test|invalid|localhost)|(?:[\w-]+\.)*example\.(?:com|net|org))$/i;
+// What follows the host when it stops at '\' or a non-ASCII character. Without a port, URL reads that character as part
+// of the host (localhostｃｏｒｐ, localhosté, localhost。corp, localhostに繋ぐ are other hosts): not local. After a port the
+// host has ended, so Japanese text there (…:6379に繋ぐ。) is local; '\' (the client reads the host after it) and a name
+// with '.' are not.
+const localTail=(t,host)=>!t||/:\d+$/.test(host)&&!t.startsWith('\\')&&!t.includes('.');
+// The hosts of a URL's authority (a multi-host string lists several, host:port,host:port): local only when every one is.
+const localHosts=a=>{const hs=a.replace(/,+$/,'').split(',');return hs.every(h=>LOCAL_HOST.test(h.replace(/:\d*$/,'')));};
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
 // In pasted code an assignment often reads another value: a member path whose last part names a secret (response.data.token,
 // this.apiKey, settings.OPENAI_API_KEY, config.client.secret) or a call, also on a lowercase receiver chain, with no argument (digit-free name) or one lowercase-start argument
@@ -32,8 +52,8 @@ const PATTERNS=[
  ['GitHubのtoken',/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/],
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
- ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+[A-Za-z0-9+/=._~-]{8,}/i],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@/gi],
+ ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
+ ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -44,8 +64,11 @@ export function detectSecrets(text){
  for(const [kind,pattern] of PATTERNS){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
+   // A password is read up to the last '@' (as URL does); an assigned value cut at , ; & is measured with the rest of the
+   // word, so Xk9q;Lm2Rw7Zp is not short.
+   const rest=kind===ASSIGNMENT?/^[,;&][^\s"'`]*/.exec(text.slice(match.index+match[0].length))?.[0]??'':'';
    const value=match[1];
-   if(value.length>=6&&!PLACEHOLDER.test(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))){kinds.push(kind);break;}
+   if((value+rest).length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
   }
  }
  return kinds;

@@ -149,7 +149,7 @@ const prompt=p=>JSON.stringify({session_id:'s',transcript_path:'/h/t.jsonl',cwd:
 test('the secret guard command starts Node for every detected case and not for ordinary prompts, also without grep',t=>{
  const dir=standIn(t);
  const detected=[gh,`export AWS_ACCESS_KEY_ID=${aws}`,`${['-----BEGIN ','OPENSSH',' PRIVATE KEY-----'].join('')}\nb3Bl`,['xo','xb-','1234567890-abcdef'].join(''),
-  `https://admin:${pass}@staging.example.test/`,'Authorization: Basic dXNlcjpwYXNzd29yZA==','authorization : bearer abcdefghij',`DB_PASSWORD=${pass}`,`{"api_key": "${pass}"}`,
+  `https://admin:${pass}@staging.corp.internal/`,'Authorization: Basic dXNlcjpwYXNzd29yZA==','authorization : bearer abcdefghij',`DB_PASSWORD=${pass}`,`{"api_key": "${pass}"}`,
   `password\n  =\t"${pass}"`,`token\u3000=\u3000${pass}`,`client_secret: '${pass}'`,`ApiKey=${pass}`,`passwd : "${pass}"`,`pwd="${pass}"`,`access-token = ${pass}`,`これ sk-${'a1'.repeat(16)}`,`sk-proj-${'Z9_-'.repeat(8)}`,
   `x ${['AS','IA'].join('')}${'Q7'.repeat(8)}`,`github_pat_${'a'.repeat(22)}`];
  const ordinary=['テストを直して','tokenを減らす。費用も報告して','READMEのpasswordの節を直す','secretの扱いを決める','C:\\work\\token\\a.txt を開いて','https://example.test/a@b を見て','task-runner を足す'];

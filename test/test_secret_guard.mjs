@@ -16,7 +16,7 @@ const pass='Tr0ub4dor-3';
 
 test('each kind is detected and named, never echoed',()=>{
  const cases=[[gh,'GitHubのtoken'],[`export AWS_ACCESS_KEY_ID=${aws}`,'AWSのアクセスキー'],[`${key}\nb3Blbn`,'秘密鍵'],[slack,'Slackのtoken'],
-  [`https://admin:${pass}@staging.example.test/`,'URL内の認証情報'],['Authorization: Basic dXNlcjpwYXNzd29yZA==','Authorizationの値'],[`DB_PASSWORD=${pass}`,'パスワード等の代入'],[`{"api_key": "${pass}"}`,'パスワード等の代入']];
+  [`https://admin:${pass}@staging.corp.internal/`,'URL内の認証情報'],['Authorization: Basic dXNlcjpwYXNzd29yZA==','Authorizationの値'],[`DB_PASSWORD=${pass}`,'パスワード等の代入'],[`{"api_key": "${pass}"}`,'パスワード等の代入']];
  for(const [text,kind] of cases)assert.ok(detectSecrets(`これを使って ${text}`).includes(kind),kind);
 });
 
@@ -68,10 +68,40 @@ test('pasted code reading another value (a member path or a call) is not an assi
  const jwt=['ey','JhbGciOiJIUzI1NiJ9','.ey','JzdWIiOiIxMjM0In0','.SflKxwRJSMeKKF2QT4fwpM'].join('');
  for(const text of [`token=${jwt}`,'password = hashedPassword',`DB_PASSWORD=${pass}`,'password=Summer.2024','password=Hello.Monkey','password=Hello.getKey()','password=sea.Summer(2024)','password=hello.monkey','password=sea.monkey','password=pa$$word()','password=pa$$.monkey','password=Hello.Monkey.key','password=hello.World.token','password=love(Kitty)','password=f(Hunter2)','password=summer2024()','password=_Summer(abc)','password=Summer(2024)','password=Xk9(q!Lm#2','password=Correct.Horse.Battery','password=Pa$$.word','token=ya29.a0AfH6SMBxyz'])assert.deepEqual(detectSecrets(text),['パスワード等の代入'],text);
  // The member-path exception is the assignment kind's only: a URL password with a dot is still found.
- assert.deepEqual(detectSecrets(`https://admin:pass.word@db.example.test/`),['URL内の認証情報']);
+ assert.deepEqual(detectSecrets(`https://admin:pass.word@db.corp.internal/`),['URL内の認証情報']);
 });
 
 test('the block reason says only this send was cancelled, the session goes on, and how to turn the guard off for oneself',()=>{
  const reason=blockReason(['パスワード等の代入']);
  assert.match(reason,/この送信だけを取り消した/);assert.match(reason,/sessionは続いている/);assert.match(reason,/ASC_SECRET_GUARD=0/);
+});
+
+test('#2186 R6: the generic kinds skip short values, known test values and the credentials of a loopback or reserved example host',()=>{
+ // Not detected: the owner's decision (2026-12-08) accepts that a weak real password of these shapes slips through.
+ for(const text of ['password=test1234','DB_PASSWORD=changeme','api_key=dummy-api-key-value','token: "sample_token_value"','password=Passw0rd','secret=placeholder','password=hunter2',
+  'Authorization: Bearer test-token-value','Authorization: Basic dummy_basic_value',
+  `postgres://app:${pass}@localhost:5432/db`,`redis://u:${pass}@127.0.0.1:6379`,`http://u:${pass}@[::1]:8080/`,`https://admin:${pass}@api.example.com/`,`https://admin:${pass}@db.example.test/`,`mysql://root:${pass}@myapp.localhost/x`,`url: "postgres://app:${pass}@localhost"`,`(https://u:${pass}@localhost)`])
+  assert.deepEqual(detectSecrets(text),[],text);
+ // Still detected: a real-looking value, a non-reserved host, a host that only starts or ends like a reserved one.
+ const cases=[[`password=${pass}`,'パスワード等の代入'],['password=attestation-Xk9q2',  'パスワード等の代入'],['api_key=Latest9Zq7Rw','パスワード等の代入'],
+  [`postgres://app:${pass}@db.corp.internal:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@localhost.evil.io/`,'URL内の認証情報'],[`https://admin:${pass}@example.com.evil.io/`,'URL内の認証情報'],
+  ['Authorization: Bearer Zq9xK2mWvT7pL4','Authorizationの値'],
+  // #2186 review: a random part beside a test word, a one-label host, a second URL after a local one (M3, M4, M5).
+  ['password=Kq7vZ2Lm-test-9xW4','パスワード等の代入'],["client_secret: 'Xk9q2Lm8Rw_mock_Zp4Tq7'",'パスワード等の代入'],['token=test1Xk9qLm2Rw7Zp4','パスワード等の代入'],['api_key=build_test_4eC39HqLyjWDarjt','パスワード等の代入'],
+  [`postgres://app:${pass}@test:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@invalid/`,'URL内の認証情報'],[`REDIS=redis://u:x@localhost,https://admin:${pass}@db.corp.internal/`,'URL内の認証情報'],
+  // A multi-host string sends the credentials to every host: local only when all are (recheck M7).
+  [`mongodb://admin:${pass}@localhost:27017,db2.prod.corp:27017/app`,'URL内の認証情報'],[`postgresql://app:${pass}@127.0.0.1:5432,db.corp.internal:5432/db`,'URL内の認証情報'],
+  // Final review M2 and L2: '\\' and a name that goes on past a non-ASCII character.
+  [`https://u:${pass}@localhost\\@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
+  // CodeRabbit: an ideographic full stop goes on with the host (localhost。corp.internal is localhost.corp.internal).
+  [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],
+  // Re-review M2: a password with '@' is read up to the last '@'; an assigned value cut at ; is measured whole.
+  ['postgres://app:Secr3t@Prod-2026@db.corp.internal/','URL内の認証情報'],['https://u:Password@Xk9qLm2Rw7@db.corp.internal/','URL内の認証情報'],['password=Xk9q;Lm2Rw7Zp','パスワード等の代入'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
+ assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
+ assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
+ // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
+ for(const text of [`redis://u:${pass}@127.0.0.1:6379に繋ぐ。`,`redis://u:${pass}@127.0.0.1:6379。`,`postgres://app:${pass}@localhost, それから`,`redis://u:${pass}@localhost に繋ぐ`,'postgres://app:Secr3t@Prod-2026@localhost:5432/db'])assert.deepEqual(detectSecrets(text),[],text);
+ for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
+ // The strong signatures stay blocked even with a test word or a local host around them.
+ for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);
 });

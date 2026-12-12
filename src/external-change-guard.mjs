@@ -20,7 +20,13 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 // Options of the wrappers that take the next word (sudo -u root, env -u V, nice -n 10, xargs -I {}, npx -p pkg).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
-const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
+const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color|cli-binary-format)$/;
+// Whether a word is the long option, or a prefix of it as argparse (awscli) accepts: --source-reg, --endpoint=x.
+const abbreviates=(v,opt)=>v.length>2&&v.startsWith('--')&&opt.startsWith(v.split('=')[0]);
+// The service and the operation of an aws command (its words that are not options or option values).
+const AWS_ARG_NAMES=['--profile','--region','--output','--endpoint-url','--query','--ca-bundle','--cli-read-timeout','--cli-connect-timeout','--color','--cli-binary-format'];
+const awsWords=rest=>{const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}return p;};
+const AWS_ENDPOINT_SERVICE=new Set(['s3','s3api','sqs','sns','dynamodb','lambda','kinesis','firehose','secretsmanager','ssm','kms','logs','events','stepfunctions','apigateway','apigatewayv2','cloudformation','ec2','iam','route53','ses','cloudwatch','ecr','opensearch','rds']);
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
 // Operations that only read or change local credentials/config (a kubeconfig, a login token, a query of logs).
 const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-query|stop-query|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
@@ -46,12 +52,74 @@ export function commandWords(words){
  }
 }
 
+// #2186 R5 (owner, 2026-12-08; narrowed 2026-12-11/12): aws with an explicit loopback --endpoint-url (LocalStack)
+// changes nothing outside the machine, so it is not asked. Only an explicit endpoint counts: a variable ($URL) stays asked.
+// Other clients stay asked even to a loopback address, because what they reach is not decided by the address alone: a
+// container push goes through a daemon or builder that may be another machine, and kubectl, oc and helm go through the
+// kubeconfig's proxy-url, which a wrapper (sudo, env -i) or a sourced file can change out of the hook's sight.
+const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
+export function loopbackEndpoint(v){
+ if(typeof v!=='string'||!v||/[$`]/.test(v))return false;
+ // '@' (userinfo) and '\' are read differently by WHATWG URL and by the clients (botocore, urllib3): not excluded.
+ if(/[@\\]/.test(v))return false;
+ if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)){try{return LOOPBACK_HOST.test(new URL(v).hostname);}catch{return false;}}
+ try{return LOOPBACK_HOST.test(new URL(`https://${v}`).hostname);}catch{return false;}
+}
+// The values of an option (--opt v, --opt=v).
+function optionValues(ws,long){
+ const out=[];
+ for(let i=0;i<ws.length;i++){
+  if(ws[i]===long){if(ws[i+1]!==undefined)out.push(ws[++i]);}
+  else if(ws[i].startsWith(long+'='))out.push(ws[i].slice(long.length+1));
+ }
+ return out;
+}
+const allLoopback=vs=>vs.length>0&&vs.every(loopbackEndpoint);
+// botocore sends through HTTP(S)_PROXY/ALL_PROXY even to a loopback endpoint (only no_proxy is honoured): with one in
+// the hook's environment or the command line, the endpoint is the proxy's localhost.
+const AWS_PROXY=/^(?:https?_proxy|all_proxy)$/i;
+// The command line is read as text here, not as parsed words: a proxy variable named anywhere (also quoted) and an
+// ANSI-C quoted word ($'…', whose escapes the lexer does not decode as bash does) are not excluded.
+const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\b/i.test(text)||text.includes("$'");
+// Whether the command line is one aws command, optionally piped or redirected (aws … 2>&1 | jq . > out.json). An
+// assignment, a wrapper, another command or a shell before it (export, source, BASH_ENV=… bash -c, zsh -c), a command
+// list (; && || & and a newline), a subshell, or another aws after a pipe may run aws with an environment the hook does
+// not see.
+function awsAlone(text){
+ const line=text.trim().replace(/\d*>&\d+|&>>?/g,' ');
+ return /^aws\s/.test(line)&&!/[;&`()\n]|\|\|/.test(line)&&!/\baws\b/.test(line.split('|').slice(1).join('|'));
+}
+function loopbackOperation(n,words,ctx={}){
+ if(n!=='aws')return false;
+ if(!awsAlone(ctx.text??''))return false;
+ // Words after '--' are not options (aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566 goes to AWS).
+ const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
+ // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
+ // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles and
+ // others create IAM, S3 and SNS resources; s3 with --source-region reads and deletes the source without it): those, and
+ // any service not listed, stay asked (fail-closed). argparse takes an unambiguous prefix of a long option, so an
+ // abbreviated option that takes a value (--pro s3 would be read as the service), another --endpoint-url (--endpoint=…)
+ // or --source-region (--source-reg) is not excluded either.
+ if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
+ // A word the shell expands ($X, $(…), `…`, {a,b}, a glob) may become an option or the operation after the hook has read it.
+ if(rest.some(v=>/[$`{}*?]/.test(v)||v.includes('[')&&!loopbackEndpoint(v.replace(/^--endpoint-url=/,''))))return false;
+ const p=awsWords(rest),[svc='']=p;
+ return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&p.some(v=>/^(?:package|deploy)$/.test(v)))&&!p.includes('wizard')
+  &&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))
+  &&allLoopback(optionValues(rest,'--endpoint-url'));
+}
+
 /** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw){
+export function externalOperation(cw,ctx={}){
+ const op=listedOperation(cw,ctx);
+ if(!op)return null;
+ try{return loopbackOperation(base(cw[0]),cw.slice(1),ctx)?null:op;}catch{return op;}
+}
+function listedOperation(cw,ctx={}){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const after=rest.slice(i+1),j=after.indexOf('--');return externalOperation(commandWords(j<0?after:[...after.slice(0,j),...after.slice(j+1)]),ctx);}
  const pos=positionals(rest);
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -65,7 +133,7 @@ export function externalOperation(cw){
  if(n==='sam')return /^(?:deploy|delete|sync)$/.test(a1)?`sam ${a1}`:null;
  if(n==='serverless'||n==='sls')return /^(?:deploy|remove)$/.test(a1)?`${n} ${a1}`:null;
  if(n==='aws'){
-  const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}
+  const p=awsWords(rest);
   const [svc='',op='']=p;
   if(!svc||!op||svc==='configure'||svc==='sso'||svc==='sts'||op==='help'||AWS_LOCAL.test(op))return null;
   if(svc==='s3'){
@@ -189,14 +257,14 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,env:ctx.env,text:ctx.text??command},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw);
+  const op=externalOperation(cw,{env:ctx.env,text:ctx.text??command});
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
@@ -228,7 +296,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!HINT.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const op=checkExternal(command,{cwd});
+ const op=checkExternal(command,{cwd,env:options.env??process.env});
  if(!op)return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
