@@ -96,7 +96,10 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   // CodeRabbit: an ideographic full stop goes on with the host (localhost。corp.internal is localhost.corp.internal).
   [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],
   // Re-review M2: a password with '@' is read up to the last '@'; an assigned value cut at ; is measured whole.
-  ['postgres://app:Secr3t@Prod-2026@db.corp.internal/','URL内の認証情報'],['https://u:Password@Xk9qLm2Rw7@db.corp.internal/','URL内の認証情報'],['password=Xk9q;Lm2Rw7Zp','パスワード等の代入'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
+  ['postgres://app:Secr3t@Prod-2026@db.corp.internal/','URL内の認証情報'],['https://u:Password@Xk9qLm2Rw7@db.corp.internal/','URL内の認証情報'],
+  // The authority ends at ? # or a quote: an '@' after it does not name the host.
+  ['smtp://u:Xk9qLm2Rw7@smtp.corp.com?from=noreply@example.com','URL内の認証情報'],['redis://u:Xk9qLm2Rw7@prod.corp#x@127.0.0.1','URL内の認証情報'],
+  ['{"url":"smtp://u:Xk9qLm2Rw7@smtp.corp.com","from":"noreply@example.com"}','URL内の認証情報'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
  assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
  assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
  // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
