@@ -497,6 +497,9 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  assert(format>diffAt&&sent.slice(0,format).endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
  assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The request ends with the verdict line format');
  assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
+ // #2264 review M1: the format's "no list of the points found fine" keeps the allow paths the authorization section asks for.
+ assert(sent.slice(rules).includes('report each path that returns allow with its verdict'));
+ assert(sent.slice(format).includes('except what another section of this request asks you to report (for example each path that returns allow'),'the format does not cancel the authorization report');
 });
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
  const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);

@@ -46,7 +46,7 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  // #2264: a first review writes the findings and what it could not confirm, not a summary of the points it found fine;
  // a conflict the decision owner settles is a finding. The verdict line stays the last instruction.
  const initial=verdictSection('initial');
- assert.match(initial,/Do not write a summary or a list of the points you checked and found fine\./);
+ assert.match(initial,/Do not write a summary or a list of the points you checked and found fine, except what another section of this request asks you to report \(for example each path that returns allow/);
  assert.doesNotMatch(initial,/after any summary/);
  assert.match(initial,/one line for each point you could not confirm/);
  assert.match(initial,/decision owner must settle is a finding/);
