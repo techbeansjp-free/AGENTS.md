@@ -51,6 +51,11 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
  assert.equal(over.path,'normal');assert(has(over,/^4 non-test files changed \(max 3/),over.reasons.join(';'));
  // Documents are counted (not tests): 2 source files and 2 docs are over the limit.
  assert(has(riskGate([file('src/a.mjs'),file('src/b.mjs'),file('docs/a.md'),file('NOTES.md'),...tests],CFG),/4 non-test files/));
+ // Also under a test or spec directory (where the lines are exempt): specs/…/spec.md and test/README.md are counted.
+ const specs=riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...['spec.md','plan.md','tasks.md'].map(n=>file(`specs/001-x/${n}`)),...tests],CFG);
+ assert.equal(specs.path,'normal');assert(has(specs,/^6 non-test files/),specs.reasons.join(';'));
+ assert(has(riskGate(['src/a.mjs','src/b.mjs','test/README.md','spec/notes.txt'].map(p=>file(p)),CFG),/^4 non-test files/));
+ assert.equal(riskGate(['src/a.mjs','src/b.mjs','test/README.md','specs/a_spec.rb'].map(p=>file(p)),CFG).stats.nonTestFiles,3);
  // Names only TEST_INFRA knows (FooTest.java, conftest.py, helpers) are not exempt: counted like their lines.
  assert(has(riskGate(['src/FooTest.java','pkg/conftest.py','src/spec_helper.rb','src/a.mjs'].map(p=>file(p)),CFG),/4 non-test files/));
  // A configured maxFiles counts the same way.

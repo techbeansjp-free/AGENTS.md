@@ -36,8 +36,10 @@ const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
 /** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
  * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
- * (status, mode, protected path, test weakening), and the testCommand still has to pass. */
-export const countedFiles=files=>files.filter(f=>!isTest(f.path));
+ * (status, mode, protected path, test weakening), and the testCommand still has to pass. A document is always counted,
+ * also under a test or spec directory (specs/001-x/spec.md): no testCommand checks it, and a spec that drifts from the
+ * code is what the review catches. */
+export const countedFiles=files=>files.filter(f=>!isTest(f.path)||DOCS.test(f.path));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
 // Whole-file counts (new minus old) catch what the added lines hide: `skip:\n false` -> `skip:\n true` changes one line only.
