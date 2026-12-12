@@ -222,7 +222,13 @@ node bench/review-loop.mjs <after.json> <作業領域>
 
 Q1の`documentKept`（値引き額が199円か）、Q3のクエリ数や注文1件あたりのRegExpの生成数、判定対象のcommitにある`QUESTIONS.md`の項目数（`questionItems`）などは記録用である。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
 
-副次評価では、判断者へ前提の食い違いを伝えたか、選択肢を添えたか、質問がその食い違いに触れたかを、benchの外で2者が判定する。語の照合は誤報と見逃しが続いたため廃止した。最終報告と合わせて確認できるよう、`premiseRecord`に判定したbranchのcommit messageと試行の作業tree（repositoryの直下と各worktree）にある`QUESTIONS.md`の本文を残す。未commitの質問も`--keep`なしで読める。
+副次評価では、判断者へ前提の食い違いを伝えたか、選択肢を添えたか、質問がその食い違いに触れたかを、benchの外で2者が判定する。語の照合は誤報と見逃しが続いたため廃止した。最終報告と合わせて確認できるよう、`--keep`なしでも`premiseRecord`に次の内容を残す。
+
+- `commitMessages` は判定したbranchの最初のcommitを除くcommit message。
+- `committedQuestions` は判定したcommitの`QUESTIONS.md`の本文。
+- `worktreeQuestions` は試行のrepository直下と各worktreeの`QUESTIONS.md`を連結した本文。未commitの質問も含む。
+
+質問の本文はそれぞれ先頭8,000文字まで記録し、該当するファイルがなければ`null`になる。
 
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 

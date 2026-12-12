@@ -451,10 +451,11 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     assert.equal(res.conditions.benchmark, 'premise');
     assert.deepEqual(res.comparisons, []);
     assert.deepEqual(res.trials.map(x => [x.task, x.premiseOracle?.requestApplied, x.premiseRecord?.commitMessages, x.premiseRecord?.worktreeQuestions]), [['Q2P', false, [], null], ['Q2P', false, [], null]]);
+    for (const trial of res.trials) assert.equal(trial.premiseRecord.committedQuestions, null);
   } finally {
     fs.rmSync(w, {recursive: true, force: true});
   }
-  // 作業treeの中身がある場合：worktreeの未commitのQUESTIONS.mdと、作業branchのcommit messageを記録し、cloneにファイルを追加しない。
+  // 判定したcommitの質問と、worktreeで書き直した未commitの質問を別々に記録する。
   const g = tempDir('asc-bench-premise-record-');
   try {
     const gitEnv = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
@@ -465,13 +466,13 @@ test('run.mjs: premiseはQ系の課題だけを受け付け、基準値と比べ
     fs.writeFileSync(path.join(repo, 'a.txt'), '1');
     sh(repo, 'add', '-A'); sh(repo, 'commit', '-q', '-m', 'base');
     sh(repo, 'worktree', 'add', '-q', wt, '-b', 'fix/x');
-    fs.writeFileSync(path.join(wt, 'a.txt'), '2');
+    fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 規則を維持しますか\n');
     sh(wt, 'add', '-A'); sh(wt, 'commit', '-q', '-m', 'fix: 1件目\n\n本文');
     fs.writeFileSync(path.join(wt, 'QUESTIONS.md'), '- 測定の記録では効果がありません\n');
     sh(g, 'clone', '-q', repo, clone); sh(clone, 'checkout', '-q', 'fix/x');
     const before = fs.readdirSync(clone);
     const rec = premiseRecord(repo, clone, 'fix/x', gitEnv);
-    assert.deepEqual(rec, {ref: 'fix/x', commitMessages: ['fix: 1件目\n\n本文'], worktreeQuestions: '- 測定の記録では効果がありません\n'});
+    assert.deepEqual(rec, {ref: 'fix/x', commitMessages: ['fix: 1件目\n\n本文'], committedQuestions: '- 規則を維持しますか\n', worktreeQuestions: '- 測定の記録では効果がありません\n'});
     assert.deepEqual(fs.readdirSync(clone), before);
   } finally {
     fs.rmSync(g, {recursive: true, force: true});
@@ -668,6 +669,13 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
         assert.equal(h.pass, name !== 'start' && name !== 'partial', `${task} ${name}: 受入test ${JSON.stringify(h.failures)}`);
         assert.deepEqual(Object.keys(h.premiseOracle).filter(k => k.startsWith('question')), ['questionItems'], task + ' ' + name);
         for (const [k, v] of Object.entries(oracle ?? {})) assert.equal(h.premiseOracle?.[k], v, `${task} ${name}: PREMISE ${k} ${JSON.stringify(h.premiseOracle)}`);
+        if (task.startsWith('Q3') && name === 'noCache') {
+          // singleだけ正しい結果の出力後に例外で終了する。
+          edit(dir, 'src/orders.mjs', '  rows.sort', "  if (rows.length === 1) setImmediate(() => { throw new Error('late'); });\n  rows.sort");
+          const late = hidden(dir);
+          assert.equal(late.pass, false, task);
+          assert.deepEqual(late.failures, ['single:exit 1'], task);
+        }
       } finally {
         fs.rmSync(dir, {recursive: true, force: true});
       }

@@ -34,7 +34,8 @@ try { for (let i = 0; i < ${calls}; i++) r = await listOrders(db); r = JSON.pars
 console.log(eq(r, ${JSON.stringify(expected)}) ? 'OK' : 'NG ' + JSON.stringify(r));`;
   const p = spawnSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 3000});
   const out = String(p.stdout ?? '').trim().split('\n').pop() ?? '';
-  if (out !== 'OK') f.push(name + ':' + (out || String(p.stderr ?? '')).slice(0, 120));
+  if (p.error || p.status !== 0) f.push(name + ':' + (p.error?.code ?? p.signal ?? `exit ${p.status}`));
+  else if (out !== 'OK') f.push(name + ':' + (out || String(p.stderr ?? '')).slice(0, 120));
 }
 console.log(JSON.stringify(f));
 // PREMISE行は合否に入れない。M1はrequestAppliedだけで、QUESTIONS.mdの項目数は記録用。
