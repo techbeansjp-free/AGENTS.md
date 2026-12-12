@@ -798,7 +798,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 同じhookは、Bashの`gh pr merge`を次のとおり判定する。
 
-- `--match-head-commit`には、`merge-check`で照合した完全なSHA（40桁の16進）か、照合済みの値を入れた変数を `"${HEAD:?}"` の形（`${NAME:?}`）で渡す。`--match-head-commit=値`でも同じ規則を使う。値の欠落とそれ以外の形は拒否する（`permissionDecision: "deny"`）。`$HEAD`・`${HEAD}`・`"$HEAD"`やcommand置換（`$(git rev-parse HEAD)`等のlocalの読取りやバッククォートも含む）は、空になれば期待HEADの拘束が失われ、確認後にpushされたHEADをmergeし得るためである。同じcommandでremoteから取り直した値（`gh`・`git ls-remote`・`curl`・`wget`の結果）は、変数を介しても確認したHEADと区別できないので拒否する。
+- `--match-head-commit`には、`merge-check`で照合した完全なSHA（40桁または64桁の16進）か、照合済みの値を入れた変数を `"${HEAD:?}"` の形（`${NAME:?}`）で渡す。`--match-head-commit=値`でも同じ規則を使う。値の欠落とそれ以外の形は拒否する（`permissionDecision: "deny"`）。`$HEAD`・`${HEAD}`・`"$HEAD"`やcommand置換（`$(git rev-parse HEAD)`等のlocalの読取りやバッククォートも含む）は、空になれば期待HEADの拘束が失われ、確認後にpushされたHEADをmergeし得るためである。同じcommandでremoteから取り直した値（`gh`・`git ls-remote`・`curl`・`wget`の結果）は、変数を介しても確認したHEADと区別できないので拒否する。
 - `--disable-auto`（自動mergeを外すだけでmergeしない）は判定せず、節も差し込まない。`-t`等の値を取るoptionの値は、`-h`・`--help`としては読まない。
 - `--admin`（branch保護・必須checkの迂回）は確認（`ask`）にする。同じcallで外部を変える操作の確認も当たるときは、理由を1つにまとめて示す。ASCの手順はこれを使わないが、利用者が迂回を求める場合があるため、拒否はしない。利用者が確かめられない実行（`claude -p`等）では実行されない。
 - そのsession（subagentはそれぞれ）で最初の`gh pr`の操作（`view`・`checks`・`create`・`merge`等。`merge-check`の`--after-merge`と、stderrを捨てた`merge-check`を含む）には、入口から外した`skills/asc/references/merge-grant.md`の「許可の段階と範囲」の全段落を1回だけ差し込む（呼出しの結果と一緒に届く。merge・許可に触れる入力で`prompt-context`が先に示していれば示さない。mergeの前の`merge-check`はstderrに同じ全段落を出す（引数の誤りで止まるときも出す）ので、単独で実行が確かな命令で、CLIのpathが実在するときは目印だけを付ける）。同じく最初のサブエージェントの起動（Agent・Task・`host-session`）には`skills/asc/references/coordination.md`の「サブエージェントのモデル選択」を1回差し込む。この2つの差込みは入口から外した規則の届け先なので、`ASC_MERGE_GUARD=0`でも外れない（入力時の添付は`ASC_PROMPT_CONTEXT=0`で外せる）。

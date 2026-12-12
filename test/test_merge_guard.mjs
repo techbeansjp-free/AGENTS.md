@@ -67,15 +67,15 @@ test('#2271: reject an expected HEAD that may expand to an empty value',()=>{
  }
 });
 
-test('#2271: both option forms accept only 40 hex digits or a required nonempty variable',()=>{
+test('#2271: both option forms accept only a full ID (40 or 64 hex digits) or a required nonempty variable',()=>{
  for(const sep of [' ','=']){
   const merge='gh pr merge 1 --merge --match-head-commit'+sep;
-  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"','a'.repeat(64),"'${HEAD:?}'",'"\\${HEAD:?}"','"$""{HEAD:?}"']){
+  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"','a'.repeat(63),"'${HEAD:?}'",'"\\${HEAD:?}"','"$""{HEAD:?}"']){
    const d=decide(merge+arg);
    assert.equal(d?.decision,'deny',merge+arg);
    assert.match(d.reason,/完全なSHAを直接書くか、\${HEAD:\?} の形で渡す/);
   }
-  for(const arg of [H,H.toUpperCase(),'${HEAD:?}','"${CHECKED_SHA:?}"'])assert.equal(decide(merge+arg),null,merge+arg);
+  for(const arg of [H,H.toUpperCase(),'a'.repeat(64),'${HEAD:?}','"${CHECKED_SHA:?}"'])assert.equal(decide(merge+arg),null,merge+arg);
  }
 });
 

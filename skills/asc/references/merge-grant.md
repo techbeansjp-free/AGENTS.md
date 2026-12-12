@@ -34,7 +34,7 @@ GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> -
 
 baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。
 
-確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。確認済みの完全なSHA（40桁の16進）を直接書くか、確認済みの値を入れた変数を、空なら止まる `"${HEAD:?}"` の形で渡す。空になり得るcommand置換（`$(git rev-parse HEAD)`やバッククォート等）は使わない。同じ命令でremoteから取り直した値は変数を介しても使わない。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
+確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。確認済みの完全なSHA（40桁または64桁の16進）を直接書くか、確認済みの値を入れた変数を、空なら止まる `"${HEAD:?}"` の形で渡す。空になり得るcommand置換（`$(git rev-parse HEAD)`やバッククォート等）は使わない。同じ命令でremoteから取り直した値は変数を介しても使わない。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
 
 ## 許可の段階と範囲
 
