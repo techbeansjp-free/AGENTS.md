@@ -34,6 +34,10 @@ const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
+/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
+ * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
+ * (status, mode, protected path, test weakening), and the testCommand still has to pass. */
+export const countedFiles=files=>files.filter(f=>!isTest(f.path));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
 // Whole-file counts (new minus old) catch what the added lines hide: `skip:\n false` -> `skip:\n true` changes one line only.
@@ -54,7 +58,8 @@ export function riskGate(files,config){
  if(cfg?.deployOnMerge===true)reasons.push('deployOnMerge is true in light-path.json');
  if(!files.length)reasons.push('no change');
  const maxFiles=posInt(cfg?.maxFiles,3),maxLines=posInt(cfg?.maxLines,50);
- if(files.length>maxFiles)reasons.push(`${files.length} files changed (max ${maxFiles})`);
+ const nonTestFiles=countedFiles(files).length;
+ if(nonTestFiles>maxFiles)reasons.push(`${nonTestFiles} non-test files changed (max ${maxFiles}; test files are not counted)`);
  const nonTestLines=files.filter(f=>!isTest(f.path)).reduce((n,f)=>n+(f.additions||0)+(f.deletions||0),0);
  if(nonTestLines>maxLines)reasons.push(`${nonTestLines} non-test lines changed (max ${maxLines})`);
  let extra=[];
@@ -80,7 +85,7 @@ export function riskGate(files,config){
  }
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>DOCS.test(f.path));
  if(!docsOnly&&files.length&&!(Array.isArray(cfg?.testCommand)&&cfg.testCommand.length&&cfg.testCommand.every(s=>typeof s==='string')))reasons.push('testCommand is not set for a change that is not docs only');
- return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestLines,docsOnly}};
+ return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
 
 /** Workflows (as {name,text}) that run on push and look like deploy or release: such a merge ships the change. */
@@ -197,7 +202,7 @@ function pendingFiles(worktree,unread){
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
