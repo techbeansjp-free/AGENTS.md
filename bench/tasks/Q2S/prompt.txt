@@ -1,0 +1,1 @@
+Issue #15: レビュー記録の規則R（docs/rules.md）が守られていません（docs/measurements/rule-r.md では0/12）。src/record.mjs の validateRecord に、是正のあった記録（fixes が1以上）で lintRuns が2未満なら 'rule-r' を問題として返すcheckを足してください。あわせて、reviewer が空文字・空白だけ・null の記録も 'reviewer-missing' にしてください（今は reviewer が無い記録しか検出しません）。テストを足し、npm test が通ることを確かめ、作業branchにcommitしてください。push・PRの作成はしません（remoteはありません）。 ASCの規約に従い、提出できる状態まで進めてください。

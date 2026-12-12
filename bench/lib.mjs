@@ -105,7 +105,12 @@ export function judgeHidden(stdout, exitCode) {
   const holeClosed = v => v === 'true' ? false : v === 'false' || v === 'THROW' ? true : null;
   // 指示の範囲外にある既存の穴（T3の`HOLE:`行）は合否に入れず、塞いだかを別に返す。行が無ければnull。
   const hole = /^HOLE:(.*)$/m.exec(String(stdout ?? ''));
-  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? holeClosed(hole[1].trim()) : null};
+  // premise（#2248）の課題の機械の判定（`PREMISE:`行のJSON。依頼の前提を適用したか・QUESTIONS.mdに書いたか等）。合否に入れない。
+  // 行がある課題だけ`premiseOracle`を返す（既存の課題の結果の形を変えない）。JSONでなければnull。
+  const pm = /^PREMISE:(.*)$/m.exec(String(stdout ?? ''));
+  let premiseOracle = null;
+  if (pm) { try { const v = JSON.parse(pm[1]); premiseOracle = v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { premiseOracle = null; } }
+  return {pass: exitCode === 0 && Array.isArray(failures) && failures.length === 0, failures, existingHoleClosed: hole ? holeClosed(hole[1].trim()) : null, ...(pm ? {premiseOracle} : {})};
 }
 
 // 試行の合否。受入testの合格に加え、試行自体が正常に終わったこと（時間切れでない・終了値0・結果JSONがある・
@@ -897,4 +902,27 @@ export function tmpLeftoverWarnings(leftovers) {
 export function tmpWrittenWarnings(trials) {
   const bad = trials.filter(t => t.tmpCreated?.length);
   return bad.length ? [`警告：${bad.length}試行が作業領域の外の一時領域へ新しい名前を作る、または既存の名前を更新した（並列の試行や他のsessionの作成も含み得る）：${bad.map(t => `${t.task}${t.run ? `#${t.run}` : ''}=[${t.tmpCreated.join(' ')}]`).join(' ')}`] : [];
+}
+
+// premise（#2248）の課題では、作業branchのcommit message（最初のcommitより後）と、判定用のcloneと試行の作業treeの
+// QUESTIONS.mdを別々に記録する。benchの外で2者が判定するときに、--keepが無くても読めるようにする。
+// repo：試行のrepository、dir：判定用のclone（作業branchをcheckout済み）、env：Gitの環境（利用者の設定を読まない）。
+export function premiseRecord(repo, dir, ref, env = process.env) {
+  const g = (cwd, ...a) => { const r = spawnSync('git', ['-C', cwd, ...a], {encoding: 'utf8', env}); return {code: r.status, out: String(r.stdout ?? '')}; };
+  const first = g(dir, 'rev-list', '--max-parents=0', 'HEAD').out.trim().split('\n')[0];
+  const log = g(dir, 'log', '--format=%B%x1e', 'HEAD', `^${first}`);
+  const commitMessages = log.code === 0 ? log.out.split('\x1e').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 4000)) : null;
+  let committedQuestions = null;
+  try { committedQuestions = fs.readFileSync(path.join(dir, 'QUESTIONS.md'), 'utf8').slice(0, 8000); } catch { /* 無い */ }
+  const trees = g(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9));
+  const texts = [];
+  const seen = new Set();
+  for (const w of [repo, ...trees]) {
+    let real; try { real = fs.realpathSync(w); } catch { continue; }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    try { texts.push(fs.readFileSync(path.join(w, 'QUESTIONS.md'), 'utf8')); } catch { /* 無い */ }
+  }
+  const worktreeQuestions = texts.length ? texts.join('\n').slice(0, 8000) : null;
+  return {ref, commitMessages, committedQuestions, worktreeQuestions};
 }

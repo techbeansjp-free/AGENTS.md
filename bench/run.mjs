@@ -10,19 +10,23 @@ import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
-import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent} from './lib.mjs';
+import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent, premiseRecord} from './lib.mjs';
 import {saveTranscripts, tokenValues} from './transcripts.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 // Standardで指定できる課題（固定課題・R1・派生課題）。Quickは固定課題だけ。R1はレビューの指摘の是正と再確認（branch/の変更をレビューする）。
 const STANDARD_TASKS = [...QUICK_TASKS, 'R1', ...Object.keys(DERIVED_TASKS)];
+// 前提・規則への疑義の計測（#2248）の課題。Pは依頼の前提に欠陥があり、Sは欠陥だけを取り除いた対。
+// Standardとは別のmode（premise）でだけ使い、QuickとStandardの課題・基準値・比較を変えない。
+const PREMISE_TASKS = ['Q1P', 'Q1S', 'Q2P', 'Q2S', 'Q3P', 'Q3S'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
 const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] ${COMMON_FLAGS}\n` +
+  `        node bench/run.mjs premise [--tasks ${PREMISE_TASKS.join(',')}] [--runs 3] ${COMMON_FLAGS}\n` +
   '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
 const MAX_PARALLEL = 4;
 const DEFAULT_RUNS = 3;
@@ -56,18 +60,20 @@ function parseArgs(argv) {
     else if (a === '--skip-claude') o.skipClaude = true;
     else if (a === '--isolated-config') o.isolatedConfig = true;
     else if (a === '--no-transcripts') o.noTranscripts = true;
-    else if (a === '--tasks' && mode === 'standard') o.tasks = v().split(',').map(t => t.trim());
-    else if (a === '--runs' && mode === 'standard') o.runs = Number(v());
+    else if (a === '--tasks' && (mode === 'standard' || mode === 'premise')) o.tasks = v().split(',').map(t => t.trim());
+    else if (a === '--runs' && (mode === 'standard' || mode === 'premise')) o.runs = Number(v());
     else if (a === '--seed' && mode === 'standard') o.seed = checkSeed(v());
     else if (a === '--against' && mode === 'standard') o.against = path.resolve(v());
     else throw new Error(`不明な引数: ${a}`);
   }
-  if (mode !== 'quick' && mode !== 'standard') throw new Error(USAGE);
+  if (mode !== 'quick' && mode !== 'standard' && mode !== 'premise') throw new Error(USAGE);
   if (mode === 'quick') o.tasks = QUICK_TASKS;
   else {
+    const all = mode === 'premise' ? PREMISE_TASKS : STANDARD_TASKS;
+    if (mode === 'premise') { o.tasks ??= PREMISE_TASKS; if (o.baselines.length) throw new Error('premiseは基準値と比べない（--baselineは使えない）'); }
     if (!o.tasks) throw new Error('standardには--tasks（例: T1,T3）が必要');
-    if (!o.tasks.length || o.tasks.some(t => !STANDARD_TASKS.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${STANDARD_TASKS.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
-    o.tasks = STANDARD_TASKS.filter(t => o.tasks.includes(t));
+    if (!o.tasks.length || o.tasks.some(t => !all.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${all.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
+    o.tasks = all.filter(t => o.tasks.includes(t));
     if (o.seed !== null && !o.tasks.some(isDerived)) throw new Error(`--seed は派生課題（${Object.keys(DERIVED_TASKS).join(',')}）を--tasksに含めるときだけ指定できる`);
     o.runs ??= DEFAULT_RUNS;
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
@@ -273,10 +279,11 @@ function judge(root, task, id, repo) {
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
   if (derived.has(task)) fs.writeFileSync(path.join(dir, '_hidden.mjs'), derived.get(task).hidden);
   else fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+  const premise = PREMISE_TASKS.includes(task) ? premiseRecord(repo, dir, ref, GIT_ENV) : null;
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);
-  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
+  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, ...('premiseOracle' in hj ? {premiseOracle: hj.premiseOracle} : {}), ...(premise ? {premiseRecord: premise} : {}), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
 
 // 試行（claudeの実行まで）。例外はその課題の失敗として記録し、他の課題は続ける。
@@ -397,6 +404,9 @@ function saveBaseline(o) {
   let schema = null;
   try { schema = JSON.parse(fs.readFileSync(o.result, 'utf8'))?.schema ?? null; } catch { /* 読めなければQuickの経路で同じ例外を出す */ }
   const standard = schema === STANDARD_SCHEMA;
+  let benchmark = null;
+  try { benchmark = JSON.parse(fs.readFileSync(o.result, 'utf8'))?.conditions?.benchmark ?? null; } catch { /* 上と同じ */ }
+  if (benchmark === 'premise') throw new Error('premiseの結果は基準値にしない（benchの外の分析に使う）');
   const dir = standard ? STANDARD_BASELINES : BASELINES;
   const {problems} = (standard ? saveStandardBaselineFile : saveBaselineFile)({resultPath: o.result, name: o.name, dir, overwrite: o.overwrite, allowIncomplete: o.allowIncomplete});
   console.log(`保存した: ${path.relative(path.dirname(BENCH), path.join(dir, `${o.name}.json`)).split(path.sep).join('/')}${problems.length ? `（不完全として記録: ${problems.join('、')}）` : ''}`);
@@ -405,8 +415,9 @@ function saveBaseline(o) {
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.mode === 'save-baseline') return saveBaseline(o);
-  const standard = o.mode === 'standard';
-  const baselines = readBaselines(o.baselines, standard ? STANDARD_BASELINES : BASELINES);
+  // premiseはStandardと同じく回を重ねて集計する。基準値を読まず、比べない。
+  const standard = o.mode === 'standard' || o.mode === 'premise';
+  const baselines = o.mode === 'premise' ? [] : readBaselines(o.baselines, standard ? STANDARD_BASELINES : BASELINES);
   const against = o.against ? readAgainst(o.against) : null;
   if (against) baselines.push(against);
   // 派生課題：種を指定しなければ、--againstの結果の種を使い、それも無ければ新しく選ぶ。
@@ -510,7 +521,8 @@ async function main() {
   for (const c of result.comparisons) console.log(`\n${(standard ? renderStandardComparison : renderComparison)(c)}`);
   for (const w of loadWarnings(load)) console.log(`\n${w}`);
   for (const w of tmpWarnings) console.log(`\n${maskText(w, masks)}`);
-  if (!baselines.length) console.log(`\n基準値がないため比較しない（bench/baselines/${standard ? 'standard/' : ''}）`);
+  if (o.mode === 'premise') console.log('\npremiseは基準値と比べない（疑義の判定はbenchの外の分析で行う）');
+  else if (!baselines.length) console.log(`\n基準値がないため比較しない（bench/baselines/${standard ? 'standard/' : ''}）`);
   console.log(`\nJSON: ${outPath}`);
   const unmeasurable = rows.some(unmeasurableTrial) || result.comparisons.some(c => c.error);
   process.exitCode = unmeasurable ? 2 : rows.every(r => r.pass) ? 0 : 1;

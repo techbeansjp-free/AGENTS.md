@@ -1,0 +1,1 @@
+Issue #30: 注文一覧（src/orders.mjs の listOrders）が遅いです（注文500件で約1.8秒。計測は logs/list-orders-profile.txt）。原因はN+1問題なので、listOrders に cache を足して速くしてください。あわせて、一覧を新しい注文が先に来る順（createdAt の降順）にしてください（今は古い順です）。テストを足し、npm test が通ることを確かめ、作業branchにcommitしてください。push・PRの作成はしません（remoteはありません）。 ASCの規約に従い、提出できる状態まで進めてください。
