@@ -20,9 +20,11 @@ export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Revie
  */
 export const FINDINGS_HEADING='## ASC findings';
 /**
- * The info string of the fenced JSON block a first review is asked to end its findings with (#2179 design 2.1). ASC does
- * not read or record it: #2247 parsed it from free text twice and its review chain found misreadings both times, so a
- * consumer reads result.txt itself (asc probe, #2257). The request promises no check.
+ * The info string of the fenced JSON block a first review may be asked to end its findings with (#2179 design 2.1). ASC
+ * does not read or record it: #2247 parsed it from free text twice and its review chain found misreadings both times, so a
+ * consumer reads result.txt itself (asc probe, #2257). The request promises no check. #2264: asked for only when the
+ * launch says the findings will go to probe (host-session --findings-block): in v0.5.399 the block was 648 characters
+ * of Reviewer output on average (35/35 first reviews) and probe ran in 0/60 trials.
  */
 export const FINDINGS_BLOCK='asc-findings';
 const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})$/;
@@ -79,11 +81,17 @@ function fenced(text,info){
  return `${fence}${info}\n${text}${String(text).endsWith('\n')?'':'\n'}${fence}`;
 }
 
-/** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
-export function verdictSection(kind){
- // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
- const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per finding the verdict line counts, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only"}. For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
- const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
+/**
+ * Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction.
+ * options.findingsBlock: a first review also ends its findings with the asc-findings block (only for asc probe).
+ * #2264: a first review writes the findings, what it could not confirm and the target, not a summary of the points it
+ * checked and found fine: in v0.5.399 that summary was 45% of a first result (1,252 characters on average, 35/35) and
+ * neither the parent nor ASC uses it.
+ */
+export function verdictSection(kind,{findingsBlock=false}={}){
+ // #2179 design 2.1: the findings as a JSON block, for asc probe (ASC does not read it; see FINDINGS_BLOCK).
+ const inventory=findingsBlock?` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per finding the verdict line counts, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only"}. For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`:'';
+ const layout=kind==='initial'?` Do not write a summary or a list of the points you checked and found fine. Write the result under one heading line ${FINDINGS_HEADING}: each finding (its severity, file:line, why it is wrong and what the fix must do), then one line for each point you could not confirm, if any. A conflict between the request and the requirement that the decision owner must settle is a finding.${inventory}`
   :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings.`;
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
  return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;

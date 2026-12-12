@@ -37,8 +37,21 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
  for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium.'),kind);
- assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
- assert(!verdictSection('remediation').includes('asc-findings'));
+ // #2264: the asc-findings inventory only when the launch asks for it (host-session --findings-block, for asc probe).
+ assert(!verdictSection('initial').includes('asc-findings'));
+ const withBlock=verdictSection('initial',{findingsBlock:true});
+ assert(withBlock.includes('info string asc-findings')&&withBlock.includes('"partitions"'));
+ assert(withBlock.indexOf('asc-findings')<withBlock.indexOf('ASC-REVIEW high=<n>'),'the block comes before the verdict instruction');
+ for(const options of [{},{findingsBlock:true}])assert(!verdictSection('remediation',options).includes('asc-findings'));
+ // #2264: a first review writes the findings and what it could not confirm, not a summary of the points it found fine;
+ // a conflict the decision owner settles is a finding. The verdict line stays the last instruction.
+ const initial=verdictSection('initial');
+ assert.match(initial,/Do not write a summary or a list of the points you checked and found fine\./);
+ assert.doesNotMatch(initial,/after any summary/);
+ assert.match(initial,/one line for each point you could not confirm/);
+ assert.match(initial,/decision owner must settle is a finding/);
+ assert.match(initial,/Put any sha256 or HEAD you report BEFORE the verdict line/);
+ assert(initial.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
