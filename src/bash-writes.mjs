@@ -48,7 +48,7 @@ export function substitutionsIn(raw,quotes=false){
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
-  let v='',expand=false,any=false;const subs=[];
+  let v='',expand=false,any=false;const subs=[],globs=[];
   while(i<s.length){
    const c=s[i];
    if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
@@ -61,6 +61,8 @@ export function lex(s){
     if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}
     v+=inner.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x);i=e+1;continue;
    }
+   // Only an unquoted wildcard or expansion can start a pathname pattern.
+   if('*?[$`'.includes(c))globs.push(v.length);
    if(c==='$'){
     expand=true;
     if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
@@ -69,7 +71,7 @@ export function lex(s){
    if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;subs.push(s.slice(i+1,e));v+=s.slice(i,e+1);i=e+1;continue;}
    v+=c;i++;
   }
-  return any?{t:'w',v,expand,subs}:null;
+  return any?{t:'w',v,expand,subs,globs}:null;
  };
  const readHeredocs=()=>{
   for(const h of pending.splice(0)){
@@ -116,6 +118,20 @@ export function lex(s){
  }
  return out;
 }
+// A shell option value is not a script name. With -s, positional arguments leave stdin as code.
+export function shellCode(cw,redirs){
+ let stdin=false;
+ for(let i=1;i<cw.length;i++){
+  const v=cw[i];
+  if(v==='--'||v==='-'){if(!stdin&&i+1<cw.length)return [];break;}
+  if(/^-\w*c\w*$/.test(v))return cw.slice(i+1,i+2);
+  if(/^-\w*s/.test(v))stdin=true;
+  if(/^(?:[-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(v)){i++;continue;}
+  if(!/^[-+]/.test(v)){if(!stdin)return [];break;}
+ }
+ return redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
+}
+
 // Simple commands: {words:[{v,expand}], redirs:[{op, fd, target?:{v,expand}, heredoc?}]}.
 export function simpleCommands(tokens){
  const cmds=[];let cur={words:[],redirs:[]};

@@ -38,8 +38,8 @@
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#進め方の原則", "lead": "**許可されていない操作は推定しない**"}]},
         {"id": "approval-only-for", "summary": "新たに承認を求める操作の一覧", "entry": "**新たに承認を求めるのは次に限る**", "mustStayInEntry": true,
           "machine": [
-            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で判定する。repositoryの根での*/objectsのような削除は、ドットで始まる項目の下に残りのpathと一致するものがある場合や、一致しないと確かめられない場合に拒否する。その他は、親のglobで解決先が不明、findの-L・-followで削除、同じ命令にln・リンクを作るcpがある場合は確認する。先行するcp・mvの宛先が不明か対象自身か祖先でも確認する（移動元が実在しsymlinkでないと確認でき、移動先そのものを消す場合を除く）。繰返し・関数・背景実行（&）・コマンド名の展開がある場合は、削除より後に書かれたcp・mvの宛先も同じ条件で照合する。拒否を優先する"},
-            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認（kubectl・ocの未知の操作、podへのコピー・コマンド実行・標準入力の送信、helm test、AWSのクエリ開始・停止とtest-*操作（events test-event-patternを除く）を含む）"},
+            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で判定する。値を取るoption付きのshellが標準入力から実行するhere-document・here-stringも調べる。repositoryの根で.gitや親に一致し得る部分globは拒否し、その下の削除は少なくとも確認する。引用したglob文字は文字どおりに扱う。repositoryの根での*/objectsのような削除は、ドットで始まる項目（リンク先が存在しない場合を除く）の下に残りのpathと一致するものがある場合や、一致しないと確かめられない場合に拒否する。その他は、親のglobで解決先が不明、findの有効な-L（-H・-L・-Pの最後の指定）・-follow（-nameの値を除く）で削除、同じ命令にln・リンクを作るcpがある場合は確認する。先行するcp・mvの宛先が不明か対象自身か祖先でも確認する（移動元が実在しsymlinkでないと確認でき、移動先そのものを消す場合を除く）。繰返し・関数・背景実行（&）・コマンド名の展開がある場合は、削除より後に書かれたcp・mvの宛先も同じ条件で照合する。拒否を優先する"},
+            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認（kubectl・ocの未知の操作、podへのコピー・コマンド実行・標準入力の送信（attach -iq等）、命令付きのoc observe、helm test、AWSのクエリ開始・停止とtest-*操作（events test-event-patternを除く）を含む）。--dry-run=falseや値が不明な指定では変更の確認を省かない"},
             {"file": "src/edit-context.mjs", "export": "runEditContextHook", "does": "入力の上限超過・時間切れ・読取り失敗・JSONの解析失敗・安全判定の例外では確認を求める。編集toolと判別できた呼出しは対象外"}
           ]},
         {"id": "owner-decisions", "summary": "利用者側の判断は協議で確定せず、判断者へ推奨案を添えて聞く", "entry": "**利用者側の判断は協議で確定しない**", "mustStayInEntry": true,
@@ -229,7 +229,7 @@
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/local-check.mjs", "export": "localCheck", "does": "baseのtestCommandをPRのHEADのclean checkoutで実行し証拠を記録する"},
             {"file": "src/local-check.mjs", "export": "verifyLocalCheck", "does": "必須checkが無い場合の証拠とlogを照合する"},
-            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・curl・wget）があれば完全なSHAの直書きだけを許す。--adminは確認にする"}
+            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・git fetch・git pull・curl・wget）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は完全なSHAの直書きだけを許す。--adminは確認にする"}
           ],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["merge-check <owner/repo> <PR> --head"]},

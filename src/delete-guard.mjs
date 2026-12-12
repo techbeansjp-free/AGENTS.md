@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing).
@@ -105,15 +105,15 @@ const ALL_CHARS=/^[*?.]*[*?][*?.]*$/;
 const ALL={test:c=>ALL_CHARS.test(c.replace(/\[[^\]]*\]/g,'?'))};
 
 /** {level: 'deny'|'ask', why} or null for one target path (absolute, normalised; a whole-directory glob is cut off). */
-export function judgePath(abs,ctx,{selective=false}={}){
- const parts=abs.split('/');
+export function judgePath(abs,ctx,{selective=false,patterns}={}){
+ const parts=abs.split('/'),glob=patterns?.(parts)??parts;
  // At a repository root, */dist or **/__pycache__ selects individual targets. Keep the
  // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
- const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
+ const cut=glob.findIndex((c,i)=>i>0&&ALL.test(c));
  const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
  // Shell startup files can make even * select .git. Only allow the exception after checking the filesystem.
  const namedChild=cut>0&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)
-  &&parts.slice(cut+1).some(c=>!ALL.test(c))&&!possibleDotTarget(prefix,parts.slice(cut));
+  &&glob.slice(cut+1).some(c=>!ALL.test(c))&&!possibleDotTarget(prefix,parts.slice(cut),glob.slice(cut));
  const contents=cut>0&&!namedChild;
  const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
@@ -122,6 +122,16 @@ export function judgePath(abs,ctx,{selective=false}={}){
  for(const root of ctx.roots){
   if((base===root||under(root,base))&&!(selective&&!contents))return {level:'deny',kind:'root',why:`${what}はrepositoryの根${base===root?'':'を含むdir'}である`};
   if(base===`${root}/.git`)return {level:'deny',kind:'root',why:`${what}はrepositoryの.gitである`};
+  if(!under(base,root))continue;
+  // A partial glob can select .git even when the rest of the path is absent.
+  // A leading ** can consume zero directories. Other whole globs were checked above.
+  let i=root.split('/').length;
+  while(glob[i]==='**')i++;
+  const part=glob[i];
+  if(GLOB.test(part)&&!ALL.test(part)&&matchesProtectedEntry(part)){
+   if(i===parts.length-1||contents&&i===cut-1)return {level:'deny',kind:'root',why:`${what}はrepositoryの.gitか親に一致し得る`};
+   return {level:'ask',why:`${what}はrepositoryの.gitか親の中を指し得る`};
+  }
  }
  const target=selective&&!contents?`${base}/x`:base;
  if(ctx.roots.some(r=>under(target,`${r}/.git`)))return {level:'ask',why:`${what}は.gitの中である`};
@@ -177,19 +187,51 @@ const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
 // Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
 const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
 const GLOB=/[*?[]/;
+// The shell can ignore case. Reduce POSIX classes to their possible matches in ".git" and "..".
+function matchesProtectedEntry(part){
+ const pattern=part.replace(/\[\[:(\w+):\]\]/g,(_,name)=>{
+  if(/^(?:digit|xdigit|space|blank|cntrl)$/.test(name))return '[0-9]';
+  if(/^(?:alpha|alnum|lower|upper|word)$/.test(name))return '[git]';
+  return name==='punct'?'.':'?';
+ });
+ return globMatches('-iname',pattern,['.git','..']);
+}
+// A literal component has an empty pattern. Keep its unescaped spelling for filesystem lookups.
+// Match from the end because realpath can replace a literal prefix with any number of directories.
+function pathPatterns(w){
+ if(!w.globs||!w.expand&&!GLOB.test(w.v))return;
+ if(!w.globs.length)return parts=>parts.map(()=>'');
+ if(w.expand)return;
+ const active=new Set(w.globs);
+ const names=w.v.split('/');
+ let offset=0;
+ const patterns=names.map(name=>{
+  let wildcard=false;
+  const pattern=name.replace(/[*?[]/g,(c,i)=>{
+   if(active.has(offset+i)){wildcard=true;return c;}
+   return '\\'+c;
+  });
+  offset+=name.length+1;
+  return wildcard?pattern:'';
+ });
+ return parts=>parts.map((part,i)=>{
+  const j=names.length-parts.length+i;
+  return names[j]===part?patterns[j]:part;
+ });
+}
 const GLOB_BUDGET=16384;
 // Consider every dot entry at the root, then match the remaining components, including hidden names.
-// Follow directory symlinks here so a match through a hidden alias counts. A broken link or incomplete
+// Follow directory symlinks here so a match through a hidden alias counts. An incomplete
 // scan cannot rule out a match. A leading ** can keep consuming directories below the dot entry.
-function possibleDotTarget(dir,parts){
+function possibleDotTarget(dir,parts,glob){
  const pending=[[dir,0]];
- const isDirectory=(file,st)=>st.isDirectory()||st.isSymbolicLink()&&fs.statSync(file).isDirectory();
+ const isDirectory=(file,st)=>st.isDirectory()||st.isSymbolicLink()&&fs.statSync(file,{throwIfNoEntry:false})?.isDirectory();
  let budget=GLOB_BUDGET;
  try{
   while(pending.length){
-   const [base,i]=pending.pop(),part=parts[i],last=i===parts.length-1;
+   const [base,i]=pending.pop(),pattern=glob[i],part=parts[i],last=i===parts.length-1;
    if(--budget<0)return true;
-   if(!GLOB.test(part)){
+   if(!GLOB.test(pattern)){
     const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
     if(!st)continue;
     if(last)return true;
@@ -197,17 +239,17 @@ function possibleDotTarget(dir,parts){
     continue;
    }
    const root=base===dir;
-   if(!root&&part==='**'&&!last)pending.push([base,i+1]);
+   if(!root&&pattern==='**'&&!last)pending.push([base,i+1]);
    const entries=fs.opendirSync(base);
    try{
     for(let e;(e=entries.readSync());){
      if(--budget<0)return true;
      if(root){
       if(!e.name.startsWith('.'))continue;
-     }else if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     }else if(pattern!=='*'&&pattern!=='**'&&!globMatches('-name',pattern,[e.name]))continue;
      if(last)return true;
      const next=P.join(base,e.name);
-     if(isDirectory(next,e))pending.push([next,part==='**'?i:i+1]);
+     if(isDirectory(next,e))pending.push([next,pattern==='**'?i:i+1]);
     }
    }finally{entries.closeSync();}
   }
@@ -216,45 +258,46 @@ function possibleDotTarget(dir,parts){
 }
 // Inspect only candidate parents, never descending through a link. ** may match zero or more directories.
 // Bound the work even with repeated ** or a very large tree. An incomplete scan calls for confirmation.
-function uncertainGlob(dir,parts){
+function uncertainGlob(dir,parts,glob){
  const pending=[[dir,0]];
  let budget=GLOB_BUDGET;
  try{
   while(pending.length){
-   const [base,i]=pending.pop(),part=parts[i];
+   const [base,i]=pending.pop(),pattern=glob[i],part=parts[i];
    if(!part)continue;
    if(--budget<0||part==='..')return true;
-   if(!GLOB.test(part)){
+   if(!GLOB.test(pattern)){
     const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
     if(st?.isSymbolicLink())return true;
     if(st?.isDirectory())pending.push([next,i+1]);
     continue;
    }
-   if(part==='**')pending.push([base,i+1]);
+   if(pattern==='**')pending.push([base,i+1]);
    const entries=fs.opendirSync(base);
    try{
     for(let e;(e=entries.readSync());){
      if(--budget<0)return true;
      if(e.name.startsWith('.')&&!part.startsWith('.'))continue;
      if(!e.isSymbolicLink()&&!e.isDirectory())continue;
-     if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     if(pattern!=='*'&&pattern!=='**'&&!globMatches('-name',pattern,[e.name]))continue;
      if(e.isSymbolicLink())return true;
-     if(e.isDirectory())pending.push([P.join(base,e.name),part==='**'?i:i+1]);
+     if(e.isDirectory())pending.push([P.join(base,e.name),pattern==='**'?i:i+1]);
     }
    }finally{entries.closeSync();}
   }
   return false;
  }catch{return true;}
 }
-function resolvedTarget(raw,follow){
- const parts=raw.split('/'),leaf=follow?'':parts.pop();
+function resolvedTarget(raw,follow,patterns){
+ const parts=raw.split('/'),glob=patterns?.(parts)??parts,leaf=follow?'':parts.pop();
  let dir='/',missing=false,why=null;
  for(const [i,part] of parts.entries()){
   if(!part||part==='.')continue;
   if(part==='..'){dir=P.dirname(dir);missing=false;continue;}
-  if(GLOB.test(part)){
+  if(GLOB.test(glob[i])){
    const parents=parts.slice(i).filter(Boolean);
-   if(!missing&&uncertainGlob(dir,parents))why='親のglobがsymlinkを経由しないと確認できない';
+   const parentGlobs=glob.slice(i,parts.length).filter((_,j)=>parts[i+j]);
+   if(!missing&&uncertainGlob(dir,parents,parentGlobs))why='親のglobがsymlinkを経由しないと確認できない';
    return {real:P.join(dir,...parents,leaf),why};
   }
   const next=P.join(dir,part);
@@ -325,8 +368,14 @@ function deletion(cw){
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
   if(args.some((a,i)=>/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*')&&globMatches(a.v,args[i+1]?.v??'',['.git'])))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
-  const followTest=args.some(a=>a.v==='-follow');
-  const traverse=args.slice(0,i).some(a=>a.v==='-L')||followTest;
+  let followTest=false;
+  for(let j=i;j<args.length;j++){
+   // Skip predicate operands, including one that looks like another predicate.
+   if(args[j].v==='-fprintf'){j+=2;continue;}
+   if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v)){j++;continue;}
+   if(args[j].v==='-follow'){followTest=true;break;}
+  }
+  const traverse=args[i-1]?.v==='-L'||followTest;
   const follow=['-H','-L'].includes(args[i-1]?.v)||followTest;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
@@ -370,7 +419,7 @@ function commands(tokens,links){
    else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand,subs:n.subs};k++;}}
    cur.redirs.push(r);continue;
   }
-  if(t.t==='w')cur.words.push({v:t.v,expand:t.expand,subs:t.subs});
+  if(t.t==='w')cur.words.push(t);
  }
  push();
  return out;
@@ -394,19 +443,13 @@ const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEA
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
-// For nestedCode, dotglob after bash -O is an option argument, so the shell can still read code from stdin.
-const bashDotglob=(w,i,args)=>w.v==='dotglob'&&/^-[a-zA-Z]*O$/.test(args[i-1]?.v);
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
 function nestedCode(cmd,cw,depth){
  if(depth>=3)return [];
  const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
   ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?name(cw[0]):'';
- if(SHELL.test(n)){
-  const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
-  if(c>0&&cw[c+1])inner.push(cw[c+1].v);
-  else if(cw.slice(1).every((w,i,args)=>w.v.startsWith('-')||n==='bash'&&bashDotglob(w,i,args)))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
- }
+ if(SHELL.test(n))inner.push(...shellCode(cw.map(w=>w.v),cmd.redirs));
  if(n==='eval')inner.push(cw.slice(1).map(w=>w.v).join(' '));
  return inner;
 }
@@ -522,14 +565,15 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t));
+    const patterns=!P.isAbsolute(v)&&GLOB.test(base)?undefined:pathPatterns(t);
+    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
     if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
     for(const target of new Set([abs,resolved.real??abs])){
      // From the root of a repository (or above), a -name test also reaches into .git.
      if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
       return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
-     const check=judgePath(target,ctx,{selective});
+     const check=judgePath(target,ctx,{selective,patterns});
      if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
      j??=check;
      links.targets.add(target);

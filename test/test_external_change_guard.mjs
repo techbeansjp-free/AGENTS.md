@@ -145,3 +145,25 @@ test('hook: an asked call gives only the decision; other calls give exactly the 
  const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
 });
+
+test('#2277: only an enabled dry run exempts a change',()=>{
+ for(const op of ['kubectl delete pod p','oc delete pod p','helm upgrade r c','npm publish','aws ec2 run-instances']){
+  for(const flags of ['--dry-run=false','--dry-run=none','--dry-run=0','--dry-run=$MODE','--dry-run --dry-run=false','-- --dry-run'])
+   assert.equal(decide(op+' '+flags)?.decision,'ask',op+' '+flags);
+  for(const flags of ['--dry-run','--dry-run=true'])assert.equal(decide(op+' '+flags),null,op+' '+flags);
+ }
+ for(const c of ['kubectl delete pod p --dry-run=client','helm upgrade r c --dry-run=server','helm -n test list','kubectl get pods'])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2277: observe commands and attach stdin in option groups',()=>{
+ for(const c of ['oc observe pod -- kubectl delete namespace x','oc -n ns observe pods -- echo --dry-run',
+  'npm exec -- oc observe pod -- kubectl delete ns x','pnpm exec kubectl exec pod -- date --dry-run',
+  "bash -o pipefail <<<'oc observe pods -- command'",
+  'kubectl attach -iq pod','oc attach -qi pod','kubectl attach -qit pod','kubectl attach -iq=false pod',
+  'kubectl attach --stdin=$flag pod','kubectl attach -icweb pod'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['oc observe pods','oc observe pods --','kubectl attach -qt pod','kubectl attach -qi=false pod',
+  'kubectl attach -csidecar pod','kubectl attach -c sidecar pod','kubectl attach pod -- -iq'])
+  assert.equal(decide(c),null,c);
+});
