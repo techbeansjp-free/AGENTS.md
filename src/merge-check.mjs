@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textDeltas} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textDeltas,countedFiles} from './risk-check.mjs';
 import {verifyEvidenceChain} from './review-evidence.mjs';
 
 /**
@@ -284,7 +284,7 @@ const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
  // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files;
- // per_page=100 and 100 or more files fail here; more than 3 files is already normal, so a truncated list cannot make a big change light; it is still checked.
+ // per_page=100 and 100 or more files fail here, so a truncated list cannot make a change light.
  const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
  if(!Array.isArray(cmp.files)||cmp.files.length>=100)throw Error(`compare ${base}...${head} lists no files or reached the page limit`);
  // The old side of the PR's diff is the merge base, not the base tip (a later base change must not hide or add a delta).
@@ -295,9 +295,10 @@ function checkLight(gh,repo,head,base){
  let config=null;
  const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
  if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
- // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked.
+ // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked, test files included (#2265:
+ // they are not counted against maxFiles, so the count here is the one riskGate uses, never files.length).
  const maxFiles=Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3;
- if(files.length<=maxFiles){
+ if(countedFiles(files).length<=maxFiles){
   const trees=new Map(),treeOf=rev=>{if(!trees.has(rev))trees.set(rev,gh(['api',`repos/${repo}/commits/${encodeURIComponent(rev)}`]).commit?.tree?.sha??null);return trees.get(rev);};
   for(const f of files.filter(f=>f.status!=='removed')){
    const at=treeMode(gh,repo,treeOf(head),f.path);
@@ -324,7 +325,7 @@ function checkLight(gh,repo,head,base){
   for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
- return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
+ return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}

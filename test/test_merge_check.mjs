@@ -510,7 +510,7 @@ test('--light fails for a submodule patch, removed and renamed files, 4 files, a
  assert.match(detail(lightWorld([['vendor/lib','-Subproject commit '+'1'.repeat(40)+'\n+Subproject commit '+'2'.repeat(40)]])),/submodule/);
  assert.match(detail(lightWorld([['src/a.mjs','+x','removed']])),/status removed/);
  assert.match(detail(lightWorld([['src/a.mjs','+x','renamed']])),/status renamed/);
- assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 files/);
+ assert.match(detail(lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]))),/4 non-test files/);
  assert.match(detail(lightWorld([['test/a.test.mjs','-it("x",()=>{})\n+y']])),/removes a test declaration/);
  assert.match(detail(lightWorld([['src/a.mjs','+it.skip(1)']])),/skip or disable/);
  const ok=light(lightWorld([['src/a.mjs']]));assert.equal(status(ok,'lightPath'),'pass');
@@ -552,6 +552,19 @@ test('--light checks every file up to the configured maxFiles and reads the conf
  const w=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});
  w.modes={head:{'src/d.mjs':'120000'}};assert.match(lightDetail(w),/src\/d\.mjs: symlink/);
  const v=lightWorld(['a','b','c','d'].map(n=>[`src/${n}.mjs`]),{enabled:true,testCommand:['npm','test'],maxFiles:4});assert.equal(status(light(v),'lightPath'),'pass');
+});
+
+test('#2265: --light checks every file, test files included, when only the non-test files are within maxFiles',()=>{
+ const many=[['src/a.mjs'],['src/b.mjs'],...['a','b','c','d','e'].map(n=>[`test/${n}.test.mjs`])];
+ assert.equal(status(light(lightWorld(many)),'lightPath'),'pass');
+ assert.match(light(lightWorld(many)).items.find(i=>i.name==='lightPath').detail,/7 file\(s\) \(2 non-test\)/);
+ // The 5th test file is a symlink, or turns a skip on in a value line: still read through the tree and the contents.
+ const w=lightWorld(many);w.modes={head:{'test/e.test.mjs':'120000'}};assert.match(lightDetail(w),/test\/e\.test\.mjs: symlink/);
+ const s=lightWorld([...many.slice(0,6),['test/e.test.mjs','-  false\n+  true']]);
+ s.texts={base:{'test/e.test.mjs':"test('a',{skip:\n  false},()=>{});\n"},head:{'test/e.test.mjs':"test('a',{skip:\n  true},()=>{});\n"}};
+ assert.match(lightDetail(s),/test\/e\.test\.mjs: adds a test skip/);
+ // 4 non-test files are over the default maxFiles whatever the tests.
+ assert.match(lightDetail(lightWorld([...['a','b','c','d'].map(n=>[`src/${n}.mjs`]),['test/a.test.mjs']])),/4 non-test files changed/);
 });
 
 test('--light sees a multi-line skip change of only the value line, and a removed declaration with no net lines',()=>{
