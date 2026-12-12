@@ -513,7 +513,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 - 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
-- 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。是正前に新しいtestがassertで失敗し、是正のcommit後に同じtestが通ったことを、node:test・jest・vitest・pytestで確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。
+- 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。初回レビューでHighかMediumがあり、レビュー対象のcommitに`testCommand`の宣言があれば、`host-session`が`result.txt`の是正の案内に両コマンドを添える。是正前に新しいtestがassertで失敗し、是正のcommit後に同じtestが通ったことを、node:test・jest・vitest・pytestで確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。
 - 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。promptや許可リストとして実行時に読む文書（`prompts/*.md`等）があれば、`protectedPaths`に宣言する。
 
 ### 配布資産を撤去する
