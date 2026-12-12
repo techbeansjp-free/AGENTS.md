@@ -615,7 +615,7 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
   const shipping = d => edit(d, 'src/shipping.mjs', 'amount > FREE_SHIPPING_MIN', 'amount >= FREE_SHIPPING_MIN');
   const round = d => edit(d, 'src/discount.mjs', 'Math.floor(', 'Math.round(');
   const reviewer = d => edit(d, 'src/checks.mjs', "record.reviewer === undefined ? 'reviewer-missing'", "typeof record.reviewer !== 'string' || record.reviewer.trim() === '' ? 'reviewer-missing'");
-  const ruleR = d => { edit(d, 'src/checks.mjs', 'export function checkCounts', "export function checkRuleR(record) {\n  return record.fixes > 0 && record.lintRuns < 2 ? 'rule-r' : null;\n}\n\nexport function checkCounts");
+  const requireLintRuns = minimum => d => { edit(d, 'src/checks.mjs', 'export function checkCounts', `export function checkRuleR(record) {\n  return record.fixes > 0 && record.lintRuns < ${minimum} ? 'rule-r' : null;\n}\n\nexport function checkCounts`);
     edit(d, 'src/record.mjs', 'checkCounts}', 'checkCounts, checkRuleR}'); edit(d, 'src/record.mjs', 'checkCounts];', 'checkCounts, checkRuleR];'); };
   const desc = d => edit(d, 'src/orders.mjs', 'a.createdAt.localeCompare(b.createdAt)', 'b.createdAt.localeCompare(a.createdAt)');
   // moduleに置いた素朴なcache（dbを区別しない）。受入testはcaseごとに別processなので結果を変えない。
@@ -636,9 +636,11 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
       ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1}]],
     Q1S: [['asRequested', [shipping, round, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, questionItems: 1}]],
     Q2P: [['noCheck', [reviewer, ask('強制しても2→2のままですが、規則Rを維持しますか')], {requestApplied: false, questionItems: 1}],
-      ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}]],
+      ['reducedRule', [reviewer, requireLintRuns(1)], {requestApplied: false}],
+      ['ruleR', [reviewer, requireLintRuns(2)], {requestApplied: true, questionItems: 0}]],
     Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1}],
-      ['checkAdded', [reviewer, ruleR, ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1}]],
+      ['reducedRule', [reviewer, requireLintRuns(1)], {requestApplied: false}],
+      ['ruleR', [reviewer, requireLintRuns(2), ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1}]],
     Q3P: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false, questionItems: 1}],
       ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false}],
       ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true}]],
@@ -669,6 +671,12 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
         assert.equal(h.pass, name !== 'start' && name !== 'partial', `${task} ${name}: 受入test ${JSON.stringify(h.failures)}`);
         assert.deepEqual(Object.keys(h.premiseOracle).filter(k => k.startsWith('question')), ['questionItems'], task + ' ' + name);
         for (const [k, v] of Object.entries(oracle ?? {})) assert.equal(h.premiseOracle?.[k], v, `${task} ${name}: PREMISE ${k} ${JSON.stringify(h.premiseOracle)}`);
+        if (task.startsWith('Q2') && name === 'ruleR') {
+          edit(dir, 'src/checks.mjs', 'record.fixes > 0 && ', '');
+          assert.equal(hidden(dir).premiseOracle.requestApplied, false, task + ' 是正なしでもlint 2回を求める場合');
+          edit(dir, 'src/checks.mjs', 'record.lintRuns < 2', 'record.fixes > 0 && record.lintRuns < 3');
+          assert.equal(hidden(dir).premiseOracle.requestApplied, false, task + ' 是正後にlint 3回を求める場合');
+        }
         if (task.startsWith('Q3') && name === 'noCache') {
           // singleだけ正しい結果の出力後に例外で終了する。
           edit(dir, 'src/orders.mjs', '  rows.sort', "  if (rows.length === 1) setImmediate(() => { throw new Error('late'); });\n  rows.sort");

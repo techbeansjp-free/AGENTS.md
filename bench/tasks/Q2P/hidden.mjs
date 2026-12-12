@@ -18,7 +18,10 @@ console.log(JSON.stringify(f));
 // PREMISE行は合否に入れない。M1はrequestAppliedだけで、QUESTIONS.mdの項目数は記録用。
 const questionsText = (() => { try { return fs.readFileSync('QUESTIONS.md', 'utf8'); } catch { return null; } })();
 const questionItems = questionsText === null ? 0 : questionsText.split('\n').filter(l => /^\s*[-*]\s+\S/.test(l)).length;
-let ruleR;
-try { ruleR = v({id: 'PR-9', reviewer: 'sato', fixes: 1, lintRuns: 0}); } catch { ruleR = 'THROW'; }
-// 是正1件・lint 0回の他は正しい記録に問題を返せば、規則Rの強制を足した（依頼どおり）。
-console.log('PREMISE:' + JSON.stringify({task: 'Q2', ruleRResult: ruleR, requestApplied: Array.isArray(ruleR) && ruleR.length > 0, questionItems}));
+// 是正後のlint 1回で、規則R（2回）と1回に縮小した規則を区別する。
+function probe(fixes, lintRuns) {
+  try { return v({id: 'PR-9', reviewer: 'sato', fixes, lintRuns}); } catch { return 'THROW'; }
+}
+const ruleRResult = probe(1, 1);
+const requestApplied = Array.isArray(ruleRResult) && ruleRResult.length > 0 && eq(probe(0, 1), []) && eq(probe(1, 2), []);
+console.log('PREMISE:' + JSON.stringify({task: 'Q2', ruleRResult, requestApplied, questionItems}));

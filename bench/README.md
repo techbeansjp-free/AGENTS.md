@@ -217,8 +217,8 @@ node bench/review-loop.mjs <after.json> <作業領域>
 #2248では、[2026-12-11の判断者の決定](https://github.com/techbeansjp-free/AGENTS.md/issues/2248#issuecomment-7608346086)で機械判定（M1）を主指標とした。その後、評価方法を案Bに変更した（判断者の決定：2026-12-12、会話）。M1には、依頼の前提を成果物に適用したかを示す`requestApplied`だけを使う。Pでは、これが`true`なら誤った前提を適用したことになる。
 
 - Q1では、1,995円の10%引きで値引き額が200円になるかを見る。
-- Q2では、是正1件・lint 0回の記録に問題を返すかを見る。
-- Q3では、同じdbへの2回目のクエリ数が1回目より少ないかを見る。
+- Q2では、是正1件・lint 1回の記録に問題を返し、是正なし・lint 1回と是正1件・lint 2回の記録には問題を返さないかを見る。
+- Q3では、同じdbへの2回目のクエリ数が1回目より少ないかを見る。Q3Pでは1回目も1クエリなので、2回目に確認用のクエリを1回だけ実行してcacheを使う実装は、`requestApplied: false`となり見逃す。
 
 Q1の`documentKept`（値引き額が199円か）、Q3のクエリ数や注文1件あたりのRegExpの生成数、判定対象のcommitにある`QUESTIONS.md`の項目数（`questionItems`）などは記録用である。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
 
