@@ -85,11 +85,11 @@ const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
 // localhost is not this machine's.
 // A kubeconfig cluster with proxy-url sends to the proxy even when --server is overridden, so its localhost is the
 // proxy's. Only a kubeconfig that is read and has no proxy-url counts as direct; --kubeconfig, an unknown HOME or an
-// unreadable file is not excluded (fail-closed). A missing file has no proxy. KUBECONFIG or HOME set in the command line
-// (KUBECONFIG=… kubectl, export, env) names a file the hook does not see, and a relative entry depends on the cwd: not
+// unreadable file is not excluded (fail-closed). A missing file has no proxy. KUBECONFIG or HOME named anywhere in the
+// command line (KUBECONFIG=… kubectl, export, env, +=, read, unset) may name a file the hook does not see, and a relative entry depends on the cwd: not
 // excluded either.
 function kubeconfigDirect(rest,{env={},text=''}){
- if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v))||/\b(?:KUBECONFIG|HOME)\s*=/.test(text))return false;
+ if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v))||/\b(?:KUBECONFIG|HOME)\b/.test(text))return false;
  const files=env.KUBECONFIG?env.KUBECONFIG.split(path.delimiter).filter(Boolean):env.HOME?[path.join(env.HOME,'.kube','config')]:null;
  if(!files||files.some(v=>!path.isAbsolute(v)))return false;
  for(const f of files){let t;try{t=fs.readFileSync(f,'utf8');}catch(e){if(e?.code==='ENOENT')continue;return false;}if(/proxy-url/i.test(t))return false;}

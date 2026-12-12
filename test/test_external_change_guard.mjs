@@ -128,7 +128,7 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   'kubectl --kubeconfig /x/config --server https://127.0.0.1:6443 apply -f x',
   // Re-review M1, L1, L2: a kubeconfig or HOME named in the command line, a proxy for aws, a helm option value before the verb.
   'KUBECONFIG=/work/bastion.yaml kubectl --server https://127.0.0.1:6443 apply -f x','export KUBECONFIG=/w/k.yaml && helm --kube-apiserver https://127.0.0.1:6443 install r c',
-  'env KUBECONFIG=k.yaml kubectl -s https://localhost:6443 delete pod p','HOME=/other kubectl --server https://127.0.0.1:6443 apply -f x',
+  'env KUBECONFIG=k.yaml kubectl -s https://localhost:6443 delete pod p','HOME=/other kubectl --server https://127.0.0.1:6443 apply -f x','KUBECONFIG+=:/w/bastion.yaml && export KUBECONFIG && kubectl --server https://127.0.0.1:6443 apply -f x','unset KUBECONFIG && kubectl --server https://127.0.0.1:6443 apply -f x',
   'HTTPS_PROXY=http://proxy.corp:3128 aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','helm -n install push chart.tgz oci://ghcr.io/o/c --kube-apiserver https://127.0.0.1:6443',
   'helm --unknown-flag install r c --kube-apiserver https://127.0.0.1:6443',
   // A joined short option (recheck M6).
