@@ -135,7 +135,7 @@ test('a PR creation gets the record and the criteria each time; ready, a dry run
  assert.doesNotMatch(guidanceOf(SUBMIT_SECTIONS[1]).text,/repositoryの外で動くもの/);
 });
 
-test('a host-session launch gets the review request once per session and the route sections each time',()=>{
+test('a host-session launch gets the review request, the routes and the model once per session',()=>{
  const g=(c,once)=>sources(reviewLaunchGuidance(call(c),{env:{},once}));
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
  for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
@@ -149,12 +149,14 @@ test('a host-session launch gets the review request once per session and the rou
   // After a `--` before the bin (and through npx, which adds one), npm passes a later `--` to the bin: the CLI's
   // command is then `--`, not host-session.
   'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
- // once(id) false: the request was given already in this session, so only the routes.
- assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
- assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-model']);
- // #2179: the model paragraph only, with the hint for changes whose counterexamples are hard to find.
+ // once(id) false: all were given already in this session (#2264: the routes came again with every re-check launch).
+ assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[]);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-route','review-model']);
+ // #2260: the model paragraph only: ASC decides the model (opus for Claude Code), Codex needs --model, and route 2 uses route 1's model.
  const model=guidanceOf(REVIEW_LAUNCH_SECTIONS.find(s=>s.id==='review-model')).text;
- assert.match(model,/^独立レビューのモデルは/);assert.match(model,/数値計算・入力の型と検証・認可・データ消失・並行処理/);assert.match(model,/利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの/);assert.match(model,/サブエージェントの経路でも、Agentツールの`model`で同じモデルを（Agentツールが受ける名前で）指定する/);assert.doesNotMatch(model,/配布パッケージ/);
+ assert.match(model,/^独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う/);assert.match(model,/Codexの.*`--model`が要る/);assert.doesNotMatch(model,/review-model\.json/);assert.match(model,/経路2のAgentツールの`model`は経路1の`status\.json`の`model`にする/);assert.doesNotMatch(model,/配布パッケージ/);
+ // #2264: the launch examples stay in host-session.md, not in the hook (it comes with the result of a launch already written).
+ assert.doesNotMatch(model,/```/);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
 });
@@ -214,15 +216,16 @@ test('hook: creation and launch sections join the edit guidance; the request onc
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
  const launch='node bin/asc.mjs host-session claude .';
  assert(out(launch).additionalContext.includes('依頼文には次を含める。'));
- const again=out(launch).additionalContext;
- assert(!again.includes('依頼文には次を含める。')&&again.includes(REVIEW_LAUNCH_SECTIONS.map(id)[1]),'the request once per session; the routes each time');
+ // #2264: a second launch (a re-check) gets none of the launch sections again.
+ const again=preToolUse(call(launch),o);
+ assert(REVIEW_LAUNCH_SECTIONS.map(id).every(source=>!again.includes(source)),'the launch sections once per session');
  // Another session gets the request again.
  assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes('依頼文には次を含める。'));
  // An asked call carries the request without using it up (refused, it reaches no one): the next launch still gets it.
  const askedLaunch=c=>JSON.parse(preToolUse({...call(c),session_id:'ask'},o)).hookSpecificOutput;
  for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes('依頼文には次を含める。'),String(i));}
  assert(askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
- assert(!askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ assert.equal(preToolUse({...call(launch),session_id:'ask'},o),'','all launch sections given in this session');
  // Given already, an asked call does not repeat it.
  assert(!askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext.includes('依頼文には次を含める。'));
  // Off: exactly the guidance as before.

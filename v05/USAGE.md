@@ -178,7 +178,7 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 Codexを`workspace-write`のsandboxで起動すると、書込みを許した領域の中でも`.git`は読み取り専用になる。`worktree-create`は新しいbranchとworktreeの記録をGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`の結果）に書くため、このままでは作成できない。`worktree-create`は、作成を始める前に、この領域の直下に確認用のファイルを作れるかを確かめる。作れなければ`Git metadata is not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない。sandboxのほか、通常のファイル権限や読み取り専用のmountでも同じmessageになる。直下には書けるが、その下の`worktrees`だけを書けない場合は、次の節の確認で同じく作成前に止まる。`refs`だけを書けない場合は、これらの確認を通り、Git自身のエラーで止まる。その場合は、作業先の`.worktrees`が残り得る。
 
-Agentに作業場所の作成とcommitまで任せる場合は、Codexをrepository rootで起動し、この領域を`writable_roots`に加える。
+Agentに作業場所の作成とcommitまで任せる場合は、Codexをrepository root（main worktree。`git worktree list`の最初の行。linked worktreeの中の`git rev-parse --show-toplevel`はそのworktreeを返すため使わない）で起動し、この領域を`writable_roots`に加える。
 
 ```sh
 codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<git-common-dir>"]'
@@ -189,7 +189,9 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 - 加えると、Agentはrefs・hooks・configに加えて、同じcloneのすべてのworktreeとbranchの管理情報も書き換えられる。並行して動く別の作業にも及ぶ。hooksとconfigは、後で利用者が実行するGitの操作にも影響する。信頼できる作業だけに使い、作業後に`.git/hooks`と`git config --local --list`を確認する。
 - Codexをworktreeの中で起動すると、そのworktree用の管理領域（`<git-common-dir>/worktrees/<name>`）が読み取り専用のままになり、共通の管理領域を加えてもcommitできなかった。repository rootで起動する。
 - 書込みを許さない場合、Agentは作業場所の作成もcommitもできない。それらは利用者がsandboxの外で行う。
-- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行った。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- Codexのsandboxの中（環境変数`CODEX_SANDBOX`がある）で`worktree-create`が成功すると、出力の`codexSandbox`がこの起動の行を実際のpathで示す。
+- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行い、codex-cli 0.171.0の`codex exec -s workspace-write`で、repository rootでの起動はworktreeの中でcommitでき、worktreeの中での起動はできないことを確かめ直した。0.171.0の`codex sandbox`は`-P`（permission profile）が必須で、`:workspace`は`sandbox_workspace_write.writable_roots`を適用しない。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
+- 独立レビューの`host-session`は、このsandboxの中では完了しない（原因`host-sandbox`）。親のCodexが承認を求められる場合（対話のCodexで`approval_policy`が`on-request`等）は、同じコマンドだけを、`exec_command`の`sandbox_permissions: "require_escalated"`で実行ごとに利用者の承認を得てsandboxの外で実行する。macOS・codex-cli 0.171.0で、承認された実行は`host-session codex`・`host-session claude`とも完了した。`codex exec`はapproval policyが`Never`になり、この要求を拒否するため、利用者が自分のterminalで実行する（[原因の表](../skills/asc/references/host-session-details.md#経路が使えないときに利用者がすること)）。
 
 ### Claude Codeのsandboxで作業場所を作る
 
@@ -496,6 +498,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 - 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。merge時には`testCommand`を実行しないため、必須CIにtestを含める。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
+- 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。是正前に新しいtestがassertで失敗し、是正のcommit後に同じtestが通ったことを、node:test・jest・vitest・pytestで確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。指摘のidを`probe pre --review`でレビューの目録と照合するなら、初回の`host-session`に`--findings-block`を付ける（付けた初回だけReviewerが目録を書く）。使い方は`probe --help`にある。
 - 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。promptや許可リストとして実行時に読む文書（`prompts/*.md`等）があれば、`protectedPaths`に宣言する。
 
 ### 配布資産を撤去する
@@ -808,7 +811,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 同じhookは、次のBashのcommandに、その操作の規則の節を`additionalContext`として差し込む。拒否・確認はしない（差し込むだけである）。拒否・確認の無いPreToolUseの`additionalContext`は、モデルが命令の結果と一緒に読む。そのため、これらの節は命令を事前に止めるものではなく、命令の後の作業（PR本文の記録と修正、レビュー結果の扱いと起動し直し）に使う規則である。命令の前に守らせる規則（Draftのまま提出する等）は入口（`skills/asc/SKILL.md`）に残る。節は既存の本文をそのまま使い、各節が3,000 B以内であることを試験で確かめている。
 
 - PRの作成（`gh pr create`・`gh pr new`。`--help`と`--dry-run`は除く）：そのたびに、`skills/asc/references/review-request.md`の「依頼文と提出」のうち提出の記録の段落（要求・対象commit・実コマンドと結果・指摘と是正・費用の1行、閉じるkeyword）と、`skills/asc/references/review.md`の「完了の基準の照合」（閉じるkeywordの照合。repositoryの外での観測は別の節で、ここには含めない）。`--draft`の有無で変わらず、見出しの行を含めて約2.9 KB。`gh pr ready`には差し込まない（記録は作成時に渡している）。止めるには`ASC_SUBMIT_GUIDANCE=0`。
-- 独立レビュー・協議の起動（ASCのCLIの`host-session`。`node …/asc.mjs`・`node …/asc-v05.mjs`、`asc-v05`・`agent-skill-chain`のbin、`npx`・`npm exec`・`pnpm exec`等の前置きを含む。`--help`は除く）：`skills/asc/references/review-request.md`の「依頼文と提出」のうち依頼文に含めるもの（手順・要求・対象・独立確認）の段落をsessionで1回（サブエージェントはそれぞれ1回。上の編集の案内と同じ目印fileを使う）と、`skills/asc/references/review.md`の「独立レビューの経路を選ぶ」をそのたびに。初回は約4.6 KB、2回目以降は約3.0 KB。依頼fileは起動の前に書かれているため、初回の節で欠けに気づいたらその結果を使わず、依頼を直して起動し直す（見出しの行にもそう書く）。1回の目印はcompaction・`/clear`の後に消えるため、その後の最初の起動で再び示す（サブエージェントの目印は残る）。止めるには`ASC_REVIEW_GUIDANCE=0`。
+- 独立レビュー・協議の起動（ASCのCLIの`host-session`。`node …/asc.mjs`・`node …/asc-v05.mjs`、`asc-v05`・`agent-skill-chain`のbin、`npx`・`npm exec`・`pnpm exec`等の前置きを含む。`--help`は除く）：`skills/asc/references/review-request.md`の「依頼文と提出」のうち依頼文に含めるもの（手順・要求・対象・独立確認）の段落と、`skills/asc/references/review.md`の「独立レビューの経路を選ぶ」と、`skills/asc/references/host-session.md`の「独立レビューのモデルは」の段落を、それぞれsessionで1回（サブエージェントはそれぞれ1回。上の編集の案内と同じ目印fileを使う）。初回は約5.7 KB、2回目以降（再確認を含む）は無し。起動が失敗した場合の経路は、`status.json`の`failure.action`も示す。依頼fileは起動の前に書かれているため、初回の節で欠けに気づいたらその結果を使わず、依頼を直して起動し直す（見出しの行にもそう書く）。1回の目印はcompaction・`/clear`の後に消えるため、その後の最初の起動で再び示す（サブエージェントの目印は残る）。止めるには`ASC_REVIEW_GUIDANCE=0`。
 
 読み方は上の`gh pr merge`と同じである（`&&`等でつないだcommand、前置き、`bash -c`・`eval`・`$(…)`の中を読み、引用符の中の文字だけでは差し込まない。network・別processを使わず、例外では何も差し込まずに通す）。値は`0`・`off`・`false`・`no`（大文字小文字を問わない）で、置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ。それぞれ別に止められ、ほかの判定と案内は残る。
 
@@ -1006,4 +1009,4 @@ Codexには対応しない。
 
 ## 独立レビュー・相談の別セッション
 
-`host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> [--output-dir <new-directory>]`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順の詳細](../skills/asc/references/host-session-details.md)を参照してください。
+`host-session <claude|codex> <project-directory> --name <内容> [--model <model>] --prompt-file <file> [--output-dir <new-directory>]`で指定した対象を読む新規セッションを起動します。Claude CodeのReviewerは`--model`を省くと`opus`で、弱いモデルを指定しても`opus`へ上げます。Codexでは`--model`が必須です。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順の詳細](../skills/asc/references/host-session-details.md)を参照してください。

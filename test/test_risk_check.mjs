@@ -10,7 +10,7 @@ const has=(r,re)=>r.reasons.some(x=>re.test(x));
 
 test('a small low-risk change is light',()=>{
  const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{additions:900})],CFG);
- assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestLines:3,docsOnly:false});
+ assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestFiles:1,nonTestLines:3,docsOnly:false});
 });
 
 test('docs only needs no testCommand',()=>{
@@ -29,8 +29,8 @@ test('each condition makes the gate normal',()=>{
  normal([file('src/a.mjs')],{...CFG,reviewRequired:true},/reviewRequired/);
  normal([file('src/a.mjs')],{...CFG,deployOnMerge:true},/deployOnMerge/);
  normal([],CFG,/no change/);
- normal(['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),CFG,/4 files/);
- normal(['a','b'].map(n=>file(`src/${n}.mjs`)),{...CFG,maxFiles:1},/2 files/);
+ normal(['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),CFG,/4 non-test files changed \(max 3; test files are not counted\)/);
+ normal(['a','b'].map(n=>file(`src/${n}.mjs`)),{...CFG,maxFiles:1},/2 non-test files/);
  normal([file('src/a.mjs',{additions:51})],CFG,/52 non-test lines/);
  normal([file('src/a.mjs',{additions:11})],{...CFG,maxLines:10},/non-test lines/);
  for(const status of ['removed','renamed','copied','other'])normal([file('src/a.mjs',{status})],CFG,/src\/a\.mjs: status/);
@@ -38,6 +38,37 @@ test('each condition makes the gate normal',()=>{
  normal([file('vendor/x',{submodule:true})],CFG,/submodule/);
  normal([file('src/a.mjs')],{...CFG,protectedPaths:['^src/']},/protected path/);
  normal([file('src/a.mjs')],{...CFG,protectedPaths:['(']},/invalid pattern/);
+});
+
+test('#2265: test files are not counted against maxFiles, the same isTest as the line limit',()=>{
+ const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p));
+ // Only test files added beside a small change: light, and the count names the non-test files.
+ const r=riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],CFG);
+ assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
+ // At the limit (3 non-test files plus tests) still light; one more non-test file is normal.
+ assert.equal(riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...tests],CFG).path,'light');
+ const over=riskGate([...['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),...tests],CFG);
+ assert.equal(over.path,'normal');assert(has(over,/^4 non-test files changed \(max 3/),over.reasons.join(';'));
+ // Documents are counted (not tests): 2 source files and 2 docs are over the limit.
+ assert(has(riskGate([file('src/a.mjs'),file('src/b.mjs'),file('docs/a.md'),file('NOTES.md'),...tests],CFG),/4 non-test files/));
+ // Also under a test or spec directory (where the lines are exempt): specs/…/spec.md and test/README.md are counted.
+ const specs=riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...['spec.md','plan.md','tasks.md'].map(n=>file(`specs/001-x/${n}`)),...tests],CFG);
+ assert.equal(specs.path,'normal');assert(has(specs,/^6 non-test files/),specs.reasons.join(';'));
+ assert(has(riskGate(['src/a.mjs','src/b.mjs','test/README.md','spec/notes.txt'].map(p=>file(p)),CFG),/^4 non-test files/));
+ assert.equal(riskGate(['src/a.mjs','src/b.mjs','test/README.md','specs/a_spec.rb'].map(p=>file(p)),CFG).stats.nonTestFiles,3);
+ // Names only TEST_INFRA knows (FooTest.java, conftest.py, helpers) are not exempt: counted like their lines.
+ assert(has(riskGate(['src/FooTest.java','pkg/conftest.py','src/spec_helper.rb','src/a.mjs'].map(p=>file(p)),CFG),/4 non-test files/));
+ // A configured maxFiles counts the same way.
+ assert.equal(riskGate([file('src/a.mjs'),...tests],{...CFG,maxFiles:1}).path,'light');
+ assert(has(riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],{...CFG,maxFiles:1}),/2 non-test files changed \(max 1/));
+ // Only tests: light with a testCommand, normal without one (not docs only); a protected test path is still normal.
+ assert.equal(riskGate(tests,CFG).path,'light');
+ assert(has(riskGate(tests,{enabled:true}),/testCommand is not set/));
+ const prot=riskGate([file('src/a.mjs'),file('test/auth.test.mjs'),...tests],CFG);
+ assert.equal(prot.path,'normal');assert(has(prot,/test\/auth\.test\.mjs: protected path/),prot.reasons.join(';'));
+ // Every test file is still checked one by one: a skip or a removed declaration in the 6th test file is normal.
+ assert(has(riskGate([file('src/a.mjs'),...tests,file('test/g.test.mjs',{addedLines:["it.skip('x',()=>{})"]})],CFG),/g\.test\.mjs: adds a test skip/));
+ assert(has(riskGate([file('src/a.mjs'),...tests,file('test/g.test.mjs',{status:'removed'})],CFG),/g\.test\.mjs: status removed/));
 });
 
 test('test skip markers in test files make it normal',()=>{
@@ -277,9 +308,10 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  r.put('src/b.mjs','b\n');r.put('src/c.mjs','c\n');r.put('src/d.mjs','d\n');r.commit('more');
  const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');
  // #2179 (v0.5.383): route 1 alone, as one command that keeps the output directory and reads the result.
- assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review" && cat "\$D\/review\/result\.txt"`/);
+ assert.match(o.review,/`D=\$\(mktemp -d\); <依頼を"\$D\/request\.md"へ書く>; node '?\/.+\/bin\/asc-v05\.mjs'? host-session claude '?\/.+'? --name '<Issue> 独立レビュー' --diff-base main --prompt-file "\$D\/request\.md" --output-dir "\$D\/review" && cat "\$D\/review\/result\.txt"`/);
  assert.match(o.review,/--timeout-ms/);
- assert.match(o.review,/費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ/,'#2179: the model hint before the first launch');
+ assert.match(o.review,/モデルはASCが決めるので`--model`は付けない/,'#2260: host-session decides the model');
+ assert(!o.review.includes('--model'.concat(' <')),'#2260: the parent is not asked to choose a model');
  assert.match(o.review,/`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う/);
  assert.doesNotMatch(o.review,/--complete|Agentツール/,'the route 2 steps come with the failure that allows it');
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
