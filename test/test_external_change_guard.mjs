@@ -21,6 +21,10 @@ const ASK=[
  'aws s3 rm s3://b/k','aws s3 sync . s3://b','aws --profile prod ec2 terminate-instances --instance-ids i-1','AWS_PROFILE=x aws iam delete-user --user-name u','aws lambda update-function-code --function-name f',
  'gcloud compute instances delete vm','gcloud run deploy svc','az group delete -n rg',
  'kubectl apply -f k.yaml','kubectl -n prod delete pod p','kubectl --context c scale deploy/a --replicas=0','kubectl rollout restart deploy/a','oc patch dc/a -p x',
+ 'kubectl exec pod -- rm -rf /data','kubectl exec p -- ls','kubectl -n prod exec pod -- cmd --dry-run',
+ 'kubectl cp ./data pod:/data','kubectl cp -c web ./data ns/pod:relative -n prod','kubectl cp ./data "$DEST"','kubectl debug pod --image=busybox',
+ 'kubectl auth reconcile -f roles.yaml','oc auth reconcile -f roles.yaml','helm test release',
+ 'aws logs start-query --log-group-name g','aws logs stop-query --query-id q',
  'helm upgrade --install r c','helm -n x uninstall r','ansible-playbook site.yml',
  'npm publish','pnpm publish --access public','yarn npm publish','docker push img:1','docker buildx build --push -t i .','podman push i',
  'gh release create v1','gh workflow run ci.yml','gh run rerun 123','gh repo delete o/r --yes','firebase deploy','vercel --prod','wrangler deploy','fly deploy',
@@ -34,10 +38,11 @@ const ASK=[
 const PASS=[
  'terraform plan','terraform init','terraform state list','terraform show','pulumi preview','cdk diff','cdk synth',
  'aws s3 ls s3://b','aws s3 cp s3://b/k .','aws ec2 describe-instances','aws sts get-caller-identity','aws --profile prod s3api list-buckets','aws configure set region x','aws logs tail g','aws ec2 run-instances --dry-run',
- 'aws sts assume-role --role-arn a --role-session-name s','aws eks update-kubeconfig --name c','aws logs start-query --log-group-name g','aws logs get-query-results --query-id q',
+ 'aws sts assume-role --role-arn a --role-session-name s','aws eks update-kubeconfig --name c','aws logs get-query-results --query-id q',
  'aws codeartifact login --tool npm --domain d','aws rds generate-db-auth-token --hostname h','aws ecr get-login-password',
  'gcloud compute instances list','gcloud config set project p','az vm show -n v','az account set -s x','gcloud auth login',
- 'kubectl get pods','kubectl -n prod describe pod p','kubectl logs p','kubectl rollout status deploy/a','kubectl apply --dry-run=client -f x','kubectl diff -f x','kubectl exec p -- ls',
+ 'kubectl get pods','kubectl -n prod describe pod p','kubectl logs p','kubectl rollout status deploy/a','kubectl apply --dry-run=client -f x','kubectl diff -f x',
+ 'kubectl auth can-i create pods','kubectl cp pod:/data .','kubectl -n prod cp -c web ns/pod:relative ./data',
  'helm list','helm template r c','helm upgrade r c --dry-run','ansible-playbook site.yml --check',
  'npm test','npm run build','npm publish --dry-run','pnpm install','docker build -t x .','docker pull i','docker compose push',
  'gh pr create --fill','gh issue close 12','gh release view v1','gh workflow list','gh run list',
@@ -54,6 +59,60 @@ test('asks for the default list, through wrappers and shell code',()=>{
 });
 test('passes read-only verbs, dry runs, local commands and quoted text',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
+});
+test('#2271: kubectl and oc ask for an unrecognised command even before a read-like argument',()=>{
+ for(const c of ['kubectl certificate approve csr-1','oc adm policy add-cluster-role-to-user cluster-admin u',
+  'oc start-build app','oc new-project p','oc new-app img','oc import-image is','oc tag a b','kubectl -n prod certificate deny csr-1',
+  'kubectl --context get custom get','oc -n status unknown logs','kubectl plugin mutate','kubectl auth unknown',
+  'kubectl --certificate-authority get delete pod p','oc --as-group get start-build app'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+test('#2271: preserve cluster reads, forwarding and local config operations after option values',()=>{
+ for(const tool of ['kubectl','oc']){
+  for(const args of ['get pods','describe pod p','logs p','top pod','explain pod','api-resources','api-versions','version',
+   'cluster-info','cluster-info dump','config view','config get-contexts','config current-context','config get-clusters',
+   'config get-users','config use-context dev','config set-context dev','config set-cluster prod','auth can-i create pods',
+   'auth whoami','diff -f x','wait pod/p --for=delete','events','completion bash','kustomize .','plugin list','options',
+   'help delete','port-forward pod/p 8080','proxy','rollout status deploy/a','rollout history deploy/a','--help']){
+   const c=`${tool} --context delete -n apply -v 2 --kubeconfig=config ${args}`;
+   assert.equal(decide(c),null,c);
+  }
+ }
+ for(const c of ['oc login https://api:6443 --token=x','oc logout','oc whoami','oc status','oc projects','oc project',
+  'oc adm top pods','oc policy who-can get pods','oc adm policy who-can get pods',
+  'oc adm release info','oc image info img','oc registry info','oc process -f t.yaml'])assert.equal(decide(c),null,c);
+});
+test('#2271: test operations can invoke real AWS integrations',()=>{
+ for(const c of ['aws apigateway test-invoke-method --rest-api-id a --resource-id r --http-method POST',
+  'aws apigateway test-invoke-authorizer --rest-api-id a --authorizer-id x','aws stepfunctions test-state --definition d --role-arn r',
+  'aws --profile test svc test-new-action','aws events test-event-pattern-extra'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['aws events test-event-pattern --event-pattern p --event e','aws ec2 describe-instances'])
+  assert.equal(decide(c),null,c);
+});
+test('#2271: option values are not Helm or cloud verbs, including read verbs before a change',()=>{
+ for(const opt of ['-n','--namespace','--kube-context','--kubeconfig','--kube-apiserver','--kube-as-user','--repository-config']){
+  for(const read of ['list','status r'])assert.equal(decide(`helm ${opt} test ${read}`),null,opt);
+  assert.equal(decide(`helm ${opt} list test r`)?.decision,'ask',opt);
+ }
+ for(const c of ['helm -n prod test r','helm --namespace=list test r','gcloud --project list run deploy svc','az --subscription show group delete -n rg'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['helm -n test --kube-context delete list','helm --namespace=test status r','gcloud --project delete compute instances list',
+  'gcloud --configuration deploy run services list','az --subscription delete vm show -n v','az --query update group list'])
+  assert.equal(decide(c),null,c);
+});
+test('#2271: Helm uses the first recognised verb after skipping option values and plugin names',()=>{
+ assert.equal(decide('helm secrets upgrade r ./chart')?.decision,'ask');
+ assert.equal(decide('helm -n test list'),null);
+ assert.equal(decide('helm secrets status upgrade'),null);
+});
+test('#2271: ask for a remote shell, writes to a pod and stdin to an attached process',()=>{
+ for(const c of ['oc rsh pod rm -rf /data','oc rsh pod cmd --dry-run','oc -n test rsh pod','oc rsync ./data pod:/data','oc rsync -c web --exclude tmp ./data ns/pod:/data',
+  'kubectl attach -i pod','kubectl attach pod --stdin','kubectl attach -ti pod','kubectl attach pod --stdin=true'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['oc rsync pod:/data ./data','oc -n test rsync ns/pod:/data ./data','oc get pods','oc get pod rsh',
+  'kubectl attach pod','kubectl attach -t pod','kubectl attach --stdin=false pod','kubectl attach pod -- -i'])
+  assert.equal(decide(c),null,c);
 });
 test('never denies, and ASC_EXTERNAL_CHANGE_ASK=0 turns the list off',()=>{
  for(const c of ASK)assert.notEqual(decide(c)?.decision,'deny',c);

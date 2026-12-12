@@ -6,7 +6,7 @@
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
  * such as env, sudo, time, xargs, npx are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
- * network. A command without a listed word gives null before lexing. Errors are the caller's: it fails open. */
+ * network. A command without a listed word gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn} from './bash-writes.mjs';
@@ -21,16 +21,33 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
-const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
-// Operations that only read or change local credentials/config (a kubeconfig, a login token, a query of logs).
-const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-query|stop-query|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
+const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
+// Operations that only read or change local credentials/config (a kubeconfig, a login token).
+const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
 const CLOUD_VERB=/^(?:create|delete|update|deploy|set|add-[\w-]+|remove-[\w-]+|patch|import|apply|start|stop|restart|resize|enable|disable|purge|reset|attach|detach|move|rollback|cancel|submit|upload)$/;
 const CLOUD_READ=/^(?:list|describe|show|get|read|tail|logs?|(?:list|describe|get|show)-[\w-]+)$/;
-const KUBE_VERB=new Set(['apply','create','delete','replace','patch','edit','scale','rollout','drain','cordon','uncordon','taint','label','annotate','set','expose','run','autoscale']);
-const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','config','auth','wait','port-forward','events','cluster-info','exec','cp','debug','attach','proxy','kustomize','completion','plugin']);
+// Only the first command can qualify as a read. A resource name or plugin argument cannot.
+const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','wait','port-forward',
+ 'events','cluster-info','proxy','kustomize','completion','options','help']);
+const OC_READ=new Set(['login','logout','whoami','status','projects','project','extract','process','observe']);
+// A namespace or container name can itself look like a verb or a cp operand.
+const KUBE_ARG=/^(?:-[ncsv]|--(?:namespace|context|cluster|user|kubeconfig|server|as|as-group|as-uid|token|request-timeout|cache-dir|certificate-authority|client-certificate|client-key|tls-server-name|username|password|profile|profile-output|v|vmodule|log-flush-frequency|kuberc|container|retries|exclude|include|strategy|rsync-path|pod-running-timeout))$/;
+const HELM_ARG=/^(?:-n|--(?:namespace|kube-context|kubeconfig|kube-apiserver|kube-as-group|kube-as-user|kube-ca-file|kube-tls-server-name|kube-token|burst-limit|qps|registry-config|repository-cache|repository-config|content-cache))$/;
+const GCLOUD_ARG=/^--(?:account|billing-project|configuration|flags-file|flatten|format|impersonate-service-account|project|verbosity|access-token-file|region|zone|filter|limit|sort-by)$/;
+const AZ_ARG=/^(?:-[ognsl]|--(?:output|query|subscription|resource-group|name|location))$/;
+const VALUE_OPTIONS=new Map([['aws',AWS_ARG],['az',AZ_ARG],['gcloud',GCLOUD_ARG],['helm',HELM_ARG],['kubectl',KUBE_ARG],['oc',KUBE_ARG]]);
 const word=w=>w.v;
 const base=v=>v.split('/').at(-1);
-const positionals=ws=>ws.filter(v=>!v.startsWith('-'));
+// A value supplied with '=' stays in the option word. Only a separate value consumes the next word.
+function positionals(ws,valueOption){
+ const args=[];
+ for(let i=0;i<ws.length;i++){
+  if(valueOption&&ws[i]==='--'){args.push(...ws.slice(i+1));break;}
+  if(valueOption?.test(ws[i])){i++;continue;}
+  if(!ws[i].startsWith('-'))args.push(ws[i]);
+ }
+ return args;
+}
 const dryRun=ws=>ws.some(v=>/^--dry-run(?:=(?!none$).*)?$/.test(v));
 
 // The command words after assignments, wrappers and keywords.
@@ -52,7 +69,7 @@ export function externalOperation(cw){
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
  if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
- const pos=positionals(rest);
+ const pos=positionals(rest,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
   const p=n==='terragrunt'&&['run-all','run'].includes(a1)?pos.slice(1):pos;
@@ -65,15 +82,16 @@ export function externalOperation(cw){
  if(n==='sam')return /^(?:deploy|delete|sync)$/.test(a1)?`sam ${a1}`:null;
  if(n==='serverless'||n==='sls')return /^(?:deploy|remove)$/.test(a1)?`${n} ${a1}`:null;
  if(n==='aws'){
-  const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}
-  const [svc='',op='']=p;
+  const [svc='',op='']=pos;
   if(!svc||!op||svc==='configure'||svc==='sso'||svc==='sts'||op==='help'||AWS_LOCAL.test(op))return null;
   if(svc==='s3'){
    if(/^(?:ls|presign)$/.test(op))return null;
-   if(/^(?:cp|sync)$/.test(op)&&!(p.at(-1)??'').startsWith('s3://'))return null;
+   if(/^(?:cp|sync)$/.test(op)&&!(pos.at(-1)??'').startsWith('s3://'))return null;
    return `aws s3 ${op}`;
   }
   if(dryRun(rest))return null;
+  // Other test-* operations may invoke live integrations.
+  if(svc==='events'&&op==='test-event-pattern')return null;
   return AWS_READ.test(op)?null:`aws ${svc} ${op}`;
  }
  if(n==='gcloud'||n==='az'){
@@ -82,17 +100,34 @@ export function externalOperation(cw){
   return null;
  }
  if(n==='kubectl'||n==='oc'){
-  if(dryRun(rest))return null;
-  for(let i=0;i<pos.length;i++){
-   const v=pos[i];
-   if(KUBE_READ.has(v))return null;
-   if(KUBE_VERB.has(v))return v==='rollout'&&/^(?:status|history)$/.test(pos[i+1]??'')?null:`${n} ${v}${v==='rollout'&&pos[i+1]?' '+pos[i+1]:''}`;
+  const end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
+  // Options of a command running inside the pod do not make kubectl a dry run.
+  if(dryRun(opts)&&!(n==='oc'&&a1==='rsh'))return null;
+  if(!a1||KUBE_READ.has(a1)||a1==='config')return null; // config also edits local settings.
+  if(n==='oc'){
+   if(OC_READ.has(a1))return null;
+   if(a1==='policy'&&a2==='who-can')return null;
+   if(a1==='adm'&&['top','inspect','node-logs'].includes(a2))return null;
+   if(a1==='adm'&&a2==='policy'&&pos[2]==='who-can')return null;
+   if(a1==='adm'&&a2==='release'&&pos[2]==='info')return null;
+   if(['image','registry'].includes(a1)&&a2==='info')return null;
   }
-  return null;
+  if(a1==='auth'&&['','can-i','whoami'].includes(a2)||a1==='plugin'&&['','list'].includes(a2))return null;
+  if(a1==='rollout'&&['status','history'].includes(a2))return null;
+  if(a1==='attach')return opts.some(o=>/^(?:--stdin|-[it]*i[it]*)(?:=(?:1|true|t))?$/i.test(o))?`${n} attach`:null;
+  if(a1==='cp'||n==='oc'&&a1==='rsync'){
+   const dest=pos[2];
+   // A pod destination is [namespace/]pod:path. A variable can also hide that destination.
+   return dest&&(dest.includes(':')||!a2.includes(':')&&/[$`]/.test(dest))?`${n} ${a1}`:null;
+  }
+  return `${n} ${a1}${['rollout','auth'].includes(a1)&&a2?' '+a2:''}`;
  }
  if(n==='helm'){
   if(dryRun(rest))return null;
-  for(const v of pos){if(/^(?:install|upgrade|uninstall|delete|rollback|push)$/.test(v))return `helm ${v}`;if(/^(?:list|ls|get|status|history|show|template|lint|search|repo|dependency|dep|version|env|pull|package|plugin|registry|test|verify|completion|create)$/.test(v))return null;}
+  for(const v of pos){
+   if(/^(?:install|upgrade|uninstall|delete|rollback|push|test)$/.test(v))return `helm ${v}`;
+   if(/^(?:list|ls|get|status|history|show|template|lint|search|repo|dependency|dep|version|env|pull|package|plugin|registry|verify|completion|create)$/.test(v))return null;
+  }
   return null;
  }
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';

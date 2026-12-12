@@ -13,10 +13,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {preToolUse,toolDecision,DECISIONS} from '../src/edit-context.mjs';
+import {preToolUse,toolDecision,DECISIONS,runEditContextHook} from '../src/edit-context.mjs';
 import {detectSecrets} from '../src/secret-guard.mjs';
 import {stopDecision} from '../src/delegation-stop.mjs';
 import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND} from '../src/project-assets.mjs';
@@ -101,28 +102,57 @@ test('3. Edit, Write, MultiEdit and NotebookEdit never get a deny or an ask, als
   }
  }finally{DECISIONS.splice(0,2);}
 });
-test('3. a decision that throws gives no decision',t=>{
+test('3. a decision that throws asks except for edit tools, and never hides a deny',t=>{
  const o=hookOptions(t);
  DECISIONS.unshift(()=>{throw Error('boom');});
- try{for(const input of [bash('npm test'),agent('asc-independent-reviewer','x'),...EDITS.map(e=>({session_id:'s',cwd:REPO,...e}))])assert.equal(permission(preToolUse(input,o)),null);}
+ try{
+  for(const input of [bash('npm test'),agent('asc-independent-reviewer','x')])assert.equal(permission(preToolUse(input,o)),'ask');
+  for(const e of EDITS)assert.equal(permission(preToolUse({session_id:'s',cwd:REPO,...e},o)),null);
+  assert.equal(permission(preToolUse(bash('gh pr merge 1'),o)),'deny');
+ }
  finally{DECISIONS.shift();}
 });
-const BROKEN=['','{','null','[]','42','"x"','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Agent","tool_input":{"subagent_type":"asc-independent-reviewer","prompt":{}}}',
- '{"tool_name":"Edit","tool_input":{"file_path":42}}','\u0000ÿ',JSON.stringify({tool_name:'Bash',session_id:'s',tool_input:{command:'x'.repeat(2*1024*1024)}})];
+const UNREADABLE=['','{','\u0000ÿ',JSON.stringify({tool_name:'Bash',session_id:'s',tool_input:{command:'x'.repeat(2*1024*1024)}})];
+const BROKEN=[...UNREADABLE,'null','[]','42','"x"','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Agent","tool_input":{"subagent_type":"asc-independent-reviewer","prompt":{}}}',
+ '{"tool_name":"Edit","tool_input":{"file_path":42}}'];
 const blocked=out=>/"permissionDecision"\s*:\s*"(?:deny|ask)"|"decision"\s*:\s*"block"/.test(out);
-test('3. the CLI hooks on a broken stdin: exit 0, no deny, ask or block',()=>{
+test('3. the CLI hooks on a broken stdin: exit 0, only edit-context asks on parse failure or overflow',()=>{
  for(const hook of ['edit-context','secret-guard','delegation-stop'])for(const input of BROKEN){
   const r=spawnSync(process.execPath,[cli,hook,'--hook'],{input,encoding:'utf8',timeout:30000,env:{...process.env,ASC_NOTIFY:'0'}});
-  assert.equal(r.status,0,`${hook} ${input.slice(0,40)}: ${r.stderr}`);assert.ok(!blocked(r.stdout),`${hook} ${input.slice(0,40)}`);
+  assert.equal(r.status,0,`${hook} ${input.slice(0,40)}: ${r.stderr}`);
+  if(hook==='edit-context'&&UNREADABLE.includes(input))assert.equal(permission(r.stdout),'ask');
+  else assert.ok(!blocked(r.stdout),`${hook} ${input.slice(0,40)}`);
  }
 });
-test('3. a stdin the Host leaves open ends at the hook\'s own read limit with exit 0 and no decision',async()=>{
- await Promise.all(['edit-context','secret-guard','delegation-stop'].map(hook=>new Promise((resolve,reject)=>{
+test('3. an error reading stdin keeps the edit header, never trusting a tool name in the payload',async()=>{
+ for(const tool of [...EDITS.map(e=>e.tool_name),'Bash','Agent']){
+  let out='';
+  const stream=new PassThrough(),done=runEditContextHook(stream,{},{write:chunk=>{out+=chunk;}});
+  stream.write(`{"tool_name":"${tool}",`);
+  stream.write('"tool_input":{"tool_name":"Write"');
+  stream.destroy(Error('read failed'));
+  await done;
+  if(tool==='Bash'||tool==='Agent')assert.equal(permission(out),'ask',tool);
+  else assert.equal(out,'',tool);
+ }
+});
+test('3. a stdin left open ends with exit 0, edit-context asks only for non-edit input',async()=>{
+ const cases=[['edit-context','Write'],['edit-context','Bash'],['secret-guard','Bash'],['delegation-stop','Bash']];
+ await Promise.all(cases.map(([hook,tool])=>new Promise((resolve,reject)=>{
   const child=spawn(process.execPath,[cli,hook,'--hook'],{stdio:['pipe','pipe','pipe']});
   let out='';child.stdout.on('data',d=>{out+=d;});
-  child.stdin.write('{"tool_name":"Bash","tool_input":{"command":"rm -rf /"');
+  child.stdin.write(`{"tool_name":"${tool}","tool_input":{"command":"rm -rf /"`);
   const kill=setTimeout(()=>{child.kill();reject(Error(`${hook} did not end`));},20000);
-  child.on('exit',code=>{clearTimeout(kill);child.stdin.destroy();try{assert.equal(code,0,hook);assert.ok(!blocked(out),hook);resolve();}catch(e){reject(e);}});
+  child.on('close',code=>{
+   clearTimeout(kill);child.stdin.destroy();
+   try{
+    assert.equal(code,0,hook);
+    if(tool==='Write')assert.equal(out,'');
+    else if(hook==='edit-context')assert.equal(permission(out),'ask');
+    else assert.ok(!blocked(out),hook);
+    resolve();
+   }catch(e){reject(e);}
+  });
  })));
 });
 test('3. the registered commands exit 0 without a decision when the launcher throws, exits 2 or is missing, or node is absent',t=>{

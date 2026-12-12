@@ -10,8 +10,8 @@
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
  * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
- * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result); otherwise it never blocks a
- * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
+ * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result). Input and decision
+ * failures ask for confirmation. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
  * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
@@ -399,14 +399,27 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
 }
 // The hook input on stdin (at most 1 MiB, 2 seconds).
-export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={}){
+function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
-  const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();resolve(Buffer.concat(chunks).toString('utf8'));};
-  const timer=setTimeout(finish,timeoutMs);
-  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);});
-  stream.on('end',finish);stream.on('error',finish);
+  const finish=(incomplete=false)=>{
+   if(done)return;
+   done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();
+   resolve({text:Buffer.concat(chunks).toString('utf8'),incomplete});
+  };
+  const fail=()=>finish(true);
+  const timer=setTimeout(fail,timeoutMs);
+  stream.on('data',chunk=>{
+   const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
+   if(size+bytes.length>maxBytes){chunks.push(bytes.subarray(0,maxBytes-size));finish(true);return;}
+   chunks.push(bytes);size+=bytes.length;
+  });
+  stream.on('end',()=>finish());stream.on('error',fail);
  });
+}
+export async function readStdin(stream=process.stdin,options){
+ const {text,incomplete}=await readInput(stream,options);
+ return incomplete?'':text;
 }
 // #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
@@ -477,14 +490,21 @@ export function reviewWaitDecision(input,options={}){
 // then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
-// null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
+// null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
+const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  const asks=[];
- for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d?.decision==='deny')return d;if(d)asks.push(d);}
+ for(const decide of DECISIONS){
+  try{
+   const d=decide(input,options);
+   if(d?.decision==='deny')return d;
+   if(d)asks.push(d);
+  }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
+ }
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
@@ -528,17 +548,36 @@ function operationText(input,options,mark=true){
 // `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
 // same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
 // An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
+function permissionOutput(d,additionalContext=''){
+ return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
+}
 export function preToolUse(input,options={}){
  const d=toolDecision(input,options.decision);
- const merge=d?.decision==='deny'?'':operationText(input,options,!d);
- if(d)return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(merge?{additionalContext:merge}:{})}});
- const output=editContext(input,options).output;
- if(!merge)return output;
- const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
- return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
+ if(d?.decision==='deny')return permissionOutput(d);
+ try{
+  const merge=operationText(input,options,!d);
+  if(d)return permissionOutput(d,merge);
+  const output=editContext(input,options).output;
+  if(!merge)return output;
+  const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
+  return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
+ }catch{return d?permissionOutput(d):'';}
 }
-// The CLI entry (bin/asc-v05.mjs and the project launcher's in-process path): never fails (fail-open: no output, exit 0).
-export async function runEditContextHook(stream=process.stdin,options={}){
- try{const output=preToolUse(JSON.parse(await readStdin(stream)),options);if(output)process.stdout.write(output+'\n');}
- catch{/* no guidance and no decision: the tool is never blocked by an error */}
+// On overflow, timeout or read error, recognise an edit only from a complete top-level header before tool_input. A tool_name inside
+// the payload (or a string in a Bash command) must never exempt the call.
+function oversizedEdit(text){
+ const at=text.search(/"tool_input"\s*:/);
+ if(at<0)return false;
+ try{return EDIT_TOOLS.has(JSON.parse(text.slice(0,at)+'"tool_input":null}').tool_name);}
+ catch{return false;}
+}
+// The CLI and the project launcher both exit 0, including when confirmation is needed.
+export async function runEditContextHook(stream=process.stdin,options={},stdout=process.stdout){
+ let output;
+ try{
+  const {text,incomplete}=await readInput(stream);
+  if(incomplete&&oversizedEdit(text))return;
+  output=incomplete?permissionOutput(FAILED_CHECK):preToolUse(JSON.parse(text),options);
+ }catch{output=permissionOutput(FAILED_CHECK);}
+ if(output)stdout.write(output+'\n');
 }

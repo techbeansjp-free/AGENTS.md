@@ -11,7 +11,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {alreadyRead,editContext,forgetGiven,globbedPath,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {alreadyRead,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -200,11 +200,36 @@ test('an unwritable state directory: the hook gives no output and exit 0 (the to
  }finally{fs.chmodSync(stateDir,0o700);}
 });
 
-test('CLI and the project launcher: bad input gives no output and exit 0; the launcher runs the hook in its own process',t=>{
- for(const input of ['','not json','{"session_id":"x"}']){
+test('#2271: guidance errors cannot create or discard a permission decision',()=>{
+ const options={decision:{env:{}},get stateDir(){throw Error('guidance failed');}};
+ const run=command=>preToolUse({tool_name:'Bash',tool_input:{command}},options);
+ assert.equal(run('ls'),'');
+ assert.equal(ctx(run('helm test r')).permissionDecision,'ask');
+ assert.equal(ctx(run('gh pr merge 1')).permissionDecision,'deny');
+});
+test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still runs',()=>{
+ const bash=n=>JSON.stringify({tool_name:'Bash',tool_input:{command:' '.repeat(n)+'gh pr merge'}});
+ const sized=n=>bash(n-Buffer.byteLength(bash(0)));
+ const late=JSON.stringify({tool_input:{tool_name:'Write',command:'あ'.repeat(400000)+'; gh pr merge'},tool_name:'Bash'});
+ for(const input of [sized(1048642),late,'','not json','{']){
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
-  assert.equal(r.status,0);assert.equal(r.stdout,'');
+  assert.equal(r.status,0);assert.equal(r.stderr,'');
+  assert.equal(ctx(r.stdout).permissionDecision,'ask');
+  assert.equal(ctx(r.stdout).permissionDecisionReason,'ASCの安全判定ができなかった。操作を確かめてから許可する');
  }
+ const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input}).stdout;
+ assert.equal(ctx(run(sized(1<<20))).permissionDecision,'deny');
+ assert.equal(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{content:'あ'.repeat(400000)}})),'');
+ assert.equal(run('{"session_id":"x"}'),'');
+});
+test('#2271: an unprepared background reviewer is refused only with ASC_REVIEW_WAIT enabled, as in help',()=>{
+ const input={tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',run_in_background:true,prompt:'review'}};
+ assert.equal(toolDecision(input,{env:{}}),null);
+ assert.equal(toolDecision(input,{env:{ASC_REVIEW_WAIT:'1'}})?.decision,'deny');
+ const help=spawnSync(process.execPath,[cli,'edit-context','--help'],{encoding:'utf8'});
+ assert.equal(help.status,0);assert.ok(/ASC_REVIEW_WAIT=1.+ときだけ.+背景起動と未準備の起動を拒否/.test(help.stdout));
+});
+test('CLI and the project launcher: the launcher runs the hook in its own process',t=>{
  assert.notEqual(spawnSync(process.execPath,[cli,'edit-context'],{encoding:'utf8'}).status,0);
  const {dir}=state(t);
  const assets=path.join(dir,'project/.agent-skill-chain');fs.mkdirSync(path.join(assets,'bin'),{recursive:true});
