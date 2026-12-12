@@ -3,7 +3,7 @@
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
  * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
- *   must stop the shell if unset or empty (`${HEAD:?}`). `--disable-auto` is not a merge.
+ *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
@@ -42,18 +42,10 @@ const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands.
 const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
 const base=v=>v.split('/').at(-1);
-const ASSIGNERS=new Set(['export','declare','local','readonly','typeset']);
-
-// A command substitution in the value that reads the remote (gh, git ls-remote, curl, wget): it gives the PR's HEAD at
-// merge time, not the HEAD that was checked, so it binds nothing (#2116 review M1).
-const LIVE=/(?:^|[\s;&|(`])(?:gh|curl|wget)(?=\s|$)|\bls-remote\b/;
-const liveToken=t=>(t?.subs??[]).some(c=>LIVE.test(c));
-// The variable a value reads ($NAME or ${NAME…}), or null.
-const VAR=/^\$\{?([A-Za-z_]\w*)/;
 const headOf=(value,token,live,source)=>{
  if(value===undefined||value==='')return 'missing';
  if(token?.expand){
-  if(liveToken(token)||live.has(VAR.exec(value)?.[1]))return 'live';
+  if(live)return 'live';
   if(!/^\$\{[A-Za-z_]\w*:\?\}$/.test(value))return 'invalid';
   // Quote removal can make a literal (e.g. "\${HEAD:?}" or "$""{HEAD:?}") look like an expansion.
   if(source!==undefined){
@@ -66,16 +58,19 @@ const headOf=(value,token,live,source)=>{
  return FULL_ID.test(value)?'ok':'invalid';
 };
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} of one command's words (after wrappers), or null when it is not a
-// merge: not gh pr merge, its help, or `--disable-auto` (it only turns auto-merge off).
-// live: the names assigned from such a substitution earlier in the same command (`H=$(gh pr view …) && gh pr merge …
-// --match-head-commit "$H"`).
-export function mergeCall(cw,tokens,live=new Set(),source){
+// Also identify help and --disable-auto as forms of gh pr merge, never as remote reads.
+function mergeFlags(cw){
  if(!cw.length||base(cw[0])!=='gh')return null;
  const pos=[],flags=[];
  // The value of a value-taking option is skipped, so `-t -h` is a subject, not help.
  for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}(cw[i].startsWith('-')?flags:pos).push(cw[i]);}
- if(pos[0]!=='pr'||pos[1]!=='merge')return null;
+ return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
+}
+
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null. A remote read anywhere in the same Bash input
+// rules out variables, including values passed via loops, stdin, a file or a nested shell.
+export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
+ if(!flags)return null;
  if(flags.some(v=>v==='-h'||v==='--help'||v==='--disable-auto'||/^--disable-auto=(?!false$)/.test(v)))return null;
  let head='missing';
  for(let i=1;i<cw.length;i++){
@@ -87,23 +82,37 @@ export function mergeCall(cw,tokens,live=new Set(),source){
  return {admin:flags.some(v=>v==='--admin'||/^--admin=(?!false$)/.test(v)),head};
 }
 
+// Called only for commands other than gh pr merge. A file or ref named ls-remote is data.
+function readsRemote(cw){
+ const n=base(cw[0]??'');
+ if(n!=='git')return ['gh','curl','wget'].includes(n);
+ let i=1;
+ for(;cw[i]?.startsWith('-');i++){
+  if(['-C','-c','--git-dir','--work-tree','--namespace','--config-env'].includes(cw[i]))i++;
+ }
+ return cw[i]==='ls-remote';
+}
+
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
 export function mergeCalls(command,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return [];
- const out=[],live=new Set();
- for(const cmd of commands(lex(command))){
-  if(cmd.scope)continue;
-  const words=cmd.words.map(w=>w.v);
-  const cw=commandWords(words[0]==='do'?words.slice(1):words);
-  for(const code of innerCode(cmd,cw,depth))out.push(...mergeCalls(code,depth+1));
-  // Assignments: before the command, or the arguments of export and the like.
-  const assigns=cmd.words.slice(0,words.length-cw.length);
-  if(cw.length&&ASSIGNERS.has(cw[0]))assigns.push(...cmd.words.slice(words.length-cw.length+1));
-  for(const t of assigns){const name=/^([A-Za-z_]\w*)=/.exec(t.v)?.[1];if(name){if(liveToken(t))live.add(name);else live.delete(name);}}
-  const call=mergeCall(cw,cmd.words.slice(words.length-cw.length),live,command);
-  if(call)out.push(call);
+ const merges=[];
+ let live=false;
+ function visit(code,level){
+  for(const cmd of commands(lex(code))){
+   if(cmd.scope)continue;
+   const words=cmd.words.map(w=>w.v);
+   const cw=commandWords(words[0]==='do'?words.slice(1):words);
+   for(const inner of innerCode(cmd,cw,level))visit(inner,level+1);
+   // A process substitution can itself be the target of a redirection (read H < <(gh ...)).
+   if(level<3)for(const r of cmd.redirs)for(const sub of r.target?.subs??[])visit(sub,level+1);
+   const flags=mergeFlags(cw);
+   if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
+   else if(readsRemote(cw))live=true;
+  }
  }
- return out;
+ visit(command,depth);
+ return merges.map(({cw,tokens,code,flags})=>mergeCall(cw,tokens,live,code,flags)).filter(Boolean);
 }
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
@@ -111,9 +120,9 @@ const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可�
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
- live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値を実行時にremoteから取り直している。同じ命令で取得した値は変数を介しても確認済みのHEADと区別できないため使えない。`,
+ live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
-const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書くか、${HEAD:?} の形で渡す'+SECTION_NOTE+'。';
+const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。同じ命令でremoteを読まない場合だけ、${HEAD:?} の形でも渡せる'+SECTION_NOTE+'。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with

@@ -280,7 +280,9 @@ function deletion(cw){
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
   if(args.some((a,i)=>/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*')&&globMatches(a.v,args[i+1]?.v??'',['.git'])))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
-  const follow=['-H','-L'].includes(args[i-1]?.v)||args.some(a=>a.v==='-follow');
+  const followTest=args.some(a=>a.v==='-follow');
+  const traverse=args.slice(0,i).some(a=>a.v==='-L')||followTest;
+  const follow=['-H','-L'].includes(args[i-1]?.v)||followTest;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
   // comma. -path, -wholename and -regex match whole paths and are not read as selective.
@@ -291,7 +293,7 @@ function deletion(cw){
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow};
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,traverse};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
@@ -357,34 +359,87 @@ function nestedCode(cmd,cw,depth){
  return inner;
 }
 
-// A link can appear between this check and the deletion, even in a different simple command.
-function changesLinks(cmd,depth){
- if(cmd.scope)return false;
- const cw=commandWords(cmd.words);
- const n=cw.length?name(cw[0]):'';
- if(n==='ln'||n==='mv'||n==='cp')return true;
- return nestedCode(cmd,cw,depth).some(code=>commands(lex(code)).some(c=>changesLinks(c,depth+1)));
+// Link options apply to the whole command. Other copies/moves matter only for a later deletion.
+function copyOperands(cw){
+ const cp=name(cw[0])==='cp';
+ const files=[];let dest,end=false;
+ for(let i=1;i<cw.length;i++){
+  const w=cw[i],a=w.v;
+  if(end||!a.startsWith('-')||a==='-'){files.push(w);continue;}
+  if(a==='--'){end=true;continue;}
+  if(a==='--target-directory'){dest=cw[++i];continue;}
+  if(a.startsWith('--target-directory=')){dest={...w,v:a.slice(a.indexOf('=')+1)};continue;}
+  if(a==='--suffix'){i++;continue;}
+  // -t and -S consume the rest of a short option group or the following word.
+  if(cp&&['--symbolic-link','--link'].includes(a))return {link:true};
+  if(a.startsWith('--'))continue;
+  for(let j=1;j<a.length;j++){
+   if(cp&&(a[j]==='s'||a[j]==='l'))return {link:true};
+   if(a[j]!=='t'&&a[j]!=='S')continue;
+   const value=j+1<a.length?{...w,v:a.slice(j+1)}:cw[++i];
+   if(a[j]==='t')dest=value;
+   break;
+  }
+ }
+ dest??=files.pop();
+ return {dest,source:files.length===1?files[0]:null};
+}
+function staticPath(w,base,ctx){
+ if(!w?.v||w.expand||GLOB.test(w.v))return null;
+ const v=expand(w,new Map(),ctx).values?.[0];
+ return v&&(P.isAbsolute(v)||base!==null&&!GLOB.test(base))?absolute(v,base):null;
+}
+// A moved directory can contain links even if it isn't one. Only exempt deletion of the entry itself.
+function affected(target,moves){
+ if(!moves.size)return false;
+ if(moves.has(null)||moves.get(target)===false)return true;
+ for(let dir=P.dirname(target);;dir=P.dirname(dir)){
+  if(moves.has(dir))return true;
+  if(dir===P.dirname(dir))break;
+ }
+ if(GLOB.test(target)){
+  const parts=target.split('/');
+  for(const dest of moves.keys()){
+   const components=dest.split('/');
+   let i=0;
+   while(i<components.length&&i<parts.length&&parts[i]!=='**'&&globMatches('-name',parts[i],[components[i]]))i++;
+   if(i===components.length||parts[i]==='**')return true;
+  }
+ }
+ return false;
+}
+function recordCopy(cw,base,ctx,links){
+ const {link,dest,source}=copyOperands(cw);
+ if(link){links.explicit=true;return;}
+ const raw=staticPath(dest,base,ctx),src=name(cw[0])==='mv'&&staticPath(source,base,ctx);
+ let ordinary=false;
+ if(src&&!affected(strip(P.normalize(src)),links.moves)){
+  try{ordinary=!fs.lstatSync(strip(src)).isSymbolicLink();}catch{/* unknown source */}
+ }
+ // Compare both spellings, as for the deletion (a parent may already be a symlink).
+ const paths=raw?[strip(P.normalize(raw)),resolvedTarget(raw,true)?.real]:[null];
+ for(const p of paths)if(p!==undefined)links.moves.set(p,ordinary&&links.moves.get(p)!==false);
 }
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
-export function checkDelete(command,ctx,depth=0,vars=new Map()){
- if(typeof command!=='string'||!HINT.test(command))return null;
+export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
+ if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
- const list=commands(lex(command)),mayLink=ctx.mayLink||list.some(cmd=>changesLinks(cmd,depth));
- for(const cmd of list){
+ for(const cmd of commands(lex(command))){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
   const cw=commandWords(cmd.words);
   for(const code of nestedCode(cmd,cw,depth)){
-   if(!HINT.test(code))continue;
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots,mayLink},depth+1,new Map(vars));
+   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
    ask??=d;
   }
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
+  if(n==='ln')links.explicit=true;
+  if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
   if(n==='cd'||n==='pushd'){
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    // Without an argument cd goes to $HOME: the value the command assigned, if any.
@@ -400,8 +455,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
-  // Even an existing directory or symlink may be replaced. Keep checking for a stronger denial.
-  if(mayLink)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandでsymlinkを作成・移動・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
+  links.deletion=true;
+  // -H follows only the starting point. -L and -follow can leave it via any descendant.
+  if(del.traverse)ask??={decision:'ask',reason:'ASCの削除の確認：findの-L・-followは始点の下のsymlinkも辿るため、削除範囲を利用者が確かめる（確かめられない実行では行わない）。'};
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
@@ -423,12 +479,14 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
      const check=judgePath(target,ctx,{selective});
      if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
      j??=check;
+     if(!j&&affected(target,links.moves))j={level:'ask',why:'先行するcp・mvで対象かその親にリンクが置かれる可能性がある'};
     }
     if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
     if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
    }
   }
  }
+ if(links.deletion&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
  return ask;
 }
 function deny(why,kind){

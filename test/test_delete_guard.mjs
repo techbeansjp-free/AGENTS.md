@@ -129,7 +129,23 @@ test('#2271: check existing symlinks before normalising a recursive deletion, ev
   assert.equal(at(c)?.decision,'ask',c);
  for(const c of ['rm -rf dangling/data','find -L dangling -delete','rm -rf loop/sub','rm -rf root/.git','find -L root -delete'])
   assert.equal(at(c)?.decision,'deny',c);
- for(const c of ['rm -rf local/sub','find -L local -delete','rm -rf missing/sub','rm -rf link'])
+ // Even a local starting point cannot bound the traversal of -L. -H follows only that point.
+ assert.equal(at('find -L local -delete')?.decision,'ask');
+ for(const c of ['rm -rf local/sub','find -H local -delete','rm -rf missing/sub','rm -rf link'])
+  assert.equal(at(c),null,c);
+});
+
+test('#2271: find -L and -follow can traverse links below each starting point, deny still wins',t=>{
+ const dir=tempDir('asc-find-follow-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.mkdirSync(path.join(dir,'build'));
+ assert.equal(at('find -L build -name "*.log" -delete')?.decision,'ask','even with no links yet');
+ fs.symlinkSync('/usr/share',path.join(dir,'build/h'));
+ for(const c of ['find -L build -name "*.log" -exec rm {} +','find -L build -depth -exec rm -rf {} +',
+  'find build -follow -delete','find build -follow -execdir rm {} +'])assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['find -L .git -delete','find / -follow -delete','find -L build -exec rm -rf {} .git +',
+  'find build -follow -delete; rm -rf /'])assert.equal(at(c)?.decision,'deny',c);
+ for(const c of ['find -H build -delete','find build -name "*.log" -delete','find -L build -print','rm -r build'])
   assert.equal(at(c),null,c);
 });
 
@@ -138,8 +154,10 @@ test('#2271: parent globs pass for ordinary directories but ask for possible sym
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
  for(const d of ['packages/a/node_modules','apps/web/dist','link/normal'])fs.mkdirSync(path.join(dir,d),{recursive:true});
  for(const c of ['rm -rf packages/*/node_modules','find apps/*/dist -delete','rm -rf ./**/__pycache__','rm -rf ./build',
-  'rm -rf missing/*/dist','rm -rf */tmp','find -L apps/* -name "*.log" -delete'])
+  'rm -rf missing/*/dist','rm -rf */tmp','find -H apps/* -name "*.log" -delete'])
   assert.equal(at(c),null,c);
+ // A safe parent glob does not rule out a link below the starting directory with -L.
+ assert.equal(at('find -L apps/* -name "*.log" -delete')?.decision,'ask');
  fs.symlinkSync('/usr/share',path.join(dir,'link/out'));
  fs.symlinkSync('link',path.join(dir,'alias'));
  fs.symlinkSync('/usr/share',path.join(dir,'packages/a/cache'));
@@ -152,17 +170,32 @@ test('#2271: parent globs pass for ordinary directories but ask for possible sym
   assert.equal(at(c)?.decision,'deny',c);
 });
 
-test('#2271: ask for recursive deletion alongside a possible link change regardless of the target',t=>{
+test('#2271: explicit links always ask, ordinary copies and moves must precede and overlap the deletion',t=>{
  const dir=tempDir('asc-delete-missing-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
  fs.mkdirSync(path.join(dir,'existing'));
+ fs.mkdirSync(path.join(dir,'build'));
+ fs.symlinkSync('build',path.join(dir,'alias'));
+ fs.symlinkSync('missing',path.join(dir,'dangling'));
+ fs.symlinkSync('/usr/share',path.join(dir,'build/h'));
  for(const c of ['ln -s ~ l && rm -rf l/project-data','mv old l; rm -rf l/data','cp -s src l && rm -rf l/data',
   'cp --symbolic-link src l; rm -rf l/a/b','ln -s ~ l && find -L l -delete','sudo /bin/ln -s ~ l; find -H l -delete',
   'ln -s ~ l && sh -c "rm -rf l/data"','ln -s ~ l && rm -rf l/*/data','sh -c "ln -s ~ l"; rm -rf l/data',
   'echo $(ln -s ~ l); rm -rf l/data','ln -s ~ existing/l && rm -rf existing/*/data',
-  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','mv src dst && rm -rf existing/tmp','cp src dst && rm -rf missing/data'])
+  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','cp -as src dst; rm -rf other','cp -l src dst; rm -rf other',
+  'rm -rf other; cp --link src dst','cp -a src dst; rm -rf dst','mv missing dst; rm -rf dst','mv alias dst; rm -rf dst',
+  'mv build dst; rm -rf dst/h/data','cp -t dst src; rm -rf dst/x','mv --target-directory dst src; rm -rf dst/x',
+  'cp --target-directory=dst src; rm -rf dst/x','cp -atdst src; rm -rf dst/x','cp src "$D"; rm -rf other',
+  'mv src */dst; rm -rf other','cp src $(cat dest); rm -rf other','cp src existing/l; rm -rf existing/*/data',
+  'cp src alias/l; rm -rf build/l/data','cp -a src alias; rm -rf build/src/data','cd build; cp ../src l; cd ..; rm -rf build/l/x',
+  'sh -c "cp src dst"; rm -rf dst/x','cp src dst; sh -c "rm -rf dst/x"'])
   assert.equal(at(c)?.decision,'ask',c);
- for(const c of ['mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','ln -s ~ l && rm -f l','rm -rf ./build'])
+ // The former mv src dst / cp src dst expectations stopped unrelated cleanups. Neither writes an ancestor.
+ for(const c of ['mv src dst && rm -rf existing/tmp','cp src dst && rm -rf missing/data',
+  'rm -rf dist && cp -r public dist','mv build build.old && rm -rf build.old','cp src dst; rm -rf dst2/tmp',
+  'cp -t other dst; rm -rf dst/x','cp -- -s dst; rm -rf other','cp --target-directory=elsewhere src; rm -rf src/tmp',
+  'mv -T build dangling; rm -rf other',
+  'mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','ln -s ~ l && rm -f l','rm -rf ./build'])
   assert.equal(at(c),null,c);
  assert.equal(at('ln -s ~ l && rm -rf ./build && rm -rf /')?.decision,'deny');
 });

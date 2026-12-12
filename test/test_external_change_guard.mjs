@@ -60,6 +60,35 @@ test('asks for the default list, through wrappers and shell code',()=>{
 test('passes read-only verbs, dry runs, local commands and quoted text',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
 });
+test('#2271: kubectl and oc ask for an unrecognised command even before a read-like argument',()=>{
+ for(const c of ['kubectl certificate approve csr-1','oc adm policy add-cluster-role-to-user cluster-admin u',
+  'oc start-build app','oc new-app img','oc import-image is','oc tag a b','kubectl -n prod certificate deny csr-1',
+  'kubectl --context get custom get','oc -n status unknown logs','kubectl plugin mutate','kubectl auth unknown',
+  'kubectl --certificate-authority get delete pod p','oc --as-group get start-build app'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+test('#2271: preserve cluster reads, forwarding and local config operations after option values',()=>{
+ for(const tool of ['kubectl','oc']){
+  for(const args of ['get pods','describe pod p','logs p','top pod','explain pod','api-resources','api-versions','version',
+   'cluster-info','cluster-info dump','config view','config get-contexts','config current-context','config get-clusters',
+   'config get-users','config use-context dev','config set-context dev','config set-cluster prod','auth can-i create pods',
+   'auth whoami','diff -f x','wait pod/p --for=delete','events','completion bash','kustomize .','plugin list','options',
+   'help delete','port-forward pod/p 8080','proxy','rollout status deploy/a','rollout history deploy/a','--help']){
+   const c=`${tool} --context delete -n apply -v 2 --kubeconfig=config ${args}`;
+   assert.equal(decide(c),null,c);
+  }
+ }
+ for(const c of ['oc whoami','oc status','oc projects','oc project','oc adm top pods','oc policy who-can get pods','oc adm policy who-can get pods',
+  'oc adm release info','oc image info img','oc registry info','oc process -f t.yaml'])assert.equal(decide(c),null,c);
+});
+test('#2271: test operations can invoke real AWS integrations',()=>{
+ for(const c of ['aws apigateway test-invoke-method --rest-api-id a --resource-id r --http-method POST',
+  'aws apigateway test-invoke-authorizer --rest-api-id a --authorizer-id x','aws stepfunctions test-state --definition d --role-arn r',
+  'aws --profile test svc test-new-action','aws events test-event-pattern-extra'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['aws events test-event-pattern --event-pattern p --event e','aws ec2 describe-instances'])
+  assert.equal(decide(c),null,c);
+});
 test('#2271: option values are not Helm or cloud verbs, including read verbs before a change',()=>{
  for(const opt of ['-n','--namespace','--kube-context','--kubeconfig','--kube-apiserver','--kube-as-user','--repository-config']){
   for(const read of ['list','status r'])assert.equal(decide(`helm ${opt} test ${read}`),null,opt);

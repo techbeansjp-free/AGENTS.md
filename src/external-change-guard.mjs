@@ -21,15 +21,17 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
-const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
+const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
 // Operations that only read or change local credentials/config (a kubeconfig, a login token).
 const AWS_LOCAL=/^(?:update-kubeconfig|login|get-login|start-live-tail|generate-db-auth-token|generate-presigned-url|decode-authorization-message)$/;
 const CLOUD_VERB=/^(?:create|delete|update|deploy|set|add-[\w-]+|remove-[\w-]+|patch|import|apply|start|stop|restart|resize|enable|disable|purge|reset|attach|detach|move|rollback|cancel|submit|upload)$/;
 const CLOUD_READ=/^(?:list|describe|show|get|read|tail|logs?|(?:list|describe|get|show)-[\w-]+)$/;
-const KUBE_VERB=new Set(['apply','create','delete','replace','patch','edit','scale','rollout','drain','cordon','uncordon','taint','label','annotate','set','expose','run','autoscale','exec','debug']);
-const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','config','wait','port-forward','events','cluster-info','proxy','kustomize','completion','plugin']);
+// Only the first command can qualify as a read. A resource name or plugin argument cannot.
+const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','wait','port-forward',
+ 'events','cluster-info','proxy','kustomize','completion','options','help']);
+const OC_READ=new Set(['whoami','status','projects','project','extract','process','observe']);
 // A namespace or container name can itself look like a verb or a cp operand.
-const KUBE_ARG=/^(?:-[ncs]|--(?:namespace|context|cluster|user|kubeconfig|server|as|as-group|token|request-timeout|container|retries|exclude|include|strategy|rsync-path|pod-running-timeout))$/;
+const KUBE_ARG=/^(?:-[ncsv]|--(?:namespace|context|cluster|user|kubeconfig|server|as|as-group|as-uid|token|request-timeout|cache-dir|certificate-authority|client-certificate|client-key|tls-server-name|username|password|profile|profile-output|v|vmodule|log-flush-frequency|kuberc|container|retries|exclude|include|strategy|rsync-path|pod-running-timeout))$/;
 const HELM_ARG=/^(?:-n|--(?:namespace|kube-context|kubeconfig|kube-apiserver|kube-as-group|kube-as-user|kube-ca-file|kube-tls-server-name|kube-token|burst-limit|qps|registry-config|repository-cache|repository-config|content-cache))$/;
 const GCLOUD_ARG=/^--(?:account|billing-project|configuration|flags-file|flatten|format|impersonate-service-account|project|verbosity|access-token-file|region|zone|filter|limit|sort-by)$/;
 const AZ_ARG=/^(?:-[ognsl]|--(?:output|query|subscription|resource-group|name|location))$/;
@@ -88,6 +90,8 @@ export function externalOperation(cw){
    return `aws s3 ${op}`;
   }
   if(dryRun(rest))return null;
+  // Other test-* operations may invoke live integrations.
+  if(svc==='events'&&op==='test-event-pattern')return null;
   return AWS_READ.test(op)?null:`aws ${svc} ${op}`;
  }
  if(n==='gcloud'||n==='az'){
@@ -99,21 +103,24 @@ export function externalOperation(cw){
   const end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
   // Options of a command running inside the pod do not make kubectl a dry run.
   if(dryRun(opts)&&!(n==='oc'&&a1==='rsh'))return null;
-  const args=pos;
-  for(let i=0;i<args.length;i++){
-   const v=args[i],next=args[i+1];
-   if(KUBE_READ.has(v))return null;
-   if(v==='auth')return next==='reconcile'?`${n} auth reconcile`:null;
-   if(n==='oc'&&v==='rsh')return 'oc rsh';
-   if(v==='attach')return opts.some(o=>/^(?:--stdin|-[it]*i[it]*)(?:=(?:1|true|t))?$/i.test(o))?`${n} attach`:null;
-   if(v==='cp'||n==='oc'&&v==='rsync'){
-    const dest=args[i+2];
-    // A pod destination is [namespace/]pod:path. A variable can also hide that destination.
-    return dest&&(dest.includes(':')||!next.includes(':')&&/[$`]/.test(dest))?`${n} ${v}`:null;
-   }
-   if(KUBE_VERB.has(v))return v==='rollout'&&/^(?:status|history)$/.test(next??'')?null:`${n} ${v}${v==='rollout'&&next?' '+next:''}`;
+  if(!a1||KUBE_READ.has(a1)||a1==='config')return null; // config also edits local settings.
+  if(n==='oc'){
+   if(OC_READ.has(a1))return null;
+   if(a1==='policy'&&a2==='who-can')return null;
+   if(a1==='adm'&&['top','inspect','node-logs'].includes(a2))return null;
+   if(a1==='adm'&&a2==='policy'&&pos[2]==='who-can')return null;
+   if(a1==='adm'&&a2==='release'&&pos[2]==='info')return null;
+   if(['image','registry'].includes(a1)&&a2==='info')return null;
   }
-  return null;
+  if(a1==='auth'&&['','can-i','whoami'].includes(a2)||a1==='plugin'&&['','list'].includes(a2))return null;
+  if(a1==='rollout'&&['status','history'].includes(a2))return null;
+  if(a1==='attach')return opts.some(o=>/^(?:--stdin|-[it]*i[it]*)(?:=(?:1|true|t))?$/i.test(o))?`${n} attach`:null;
+  if(a1==='cp'||n==='oc'&&a1==='rsync'){
+   const dest=pos[2];
+   // A pod destination is [namespace/]pod:path. A variable can also hide that destination.
+   return dest&&(dest.includes(':')||!a2.includes(':')&&/[$`]/.test(dest))?`${n} ${a1}`:null;
+  }
+  return `${n} ${a1}${['rollout','auth'].includes(a1)&&a2?' '+a2:''}`;
  }
  if(n==='helm'){
   if(dryRun(rest))return null;
