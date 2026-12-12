@@ -158,7 +158,22 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 `asc-v05 docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]`は、そのworktreeのcompose project（既定はdirectory名をcomposeの規則で正規化した名前）と`asc.worktree=<worktreeの実path>`（既定）のlabelを持つcontainer・volume・image・networkを読取り専用で調べ、種別ごとの削除候補と保持理由、`down`を行うべきかをJSONで返す。Dockerの`version`・`ls`・`inspect`だけを呼び、削除・停止・`down`は行わない。出力は削除許可ではない。build cacheは列挙しない。projectとworktreeのどちらのlabelも持たない資源は、project containerが使うものだけを常に保持として一覧する。`asc.worktree`等のlabelを持つcompose外のcontainerでも、running・paused・restartingのものは削除候補にせず保持とし、それが使う資源も保持する。`--output`は`worktree-verify`と同じくworktree外の新規fileにだけ書き、`down`前の記録に使う。Dockerが使えない・応答しない場合はexit 1で終了する。
 
-`asc-v05 merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --review-status <status.json>... [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]`は、GitHubのPRについてmerge直前に機械で観測できる項目（open・Draftでない、HEAD・baseの一致、`mergeStateStatus`、独立レビューのEvidenceの鎖（`--review-status`に初回から最後の再確認までの`host-session`の`status.json`を順に渡す。各レビューの完了、判定行、前回への連結、最後のレビューでHigh・Mediumが0件）、最後にレビューしたHEADとの一致かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkの全成功、strictなbaseではHEADがbaseを含むこと、未解決thread、記録された「常に許可」の取消しの定型行、closing keywordと関連付けの一覧）をJSONで返す。`--after-merge`はMERGED状態・merge commit・baseがそのcommitを含むこと・merge commitとPRのHEADのtreeの一致を読み戻す。`gh api`のGETとGraphQLのqueryだけを使い、merge・`update-branch`・CIの再実行は行わない。1項目でも成功でなければexit 2で、読めない・未完了・必須checkの未設定も失敗とする。`info`（closingの一覧、merge後のtreeの不一致等）と`not-applicable`は失敗に含めない。`BEHIND`やcancelledのcheckには次の手順を`next`に示す。出力はmergeの許可ではない。
+`asc-v05 merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --review-status <status.json>... [--require-check <name>... | --local-check <evidence>] [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]`は、GitHubのPRについてmerge直前に機械で観測できる項目（open・Draftでない、HEAD・baseの一致、`mergeStateStatus`、独立レビューのEvidenceの鎖（`--review-status`に初回から最後の再確認までの`host-session`の`status.json`を順に渡す。各レビューの完了、判定行、前回への連結、最後のレビューでHigh・Mediumが0件）、最後にレビューしたHEADとの一致かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkの全成功、strictなbaseではHEADがbaseを含むこと、未解決thread、記録された「常に許可」の取消しの定型行、closing keywordと関連付けの一覧）をJSONで返す。`--after-merge`はMERGED状態・merge commit・baseがそのcommitを含むこと・merge commitとPRのHEADのtreeの一致を読み戻す。`gh api`のGETとGraphQLのqueryだけを使い、merge・`update-branch`・CIの再実行は行わない。1項目でも成功でなければexit 2で、読めない・未完了・必須checkの未設定で代わりの検証を照合できない場合も失敗とする。`info`（closingの一覧、merge後のtreeの不一致等）と`not-applicable`は失敗に含めない。`BEHIND`やcancelledのcheckには次の手順を`next`に示す。出力はmergeの許可ではない。
+
+**GitHubの必須checkがない場合**
+
+baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredChecks` は `missing` になる。GitHubのcheck runやcommit statusを求める場合は `--require-check <name>` を必要な数だけ付ける。ローカルで検証する場合は次の手順を使う。設定済みの必須checkがある場合は、ローカルの証拠を渡してもGitHubでの全成功が必要になる。
+
+1. マージ先のcommitにある `.agent-skill-chain/light-path.json` の `testCommand` を確認する。例えば `{"enabled":false,"testCommand":["npm","test"]}` と書く。`enabled` は独立レビューを省けるかだけを決める。既存の設定は維持する。宣言がなければ先にbaseで整える。PR側で足しても使えない。
+2. GitHubで確認したPRのHEADとマージ先の先端を手元に用意する。両方とも完全SHAを使う。マージ先の先端は `missing` の案内にも出る。検証は現在の権限でPRのコードを実行するため、信頼できる環境で行う。新しいcheckoutに手元の依存は引き継がれない。必要なら依存の準備を含む命令を宣言する。
+3. 次の1行目がexit 0なら、出力JSONの `evidence` の値を2行目に渡す。2行目の `--base` はbranch名を指定する。レビューや許可の照合に必要な引数も従来どおり付ける。
+
+```text
+asc-v05 local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>
+asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> --review-status <status.json>... --local-check <evidence>
+```
+
+`local-check` はPRのHEADを一時directoryにclean checkoutし、宣言のargvをshellを通さずに実行する（制限30分）。検証の失敗はexit 2、引数・準備の誤りはexit 1。証拠のJSONと同じ場所の `testCommand.log` （標準出力・標準エラー）は名前を変えずに保管し、秘密を含み得るので公開しない。証拠にはHEAD・base・命令・終了値・出力のSHA-256・終了時刻が入り、JSON自身のSHA-256がfile名になる。`merge-check` は両方のhashとGitHub上のHEAD・base・宣言を読み直し、終了値0でHEADと追跡fileが変わらなかった場合だけ成功とする。証拠一式の偽造は検出しない。HEADかbaseが変わったら取り直す。merge後の確認に `--local-check` は付けない。
 
 **その時点の規則を出力に添える**：`merge-check`と`risk-check`は、判定のJSONとは別に、その操作の時点で守る規則の段落を、配布されたreferenceからそのまま読んでstderrに出す（JSONの`rules`に所在を示す。`risk-check`がlightで全結果のJSONを一時directoryのfileへ保存できたときは、標準出力が判定の1行だけで、そのpathが1行目の末尾にある。保存できなかったときは、JSONが2行目に出る）。入口（`skills/asc/SKILL.md`）は命令を名指すだけで、段落の写しを持たない。ただし、mergeの許可を求める時点には出す命令が無いため、段階の表と範囲の段落は入口にも残す。直前の`merge-check`は`skills/asc/references/merge-grant.md`の「許可の段階と範囲」の段階の表・範囲・許可の照合の3段落（約3.3 KB）、`--after-merge`は`skills/asc/references/post-merge.md`の同期と整理の4段落（約4.5 KB）、`risk-check`は`normal`なら`skills/asc/references/review.md`の「独立レビューと提出」の2段落（約1.9 KB）、`light`ならそのうち提出の記録とIssueを閉じるkeywordの1段落（未commitの変更があるときは出さない）。判定の成否によらず（`merge-check`は例外で終わるときも）、JSONより先に出し、JSONは1行で出す（`2>&1 | head`・`| tail`の数十行でも両方が残る）。段落を読めなければ、読めなかった段落の所在を1行で示す。stdoutはJSONなので、`| jq`でも規則は端末に残る（ただし`risk-check`がlightで保存できたときのstdoutは判定の1行だけで、JSONは1行目の末尾のfileを読む。保存できなかったときは、JSONが2行目に出る）。`| grep`で絞るか`2>/dev/null`を付けると消えるため、入口は出力を絞らずに読むよう示す。
 
@@ -496,7 +511,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 
 - 変わるもの：提出の直前に`risk-check`が`light`と判定し、Agentも通常の道へ上げる理由が無いと判断した変更だけ、独立レビューを省いて提出・mergeできる（PRに`ASC path=light`の1行を残す）。判定の条件と、通常の道へ上げる条件は[軽い道](../skills/asc/references/light-path.md)にある。
 - 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
-- 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。merge時には`testCommand`を実行しないため、必須CIにtestを含める。
+- 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
 - 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。是正前に新しいtestがassertで失敗し、是正のcommit後に同じtestが通ったことを、node:test・jest・vitest・pytestで確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。
 - 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。promptや許可リストとして実行時に読む文書（`prompts/*.md`等）があれば、`protectedPaths`に宣言する。
