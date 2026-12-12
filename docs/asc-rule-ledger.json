@@ -38,8 +38,9 @@
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#進め方の原則", "lead": "**許可されていない操作は推定しない**"}]},
         {"id": "approval-only-for", "summary": "新たに承認を求める操作の一覧", "entry": "**新たに承認を求めるのは次に限る**", "mustStayInEntry": true,
           "machine": [
-            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の拒否・確認"},
-            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認"}
+            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で拒否・確認する"},
+            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認（podへのコピー・コマンド実行、helm test、AWSのクエリ開始・停止を含む）"},
+            {"file": "src/edit-context.mjs", "export": "runEditContextHook", "does": "入力の上限超過・JSONの解析失敗・安全判定の例外では確認を求める"}
           ]},
         {"id": "owner-decisions", "summary": "利用者側の判断は協議で確定せず、判断者へ推奨案を添えて聞く", "entry": "**利用者側の判断は協議で確定しない**", "mustStayInEntry": true,
           "reference": ["skills/decision-ownership/SKILL.md"]},
@@ -225,7 +226,7 @@
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "期待HEAD拘束を使ってmergeする。"}],
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
-            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
+            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeで--match-head-commitの欠落・空になり得る変数・実行時のremoteからの再取得を拒否し、--adminを確認にする"}
           ],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["merge-check <owner/repo> <PR> --head"]},

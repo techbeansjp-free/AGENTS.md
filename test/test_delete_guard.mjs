@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 /**
  * #2075: the PreToolUse hook refuses a recursive deletion that is not an explicit path or is a root (deny, with how to
  * rewrite it), asks for one outside the working areas, and passes ordinary deletions and every other command unchanged
- * (the edit-context output byte for byte). Lexical only (no process, no network); an error is no decision (fail-open).
+ * (the edit-context output byte for byte). No process, no network.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -115,6 +115,24 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
  assert.equal(deleteDecision({tool_name:'Bash',cwd:'/elsewhere',tool_input:{command:`rm -rf ${dir}/main/build`}},{...o,projectDir:`${dir}/main`}),null);
 });
 
+test('#2271: check existing symlinks before normalising a recursive deletion, even for a missing leaf',t=>{
+ const dir=tempDir('asc-delete-link-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ // Only the hook reads these paths. No deletion command is executed.
+ fs.symlinkSync('/usr/share',path.join(dir,'link'));
+ fs.symlinkSync('missing',path.join(dir,'dangling'));
+ fs.symlinkSync('loop',path.join(dir,'loop'));
+ fs.mkdirSync(path.join(dir,'work'));fs.symlinkSync('work',path.join(dir,'local'));
+ fs.symlinkSync('.',path.join(dir,'root'));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ for(const c of [`rm -rf "${dir}/link/project-data"`,`find -L "${dir}/link" -delete`,'find link/sub -delete',
+  'find -H link -name "*.log" -delete','rm -r link/../project-data','rm -rf link/*','cd link && rm -rf sub'])
+  assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['rm -rf dangling/data','find -L dangling -delete','rm -rf loop/sub','rm -rf root/.git','find -L root -delete'])
+  assert.equal(at(c)?.decision,'deny',c);
+ for(const c of ['rm -rf local/sub','find -L local -delete','rm -rf missing/sub','rm -rf link'])
+  assert.equal(at(c),null,c);
+});
+
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
 test('hook output: a deny or ask alone as permissionDecision; every other call is the edit-context output byte for byte',t=>{
  const o=state(t);
@@ -132,13 +150,14 @@ test('hook output: a deny or ask alone as permissionDecision; every other call i
  }
  assert.equal(preToolUse(call('npm test','e'),o2),'','no write, no deletion: nothing');
 });
-test('fail-open: a decision that throws is no decision, and the hook still gives the guidance',t=>{
+test('#2271: a decision that throws asks without exposing the error',t=>{
  const o=state(t);
  DECISIONS.push(()=>{throw new Error('boom');});
  try{
   const out=preToolUse({session_id:'f',cwd:REPO,tool_name:'Bash',tool_input:{command:'echo x > src/a.mjs'}},o);
-  assert.match(JSON.parse(out).hookSpecificOutput.additionalContext,/ASCの案内/);
-  assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision,undefined);
+  const h=JSON.parse(out).hookSpecificOutput;
+  assert.equal(h.permissionDecision,'ask');
+  assert.equal(h.permissionDecisionReason,'ASCの安全判定ができなかった。操作を確かめてから許可する');
  }finally{DECISIONS.pop();}
  assert.equal(deleteDecision({tool_name:'Bash',tool_input:{command:42}},options),null);
  assert.equal(deleteDecision(null,options),null);

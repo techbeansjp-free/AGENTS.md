@@ -2,15 +2,14 @@
  * (src/bash-writes.mjs lexing; `&&` chains, wrappers such as env and sudo, sh -c and eval are read): no Git, no network.
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
- * - A value that reads the remote at run time (`$(gh pr view … headRefOid)`) is refused like a missing one; a plain
- *   variable is accepted (an empty one binds nothing, which the reason says). `--disable-auto` is not a merge.
+ * - A value that reads the remote at run time (`$(gh pr view … headRefOid)`) is refused like a missing one. A variable
+ *   must stop the shell if unset or empty (`${HEAD:?}`). `--disable-auto` is not a merge.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
  *   not run; its corrected command gets the sections).
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
- * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the merge route. Errors are the caller's: it
- * fails open (src/edit-context.mjs).
+ * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the merge route.
  * The same reading gives two more moments their rules, as additionalContext only (never a refusal). Without a decision,
  * a PreToolUse hook's context reaches the model with the result of the call, so these serve what follows the call (the
  * PR body, the review's result and a re-launch), not a check before it:
@@ -53,7 +52,13 @@ const liveToken=t=>(t?.subs??[]).some(c=>LIVE.test(c));
 const VAR=/^\$\{?([A-Za-z_]\w*)/;
 const headOf=(value,token,live)=>{
  if(value===undefined||value==='')return 'missing';
- if(token?.expand)return liveToken(token)||live.has(VAR.exec(value)?.[1])?'live':'ok';
+ if(token?.expand){
+  if(liveToken(token)||live.has(VAR.exec(value)?.[1]))return 'live';
+  if(/^\$\{[A-Za-z_]\w*:\?\}$/.test(value))return 'ok';
+  // Keep a single local command substitution (e.g. $(git rev-parse HEAD)), not a variable concatenated with it.
+  const [code]=token.subs??[];
+  return token.subs?.length===1&&(value===`$(${code})`||value==='`'+code+'`')?'ok':'invalid';
+ }
  return FULL_ID.test(value)?'ok':'invalid';
 };
 
@@ -72,7 +77,6 @@ export function mergeCall(cw,tokens,live=new Set()){
  for(let i=1;i<cw.length;i++){
   const eq=/^--match-head-commit=(.*)$/.exec(cw[i]);
   if(cw[i]!=='--match-head-commit'&&!eq){if(VALUE_OPTION.test(cw[i]))i++;continue;}
-  // A plain variable is the Agent's checked HEAD (it cannot be read here; an empty one binds nothing: see the reason).
   head=eq?headOf(eq[1],tokens[i],live):headOf(cw[i+1],tokens[i+1],live);
   if(!eq)i++;
  }
@@ -106,7 +110,7 @@ const DENY_REASON={
  live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`の値を、実行時にremoteから取り直している（\`$(gh …)\`等）。それはmerge時点のPRのHEADで、確認したHEADではないため拘束にならない。\`merge-check\`で照合した完全HEAD（40桁）を直接書くか、確認時に代入した変数を使う。同じ命令の中でremoteから取った値を\`merge-check\`に通した場合も区別しないので、照合済みの完全HEADを直接書く${SECTION_NOTE}。`,
 };
 // Every deny names the empty-variable case: an unset variable gives gh no expected HEAD.
-const VARIABLE_NOTE='変数で渡す場合、別のBash呼出しで代入した変数は空になり得て、空なら拘束されない。`"${HEAD:?}"`のように空で止まる形にする。';
+const VARIABLE_NOTE='変数が空なら拘束されない。完全なSHAを直接書くか、${HEAD:?} の形で渡す。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with

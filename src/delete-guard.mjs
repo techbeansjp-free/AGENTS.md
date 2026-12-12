@@ -4,8 +4,8 @@
  * root (/, home, /tmp, /var/tmp, the OS user temp directory, its contents, the repository root, .git), and asks for one
  * outside the working areas (the repository, the Claude project directory, sub-directories of /tmp, /var/tmp and the user
  * temp directory). The reasons tell the Agent how to go on. It reads the command text lexically (src/bash-writes.mjs;
- * here-document bodies and quoted words of other commands are data) and only stats `.git` upwards from cwd: no process,
- * no network. A command without rm/find/xargs gives null before lexing. Errors are the caller's: it fails open. */
+ * here-document bodies and quoted words of other commands are data), locates `.git` and resolves existing symlinks:
+ * no process, no network. A command without rm/find/xargs gives null before lexing. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,7 +168,25 @@ function expand(w,vars,ctx){
 }
 function matchParen(s,i){let d=0;for(;i<s.length;i++){if(s[i]==='(')d++;else if(s[i]===')'&&--d===0)return i;}return -1;}
 const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
-const absolute=(p,base)=>strip(P.normalize(P.isAbsolute(p)?p:P.join(base,p)));
+// Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
+const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
+function resolvedTarget(raw,follow){
+ const parts=raw.split('/'),leaf=follow?'':parts.pop();
+ let dir='/';
+ for(const part of parts){
+  if(!part||part==='.')continue;
+  if(part==='..'){dir=P.dirname(dir);continue;}
+  // A glob in a parent can select a link. Its matches are not known without expanding the command.
+  if(/[*?[]/.test(part))return null;
+  const next=P.join(dir,part);
+  try{
+   // A missing component can be created later. An existing but unresolvable link is different.
+   const st=fs.lstatSync(next,{throwIfNoEntry:false});
+   dir=st?.isSymbolicLink()?fs.realpathSync.native(next):next;
+  }catch{return null;}
+ }
+ return P.join(dir,leaf);
+}
 
 // Assignments of a simple command (NAME=value words, export/local/declare/readonly/typeset, for NAME in ...).
 function assign(cw,words,vars,ctx){
@@ -217,6 +235,7 @@ function deletion(cw){
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
   if(args.some((a,i)=>/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*')&&globMatches(a.v,args[i+1]?.v??'',['.git'])))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
+  const follow=['-H','-L'].includes(args[i-1]?.v)||args.some(a=>a.v==='-follow');
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
   // comma. -path, -wholename and -regex match whole paths and are not read as selective.
@@ -227,7 +246,7 @@ function deletion(cw){
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra};
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
@@ -336,15 +355,23 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');
    for(const v of r.values){
     if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
-    const abs=absolute(v,base);
+    const raw=absolute(v,base),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
-    // From the root of a repository (or above), a -name test also reaches into .git.
-    if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>abs===r||under(r,abs)))
-     return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
-    const j=judgePath(abs,ctx,{selective})??(r.home?{level:'ask',why:`${abs}は引き継いだ$HOMEの下である`}:null);
-    if(j?.level==='deny')return deny(`対象 ${t.v} は、${j.why}`,j.kind);
+    // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
+    const real=resolvedTarget(raw,del.follow&&!del.extra.includes(t));
+    if(real===null)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
+    let j=null;
+    for(const target of new Set([abs,real])){
+     // From the root of a repository (or above), a -name test also reaches into .git.
+     if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
+      return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
+     const check=judgePath(target,ctx,{selective});
+     if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
+     j??=check;
+    }
+    if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
     if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
    }
   }

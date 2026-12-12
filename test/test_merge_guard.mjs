@@ -1,8 +1,7 @@
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
  * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/merge-grant.md with every other
- * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0, and
- * fail-open.
+ * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,9 +36,9 @@ const LIVE=[
 ];
 const PASS=[
  `gh pr merge 12 --merge --match-head-commit ${H}`,`gh pr merge 12 --merge --match-head-commit=${H}`,
- 'gh pr merge 12 --merge --match-head-commit "$HEAD"','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
+ 'gh pr merge 12 --merge --match-head-commit=${CHECKED_SHA:?}','gh pr merge 12 --merge --match-head-commit "${HEAD:?}"',
  // a variable reassigned from a checked value after a live lookup is the checked value
- `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "$H"`,
+ `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "\${H:?}"`,
  // M2: --disable-auto only turns auto-merge off
  'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
  `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,`gh pr merge 12 --match-head-commit ${'a'.repeat(64)}`,
@@ -56,6 +55,14 @@ test('denies a merge without a full --match-head-commit, through chains, wrapper
  for(const c of ['gh pr merge 12 -t -h','gh pr merge 12 --subject --help --merge'])assert.equal(decide(c)?.decision,'deny',c);
 });
 
+test('#2271: reject an expected HEAD that may expand to an empty value',()=>{
+ for(const arg of [' "$HEAD"',' $HEAD',' ${HEAD}','=$HEAD','="${HEAD}"',' ${HEAD:-}',' ${HEAD?}',' ${HEAD:?}suffix']){
+  const d=decide('gh pr merge 1 --merge --match-head-commit'+arg);
+  assert.equal(d?.decision,'deny',arg);
+  assert.match(d.reason,/完全なSHAを直接書くか、\${HEAD:\?} の形で渡す/);
+ }
+});
+
 test('a bound merge passes; --admin asks; other gh commands and quoted text give nothing',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
  for(const c of NOT_MERGE){assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);}
@@ -69,14 +76,14 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
 });
 
-test('ASC_MERGE_GUARD=0 turns it off; other tools and broken input give nothing',()=>{
+test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{
  for(const v of ['0','off','false','no']){assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:v}),null,v);assert.equal(mergeGuidance(call('gh pr merge 12'),{env:{ASC_MERGE_GUARD:v}}),'',v);}
  assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1'})?.decision,'deny');
  assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{}}),null);
  assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{}}),null);
  assert.equal(mergeDecision(null,{env:{}}),null);
  const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
- assert.equal(toolDecision(broken,{env:{}}),null);
+ assert.equal(toolDecision(broken,{env:{}})?.decision,'ask');
 });
 
 test('the merge sections are whole, under the cap, and given with every merge',()=>{
