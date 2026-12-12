@@ -25,6 +25,9 @@ const TEST_WORD='test|dummy|sample|example|changeme|change_me|placeholder|fake|m
 const TEST_PART=/^(?:test|dummy|sample|example|changeme|placeholder|fake|mock|redacted)$/i;
 const testValue=v=>new RegExp(`^(?:${TEST_WORD})[-_.]?\\d*$`,'i').test(v)||/^[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+$/.test(v)&&v.split(/[-_.]/).every(p=>/^(?:[a-z]+|[A-Z]+|\d+)$/.test(p))&&v.split(/[-_.]/).some(p=>TEST_PART.test(p));
 const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[\w-]+\.)+(?:example|test|invalid|localhost)|(?:[\w-]+\.)*example\.(?:com|net|org))$/i;
+// What follows the host when it stops at '\' or a non-ASCII character: '\' (the client reads the host after it) and a
+// name that goes on (api.example日本.jp) are not local; Japanese text right after the URL (…:6379に繋ぐ) is.
+const localTail=t=>!t||!t.startsWith('\\')&&!t.includes('.');
 // The hosts of a URL's authority (a multi-host string lists several, host:port,host:port): local only when every one is.
 const localHosts=a=>{const hs=a.replace(/,+$/,'').split(',');return hs.every(h=>LOCAL_HOST.test(h.replace(/:\d*$/,'')));};
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
@@ -48,7 +51,7 @@ const PATTERNS=[
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
  ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*))/gi],
+ ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -60,7 +63,7 @@ export function detectSecrets(text){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
    const value=match[1];
-   if(value.length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localHosts(match[2]))){kinds.push(kind);break;}
+   if(value.length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3])&&localHosts(match[2]))){kinds.push(kind);break;}
   }
  }
  return kinds;

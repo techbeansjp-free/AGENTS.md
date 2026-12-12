@@ -21,6 +21,8 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
+// Whether a word is the long option, or a prefix of it as argparse (awscli) accepts: --source-reg, --endpoint=x.
+const abbreviates=(v,opt)=>v.length>2&&v.startsWith('--')&&opt.startsWith(v.split('=')[0]);
 // The service and the operation of an aws command (its words that are not options or option values).
 const awsWords=rest=>{const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}return p;};
 const AWS_ENDPOINT_SERVICE=new Set(['s3','s3api','sqs','sns','dynamodb','lambda','kinesis','firehose','secretsmanager','ssm','kms','logs','events','stepfunctions','apigateway','apigatewayv2','cloudformation','ec2','iam','route53','ses','cloudwatch','ecr','opensearch','rds']);
@@ -55,6 +57,8 @@ export function commandWords(words){
 const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
 export function loopbackEndpoint(v){
  if(typeof v!=='string'||!v||/[$`]/.test(v))return false;
+ // '@' (userinfo) and '\' are read differently by WHATWG URL and by the clients (botocore, urllib3): not excluded.
+ if(/[@\\]/.test(v))return false;
  if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)){try{return LOOPBACK_HOST.test(new URL(v).hostname);}catch{return false;}}
  // host[:port][/path] without a scheme: client-go reads it as https://<value>, so `localhost:6443@prod.example.io` is
  // prod.example.io; read it the same way, and take only host[:port][/path] with no userinfo.
@@ -88,7 +92,7 @@ function loopbackOperation(n,words){
   // and others create IAM, S3 and SNS resources; s3 with --source-region, also abbreviated as argparse allows, reads and deletes the source without it):
   // those, and any service not listed, stay asked (fail-closed).
   const [svc='',op='']=awsWords(rest);
-  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>v.length>2&&v.startsWith('--')&&'--source-region'.startsWith(v.split('=')[0])))&&allLoopback(optionValues(rest,'--endpoint-url'));
+  return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))&&allLoopback(optionValues(rest,'--endpoint-url'));
  }
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));

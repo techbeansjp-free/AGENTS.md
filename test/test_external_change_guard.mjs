@@ -13,7 +13,6 @@ import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
-// An empty Docker config directory: the default context and no chosen builder.
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
 
 const ASK=[
@@ -92,7 +91,7 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
  for(const c of ['aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','aws --endpoint-url=http://127.0.0.1:4566 sqs create-queue --queue-name q',
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c',
   'sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x','kubectl --server https://127.0.0.1:6443 run p --image=x -- sh',
-  'aws --endpoint-url http://localhost:4566 --region us-east-1 dynamodb create-table --table-name t','aws --profile local --endpoint-url http://localhost:4566 lambda delete-function --function-name f','aws --endpoint-url http://localhost:4566 cloudformation create-stack --stack-name s --template-body x','aws --endpoint-url http://localhost:4566 --no-verify-ssl s3 rm s3://b/k'])
+  'aws --endpoint-url http://localhost:4566 --region us-east-1 dynamodb create-table --table-name t','aws --profile local --endpoint-url http://localhost:4566 lambda delete-function --function-name f','aws --endpoint-url http://localhost:4566 cloudformation create-stack --stack-name s --template-body x','aws --endpoint-url http://localhost:4566 --no-verify-ssl s3 rm s3://b/k','aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --endpoint-url=http://127.0.0.1:4566'])
   assert.equal(decide(c),null,c);
  for(const c of ['kubectl --context kind-kind apply -f x','docker push app:dev','docker push localhost:dev','docker push localhost.evil.io/app','docker push registry.example.com:5000/app',
   'docker buildx build -t localhost:5000/x -t ghcr.io/o/x --push .','aws --endpoint-url https://s3.example.com s3 rm s3://b/k','aws --endpoint-url $EP s3 rm s3://b/k','aws --endpoint-url http://localhost@evil.io s3 rm s3://b/k',
@@ -117,6 +116,9 @@ test('#2186 R5: an explicit loopback endpoint is not asked; context names, tags,
   // Recheck M1': other awscli customizations and services not listed stay asked.
   'aws --endpoint-url http://localhost:4566 deploy register --instance-name i --region us-east-1','aws --endpoint-url http://localhost:4566 configservice subscribe --s3-bucket b --sns-topic t --iam-role r',
   'aws --endpoint-url http://localhost:4566 emr create-default-roles','aws --endpoint-url http://localhost:4566 s3 mv s3://a/k s3://b/k --source-region us-east-1','aws --endpoint-url http://localhost:4566 s3 sync s3://a s3://b --source-region=us-east-1','aws --endpoint-url http://localhost:4566 s3 mv s3://a/k s3://b/k --source-reg us-east-1','aws --endpoint-url http://localhost:4566 s3 cp s3://a/k s3://b/k --source=us-east-1',
+  // Final review M1: an abbreviated --endpoint-url overrides; M2: '\\' and '@' are read differently by the client.
+  'aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --endpoint https://s3.us-east-1.amazonaws.com','aws --endpoint-url http://localhost:4566 sqs delete-queue --queue-url q --endpoint-u=https://sqs.us-east-1.amazonaws.com',
+  'aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --e https://x.example.io',"aws --endpoint-url 'http://localhost\\@sqs.us-east-1.amazonaws.com' sqs delete-queue --queue-url q",'aws --endpoint-url http://u@localhost:4566 s3 rm s3://b/k',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c)?.decision,'ask',c);

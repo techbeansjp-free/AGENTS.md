@@ -90,7 +90,9 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   ['password=Kq7vZ2Lm-test-9xW4','パスワード等の代入'],["client_secret: 'Xk9q2Lm8Rw_mock_Zp4Tq7'",'パスワード等の代入'],['token=test1Xk9qLm2Rw7Zp4','パスワード等の代入'],['api_key=build_test_4eC39HqLyjWDarjt','パスワード等の代入'],
   [`postgres://app:${pass}@test:5432/db`,'URL内の認証情報'],[`https://admin:${pass}@invalid/`,'URL内の認証情報'],[`REDIS=redis://u:x@localhost,https://admin:${pass}@db.corp.internal/`,'URL内の認証情報'],
   // A multi-host string sends the credentials to every host: local only when all are (recheck M7).
-  [`mongodb://admin:${pass}@localhost:27017,db2.prod.corp:27017/app`,'URL内の認証情報'],[`postgresql://app:${pass}@127.0.0.1:5432,db.corp.internal:5432/db`,'URL内の認証情報']];
+  [`mongodb://admin:${pass}@localhost:27017,db2.prod.corp:27017/app`,'URL内の認証情報'],[`postgresql://app:${pass}@127.0.0.1:5432,db.corp.internal:5432/db`,'URL内の認証情報'],
+  // Final review M2 and L2: '\\' and a name that goes on past a non-ASCII character.
+  [`https://u:${pass}@localhost\\@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報']];
  assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
  assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
  // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
