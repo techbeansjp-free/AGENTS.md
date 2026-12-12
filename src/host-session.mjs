@@ -12,7 +12,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
-import {resolveDeclaredCommand} from './probe.mjs';
+import {hasTestCommand} from './probe.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
@@ -689,12 +689,12 @@ function withAuthorizationRemediation(state){
  try{const note=authorizationRemediation(state);if(note)state.authorizationRemediation=note;}catch{/* a note only */}
 }
 // #2268: probe needs the worktree root, even when the review targets a subdirectory. Check only the
-// declaration at the reviewed commit. Whether the runner can use it is for probe to record.
+// declaration at the reviewed commit. Probe records whether the script and runner are usable.
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
  if(review?.kind!=='initial'||review.round!==0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
-  const readJson=file=>JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:${file}`]));
-  if(!resolveDeclaredCommand(readJson('.agent-skill-chain/light-path.json'),()=>readJson('package.json')).argv)return null;
+  const config=JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`]));
+  if(!hasTestCommand(config))return null;
   return gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
  }catch{return null;} // Missing or unreadable configuration must not suppress the re-check command.
 }

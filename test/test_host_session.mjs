@@ -1392,10 +1392,13 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  const f=recheckFixture(t),file='.agent-skill-chain/light-path.json',targetDirectory=path.join(f.target,'.agent-skill-chain');
  fs.mkdirSync(targetDirectory);
  const declared=JSON.stringify({enabled:false,testCommand:['npm','test']});
- const missingScript=f.commit(file,declared),withCommand=f.commit('package.json','{"scripts":{"test":"node --test"}}');
+ const missingScript=f.commit(file,declared);
+ const compoundScript=f.commit('package.json','{"scripts":{"test":"npm run lint && jest"}}');
+ const plainScript=f.commit('package.json','{"scripts":{"test":"node --test"}}');
  const malformed=f.commit(file,'{"testCommand":'),nonString=f.commit(file,'{"testCommand":["node",42]}');
+ const emptyArg=f.commit(file,'{"testCommand":["node",""]}');
  const empty=f.commit(file,'{"testCommand":[]}'),withoutCommand=f.commit(file,'{"enabled":true}');
- const state={targetDirectory,targetHead:withCommand,review:{kind:'initial',round:0}};
+ const state={targetDirectory,targetHead:plainScript,review:{kind:'initial',round:0}};
  const medium={high:0,medium:1,low:0};
  assert.equal(probeWorktree(state,medium),f.target,'probe runs from the root even for a review of a subdirectory');
  assert.equal(probeWorktree({...state,review:{kind:'remediation',round:1}},medium),null);
@@ -1404,8 +1407,12 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
   assert.equal(remediationNote({...state,resultText:`ASC-REVIEW high=0 medium=0 low=${low}`}),null);
  }
  fs.writeFileSync(path.join(f.target,file),declared);
- for(const targetHead of [missingScript,malformed,nonString,empty,withoutCommand,f.head]){
-  const note=remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText:'ASC-REVIEW high=0 medium=1 low=0'});
+ const noteAt=targetHead=>remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText:'ASC-REVIEW high=0 medium=1 low=0'});
+ for(const targetHead of [missingScript,compoundScript,plainScript]){
+  assert.match(noteAt(targetHead),/probe pre .*probe post .*--previous-review/);
+ }
+ for(const targetHead of [malformed,nonString,emptyArg,empty,withoutCommand,f.head]){
+  const note=noteAt(targetHead);
   assert(note.includes('--previous-review')&&!note.includes('probe '),note);
  }
 });

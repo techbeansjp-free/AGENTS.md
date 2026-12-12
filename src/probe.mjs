@@ -28,24 +28,26 @@ function git(cwd,args){
 }
 function must(cwd,args){const r=git(cwd,args);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
 
-/** The declared test command at a commit: {argv, source, configSha256} or {reason} (not declared, or not usable). */
-export function declaredCommand(worktree,commit='HEAD'){
- return resolveDeclaredCommand(localConfig(worktree,commit),()=>JSON.parse(must(worktree,['show',`${commit}:package.json`])));
+/** Only the declaration is needed for host-session guidance. Probe checks the script and runner. */
+export function hasTestCommand(cfg){
+ const argv=cfg?.testCommand;
+ return Array.isArray(argv)&&argv.length>0&&argv.every(s=>typeof s==='string'&&s.length>0);
 }
 
-/** Share declaration and script validation with host-session, which reads blobs with its own isolated Git settings. */
-export function resolveDeclaredCommand(cfg,readPackage){
+/** The declared test command at a commit: {argv, source, configSha256} or {reason} (not declared, or not usable). */
+export function declaredCommand(worktree,commit='HEAD'){
+ const cfg=localConfig(worktree,commit);
  if(cfg?.invalid)return {reason:'.agent-skill-chain/light-path.json cannot be read at HEAD'};
- const argv=cfg?.testCommand;
- if(!(Array.isArray(argv)&&argv.length&&argv.every(s=>typeof s==='string'&&s)))return {reason:'no testCommand is declared (.agent-skill-chain/light-path.json testCommand, an argv array)'};
+ if(!hasTestCommand(cfg))return {reason:'no testCommand is declared (.agent-skill-chain/light-path.json testCommand, an argv array)'};
+ const argv=cfg.testCommand;
  const configSha256=sha256(JSON.stringify(argv)),tool=path.basename(argv[0]);
  // npm test / npm run <script> (pnpm, yarn alike): the script's own command, when it is one plain command.
  if(['npm','pnpm','yarn'].includes(tool)){
   const rest=argv.slice(1),name=rest.length===1&&rest[0]==='test'?'test':rest.length===2&&['run','run-script'].includes(rest[0])?rest[1]:null;
   if(!name)return {reason:`the declared testCommand ${JSON.stringify(argv)} is not "${tool} test" or "${tool} run <script>"`};
-  let script;
-  try{script=readPackage().scripts?.[name];}catch{script=undefined;}
-  if(typeof script!=='string')return {reason:`package.json at HEAD has no scripts.${name}`};
+  const pkg=git(worktree,['show',`${commit}:package.json`]);let script;
+  try{script=JSON.parse(pkg.out).scripts?.[name];}catch{script=undefined;}
+  if(!pkg.ok||typeof script!=='string')return {reason:`package.json at HEAD has no scripts.${name}`};
   // Plain words only: no quotes, variables, globs the shell would expand differently, or operators.
   const words=script.trim().split(/\s+/);
   if(!/^[\w@%+=:,./*-]+(?: [\w@%+=:,./*-]+)*$/.test(script.trim().replace(/\s+/g,' '))||words[0].includes('='))return {reason:`scripts.${name} is not one plain command (${JSON.stringify(script).slice(0,120)})`};
