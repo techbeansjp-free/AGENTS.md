@@ -768,10 +768,11 @@ function localFixture(t,exit=0){
  const testCommand=[process.execPath,'-e',`
   const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
   if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
+  fs.writeFileSync('untracked','build output');
   console.log(git('rev-parse','HEAD'));console.error('checked');process.exitCode=${exit};`];
  const config={enabled:false,testCommand},baseSha=revision(config,'base'),head=revision({testCommand:[process.execPath,'-e','process.exit(99)']},'PR');
  fs.writeFileSync(path.join(root,'value'),'dirty');fs.writeFileSync(path.join(root,'untracked'),'local');
- const execute=(base=baseSha)=>spawnSync(process.execPath,[cli,'local-check',root,'--head',head,'--base',base],{encoding:'utf8',env:{...process.env,TMPDIR:root,TEMP:root,TMP:root}});
+ const execute=(base=baseSha,nodeArgs=[])=>spawnSync(process.execPath,[...nodeArgs,cli,'local-check',root,'--head',head,'--base',base],{encoding:'utf8',env:{...process.env,TMPDIR:root,TEMP:root,TMP:root}});
  const p=execute();assert.equal(p.status,exit?2:0,p.stderr+p.stdout);
  const result=JSON.parse(p.stdout),w=world();
  w.pr.headRefOid=head;w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:baseSha}};
@@ -811,7 +812,7 @@ test('local-check executes only the base argv on a clean PR HEAD and merge-check
 });
 
 test('local evidence rejects another HEAD, stale base, different or missing argv and unreadable GitHub settings',t=>{
- const {w,check,head,baseSha,execute,revision}=localFixture(t);
+ const {root,w,check,head,baseSha,execute,revision}=localFixture(t);
  const reject=(pattern,opts)=>{
   const r=check(opts),item=r.items.find(i=>i.name==='requiredChecks');
   assert.equal(r.passed,false);assert.notEqual(item.status,'pass');assert.match(item.detail,pattern);
@@ -823,9 +824,12 @@ test('local evidence rejects another HEAD, stale base, different or missing argv
  w.branch.commit.sha=MAIN;w.configRef=MAIN;reject(/base has changed/);
  w.branch.commit.sha=baseSha;w.configRef=baseSha;
  w.lightConfig={testCommand:['npm','test']};reject(/command differs/);
+ const roots=()=>fs.readdirSync(root).filter(name=>name.startsWith('asc-local-check-'));
+ const before=roots();
  for(const cfg of [undefined,{}, {testCommand:'npm test'},{testCommand:[]}]){
   w.lightConfig=cfg;reject(/testCommand/);
   const p=execute(revision(cfg,'base'));assert.equal(p.status,1);assert.match(p.stderr,/testCommand/);
+  assert.deepEqual(roots(),before);
  }
  w.lightConfigError='HTTP 502';reject(/502/);
  w.fail=a=>a[1].includes('/rules/');reject(/502/);
@@ -837,9 +841,42 @@ test('a real non-zero exit is recorded but never counts as a successful local ch
  const r=check();assert.equal(r.passed,false);assert.match(r.items.find(i=>i.name==='requiredChecks').detail,/exit 9/);
 });
 
+test('local-check and merge-check reject tracked edits, a moved HEAD, timeout and missing executable',t=>{
+ const {root,w,check,execute,revision,baseSha}=localFixture(t);
+ // Shorten only testCommand's timeout in the CLI process, keeping the real spawn and Git calls.
+ const preload=path.join(root,'timeout.cjs');
+ fs.writeFileSync(preload,`
+  const cp=require('node:child_process'),spawn=cp.spawnSync;
+  cp.spawnSync=(file,args,opts)=>spawn(file,args,file===process.execPath?{...opts,timeout:100}:opts);
+  require('node:module').syncBuiltinESMExports();`);
+ for(const [testCommand,expected,nodeArgs] of [
+  [[process.execPath,'-e',"require('node:fs').writeFileSync('value','changed')"],{exitCode:0,unchanged:false}],
+  [['git','checkout','--quiet','--detach',baseSha],{exitCode:0,unchanged:false}],
+  [[process.execPath,'-e','setTimeout(()=>{},5000)'],{error:'ETIMEDOUT'},['--require',preload]],
+  [[path.join(root,'missing-command')],{error:'ENOENT'}]
+ ]){
+  w.lightConfig={testCommand};
+  w.configRef=w.branch.commit.sha=revision(w.lightConfig,'base');
+  const p=execute(w.configRef,nodeArgs);assert.equal(p.status,2,p.stderr+p.stdout);
+  const result=JSON.parse(p.stdout);assert.equal(result.passed,false);
+  for(const [key,value] of Object.entries(expected))assert.equal(result[key],value,p.stdout);
+  if(expected.error==='ETIMEDOUT'&&process.platform!=='win32')assert.equal(result.signal,'SIGTERM');
+  const r=check({localCheck:result.evidence});
+  assert.equal(r.passed,false);assert.equal(status(r,'requiredChecks'),'fail');
+  assert.match(r.items.find(i=>i.name==='requiredChecks').detail,/local-check failed/);
+ }
+});
+
 test('changing either the local evidence or its output after recording fails closed',t=>{
  const {result,check}=localFixture(t);
  const original=fs.readFileSync(result.evidence);
+ // Exercise each guard separately: actual spawn failures also have a non-zero or null exit code.
+ for(const failure of [{signal:'SIGTERM'},{error:'ENOENT'}]){
+  const bytes=JSON.stringify({...JSON.parse(original),...failure})+'\n';
+  const localCheck=path.join(path.dirname(result.evidence),sha256(bytes)+'.json');
+  fs.writeFileSync(localCheck,bytes);
+  assert.equal(status(check({localCheck}),'requiredChecks'),'fail');
+ }
  fs.appendFileSync(result.evidence,' ');
  assert.match(check().items.find(i=>i.name==='requiredChecks').detail,/evidence hash mismatch/);
  fs.writeFileSync(result.evidence,original);fs.appendFileSync(result.log,'changed');

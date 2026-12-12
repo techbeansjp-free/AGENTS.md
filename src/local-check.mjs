@@ -48,10 +48,11 @@ function outputHash(file){
 
 export function localCheck(worktree,{head,base}){
  if(!SHA.test(head)||!SHA.test(base))throw Error('--head and --base must be full 40-character commit SHAs');
- const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'asc-local-check-')));
+ const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-local-check-'));
  const dir=path.join(root,'checkout'),log=path.join(root,LOG);
- fs.mkdirSync(dir);
+ let recorded=false;
  try{
+  fs.mkdirSync(dir);
   checkout(worktree,dir,head);
   if(git(dir,'cat-file','-t',base)!=='commit'||!/^100(?:644|755) blob /.test(git(dir,'ls-tree',base,'--',CONFIG_FILE)))
    throw Error(`No regular ${CONFIG_FILE} at base ${base}; declare testCommand there`);
@@ -67,8 +68,9 @@ export function localCheck(worktree,{head,base}){
    outputSha256:outputHash(log),finishedAt:new Date().toISOString()};
   const bytes=JSON.stringify(record)+'\n',evidence=path.join(root,`${sha256(bytes)}.json`);
   fs.writeFileSync(evidence,bytes,{flag:'wx',mode:0o600});
+  recorded=true;
   return {...record,passed:successful(record),evidence,log};
- }finally{fs.rmSync(dir,{recursive:true,force:true});}
+ }finally{fs.rmSync(recorded?dir:root,{recursive:true,force:true});}
 }
 
 function successful(r){return r.exitCode===0&&r.signal===null&&r.error===null&&r.unchanged===true;}
