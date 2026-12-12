@@ -251,11 +251,18 @@ function assign(cw,words,vars,ctx){
  else if(cw[0].v==='read'||cw[0].v==='mapfile'||cw[0].v==='readarray'){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*$/.test(w.v))vars.set(w.v,{unknown:`入力から読んだ変数 $${w.v} を使う`});}
 }
 // The command words after assignments, wrappers and keywords (sudo, env, timeout N, if, do, ...).
-function commandWords(words){
+function commandWords(words,links){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
   const w=words[k];if(!w)return [];
+  // The lexer also marks [[ ... ]] and (( ... )) as expansions, but their command is known.
+  const unknown=w.expand&&!w.v.startsWith('[[')&&!w.v.startsWith('((');
+  if(links&&(unknown||/^(?:for|while|until|select|function)$/.test(w.v))){
+   links.unordered=true;
+   // Without (), the first command in "function name { ...; }" shares the header's words.
+   if(w.v==='function'&&words[k+2]?.v==='{'){k+=2;continue;}
+  }
   if(!WRAPPERS.has(w.v))return words.slice(k);
   const arg=OPTION_ARG[w.v];k++;
   while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||w.v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
@@ -307,11 +314,16 @@ function deletion(cw){
 // The simple commands of the tokens as in simpleCommands (src/bash-writes.mjs), with '(' and ')' kept as scope marks so
 // that a cd inside a subshell does not move the paths after it.
 const SEP=new Set(['&&','||',';;','|&','|',';','&','\n']);
-function commands(tokens){
+function commands(tokens,links){
  const out=[];let cur={words:[],redirs:[]};
  const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
  for(let k=0;k<tokens.length;k++){
   const t=tokens[k];
+  if(links&&t.t==='op'){
+   // A background job or a function body can run later. An empty array assignment also contains ().
+   const emptyParens=t.v==='('&&tokens[k+1]?.t==='op'&&tokens[k+1].v===')';
+   if(t.v==='&'||emptyParens&&!/^[A-Za-z_]\w*\+?=$/.test(tokens[k-1]?.v))links.unordered=true;
+  }
   if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
   if(t.t==='op'&&SEP.has(t.v)){push();continue;}
   if(t.t==='redir'){
@@ -359,7 +371,7 @@ function nestedCode(cmd,cw,depth){
  return inner;
 }
 
-// Link options apply to the whole command. Other copies/moves matter only for a later deletion.
+// Link options apply to the whole command. Other copies/moves matter only where paths overlap.
 function copyOperands(cw){
  const cp=name(cw[0])==='cp';
  const files=[];let dest,end=false;
@@ -426,10 +438,10 @@ function recordCopy(cw,base,ctx,links){
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
- for(const cmd of commands(lex(command))){
+ for(const cmd of commands(lex(command),links)){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const cw=commandWords(cmd.words);
+  const cw=commandWords(cmd.words,links);
   for(const code of nestedCode(cmd,cw,depth)){
    const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
@@ -455,7 +467,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
-  links.deletion=true;
+  links.targets??=new Set();
   // -H follows only the starting point. -L and -follow can leave it via any descendant.
   if(del.traverse)ask??={decision:'ask',reason:'ASCの削除の確認：findの-L・-followは始点の下のsymlinkも辿るため、削除範囲を利用者が確かめる（確かめられない実行では行わない）。'};
   for(const t of [...del.targets,...(del.extra??[])]){
@@ -479,6 +491,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
      const check=judgePath(target,ctx,{selective});
      if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
      j??=check;
+     links.targets.add(target);
      if(!j&&affected(target,links.moves))j={level:'ask',why:'先行するcp・mvで対象かその親にリンクが置かれる可能性がある'};
     }
     if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
@@ -486,7 +499,11 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    }
   }
  }
- if(links.deletion&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
+ if(links.targets&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
+ // Recheck across nested code once all destinations are known, including later loop iterations.
+ if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
+  if(affected(target,links.moves))return {decision:'ask',reason:`ASCの削除の確認：同じcommandのcp・mvで削除前に ${target} かその親にリンクが置かれる可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`};
+ }
  return ask;
 }
 function deny(why,kind){

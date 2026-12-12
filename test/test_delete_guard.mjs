@@ -200,6 +200,17 @@ test('#2271: explicit links always ask, ordinary copies and moves must precede a
  assert.equal(at('ln -s ~ l && rm -rf ./build && rm -rf /')?.decision,'deny');
 });
 
+test('#2271: a loop or function can delete through a link moved later in the command text',t=>{
+ const dir=tempDir('asc-delete-order-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.symlinkSync(HOME,path.join(dir,'other'));
+ fs.mkdirSync(path.join(dir,'build'));
+ for(const c of ['while :; do rm -rf l/data; mv other l; break; done','f(){ rm -rf l/data; }; mv other l; f','mv other l; rm -rf l/data'])
+  assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['rm -rf dist && cp -r public dist','mv build build.old && rm -rf build.old','rm -rf ./build'])
+  assert.equal(at(c),null,c);
+});
+
 test('#2271: an existing directory or local symlink can be replaced before deletion',t=>{
  const dir=tempDir('asc-delete-replace-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
