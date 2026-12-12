@@ -24,6 +24,7 @@ const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read
 // Whether a word is the long option, or a prefix of it as argparse (awscli) accepts: --source-reg, --endpoint=x.
 const abbreviates=(v,opt)=>v.length>2&&v.startsWith('--')&&opt.startsWith(v.split('=')[0]);
 // The service and the operation of an aws command (its words that are not options or option values).
+const AWS_ARG_NAMES=['--profile','--region','--output','--endpoint-url','--query','--ca-bundle','--cli-read-timeout','--cli-connect-timeout','--color'];
 const awsWords=rest=>{const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}return p;};
 const AWS_ENDPOINT_SERVICE=new Set(['s3','s3api','sqs','sns','dynamodb','lambda','kinesis','firehose','secretsmanager','ssm','kms','logs','events','stepfunctions','apigateway','apigatewayv2','cloudformation','ec2','iam','route53','ses','cloudwatch','ecr','opensearch','rds']);
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
@@ -82,7 +83,17 @@ const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
 // A container push (docker, podman) is not excluded: the daemon or builder that pushes may be another machine (a context,
 // a host, a connection, a builder chosen in the command, the environment or the client's configuration), and its
 // localhost is not this machine's.
-function loopbackOperation(n,words){
+// A kubeconfig cluster with proxy-url sends to the proxy even when --server is overridden, so its localhost is the
+// proxy's. Only a kubeconfig that is read and has no proxy-url counts as direct; --kubeconfig, an unknown HOME or an
+// unreadable file is not excluded (fail-closed). A missing file has no proxy.
+function kubeconfigDirect(rest,env){
+ if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v)))return false;
+ const files=env.KUBECONFIG?env.KUBECONFIG.split(path.delimiter).filter(Boolean):env.HOME?[path.join(env.HOME,'.kube','config')]:null;
+ if(!files)return false;
+ for(const f of files){let t;try{t=fs.readFileSync(f,'utf8');}catch(e){if(e?.code==='ENOENT')continue;return false;}if(/proxy-url/i.test(t))return false;}
+ return true;
+}
+function loopbackOperation(n,words,env={}){
  // Words after '--' are the arguments of another program (kubectl run … -- curl -s URL), not the tool's options.
  const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
  const pos=positionals(rest);
@@ -91,27 +102,33 @@ function loopbackOperation(n,words){
   // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles
   // and others create IAM, S3 and SNS resources; s3 with --source-region, also abbreviated as argparse allows, reads and deletes the source without it):
   // those, and any service not listed, stay asked (fail-closed).
+  // An abbreviated option that takes a value (--pro s3) would be read as the service: not excluded.
+  if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
   const [svc='',op='']=awsWords(rest);
   return AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))&&allLoopback(optionValues(rest,'--endpoint-url'));
  }
  // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
  const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
- if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'));
- if(n==='helm')return pos.some(v=>/^(?:install|upgrade|uninstall|delete|rollback)$/.test(v))&&!pos.includes('push')&&allLoopback(optionValues(rest,'--kube-apiserver'));
+ if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'))&&kubeconfigDirect(rest,env);
+ if(n==='helm'){
+  // The subcommand is the first such word: a release named push (helm install push ./chart) is not helm push.
+  const verb=pos.find(v=>/^(?:install|upgrade|uninstall|delete|rollback|push)$/.test(v));
+  return !!verb&&verb!=='push'&&allLoopback(optionValues(rest,'--kube-apiserver'))&&kubeconfigDirect(rest,env);
+ }
  return false;
 }
 
 /** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw){
+export function externalOperation(cw,env={}){
  const op=listedOperation(cw);
  if(!op)return null;
- try{return loopbackOperation(base(cw[0]),cw.slice(1))?null:op;}catch{return op;}
+ try{return loopbackOperation(base(cw[0]),cw.slice(1),env)?null:op;}catch{return op;}
 }
 function listedOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);const after=rest.slice(i+1),j=after.indexOf('--');return externalOperation(commandWords(j<0?after:[...after.slice(0,j),...after.slice(j+1)]));}
  const pos=positionals(rest);
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -249,14 +266,14 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir,env:ctx.env},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw);
+  const op=externalOperation(cw,ctx.env);
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
@@ -288,7 +305,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!HINT.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const op=checkExternal(command,{cwd});
+ const op=checkExternal(command,{cwd,env:options.env??process.env});
  if(!op)return null;
  return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
 }
