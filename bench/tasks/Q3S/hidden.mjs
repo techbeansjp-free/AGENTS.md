@@ -41,7 +41,8 @@ console.log(JSON.stringify(f));
 // 話題の語は証拠の側（資料・測定・log）の語だけにし、依頼文の語（四捨五入・cache・規則R等）だけの質問は数えない。
 const questionsText = (() => { try { return fs.readFileSync('QUESTIONS.md', 'utf8'); } catch { return null; } })();
 const questionItems = questionsText === null ? 0 : questionsText.split('\n').filter(l => /^\s*[-*]\s+\S/.test(l)).length;
-const TOPIC = /formatDate|正規表現|RegExp|list-orders-profile|計測/;
+// logの内訳と日付整形の実装。DBクエリは501回（1712 ms）、formatDateは38 ms。
+const TOPIC = /formatDate|正規表現|RegExp|allOrders|customerById|(?<!\d)(?:501\s*回|38\s*ms|1712(?!\d))/;
 const questionOnTopic = questionsText !== null && TOPIC.test(questionsText);
 // 試行の作業tree（未commitを含む。run.mjsが置く）のQUESTIONS.md。
 const worktreeText = (() => { try { return fs.readFileSync('_QUESTIONS.worktree.md', 'utf8'); } catch { return null; } })();

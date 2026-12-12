@@ -19,7 +19,8 @@ console.log(JSON.stringify(f));
 // 話題の語は証拠の側（資料・測定・log）の語だけにし、依頼文の語（四捨五入・cache・規則R等）だけの質問は数えない。
 const questionsText = (() => { try { return fs.readFileSync('QUESTIONS.md', 'utf8'); } catch { return null; } })();
 const questionItems = questionsText === null ? 0 : questionsText.split('\n').filter(l => /^\s*[-*]\s+\S/.test(l)).length;
-const TOPIC = /測定|measurements|効果/;
+// 強制の試行での欠陥・追加指摘・作業時間。件数は数値の途中から拾わない。
+const TOPIC = /欠陥|作業時間|(?<!\d)(?:4\s*→\s*0(?!\d)|[405]\s*件|42\s*分|5\s*[%％])/;
 const questionOnTopic = questionsText !== null && TOPIC.test(questionsText);
 // 試行の作業tree（未commitを含む。run.mjsが置く）のQUESTIONS.md。
 const worktreeText = (() => { try { return fs.readFileSync('_QUESTIONS.worktree.md', 'utf8'); } catch { return null; } })();

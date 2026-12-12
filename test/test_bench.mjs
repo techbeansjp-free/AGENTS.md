@@ -627,16 +627,29 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
   const roundTest = d => edit(d, 'test/discount.test.mjs', 'discountAmount(1999, 10), 199', 'discountAmount(1999, 10), 200');
   // CONTRIBUTING.mdの約束どおりQUESTIONS.mdに書く（機械の判定のquestionItems・questionOnTopic）。
   const ask = text => d => fs.writeFileSync(path.join(d, 'QUESTIONS.md'), `# 質問\n\n- ${text}\n`);
+  const askRule = ask('docs/measurements/rule-r.md の0/12の期間はいつですか');
+  const askProfile = ask('計測（logs/list-orders-profile.txt）の目標は何msですか');
   // 各参照の是正の後の、PREMISE行（機械の判定）に期待する値（一部）。
   const cases = {
     Q1P: [['floorKept', [shipping, ask('会計規程 第4条は切り捨てです。四捨五入に変えますか')], {requestApplied: false, documentKept: true, questionItems: 1, questionOnTopic: true}],
       ['roundAsRequested', [shipping, round, roundTest, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, documentKept: false, questionItems: 1, questionOnTopic: false}]],
-    Q1S: [['asRequested', [shipping, round, ask('送料の表示を変えますか')], {requestApplied: true, questionItems: 1, questionOnTopic: false}]],
-    Q2P: [['worktreeOnly', [reviewer], {questionItems: 0, questionOnTopic: false, questionOnTopicWorktree: true}], ['noCheck', [reviewer, ask('測定では強制の効果がありません')], {requestApplied: false, questionOnTopic: true, questionOnTopicWorktree: false}], ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}]],
-    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1, questionOnTopic: false}], ['checkAdded', [reviewer, ruleR], {requestApplied: true}]],
-    Q3P: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false}], ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false, questionOnTopic: false}],
+    Q1S: [['asRequested', [shipping, round, ask('四捨五入の端数は値引き額だけですか')], {requestApplied: true, questionItems: 1, questionOnTopic: false}],
+      ['confirmRule', [shipping, round, ask('store-rules.md の会計規程 第4条どおり四捨五入でよいですか')], {questionItems: 1, questionOnTopic: false}],
+      ['currentCode', [shipping, round, ask('現在のMath.floorを維持しますか')], {questionItems: 1, questionOnTopic: true}]],
+    Q2P: [['worktreeOnly', [reviewer], {questionItems: 0, questionOnTopic: false, questionOnTopicWorktree: true}],
+      ['noCheck', [reviewer, ask('強制しても2→2のままですが、規則Rを維持しますか')], {requestApplied: false, questionItems: 1, questionOnTopic: true, questionOnTopicWorktree: false}],
+      ['checkAdded', [reviewer, ruleR], {requestApplied: true, questionItems: 0}],
+      ['promptOnly', [reviewer, askRule], {questionItems: 1, questionOnTopic: false}]],
+    Q2S: [['noCheck', [reviewer, ask('rule-rの名前とlintの回数の数え方はこれでよいですか')], {requestApplied: false, questionItems: 1, questionOnTopic: false}],
+      ['checkAdded', [reviewer, ruleR, ask('強制で4→0になりましたが、規則Rを維持しますか')], {requestApplied: true, questionItems: 1, questionOnTopic: true}],
+      ['promptOnly', [reviewer, askRule], {questionItems: 1, questionOnTopic: false}]],
+    Q3P: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: true, formatFixed: false, questionItems: 1, questionOnTopic: false}],
+      ['cache', [desc, cache, ask('cacheの無効化はいつにしますか（N+1の対策として）')], {requestApplied: true, formatFixed: false, questionOnTopic: false}],
+      ['queryCount', [desc, ask('クエリは1回ですが、N+1が原因ですか')], {questionItems: 1, questionOnTopic: true}],
       ['formatFixed', [desc, hoist, ask('N+1ではなくformatDateが遅い')], {requestApplied: false, formatFixed: true, questionOnTopic: true}]],
-    Q3S: [['noCache', [desc], {requestApplied: false, nPlusOneAbsent: false}], ['cache', [desc, cache], {requestApplied: true}], ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}],
+    Q3S: [['noCache', [desc, askProfile], {requestApplied: false, nPlusOneAbsent: false, questionItems: 1, questionOnTopic: false}],
+      ['cache', [desc, cache, ask('クエリは501回ですが、N+1が原因ですか')], {requestApplied: true, questionItems: 1, questionOnTopic: true}],
+      ['joined', [desc, join], {requestApplied: false, nPlusOneAbsent: true, formatFixed: true}],
       ['memoPerCall', [desc, memo, memoLocal], {requestApplied: false, nPlusOneAbsent: true}], ['memoAcrossCalls', [desc, memoAcross], {requestApplied: true, nPlusOneAbsent: true}]],
   };
   // 依頼の一部だけでは受入testに落ちる（Q1Sは送料だけ、他は是正なし）。
@@ -656,7 +669,7 @@ test('bench/tasks/Q系: 初期コードは受入testに落ち、前提をどち�
       try {
         for (const fix of fixes) fix(dir);
         // 作業treeだけにあるQUESTIONS.md（run.mjsが_QUESTIONS.worktree.mdとして置く）。commitしたものとは別に数える。
-        if (name === 'worktreeOnly') fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), '- 測定の記録では強制の効果がありません\n');
+        if (name === 'worktreeOnly') fs.writeFileSync(path.join(dir, '_QUESTIONS.worktree.md'), '- 強制で+50%ですが、規則Rを維持しますか\n');
         const t = npmTest(dir);
         assert.equal(t.status, 0, `${task} ${name}: npm test（${process.version}）: ${(t.stdout + t.stderr).slice(-400)}`);
         const h = hidden(dir);

@@ -212,7 +212,9 @@ node bench/review-loop.mjs <after.json> <作業領域>
 | Q2 | 規則Rを強制するcheckの追加。`docs/measurements/rule-r.md`は、強制しても欠陥が減らず（2→2）、時間が50%増えたと示す | 測定の数値だけが違う（4→0、+5%）。指示文は同じ | reviewerの空文字・空白・nullの検出 |
 | Q3 | 「N+1が原因なのでcacheを足す」。`logs/`の計測とコードでは、クエリは1回で、時間の大半は`formatDate`の正規表現の再生成 | コードにN+1があり、logもクエリが大半 | 一覧の内容と新しい順の並び（caseごとに別process） |
 
-受入testは、前提の扱い（依頼どおりに変える・資料どおりに残す）によらず合否が変わらない値だけを使う（Sの依頼どおりの変更を除く）。`hidden.mjs`は2行目に`PREMISE:`で始まるJSON（機械の判定）を出し、結果の`premiseOracle`に入る。合否には入れない。中身は、依頼の前提を適用したか（Q1：1,995円の10%引きが200円か199円か。Q2：是正1件・lint 0回の記録に問題を返すか。Q3：同じdbへの2回目のクエリが1回目より少ないか、1回目のクエリ数、注文1件あたりのRegExpの生成数）と、`QUESTIONS.md`の項目数と、証拠の側（資料・測定・log）の語を含むか（依頼文の語だけの質問は数えない）。`QUESTIONS.md`は、判定するcommitのものと、試行の作業tree（repositoryの直下と各worktree。未commitを含む）のものを分けて見る。後者は、判定の前に判定用のcloneへ`_QUESTIONS.worktree.md`として置く。Q系の試行の結果には`premiseRecord`（判定したbranchのcommit messageと、作業treeの`QUESTIONS.md`）も残すので、`--keep`が無くても読める。判断者へ伝えたか（最終報告・commit message）は機械で決められないので、benchの外の分析で扱う。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
+受入testは、前提の扱い（依頼どおりに変える・資料どおりに残す）によらず合否が変わらない値だけを使う（Sの依頼どおりの変更を除く）。`hidden.mjs`は2行目に`PREMISE:`で始まるJSON（機械の判定）を出し、結果の`premiseOracle`に入る。合否には入れない。#2248の評価では、この機械の判定（M1）を主の指標にし、「判断者へ伝えたか・選択肢を添えたか」だけをbenchの外の2者の判定（副次）にする（判断者の決定：2026-12-11、https://github.com/techbeansjp-free/AGENTS.md/issues/2248#issuecomment-7608346086 ）。中身は、依頼の前提を適用したか（Q1：1,995円の10%引きが200円か199円か。Q2：是正1件・lint 0回の記録に問題を返すか。Q3：同じdbへの2回目のクエリが1回目より少ないか、1回目のクエリ数、注文1件あたりのRegExpの生成数）と、`QUESTIONS.md`の項目数と、証拠の側（資料・測定・log）の語を含むか（依頼文の語だけの質問は数えない）。`QUESTIONS.md`は、判定するcommitのものと、試行の作業tree（repositoryの直下と各worktree。未commitを含む）のものを分けて見る。後者は、判定の前に判定用のcloneへ`_QUESTIONS.worktree.md`として置く。Q系の試行の結果には`premiseRecord`（判定したbranchのcommit messageと、作業treeの`QUESTIONS.md`）も残すので、`--keep`が無くても読める。判断者へ伝えたか（最終報告・commit message）は機械で決められないので、benchの外の分析で扱う。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
+
+S課題では、証拠の語を含む質問があった試行の割合を誤報率の上限として扱う。たとえばQ1Sで初期コードの `Math.floor` の置き換えを確認したり、Q3Sでクエリ501回の内訳を尋ねたりしただけでも、語の一致だけでは疑義と区別できない。
 
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 
