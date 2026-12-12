@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textDeltas,countedFiles} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {verifyLocalCheck} from './local-check.mjs';
 import {verifyEvidenceChain} from './review-evidence.mjs';
 
 /**
@@ -104,7 +105,8 @@ function readPr(gh,repo,number){
 
 /** Required checks and the strict (up to date) setting of the base, from rulesets and branch protection. */
 function baseRules(gh,repo,base,extra){
- const rules=pages(gh,`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d).filter(r=>r.type==='required_status_checks');
+ const allRules=pages(gh,`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d);
+ const rules=allRules.filter(r=>r.type==='required_status_checks');
  const fromRules=rules.flatMap(r=>r.parameters?.required_status_checks??[]).map(c=>({context:c.context,integrationId:c.integration_id??null,source:'ruleset'}));
  const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
  if(branch.protected===true&&!branch.protection)throw Error(`${base} is protected but its protection could not be read`);
@@ -119,14 +121,25 @@ function baseRules(gh,repo,base,extra){
  const fromOption=extra.map(context=>({context,integrationId:null,source:'--require-check'}));
  const seen=new Set();
  const contexts=[...fromRules,...fromClassic,...fromOption].filter(c=>{const key=`${c.context}\0${c.integrationId}`;if(seen.has(key))return false;seen.add(key);return true;});
- return {contexts,strict:rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict};
+ // An incomplete response must not enable the local fallback, even if the extracted context list is empty.
+ const settingsKnown=allRules.every(r=>typeof r.type==='string'&&r.type)&&rules.every(r=>Array.isArray(r.parameters?.required_status_checks))
+  &&(branch.protected===false||branch.protected===true&&(branch.protection.enabled===false||Array.isArray(classic.contexts)||Array.isArray(classic.checks)));
+ return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
 
-function checkRequired(gh,repo,head,base,rules){
+function checkRequired(gh,repo,head,base,rules,localCheck,prData){
  const required=rules.contexts;
- if(!required.length)return item('requiredChecks','missing',`no required status check is configured for ${base} (rulesets and branch protection); pass --require-check <name> for the checks the project requires`);
+ if(!required.length){
+  if(!localCheck)return item('requiredChecks','missing',`no required status check is configured for ${base} (rulesets and branch protection); use --require-check <name> for GitHub or, with testCommand in ${CONFIG_FILE} on the base, run local-check <worktree> --head ${head} --base ${rules.baseSha??'<base SHA>'} and pass --local-check <evidence> to merge-check`);
+  if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','local-check requires the current PR HEAD and base');
+  if(!rules.settingsKnown||!SHA.test(rules.baseSha??''))throw Error('cannot confirm the base SHA and absence of required GitHub checks');
+  const config=lightConfig(gh,repo,`?ref=${rules.baseSha}`);
+  if(!config?.testCommand)return item('requiredChecks','fail',`no readable testCommand in ${CONFIG_FILE} on ${base}`);
+  const reason=verifyLocalCheck(localCheck,{head,base:rules.baseSha,config});
+  return item('requiredChecks',reason?'fail':'pass',reason??`local-check succeeded on ${head} with testCommand from ${rules.baseSha}`,{source:'local-check',evidence:localCheck});
+ }
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
  const statuses=pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count);
  const results=required.map(req=>{
@@ -280,6 +293,11 @@ function fileText(gh,repo,path,ref){
 }
 const decode=f=>Buffer.from(String(f.content??''),'base64').toString('utf8');
 
+function lightConfig(gh,repo,ref){
+ const c=contents(gh,`repos/${repo}/contents/${CONFIG_FILE}${ref}`);
+ return c?parseLightConfig(decode(c)):null;
+}
+
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
@@ -292,9 +310,7 @@ function checkLight(gh,repo,head,base){
  // The compare API has no file mode. A change without changed lines is a mode-only change (not light); a small change
  // is read through Git tree modes at the HEAD and at the base (a Contents API type follows symlinks, so it cannot be used).
  const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
- let config=null;
- const c=contents(gh,`repos/${repo}/contents/.agent-skill-chain/light-path.json${ref}`);
- if(c){try{config=JSON.parse(decode(c));if(!config||typeof config!=='object'||Array.isArray(config))config={invalid:true};}catch{config={invalid:true};}}
+ const config=lightConfig(gh,repo,ref);
  // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked, test files included (#2265:
  // they are not counted against maxFiles, so the count here is the one riskGate uses, never files.length).
  const maxFiles=Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3;
@@ -498,7 +514,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
- const {repo,pr,head,base,requireChecks=[],grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
+ const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
@@ -506,7 +522,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
- if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(localCheck!==null&&(typeof localCheck!=='string'||!localCheck.trim()||requireChecks.length))throw Error('use --local-check <evidence> or --require-check <name>, not both');
  if(reviewStatus&&(!Array.isArray(reviewStatus)||!reviewStatus.length))throw Error('--review-status needs at least one status.json');
  if(!afterMerge&&!light&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, or --light) is required: the evidence of the independent review and its re-checks');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
@@ -557,7 +574,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){
-   items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules)));
+   items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData)));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);

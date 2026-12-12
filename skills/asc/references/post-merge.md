@@ -20,3 +20,7 @@ PRに関係するIssueの状態も確かめる。`merge-check --after-merge`の`
 repo名やimage名の前方一致だけで絞らない。`docker system prune`等のhost全体の一括削除や`-f`で押し切らない。他のcontainerが使用中または他のimageが依存する資源、共有し得る資源、印のない資源、記録外のproject label付きvolume、host全体のbuild cacheは削除せず報告し、これらだけを理由にworktreeを保持しない。それ以外の理由で`down`や対象の削除に失敗した場合は、worktreeも保持して理由を報告する。
 
 複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。目的が実環境での動作に依存するIssueは、同期と整理の後も[repositoryの外での観測](review.md#repositoryの外での観測を完了に含める)に従い、反映と実環境での確認の結果（未反映ならその旨と確かめる項目）を報告に含める。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。
+
+## ローカルで検証したPR
+
+[ローカルの検証](merge-grant.md#必須checkが無い場合)を使った場合も、`merge-check --after-merge`には`--local-check`を付けない。`mergeTree`が不一致なら、PRのHEADで取った証拠はmerge後のtreeを検証したことにはならない。
