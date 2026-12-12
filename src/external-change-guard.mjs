@@ -52,79 +52,48 @@ export function commandWords(words){
  }
 }
 
-// #2186 R5 (owner, 2026-12-08): an operation whose endpoint is explicitly a loopback host (localhost, 127.0.0.1, ::1)
-// changes nothing outside the machine (LocalStack, kind via its server URL), so it is not asked.
-// Only an explicit endpoint counts: a context name (kind-*), a tag (:dev), `gh run rerun` and a variable ($URL) stay asked.
+// #2186 R5 (owner, 2026-12-08; narrowed 2026-12-11/12): aws with an explicit loopback --endpoint-url (LocalStack)
+// changes nothing outside the machine, so it is not asked. Only an explicit endpoint counts: a variable ($URL) stays asked.
+// Other clients stay asked even to a loopback address, because what they reach is not decided by the address alone: a
+// container push goes through a daemon or builder that may be another machine, and kubectl, oc and helm go through the
+// kubeconfig's proxy-url, which a wrapper (sudo, env -i) or a sourced file can change out of the hook's sight.
 const LOOPBACK_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
 export function loopbackEndpoint(v){
  if(typeof v!=='string'||!v||/[$`]/.test(v))return false;
  // '@' (userinfo) and '\' are read differently by WHATWG URL and by the clients (botocore, urllib3): not excluded.
  if(/[@\\]/.test(v))return false;
  if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)){try{return LOOPBACK_HOST.test(new URL(v).hostname);}catch{return false;}}
- // host[:port][/path] without a scheme: client-go reads it as https://<value>, so `localhost:6443@prod.example.io` is
- // prod.example.io; read it the same way, and take only host[:port][/path] with no userinfo.
- if(v.includes('@'))return false;
  try{return LOOPBACK_HOST.test(new URL(`https://${v}`).hostname);}catch{return false;}
 }
-// The values of an option (--opt v, --opt=v; short is the one-letter form, also with the value joined: -tX).
-function optionValues(ws,long,short){
+// The values of an option (--opt v, --opt=v).
+function optionValues(ws,long){
  const out=[];
  for(let i=0;i<ws.length;i++){
-  if(ws[i]===long||short&&ws[i]===short){if(ws[i+1]!==undefined)out.push(ws[++i]);}
+  if(ws[i]===long){if(ws[i+1]!==undefined)out.push(ws[++i]);}
   else if(ws[i].startsWith(long+'='))out.push(ws[i].slice(long.length+1));
-  else if(short&&ws[i].length>2&&ws[i].startsWith(short)&&!ws[i].startsWith('--'))out.push(ws[i].slice(short.length).replace(/^=/,''));
  }
  return out;
 }
-const allLoopback=(vs,ok=loopbackEndpoint)=>vs.length>0&&vs.every(ok);
-// Whether every destination the listed operation writes to is given and is loopback, by tool. Only the endpoint of the
-// operation counts: npm's --registry is not excluded (a scope's registry in .npmrc or --@scope:registry overrides it, and
-// in npm exec it is where the tool comes from), nor is a helm push (an OCI registry, not the cluster).
-// A container push (docker, podman) is not excluded: the daemon or builder that pushes may be another machine (a context,
-// a host, a connection, a builder chosen in the command, the environment or the client's configuration), and its
-// localhost is not this machine's.
-// A kubeconfig cluster with proxy-url sends to the proxy even when --server is overridden, so its localhost is the
-// proxy's. Only a kubeconfig that is read and has no proxy-url counts as direct; --kubeconfig, an unknown HOME or an
-// unreadable file is not excluded (fail-closed). A missing file has no proxy. KUBECONFIG or HOME named anywhere in the
-// command line (KUBECONFIG=… kubectl, export, env, +=, read, unset) may name a file the hook does not see, and a relative entry depends on the cwd: not
-// excluded either.
-function kubeconfigDirect(rest,{env={},text=''}){
- if(rest.some(v=>/^--kubeconfig(?:=|$)/.test(v))||/\b(?:KUBECONFIG|HOME)\b/.test(text))return false;
- const files=env.KUBECONFIG?env.KUBECONFIG.split(path.delimiter).filter(Boolean):env.HOME?[path.join(env.HOME,'.kube','config')]:null;
- if(!files||files.some(v=>!path.isAbsolute(v)))return false;
- for(const f of files){let t;try{t=fs.readFileSync(f,'utf8');}catch(e){if(e?.code==='ENOENT')continue;return false;}if(/proxy-url/i.test(t))return false;}
- return true;
-}
+const allLoopback=vs=>vs.length>0&&vs.every(loopbackEndpoint);
 // botocore sends through HTTP(S)_PROXY/ALL_PROXY even to a loopback endpoint (only no_proxy is honoured): with one in
 // the hook's environment or the command line, the endpoint is the proxy's localhost.
 const AWS_PROXY=/^(?:https?_proxy|all_proxy)$/i;
 const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\s*=/i.test(text);
-// helm's global options that take the next word: their value is not the subcommand (helm -n install push … is push).
-const HELM_ARG=/^(?:-n|--namespace|--kube-apiserver|--kube-context|--kubeconfig|--kube-token|--kube-as-user|--kube-as-group|--kube-ca-file|--kube-tls-server-name|--registry-config|--repository-cache|--repository-config|--burst-limit|--qps)$/;
 function loopbackOperation(n,words,ctx={}){
- // Words after '--' are the arguments of another program (kubectl run … -- curl -s URL), not the tool's options.
+ if(n!=='aws')return false;
+ // Words after '--' are not options (aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566 goes to AWS).
  const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
- if(n==='aws'){
-  // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
-  // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles
-  // and others create IAM, S3 and SNS resources; s3 with --source-region, also abbreviated as argparse allows, reads and deletes the source without it):
-  // those, and any service not listed, stay asked (fail-closed).
-  // An abbreviated option that takes a value (--pro s3) would be read as the service: not excluded.
-  if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
-  const [svc='',op='']=awsWords(rest);
-  return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))&&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))&&allLoopback(optionValues(rest,'--endpoint-url'));
- }
- // A short option joined after others (-qtX, -Rs X) may carry the endpoint: not excluded (fail-closed).
- const joined=letter=>rest.some(v=>/^-[A-Za-z]/.test(v)&&v.length>2&&!v.startsWith(`-${letter}`)&&v.slice(1).split(/[=/:.]/)[0].includes(letter));
- if(n==='kubectl'||n==='oc')return !joined('s')&&allLoopback(optionValues(rest,'--server','-s'))&&kubeconfigDirect(rest,ctx);
- if(n==='helm'){
-  // The subcommand is the first word that is not an option or the value of one (helm install push ./chart is an install
-  // of a release named push). An unknown option before it may take the next word: not excluded (fail-closed).
-  let verb='';
-  for(let i=0;i<rest.length;i++){const v=rest[i];if(HELM_ARG.test(v)){i++;continue;}if(v.startsWith('-')){if(!v.includes('='))return false;continue;}verb=v;break;}
-  return /^(?:install|upgrade|uninstall|delete|rollback)$/.test(verb)&&allLoopback(optionValues(rest,'--kube-apiserver'))&&kubeconfigDirect(rest,ctx);
- }
- return false;
+ // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
+ // (cloudformation package/deploy upload to S3; deploy register, configservice subscribe, emr create-default-roles and
+ // others create IAM, S3 and SNS resources; s3 with --source-region reads and deletes the source without it): those, and
+ // any service not listed, stay asked (fail-closed). argparse takes an unambiguous prefix of a long option, so an
+ // abbreviated option that takes a value (--pro s3 would be read as the service), another --endpoint-url (--endpoint=…)
+ // or --source-region (--source-reg) is not excluded either.
+ if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
+ const [svc='',op='']=awsWords(rest);
+ return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))
+  &&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))
+  &&allLoopback(optionValues(rest,'--endpoint-url'));
 }
 
 /** The listed operation of one command (its words after wrappers), or null. */
