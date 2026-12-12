@@ -29,7 +29,7 @@ const CLOUD_READ=/^(?:list|describe|show|get|read|tail|logs?|(?:list|describe|ge
 // Only the first command can qualify as a read. A resource name or plugin argument cannot.
 const KUBE_READ=new Set(['get','describe','logs','top','explain','diff','api-resources','api-versions','version','wait','port-forward',
  'events','cluster-info','proxy','kustomize','completion','options','help']);
-const OC_READ=new Set(['whoami','status','projects','project','extract','process','observe']);
+const OC_READ=new Set(['login','logout','whoami','status','projects','project','extract','process','observe']);
 // A namespace or container name can itself look like a verb or a cp operand.
 const KUBE_ARG=/^(?:-[ncsv]|--(?:namespace|context|cluster|user|kubeconfig|server|as|as-group|as-uid|token|request-timeout|cache-dir|certificate-authority|client-certificate|client-key|tls-server-name|username|password|profile|profile-output|v|vmodule|log-flush-frequency|kuberc|container|retries|exclude|include|strategy|rsync-path|pod-running-timeout))$/;
 const HELM_ARG=/^(?:-n|--(?:namespace|kube-context|kubeconfig|kube-apiserver|kube-as-group|kube-as-user|kube-ca-file|kube-tls-server-name|kube-token|burst-limit|qps|registry-config|repository-cache|repository-config|content-cache))$/;

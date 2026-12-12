@@ -111,8 +111,8 @@ export function judgePath(abs,ctx,{selective=false}={}){
  // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
  const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
  const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
- // A leading dot in the glob itself can select .git or even .. before the named child.
- const namedChild=cut>0&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
+ // A leading dot or a shell option can make the parent glob select .git.
+ const namedChild=cut>0&&!ctx.dotglob&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
  const contents=cut>0&&!namedChild;
  const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
@@ -269,6 +269,25 @@ function commandWords(words,links){
   if(w.v==='timeout')k++;
  }
 }
+const bashDotglob=(w,i,args)=>w.v==='dotglob'&&/^-[a-zA-Z]*O$/.test(args[i-1]?.v);
+// Check the whole command, including assignments stripped by commandWords, before judging any root glob.
+function enablesDotglob({words},depth){
+ if(!words)return false;
+ const cw=commandWords(words),n=cw.length?name(cw[0]):'';
+ if(words.some((w,i)=>w.v.startsWith('GLOBIGNORE=')&&(i<words.length-cw.length||['export','local','declare','readonly','typeset'].includes(n))))return true;
+ const args=cw.slice(1);
+ if((n==='shopt'||n==='setopt')&&args.some(w=>w.expand||GLOB.test(w.v)||w.v.includes('{')))return true;
+ if(n==='shopt')return args.some(w=>/^-[a-z]*s/.test(w.v))&&args.some(w=>w.v==='dotglob');
+ if(n==='bash')return args.some(bashDotglob);
+ if(n==='set'||n==='setopt')return args.some((w,i)=>{
+  const opt=/^-[a-zA-Z]*?o(.*)$/.exec(w.v);
+  const value=opt?(opt[1]||args[i+1]?.v):n==='setopt'?w.v:'';
+  return value?.replaceAll('_','').toLowerCase()==='globdots';
+ });
+ // eval can change the calling shell even when the deletion is outside its argument.
+ if(n==='eval'&&depth<3)return commands(lex(args.map(w=>w.v).join(' '))).some(cmd=>enablesDotglob(cmd,depth+1));
+ return false;
+}
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 function deletion(cw){
  const n=name(cw[0]),args=cw.slice(1);
@@ -365,7 +384,7 @@ function nestedCode(cmd,cw,depth){
  if(SHELL.test(n)){
   const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
   if(c>0&&cw[c+1])inner.push(cw[c+1].v);
-  else if(!cw.slice(1).some(w=>!w.v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
+  else if(cw.slice(1).every((w,i,args)=>w.v.startsWith('-')||n==='bash'&&bashDotglob(w,i,args)))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
  }
  if(n==='eval')inner.push(cw.slice(1).map(w=>w.v).join(' '));
  return inner;
@@ -438,7 +457,9 @@ function recordCopy(cw,base,ctx,links){
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
- for(const cmd of commands(lex(command),links)){
+ const list=commands(lex(command),links);
+ if(!ctx.dotglob&&list.some(cmd=>enablesDotglob(cmd,depth)))ctx={...ctx,dotglob:true};
+ for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
   const cw=commandWords(cmd.words,links);

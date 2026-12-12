@@ -62,7 +62,7 @@ test('passes read-only verbs, dry runs, local commands and quoted text',()=>{
 });
 test('#2271: kubectl and oc ask for an unrecognised command even before a read-like argument',()=>{
  for(const c of ['kubectl certificate approve csr-1','oc adm policy add-cluster-role-to-user cluster-admin u',
-  'oc start-build app','oc new-app img','oc import-image is','oc tag a b','kubectl -n prod certificate deny csr-1',
+  'oc start-build app','oc new-project p','oc new-app img','oc import-image is','oc tag a b','kubectl -n prod certificate deny csr-1',
   'kubectl --context get custom get','oc -n status unknown logs','kubectl plugin mutate','kubectl auth unknown',
   'kubectl --certificate-authority get delete pod p','oc --as-group get start-build app'])
   assert.equal(decide(c)?.decision,'ask',c);
@@ -78,7 +78,8 @@ test('#2271: preserve cluster reads, forwarding and local config operations afte
    assert.equal(decide(c),null,c);
   }
  }
- for(const c of ['oc whoami','oc status','oc projects','oc project','oc adm top pods','oc policy who-can get pods','oc adm policy who-can get pods',
+ for(const c of ['oc login https://api:6443 --token=x','oc logout','oc whoami','oc status','oc projects','oc project',
+  'oc adm top pods','oc policy who-can get pods','oc adm policy who-can get pods',
   'oc adm release info','oc image info img','oc registry info','oc process -f t.yaml'])assert.equal(decide(c),null,c);
 });
 test('#2271: test operations can invoke real AWS integrations',()=>{

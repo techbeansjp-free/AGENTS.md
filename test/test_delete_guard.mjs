@@ -149,6 +149,20 @@ test('#2271: find -L and -follow can traverse links below each starting point, d
   assert.equal(at(c),null,c);
 });
 
+test('#2271: a root glob with a named child can reach .git when dotfiles match',()=>{
+ for(const c of ['shopt -s dotglob; rm -rf */objects','shopt -s nullglob dotglob globstar; find */objects -delete',
+  'GLOBIGNORE=x; rm -rf */refs','export GLOBIGNORE=x; rm -rf */refs','GLOBIGNORE=x rm -rf */refs',
+  'setopt globdots; rm -rf */objects','setopt glob_dots; rm -rf */objects','setopt GLOB_DOTS; rm -rf */objects',
+  'set -o Glob_Dots; rm -rf */objects','set -oGLOB_DOTS; rm -rf */objects',"bash -O dotglob -c 'rm -rf */objects'",
+  "bash -O dotglob <<'EOF'\nrm -rf */objects\nEOF","eval 'shopt -s dotglob'; rm -rf */objects",
+  'shopt -s "$opt"; rm -rf */objects','setopt $opt; rm -rf */objects'])
+  assert.equal(decide(c)?.decision,'deny',c);
+ for(const c of ['rm -rf packages/*/node_modules','rm -rf */node_modules','shopt -s nullglob; rm -rf */node_modules',
+  'shopt -u dotglob; rm -rf */node_modules','setopt extendedglob; rm -rf */node_modules',
+  'echo "shopt -s dotglob" GLOBIGNORE=x; rm -rf */node_modules','shopt -s dotglob; rm -rf packages/*/node_modules'])
+  assert.equal(decide(c),null,c);
+});
+
 test('#2271: parent globs pass for ordinary directories but ask for possible symlink traversal',t=>{
  const dir=tempDir('asc-delete-glob-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
