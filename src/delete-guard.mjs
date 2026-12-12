@@ -187,10 +187,9 @@ const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
 // Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
 const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
 const GLOB=/[*?[]/;
-// The shell can ignore case. Negated classes can also match only with case sensitivity.
+// The shell can ignore case.
 function matchesProtectedEntry(part){
- const names=['.git','..'];
- return globMatches('-iname',part,names)||globMatches('-name',part,names);
+ return globMatches('-iname',part,['.git','..']);
 }
 // A literal component has an empty pattern. Keep its unescaped spelling for filesystem lookups.
 // Match from the end because realpath can replace a literal prefix with any number of directories.
@@ -427,54 +426,36 @@ function commands(tokens,links){
  return out;
 }
 
-const POSIX_CLASSES={
- alnum:'a-zA-Z0-9',alpha:'a-zA-Z',blank:' \\t',cntrl:'\\x00-\\x1f\\x7f',digit:'0-9',graph:'!-~',
- lower:'a-z',print:' -~',punct:'\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e',space:'\\s',
- upper:'A-Z',word:'a-zA-Z0-9_',xdigit:'0-9a-fA-F'
-};
-// A leading ] is a member. Only the outer ] ends the expression, even with several [:classes:].
-function bracket(pattern,i){
- let body='';
- if(pattern[i]==='!'||pattern[i]==='^'){body='^';i++;}
- if(pattern[i]===']'){body+='\\]';i++;}
- for(;i<pattern.length;i++){
-  const c=pattern[i];
-  if(c===']')return {body,end:i};
-  if(c==='['&&pattern[i+1]===':'){
-   const end=pattern.indexOf(':]',i+2);
-   if(end<0)return;
-   const name=pattern.slice(i+2,end);
-   if(!Object.hasOwn(POSIX_CLASSES,name))return {unsupported:true};
-   body+=POSIX_CLASSES[name];i=end+1;
-  }else if(c==='['&&/[.=]/.test(pattern[i+1]))return {unsupported:true}; // Collation or equivalence.
-  else if(c==='\\'){
-   const literal=pattern[++i];
-   if(!literal)return;
-   body+=literal.replace(/[\\\]^-]/g,'\\$&');
-  }else body+=c;
- }
-}
-
-// Whether a find -name glob matches one of the names (\ quotes the next character).
+// A backslash quotes the next character. At any unquoted [, keep only the literal
+// prefix before the first wildcard. Shells and find can disagree on bracket syntax.
 function globMatches(test,pattern,names){
- let re='';
+ const matches=source=>{
+  try{const r=new RegExp(source,test==='-iname'?'i':'');return names.some(n=>r.test(n));}catch{return true;}
+ };
+ let re='^',prefix;
  for(let i=0;i<pattern.length;i++){
   const c=pattern[i];
-  if(c==='\\'){re+=(pattern[i+1]??'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');i++;}
-  else if(c==='*')re+='.*';else if(c==='?')re+='.';
-  else if(c==='['){
-   const group=bracket(pattern,i+1);
-   if(!group){re+='\\[';continue;}
-   if(group.unsupported)return true;
-   re+='['+group.body+']';i=group.end;
+  if(c==='[')return matches(prefix??re);
+  if(c==='*'||c==='?'){
+   prefix??=re;
+   re+=c==='*'?'.*':'.';
+  }else{
+   const literal=c==='\\'?pattern[++i]??'':c;
+   re+=literal.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&');
   }
-  else re+=c.replace(/[.+^${}()|\]\\]/g,'\\$&');
  }
- try{const r=new RegExp(`^${re}$`,test.startsWith('-i')?'i':'');return names.some(n=>r.test(n));}catch{return true;}
+ return matches(re+'$');
 }
 // Names inside a .git directory that a -name test from the main checkout's root would also select.
 const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
- 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','pack-0123456789abcdef0123456789abcdef01234567.rev','pack-0123456789abcdef0123456789abcdef01234567.keep','x.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
+ 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','pack-0123456789abcdef0123456789abcdef01234567.rev','pack-0123456789abcdef0123456789abcdef01234567.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
+// The x in these suffix examples is a placeholder. A pattern without * cannot
+// reach a longer example: e.g. x[ cannot select x.idx by its prefix alone.
+const SUFFIX_EXAMPLES=['x.idx','x.rev','x.keep'];
+function matchesGitName(test,pattern){
+ const examples=SUFFIX_EXAMPLES.filter(n=>pattern.includes('*')||pattern.length>=n.length);
+ return globMatches(test,pattern,[...GIT_NAMES,...examples]);
+}
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=cw=>shellCode(cw.map(w=>w.v)).some(code=>/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(code));
 
@@ -610,7 +591,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
     for(const target of new Set([abs,resolved.real??abs])){
      // From the root of a repository (or above), a -name test also reaches into .git.
-     if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
+     if(selective&&del.names.some(([test,pattern])=>matchesGitName(test,pattern))&&ctx.roots.some(r=>target===r||under(r,target)))
       return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
      const check=judgePath(target,ctx,{selective,patterns,quotedAssignment});
      if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);

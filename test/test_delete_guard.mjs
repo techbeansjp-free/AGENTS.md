@@ -116,29 +116,30 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
 });
 
 test('#2277: partial globs at the repository root can select .git or its contents',()=>{
- for(const c of ['rm -rf .gi?','rm -rf .g*','rm -rf .[g]it','rm -rf *git','rm -rf ".g"*','find .g?t -delete',
+ for(const c of ['rm -rf .gi?','rm -rf .g*','rm -rf *git','rm -rf ".g"*','find .g?t -delete',
   'rm -rf .G*','rm -rf .g[[:alpha:]]t',
   'rm -rf .gi*/*','rm -rf **/.gi?','cd src && rm -rf ../.g*'])assert.equal(decide(c)?.decision,'deny',c);
- for(const c of ['rm -rf .g*/objects','rm -rf .[g]it/index','find .gi?/objects -delete'])
+ for(const c of ['rm -rf .g*/objects','rm -rf .[g]it/index','rm -rf .g[x]*/objects','find .gi?/objects -delete'])
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['rm -rf ./build','rm -rf ./build*','rm -rf .gitignore*','rm -rf packages/*/node_modules',
-  'rm -rf packages/.gi?','rm -rf .[h]it','rm -rf .g[[:digit:]]t'])assert.equal(decide(c),null,c);
+  'rm -rf packages/.gi?','rm -rf .gi??','rm -rf .g*log'])assert.equal(decide(c),null,c);
 });
 
-test('#2277: shell globs and find -name read the entire bracket expression',()=>{
- for(const pattern of ['.[![:digit:]]it','.[^[:digit:]]it','.[[:alpha:][:digit:]]it','.[]g]it',
-  '.[![:upper:]]it','.[[:unknown:]]it']){
+test('#2277: an unescaped [ keeps every candidate with the literal prefix of the glob',()=>{
+ // .[[:digit:]it のような括弧式も読み解かず安全側に倒す。
+ for(const pattern of ['.[g]it','.[[:g]it','.[[:digit:]it','.g[','.[h]it','.g*other[','.g?other[',
+  '.[![:digit:]]it','.[^[:digit:]]it','.[[:alpha:][:digit:]]it','.[]g]it','.[![:upper:]]it',
+  '.[[:unknown:]]it','.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t']){
   for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
    assert.equal(decide(c)?.decision,'deny',c);
  }
- for(const pattern of ['.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t','.[[:digit:]it']){
-  for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
-   assert.equal(decide(c),null,c);
- }
- assert.equal(decide("find . -name 'x[' -delete"),null);
- assert.equal(decide('rm -rf foo['),null);
- assert.equal(decide("rm -rf '.[![:digit:]]it'"),null);
- assert.equal(decide("find . -name 'o[[:alpha:][:digit:]]jects' -delete")?.decision,'deny');
+ for(const c of ['rm -rf x[','rm -rf foo[','rm -rf a[b]c','rm -rf build*','rm -rf build*[',
+  "find . -name 'x[' -delete","find . -name 'foo[' -delete","find . -name '.G[' -delete",
+  "rm -rf '.[![:digit:]]it'","rm -rf '.g['*",'rm -rf .g*\\[',"find . -name '.g\\[*' -delete"])
+  assert.equal(decide(c),null,c);
+ for(const c of ["find . -iname '.G[' -delete","find . -name 'o[[:alpha:][:digit:]]jects' -delete",
+  "find . -name 'obj[' -delete","find . -name 'x[.]idx' -delete","find . -name 'x*' -delete"])
+  assert.equal(decide(c)?.decision,'deny',c);
 });
 
 test('#2277: quoting a loop variable does not undo glob expansion in the list',()=>{
@@ -167,6 +168,8 @@ test('#2277: quoted glob characters name literal paths, including real symlinks'
   "rm -rf '.g*'/*/","rm -rf '.g*'//./*/","rm -rf packages//./*/'build[1]'//./dist/"])
   assert.equal(at(c),null,c);
  assert.equal(at('rm -rf build[1]/dist')?.decision,'ask');
+ assert.equal(at('rm -rf build[2]/dist')?.decision,'ask');
+ assert.equal(at('rm -rf other[2]/dist'),null);
  assert.equal(at('rm -rf packages/*/build[1]/dist')?.decision,'ask');
  fs.symlinkSync('/usr/share',path.join(dir,'packages/a/build[1]'));
  assert.equal(at("rm -rf packages/*/'build[1]'/dist")?.decision,'ask');
@@ -245,7 +248,7 @@ test('#2271: a root glob that reaches a dot entry is denied regardless of shell 
   'shopt -s "$opt"; rm -rf */objects','setopt $opt; rm -rf */objects',
   "zsh -o globdots -c 'rm -rf */objects'","env BASHOPTS=dotglob bash -c 'rm -rf */objects'",
   's=shopt; $s -s dotglob; rm -rf */objects','. ./opts.sh; rm -rf */objects','rm -rf */objects',
-  'rm -rf */obj*','rm -rf */HEAD','rm -rf */H?AD','rm -rf */o*/pack','rm -rf **/pack']){
+  'rm -rf */obj*','rm -rf */obj[x]','rm -rf */HEAD','rm -rf */H?AD','rm -rf */o*/pack','rm -rf **/pack']){
   const result=at(c);
   assert.equal(result?.decision,'deny',c);
   assert.match(result.reason,/中身全部/,c);
@@ -332,7 +335,7 @@ test('#2271: explicit links always ask, ordinary copies and moves must precede a
   'mv build dst; rm -rf dst/h/data','cp -t dst src; rm -rf dst/x','mv --target-directory dst src; rm -rf dst/x',
   'cp --target-directory=dst src; rm -rf dst/x','cp -atdst src; rm -rf dst/x','cp src "$D"; rm -rf other',
   'mv src */dst; rm -rf other','cp src $(cat dest); rm -rf other','cp src existing/l; rm -rf existing/*/data',
-  'cp src alias/l; rm -rf build/l/data','cp -a src alias; rm -rf build/src/data','cd build; cp ../src l; cd ..; rm -rf build/l/x',
+  'cp src alias/l; rm -rf build/l/data','cp src dst; rm -rf ds[x]/data','cp -a src alias; rm -rf build/src/data','cd build; cp ../src l; cd ..; rm -rf build/l/x',
   'sh -c "cp src dst"; rm -rf dst/x','cp src dst; sh -c "rm -rf dst/x"'])
   assert.equal(at(c)?.decision,'ask',c);
  // The former mv src dst / cp src dst expectations stopped unrelated cleanups. Neither writes an ancestor.
