@@ -78,13 +78,20 @@ const allLoopback=vs=>vs.length>0&&vs.every(loopbackEndpoint);
 // botocore sends through HTTP(S)_PROXY/ALL_PROXY even to a loopback endpoint (only no_proxy is honoured): with one in
 // the hook's environment or the command line, the endpoint is the proxy's localhost.
 const AWS_PROXY=/^(?:https?_proxy|all_proxy)$/i;
-// The command line is read as text, not as parsed words: a proxy variable named anywhere (also quoted: HTTP_PROXY'='…),
-// an ANSI-C quoted word ($'…', whose escapes the lexer does not decode as bash does) and a command that sets variables
-// from elsewhere (source, ., eval, set -a, export $(…), env -i) leave the environment of the aws process unknown.
-const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\b/i.test(text)
- ||text.includes("$'")||/(?:^|[;&|(!{\s])(?:source|\.|eval|set|declare|typeset|readonly)\s/.test(text)||/\bexport\s+[^;&|]*\$/.test(text)||/\benv\s+(?:-\S*\s+)*-[a-zA-Z]*i\b|--ignore-environment/.test(text);
+// The command line is read as text here, not as parsed words: a proxy variable named anywhere (also quoted) and an
+// ANSI-C quoted word ($'…', whose escapes the lexer does not decode as bash does) are not excluded.
+const awsProxied=({env={},text=''})=>Object.keys(env).some(k=>AWS_PROXY.test(k)&&env[k])||/\b(?:https?_proxy|all_proxy)\b/i.test(text)||text.includes("$'");
+// Whether the command line is one aws command, optionally piped or redirected (aws … 2>&1 | jq . > out.json). An
+// assignment, a wrapper, another command or a shell before it (export, source, BASH_ENV=… bash -c, zsh -c), a command
+// list (; && || & and a newline), a subshell, or another aws after a pipe may run aws with an environment the hook does
+// not see.
+function awsAlone(text){
+ const line=text.trim().replace(/\d*>&\d+|&>>?/g,' ');
+ return /^aws\s/.test(line)&&!/[;&`()\n]|\|\|/.test(line)&&!/\baws\b/.test(line.split('|').slice(1).join('|'));
+}
 function loopbackOperation(n,words,ctx={}){
  if(n!=='aws')return false;
+ if(!awsAlone(ctx.text??''))return false;
  // Words after '--' are not options (aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566 goes to AWS).
  const end=words.indexOf('--'),rest=end<0?words:words.slice(0,end);
  // Only services whose commands all go to --endpoint-url. awscli customizations make a second client without it
@@ -97,7 +104,7 @@ function loopbackOperation(n,words,ctx={}){
  // A word the shell expands ($X, $(…), `…`, {a,b}, a glob) may become an option or the operation after the hook has read it.
  if(rest.some(v=>/[$`{}*?]/.test(v)||v.includes('[')&&!loopbackEndpoint(v.replace(/^--endpoint-url=/,''))))return false;
  const p=awsWords(rest),[svc='']=p;
- return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&p.some(v=>/^(?:package|deploy)$/.test(v)))
+ return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&p.some(v=>/^(?:package|deploy)$/.test(v)))&&!p.includes('wizard')
   &&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))
   &&allLoopback(optionValues(rest,'--endpoint-url'));
 }

@@ -53,7 +53,7 @@ const PATTERNS=[
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
  ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\\u0080-\uffff][^\s/?#]*)?)/gi],
+ ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -64,8 +64,11 @@ export function detectSecrets(text){
  for(const [kind,pattern] of PATTERNS){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
+   // A password is read up to the last '@' (as URL does); an assigned value cut at , ; & is measured with the rest of the
+   // word, so Xk9q;Lm2Rw7Zp is not short.
+   const rest=kind===ASSIGNMENT?/^[,;&][^\s"'`]*/.exec(text.slice(match.index+match[0].length))?.[0]??'':'';
    const value=match[1];
-   if(value.length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
+   if((value+rest).length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
   }
  }
  return kinds;

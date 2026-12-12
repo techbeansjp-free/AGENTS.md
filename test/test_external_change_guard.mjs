@@ -130,6 +130,10 @@ test('#2186 R5: aws with an explicit loopback endpoint is not asked; other clien
   // sourced file can change, decides what they reach); the words after '--' are not aws options either.
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c','sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x','kubectl --server https://127.0.0.1:6443 run p --image=x -- sh','helm install push ./chart --kube-apiserver https://127.0.0.1:6443','helm -n dev install r c --kube-apiserver https://127.0.0.1:6443','npm exec -- kubectl --server https://127.0.0.1:6443 apply -f x',
   'sudo -u ops kubectl --server https://127.0.0.1:6443 apply -f x','. ./k8s.env && kubectl --server https://127.0.0.1:6443 apply -f x','aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566',
+  // Re-review (4c6786726) M1, M3: only a command line that is one aws command; wizard makes its own client.
+  "export HTTP''S_PROXY=http://proxy.corp:3128 && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k",'\\. ./proxy.env && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k',
+  'export `cat proxy.env` && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','BASH_ENV=./proxy.env bash -c "aws --endpoint-url http://localhost:4566 s3 rm s3://b/k"','zsh -c "aws --endpoint-url http://localhost:4566 s3 rm s3://b/k"',
+  'aws --endpoint-url http://localhost:4566 iam wizard new-role','aws --endpoint-url http://localhost:4566 lambda wizard new-function',
   // CodeRabbit (2nd): a quoted proxy assignment, an ANSI-C quoted word, and variables set from a sourced file.
   "export HTTP_PROXY'='http://proxy.corp:3128 && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k","aws --endpoint-url http://localhost:4566 s3 rm s3://b/k $'--endpo\\151nt-url=https://s3.us-east-1.amazonaws.com'",
   '. ./proxy.env && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','source .env; aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','export $(cat .env) && aws --endpoint-url http://localhost:4566 s3 rm s3://b/k','env -i aws --endpoint-url http://localhost:4566 s3 rm s3://b/k',
@@ -148,6 +152,11 @@ test('#2186 R5: a proxy in the hook environment keeps a loopback aws endpoint as
  assert.equal(decide(c,CWD,{https_proxy:'http://proxy.corp:3128'})?.decision,'ask');
  assert.equal(decide(c,CWD,{ALL_PROXY:'socks5://p:1080'})?.decision,'ask');
  assert.equal(decide(c,CWD,{HTTPS_PROXY:''}),null);
+ // A pipe or a redirection after the aws command keeps it unasked; a command list before it does not.
+ for(const x of [c+' | jq . > out.json',c+' 2>&1 | tee log',c+' > /dev/null 2>&1'])assert.equal(decide(x,CWD,{}),null,x);
+ for(const x of [c+' || '+c,c+' & ','aws sts get-caller-identity | FOO= '+c,c+' | bash -c "'+c+'"','('+c+')'])assert.equal(decide(x,CWD,{})?.decision,'ask',x);
+ assert.equal(decide('cd infra && '+c,CWD,{})?.decision,'ask');
+ assert.equal(decide('AWS_PROFILE=local '+c,CWD,{})?.decision,'ask');
  // An IPv6 loopback endpoint is not a glob.
  assert.equal(decide('aws --endpoint-url http://[::1]:4566 s3 rm s3://b/k',CWD,{}),null);
 });

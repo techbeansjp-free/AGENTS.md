@@ -94,11 +94,13 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   // Final review M2 and L2: '\\' and a name that goes on past a non-ASCII character.
   [`https://u:${pass}@localhost\\@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
   // CodeRabbit: an ideographic full stop goes on with the host (localhost。corp.internal is localhost.corp.internal).
-  [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
+  [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],
+  // Re-review M2: a password with '@' is read up to the last '@'; an assigned value cut at ; is measured whole.
+  ['postgres://app:Secr3t@Prod-2026@db.corp.internal/','URL内の認証情報'],['https://u:Password@Xk9qLm2Rw7@db.corp.internal/','URL内の認証情報'],['password=Xk9q;Lm2Rw7Zp','パスワード等の代入'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
  assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
  assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
  // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
- for(const text of [`redis://u:${pass}@127.0.0.1:6379に繋ぐ。`,`redis://u:${pass}@127.0.0.1:6379。`,`postgres://app:${pass}@localhost, それから`,`redis://u:${pass}@localhost に繋ぐ`])assert.deepEqual(detectSecrets(text),[],text);
+ for(const text of [`redis://u:${pass}@127.0.0.1:6379に繋ぐ。`,`redis://u:${pass}@127.0.0.1:6379。`,`postgres://app:${pass}@localhost, それから`,`redis://u:${pass}@localhost に繋ぐ`,'postgres://app:Secr3t@Prod-2026@localhost:5432/db'])assert.deepEqual(detectSecrets(text),[],text);
  for(const [text,kind] of cases)assert.deepEqual(detectSecrets(text),[kind],text);
  // The strong signatures stay blocked even with a test word or a local host around them.
  for(const [text,kind] of [[`test=${gh}`,'GitHubのtoken'],[`dummy ${aws} localhost`,'AWSのアクセスキー'],[`https://u:${gh}@localhost/`,'GitHubのtoken']])assert.ok(detectSecrets(text).includes(kind),text);
