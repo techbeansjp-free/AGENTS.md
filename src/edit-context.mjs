@@ -402,12 +402,12 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
 function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
-  const finish=(overflow=false)=>{
+  const finish=(incomplete=false)=>{
    if(done)return;
    done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();
-   resolve({text:Buffer.concat(chunks).toString('utf8'),overflow});
+   resolve({text:Buffer.concat(chunks).toString('utf8'),incomplete});
   };
-  const fail=()=>{chunks.length=0;finish();};
+  const fail=()=>finish(true);
   const timer=setTimeout(fail,timeoutMs);
   stream.on('data',chunk=>{
    const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
@@ -418,8 +418,8 @@ function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  });
 }
 export async function readStdin(stream=process.stdin,options){
- const {text,overflow}=await readInput(stream,options);
- return overflow?'':text;
+ const {text,incomplete}=await readInput(stream,options);
+ return incomplete?'':text;
 }
 // #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
 // (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
@@ -563,7 +563,7 @@ export function preToolUse(input,options={}){
   return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
  }catch{return d?permissionOutput(d):'';}
 }
-// On overflow, recognise an edit only from a complete top-level header before tool_input. A tool_name inside
+// On overflow, timeout or read error, recognise an edit only from a complete top-level header before tool_input. A tool_name inside
 // the payload (or a string in a Bash command) must never exempt the call.
 function oversizedEdit(text){
  const at=text.search(/"tool_input"\s*:/);
@@ -572,12 +572,12 @@ function oversizedEdit(text){
  catch{return false;}
 }
 // The CLI and the project launcher both exit 0, including when confirmation is needed.
-export async function runEditContextHook(stream=process.stdin,options={}){
+export async function runEditContextHook(stream=process.stdin,options={},stdout=process.stdout){
  let output;
  try{
-  const {text,overflow}=await readInput(stream);
-  if(overflow&&oversizedEdit(text))return;
-  output=overflow?permissionOutput(FAILED_CHECK):preToolUse(JSON.parse(text),options);
+  const {text,incomplete}=await readInput(stream);
+  if(incomplete&&oversizedEdit(text))return;
+  output=incomplete?permissionOutput(FAILED_CHECK):preToolUse(JSON.parse(text),options);
  }catch{output=permissionOutput(FAILED_CHECK);}
- if(output)process.stdout.write(output+'\n');
+ if(output)stdout.write(output+'\n');
 }

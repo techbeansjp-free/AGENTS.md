@@ -107,9 +107,13 @@ const ALL={test:c=>ALL_CHARS.test(c.replace(/\[[^\]]*\]/g,'?'))};
 /** {level: 'deny'|'ask', why} or null for one target path (absolute, normalised; a whole-directory glob is cut off). */
 export function judgePath(abs,ctx,{selective=false}={}){
  const parts=abs.split('/');
+ // At a repository root, */dist or **/__pycache__ selects individual targets. Keep the
+ // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
  const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
- const contents=cut>0;
- const base=contents?(strip(parts.slice(0,cut).join('/'))||'/'):abs;
+ const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
+ const namedChild=cut>0&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
+ const contents=cut>0&&!namedChild;
+ const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
  if(protectedRoot(base,ctx)&&!(selective&&!contents))return {level:'deny',kind:'root',why:`${what}はsystem・home・一時dirの根である`};
  if(!contents&&!selective&&[...SYSTEM,ctx.home,...ctx.temps].some(r=>r!=='/'&&under(r,base)))return {level:'deny',kind:'root',why:`${base}はsystem・home・一時dirの根を含む`};
@@ -170,22 +174,63 @@ function matchParen(s,i){let d=0;for(;i<s.length;i++){if(s[i]==='(')d++;else if(
 const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
 // Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
 const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
-function resolvedTarget(raw,follow){
+const GLOB=/[*?[]/;
+// Inspect only candidate parents, never descending through a link. ** may match zero or more directories.
+// Bound the work even with repeated ** or a very large tree. An incomplete scan calls for confirmation.
+function uncertainGlob(dir,parts){
+ const pending=[[dir,0]];
+ let budget=16384;
+ try{
+  while(pending.length){
+   const [base,i]=pending.pop(),part=parts[i];
+   if(!part)continue;
+   if(--budget<0||part==='..')return true;
+   if(!GLOB.test(part)){
+    const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
+    if(st?.isSymbolicLink())return true;
+    if(st?.isDirectory())pending.push([next,i+1]);
+    continue;
+   }
+   if(part==='**')pending.push([base,i+1]);
+   const entries=fs.opendirSync(base);
+   try{
+    for(let e;(e=entries.readSync());){
+     if(--budget<0)return true;
+     if(e.name.startsWith('.')&&!part.startsWith('.'))continue;
+     if(!e.isSymbolicLink()&&!e.isDirectory())continue;
+     if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     if(e.isSymbolicLink())return true;
+     if(e.isDirectory())pending.push([P.join(base,e.name),part==='**'?i:i+1]);
+    }
+   }finally{entries.closeSync();}
+  }
+  return false;
+ }catch{return true;}
+}
+function resolvedTarget(raw,follow,mayLink){
  const parts=raw.split('/'),leaf=follow?'':parts.pop();
- let dir='/';
- for(const part of parts){
+ let dir='/',missing=false,why=null;
+ for(const [i,part] of parts.entries()){
   if(!part||part==='.')continue;
-  if(part==='..'){dir=P.dirname(dir);continue;}
-  // A glob in a parent can select a link. Its matches are not known without expanding the command.
-  if(/[*?[]/.test(part))return null;
+  if(part==='..'){dir=P.dirname(dir);missing=false;continue;}
+  if(GLOB.test(part)){
+   const parents=parts.slice(i).filter(Boolean);
+   if(mayLink||!missing&&uncertainGlob(dir,parents))why='親のglobがsymlinkを経由しないと確認できない';
+   return {real:P.join(dir,...parents,leaf),why};
+  }
   const next=P.join(dir,part);
   try{
-   // A missing component can be created later. An existing but unresolvable link is different.
    const st=fs.lstatSync(next,{throwIfNoEntry:false});
+   missing=!st;
+   if(missing&&mayLink)why='同じcommandで未作成のpathにsymlinkを置く可能性がある';
    dir=st?.isSymbolicLink()?fs.realpathSync.native(next):next;
-  }catch{return null;}
+  }catch(e){
+   // A dangling or cyclic link is unresolvable. An I/O or permission failure is a hook failure.
+   if(['ENOENT','ELOOP','ENOTDIR'].includes(e.code))return null;
+   return {real:null,why:'実際のpathを読み取れない'};
+  }
  }
- return P.join(dir,leaf);
+ return {real:P.join(dir,leaf),why};
 }
 
 // Assignments of a simple command (NAME=value words, export/local/declare/readonly/typeset, for NAME in ...).
@@ -297,27 +342,47 @@ const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEA
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
-// The code of the command and process substitutions that run in a simple command (the lexer's subs: an escaped \$( or
-// \` in double quotes is data), when it mentions a deletion.
-// The body of a here-document whose delimiter is not quoted runs its substitutions too.
-const substitutions=cmd=>[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
- ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))].filter(c=>HINT.test(c));
+// Inspect the same substitutions and embedded shell commands for both link creation and deletion.
+function nestedCode(cmd,cw,depth){
+ if(depth>=3)return [];
+ const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
+  ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+ const n=cw.length?name(cw[0]):'';
+ if(SHELL.test(n)){
+  const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
+  if(c>0&&cw[c+1])inner.push(cw[c+1].v);
+  else if(!cw.slice(1).some(w=>!w.v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
+ }
+ if(n==='eval')inner.push(cw.slice(1).map(w=>w.v).join(' '));
+ return inner;
+}
+
+// A link can appear between this check and the deletion, even in a different simple command.
+function changesLinks(cmd,depth){
+ if(cmd.scope)return false;
+ const cw=commandWords(cmd.words);
+ const n=cw.length?name(cw[0]):'';
+ if(n==='ln'||n==='mv')return true;
+ if(n==='cp'&&cw.slice(1).some(w=>/^-[^-]*[saPdR]|^--(?:symbolic-link|archive|no-dereference)$/.test(w.v)))return true;
+ return nestedCode(cmd,cw,depth).some(code=>commands(lex(code)).some(c=>changesLinks(c,depth+1)));
+}
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map()){
  if(typeof command!=='string'||!HINT.test(command))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
- for(const cmd of commands(lex(command))){
+ const list=commands(lex(command)),mayLink=ctx.mayLink||list.some(cmd=>changesLinks(cmd,depth));
+ for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  // Code in command and process substitutions ($(…), `…`, <(…)) runs too.
-  if(depth<3)for(const code of substitutions(cmd)){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
+  const cw=commandWords(cmd.words);
+  for(const code of nestedCode(cmd,cw,depth)){
+   if(!HINT.test(code))continue;
+   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots,mayLink},depth+1,new Map(vars));
    if(d?.decision==='deny')return d;
    ask??=d;
   }
-  const cw=commandWords(cmd.words);
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
@@ -332,19 +397,6 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    continue;
   }
   if(n==='popd'){base=null;continue;}
-  // Shell code run by sh -c, eval, or a shell reading a here-document/here-string is read the same way.
-  const inner=[];
-  if(SHELL.test(n)&&depth<3){
-   const c=cw.findIndex((w,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(w.v));
-   if(c>0&&cw[c+1])inner.push(cw[c+1].v);
-   else if(!cw.slice(1).some(w=>!w.v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
-  }
-  if(n==='eval'&&depth<3)inner.push(cw.slice(1).map(w=>w.v).join(' '));
-  for(const code of inner){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
-   if(d?.decision==='deny')return d;
-   ask??=d;
-  }
   const del=deletion(cw);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
@@ -360,10 +412,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const real=resolvedTarget(raw,del.follow&&!del.extra.includes(t));
-    if(real===null)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
-    let j=null;
-    for(const target of new Set([abs,real])){
+    const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),mayLink);
+    if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
+    let j=resolved.why?{level:'ask',why:resolved.why}:null;
+    for(const target of new Set([abs,resolved.real??abs])){
      // From the root of a repository (or above), a -name test also reaches into .git.
      if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
       return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');

@@ -133,6 +133,38 @@ test('#2271: check existing symlinks before normalising a recursive deletion, ev
   assert.equal(at(c),null,c);
 });
 
+test('#2271: parent globs pass for ordinary directories but ask for possible symlink traversal',t=>{
+ const dir=tempDir('asc-delete-glob-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ for(const d of ['packages/a/node_modules','apps/web/dist','link/normal'])fs.mkdirSync(path.join(dir,d),{recursive:true});
+ for(const c of ['rm -rf packages/*/node_modules','find apps/*/dist -delete','rm -rf ./**/__pycache__','rm -rf ./build',
+  'rm -rf missing/*/dist','rm -rf */tmp','find -L apps/* -name "*.log" -delete'])
+  assert.equal(at(c),null,c);
+ fs.symlinkSync('/usr/share',path.join(dir,'link/out'));
+ fs.symlinkSync('link',path.join(dir,'alias'));
+ fs.symlinkSync('/usr/share',path.join(dir,'packages/a/cache'));
+ for(const c of ['rm -rf link/*/x','rm -rf alias/*/x','find -L link/* -delete','rm -rf packages/*/cache/x','rm -rf packages/**/tmp'])
+  assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['rm -rf link/n*/x','rm -rf packages/*/node_modules','rm -rf link/*','find link/* -delete'])
+  assert.equal(at(c),null,c);
+ for(const c of ['rm -rf ./*','rm -rf ./**','rm -rf ./**/.git','rm -rf .git/*/tmp','rm -rf link/*/x; rm -rf /'])
+  assert.equal(at(c)?.decision,'deny',c);
+});
+
+test('#2271: ask when a missing parent or followed find start could become a link in the same command',t=>{
+ const dir=tempDir('asc-delete-missing-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.mkdirSync(path.join(dir,'existing'));
+ for(const c of ['ln -s ~ l && rm -rf l/project-data','mv old l; rm -rf l/data','cp -s src l && rm -rf l/data',
+  'cp --symbolic-link src l; rm -rf l/a/b','ln -s ~ l && find -L l -delete','sudo /bin/ln -s ~ l; find -H l -delete',
+  'ln -s ~ l && sh -c "rm -rf l/data"','ln -s ~ l && rm -rf l/*/data','sh -c "ln -s ~ l"; rm -rf l/data',
+  'echo $(ln -s ~ l); rm -rf l/data','ln -s ~ existing/l && rm -rf existing/*/data'])
+  assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','cp src dst && rm -rf missing/data',
+  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','mv src dst && rm -rf existing/tmp'])
+  assert.equal(at(c),null,c);
+});
+
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
 test('hook output: a deny or ask alone as permissionDecision; every other call is the edit-context output byte for byte',t=>{
  const o=state(t);

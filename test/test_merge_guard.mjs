@@ -40,15 +40,19 @@ const PASS=[
  // a variable reassigned from a checked value after a live lookup is the checked value
  `H=$(gh pr view 1 --json headRefOid -q .headRefOid); H=${H}; gh pr merge 1 --match-head-commit "\${H:?}"`,
  // M2: --disable-auto only turns auto-merge off
- 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12','gh pr merge 12 --merge --match-head-commit "$(git rev-parse HEAD)"',
- `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,`gh pr merge 12 --match-head-commit ${'a'.repeat(64)}`,
+ 'gh pr merge 12 --disable-auto','gh pr merge --disable-auto -R o/r 12',
+ `env A=1 gh --repo o/r pr merge 12 --merge --match-head-commit ${H.toUpperCase()}`,
 ];
 const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','git merge origin/main','echo "gh pr merge 12"','gh pr merge --help','gh pr create --title merge','gh pr merge 12 --disable-auto'];
 
 test('denies a merge without a full --match-head-commit, through chains, wrappers and shell code',()=>{
  for(const c of DENY){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);}
  for(const c of INVALID){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/完全なcommit ID/,c);}
- for(const c of LIVE){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/remoteから取り直/,c);}
+ for(const c of LIVE){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/remoteから取り直/,c);
+  assert.match(d.reason,/完全なSHAを直接書くか、\${HEAD:\?} の形で渡す/);
+  assert.doesNotMatch(d.reason,/確認時に代入した変数を使う/);
+ }
  // Every reason says that an empty variable binds nothing.
  for(const c of [DENY[0],INVALID[0],LIVE[0]])assert.match(decide(c).reason,/\$\{HEAD:\?\}/,c);
  // L2: the value of a value-taking option is not help (`-t -h` is a subject; gh merges).
@@ -60,6 +64,18 @@ test('#2271: reject an expected HEAD that may expand to an empty value',()=>{
   const d=decide('gh pr merge 1 --merge --match-head-commit'+arg);
   assert.equal(d?.decision,'deny',arg);
   assert.match(d.reason,/完全なSHAを直接書くか、\${HEAD:\?} の形で渡す/);
+ }
+});
+
+test('#2271: both option forms accept only 40 hex digits or a required nonempty variable',()=>{
+ for(const sep of [' ','=']){
+  const merge='gh pr merge 1 --merge --match-head-commit'+sep;
+  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"','a'.repeat(64),"'${HEAD:?}'",'"\\${HEAD:?}"','"$""{HEAD:?}"']){
+   const d=decide(merge+arg);
+   assert.equal(d?.decision,'deny',merge+arg);
+   assert.match(d.reason,/完全なSHAを直接書くか、\${HEAD:\?} の形で渡す/);
+  }
+  for(const arg of [H,H.toUpperCase(),'${HEAD:?}','"${CHECKED_SHA:?}"'])assert.equal(decide(merge+arg),null,merge+arg);
  }
 });
 

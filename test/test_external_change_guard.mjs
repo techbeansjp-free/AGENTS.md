@@ -60,6 +60,25 @@ test('asks for the default list, through wrappers and shell code',()=>{
 test('passes read-only verbs, dry runs, local commands and quoted text',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
 });
+test('#2271: option values are not Helm or cloud verbs, including read verbs before a change',()=>{
+ for(const opt of ['-n','--namespace','--kube-context','--kubeconfig','--kube-apiserver','--kube-as-user','--repository-config']){
+  for(const read of ['list','status r'])assert.equal(decide(`helm ${opt} test ${read}`),null,opt);
+  assert.equal(decide(`helm ${opt} list test r`)?.decision,'ask',opt);
+ }
+ for(const c of ['helm -n prod test r','helm --namespace=list test r','gcloud --project list run deploy svc','az --subscription show group delete -n rg'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['helm -n test --kube-context delete list','helm --namespace=test status r','gcloud --project delete compute instances list',
+  'gcloud --configuration deploy run services list','az --subscription delete vm show -n v','az --query update group list'])
+  assert.equal(decide(c),null,c);
+});
+test('#2271: ask for a remote shell, writes to a pod and stdin to an attached process',()=>{
+ for(const c of ['oc rsh pod rm -rf /data','oc rsh pod cmd --dry-run','oc -n test rsh pod','oc rsync ./data pod:/data','oc rsync -c web --exclude tmp ./data ns/pod:/data',
+  'kubectl attach -i pod','kubectl attach pod --stdin','kubectl attach -ti pod','kubectl attach pod --stdin=true'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['oc rsync pod:/data ./data','oc -n test rsync ns/pod:/data ./data','oc get pods','oc get pod rsh',
+  'kubectl attach pod','kubectl attach -t pod','kubectl attach --stdin=false pod','kubectl attach pod -- -i'])
+  assert.equal(decide(c),null,c);
+});
 test('never denies, and ASC_EXTERNAL_CHANGE_ASK=0 turns the list off',()=>{
  for(const c of ASK)assert.notEqual(decide(c)?.decision,'deny',c);
  for(const v of ['0','off','false'])assert.equal(decide('terraform apply',CWD,{ASC_EXTERNAL_CHANGE_ASK:v}),null,v);

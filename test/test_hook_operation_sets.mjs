@@ -13,10 +13,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {preToolUse,toolDecision,DECISIONS} from '../src/edit-context.mjs';
+import {preToolUse,toolDecision,DECISIONS,runEditContextHook} from '../src/edit-context.mjs';
 import {detectSecrets} from '../src/secret-guard.mjs';
 import {stopDecision} from '../src/delegation-stop.mjs';
 import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND} from '../src/project-assets.mjs';
@@ -123,13 +124,35 @@ test('3. the CLI hooks on a broken stdin: exit 0, only edit-context asks on pars
   else assert.ok(!blocked(r.stdout),`${hook} ${input.slice(0,40)}`);
  }
 });
-test('3. a stdin the Host leaves open ends at the read limit with exit 0, only edit-context asks',async()=>{
- await Promise.all(['edit-context','secret-guard','delegation-stop'].map(hook=>new Promise((resolve,reject)=>{
+test('3. an error reading stdin keeps the edit header, never trusting a tool name in the payload',async()=>{
+ for(const tool of [...EDITS.map(e=>e.tool_name),'Bash','Agent']){
+  let out='';
+  const stream=new PassThrough(),done=runEditContextHook(stream,{},{write:chunk=>{out+=chunk;}});
+  stream.write(`{"tool_name":"${tool}",`);
+  stream.write('"tool_input":{"tool_name":"Write"');
+  stream.destroy(Error('read failed'));
+  await done;
+  if(tool==='Bash'||tool==='Agent')assert.equal(permission(out),'ask',tool);
+  else assert.equal(out,'',tool);
+ }
+});
+test('3. a stdin left open ends with exit 0, edit-context asks only for non-edit input',async()=>{
+ const cases=[['edit-context','Write'],['edit-context','Bash'],['secret-guard','Bash'],['delegation-stop','Bash']];
+ await Promise.all(cases.map(([hook,tool])=>new Promise((resolve,reject)=>{
   const child=spawn(process.execPath,[cli,hook,'--hook'],{stdio:['pipe','pipe','pipe']});
   let out='';child.stdout.on('data',d=>{out+=d;});
-  child.stdin.write('{"tool_name":"Bash","tool_input":{"command":"rm -rf /"');
+  child.stdin.write(`{"tool_name":"${tool}","tool_input":{"command":"rm -rf /"`);
   const kill=setTimeout(()=>{child.kill();reject(Error(`${hook} did not end`));},20000);
-  child.on('close',code=>{clearTimeout(kill);child.stdin.destroy();try{assert.equal(code,0,hook);if(hook==='edit-context')assert.equal(permission(out),'ask');else assert.ok(!blocked(out),hook);resolve();}catch(e){reject(e);}});
+  child.on('close',code=>{
+   clearTimeout(kill);child.stdin.destroy();
+   try{
+    assert.equal(code,0,hook);
+    if(tool==='Write')assert.equal(out,'');
+    else if(hook==='edit-context')assert.equal(permission(out),'ask');
+    else assert.ok(!blocked(out),hook);
+    resolve();
+   }catch(e){reject(e);}
+  });
  })));
 });
 test('3. the registered commands exit 0 without a decision when the launcher throws, exits 2 or is missing, or node is absent',t=>{
