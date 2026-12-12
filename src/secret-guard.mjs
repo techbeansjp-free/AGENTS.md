@@ -28,7 +28,7 @@ const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[\w-]+\.)+(?:example|tes
 // What follows the host when it stops at '\' or a non-ASCII character: '\' (the client reads the host after it) and a
 // name that goes on (api.example日本.jp, and localhost。corp.internal: URL maps an ideographic full stop to '.') are not
 // local; Japanese text right after the URL (…:6379に繋ぐ。) is, and so is a full stop after a port (…:6379。).
-const localTail=(t,host)=>!t||!t.startsWith('\\')&&!t.includes('.')&&!(/^[。．｡]/.test(t)&&!/:\d*$/.test(host));
+const localTail=(t,host)=>!t||!t.startsWith('\\')&&!t.includes('.')&&!(/^[。．｡\u2024\uFE52]/.test(t)&&!/:\d*$/.test(host));
 // The hosts of a URL's authority (a multi-host string lists several, host:port,host:port): local only when every one is.
 const localHosts=a=>{const hs=a.replace(/,+$/,'').split(',');return hs.every(h=>LOCAL_HOST.test(h.replace(/:\d*$/,'')));};
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;

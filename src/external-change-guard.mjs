@@ -20,11 +20,11 @@ const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice',
 // Options of the wrappers that take the next word (sudo -u root, env -u V, nice -n 10, xargs -I {}, npx -p pkg).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
-const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
+const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color|cli-binary-format)$/;
 // Whether a word is the long option, or a prefix of it as argparse (awscli) accepts: --source-reg, --endpoint=x.
 const abbreviates=(v,opt)=>v.length>2&&v.startsWith('--')&&opt.startsWith(v.split('=')[0]);
 // The service and the operation of an aws command (its words that are not options or option values).
-const AWS_ARG_NAMES=['--profile','--region','--output','--endpoint-url','--query','--ca-bundle','--cli-read-timeout','--cli-connect-timeout','--color'];
+const AWS_ARG_NAMES=['--profile','--region','--output','--endpoint-url','--query','--ca-bundle','--cli-read-timeout','--cli-connect-timeout','--color','--cli-binary-format'];
 const awsWords=rest=>{const p=[];for(let i=0;i<rest.length;i++){if(AWS_ARG.test(rest[i])){i++;continue;}if(!rest[i].startsWith('-'))p.push(rest[i]);}return p;};
 const AWS_ENDPOINT_SERVICE=new Set(['s3','s3api','sqs','sns','dynamodb','lambda','kinesis','firehose','secretsmanager','ssm','kms','logs','events','stepfunctions','apigateway','apigatewayv2','cloudformation','ec2','iam','route53','ses','cloudwatch','ecr','opensearch','rds']);
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|test|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
@@ -90,8 +90,10 @@ function loopbackOperation(n,words,ctx={}){
  // abbreviated option that takes a value (--pro s3 would be read as the service), another --endpoint-url (--endpoint=…)
  // or --source-region (--source-reg) is not excluded either.
  if(rest.some(v=>!v.includes('=')&&AWS_ARG_NAMES.some(o=>abbreviates(v,o))&&!AWS_ARG_NAMES.includes(v)))return false;
- const [svc='',op='']=awsWords(rest);
- return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&/^(?:package|deploy)$/.test(op))
+ // A word the shell expands ($X, $(…), `…`, {a,b}, a glob) may become an option or the operation after the hook has read it.
+ if(rest.some(v=>/[$`{}*?]/.test(v)||v.includes('[')&&!loopbackEndpoint(v.replace(/^--endpoint-url=/,''))))return false;
+ const p=awsWords(rest),[svc='']=p;
+ return !awsProxied(ctx)&&AWS_ENDPOINT_SERVICE.has(svc)&&!(svc==='cloudformation'&&p.some(v=>/^(?:package|deploy)$/.test(v)))
   &&!(svc==='s3'&&rest.some(v=>abbreviates(v,'--source-region')))&&!rest.some(v=>abbreviates(v,'--endpoint-url')&&!/^--endpoint-url(?:=|$)/.test(v))
   &&allLoopback(optionValues(rest,'--endpoint-url'));
 }

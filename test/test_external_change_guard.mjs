@@ -130,6 +130,9 @@ test('#2186 R5: aws with an explicit loopback endpoint is not asked; other clien
   // sourced file can change, decides what they reach); the words after '--' are not aws options either.
   'kubectl --server https://127.0.0.1:6443 apply -f k.yaml','kubectl -s https://localhost:6443 delete pod p','oc --server=https://[::1]:6443 patch dc/a -p x','helm --kube-apiserver https://127.0.0.1:6443 install r c','sh -c "kubectl --server localhost:6443 apply -f x"','kubectl --server localhost:6443 apply -f x','kubectl -s 127.0.0.1:6443/ apply -f x','kubectl --server https://127.0.0.1:6443 run p --image=x -- sh','helm install push ./chart --kube-apiserver https://127.0.0.1:6443','helm -n dev install r c --kube-apiserver https://127.0.0.1:6443','npm exec -- kubectl --server https://127.0.0.1:6443 apply -f x',
   'sudo -u ops kubectl --server https://127.0.0.1:6443 apply -f x','. ./k8s.env && kubectl --server https://127.0.0.1:6443 apply -f x','aws s3 rm s3://b/k -- --endpoint-url http://localhost:4566',
+  // Re-review M1, M2: a value-taking option after the service, and words the shell expands.
+  'aws --endpoint-url http://localhost:4566 cloudformation --cli-binary-format raw-in-base64-out deploy --template-file t.yaml --stack-name s --s3-bucket b','aws --endpoint-url http://localhost:4566 cloudformation --cli-bin raw-in-base64-out deploy --template-file t.yaml',
+  'aws --endpoint-url http://localhost:4566 cloudformation $OP --template-file t.yaml --s3-bucket b','aws --endpoint-url http://localhost:4566 s3 mv s3://a/k s3://b/k $EXTRA','aws --endpoint-url http://localhost:4566 s3 rm s3://b/k --{endpoint-url=https://s3.us-east-1.amazonaws.com,debug}',
   // A joined short option (recheck M6).
   'docker buildx build -t localhost:5000/x -qtghcr.io/o/x --push .','docker buildx build -t localhost:5000/x -qt ghcr.io/o/x --push .','kubectl --server https://127.0.0.1:6443 apply -Rshttps://prod.example.io -f d'])
   assert.equal(decide(c,CWD,env)?.decision,'ask',c);
@@ -142,4 +145,6 @@ test('#2186 R5: a proxy in the hook environment keeps a loopback aws endpoint as
  assert.equal(decide(c,CWD,{https_proxy:'http://proxy.corp:3128'})?.decision,'ask');
  assert.equal(decide(c,CWD,{ALL_PROXY:'socks5://p:1080'})?.decision,'ask');
  assert.equal(decide(c,CWD,{HTTPS_PROXY:''}),null);
+ // An IPv6 loopback endpoint is not a glob.
+ assert.equal(decide('aws --endpoint-url http://[::1]:4566 s3 rm s3://b/k',CWD,{}),null);
 });
