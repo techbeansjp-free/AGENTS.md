@@ -38,7 +38,7 @@
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#進め方の原則", "lead": "**許可されていない操作は推定しない**"}]},
         {"id": "approval-only-for", "summary": "新たに承認を求める操作の一覧", "entry": "**新たに承認を求めるのは次に限る**", "mustStayInEntry": true,
           "machine": [
-            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で判定する。親のglobで解決先が不明、findの-L・-followで削除、同じ命令にln・リンクを作るcpがある場合は確認する。先行するcp・mvの宛先が不明か対象自身か祖先でも確認する（移動元が実在しsymlinkでないと確認でき、移動先そのものを消す場合を除く）。繰返し・関数・背景実行（&）・コマンド名の展開がある場合は、削除より後に書かれたcp・mvの宛先も同じ条件で照合する。拒否を優先する"},
+            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で判定する。repositoryの根での*/objectsのような削除は、ドットで始まる項目の下に残りのpathと一致するものがある場合や、一致しないと確かめられない場合に拒否する。その他は、親のglobで解決先が不明、findの-L・-followで削除、同じ命令にln・リンクを作るcpがある場合は確認する。先行するcp・mvの宛先が不明か対象自身か祖先でも確認する（移動元が実在しsymlinkでないと確認でき、移動先そのものを消す場合を除く）。繰返し・関数・背景実行（&）・コマンド名の展開がある場合は、削除より後に書かれたcp・mvの宛先も同じ条件で照合する。拒否を優先する"},
             {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認（kubectl・ocの未知の操作、podへのコピー・コマンド実行・標準入力の送信、helm test、AWSのクエリ開始・停止とtest-*操作（events test-event-patternを除く）を含む）"},
             {"file": "src/edit-context.mjs", "export": "runEditContextHook", "does": "入力の上限超過・時間切れ・読取り失敗・JSONの解析失敗・安全判定の例外では確認を求める。編集toolと判別できた呼出しは対象外"}
           ]},

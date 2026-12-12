@@ -149,18 +149,63 @@ test('#2271: find -L and -follow can traverse links below each starting point, d
   assert.equal(at(c),null,c);
 });
 
-test('#2271: a root glob with a named child can reach .git when dotfiles match',()=>{
+test('#2271: a root glob that reaches a dot entry is denied regardless of shell settings',t=>{
+ const dir=tempDir('asc-delete-dot-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ for(const d of ['.git/objects/pack','.git/refs','packages/a/node_modules','app/node_modules'])
+  fs.mkdirSync(path.join(dir,d),{recursive:true});
+ fs.writeFileSync(path.join(dir,'.git/HEAD'),'');
  for(const c of ['shopt -s dotglob; rm -rf */objects','shopt -s nullglob dotglob globstar; find */objects -delete',
   'GLOBIGNORE=x; rm -rf */refs','export GLOBIGNORE=x; rm -rf */refs','GLOBIGNORE=x rm -rf */refs',
   'setopt globdots; rm -rf */objects','setopt glob_dots; rm -rf */objects','setopt GLOB_DOTS; rm -rf */objects',
   'set -o Glob_Dots; rm -rf */objects','set -oGLOB_DOTS; rm -rf */objects',"bash -O dotglob -c 'rm -rf */objects'",
   "bash -O dotglob <<'EOF'\nrm -rf */objects\nEOF","eval 'shopt -s dotglob'; rm -rf */objects",
-  'shopt -s "$opt"; rm -rf */objects','setopt $opt; rm -rf */objects'])
-  assert.equal(decide(c)?.decision,'deny',c);
+  'shopt -s "$opt"; rm -rf */objects','setopt $opt; rm -rf */objects',
+  "zsh -o globdots -c 'rm -rf */objects'","env BASHOPTS=dotglob bash -c 'rm -rf */objects'",
+  's=shopt; $s -s dotglob; rm -rf */objects','. ./opts.sh; rm -rf */objects','rm -rf */objects',
+  'rm -rf */obj*','rm -rf */HEAD','rm -rf */H?AD','rm -rf */o*/pack','rm -rf **/pack']){
+  const result=at(c);
+  assert.equal(result?.decision,'deny',c);
+  assert.match(result.reason,/中身全部/,c);
+ }
  for(const c of ['rm -rf packages/*/node_modules','rm -rf */node_modules','shopt -s nullglob; rm -rf */node_modules',
+  'shopt -s dotglob; rm -rf */node_modules','rm -rf */objects/tmp*',
   'shopt -u dotglob; rm -rf */node_modules','setopt extendedglob; rm -rf */node_modules',
   'echo "shopt -s dotglob" GLOBIGNORE=x; rm -rf */node_modules','shopt -s dotglob; rm -rf packages/*/node_modules'])
-  assert.equal(decide(c),null,c);
+  assert.equal(at(c),null,c);
+ // Intentionally deny even ordinary cleanup when a shell could also select .cache/node_modules.
+ fs.mkdirSync(path.join(dir,'.cache/node_modules'),{recursive:true});
+ assert.equal(at('rm -rf */node_modules')?.decision,'deny');
+ assert.equal(at('rm -rf packages/*/node_modules'),null);
+});
+
+test('#2271: check dot symlinks and deny when the root glob cannot be checked',t=>{
+ const dir=tempDir('asc-delete-dot-link-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.mkdirSync(path.join(dir,'cache/node_modules'),{recursive:true});
+ fs.symlinkSync('cache',path.join(dir,'.alias'));
+ assert.equal(at('rm -rf */node_modules')?.decision,'deny');
+ assert.equal(at('rm -rf */dist'),null);
+ fs.symlinkSync('.loop',path.join(dir,'.loop'));
+ assert.equal(at('rm -rf */dist')?.decision,'deny');
+});
+
+test('#2271: a failed or over-budget scan of hidden entries denies the root glob',t=>{
+ const dir=tempDir('asc-delete-dot-budget-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const hidden=path.join(dir,'.cache'),open=fs.opendirSync;
+ fs.mkdirSync(hidden);
+ const at=()=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'rm -rf */dist-*'}},{...options,roots:[dir]});
+ let unreadable=true,reads=0,closed=false;
+ t.mock.method(fs,'opendirSync',file=>{
+  if(file!==hidden)return open(file);
+  if(unreadable)throw Object.assign(Error('unreadable'),{code:'EACCES'});
+  return {readSync:()=>++reads<=17000?{name:'other'}:null,closeSync:()=>{closed=true;}};
+ });
+ assert.equal(at()?.decision,'deny');
+ unreadable=false;
+ assert.equal(at()?.decision,'deny');
+ assert.ok(reads>0&&reads<=16384);
+ assert.ok(closed);
 });
 
 test('#2271: parent globs pass for ordinary directories but ask for possible symlink traversal',t=>{

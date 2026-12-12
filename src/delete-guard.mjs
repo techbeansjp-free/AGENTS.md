@@ -111,8 +111,9 @@ export function judgePath(abs,ctx,{selective=false}={}){
  // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
  const cut=parts.findIndex((c,i)=>i>0&&ALL.test(c));
  const prefix=cut>0?(parts.slice(0,cut).join('/')||'/'):abs;
- // A leading dot or a shell option can make the parent glob select .git.
- const namedChild=cut>0&&!ctx.dotglob&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)&&parts.slice(cut+1).some(c=>!ALL.test(c));
+ // Shell startup files can make even * select .git. Only allow the exception after checking the filesystem.
+ const namedChild=cut>0&&!parts[cut].startsWith('.')&&ctx.roots.includes(prefix)&&!parts.includes('.git',cut+1)
+  &&parts.slice(cut+1).some(c=>!ALL.test(c))&&!possibleDotTarget(prefix,parts.slice(cut));
  const contents=cut>0&&!namedChild;
  const base=contents?prefix:abs;
  const what=contents?`${base} の中身全部`:base;
@@ -176,11 +177,48 @@ const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
 // Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
 const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
 const GLOB=/[*?[]/;
+const GLOB_BUDGET=16384;
+// Consider every dot entry at the root, then match the remaining components, including hidden names.
+// Follow directory symlinks here so a match through a hidden alias counts. A broken link or incomplete
+// scan cannot rule out a match. A leading ** can keep consuming directories below the dot entry.
+function possibleDotTarget(dir,parts){
+ const pending=[[dir,0]];
+ const isDirectory=(file,st)=>st.isDirectory()||st.isSymbolicLink()&&fs.statSync(file).isDirectory();
+ let budget=GLOB_BUDGET;
+ try{
+  while(pending.length){
+   const [base,i]=pending.pop(),part=parts[i],last=i===parts.length-1;
+   if(--budget<0)return true;
+   if(!GLOB.test(part)){
+    const next=P.join(base,part),st=fs.lstatSync(next,{throwIfNoEntry:false});
+    if(!st)continue;
+    if(last)return true;
+    if(isDirectory(next,st))pending.push([next,i+1]);
+    continue;
+   }
+   const root=base===dir;
+   if(!root&&part==='**'&&!last)pending.push([base,i+1]);
+   const entries=fs.opendirSync(base);
+   try{
+    for(let e;(e=entries.readSync());){
+     if(--budget<0)return true;
+     if(root){
+      if(!e.name.startsWith('.'))continue;
+     }else if(part!=='*'&&part!=='**'&&!globMatches('-name',part,[e.name]))continue;
+     if(last)return true;
+     const next=P.join(base,e.name);
+     if(isDirectory(next,e))pending.push([next,part==='**'?i:i+1]);
+    }
+   }finally{entries.closeSync();}
+  }
+  return false;
+ }catch{return true;}
+}
 // Inspect only candidate parents, never descending through a link. ** may match zero or more directories.
 // Bound the work even with repeated ** or a very large tree. An incomplete scan calls for confirmation.
 function uncertainGlob(dir,parts){
  const pending=[[dir,0]];
- let budget=16384;
+ let budget=GLOB_BUDGET;
  try{
   while(pending.length){
    const [base,i]=pending.pop(),part=parts[i];
@@ -269,25 +307,6 @@ function commandWords(words,links){
   if(w.v==='timeout')k++;
  }
 }
-const bashDotglob=(w,i,args)=>w.v==='dotglob'&&/^-[a-zA-Z]*O$/.test(args[i-1]?.v);
-// Check the whole command, including assignments stripped by commandWords, before judging any root glob.
-function enablesDotglob({words},depth){
- if(!words)return false;
- const cw=commandWords(words),n=cw.length?name(cw[0]):'';
- if(words.some((w,i)=>w.v.startsWith('GLOBIGNORE=')&&(i<words.length-cw.length||['export','local','declare','readonly','typeset'].includes(n))))return true;
- const args=cw.slice(1);
- if((n==='shopt'||n==='setopt')&&args.some(w=>w.expand||GLOB.test(w.v)||w.v.includes('{')))return true;
- if(n==='shopt')return args.some(w=>/^-[a-z]*s/.test(w.v))&&args.some(w=>w.v==='dotglob');
- if(n==='bash')return args.some(bashDotglob);
- if(n==='set'||n==='setopt')return args.some((w,i)=>{
-  const opt=/^-[a-zA-Z]*?o(.*)$/.exec(w.v);
-  const value=opt?(opt[1]||args[i+1]?.v):n==='setopt'?w.v:'';
-  return value?.replaceAll('_','').toLowerCase()==='globdots';
- });
- // eval can change the calling shell even when the deletion is outside its argument.
- if(n==='eval'&&depth<3)return commands(lex(args.map(w=>w.v).join(' '))).some(cmd=>enablesDotglob(cmd,depth+1));
- return false;
-}
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 function deletion(cw){
  const n=name(cw[0]),args=cw.slice(1);
@@ -375,6 +394,8 @@ const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEA
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 
+// For nestedCode, dotglob after bash -O is an option argument, so the shell can still read code from stdin.
+const bashDotglob=(w,i,args)=>w.v==='dotglob'&&/^-[a-zA-Z]*O$/.test(args[i-1]?.v);
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
 function nestedCode(cmd,cw,depth){
  if(depth>=3)return [];
@@ -458,7 +479,6 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  if(typeof command!=='string'||!HINT.test(command)&&!(depth&&/\b(?:ln|cp|mv)\b/.test(command)))return null;
  let ask=null,base=ctx.cwd;const scopes=[];
  const list=commands(lex(command),links);
- if(!ctx.dotglob&&list.some(cmd=>enablesDotglob(cmd,depth)))ctx={...ctx,dotglob:true};
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
