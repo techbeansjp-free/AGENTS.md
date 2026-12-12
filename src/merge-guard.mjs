@@ -21,7 +21,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
-import {commands,commandWords,innerCode,switchedOff} from './external-change-guard.mjs';
+import {commands,commandWords,innerCode,INNER_DEPTH,switchedOff} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,7 +90,22 @@ function readsRemote(cw){
  for(;cw[i]?.startsWith('-');i++){
   if(['-C','-c','--git-dir','--work-tree','--namespace','--config-env'].includes(cw[i]))i++;
  }
- return cw[i]==='ls-remote';
+ const op=cw[i++];
+ if(op==='remote'){
+  while(['-v','--verbose'].includes(cw[i]))i++;
+  if(cw[i]==='update')return true;
+  if(cw[i++]!=='show')return false;
+  // Without a name, show lists configured remotes. -n uses cached data.
+  const args=cw.slice(i),end=args.indexOf('--');
+  const opts=end<0?args:args.slice(0,end);
+  return !opts.includes('-n')&&(opts.some(v=>!v.startsWith('-'))||end>=0&&end+1<args.length);
+ }
+ if(op==='submodule'){
+  while(['-q','--quiet','--cached'].includes(cw[i]))i++;
+  if(cw[i++]!=='update')return false;
+  for(;i<cw.length&&cw[i]!=='--';i++)if(cw[i]==='--remote')return true;
+ }
+ return ['ls-remote','fetch','pull'].includes(op);
 }
 
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
@@ -103,9 +118,13 @@ export function mergeCalls(command,depth=0){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
    const cw=commandWords(words[0]==='do'?words.slice(1):words);
-   for(const inner of innerCode(cmd,cw,level))visit(inner,level+1);
-   // A process substitution can itself be the target of a redirection (read H < <(gh ...)).
-   if(level<3)for(const r of cmd.redirs)for(const sub of r.target?.subs??[])visit(sub,level+1);
+   // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
+   const nested=innerCode(cmd,cw);
+   for(const r of cmd.redirs)nested.push(...r.target?.subs??[]);
+   for(const inner of nested){
+    if(level<INNER_DEPTH)visit(inner,level+1);
+    else if(inner.trim())live=true;
+   }
    const flags=mergeFlags(cw);
    if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
    else if(readsRemote(cw))live=true;
@@ -120,9 +139,9 @@ const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可�
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
- live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しがあり、確認済みのHEADと取り直した値を区別できない。`,
+ live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
-const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。同じ命令でremoteを読まない場合だけ、${HEAD:?} の形でも渡せる'+SECTION_NOTE+'。';
+const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、${HEAD:?} の形でも渡せる'+SECTION_NOTE+'。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with

@@ -115,6 +115,84 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
  assert.equal(deleteDecision({tool_name:'Bash',cwd:'/elsewhere',tool_input:{command:`rm -rf ${dir}/main/build`}},{...o,projectDir:`${dir}/main`}),null);
 });
 
+test('#2277: partial globs at the repository root can select .git or its contents',()=>{
+ for(const c of ['rm -rf .gi?','rm -rf .g*','rm -rf .[g]it','rm -rf *git','rm -rf ".g"*','find .g?t -delete',
+  'rm -rf .G*','rm -rf .g[[:alpha:]]t',
+  'rm -rf .gi*/*','rm -rf **/.gi?','cd src && rm -rf ../.g*'])assert.equal(decide(c)?.decision,'deny',c);
+ for(const c of ['rm -rf .g*/objects','rm -rf .[g]it/index','find .gi?/objects -delete'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['rm -rf ./build','rm -rf ./build*','rm -rf .gitignore*','rm -rf packages/*/node_modules',
+  'rm -rf packages/.gi?','rm -rf .[h]it','rm -rf .g[[:digit:]]t'])assert.equal(decide(c),null,c);
+});
+
+test('#2277: shell globs and find -name read the entire bracket expression',()=>{
+ for(const pattern of ['.[![:digit:]]it','.[^[:digit:]]it','.[[:alpha:][:digit:]]it','.[]g]it',
+  '.[![:upper:]]it','.[[:unknown:]]it']){
+  for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
+   assert.equal(decide(c)?.decision,'deny',c);
+ }
+ for(const pattern of ['.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t','.[[:digit:]it']){
+  for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
+   assert.equal(decide(c),null,c);
+ }
+ assert.equal(decide("find . -name 'x[' -delete"),null);
+ assert.equal(decide('rm -rf foo['),null);
+ assert.equal(decide("rm -rf '.[![:digit:]]it'"),null);
+ assert.equal(decide("find . -name 'o[[:alpha:][:digit:]]jects' -delete")?.decision,'deny');
+});
+
+test('#2277: quoting a loop variable does not undo glob expansion in the list',()=>{
+ for(const pattern of ['.*','*','/tmp/*','~/*','.g*']){
+  const c=`for d in ${pattern}; do rm -rf "$d"; done`;
+  assert.equal(decide(c)?.decision,'deny',c);
+ }
+ assert.equal(decide('for d in .*; do rm -rf $d; done')?.decision,'deny');
+ assert.equal(decide('select d in .g*; do rm -rf "$d"; done')?.decision,'deny');
+ assert.equal(decide(`X='*'; rm -rf "$X"`)?.decision,'deny');
+ assert.equal(decide(`X='.g*'; rm -rf $X`)?.decision,'deny');
+ assert.equal(decide(`X='.g*'; rm -rf "$X"`),null);
+ assert.equal(decide('for d in build dist; do rm -rf "$d"; done'),null);
+});
+
+test('#2277: quoted glob characters name literal paths, including real symlinks',t=>{
+ const dir=tempDir('asc-delete-quoted-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.symlinkSync('/usr/share',path.join(dir,'build1'));
+ fs.symlinkSync('.',path.join(dir,'link[1]'));
+ fs.mkdirSync(path.join(dir,'packages/a'),{recursive:true});
+ fs.symlinkSync('/usr/share',path.join(dir,'packages/a/build1'));
+ for(const c of ["rm -rf 'build[1]/dist'",'rm -rf "build[1]"/dist','rm -rf build\\[1\\]/dist',
+  'rm -rf "build[1]"/*',"rm -rf '*'","rm -rf '.g*'","rm -rf '.gi?'","rm -rf '.[g]it'","rm -rf '.g*'/*",
+  "rm -rf '.g*'?","rm -rf packages/*/'build[1]'/dist","rm -rf packages/*/'build[1]'/dist/",
+  "rm -rf '.g*'/*/","rm -rf '.g*'//./*/","rm -rf packages//./*/'build[1]'//./dist/"])
+  assert.equal(at(c),null,c);
+ assert.equal(at('rm -rf build[1]/dist')?.decision,'ask');
+ assert.equal(at('rm -rf packages/*/build[1]/dist')?.decision,'ask');
+ fs.symlinkSync('/usr/share',path.join(dir,'packages/a/build[1]'));
+ assert.equal(at("rm -rf packages/*/'build[1]'/dist")?.decision,'ask');
+ assert.equal(at("rm -rf packages/*/'build[1]'/dist/")?.decision,'ask');
+ for(const c of ["rm -rf 'link[1]/.git'","rm -rf 'link[1]'/.g*","rm -rf '.git'","find . -name '.g*' -delete"])
+  assert.equal(at(c)?.decision,'deny',c);
+});
+
+test('#2277: shells read code on stdin after option values, scripts and cat receive data',()=>{
+ for(const shell of ['bash -O extglob','bash -o pipefail','bash -eo pipefail','bash --rcfile file','sh -s -- arg','zsh -o globdots',
+  'bash -oe pipefail','bash -Oe extglob','bash -oO pipefail extglob','bash --unknown value']){
+  for(const input of [" <<'EOF'\nrm -rf ~\nEOF"," <<<'rm -rf ~'"])
+   assert.equal(decide(shell+input)?.decision,'deny',shell+input);
+  assert.equal(decide(shell+" <<<'rm -rf ./build'"),null,shell);
+ }
+ for(const c of ['cat','bash script.sh','bash -O extglob script.sh','bash -oe pipefail script.sh','bash -o pipefail -c cat','bash -- script.sh'])
+  assert.equal(decide(c+" <<<'rm -rf ~'"),null,c);
+ for(const shell of ['bash -c -e','bash -co pipefail','bash -ocO pipefail extglob','bash -c --unknown value']){
+  for(const c of [shell+" 'rm -rf ~'","find build -exec "+shell+" 'rm -rf \"$1\"' sh {} +","xargs "+shell+" 'rm -rf \"$1\"'"])
+   assert.equal(decide(c)?.decision,'deny',c);
+ }
+ assert.equal(decide("bash -co pipefail 'echo ok' 'rm -rf ~'"),null);
+ for(const c of ["bash script.sh -c 'rm -rf ~'","bash -- -e <<<'rm -rf ~'","bash -o -c 'rm -rf ~'"])
+  assert.equal(decide(c)?.decision,'deny',c);
+});
+
 test('#2271: check existing symlinks before normalising a recursive deletion, even for a missing leaf',t=>{
  const dir=tempDir('asc-delete-link-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  // Only the hook reads these paths. No deletion command is executed.
@@ -143,9 +221,13 @@ test('#2271: find -L and -follow can traverse links below each starting point, d
  fs.symlinkSync('/usr/share',path.join(dir,'build/h'));
  for(const c of ['find -L build -name "*.log" -exec rm {} +','find -L build -depth -exec rm -rf {} +',
   'find build -follow -delete','find build -follow -execdir rm {} +'])assert.equal(at(c)?.decision,'ask',c);
- for(const c of ['find -L .git -delete','find / -follow -delete','find -L build -exec rm -rf {} .git +',
+ for(const c of ['find -L .git -delete','find / -follow -delete','find -L build -exec rm -rf .git {} +',
   'find build -follow -delete; rm -rf /'])assert.equal(at(c)?.decision,'deny',c);
- for(const c of ['find -H build -delete','find build -name "*.log" -delete','find -L build -print','rm -r build'])
+ for(const c of ['find -P -L build -delete',"find build -name '-follow' -follow -delete","find build -name '-name' -follow -delete",
+  "find build -printf '-name' -follow -delete",'find -L -P build -follow -delete'])assert.equal(at(c)?.decision,'ask',c);
+ for(const c of ['find -H build -delete','find build -name "*.log" -delete','find -L build -print','rm -r build',
+  "find build -name '-follow' -delete","find build -iname '-follow' -delete",'find -L -P build -delete',
+  'find -L -H build -delete','find build -exec rm -rf out {} +'])
   assert.equal(at(c),null,c);
 });
 
@@ -186,6 +268,10 @@ test('#2271: check dot symlinks and deny when the root glob cannot be checked',t
  fs.symlinkSync('cache',path.join(dir,'.alias'));
  assert.equal(at('rm -rf */node_modules')?.decision,'deny');
  assert.equal(at('rm -rf */dist'),null);
+ fs.symlinkSync('../shared/.env',path.join(dir,'.env'));
+ assert.equal(at('rm -rf */dist'),null,'a dangling dot link cannot lead to dist');
+ assert.equal(at('rm -rf .env/dist')?.decision,'deny','an explicit dangling parent stays refused');
+ assert.equal(at('rm -rf */node_modules')?.decision,'deny','a different dot link still matches');
  fs.symlinkSync('.loop',path.join(dir,'.loop'));
  assert.equal(at('rm -rf */dist')?.decision,'deny');
 });

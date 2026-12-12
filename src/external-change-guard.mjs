@@ -9,7 +9,7 @@
  * network. A command without a listed word gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot be in the list (checked before lexing).
@@ -48,7 +48,36 @@ function positionals(ws,valueOption){
  }
  return args;
 }
-const dryRun=ws=>ws.some(v=>/^--dry-run(?:=(?!none$).*)?$/.test(v));
+// Only a known enabled mode before -- exempts a change. A conflicting flag makes it uncertain.
+function dryRun(ws,valueOption){
+ let enabled=false;
+ for(let i=0;i<ws.length;i++){
+  const v=ws[i];
+  if(v==='--')break;
+  if(valueOption?.test(v)){i++;continue;}
+  if(v==='--no-dry-run')return false;
+  if(!/^--dry-run(?:=|$)/.test(v))continue;
+  if(v==='--dry-run'&&ws[i+1]==='false')return false;
+  if(!/^--dry-run(?:=true)?$/.test(v)&&!((valueOption===KUBE_ARG||valueOption===HELM_ARG)&&/^--dry-run=(?:client|server)$/.test(v)))return false;
+  enabled=true;
+ }
+ return enabled;
+}
+
+function attachStdin(opts){
+ for(let i=0;i<opts.length;i++){
+  const v=opts[i];
+  if(KUBE_ARG.test(v)){if(!opts[i+1]?.startsWith('-'))i++;continue;}
+  if(/^--stdin(?:=|$)/i.test(v)&&!/^--stdin=(?:false|0|f)$/i.test(v))return true;
+  if(!/^-[^-]/.test(v))continue;
+  // A value-taking flag consumes the rest of a cluster (-csidecar). In -iq=false only q is disabled.
+  for(let j=1;j<v.length&&v[j]!=='=';j++){
+   if(KUBE_ARG.test('-'+v[j])){if(j===v.length-1&&!opts[i+1]?.startsWith('-'))i++;break;}
+   if(v[j].toLowerCase()==='i'&&!/^=(?:false|0|f)$/i.test(v.slice(j+1)))return true;
+  }
+ }
+ return false;
+}
 
 // The command words after assignments, wrappers and keywords.
 export function commandWords(words){
@@ -68,7 +97,11 @@ export function externalOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+1).filter(v=>v!=='--')));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){
+  let i=rest.indexOf(positionals(rest)[0])+1;
+  while(rest[i]==='--')i++;
+  return externalOperation(commandWords(rest.slice(i)));
+ }
  const pos=positionals(rest,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -89,7 +122,7 @@ export function externalOperation(cw){
    if(/^(?:cp|sync)$/.test(op)&&!(pos.at(-1)??'').startsWith('s3://'))return null;
    return `aws s3 ${op}`;
   }
-  if(dryRun(rest))return null;
+  if(dryRun(rest,AWS_ARG))return null;
   // Other test-* operations may invoke live integrations.
   if(svc==='events'&&op==='test-event-pattern')return null;
   return AWS_READ.test(op)?null:`aws ${svc} ${op}`;
@@ -102,7 +135,8 @@ export function externalOperation(cw){
  if(n==='kubectl'||n==='oc'){
   const end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
   // Options of a command running inside the pod do not make kubectl a dry run.
-  if(dryRun(opts)&&!(n==='oc'&&a1==='rsh'))return null;
+  if(n==='oc'&&a1==='observe'&&(end>=0&&end+1<rest.length||opts.some(v=>/^--(?:delete|names)(?:=|$)/.test(v))))return 'oc observe';
+  if(dryRun(opts,KUBE_ARG)&&!(n==='oc'&&a1==='rsh'))return null;
   if(!a1||KUBE_READ.has(a1)||a1==='config')return null; // config also edits local settings.
   if(n==='oc'){
    if(OC_READ.has(a1))return null;
@@ -114,7 +148,7 @@ export function externalOperation(cw){
   }
   if(a1==='auth'&&['','can-i','whoami'].includes(a2)||a1==='plugin'&&['','list'].includes(a2))return null;
   if(a1==='rollout'&&['status','history'].includes(a2))return null;
-  if(a1==='attach')return opts.some(o=>/^(?:--stdin|-[it]*i[it]*)(?:=(?:1|true|t))?$/i.test(o))?`${n} attach`:null;
+  if(a1==='attach')return attachStdin(opts)?`${n} attach`:null;
   if(a1==='cp'||n==='oc'&&a1==='rsync'){
    const dest=pos[2];
    // A pod destination is [namespace/]pod:path. A variable can also hide that destination.
@@ -123,7 +157,7 @@ export function externalOperation(cw){
   return `${n} ${a1}${['rollout','auth'].includes(a1)&&a2?' '+a2:''}`;
  }
  if(n==='helm'){
-  if(dryRun(rest))return null;
+  if(dryRun(rest,HELM_ARG))return null;
   for(const v of pos){
    if(/^(?:install|upgrade|uninstall|delete|rollback|push|test)$/.test(v))return `helm ${v}`;
    if(/^(?:list|ls|get|status|history|show|template|lint|search|repo|dependency|dep|version|env|pull|package|plugin|registry|verify|completion|create)$/.test(v))return null;
@@ -196,15 +230,12 @@ function resetWhy(dir,cwd){
 
 // The code that a command runs besides its own words: command and process substitutions, sh -c, eval and a shell
 // reading a here-document (none below depth 3).
-export function innerCode(cmd,cw,depth){
- if(depth>=3)return [];
+export const INNER_DEPTH=3;
+export function innerCode(cmd,cw,depth=0){
+ if(depth>=INNER_DEPTH)return [];
  const inner=[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?base(cw[0]):'';
- if(SHELL.test(n)){
-  const c=cw.findIndex((v,i)=>i>0&&/^-[a-z]*c[a-z]*$/.test(v));
-  if(c>0&&cw[c+1]!==undefined)inner.push(cw[c+1]);
-  else if(!cw.slice(1).some(v=>!v.startsWith('-')))for(const r of cmd.redirs){if(r.heredoc!==undefined)inner.push(r.heredoc);else if(r.op==='<<<'&&r.target)inner.push(r.target.v);}
- }
+ if(SHELL.test(n))inner.push(...shellCode(cw,cmd.redirs));
  if(n==='eval')inner.push(cw.slice(1).join(' '));
  return inner;
 }
