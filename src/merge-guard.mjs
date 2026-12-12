@@ -17,8 +17,8 @@
  * - writing a PR (`gh pr create|new`, not --dry-run), each time: the record of a submission and the check of the
  *   completion criteria (closing keywords). `gh pr ready` gets nothing (the record came with create; the rule on
  *   undrafting stays in the entry). ASC_SUBMIT_GUIDANCE=0 turns it off.
- * - starting a separate session with the ASC CLI's `host-session`: what a review request holds once per session, and
- *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off.
+ * - starting a separate session with the ASC CLI's `host-session`: what a review request holds, the order of the review
+ *   routes and the Reviewer model, each once per session. ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
@@ -137,7 +137,9 @@ export const SUBMIT_SECTIONS=[
 ];
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
- {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
+ // #2264: once per session too: in v0.5.399 it came again with 21 re-check launches. A launch that fails names its route
+ // in status.json's failure.action (src/host-session.mjs failureCauses and ROUTE2), and compaction gives it again.
+ {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW,once:true},
  // #2260: the reviewer model paragraph: ASC decides the model (opus for Claude Code; Codex needs --model), and route 2
  // uses the model in route 1's status.json. Given once per session at the first host-session launch.
  {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
