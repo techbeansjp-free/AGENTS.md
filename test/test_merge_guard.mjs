@@ -304,10 +304,14 @@ test('worktree-verify and a look at CI get their blocks once; other commands, he
  assert(JSON.parse(preToolUse({...call('gh pr checks 1','d2'),cwd:'/w'},opts)).hookSpecificOutput.additionalContext.includes(CI.text));
 });
 
-test('#2277: fetch and pull can supply even a local rev-parse, and unparsed code requires a literal ID',()=>{
+test('#2277: remote reads can supply even a local rev-parse, and unparsed code requires a literal ID',()=>{
  const prefix='gh pr merge 1 --match-head-commit ',variable=prefix+'"${H:?}"';
  for(const code of ['git fetch origin pull/1/head && H=$(git rev-parse FETCH_HEAD)',
   "bash -O extglob <<<'git fetch origin'",
+  "bash -oe pipefail <<<'git fetch'","bash -Oe extglob <<<'git fetch'","bash -oO pipefail extglob <<<'git fetch'",
+  "bash -c -e 'git fetch'","bash -co pipefail 'git fetch'","bash --unknown value 'git fetch'",
+  'git remote update && H=$(git rev-parse origin/main)','git remote show origin','git -C repo remote -v show origin',
+  'git submodule update --remote','git submodule -q update --init --remote',
   'git -C repo pull && H=$(git rev-parse HEAD)','git -c x.y=z fetch && H=$(git rev-parse origin/main)',
   'H=$(echo $(echo $(echo $(gh pr view 1))))','echo $(echo $(echo $(echo $(printf local))))',
   'echo $(echo $(echo $(read H < <(git fetch))))',"echo $(echo $(echo $(sh -c 'git pull')))"]){
@@ -317,6 +321,8 @@ test('#2277: fetch and pull can supply even a local rev-parse, and unparsed code
   assert.equal(decide(code+' && '+prefix+H),null,code);
  }
  for(const code of ['git log -- fetch pull','echo "git fetch"','H=$(git rev-parse FETCH_HEAD)',
+  'git remote show','git remote show -n origin','git remote -v','git submodule update','git submodule update -- --remote',
+  "bash -oe pipefail script.sh <<<'git fetch'",
   'echo $(echo $(echo $(printf local)))',"echo $(echo $(echo $(echo '$(git fetch)')))"])
   assert.equal(decide(code+' && '+variable),null,code);
 });

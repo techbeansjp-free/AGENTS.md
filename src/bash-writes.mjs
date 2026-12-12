@@ -119,17 +119,32 @@ export function lex(s){
  return out;
 }
 // A shell option value is not a script name. With -s, positional arguments leave stdin as code.
-export function shellCode(cw,redirs){
- let stdin=false;
- for(let i=1;i<cw.length;i++){
+export function shellCode(cw,redirs=[]){
+ const input=()=>redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
+ // When option boundaries are uncertain, any of the words or stdin could be code.
+ const candidates=()=>[...cw.slice(1),...input()];
+ let stdin=false,command=false,i=1;
+ for(;i<cw.length;i++){
   const v=cw[i];
-  if(v==='--'||v==='-'){if(!stdin&&i+1<cw.length)return [];break;}
-  if(/^-\w*c\w*$/.test(v))return cw.slice(i+1,i+2);
-  if(/^-\w*s/.test(v))stdin=true;
-  if(/^(?:[-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(v)){i++;continue;}
-  if(!/^[-+]/.test(v)){if(!stdin)return [];break;}
+  if(v==='--'||v==='-'){i++;break;}
+  if(v==='--rcfile'||v==='--init-file'){if(++i>=cw.length)return candidates();continue;}
+  if(/^--(?:noprofile|norc|posix|restricted|login|noediting|verbose|debugger)$/.test(v))continue;
+  if(!/^[-+]/.test(v)){
+   if(!command&&/[$`]/.test(v))return candidates();
+   break;
+  }
+  if(!/^[-+][abcefhiklmnoprstuvxBCEHOPT]+$/.test(v))return candidates();
+  if(v.startsWith('-')&&v.includes('c'))command=true;
+  if(v.startsWith('-')&&v.includes('s'))stdin=true;
+  for(const flag of v){
+   if(flag!=='o'&&flag!=='O')continue;
+   if(!/^\w[\w-]*$/.test(cw[++i]??''))return candidates();
+  }
  }
- return redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
+ if(command)return i<cw.length?[cw[i]]:candidates();
+ // Keep checking a possible -c missed at an ambiguous script/option boundary.
+ if(cw[i]?.startsWith('-')||cw.slice(1).some(v=>/^-[a-z]*c[a-z]*$/.test(v)))return candidates();
+ return stdin||i===cw.length?input():[];
 }
 
 // Simple commands: {words:[{v,expand}], redirs:[{op, fd, target?:{v,expand}, heredoc?}]}.

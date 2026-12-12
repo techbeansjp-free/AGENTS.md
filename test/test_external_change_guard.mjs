@@ -156,14 +156,26 @@ test('#2277: only an enabled dry run exempts a change',()=>{
   assert.equal(decide(c),null,c);
 });
 
+test('#2277: inspect stdin and -c after grouped shell options and their values',()=>{
+ for(const shell of ['bash -oe pipefail <<<','bash -Oe extglob <<<','bash -oO pipefail extglob <<<',
+  'bash -c -e ','bash -co pipefail ','bash --unknown value ']){
+  assert.equal(decide(shell+"'terraform apply'")?.decision,'ask',shell);
+  assert.equal(decide(shell+"'terraform plan'"),null,shell);
+ }
+ assert.equal(decide("bash -oe pipefail script.sh <<<'terraform apply'"),null);
+});
+
 test('#2277: observe commands and attach stdin in option groups',()=>{
  for(const c of ['oc observe pod -- kubectl delete namespace x','oc -n ns observe pods -- echo --dry-run',
+  'oc observe pods --delete ./cleanup.sh','oc observe pods --names ./list.sh',
+  'oc observe pods --delete=./cleanup.sh','oc observe pods --names=./list.sh --dry-run',
   'npm exec -- oc observe pod -- kubectl delete ns x','pnpm exec kubectl exec pod -- date --dry-run',
+  'npm exec -- -- terraform apply','kubectl attach -c -i pod','kubectl attach -qc -i pod',
   "bash -o pipefail <<<'oc observe pods -- command'",
   'kubectl attach -iq pod','oc attach -qi pod','kubectl attach -qit pod','kubectl attach -iq=false pod',
   'kubectl attach --stdin=$flag pod','kubectl attach -icweb pod'])
   assert.equal(decide(c)?.decision,'ask',c);
- for(const c of ['oc observe pods','oc observe pods --','kubectl attach -qt pod','kubectl attach -qi=false pod',
+ for(const c of ['oc observe pods','oc observe pods --','oc observe pods --namespace ns','kubectl attach -qt pod','kubectl attach -qi=false pod',
   'kubectl attach -csidecar pod','kubectl attach -c sidecar pod','kubectl attach pod -- -iq'])
   assert.equal(decide(c),null,c);
 });

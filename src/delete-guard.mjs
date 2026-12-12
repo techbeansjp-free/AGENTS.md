@@ -105,7 +105,7 @@ const ALL_CHARS=/^[*?.]*[*?][*?.]*$/;
 const ALL={test:c=>ALL_CHARS.test(c.replace(/\[[^\]]*\]/g,'?'))};
 
 /** {level: 'deny'|'ask', why} or null for one target path (absolute, normalised; a whole-directory glob is cut off). */
-export function judgePath(abs,ctx,{selective=false,patterns}={}){
+export function judgePath(abs,ctx,{selective=false,patterns,quotedAssignment=false}={}){
  const parts=abs.split('/'),glob=patterns?.(parts)??parts;
  // At a repository root, */dist or **/__pycache__ selects individual targets. Keep the
  // whole-directory checks for .git, system and home paths and patterns such as ./**/*.
@@ -122,7 +122,7 @@ export function judgePath(abs,ctx,{selective=false,patterns}={}){
  for(const root of ctx.roots){
   if((base===root||under(root,base))&&!(selective&&!contents))return {level:'deny',kind:'root',why:`${what}はrepositoryの根${base===root?'':'を含むdir'}である`};
   if(base===`${root}/.git`)return {level:'deny',kind:'root',why:`${what}はrepositoryの.gitである`};
-  if(!under(base,root))continue;
+  if(quotedAssignment||!under(base,root))continue;
   // A partial glob can select .git even when the rest of the path is absent.
   // A leading ** can consume zero directories. Other whole globs were checked above.
   let i=root.split('/').length;
@@ -187,37 +187,39 @@ const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
 // Keep .. until after resolving symlinks: link/../x can name a different x from the lexical one.
 const absolute=(p,base)=>P.isAbsolute(p)?p:`${base}/${p}`;
 const GLOB=/[*?[]/;
-// The shell can ignore case. Reduce POSIX classes to their possible matches in ".git" and "..".
+// The shell can ignore case. Negated classes can also match only with case sensitivity.
 function matchesProtectedEntry(part){
- const pattern=part.replace(/\[\[:(\w+):\]\]/g,(_,name)=>{
-  if(/^(?:digit|xdigit|space|blank|cntrl)$/.test(name))return '[0-9]';
-  if(/^(?:alpha|alnum|lower|upper|word)$/.test(name))return '[git]';
-  return name==='punct'?'.':'?';
- });
- return globMatches('-iname',pattern,['.git','..']);
+ const names=['.git','..'];
+ return globMatches('-iname',part,names)||globMatches('-name',part,names);
 }
 // A literal component has an empty pattern. Keep its unescaped spelling for filesystem lookups.
 // Match from the end because realpath can replace a literal prefix with any number of directories.
 function pathPatterns(w){
- if(!w.globs||!w.expand&&!GLOB.test(w.v))return;
+ // Even a quoted variable may hold the result of a glob in a for/select list.
+ if(!w.globs||w.expand||!GLOB.test(w.v))return;
  if(!w.globs.length)return parts=>parts.map(()=>'');
- if(w.expand)return;
  const active=new Set(w.globs);
- const names=w.v.split('/');
+ const names=[],patterns=[];
  let offset=0;
- const patterns=names.map(name=>{
+ for(const name of w.v.split('/')){
   let wildcard=false;
   const pattern=name.replace(/[*?[]/g,(c,i)=>{
    if(active.has(offset+i)){wildcard=true;return c;}
    return '\\'+c;
   });
   offset+=name.length+1;
-  return wildcard?pattern:'';
- });
- return parts=>parts.map((part,i)=>{
-  const j=names.length-parts.length+i;
-  return names[j]===part?patterns[j]:part;
- });
+  if(!name||name==='.')continue;
+  names.push(name);patterns.push(wildcard?pattern:'');
+ }
+ return parts=>{
+  const result=parts.slice();
+  for(let i=parts.length-1,j=names.length-1;i>=0&&j>=0;i--){
+   if(!parts[i]||parts[i]==='.')continue;
+   if(names[j]===parts[i])result[i]=patterns[j];
+   j--;
+  }
+  return result;
+ };
 }
 const GLOB_BUDGET=16384;
 // Consider every dot entry at the root, then match the remaining components, including hidden names.
@@ -319,7 +321,7 @@ function assign(cw,words,vars,ctx){
  const set=word=>{
   const k=word.v.indexOf('=');const n=word.v.slice(0,k);
   const r=expand({v:word.v.slice(k+1),expand:word.expand},vars,ctx);
-  vars.set(n,r.unknown?{unknown:`値が静的に決まらない変数 $${n} を使う`}:{values:r.values,...(r.home?{home:r.home}:{})});
+  vars.set(n,r.unknown?{unknown:`値が静的に決まらない変数 $${n} を使う`}:{values:r.values,fixed:!word.expand,...(r.home?{home:r.home}:{})});
  };
  // NAME=value before a command is only that command's environment (expanded after its words): it persists alone.
  if(!cw.length){for(const w of words)if(/^[A-Za-z_]\w*=/.test(w.v))set(w);return;}
@@ -361,7 +363,7 @@ function deletion(cw){
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
-  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c.slice(1))))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
+  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
@@ -393,7 +395,7 @@ function deletion(cw){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
-  if(sh>=0&&shellDeletes(args.slice(sh+1)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
+  if(sh>=0&&shellDeletes(args.slice(sh)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
  }
  return null;
 }
@@ -425,6 +427,34 @@ function commands(tokens,links){
  return out;
 }
 
+const POSIX_CLASSES={
+ alnum:'a-zA-Z0-9',alpha:'a-zA-Z',blank:' \\t',cntrl:'\\x00-\\x1f\\x7f',digit:'0-9',graph:'!-~',
+ lower:'a-z',print:' -~',punct:'\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e',space:'\\s',
+ upper:'A-Z',word:'a-zA-Z0-9_',xdigit:'0-9a-fA-F'
+};
+// A leading ] is a member. Only the outer ] ends the expression, even with several [:classes:].
+function bracket(pattern,i){
+ let body='';
+ if(pattern[i]==='!'||pattern[i]==='^'){body='^';i++;}
+ if(pattern[i]===']'){body+='\\]';i++;}
+ for(;i<pattern.length;i++){
+  const c=pattern[i];
+  if(c===']')return {body,end:i};
+  if(c==='['&&pattern[i+1]===':'){
+   const end=pattern.indexOf(':]',i+2);
+   if(end<0)return;
+   const name=pattern.slice(i+2,end);
+   if(!Object.hasOwn(POSIX_CLASSES,name))return;
+   body+=POSIX_CLASSES[name];i=end+1;
+  }else if(c==='['&&/[.=]/.test(pattern[i+1]))return; // Unsupported collation or equivalence.
+  else if(c==='\\'){
+   const literal=pattern[++i];
+   if(!literal)return;
+   body+=literal.replace(/[\\\]^-]/g,'\\$&');
+  }else body+=c;
+ }
+}
+
 // Whether a find -name glob matches one of the names (\ quotes the next character).
 function globMatches(test,pattern,names){
  let re='';
@@ -432,7 +462,11 @@ function globMatches(test,pattern,names){
   const c=pattern[i];
   if(c==='\\'){re+=(pattern[i+1]??'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');i++;}
   else if(c==='*')re+='.*';else if(c==='?')re+='.';
-  else if(c==='['){const e=pattern.indexOf(']',i+2);if(e<0){re+='\\[';continue;}re+=`[${pattern.slice(i+1,e).replace(/^!/,'^').replace(/\\/g,'\\\\')}]`;i=e;}
+  else if(c==='['){
+   const group=bracket(pattern,i+1);
+   if(!group)return true;
+   re+='['+group.body+']';i=group.end;
+  }
   else re+=c.replace(/[.+^${}()|\]\\]/g,'\\$&');
  }
  try{const r=new RegExp(`^${re}$`,test.startsWith('-i')?'i':'');return names.some(n=>r.test(n));}catch{return true;}
@@ -441,7 +475,7 @@ function globMatches(test,pattern,names){
 const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
  'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','pack-0123456789abcdef0123456789abcdef01234567.rev','pack-0123456789abcdef0123456789abcdef01234567.keep','x.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
-const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
+const shellDeletes=cw=>shellCode(cw.map(w=>w.v)).some(code=>/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(code));
 
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
 function nestedCode(cmd,cw,depth){
@@ -558,6 +592,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
    if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');
+   // X='.g*'; rm -r "$X" does not expand a partial glob. Keep the original whole-directory
+   // and symlink checks on the expanded value, including for quoted variables.
+   const variable=t.expand&&t.globs?.length===0&&/^\$(?:\{(\w+)\}|(\w+))$/.exec(t.v);
+   const quotedAssignment=variable&&vars.get(variable[1]??variable[2])?.fixed;
    for(const v of r.values){
     if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
     const raw=absolute(v,base),abs=strip(P.normalize(raw));
@@ -573,7 +611,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
      // From the root of a repository (or above), a -name test also reaches into .git.
      if(selective&&del.names.some(([test,pattern])=>globMatches(test,pattern,GIT_NAMES))&&ctx.roots.some(r=>target===r||under(r,target)))
       return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`,'root');
-     const check=judgePath(target,ctx,{selective,patterns});
+     const check=judgePath(target,ctx,{selective,patterns,quotedAssignment});
      if(check?.level==='deny')return deny(`対象 ${t.v} は、${check.why}`,check.kind);
      j??=check;
      links.targets.add(target);

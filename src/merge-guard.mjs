@@ -90,7 +90,22 @@ function readsRemote(cw){
  for(;cw[i]?.startsWith('-');i++){
   if(['-C','-c','--git-dir','--work-tree','--namespace','--config-env'].includes(cw[i]))i++;
  }
- return ['ls-remote','fetch','pull'].includes(cw[i]);
+ const op=cw[i++];
+ if(op==='remote'){
+  while(['-v','--verbose'].includes(cw[i]))i++;
+  if(cw[i]==='update')return true;
+  if(cw[i++]!=='show')return false;
+  // Without a name, show lists configured remotes. -n uses cached data.
+  const args=cw.slice(i),end=args.indexOf('--');
+  const opts=end<0?args:args.slice(0,end);
+  return !opts.includes('-n')&&(opts.some(v=>!v.startsWith('-'))||end>=0&&end+1<args.length);
+ }
+ if(op==='submodule'){
+  while(['-q','--quiet','--cached'].includes(cw[i]))i++;
+  if(cw[i++]!=='update')return false;
+  for(;i<cw.length&&cw[i]!=='--';i++)if(cw[i]==='--remote')return true;
+ }
+ return ['ls-remote','fetch','pull'].includes(op);
 }
 
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */

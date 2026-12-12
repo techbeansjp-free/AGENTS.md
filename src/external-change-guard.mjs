@@ -67,12 +67,12 @@ function dryRun(ws,valueOption){
 function attachStdin(opts){
  for(let i=0;i<opts.length;i++){
   const v=opts[i];
-  if(KUBE_ARG.test(v)){i++;continue;}
+  if(KUBE_ARG.test(v)){if(!opts[i+1]?.startsWith('-'))i++;continue;}
   if(/^--stdin(?:=|$)/i.test(v)&&!/^--stdin=(?:false|0|f)$/i.test(v))return true;
   if(!/^-[^-]/.test(v))continue;
   // A value-taking flag consumes the rest of a cluster (-csidecar). In -iq=false only q is disabled.
   for(let j=1;j<v.length&&v[j]!=='=';j++){
-   if(KUBE_ARG.test('-'+v[j])){if(j===v.length-1)i++;break;}
+   if(KUBE_ARG.test('-'+v[j])){if(j===v.length-1&&!opts[i+1]?.startsWith('-'))i++;break;}
    if(v[j].toLowerCase()==='i'&&!/^=(?:false|0|f)$/i.test(v.slice(j+1)))return true;
   }
  }
@@ -97,7 +97,11 @@ export function externalOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){const i=rest.indexOf(positionals(rest)[0]);return externalOperation(commandWords(rest.slice(i+(rest[i+1]==='--'?2:1))));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){
+  let i=rest.indexOf(positionals(rest)[0])+1;
+  while(rest[i]==='--')i++;
+  return externalOperation(commandWords(rest.slice(i)));
+ }
  const pos=positionals(rest,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -131,7 +135,7 @@ export function externalOperation(cw){
  if(n==='kubectl'||n==='oc'){
   const end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
   // Options of a command running inside the pod do not make kubectl a dry run.
-  if(n==='oc'&&a1==='observe'&&end>=0&&end+1<rest.length)return 'oc observe';
+  if(n==='oc'&&a1==='observe'&&(end>=0&&end+1<rest.length||opts.some(v=>/^--(?:delete|names)(?:=|$)/.test(v))))return 'oc observe';
   if(dryRun(opts,KUBE_ARG)&&!(n==='oc'&&a1==='rsh'))return null;
   if(!a1||KUBE_READ.has(a1)||a1==='config')return null; // config also edits local settings.
   if(n==='oc'){
