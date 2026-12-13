@@ -359,3 +359,23 @@ test('#2277: remote reads can supply even a local rev-parse, and unparsed code r
   'echo $(echo $(echo $(printf local)))',"echo $(echo $(echo $(echo '$(git fetch)')))"])
   assert.equal(decide(code+' && '+variable),null,code);
 });
+
+test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sudo) is read as that wrapper',()=>{
+ for(const c of ['/usr/bin/env gh pr merge 12 --merge','/usr/bin/sudo -u me gh pr merge 12','/usr/bin/env GH_TOKEN=x gh pr merge 12 --merge']){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);
+ }
+ assert.equal(decide(`/usr/bin/env gh pr merge 12 --merge --match-head-commit ${H}`),null);
+ // a remote read through a path-named wrapper makes the variable binding live, as without the path
+ const variable='gh pr merge 1 --match-head-commit "${H:?}"';
+ for(const code of ['/usr/bin/env git fetch','git fetch']){
+  const c=code+' && '+variable;
+  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c)[0].head,'live',c);
+ }
+ assert.equal(decide('/usr/bin/env git log && '+variable),null);
+ // the launch guidance of host-session through a path-named wrapper, as without the path
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w'])
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),want,c);
+ assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{}})),[]);
+});

@@ -25,8 +25,13 @@ const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless
 // removed. This only lets more commands be lexed; the lexed words decide. (Brace expansion, $'\NNN' escapes and
 // variables are not read: lex does not expand them.)
 const QUOTED=/['"\\]/;
-const unquoted=s=>QUOTED.test(s)?s.replace(/\\\n|['"\\]/g,''):s;
-const hinted=s=>HINT.test(s)||QUOTED.test(s)&&HINT.test(unquoted(s));
+// The text is tested as it is and in two forms with quotes removed, so a form never narrows the test (review M1):
+// - one level, as lex reads it: a backslash escapes the next character, \<newline> is removed and \\ stays one
+//   backslash (the newline after it is kept and still separates the words around it);
+// - every quote and backslash removed, newlines kept: also the code nested in quotes ('\''n'\''p'\''x'\'').
+const unquotedForms=s=>QUOTED.test(s)?[s.replace(/\\([\s\S])|['"]/g,(m,c)=>c===undefined||c==='\n'?'':c),s.replace(/['"\\]/g,'')]:[];
+const inText=(re,s)=>re.test(s)||unquotedForms(s).some(x=>re.test(x));
+const hinted=s=>inText(HINT,s);
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const KEYWORDS=new Set(['!','{','}','then','else','elif','if','while','until']);
@@ -150,10 +155,20 @@ const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)�
 // M2; checked once per command, so a long command is not scanned once per reading).
 const reading=(b={left:READ_LIMIT},call=true)=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false,call});
 const spend=(r,n)=>(r.b.left-=n)>=0;
+// #2186 (review M2): the cost of reading the words ws[from…to): one step a word, or one a CHAR_STEP characters if that is
+// more, so many readings of a long word (each matched, joined or lexed again) are cut too, not only many readings of
+// many words; words of ordinary length cost as before.
+const CHAR_STEP=16;
+function cost(ws,from=0,to=ws.length){let n=0;for(let k=from;k<to;k++)n+=ws[k].length;return Math.max(to-from,n/CHAR_STEP);}
+// Review M2: the text that is built and lexed again (the code that a command runs, an npm_config_call value) is paid for
+// by its characters from a second bound, a few times the Bash command (TEXT_TIMES; TEXT_BASE for short ones), set by
+// checkExternal. Past it the command is cut (CUT: asked), so a hook time-out cannot pass it.
+const TEXT_TIMES=4,TEXT_BASE=1e5;
+const spendText=(b,n)=>{b.text??=TEXT_BASE;if((b.text-=n)<0)b.left=-1;return b.left>=0;};
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
 // the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
 function nextWords(ws,i,flag,r){
- if(!spend(r,ws.length-i))return null;
+ if(!spend(r,cost(ws,i)))return null;
  const t=ws.slice(i+1);
  return leadingPositionals(t,flag).map(j=>t[j]);
 }
@@ -202,12 +217,12 @@ function configCalls(cw,r){
   if(e<args[k].length)out.push(args[k].slice(e+1));else all=true;
  }};
  for(const i of leadingPositionals(rest,NPM_FLAG)){
-  if(!spend(r,rest.length))break;
+  if(!spend(r,cost(rest)))break;
   if(rest[i]==='set')take(rest,i+1);
   if(!NPM_CONFIG.test(rest[i]))continue;
   const t=rest.slice(i+1);
   // Each reading of set costs its words (npm config --x set --x set …), so the readings are bounded too (CUT past it).
-  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set'){if(!spend(r,t.length))return out;take(t,j+1);}
+  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set'){if(!spend(r,cost(t)))return out;take(t,j+1);}
  }
  return out;
 }
@@ -223,7 +238,7 @@ const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
 // #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, the call key of npm config set, a shell, eval)
 // with a listed word.
 // A word that npm exec may run as shell code (SCRIPT) with a listed word in it too.
-const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&callKey(v)>=0||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&hinted(v))&&hinted(cw.join(' '));
+const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&callKey(v)>=0||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&hinted(v))&&cw.some(hinted); // a listed word is in one word (none has a space), so the words are not joined
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
@@ -231,29 +246,33 @@ const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||c
  * listed is marked in r.deep. */
 export function execCalls(cw,depth=0,r=reading()){
  if(!cw.length||!RUNNER.includes(base(cw[0])))return [];
+ // Review M2: the words at the depth bound are read once per reading too, so they are paid for first.
+ if(!spend(r,cost(cw)))return [];
  if(depth>=INNER_DEPTH){if(unreadCode(cw,r.call))r.deep=true;return [];}
- if(!spend(r,cw.length))return [];
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
  for(const i of execIndexes(rest,flag)){
   const npmExec=n==='npm'&&rest[i]!=='dlx';
   // The options before exec are not a suffix of the words, so they are read outside the memo.
-  if(npmExec&&i>0){if(!spend(r,i))break;readCalls(rest,i,true,code);}
+  if(npmExec&&i>0){if(!spend(r,cost(rest,0,i)))break;readCalls(rest,i,true,code);}
   // The reading of -c differs for npm exec (npm x) and the others, and for a first word that is a command name.
   const narrow=npmExec&&i===0&&PLAIN(rest[1]),key=`${depth}:${flagId(flag)}:${npmExec}:${narrow}:${rest.length-i-1}`;
   if(!r.calls.has(key)){
-   if(!spend(r,rest.length-i))break;
+   if(!spend(r,cost(rest,i)))break;
    const args=rest.slice(i+1),found=new Set();
    const end=narrow?0:args.indexOf('--');
    readCalls(args,end<0?args.length:end,npmExec,found);
    for(const j of leadingPositionals(args,flag)){
-    if(!spend(r,args.length))break;
+    if(!spend(r,cost(args)))break;
     if(npmExec){
      let k=j;while(args[k]==='--')k++;
      if(SCRIPT.test(args[k]??'')){
-      if(!spend(r,args.length-k))break;
+      if(!spend(r,cost(args,k)))break;
+      // Review M2: each reading builds a script with the whole tail, which is lexed later; its characters are paid for
+      // as text (past the bound the command is cut, so at most one more is built).
       const tail=args.slice(k+1).map(quote);
-      for(const s of new Set([args[k],cmdWords(args[k])]))found.add([s,...tail].join(' '));
+      for(const s of new Set([args[k],cmdWords(args[k])])){const x=[s,...tail].join(' ');if(!spendText(r.b,x.length))break;found.add(x);}
+      if(r.b.left<0)break;
      }
     }
     const calls=[],runs=[],c=execCommand(args,j,calls,runs);
@@ -264,7 +283,7 @@ export function execCalls(cw,depth=0,r=reading()){
     if(r.call)for(const s of configCalls(c,r))found.add(s);
     const m=base(c[0]);
     if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
-    if(m==='eval')found.add(c.slice(1).join(' '));
+    if(m==='eval'){const x=c.slice(1).join(' ');if(!spendText(r.b,x.length))break;found.add(x);}
     for(const s of execCalls(c,depth+1,r))found.add(s);
    }
    r.calls.set(key,[...found]);
@@ -312,7 +331,7 @@ function attachStdin(opts){
 export function commandWords(words,calls,runs){
  let k=0,ran=false,npx=false;const env=[];
  const assign=v=>{if(calls&&NPM_CALL_ENV.test(v))env.push(v.slice(v.indexOf('=')+1));};
- const done=out=>{if(env.length&&(npx||out.length&&base(out[0])==='npm'&&execIndexes(out.slice(1),NPM_FLAG).length))calls.push(...env);return out;};
+ const done=out=>{if(env.length&&(npx||out.length&&base(out[0])==='npm'&&execIndexes(out.slice(1),NPM_FLAG).length))for(const v of env)calls.push(v);return out;};
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))assign(words[k++]);
   const v=words[k];if(v===undefined)return done([]);
@@ -340,17 +359,17 @@ export function externalOperation(cw,r=reading(),nested=false){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  const flag=RUNNER.includes(n)?runnerFlag(n):undefined,lead=leadingPositionals(rest,flag);
- if(nested&&!spend(r,cw.length*(lead.length+1)))return CUT;
+ if(nested&&!spend(r,cost(cw)*(lead.length+1)))return CUT;
  // npm exec / pnpm dlx / yarn dlx run a command. #2253: npm passes the words on both sides of -- to it, and an option
  // of exec may take the next word, so each possible start is read; one listed operation asks.
  if(flag)for(const i of lead){
   if(!execWord(rest[i],flag))continue;
   const key=`${flagId(flag)}:${rest.length-i-1}`;
   if(!r.runs.has(key)){
-   if(!spend(r,rest.length-i))return CUT;
+   if(!spend(r,cost(rest,i)))return CUT;
    const args=rest.slice(i+1);let op=null;
    for(const j of leadingPositionals(args,flag)){
-    if(!spend(r,args.length)){op=CUT;break;}
+    if(!spend(r,cost(args))){op=CUT;break;}
     const runs=[],c=execCommand(args,j,undefined,runs);
     // An npx (pnpx, bunx) that it runs is read as npm exec (not a suffix of the words, so not kept by length).
     for(const s of runs)if((op=externalOperation(s,r,true)))break;
@@ -519,7 +538,11 @@ export function innerCode(cmd,cw,depth=0){
 /** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). bound: the
  * bound of the reading left (see reading). */
 export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
- if(typeof command!=='string'||!hinted(command))return null;
+ if(typeof command!=='string')return null;
+ // Review M2: the code read below the Bash command (and the npm_config_call values) is paid for by its characters.
+ if(depth===0)bound.text??=TEXT_TIMES*command.length+TEXT_BASE;
+ else if(!spendText(bound,command.length))return CUT;
+ if(!hinted(command))return null;
  let dir=ctx.cwd,loop=0;const scopes=[];
  for(const cmd of commands(lex(command))){
   if(cmd.scope==='('){scopes.push(dir);continue;}
@@ -538,13 +561,14 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // command (below). An assignment before a command only reaches that command (commandWords), and also the code of a
   // shell or eval it is (npm_config_call=… sh -c 'npx').
   const set=!cw.length||DECLARE.test(n)?words:SHELL.test(n)||n==='eval'?words.slice(0,words.length-cw.length):[];
-  for(const v of set)if(NPM_CALL_ENV.test(v))(bound.env??=[]).push(v.slice(v.indexOf('=')+1));
+  // Review M2: a Set, so the same value (kept by many readings) is read once.
+  for(const v of set)if(NPM_CALL_ENV.test(v))(bound.env??=new Set()).add(v.slice(v.indexOf('=')+1));
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
   const r=reading(bound,words.some(v=>/call/i.test(v))),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
   // Review M2: a call kept by npm config set is read like one set in its own statement (below).
-  if(r.call)for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
+  if(r.call)for(const v of configCalls(cw,r))(bound.env??=new Set()).add(v);
   if(bound.left<0)return CUT;
   if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
   else if([...codes].some(hinted))r.deep=true;
@@ -580,7 +604,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
  // npm or npx runs in a command that was read (bound.npm) or is a word in the text with quotes removed (code that is not
  // read: below the depth bound, or without a listed word, as sh -c "n'p'x").
- if(depth===0&&bound.env?.length&&(bound.npm||/\bnp[mx]\b/.test(command)||/\bnp[mx]\b/.test(unquoted(command))))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
+ if(depth===0&&bound.env?.size&&(bound.npm||inText(/\bnp[mx]\b/,command)))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
  return null;
 }
 
@@ -661,7 +685,8 @@ const SESSION_REASON={
 export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!SESSION_HINT.test(unquoted(command)))return null;
+ // Review M1: the raw text or the text with quotes removed, so removing them never narrows the check.
+ if(typeof command!=='string'||!inText(SESSION_HINT,command))return null;
  // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
  if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);

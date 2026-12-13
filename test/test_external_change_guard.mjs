@@ -532,7 +532,7 @@ test('#2186 (CodeRabbit 2): the words after many call keys are kept once each, a
  // work counts, not time: the kept values and the bound spent grow with the words, not their square (n*(n+1)/2 before)
  const b={left:1e6};
  assert.equal(checkExternal(`npm config set ${'call '.repeat(n)}'echo release'`,{cwd:CWD},0,b),null);
- assert.ok(b.env.length<=2*n+2,`${b.env.length}`);
+ assert.ok(b.env.size<=2*n+2,`${b.env.size}`);
  assert.ok(1e6-b.left<=10*(n+4),`${1e6-b.left}`);
  assert.equal(decide(`npm config set ${'call '.repeat(n)}'terraform apply'`)?.decision,'ask');
  assert.equal(decide(`npm config set ${'call=x '.repeat(n)}'terraform apply'`),null);
@@ -544,4 +544,35 @@ test('#2186 (CodeRabbit 2): the words after many call keys are kept once each, a
  // a word after -- is still the value; many words after -- are read (not a spread that overflows)
  assert.equal(decide("npm config set call -- '-x& terraform apply'")?.decision,'ask');
  assert.equal(decide(`aws s3 ls -- ${'x '.repeat(200000)}`),null);
+});
+
+test('#2186 (review M2): a long word read by many readings is paid for by its characters; the same value is read once',()=>{
+ const big=`'${'release '.repeat(250000)}'`;
+ // the reviewer's forms (about 2 MB): asked (cut) within the bound; the characters built and lexed again stay within a
+ // few times the command (TEXT_TIMES), at most one script past it
+ for(const c of [`npm config ${'--x set '.repeat(700)}call ${big}; npm config set call 'terraform apply'`,
+  `npx ${"--x 'a;b' ".repeat(700)}${big}; export npm_config_call='terraform apply'; npx`,
+  `npm exec ${'--x eval '.repeat(700)}${big}`,`npm exec --x -- ${"--x 'a;b' ".repeat(700)}${big}`]){
+  const b={left:1e6},t=Date.now();
+  assert.equal(typeof checkExternal(c,{cwd:CWD},0,b),'string',c.slice(0,40));
+  assert.ok(b.left<0,'cut');
+  assert.ok(b.text>-3*c.length,`${b.text}`);
+  assert.ok(Date.now()-t<5000,`${Date.now()-t} ms`);
+  assert.equal(decide(c)?.decision,'ask');
+ }
+ // the same value kept by many readings is one value, read once
+ const b={left:1e6};
+ const d=checkExternal(`npm config ${'--x set '.repeat(50)}call 'terraform apply'`,{cwd:CWD},0,b);
+ assert.equal(d,'terraform apply');
+ assert.equal(b.env.size,1);
+ // ordinary long commands are not cut: a long message, a long script, a long argument
+ const text='release notes line\n'.repeat(20000);
+ for(const c of [`git commit -m '${text}'`,`sh -c 'echo ${text.replace(/\n/g,'; echo ')}'`,`npx prettier --write '${text}'`,
+  `npm exec -- sh -c 'echo ${'release '.repeat(20000)}'`,`bash -c "bash -c \\"bash -c 'echo ${'release '.repeat(10000)}'\\""`])
+  assert.equal(decide(c),null,c.slice(0,40));
+});
+
+test('#2186 (review M1): quote removal reads \\\\ as one backslash, so a newline after it still separates the words',()=>{
+ for(const c of ['echo x\\\\\nterraform apply',"echo x\\\\\nter'r'aform apply"])assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['terr\\\\aform apply','echo terr\\\\\naform'])assert.equal(decide(c),null,c);
 });
