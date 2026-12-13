@@ -85,7 +85,7 @@ export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w))
  * .split(/…/), db.exec( or a lower-case name), or (c) it holds a set of words written out and looks a word up in a set
  * (new Set(['a',…]) and .has(). */
 const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
-const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]{0,200}\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g;
+const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|(?:<[^>]{0,80}>\s*)?\([^)]{0,200}\)\s*(?::[^=]{0,80})?=>|[A-Za-z_$][\w$]*\s*=>)/g;
 const PATTERN_USE=/\/[a-z]*\.(?:test|exec)\(|\.(?:match|matchAll|search)\(\s*\/|\b[A-Z][A-Z0-9_]*\.(?:test|exec)\(|\bnew RegExp\(|\bre\.(?:match|search|fullmatch|compile|findall|finditer)\(|\bregexp\.(?:MustCompile|Compile|MatchString)\(|\bPattern\.compile\(|\bRegex::new\(|\bpreg_match(?:_all)?\(/g;
 const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
 // What the header shows of a pattern use: `.test`, `TEST_PATH.test`, `new RegExp`, `re.match`.
@@ -94,7 +94,10 @@ const useName=m=>m.replace(/^\/[a-z]*/,'').replace(/\(\s*\/?$/,'');
  * or `new Set`), or null. */
 export function decisionWord(text){
  let uses=0,first=null,set=false,lookup=false;
- for(const line of codeLines(text)){
+ // A line is read once however often it is written: an Edit gives the unchanged lines around a change in both the
+ // replaced and the new text, and one pattern there is one use (the same change by Write gives the same answer). A
+ // line that holds a pattern and is rewritten is two lines, so two uses.
+ for(const line of new Set(codeLines(text).map(l=>l.trim()))){
   for(const m of line.matchAll(DECLARED)){const id=m[1]??m[2];if(words(id).some(w=>DECIDE.has(w)))return id;}
   const found=line.match(PATTERN_USE);
   if(found){uses+=found.length;first??=useName(found[0]);}

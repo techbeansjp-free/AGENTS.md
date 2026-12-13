@@ -333,6 +333,8 @@ const DECISION_MISSES=[
  'if (/^\\d+$/.test(id)) return;','const re = new RegExp(src);','db.exec("select 1");','child.exec(cmd);','const seen = new Set();\nif (seen.has(id)) return;','const tags = new Set(["a","b"]);',
  'const label = "parse error";','const title = t("validate.title");','timeout: 3000,','// function parseLine(s) {','/* validate */ const a = 1;','const ast = parser.parse(input);','const result = normalize(input);',
  'export const matchCount = 3;','const parsed = useMemo(() => x, []);','function render(items){ return items.map(format); }','const message = `no match for ${name}`;','import {parse} from "./parse.js";',
+ // A method written short in a class is not read as a declaration (it looks like a call).
+ '  parse(input) {','  static validate(v) { return v; }',
 ];
 
 test('a decision: a declared function named for it, two or more pattern uses, or a word list with its lookup hit; ordinary edits and one sign alone do not',()=>{
@@ -342,8 +344,13 @@ test('a decision: a declared function named for it, two or more pattern uses, or
  // rewrite: one decision written in other ways gives the same answer (given, or not given).
  for(const two of ['/x/.test(a)||/y/.test(b)','X.test(a)||Y.test(b)',"new RegExp('x').test(a)||new RegExp('y').test(b)",'a.match(/x/)||b.match(/y/)','/x/.exec(a)??/y/.exec(b)','X.test(a)||\n Y.test(b)'])assert(decisionWord(two),two);
  for(const one of ['/x/.test(a)','X.test(a)',"new RegExp('x').test(a)",'a.match(/x/)','/x/.exec(a)'])assert.equal(decisionWord(one),null,one);
- for(const decl of ['function parseX(s){}','export function parseX(s){}','async function parseX(s){}','function* parseX(s){}','const parseX = s => s;','const parseX = (s) => s;','const parseX = async (s) => s;','const parseX = function (s) {};','def parseX(s):','func parseX(s string) int {'])
+ for(const decl of ['function parseX(s){}','export function parseX(s){}','async function parseX(s){}','function* parseX(s){}','const parseX = s => s;','const parseX = (s) => s;','const parseX = async (s) => s;','const parseX = function (s) {};','def parseX(s):','func parseX(s string) int {',
+  'const parseX = (s: string): number => Number(s);','const parseX = <T>(s: T): T => s;','export const parseX = async (s: string): Promise<number> => 1;'])
   assert.equal(decisionWord(decl),'parseX',decl);
+ // A line is one use however often it is written (an Edit repeats the unchanged lines around a change on both sides).
+ assert.equal(decisionWord('if (/^a/.test(x)) return;\nconst a = 1;\nif (/^a/.test(x)) return;\nconst a = 2;'),null);
+ assert.equal(decisionWord('  if (/^a/.test(x)) return;\nif (/^a/.test(x)) return;'),null,'indentation aside');
+ assert.equal(decisionWord('if (/^a/.test(x)) return;\nif (/^b/.test(x)) return;'),'.test','a rewritten pattern line is two');
  // The same name called, read or in a string is not a declaration.
  for(const use of ['parseX(s)','return parseX(s);','const v = parseX(s);','items.map(parseX)','const name = "parseX";','export {parseX};'])assert.equal(decisionWord(use),null,use);
  const t0=Date.now();
@@ -395,6 +402,12 @@ test('an edit gives the decision section by its path or by its own text, whole, 
  assert.equal(editContext(edit('src/parser.mjs','function parseLine(s){}',{sid:'dst'}),opts).output,'');
  // The text being replaced counts (old_string), as for the other sections: a changed pattern is two uses.
  assert(ids(edit('src/a.mjs','if (/^b/.test(x)) return;',{old_string:'if (/^a/.test(x)) return;'}),opts).includes('decision'));
+ // One pattern in the unchanged lines around a change (on both sides of an Edit or a MultiEdit) is one use: not given,
+ // as for the same file written whole by Write.
+ const CONTEXT='if (/^a/.test(x)) return;\n';
+ assert.deepEqual(ids(edit('src/a.mjs',`${CONTEXT}const a = 2;`,{old_string:`${CONTEXT}const a = 1;`}),opts),BASE);
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/a.mjs',edits:[{old_string:`${CONTEXT}const a = 1;`,new_string:`${CONTEXT}const a = 2;`}]}},opts),BASE);
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:`${CONTEXT}const a = 2;`}},opts),BASE);
  // A test only, a document, an ASC or Host file: never, whatever is written.
  assert.deepEqual(ids(edit('test/a.test.mjs','function parseLine(s){} X.test(a)||Y.test(b)'),opts),['precheck','test','implementation']);
  assert.deepEqual(ids(edit('test/parser.test.mjs','const a = 1;'),opts),['precheck','test','implementation']);
