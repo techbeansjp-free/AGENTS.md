@@ -28,8 +28,10 @@ const QUOTED=/['"\\]/;
 // The text is tested as it is and in two forms with quotes removed, so a form never narrows the test (review M1):
 // - one level, as lex reads it: a backslash escapes the next character, \<newline> is removed and \\ stays one
 //   backslash (the newline after it is kept and still separates the words around it);
-// - every quote and backslash removed, newlines kept: also the code nested in quotes ('\''n'\''p'\''x'\'').
-const unquotedForms=s=>QUOTED.test(s)?[s.replace(/\\([\s\S])|['"]/g,(m,c)=>c===undefined||c==='\n'?'':c),s.replace(/['"\\]/g,'')]:[];
+// - every quote and backslash removed, newlines kept: also the code nested in quotes ('\''n'\''p'\''x'\'');
+// - the same with \<newline> removed first: a line continuation of the code nested in double quotes
+//   (bash -c "terr\\<newline>aform apply": the inner shell joins the word; re-check N1).
+const unquotedForms=s=>QUOTED.test(s)?[s.replace(/\\([\s\S])|['"]/g,(m,c)=>c===undefined||c==='\n'?'':c),s.replace(/['"\\]/g,''),s.replace(/\\\n|['"\\]/g,'')]:[];
 const inText=(re,s)=>re.test(s)||unquotedForms(s).some(x=>re.test(x));
 const hinted=s=>inText(HINT,s);
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);

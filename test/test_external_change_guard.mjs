@@ -576,3 +576,9 @@ test('#2186 (review M1): quote removal reads \\\\ as one backslash, so a newline
  for(const c of ['echo x\\\\\nterraform apply',"echo x\\\\\nter'r'aform apply"])assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['terr\\\\aform apply','echo terr\\\\\naform'])assert.equal(decide(c),null,c);
 });
+
+test('#2186 (re-check N1): a line continuation of the code nested in double quotes still joins the word',()=>{
+ // the outer shell makes \\ one backslash, so the inner shell reads \<newline> and runs terraform apply / npx
+ for(const c of ['bash -c "terr\\\\\naform apply"',"export npm_config_call='terraform apply'; sh -c \"n\\\\\npx\""])assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['bash -c "terr\\\\\naform plan"','bash -c "echo terr\\\\\n aform apply"'])assert.equal(decide(c),null,c);
+});

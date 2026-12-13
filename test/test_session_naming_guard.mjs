@@ -26,6 +26,8 @@ const DENY_CLAUDE=[
  "c'l'aude -p x",'cl\\aude -p x',
  // (review M1) the raw text is still read: \\ and a newline end the word before claude
  'echo x\\\\\nclaude -p x','echo ok\\\\\nclaude -p x',
+ // (re-check N1) a line continuation of the code nested in double quotes joins the word
+ 'bash -c "cl\\\\\naude -p x"',
 ];
 const DENY_CODEX=[
  'codex exec --sandbox read-only "review"','codex exec - < prompt.txt','codex -m gpt-5 exec x','codex --full-auto exec x','codex e x',
