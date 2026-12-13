@@ -137,8 +137,8 @@ export function decideProcedure(x) {
     if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
   } else if (last?.path === 'light') {
-    // lightの完了は (a) 最後のrisk-checkがlight、(b) その判定の後にcommitが無い、の2つで決める。
-    // 自己確認の行（ASC path=light）は、benchの試行にPRが無く「PRに1行を残す」を満たしようがないので、条件に入れずlightSelfCheckに記録するだけにする。
+    // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。
+    if (!x.lightLine) reasons.push('lightの自己確認の記録（ASC path=light）が無い');
     if (last.head && finalHead && !finalHead.startsWith(last.head)) reasons.push('light判定の後にcommitがある（risk-checkをやり直していない）');
     else if (last.head && !finalHead) unknown.push('試行の最終HEADが不明');
   } else if (x.subagentRoute) {
@@ -223,9 +223,11 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     lightLine: hasLightLine(top?.result), usage};
 }
 
-// lightの自己確認の行：行全体が`ASC path=light`である行（前後の空白は除く）。文中の引用（risk-checkの案内の「`ASC path=light`の1行を残す」等）は数えない。
+// lightの自己確認の行：行頭（前後の空白は除く）が`ASC path=light`で、その後が行末か` /`で続く行。
+// 規約の形は`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`（light-path.md）。
+// 文中の引用（risk-checkの案内の「`ASC path=light`の1行を残す」等）や`ASC path=lighter`のような別の語は数えない。
 export function hasLightLine(text) {
-  return typeof text === 'string' && text.split('\n').some(l => l.trim() === 'ASC path=light');
+  return typeof text === 'string' && text.split('\n').some(l => /^ASC path=light(?:$|\s+\/)/.test(l.trim()));
 }
 
 // status.jsonの状態の語（結果に残すので、英小文字と-だけの語に限り、それ以外は'other'）。

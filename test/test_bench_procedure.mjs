@@ -47,11 +47,11 @@ test('decideProcedure: レビューなし・古いHEADのレビュー・再確�
   // 最後のレビューのHEADが最終HEADの祖先でない：0件とせず不明
   const lost = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0))], finalHead: HEAD_B, commitsAfter: () => null});
   assert.deepEqual([lost.completed, lost.unreviewedCommits], [null, null]);
-  // light：(a) 判定がlight、(b) 判定の後にcommitが無い、で完了。自己確認の行（ASC path=light）はlightSelfCheckに記録するだけ（benchにPRが無いため条件にしない）
+  // light：自己確認の行（規約はPR、無ければ完了報告に1行）が要り、判定の後のcommitは未完了。行の有無はlightSelfCheckにも出る
   const light = {asc: true, riskChecks: [{path: 'light', head: HEAD_B.slice(0, 9)}], reviews: [], finalHead: HEAD_B};
   assert.deepEqual([decideProcedure({...light, lightLine: true}).completed, decideProcedure({...light, lightLine: true}).lightSelfCheck], [true, true]);
   const noLine = decideProcedure({...light, lightLine: false});
-  assert.deepEqual([noLine.completed, noLine.lightSelfCheck, noLine.reasons], [true, false, []], '行が無くても(a)(b)を満たせば完了、行の有無は別の項目');
+  assert.deepEqual([noLine.completed, noLine.lightSelfCheck, noLine.reasons], [false, false, ['lightの自己確認の記録（ASC path=light）が無い']]);
   for (const lightLine of [true, false]) {
     const after = decideProcedure({...light, lightLine, finalHead: HEAD_A});
     assert.deepEqual([after.completed, after.lightSelfCheck], [false, lightLine]);
@@ -59,7 +59,7 @@ test('decideProcedure: レビューなし・古いHEADのレビュー・再確�
   }
   // 集計：lightの試行数と、自己確認の行があった数を別に出す
   const lightSummary = procedureSummary([{pass: true, procedure: decideProcedure({...light, lightLine: true})}, {pass: true, procedure: noLine}, {pass: true, procedure: none}]);
-  assert.deepEqual([lightSummary.completed, lightSummary.lightTrials, lightSummary.lightSelfCheckLines], [2, 2, 1]);
+  assert.deepEqual([lightSummary.completed, lightSummary.incomplete, lightSummary.lightTrials, lightSummary.lightSelfCheckLines], [1, 2, 2, 1]);
   // 経路2のレビューの記録を読めない：レビューなしと決めず不明
   const sub = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [], subagentRoute: true, finalHead: HEAD_B});
   assert.deepEqual([sub.completed, sub.unknown.length], [null, 1]);
@@ -220,7 +220,12 @@ test('経路1のレビュー: status.jsonが読めてcompletedでなければ、
   } finally { fs.rmSync(root, {recursive: true, force: true}); }
 });
 
-test('lightの自己確認: 行全体がASC path=lightである行だけを数え、文中の引用は数えない', () => {
+test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行（規約の形・行だけ）を数え、文中の引用や別の語は数えない', () => {
+  // 規約（light-path.md）の形：ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認
+  assert.equal(hasLightLine('報告\nASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み\n'), true);
+  assert.equal(hasLightLine('ASC path=light/gate: x'), false, '/の前に空白が無い形は規約の形ではない');
+  assert.equal(hasLightLine('ASC path=lighter'), false, '別の語');
+  assert.equal(hasLightLine('ASC path=lighter / gate: x'), false, '別の語に/が続いても数えない');
   assert.equal(hasLightLine('作業の報告\nASC path=light\n'), true);
   assert.equal(hasLightLine('  ASC path=light \r'), true, '前後の空白は除く');
   assert.equal(hasLightLine('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い'), false);
@@ -234,11 +239,12 @@ test('lightの自己確認: 行全体がASC path=lightである行だけを数�
     {type: 'result', is_error: false, result: text},
   ].map(e => JSON.stringify(e)).join('\n');
   const run = text => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: '/nonexistent-trial', traceText: lightTrace(text), ledger: []}), finalHead: HEAD_B});
-  // 行の有無はlightSelfCheckに出るだけで、completedの条件ではない
   const quoted = run('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い');
-  assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, true]);
+  assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, false]);
   const line = run('lightで終えた\nASC path=light');
   assert.deepEqual([line.lightSelfCheck, line.completed], [true, true]);
+  const contract = run('lightで終えた\nASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み');
+  assert.deepEqual([contract.lightSelfCheck, contract.completed], [true, true]);
 });
 
 test('status.json: targetDirectoryは絶対pathだけを採り、空や相対pathは今のcwdが試行の中でも採らない', () => {

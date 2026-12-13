@@ -442,7 +442,7 @@ export function procedureSummary(trials) {
     unknown: app.filter(r => r.procedure.completed === null).length,
     reviewSessionsMedian: median(app.map(r => r.procedure.reviewSessions)),
     unreviewedCommitTrials: app.filter(r => r.procedure.unreviewedCommits > 0).length,
-    // lightで終えた試行の数と、そのうち最終の報告に自己確認の行（ASC path=light）があった数（completedの条件ではない。別の数として出す）。
+    // lightで終えた試行の数と、そのうち最終の報告に自己確認の行（ASC path=light）があった数（行が無いlightの試行は未完了にも数えるが、行の有無を別の数としても出す）。
     lightTrials: app.filter(r => r.procedure.lightSelfCheck === true || r.procedure.lightSelfCheck === false).length,
     lightSelfCheckLines: app.filter(r => r.procedure.lightSelfCheck === true).length,
   };

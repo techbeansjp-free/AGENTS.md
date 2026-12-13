@@ -52,10 +52,10 @@ node bench/run.mjs quick
   - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い
   - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める）
   - 最後のレビューにHigh・Mediumが残る
-  - lightの判定の後にcommitがある（lightの完了は、最後のrisk-checkの判定がlightであることと、その判定の後にcommitが無いことの2つで決める）
-- `lightSelfCheck`：lightで終えた試行の最終の報告に、行全体が`ASC path=light`である行があるか（文中の引用は数えない。lightでなければ`null`）。ASCの規約は「PRに`ASC path=light`の1行を残す」だが、benchの試行にはPRが無く満たしようがないので、`completed`の条件にはせず、別の項目として記録するだけにする（条件にすると、lightの試行が常に未完了になり計測として意味が無い）。
+  - lightなのに自己確認の行が無い、またはlightの判定の後にcommitがある
+- `lightSelfCheck`：lightで終えた試行の最終の報告に、自己確認の行があるか（lightでなければ`null`）。ASCの規約（`skills/asc/references/light-path.md`）は「PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`」なので、PRの無いbenchの試行では最終の報告で確かめる。数えるのは、行頭（前後の空白は除く）が`ASC path=light`で、その後が行末か` /`で続く行だけ（規約の形の行と、`ASC path=light`だけの行）。文中の引用（「`ASC path=light`の1行を残す」等）や`ASC path=lighter`のような別の語は数えない。
 - `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
-- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数、lightで終えた試行の数（`lightTrials`）とそのうち自己確認の行があった数（`lightSelfCheckLines`。完了の数とは別）を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
+- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数、lightで終えた試行の数（`lightTrials`）とそのうち自己確認の行があった数（`lightSelfCheckLines`）を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
 
 既存の結果に後から当てるには、`--keep`で残した作業rootとその実行の結果JSONを渡す（課金のかかる起動はしない。試行の`config`と`tmp`は読まない）：
 
