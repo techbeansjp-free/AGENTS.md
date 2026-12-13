@@ -467,6 +467,138 @@ test('f is 1',()=>{const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000
  assert.equal(alive,false,`process ${pid} started by the test is still alive`);
 });
 
+// #2268 (v0.5.408: 3 of 12 findings closed by probe were unresolved at re-check 1, each because another place of the same
+// kind was not fixed): a finding is closed only when every place its catalogue lists has a test or a reason.
+const SAME_HEAD=NODE_HEAD.replace('{f,g}','{f,g,h}');
+function sameKindReview(t){
+ const review=tempDir('asc-probe-same-');t.after(()=>fs.rmSync(review,{recursive:true,force:true}));
+ const catalog=[{id:'M1',severity:'Medium',basis:'requirement',where:'lib.mjs:1',counterexample:'f() -> 1',expressible:'test',sameKind:[{where:'lib.mjs:2',counterexample:'g() -> 1'},{where:'lib.mjs:3',counterexample:'h() -> 1'}]},{id:'M2',severity:'Medium',basis:'requirement',where:'lib.mjs:1',counterexample:'f() -> 1',expressible:'test'}];
+ write(review,'result.txt',`## ASC findings\n\`\`\`asc-findings\n${JSON.stringify(catalog)}\n\`\`\`\nASC-REVIEW high=0 medium=2 low=0\n`);
+ return review;
+}
+const LIB0='export const f=()=>0;export const g=()=>0;export const h=()=>0;\n';
+test('sameKind: the main test alone is partial, and the summary names the places without a test or a reason',async t=>{
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t);
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);')+nodeTest('f is 1 again','assert.equal(f()+0,1);'));
+ const pre=await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'},{finding:'M2',test:'test/f.test.mjs::f is 1 again'}],{review});
+ assert.deepEqual(pre.findings.map(f=>f.status),['pre-recorded','pre-recorded'],JSON.stringify(pre));
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f only');
+ const post=await probePost(dir,{reviews:[review]});
+ const m1=post.findings.find(f=>f.finding==='M1'),m2=post.findings.find(f=>f.finding==='M2');
+ assert.deepEqual([m1.closed,m1.status,m1.route],[false,'partial','ai-recheck'],JSON.stringify(post));
+ assert.deepEqual([m2.closed,m2.status],[true,'closed'],'a finding without sameKind closes as before');
+ assert.deepEqual(post.summary,['M1: partial。同じ種類の箇所 lib.mjs:2, lib.mjs:3 にtestも要求外の理由も無い','M2: closed']);
+ const entry=JSON.parse(fs.readFileSync(path.join(review,'closures.json'),'utf8')).entries.find(e=>e.finding==='M1');
+ assert.deepEqual([entry.status,entry.closedBy,entry.route],['partial',null,'ai-recheck'],'partial is not closed in the record either');
+});
+test('sameKind: a test (failing before, passing after the fix) or a reason for every place closes the finding',async t=>{
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t);
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);')+nodeTest('g is 1','assert.equal(g(),1);'));
+ const excluded=[{finding:'M1',where:'lib.mjs:3',reason:'h is not in the request (only f and g are)'}];
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/f.test.mjs::g is 1',where:'lib.mjs:9'}],{review}),/lib\.mjs:9 is not a sameKind place of M1 .*lib\.mjs:2, lib\.mjs:3/);
+ const pre=await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'},{finding:'M1',test:'test/f.test.mjs::g is 1',where:'lib.mjs:2'}],{review,notApplicable:excluded});
+ assert.deepEqual(pre.findings.map(f=>[f.finding,f.where??null,f.status]),[['M1',null,'pre-recorded'],['M1','lib.mjs:2','pre-recorded']],JSON.stringify(pre));
+ // The place's test still fails after a fix of the main place only: still partial.
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f');
+ let post=await probePost(dir,{reviews:[review]});
+ assert.deepEqual(post.summary,['M1: partial。同じ種類の箇所 lib.mjs:2 にtestも要求外の理由も無い'],JSON.stringify(post));
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>1;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix g');
+ post=await probePost(dir,{reviews:[review]});
+ assert.deepEqual(post.summary,['M1: closed'],JSON.stringify(post));
+ assert.equal(post.findings.find(f=>f.finding==='M1'&&!f.where).closed,true);
+ const record=JSON.parse(fs.readFileSync(path.join(review,'closures.json'),'utf8'));
+ assert.deepEqual(record.notApplicable.map(n=>[n.finding,n.where,n.reason]),[['M1','lib.mjs:3','h is not in the request (only f and g are)']]);
+ assert.equal(record.entries.find(e=>e.finding==='M1'&&e.where===null).closedBy.kind,'probe');
+});
+test('sameKind: a malformed sameKind is no catalogue error, and a record written before sameKind still closes',async t=>{
+ const review=tempDir('asc-probe-bad-');t.after(()=>fs.rmSync(review,{recursive:true,force:true}));
+ write(review,'result.txt','```asc-findings\n[{"id":"M1","sameKind":"lib.mjs:2"},{"id":"M2","sameKind":[{"counterexample":"no where"}]}]\n```\nASC-REVIEW high=0 medium=2 low=0\n');
+ const catalog=reviewCatalog(review);
+ assert.deepEqual([catalog.catalog,catalog.ids],['ok',['M1','M2']]);
+ assert.equal(catalog.sameKind?.M1,undefined);assert.equal(catalog.sameKind?.M2,undefined);
+ // An older record: no where, no sameKind, no notApplicable.
+ const {dir,out}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{output:out});
+ const file=path.join(out,'closures.json'),old=JSON.parse(fs.readFileSync(file,'utf8'));
+ delete old.sameKind;delete old.notApplicable;for(const e of old.entries)delete e.where;
+ fs.writeFileSync(file,JSON.stringify(old));
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix');
+ const post=await probePost(dir,{outputs:[out]});
+ assert.deepEqual([post.findings[0].closed,post.findings[0].status],[true,'closed'],JSON.stringify(post));
+});
+test('sameKind: malformed places beside well-formed ones are dropped, and the well-formed places are kept',async t=>{
+ const review=tempDir('asc-probe-mixed-');t.after(()=>fs.rmSync(review,{recursive:true,force:true}));
+ write(review,'result.txt','```asc-findings\n[{"id":"M1","sameKind":[{"where":"lib.mjs:2","counterexample":"g() -> 1"},{"counterexample":"no where"},"lib.mjs:4",null,{"where":7},{"where":"  "},{"where":"lib.mjs:3"}]}]\n```\nASC-REVIEW high=0 medium=1 low=0\n');
+ const catalog=reviewCatalog(review);
+ assert.equal(catalog.catalog,'ok');
+ assert.deepEqual(catalog.sameKind.M1,[{where:'lib.mjs:2',counterexample:'g() -> 1'},{where:'lib.mjs:3',counterexample:null}]);
+ // The kept places still hold the finding open until each has a test or a reason.
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{review});
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f only');
+ const post=await probePost(dir,{reviews:[review]});
+ assert.deepEqual(post.summary,['M1: partial。同じ種類の箇所 lib.mjs:2, lib.mjs:3 にtestも要求外の理由も無い'],JSON.stringify(post));
+});
+test('CLI: --where follows a --test, --not-applicable needs --reason, and pre takes reasons alone',t=>{
+ const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t);
+ const run=(...args)=>spawnSync(process.execPath,[bin,'probe','pre',dir,'--review',review,...args],{encoding:'utf8'});
+ for(const bad of [['--where','lib.mjs:2','--finding','M1','--test','a.mjs::x'],['--not-applicable','M1:lib.mjs:3'],['--not-applicable','M1','--reason','x'],['--reason','x']]){
+  const r=run(...bad);assert.equal(r.status,1,`${bad.join(' ')}: ${r.stdout}`);assert.match(r.stderr,/probe pre/);
+ }
+ const r=run('--not-applicable','M1:lib.mjs:3','--reason','outside the request');
+ assert.equal(r.status,0,r.stderr);
+ assert.deepEqual(JSON.parse(r.stdout).notApplicable.map(n=>[n.finding,n.where]),[['M1','lib.mjs:3']]);
+});
+test('CLI: an empty or blank reason, an empty, blank or multi-line place and an over-long text are refused',t=>{
+ const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t);
+ const run=(...args)=>spawnSync(process.execPath,[bin,'probe','pre',dir,'--review',review,...args],{encoding:'utf8'});
+ const pair=where=>['--finding','M1','--test','test/none.test.mjs::x','--where',where];
+ const reason=text=>['--not-applicable','M1:lib.mjs:3','--reason',text];
+ // Refused by the text check itself (not by the catalogue's places), so the message is the check's.
+ const passed=[];
+ for(const bad of [reason(''),reason('   '),reason('x'.repeat(1001)),pair(''),pair(' '),pair('lib.mjs:2\nx'),pair('x'.repeat(301)),['--not-applicable','M1: ','--reason','r'],['--not-applicable','M1:lib.mjs:2\nx','--reason','r']]){
+  const r=run(...bad);
+  if(r.status!==1||!/(where|reason) must be a non-empty string of at most (300|1000) characters/.test(r.stderr))passed.push(`${JSON.stringify(bad).slice(0,80)}: exit ${r.status} ${r.stderr.trim().slice(0,120)}`);
+ }
+ assert.deepEqual(passed,[]);
+ for(const good of [reason('outside the request'),reason('x'.repeat(1000)),pair('lib.mjs:2')]){
+  const r=run(...good);assert.equal(r.status,0,`${JSON.stringify(good)}: ${r.stderr}`);
+ }
+});
+// The round of a record: a call with reasons only runs no test, so it may come after the fix in every kind of output.
+test('reasons alone after the fix are recorded with --review or --output-dir; a test pre at another HEAD is still refused',async t=>{
+ const {dir,out}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t),bare=tempDir('asc-probe-bare-');t.after(()=>fs.rmSync(bare,{recursive:true,force:true}));
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ for(const o of [{review},{review:bare},{output:out}])assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],o)).findings[0].status,'pre-recorded');
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f');
+ const reason=[{finding:'M1',where:'lib.mjs:3',reason:'h is not in the request'}];
+ for(const o of [{review},{review:bare},{output:out}]){
+  const r=await probePre(dir,[],{...o,notApplicable:reason});
+  assert.deepEqual(r.notApplicable,[{finding:'M1',where:'lib.mjs:3'}],JSON.stringify(o));
+ }
+ // The reason recorded at the fixed HEAD does not stop pre again at the unfixed HEAD (after a post that said so).
+ const fixed=git(dir,'rev-parse','HEAD').trim(),edited=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8');
+ git(dir,'checkout','-q','-b','redo','HEAD~1');write(dir,'test/f.test.mjs',edited);
+ for(const o of [{review:bare},{output:out}])assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],o)).findings[0].status,'pre-recorded',JSON.stringify(o));
+ fs.rmSync(path.join(dir,'test/f.test.mjs'));git(dir,'merge','-q','--ff-only',fixed);
+ // A test pre after the fix (another HEAD) is still another round without --review's result.
+ write(dir,'test/g.test.mjs',SAME_HEAD+nodeTest('g is 1','assert.equal(g(),1);'));
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/g.test.mjs::g is 1',where:'lib.mjs:2'}],{output:out}),/M1 already recorded .* by another round/);
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/g.test.mjs::g is 1',where:'lib.mjs:2'}],{output:out,notApplicable:reason}),/M1 already recorded .* by another round/);
+ // With --review's result, the round is the result: a reason for another result's M1 is refused.
+ fs.appendFileSync(path.join(review,'result.txt'),'another round\n');
+ await assert.rejects(probePre(dir,[],{review,notApplicable:reason}),/M1 already recorded .* by another round/);
+});
+
 test('CLI: --timeout-ms above the timer limit is refused',()=>{
  const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
  const r=spawnSync(process.execPath,[bin,'probe','post','.','--timeout-ms','2147483648'],{encoding:'utf8'});
