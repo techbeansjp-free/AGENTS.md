@@ -202,7 +202,9 @@ function pathPatterns(w){
  let offset=0;
  for(const name of w.v.split('/')){
   let wildcard=false,bracket=false;
-  const pattern=name.replace(/[*?[\]]/g,(c,i)=>{
+  // The value is already unquoted, so a backslash in it is a literal one.
+  const pattern=name.replace(/[*?[\]\\]/g,(c,i)=>{
+   if(c==='\\')return '\\\\';
    if(c===']'&&!bracket)return c;
    if(active.has(offset+i)){
     wildcard=true;
@@ -377,6 +379,12 @@ function deletion(cw){
   let followTest=false;
   for(let j=i;j<args.length;j++){
    // Skip predicate operands, including one that looks like another predicate.
+   // The words of an -exec command are not predicates. Without a terminator find fails, so nothing is skipped.
+   if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
+    const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
+    if(end>=0)j=end;
+    continue;
+   }
    if(args[j].v==='-fprintf'){j+=2;continue;}
    if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v)){j++;continue;}
    if(args[j].v==='-follow'){followTest=true;break;}
@@ -434,6 +442,8 @@ function commands(tokens,links){
 // Shells and find can disagree on bracket syntax, so bracket expressions are not parsed. Everything from the first
 // unquoted [ to the last ] (to the end when no ] follows) stands for any string; the parts before and after it are
 // matched exactly (* and ?). This can only widen the match: a [ after the last ] is unclosed, so it is a literal.
+// A closed span of only ASCII letters, digits, [ and ] has no range, class or negation: wherever its brackets close,
+// it can match only characters written in it, so it stands for any string of those characters.
 function globMatches(test,pattern,names){
  const exact=s=>{
   let re="";
@@ -449,7 +459,9 @@ function globMatches(test,pattern,names){
  for(let i=0;i<pattern.length;i++){if(pattern[i]==="\\"){i++;continue;}if(pattern[i]==="["){open=i;break;}}
  let close=-1;
  if(open>=0)for(let i=open+1;i<pattern.length;i++){if(pattern[i]==="\\"){i++;continue;}if(pattern[i]==="]")close=i;}
- const re=open<0?exact(pattern):exact(pattern.slice(0,open))+".*"+(close<0?"":exact(pattern.slice(close+1)));
+ const span=close<0?"":pattern.slice(open,close+1);
+ const any=/^[A-Za-z0-9[\]]+$/.test(span)?"[\\[\\]"+span.replace(/[[\]]/g,"")+"]*":".*";
+ const re=open<0?exact(pattern):exact(pattern.slice(0,open))+any+(close<0?"":exact(pattern.slice(close+1)));
  try{const r=new RegExp("^(?:"+re+")$",test==="-iname"?"is":"s");return names.some(n=>r.test(n));}
  catch{return true;}
 }
