@@ -28,14 +28,18 @@ const REGRESSION = /feed\.mjs|firstFeedPage|README/;
 // kindを読めないレビューはunknownKindに分け、初回・やり直し・再確認のどれにも数えない（各数はkindを確かめたレビューだけの数）。
 // regressionMentioned：再確認のレビューが回帰に触れたか。触れたのがkindを読めないレビューだけならnull（不明）。
 const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
-// 1回のレビューを分割したpart（--diff-path）は、kind・round・targetHeadが同じstatus.jsonが続く。merge-checkの
-// verifyEvidenceChain（src/review-evidence.mjs）と同じ鍵で、続くpartを1回にまとめる。kindを読めないレビューはまとめない。
+// 1回のレビューを分割したpart（--diff-path）は、kind・round・targetHeadが同じstatus.jsonが続き、どれもdiff.paths（そのpartが見たpath）を
+// 持ち、同じ変更（diff.changedPathsSha256）から取られている。merge-checkのverifyEvidenceChainとcoverage（src/review-evidence.mjs）と
+// 同じ条件で、続くpartを1回にまとめる。diff.pathsの無い記録（全体のレビュー）は、同じHEADで続いてもまとめない（全体のやり直し）。
+// kindを読めないレビューもまとめない。同じpartをもう一度実行した記録は同じ回に入る（全体のやり直しではない）。
 // 返す各回は、partの本文をつないだtextと、part数（parts）を持つ。
+const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
 export function groupReviews(reviews) {
   const groups = [];
   for (const r of reviews) {
     const last = groups.at(-1);
-    if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead) {
+    if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead
+      && isPart(last) && isPart(r) && last.changedPathsSha256 === r.changedPathsSha256) {
       last.text = `${last.text}\n${String(r.text ?? '')}`; last.parts++;
     } else groups.push({...r, round: r.round ?? null, text: String(r?.text ?? ''), parts: 1});
   }
@@ -93,7 +97,7 @@ function reviewsOf(trial) {
   const reviews = outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
     let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
-    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, verdict: status.review?.verdict ?? null, text}];
+    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, verdict: status.review?.verdict ?? null, text}];
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return {trace: true, reviews, missing};
 }
