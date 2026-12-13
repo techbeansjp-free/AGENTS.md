@@ -6,7 +6,7 @@
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
  * such as env, sudo, time, xargs, npx, npm exec -c are read too; also the first word that npm exec runs as shell code, an
- * npm_config_call set in its own statement, and npm's abbreviated command names) and, for git reset --hard only, stats
+ * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
  * `.git` upwards: no process, no network. A command without a listed word gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,9 +62,21 @@ const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--
 // [null, Boolean]: npm --yes null publish) and after --no-<name> when <name> takes a string (npm --no-workspace x
 // publish), as nopt in npm 10.9.2 and 11.19.1 reads them; so both readings are kept there for npm.
 const npmValue=(prev,v,flag)=>flag===NPM_FLAG&&prev!==undefined&&(/^--no-./.test(prev)||v==='null'&&flag.test(prev));
+// #2186 (review L1): npm options known to take the next word whatever it is (not Boolean in their types: workspace
+// [String, Array] with -w, prefix path with -C, registry url, otp [null, String], tag String), in npm 10.9.2 and 11.19.1
+// definitions and nopt. Their value is skipped only where the option itself is surely an option (sure below); an
+// abbreviation or a run of one-letter options keeps both readings.
+const NPM_VALUE=/^(?:-[wC]|--(?:workspace|prefix|registry|otp|tag))$/;
 function leadingPositionals(ws,flag){
- const out=[];
+ const out=[],npm=flag===NPM_FLAG;
+ // npm: sure: ws[i] is surely not the value of an option before it (an unknown option may take it, and so may a known
+ // value option that takes a word starting with -); skip: ws[i] is surely the value of NPM_VALUE before it.
+ let sure=true,skip=false;
  for(let i=0;i<ws.length;i++){
+  const dash=ws[i].length>1&&ws[i].startsWith('-');
+  if(skip&&!dash){skip=false;sure=true;continue;}
+  if(npm&&dash&&ws[i]!=='--'){skip=sure&&NPM_VALUE.test(ws[i]);sure=sure&&!skip&&(ws[i].includes('=')||NPM_FLAG.test(ws[i])&&!/^--no-/.test(ws[i]));}
+  else{skip=false;sure=true;}
   // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish), and so is the
   // first word after -- that does not start with - (npm -- --x publish; review 2).
   if(ws[i]==='--'){
@@ -102,7 +114,10 @@ const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>execWord(
 // #2186: the first word that npm exec runs is shell code (libnpmexec lib/run-script.js `script = call || args.shift()`:
 // npm 10.9.2 puts it in the script as it is, npm 11.19.1 single-quotes it except on Windows; the words after it are
 // escaped). A word with a character outside these is read as shell code, followed by the other words quoted.
-const SCRIPT=/[^\w@%+,./:=^~-]/;
+// Review M1: on Windows it runs in cmd.exe, which splits words at , ; = as at a space, expands %…% and reads ^ as an
+// escape, so those characters make it code too, and it is also read as cmd.exe splits it (cmdWords).
+const SCRIPT=/[^\w@+./:~-]/;
+const cmdWords=v=>v.replace(/\^(.)/g,'$1').replace(/[,;=]/g,' ');
 const quote=v=>`'${v.replace(/'/g,`'\\''`)}'`;
 // The command words that npm exec and the like may run from the candidate start j (leading -- skipped). The -- that ends
 // the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls, runs: see commandWords.
@@ -147,6 +162,28 @@ function readCalls(ws,end,npm,out){
 }
 // #2186 (review M1): an assignment before npm exec or npx that sets npm's call (npm reads npm_config_* in any case).
 const NPM_CALL_ENV=/^npm_config_call=/i;
+// #2186 (review M2): npm config set (c, con…config; npm set) keeps call in an npmrc for later npm exec and npx. The
+// command names as lib/utils/cmd-list.js deref reads them in npm 10.9.2 and 11.19.1 (c is an alias, co is also
+// completion); config takes set only as it is (lib/commands/config.js). keyValues there reads key=value or key value;
+// a key in another case or with a scope is read too, and every later word after a bare call key.
+const NPM_CONFIG=/^c(?:on(?:f(?:i(?:g)?)?)?)?$/,CALL_KEY=/^\s*(?:[^=]*:)?call\s*(?==|$)/i;
+// The values that cw (npm …) sets call to with npm config set or npm set; r: the reading (its bound is spent).
+function configCalls(cw,r){
+ if(!cw.length||base(cw[0])!=='npm'||!cw.some(v=>/call/i.test(v)))return [];
+ const rest=cw.slice(1),out=[];
+ const take=args=>{for(let k=0;k<args.length;k++){
+  const m=CALL_KEY.exec(args[k]);if(!m)continue;
+  if(args[k].length>m[0].length)out.push(args[k].slice(m[0].length+1));else out.push(...args.slice(k+1).filter(v=>!v.startsWith('-')));
+ }};
+ for(const i of leadingPositionals(rest,NPM_FLAG)){
+  if(!spend(r,rest.length))break;
+  if(rest[i]==='set')take(rest.slice(i+1));
+  if(!NPM_CONFIG.test(rest[i]))continue;
+  const t=rest.slice(i+1);
+  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set')take(t.slice(j+1));
+ }
+ return out;
+}
 // The builtins whose assignments stay in the shell (export npm_config_call=…; npx).
 const DECLARE=/^(?:export|declare|typeset|readonly|local)$/;
 // #2186 (review H1): a word that is surely a command name: not an option and not a word that may expand ($, backtick,
@@ -186,7 +223,11 @@ export function execCalls(cw,depth=0,r=reading()){
     if(!spend(r,args.length))break;
     if(npmExec){
      let k=j;while(args[k]==='--')k++;
-     if(SCRIPT.test(args[k]??'')){if(!spend(r,args.length-k))break;found.add([args[k],...args.slice(k+1).map(quote)].join(' '));}
+     if(SCRIPT.test(args[k]??'')){
+      if(!spend(r,args.length-k))break;
+      const tail=args.slice(k+1).map(quote);
+      for(const s of new Set([args[k],cmdWords(args[k])]))found.add([s,...tail].join(' '));
+     }
     }
     const calls=[],runs=[],c=execCommand(args,j,calls,runs);
     for(const s of calls)found.add(s);
@@ -467,6 +508,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
   const r=reading(bound),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
+  // Review M2: a call kept by npm config set is read like one set in its own statement (below).
+  for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
   if(bound.left<0)return CUT;
   if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
   else if([...codes].some(code=>HINT.test(code)))r.deep=true;

@@ -436,6 +436,43 @@ test('#2186: npm runs a command from a unique prefix of its name (lib/utils/cmd-
   assert.equal(decide(c),null,c);
 });
 
+test('#2186 (review M1): the first word of npm exec is read as cmd.exe splits it (, ; = and ^), as on Windows',()=>{
+ for(const c of ['npx terraform,apply','npm exec -- kubectl,delete,ns,prod','npx terraform=apply','npx terraform^,apply','npx -y aws,s3,rm,s3://b/k',
+  'npx kubectl,delete,ns,%NS%'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ const d=decide(nest(4,WRAPS.npm,'npx terraform,apply'));
+ assert.equal(d?.decision,'ask');
+ assert.match(d.reason,/入れ子が深く読み切れない/);
+ // ordinary forms: a plain name, a scoped package with a version, a word with , and no listed word, options with =
+ for(const c of ['npx vitest','npx @scope/pkg@1.2.3','npx eslint,x','npx terraform,plan','npm exec --package=x -- eslint .',
+  'npx --package=release-it release-it','npm exec --package=@scope/pkg@1.2.3 -- release-it --ci','npm --workspace=pkg exec -- vitest',
+  'npx -p release-it -- release-it','npm exec --yes=true --package=x -- release-it'])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (review M2): a call kept by npm config set (c, con…config, npm set) is read as code',()=>{
+ for(const c of ["npm config set call 'terraform apply'","npm config set call='terraform apply'","npm set call='terraform apply'",
+  "npm set call 'terraform apply'","npm c set call 'terraform apply'","npm conf set call 'terraform apply' --location=user",
+  "npm config set --location user call 'terraform apply'","npm -g config set CALL='terraform apply'","npm config set -L project call='kubectl delete ns prod'",
+  "npm config set registry https://r.example call 'terraform apply'","npm config set call 'terraform apply'; npx",
+  "sh -c \"npm config set call 'terraform apply'\"","npm --location=user set ' call'='terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['npm config set registry https://release.example',"npm config set call 'echo ok'","npm config set call 'echo release'",
+  'npm config get call; echo terraform apply',"npm config set tag 'terraform apply'","npm co set call 'terraform apply'",
+  "npm config delete call 'terraform apply'","pnpm config set call 'terraform apply'","npm run set call 'terraform apply'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (review L1): the value of an npm option known to take one is not read as the command; a word that may be either still is',()=>{
+ for(const c of ['npm -w pub run build','npm --workspace pub run build','npm --prefix dep ci','npm -C unp test','npm --tag pu install',
+  'npm --registry dep ci','npm --otp pub test','npm -w exe run x','npm -w pub -w dep test','npm --otp false run pub','npm --yes null -w pub test'])
+  assert.equal(decide(c),null,c);
+ // a known value option after an option that may take it, or one that may take a word starting with -, keeps both readings
+ for(const c of ['npm --tag next pub','npm -w x publish','npm --tag=next pub','npm --otp false pub','npm -w pkg exe -- terraform apply',
+  'npm --foo -w pub','npm -w --tag pub','npm --wor pub','npm -yw pub','npm --no-x -w pub'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+
 test('#2186 (review H1): npm takes null after yes and workspaces, and the word after --no-<name>, as a value; pnpm and yarn as before',()=>{
  for(const c of ['npm --yes null publish','npm -y null publish','npm --workspaces null publish','npm --no-workspace x publish','npm --no-script-shell x publish',
   'npm exec -y null terraform apply','npm --yes null exec terraform apply'])
