@@ -338,7 +338,8 @@ const DECISION_MISSES=[
 ];
 /* Review M1 and L1 on #2179 (the tables above are kept as they were). What is counted is the pattern written, not the
  * line that holds it, and a name counts by where its word stands.
- * [old line, new line, the word named or null] — one line rewritten by an Edit (the hook reads both texts). */
+ * [a line holding one pattern, the line with its other words changed, the line with its pattern changed, the word the
+ * header names] — one form of a pattern use each; an Edit that rewrites the line gives both texts to the hook. */
 const PATTERN_FORMS=[
  ['if (!/^\\d+$/.test(id)) throw new Error("bad id");','if (!/^\\d+$/.test(id)) throw new Error("ID must be digits");','if (!/^[a-z]+$/.test(id)) throw new Error("bad id");','.test'],
  ['const m = s.match(/^a/) || "x";','const m = s.match(/^a/) || "y";','const m = s.match(/^b/) || "x";','.match'],
@@ -350,6 +351,14 @@ const PATTERN_FORMS=[
  ['ok := regexp.MustCompile(`^a`).MatchString(s) // old','ok := regexp.MustCompile(`^a`).MatchString(s) // new','ok := regexp.MustCompile(`^b`).MatchString(s) // old','regexp.MustCompile'],
  ['if (preg_match("/^a/", $s)) { echo "x"; }','if (preg_match("/^a/", $s)) { echo "y"; }','if (preg_match("/^b/", $s)) { echo "x"; }','preg_match'],
  ['return name.match?(/^a/) ? "x" : "z"','return name.match?(/^a/) ? "y" : "z"','return name.match?(/^b/) ? "x" : "z"','.match?'],
+ // The whole pattern is read: a / inside a character class, an escaped /, a pattern joined from parts, a space in it.
+ ['if (/^a[^/]+$/.test(p)) return "x";','if (/^a[^/]+$/.test(p)) return "y";','if (/^b[^/]+$/.test(p)) return "x";','.test'],
+ ['const m = p.match(/[^/]+a$/) ?? "x";','const m = p.match(/[^/]+a$/) ?? "y";','const m = p.match(/[^/]+b$/) ?? "x";','.match'],
+ ['if (/^a\\/[\\]/]x/.test(p)) return "x";','if (/^a\\/[\\]/]x/.test(p)) return "y";','if (/^b\\/[\\]/]x/.test(p)) return "x";','.test'],
+ ['const re = new RegExp("^" + a), label = "x";','const re = new RegExp("^" + a), label = "y";','const re = new RegExp("^" + b), label = "x";','new RegExp'],
+ ['const re = new RegExp("^(" + a + ")$", "g"), label = "x";','const re = new RegExp("^(" + a + ")$", "g"), label = "y";','const re = new RegExp("^(" + a + ")+$", "g"), label = "x";','new RegExp'],
+ ['if (/^a b$/.test(p)) return "x";','if (/^a b$/.test(p)) return "y";','if (/^ab$/.test(p)) return "x";','.test'],
+ ['m = re.compile(PREFIX + r"\\d+") # old','m = re.compile(PREFIX + r"\\d+") # new','m = re.compile(PREFIX + r"\\w+") # old','re.compile'],
 ];
 // Given: the word that decides stands as a verb (first in the name, or after is/does/can/should/try), in any language.
 const DECISION_HITS_MORE=[
@@ -364,14 +373,18 @@ const DECISION_HITS_MORE=[
  ['if (RE.test(x) && PATTERN.exec(s)) return;','RE.test'],['const m = PATTERN.exec(s) ?? OTHER.exec(s);','PATTERN.exec'],['if (RE.test("abc") || OTHER.test(s)) return;','RE.test'],
  // Known and left given (not told apart by the position of the word): a noun first, a handle with a value.
  ['function matchCount(list){ return list.length; }','matchCount'],['DB.exec(sql);\nCONN.exec(other);','DB.exec'],
+ // Known and left given (a line is not parsed): two patterns written in a string or after a comment mark, a line of a
+ // string that runs over lines (a template, a docstring).
+ ['const doc = "use A.test(x) or B.test(y)";','A.test'],['const a = 1; // A.test(x) || B.test(y)','A.test'],['  then function parseArgs reads them','parseArgs'],
 ];
 // Not given: match as a noun (not first), SQL run on an upper-case handle, a declaration in a string or after a comment
 // mark, one pattern used twice, and the forms decided as not read.
 const DECISION_MISSES_MORE=[
  'function startMatch(room){ return room; }','def create_match(players):','func (s *Server) JoinMatch(id string) {','function listMatches(user){ return user.matches; }','const bestMatch = (a, b) => a;',
  'function findMatch(queue){ return queue[0]; }','def end_match(self):','function hasMatch(room){ return !!room.match; }',
- // Decided not given: a subject before matches reads as a noun too (getMatches, listMatches).
- 'function pathMatches(p){ return true; }',
+ // Decided not given (the cheaper side; not told apart from the nouns by the position): a subject or a kind before the
+ // word (getMatches and listMatches read the same; bestMatch and globMatch do).
+ 'function pathMatches(p){ return true; }','function globMatch(pattern, name){ return true; }','def fuzzy_match(a, b):','func wildcardMatch(p, s string) bool {',
  'DB.exec("delete from t");\nDB.exec("vacuum");',"DB.exec('delete from t');\nCONN.exec(`vacuum`);",'DB.exec(a);\nDB.exec(b);',
  'const help = "use function parseArgs first";',"const usage = 'def parse_args(argv): see below';",'const tip = `function validateInput is next`;','const a = 1; // function parseArgs comes later','x = 1  # def parse_row comes later',
  'log("x"); // const parseLine = s => s;','const s = "a" + "function parseLine(s){}" + "b";',
@@ -413,7 +426,10 @@ test('a decision: a declared function named for it, two or more pattern uses, or
  const lines=unit=>(unit.repeat(Math.floor((KIND_LINE_MAX-1)/unit.length))+'\n').repeat(16);
  for(const text of ['function ('.repeat(6000),('const a = ('.repeat(360)+'\n').repeat(16),('A'.repeat(3999)+'\n').repeat(16),'/a.test('.repeat(8000),('new Set(['.repeat(440)+'\n').repeat(16),'a.match( '.repeat(7000),
   // Lines under the cap that open what they do not close (a pattern, a string, an argument).
-  ...['/a.test(','/[','/','\\/','a.match(/','new RegExp(\'','new RegExp("a\\','re.match(r"','regexp.MustCompile(`','new RegExp(','\'','"\\','`','\'"`','// ',' # ','function parseX(\'','def (','DB.exec( '].map(lines)])decisionWord(text);
+  ...['/a.test(','/[','/','\\/','a.match(/','new RegExp(\'','new RegExp("a\\','re.match(r"','regexp.MustCompile(`','new RegExp(','\'','"\\','`','\'"`','// ',' # ','function parseX(\'','def (','DB.exec( ',
+   '/[[[[[[[[','/[\\]','a.match(/[','new RegExp("a" + \'','new RegExp(a + ','re.compile(r"a" + `','/a[^/]+',
+   // Classes that close, in a literal that does not: each must be read one way only.
+   '[a]','/[a]','[a][','a.match(/[a]','/[\\]]','/[[','/a\\','x.match(/a['].map(lines),`/${'[a]'.repeat(1300)}`,`x.match(/${'[a]'.repeat(1300)}`,`/${'[a]'.repeat(40)}\n`.repeat(400)])decisionWord(text);
  assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
 });
 
@@ -547,7 +563,7 @@ test('a rewritten line: the same final file gives the same answer by Edit, Multi
  cases.push({kind:'declaration, wording',head:PLAIN,before:'function parseLine(s){ throw new Error("bad"); }',after:'function parseLine(s){ throw new Error("worse"); }',want:true});
  cases.push({kind:'a declaration renamed away',head:PLAIN,before:'function parseLine(s){ return s; }',after:'function readLine(s){ return s; }',want:'carrying'});
  cases.push({kind:'word list, wording',head:'const STOP = new Set(["a","the"]);',before:'if (STOP.has(w)) throw new Error("bad");',after:'if (STOP.has(w)) throw new Error("worse");',want:true});
- assert(cases.length>=50,`${cases.length} cases`);
+ assert.equal(cases.length,PATTERN_FORMS.length*5+8);
  let apart=0;
  for(const c of cases){
   const name=`${c.kind}: ${c.before} -> ${c.after}`;

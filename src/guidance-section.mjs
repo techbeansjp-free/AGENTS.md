@@ -88,13 +88,18 @@ export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w))
  * replaced and the new text, so whatever is counted per line or per use counts twice when a line is rewritten: a changed
  * message beside one pattern was two uses by Edit and one by Write. Counted as the pattern itself (the literal, or the
  * constant, with its method; a call with its first argument), the unchanged pattern of a rewritten line is one pattern
- * in any tool, and the same final file gives the same answer by Edit, MultiEdit, Write and Bash. One pattern used in two
- * places (/^a/.test(x) twice, RE.test(a)||RE.test(b)) is therefore one, and not given: the cheaper side, and the only
- * count that does not depend on how much of the file the tool carries. What stays different by the tool is named: an
- * Edit that changes the pattern itself shows the replaced pattern and the new one (two: given), and a Write of the
- * result shows one (not given, as every single pattern) — only the tool that carries the replaced text can show that a
- * pattern changed. Not taken: reading only the new text (an Edit of one pattern's own change would never be given),
- * and dropping repeated lines after removing their strings (`return 1` to `return 2` beside a pattern still differs). */
+ * in any tool: tools that carry the same lines of the same final file (Edit, MultiEdit, Write, Bash) give the same
+ * answer. One pattern used in two places (/^a/.test(x) twice, RE.test(a)||RE.test(b)) is therefore one, and not given
+ * (the cheaper side; counted per place, the unchanged pattern of a rewritten line would again be two by Edit).
+ * Two things still depend on the tool, and both are what the tool's input holds, never the file (it is not read):
+ * (1) an Edit or MultiEdit whose replaced text holds a pattern or a declaration that the new text does not (a pattern
+ * changed or removed, a function renamed) counts it — /^a/ made /^b/ is two patterns and given, while a Write of the
+ * result shows one and is not given, as every single pattern: only the tool that carries the replaced text can show
+ * that a pattern changed; (2) a pattern on a line the Edit does not carry is not seen.
+ * Not taken: reading only the new text (an Edit of one pattern's own change would never be given), and dropping
+ * repeated lines after removing their strings (`return 1` to `return 2` beside a pattern still differs).
+ * Known and left as they fall (a line is not parsed): pattern uses written in a string or after a comment mark count;
+ * a line of a string that runs over lines is read as code. */
 const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
 // Review L1: match and matches are also nouns (startMatch, create_match, JoinMatch, listMatches: a game, a result). They
 // count where they stand as the verb: first in the name (matchRoute, matchesRoute, Match) or after an auxiliary
@@ -108,19 +113,28 @@ const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?(?:[A
 // Review L1: a declaration is not read inside a string closed on its line, nor after a comment mark on its line
 // (`const help = "use function parseArgs first";`, `x = 1 // function parseArgs`, `x = 1  # def parse_row`). For the
 // declarations only: a pattern is written inside strings and slashes (new RegExp('x'), /["']/, /\/\//).
-const QUOTED=/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g,TRAILING_COMMENT=/\/\/.*$|(?:^|\s)#\s.*$/;
+const QUOTED=/(?<!\\)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/g,TRAILING_COMMENT=/\/\/.*$|(?:^|\s)#\s.*$/;
 const withoutText=line=>line.replace(QUOTED,'""').replace(TRAILING_COMMENT,'');
 // Each match is one pattern as written: `/^a/i.test(`, `.match(/^a/`, `RE.test(`, `new RegExp("^a"`, `re.match(r"^a"`,
 // `regexp.MustCompile(\`^a\``. Never more of the line than the pattern (the value it is applied to and the words around
 // it are not part of it; a call's argument that is not a string is read to the first , or )). A handle's .exec( of a
 // string written out is a statement run, not a pattern (DB.exec("delete from t")).
-const LITERAL=String.raw`\/(?:[^\/\\]|\\.)+\/[a-z]*`,STRING=String.raw`[rRbBfF]{0,2}(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|${'`[^`]*`'})`;
+// The body of a literal: a character class whole (a / in it does not end the literal: /^a[^/]+$/), an escaped
+// character, or any other character but /. The first argument of a call: strings whole and what joins them
+// (new RegExp("^(" + a + ")$", "g") is `new RegExp("^(" + a + ")$"`), to the first , or ) outside a string.
+// Each character is read one way only (a [ is a class when one closes within 100 characters, else itself), so a line
+// that never ends its literal is given up in one pass; a literal does not begin at an escaped / (nor a string at an
+// escaped quote, QUOTED), so a line of them is not read again from each.
+const CLASS=String.raw`\[(?:[^\]\\]|\\.){0,100}\]`,BODY=String.raw`(?:${CLASS}|\[(?!(?:[^\]\\]|\\.){0,100}\])|[^\/\\\[]|\\.)`,STRING=String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|${'`[^`]*`'}`;
 const PATTERN_USE=new RegExp([
- String.raw`${LITERAL}\.(?:test|exec)\(`,
- String.raw`\.(?:match\??|matchAll|search)\(\s*\/(?:(?:[^\/\\]|\\.)*\/[a-z]*)?`,
+ String.raw`(?<!\\)\/${BODY}+\/[a-z]*\.(?:test|exec)\(`,
+ String.raw`\.(?:match\??|matchAll|search)\(\s*\/(?:${BODY}*\/[a-z]*)?`,
  String.raw`\b[A-Z][A-Z0-9_]*\.(?:test\(|exec\((?!\s*['"${'`'}]))`,
- String.raw`\b(?:new RegExp|re\.(?:match|search|fullmatch|compile|findall|finditer)|regexp\.(?:MustCompile|Compile|MatchString)|Pattern\.compile|Regex::new|preg_match(?:_all)?)\(\s*(?:${STRING}|[^,)]*)`,
+ String.raw`\b(?:new RegExp|re\.(?:match|search|fullmatch|compile|findall|finditer)|regexp\.(?:MustCompile|Compile|MatchString)|Pattern\.compile|Regex::new|preg_match(?:_all)?)\((?:${STRING}|[^,)'"${'`'}])*`,
 ].join('|'),'g');
+// One pattern as the count holds it: as written (a space inside a literal or a string is part of the pattern), without
+// the spaces after the opening ( and at the end.
+const patternKey=m=>m.startsWith('/')?m:m.replace(/\(\s+/,'(').trimEnd();
 const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
 // What the header shows of a pattern use: `.test`, `.match`, `TEST_PATH.test`, `new RegExp`, `re.match`.
 const useName=m=>/^[/.]/.test(m)?(m.startsWith('/')?m.slice(m.lastIndexOf('.'),-1):m.slice(0,m.indexOf('('))):m.slice(0,m.indexOf('('));
@@ -130,7 +144,7 @@ export function decisionWord(text){
  const patterns=new Set();let first=null,set=false,lookup=false;
  for(const line of codeLines(text)){
   for(const m of withoutText(line).matchAll(DECLARED)){const id=m[1]??m[2];if(namesDecision(id))return id;}
-  for(const [m] of line.matchAll(PATTERN_USE)){patterns.add(m.replace(/\s+/g,''));first??=useName(m);}
+  for(const [m] of line.matchAll(PATTERN_USE)){patterns.add(patternKey(m));first??=useName(m);}
   set||=WORD_SET.test(line);lookup||=SET_LOOKUP.test(line);
  }
  return patterns.size>=2?first:set&&lookup?'new Set':null;
