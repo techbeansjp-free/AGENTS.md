@@ -193,13 +193,34 @@ export function hostSessionCall(cw){
  const k=ascCommandAt(cw);
  return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP);
 }
+// #2224: a launch with the CLI path in a variable (`A=…/asc.mjs; node $A host-session …`, 1 of 20 v0.5.408 trials) got
+// none of its sections. With resolve, a word that is only `$NAME` or `${NAME}` (bare or in double quotes, as written) takes
+// the value of an earlier command of the same code that only assigns (also `export`) fixed text: no $ or ` in it, else the
+// name is dropped, as by `unset`. Not resolved: a variable from outside or from a substitution, a prefix assignment of the
+// same command (the shell expands the old value), one inside ( … ), and a bare reference whose value would split or glob.
+// Used only for guidance (the launch, model, step and merge-grant rules); a decision (mergeCalls) never reads it.
+const ASSIGNED=/^([A-Za-z_]\w*)=/,REFERENCE=/^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
+function assign(known,cmd){
+ const v=cmd.words.map(w=>w.v);
+ if(v[0]==='unset'){for(const name of v.slice(1))known.delete(name);return;}
+ const list=v[0]==='export'?cmd.words.slice(1):cmd.words;
+ if(v[0]!=='export'&&!list.every(w=>ASSIGNED.test(w.v)))return;
+ for(const w of list){const m=ASSIGNED.exec(w.v);if(!m)continue;if(w.expand)known.delete(m[1]);else known.set(m[1],w.v.slice(m[0].length));}
+}
+function resolved(w,code,known){
+ const m=w.expand&&w.start!==undefined?REFERENCE.exec(code.slice(w.start,w.adjacent)):null;
+ const value=m?known.get(m[2]??m[3]):undefined;
+ return value!==undefined&&(m[1]||/^[^\s*?[]+$/.test(value))?value:w.v;
+}
 // Whether pick holds for a simple command of a Bash command (also inside sh -c, eval and substitutions, below depth 3).
-function anyCommand(command,pick,depth=0){
+function anyCommand(command,pick,depth=0,resolve=false){
+ let known=new Map();const scopes=[];
  for(const cmd of commands(lex(command))){
-  if(cmd.scope)continue;
-  const words=cmd.words.map(w=>w.v);
+  if(cmd.scope){if(cmd.scope==='('){scopes.push(known);known=new Map(known);}else if(scopes.length)known=scopes.pop();continue;}
+  const words=cmd.words.map(w=>resolve?resolved(w,command,known):w.v);
   const cw=commandWords(words[0]==='do'?words.slice(1):words);
-  if(pick(cw)||innerCode(cmd,cw,depth).some(code=>anyCommand(code,pick,depth+1)))return true;
+  if(pick(cw)||innerCode(cmd,cw,depth).some(code=>anyCommand(code,pick,depth+1,resolve)))return true;
+  if(resolve)assign(known,cmd);
  }
  return false;
 }
@@ -223,7 +244,7 @@ export function submitGuidance(input,options={}){
 export function reviewLaunchGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
- return anyCommand(command,hostSessionCall)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
+ return anyCommand(command,hostSessionCall,0,true)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
 }
 
 // #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. An absolute path; a
@@ -277,7 +298,7 @@ export const STEP_SECTIONS=[
 export function stepGuidance(input,options={}){
  const command=bash(input);
  if(command===null||switchedOff((options.env??process.env).ASC_STEP_GUIDANCE))return '';
- const hit=STEP_SECTIONS.filter(s=>s.hint.test(command)&&anyCommand(command,s.call));
+ const hit=STEP_SECTIONS.filter(s=>s.hint.test(command)&&anyCommand(command,s.call,0,true));
  return hit.map(s=>give([s],`${s.moment}の結果と一緒`,options)).filter(Boolean).join('\n\n');
 }
 
@@ -319,10 +340,10 @@ export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
  if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
- return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw))?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
+ return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
  const agent=input?.tool_name==='Agent'||input?.tool_name==='Task',command=bash(input);
- if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,hostSessionCall)))return '';
+ if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,hostSessionCall,0,true)))return '';
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }

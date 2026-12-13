@@ -10,7 +10,7 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
-import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
+import {ascCli,shellArg,skillFile,defaultPackageRoot} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {hasTestCommand,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -811,13 +811,36 @@ export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
  if(paths===null)return RULES_FALLBACK;
  let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
- const relative=path.relative(targetDirectory,skillFile('skills/asc/references/review.md',packageRoot));
- // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
- const inside=file=>{try{const real=fs.realpathSync(file),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}};
- const review=relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&inside(path.join(targetDirectory,relative))?relative.split(path.sep).join('/'):null;
+ const review=reviewRulesFile(targetDirectory,packageRoot);
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
  if(!list.length&&!index)return RULES_FALLBACK;
- return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(item=>JSON.stringify(item)).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+ // #2224: most of review.md is the parent's procedure (routes, launch, remediation order); the request carries the rest.
+ const named=item=>`${JSON.stringify(item)}${item===review?REVIEW_PART:''}`;
+ return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+}
+const REVIEW_MD='skills/asc/references/review.md',REVIEW_PART=' (the Reviewer\'s part: its opening list and 「完了の基準の照合」)';
+/**
+ * review.md as a path relative to targetDirectory that the Reviewer can read, or null. The Claude Reviewer reads only
+ * targetDirectory (--restricted, no --add-dir), so a file outside it is never listed. #2224: in all 43 Reviewer sessions of
+ * v0.5.408 none was listed: the parent ran the primary checkout's CLI and the target is a worktree, so the package's file
+ * is outside. In order: the package's own file inside the target; the shared copy a project install holds
+ * (.agent-skill-chain/skills/…, project-assets) in the target; for a package that is a checkout of the target's
+ * repository (this repository's own bin), the same path in the target. An install kept only in the primary checkout
+ * (not committed) has no copy in the worktree: nothing is listed.
+ */
+function reviewRulesFile(targetDirectory,packageRoot=defaultPackageRoot()){
+ // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
+ const inside=relative=>{
+  if(!relative||relative.startsWith('..')||path.isAbsolute(relative))return false;
+  try{const real=fs.realpathSync(path.join(targetDirectory,relative)),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}
+ };
+ const root=path.resolve(packageRoot),source=skillFile(REVIEW_MD,root);
+ const common=dir=>{try{return fs.realpathSync(gitPathOutput(git(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));}catch{return null;}};
+ const managed=path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain';
+ const candidates=[()=>path.relative(targetDirectory,source),()=>`.agent-skill-chain/${REVIEW_MD}`,
+  ()=>{if(managed)return null;const at=path.relative(root,source),repo=common(root);return repo&&repo===common(targetDirectory)?at:null;}];
+ for(const candidate of candidates){const relative=candidate();if(inside(relative))return relative.split(path.sep).join('/');}
+ return null;
 }
 
 /**
