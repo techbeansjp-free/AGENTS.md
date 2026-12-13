@@ -12,6 +12,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {KIND_LINE_MAX,GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,isMigrationPath,isMoneyPath,moneyWord,sectionText,sectionsFor,storedDataWord} from '../src/guidance-section.mjs';
 import {editContext,preToolUse} from '../src/edit-context.mjs';
+import {commandBody} from '../src/bash-writes.mjs';
 import {PROTECTED} from '../src/risk-check.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -166,6 +167,74 @@ test('names of directories do not count as what is written: the worktree, the pr
  assert.deepEqual(ids(bash("cd /w && sed -i '' 's/a/b/' /w/src/a.mjs && cat /srv/tax-migration/notes.txt"),opts),BASE);
  // Accepted extra hit (as for authorization): a word elsewhere in a Bash command that writes code.
  assert(ids(bash("sed -i '' 's/a/b/' src/a.mjs && git commit -m 'fix tax rounding'"),opts).includes('money'));
+});
+
+// Review M1: the result must not depend on how a directory is spelled. Each command writes code inside the project (so
+// the hook does give sections), through a directory whose name holds words of both domains.
+test('a Bash command: a path is told by its position, in any spelling, and is not what is written; the content beside it still is',t=>{
+ const opts=state(t);
+ const SLUG='20260101_000000-9-tax-migrate-fix',BOTH=['precheck','storage','money','implementation'];
+ const at=(command,cwd='/w')=>({session_id:`b${n++}`,cwd,tool_name:'Bash',tool_input:{command}});
+ const here=(target,body)=>`cat > ${target} <<'E'\n${body}\nE`;
+ const spellings={
+  'relative, under .worktrees':b=>at(here(`.worktrees/${SLUG}/src/a.mjs`,b)),
+  'absolute, under .worktrees':b=>at(here(`/w/.worktrees/${SLUG}/src/a.mjs`,b)),
+  'absolute and quoted':b=>at(here(`"/w/.worktrees/${SLUG}/src/a.mjs"`,b)),
+  'absolute, the project directory':b=>at(here('/home/u/tax-migrate-service/src/a.mjs',b),'/home/u/tax-migrate-service'),
+  'cd to a relative directory':b=>at(`cd .worktrees/${SLUG} && ${here('src/a.mjs',b)}`),
+  'cd to an absolute directory':b=>at(`cd /w/.worktrees/${SLUG} && ${here('src/a.mjs',b)}`),
+  'cd in a subshell and a pipe to tee':b=>at(`(cd .worktrees/${SLUG} && printf '%s\\n' '${b}' | tee src/a.mjs)`),
+  'sh -c':b=>at(`bash -c "${here(`.worktrees/${SLUG}/src/a.mjs`,b)}"`),
+  'echo and a redirection':b=>at(`echo '${b}' >> .worktrees/${SLUG}/src/a.mjs`),
+  'a copy to the home directory after it':b=>at(`${here('src/a.mjs',b)}\ncp src/a.mjs ~/x-tax-migrate/a.mjs`),
+  'a directory made before it':b=>at(`mkdir -p tax-migrate && ${here('src/a.mjs',b)}`),
+  'files read after it':b=>at(`${here('src/a.mjs',b)}\ncat tax-migrate/notes.txt ../tax-migrate.txt && ls tax-migrate`),
+  'git in another directory, relative':b=>at(`${here('src/a.mjs',b)}\ngit -C .worktrees/${SLUG} add -A`),
+  'git in another directory, absolute':b=>at(`${here('src/a.mjs',b)}\ngit -C /w/.worktrees/${SLUG} add -A`),
+  'a variable in the path':b=>at(`${here('src/a.mjs',b)}\ncp src/a.mjs "$OUT/tax-migrate/a.mjs"`),
+ };
+ for(const [name,make] of Object.entries(spellings)){
+  assert.deepEqual(ids(make('const a = 1;'),opts),BASE,`miss: ${name}`);
+  assert.deepEqual(ids(make('const tax = 1; migrate(d);'),opts),BOTH,`hit: ${name}`);
+ }
+ // sed and perl: the files are paths, the script is what is written (an address is not an absolute path).
+ assert.deepEqual(ids(at(`sed -i '' 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
+ assert.deepEqual(ids(at(`perl -pi -e 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
+ assert.deepEqual(ids(at("sed -i '' '/tax/d' src/a.mjs"),opts),['precheck','money','implementation']);
+ assert.deepEqual(ids(at("sed -i '' -e '/schemaVersion/d' src/a.mjs"),opts),['precheck','storage','implementation']);
+ assert.deepEqual(ids(at("sed -i.bak '/migrate(/,/^}/d' /w/src/a.mjs"),opts),['precheck','storage','implementation']);
+ assert.deepEqual(ids(at("perl -pi -e 's/tax/levy/' src/a.mjs"),opts),['precheck','money','implementation']);
+ // The text itself: the commands run by find -exec and xargs are read the same way, and no path word is left.
+ assert.equal(commandBody("find lib/tax-rules -name '*.mjs' -exec sed -i '' 's/tax/levy/' {} +"),"find -name *.mjs sed -i  s/tax/levy/");
+ assert.equal(commandBody("ls src/tax | xargs -n1 sed -i.bak -e '/migrate/d'"),"ls\nxargs sed -i.bak -e /migrate/d");
+ assert.equal(commandBody(`cd ~/x-tax && FOO=1 node -e "fs.writeFileSync('out/tax.txt', String(1))" > "$D/migrate.log" 2>&1`),"cd\nFOO=1 node fs.writeFileSync('', String(1))");
+ // A regular expression, or a string that looks like a path, in what is written is content.
+ assert.deepEqual(ids(at(here('src/a.mjs','if (/tax/.test(name)) return;')),opts),['precheck','money','implementation']);
+ assert.deepEqual(ids(at(here('src/a.mjs',"const steps = load('/var/lib/app/migrate');")),opts),['precheck','storage','implementation']);
+ // A write outside the project gives nothing, as before.
+ assert.equal(editContext(at(here('~/proj/tax-service/src/a.mjs','const a = 1;')),opts).output,'');
+});
+
+// Review L1: a section chosen by what is written says so, and that it arrives after that edit (as the authorization section does).
+test('a section chosen by the written text names the word and says it arrives after the edit; one chosen by the path keeps the plain header',t=>{
+ const opts=state(t);
+ const s={sid:'late'};
+ assert.deepEqual(ids(edit('src/a.mjs','const a = 1;',s),opts),BASE);
+ const late=ctx(editContext(edit('src/a.mjs','export function migrate(d){return d;}',s),opts).output).additionalContext;
+ assert(late.startsWith(`ASCの案内（skills/asc/references/implementation.md#${STORAGE}。書き込む内容に`),late.slice(0,80));
+ assert(late.includes('`migrate`')&&late.includes('この案内はその編集の後に届く')&&late.includes('1回だけ示す'),late.slice(0,200));
+ assert(!late.includes('に当てはまる節'),'not said to be chosen by the path');
+ assert(late.endsWith(sectionText(md,STORAGE)),'the whole section follows');
+ const money=ctx(editContext(bash("cat > src/a.mjs <<'E'\nconst tax = Math.floor(net * rate);\nE",'late'),opts).output).additionalContext;
+ assert(money.startsWith(`ASCの案内（skills/asc/references/implementation.md#${MONEY}。書き込む内容に`)&&money.includes('`tax`')&&money.includes('この案内はその編集の後に届く'),money.slice(0,200));
+ // One by the path and one by the text in the same edit: each with its own header.
+ const mixed=ctx(editContext(edit('src/migrate.mjs','const tax = 1;'),opts).output).additionalContext;
+ assert(mixed.includes(`【skills/asc/references/implementation.md#${STORAGE}】\n`),'by the path');
+ assert(mixed.includes(`ASCの案内（skills/asc/references/implementation.md#${MONEY}。書き込む内容に`),'by the text');
+ assert(mixed.startsWith('ASCの案内（編集するpath src/migrate.mjs に当てはまる節。')||mixed.includes('\nASCの案内（編集するpath src/migrate.mjs に当てはまる節。'),mixed.slice(0,120));
+ // A path that names it: the plain header, also when the text names it too.
+ const byPath=ctx(editContext(edit('src/tax.mjs','const tax = 1;'),opts).output).additionalContext;
+ assert(byPath.includes(`【skills/asc/references/implementation.md#${MONEY}】\n`)&&!byPath.includes('書き込む内容に'));
 });
 
 test('fail-open and limits: a text that cannot be read or is over the cap leaves the path to decide; the hook never denies or asks an edit',t=>{

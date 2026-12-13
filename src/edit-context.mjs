@@ -20,9 +20,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
+import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
-import {readCommand,bareSedInPlaceScript} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -301,18 +301,24 @@ function editText(input){
 const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
 // #2179: the sections also chosen by what an edit writes (a migration of stored data, a calculation of money;
 // storedDataWord and moneyWord of src/guidance-section.mjs), and that text: the edit tool's strings without its path, or the Bash command that statically
-// writes the file without its absolute paths (a directory named tax-service or …-migration-fix is not what is written).
+// writes the file without the words that are paths by their position (commandBody of src/bash-writes.mjs: the target of a
+// redirection, the directory of cd, the files of sed, cat, cp...; a directory named tax-service or …-migration-fix is not
+// what is written, however it is spelled). The text is never searched for something that looks like a path (review M1: only
+// absolute paths were removed, so a relative or ~ path counted, and a sed address such as '/x/d' was removed as one).
 // null when it cannot be read or is over the cap: then only the path decides (nothing more is given).
 const BY_BODY=['storage','money'];
+// Review L1: what the header of a section chosen by the text says (its word, and what to do now that the edit is made).
+const BODY_HEADER={
+ storage:{word:storedDataWord,names:'保存済みデータの移し替えの語',then:'移し替えの処理を書いた・変えたなら、続く変更の前に下の入力をテストにする'},
+ money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、境界の値をテストにする'},
+};
 function editBody(input){
  try{
   const t=input?.tool_input??{},bash=input?.tool_name==='Bash',texts=bash?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
   if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
   const strings=texts.filter(x=>typeof x==='string');
   if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
-  const body=strings.join('\n');
-  // An absolute path: a slash after a space, quote, = or ( and before a character of a name (`total / 3` is a division).
-  return bash?body.replace(/(^|[\s'"`=(])\/[\w.@~+-][^\s'"`)]*/g,'$1'):body;
+  return bash?strings.map(x=>commandBody(x)).join('\n'):strings.join('\n');
  }catch{return null;}
 }
 // The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
@@ -374,6 +380,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
+ // Review L1: the word of a section that only the written text chose (the path alone would not give it), else null.
+ // An error here leaves the plain header; it never drops a section.
+ let byPath=matched;
+ if(typeof facts.body==='string'&&matched.some(s=>BY_BODY.includes(s.id))){try{byPath=sectionsFor(target.paths,target.texts??[],target.unknown,{...facts,body:null});}catch{byPath=matched;}}
+ const bodyWord=s=>{try{return BODY_HEADER[s.id]&&!byPath.includes(s)?String(BODY_HEADER[s.id].word(facts.body)??'').replace(/[`\s]+/g,' ').slice(0,60)||null:null;}catch{return null;}};
  const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
  // #2179: the brief of a commit is not given when the whole writing sections are given already or come in this call.
  const whole=WRITING_FULL.every(id=>given0(id)||matched.some(s=>s.id===id));
@@ -412,9 +423,16 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const note=mine.findIndex(({s})=>s.writing);
  // #2179: the operation (where) and the once-per-session note are said once, in a line before the sections; each section
  // then names only its source (with what of it comes elsewhere). The authorization section by the edit's text keeps its
- // own header (it says why it comes and that it comes after the edit).
- const top=mine.some(({s})=>!byText(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
- const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${byText(s)?`ASCの案内（${g.source}。書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする。このsessionでは1回だけ示す）`:`【${g.source}${s.common?'。変更の前に1回':''}】`}\n${g.text}`).join('\n\n');
+ // own header (it says why it comes and that it comes after the edit), and so do the stored-data and money sections
+ // chosen by the edit's text alone (review L1: their rules say "before writing it", and they arrive after it).
+ const late=(source,names,word,then)=>`ASCの案内（${source}。書き込む内容に${names}（\`${word}\`）があるので示す節。この案内はその編集の後に届く。${then}。このsessionでは1回だけ示す）`;
+ const header=(s,g)=>{
+  if(byText(s))return late(g.source,'認可の語',authzWord,'認可の関数を変えたなら、続く変更の前に下の反例をtestにする');
+  const w=bodyWord(s);
+  return w?late(g.source,BODY_HEADER[s.id].names,w,BODY_HEADER[s.id].then):`【${g.source}${s.common?'。変更の前に1回':''}】`;
+ };
+ const top=mine.some(({s})=>!byText(s)&&!bodyWord(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
+ const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${header(s,g)}\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
