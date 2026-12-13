@@ -95,7 +95,11 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   [`https://u:${pass}@localhost\\@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@db.corp.internal\\@localhost/`,'URL内の認証情報'],[`http://u:${pass}@db.corp.internal\\@127.0.0.1:8080/x`,'URL内の認証情報'],
   // A quote, a backquote, < > or ; after a local host does not end the authority: the host after the next '@' is the destination.
   [`https://u:${pass}@localhost"@db.corp.internal/`,'URL内の認証情報'],[`redis://u:${pass}@localhost'@db.corp.internal:6379`,'URL内の認証情報'],[`https://u:${pass}@localhost\`@db.corp.internal/`,'URL内の認証情報'],
-  [`https://u:${pass}@localhost<@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@localhost>@db.corp.internal/`,'URL内の認証情報'],['https://u:Xk9q"Lm2Rw7@localhost;@db.corp.internal/','URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
+  [`https://u:${pass}@localhost<@db.corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@localhost>@db.corp.internal/`,'URL内の認証情報'],['https://u:Xk9q"Lm2Rw7@localhost;@db.corp.internal/','URL内の認証情報'],
+  [`https://u:${pass}@localhost'part@db.corp.internal/`,'URL内の認証情報'],
+  // ; " ' ) are host characters for URL: what follows them is part of the same, other host.
+  [`https://u:${pass}@localhost;corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@example.com;corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@localhost"corp.internal/`,'URL内の認証情報'],
+  [`https://u:${pass}@localhost'corp/`,'URL内の認証情報'],[`https://u:${pass}@localhost)corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@127.0.0.1:8080;evil.io/`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
   // CodeRabbit: an ideographic full stop goes on with the host (localhost。corp.internal is localhost.corp.internal).
   [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],
   // Re-review M2: a password with '@' is read up to the last '@'; an assigned value cut at ; is measured whole.
