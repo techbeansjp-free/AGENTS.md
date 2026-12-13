@@ -2,13 +2,23 @@
 
 ASCを改善するたびに、品質・速度・コストを短時間で機械的に確かめる道具。評価にAIを使わず、人も採点しない。開発用の資産であり、配布物（`package.json`の`files`）に入れない。
 
+## 課題の3種類と使い分け（#2183）
+
+| 種類 | 何を確かめるか | いつ使うか | 実行 |
+| --- | --- | --- | --- |
+| 固定課題（`tasks/T1`〜`T6`、Standardだけの`R1`） | 同じ課題での継続比較（保存した基準値と比べる） | ASCを変えるたび（Quick）、変更に関係する課題（Standard） | `quick`、`standard --tasks T1,T3` |
+| 派生課題（`T2d`・`T3d`、`derived.mjs`） | 固定課題の文面・初期コードへの過学習でないか（仕様を変えた同種の課題でも同じ向きの差が出るか） | 固定課題で良く見えた改善を採る前 | `standard --tasks T2d,T3d [--seed <整数>]`（下の「派生課題」） |
+| 未公開課題 | ASCの開発者が見ていない課題への汎用性 | 未実装（置き場所はownerが#2183で決める） | - |
+
+派生課題・未公開課題は指定したときだけ実行し、Quick（固定課題6問）の内容と時間は変えない。
+
 ## Quick
 
 ```text
 node bench/run.mjs quick
 ```
 
-1. `fixture/`（小さなnode project）へ、このrepositoryのASC（`--asc`で変更可）を`project-assets --register-claude-skill --apply`で入れた雛形を、OSの一時directoryの新しいdirectory（`asc-bench-*`）に作る。軽い道の設定`{"testCommand": ["npm", "test"]}`も置く。
+1. `fixture/`（小さなnode project）へ、このrepositoryのASC（`--asc`で変更可）を`project-assets --register-claude-skill --apply`で入れた雛形を、OSの一時directoryの新しいdirectory（`asc-bench-*`）に作る。ただし`os.tmpdir()`（`TMPDIR`）がClaude Codeの利用者別一時directory（`/tmp/claude-<uid>`）の配下なら、macOSの利用者ごとの一時directory（`getconf DARWIN_USER_TEMP_DIR`）か`/tmp`のうち配下でない最初のものへ移し、標準エラーに出して`conditions.trialRootRelocated`に記録する（比べる条件には入れない。移せなければ測らない）。その配下に置いたprojectではCLAUDE.mdが自動でcontextに入らず、利用者と違う経路を測るため（#2224。Claude Code 2.1.339・haikuの1試行ずつで、配下では入らず配下の外では入った。除外の規則はClaude Codeの内部で確かめていない）。この記録の無い基準値（2026-12-07に保存した`baselines/`の4件を含む。作業領域のpathは伏せてあり、置き場所を確かめられない）との比較には、規約の読込みに関わる差は参考にとどめるという警告を添える。軽い道の設定`{"testCommand": ["npm", "test"]}`も置く。
 `--no-asc`では、ASCを入れず（`project-assets`も軽い道の設定も無い）同じ初期コードを雛形にする（ASCなしの基準値用。指示文は同じ）。
 2. 課題（`tasks/T1`〜`T6`）ごとに雛形を写し、`tasks/<課題>/files/`を重ね、Gitの初期commitを作る。隠した受入test（`hidden.mjs`）は写さない。
    試行の前に、課題ごとの初期コード（雛形＋`files/`）で`npm test`を実行し、1つでも失敗すれば測らずに終了値2で止める（失敗する課題とtestの出力の末尾を示す）。初期コードのtestが失敗すると、どの試行も壊れたtestから始まり、試行がtest scriptを直す（`package.json`の変更。ASCではrisk-checkが依存の変更とみなし、軽い道を使えない）ため、課題と関係の無い作業が結果に混ざる。`fixture/package.json`のtest scriptは`node --test`（引数なし）とする。`node --test test/`はNode.js 24でdirectoryをfileとして扱い失敗する（#2174の旧い基準値はこの状態で測っていた）。引数なしの`node --test`は、Node.js 24では`.`で始まるdirectory（`.worktrees/`）を探さないが、Node.js 20では`.worktrees/`の中まで探し、試行がrepositoryの直下で`npm test`を実行するとworktreeのtestも動く（どちらも確かめた）。Node.js 22での探索範囲は確かめていない。判定用のcloneには`.worktrees/`が無いため、合否には影響しない。事前確認と判定の`npm test`・受入testには、親が`node --test`のときに入る`NODE_TEST_CONTEXT`を渡さない（渡すと子の失敗が親へ回り、終了値0になる）。
@@ -52,7 +62,13 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 利用者の体験を主張する計測（[品質基準](../.agent-skill-chain/docs/02_品質基準.md)の「利用者配布版の検証」）は、このrepositoryのsourceでなく、GitHub Releaseのtarballを[利用手順](../v05/USAGE.md)のとおり専用の一時prefixへ`npm install --offline`したpackage（`<prefix>/node_modules/agent-skill-chain`）を`--asc`に渡して測る。雛形への導入は、そのpackageのCLIで`project-assets --register-claude-skill --apply`を行う（Quickの手順1と同じ）。`--asc`のdirectoryがGitのcheckoutの最上位でなければ`conditions.asc.source`を`package`とし、commitの代わりに`package.json`の版（`asc.version`）と内容のhash（`asc.packageHash`、`node_modules`を除く）を記録する（別のrepositoryの中に置いたpackageで、外側のcommitをASCのcommitと記録しない）。tarballのsha256（SHA256SUMSとの照合）は結果に入らないので、報告に書く。
 
-`--isolated-config`は、試行ごとに作業領域の`<試行>/config`を空のまま作って`CLAUDE_CONFIG_DIR`に渡し（親の値は渡さない）、試行の後に消す（`--keep`では残す。残した設定directoryと`<試行>/tmp`は、traceや子sessionの記録と違い、作業領域のpath・`$HOME`・秘密を伏せていない）。`--skip-claude`とは同時に指定できない。利用者の設定・全体のCLAUDE.md・記憶・plugin・MCPを試行に読ませないためで、`conditions.isolatedConfig`に記録し、比べる条件に入れる（記録の無い結果は`false`とみなす）。認証は親の環境変数`CLAUDE_CODE_OAUTH_TOKEN`（`claude setup-token`の長期token）で渡す。親の他の環境変数を試行に渡さないよう、`env -i`で`HOME`・`PATH`・`USER`・`LANG`等とtokenだけを与えて`run.mjs`を起動する（例：`env -i HOME="$HOME" PATH="$PATH" USER="$USER" LANG=ja_JP.UTF-8 CLAUDE_CODE_OAUTH_TOKEN="$(cat <tokenのfile>)" node bench/run.mjs standard --tasks T1,T3 --asc <package> --isolated-config`。tokenの値を表示・記録しない）。試行の中で起動したclaude（子session）は同じ設定directoryを使う。Claude CodeはBashの子processへ`CLAUDE_CODE_OAUTH_TOKEN`を渡さないため、環境変数だけでは試行の中の`host-session claude`が認証で失敗する（#2179）。そこで`--isolated-config`では、tokenがあれば試行の設定directoryへ保存済みログインの`.credentials.json`（mode 600）を置く（利用者がログイン済みの環境と同じく子が認証できる）。このfileは試行の後・例外・SIGINT/SIGTERM/SIGHUP・processの終了時（exit handler）に、`--keep`でも消し（試行の途中で消せなければ試行を失敗として記録する。割込み・process終了の経路で消せなければ、結果JSONは書けないので、tokenを含まない`<--outの値>.cred-failure.json`（--out無しなら一時領域の`asc-bench-<pid>.cred-failure.json`）を書き、終了値を2にする）、traceや記録には書かない（テストで確かめる。SIGKILLやcrashでは消せないので、作業領域の`<試行>/config/.credentials.json`を手で消す。実際のClaude CodeがこのfileからKeychain等へ別の写しを作るかは確かめていない（実測後の`security dump-keychain`に`Claude Code-credentials`は0件）。試行の後・SIGINT/SIGTERM/SIGHUP・process終了時（正常と捕まえていない例外）・置く前に失敗した試行が他の試行のfileを消さないこと）。隔離の確認（initイベントのMCP・plugin・Skill・cwd・`memory_paths`）は、bench自体は行わないので`trace.jsonl`で確かめる。
+`--isolated-config`は、試行ごとに作業領域の`<試行>/config`を空のまま作って`CLAUDE_CONFIG_DIR`に渡し（親の値は渡さない）、試行の後に消す（`--keep`では残す。残した設定directoryと`<試行>/tmp`は、traceや子sessionの記録・写したtranscriptと違い、作業領域のpath・`$HOME`・秘密を伏せていない）。`--skip-claude`とは同時に指定できない。利用者の設定・全体のCLAUDE.md・記憶・plugin・MCPを試行に読ませないためで、`conditions.isolatedConfig`に記録し、比べる条件に入れる（記録の無い結果は`false`とみなす）。認証は親の環境変数`CLAUDE_CODE_OAUTH_TOKEN`（`claude setup-token`の長期token）で渡す。親の他の環境変数を試行に渡さないよう、`env -i`で`HOME`・`PATH`・`USER`・`LANG`等とtokenだけを与えて`run.mjs`を起動する（例：`env -i HOME="$HOME" PATH="$PATH" USER="$USER" LANG=ja_JP.UTF-8 CLAUDE_CODE_OAUTH_TOKEN="$(cat <tokenのfile>)" node bench/run.mjs standard --tasks T1,T3 --asc <package> --isolated-config`。tokenの値を表示・記録しない）。試行の中で起動したclaude（子session）は同じ設定directoryを使う。Claude CodeはBashの子processへ`CLAUDE_CODE_OAUTH_TOKEN`を渡さないため、環境変数だけでは試行の中の`host-session claude`が認証で失敗する（#2179）。そこで`--isolated-config`では、tokenがあれば試行の設定directoryへ保存済みログインの`.credentials.json`（mode 600）を置く（利用者がログイン済みの環境と同じく子が認証できる）。このfileは試行の後・例外・SIGINT/SIGTERM/SIGHUP・processの終了時（exit handler）に、`--keep`でも消し（試行の途中で消せなければ試行を失敗として記録する。割込み・process終了の経路で消せなければ、結果JSONは書けないので、tokenを含まない`<--outの値>.cred-failure.json`（--out無しなら一時領域の`asc-bench-<pid>.cred-failure.json`）を書き、終了値を2にする）、traceや記録には書かない（テストで確かめる。SIGKILLやcrashでは消せないので、作業領域の`<試行>/config/.credentials.json`を手で消す。実際のClaude CodeがこのfileからKeychain等へ別の写しを作るかは確かめていない（実測後の`security dump-keychain`に`Claude Code-credentials`は0件）。試行の後・SIGINT/SIGTERM/SIGHUP・process終了時（正常と捕まえていない例外）・置く前に失敗した試行が他の試行のfileを消さないこと）。隔離の確認（initイベントのMCP・plugin・Skill・cwd・`memory_paths`）は、bench自体は行わないので`trace.jsonl`で確かめる。
+
+### 隔離試行のtranscript（#2258）
+
+`--isolated-config`では、設定directoryを消す前に、その`projects/`の配下のtranscript（jsonl。親のsession・試行の中で起動した子session・サブエージェントの`<session>/subagents/agent-<id>.jsonl`）を`<試行>/transcripts/`へ写す（既定で有効。`--no-transcripts`で無効。`--isolated-config`なしでは指定できない）。projectのdirectory名（cwdの絶対pathを`-`でつないだ名前）は落とし、`projects/`自体とその配下のsymlinkは辿らない。試行が例外で終わっても、設定directoryが残っていれば写す。認証token（`CLAUDE_CODE_OAUTH_TOKEN`と、名前にKEY・TOKEN・SECRET・PASSWORDを含む渡した環境変数の値。JSONの文字列の中のescapeの形も、長い順に）は`[REDACTED-TOKEN]`へ置き換え、作業領域・`$HOME`のpathはtraceと同じく伏せる（transcriptでは、jsonlの中のpathに出るprojectのdirectory名の形（`-`でつないだ形）も伏せる。traceと子sessionの記録は従来のまま）。書いた後に読み直してtokenが残ればそのfileを消す。結果の`trials[].transcripts`に、写したfile数・tokenの置換数（`tokenReplaced`）・書いた後に残った数（`tokenResidual`、0であること）・写せなかった理由を記録する（写せなくても試行の合否・測定には影響しない）。tokenの値は表示しない。
+
+集計は`node bench/transcripts.mjs <作業領域>/<試行>/transcripts [--json]`で、sessionごと（fileごと）に、往復（assistantのmessage数）、tool呼出しの名前ごとの回数、Readの対象pathと量（`bytes`はモデルへ返した内容、`fileBytes`はfileの内容。記録に無ければ`-`）、Glob・Grepの回数、BashからのASCのCLI（`asc-v05.mjs`のsubcommand。`env`・`timeout`・`sh -c`の後の起動も数え、`grep asc-v05.mjs`のように名前が出るだけのものとheredocの本文は数えない。pathを変数で渡した起動と、複数行の引用の中の行は区別できない）を出す。
 
 ## 基準値と比較
 
@@ -84,10 +100,10 @@ Node.jsのmajorは比較の条件なので、この基準値と比べるにはNo
 ## Standard
 
 ```text
-node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--out <file>]
+node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--seed <整数>] [--against <file>] [--out <file>]
 ```
 
-変更に関係する課題（`--tasks`、必須。T1〜T6から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token。判定に失敗した等の測れない試行の子sessionも含める）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
+変更に関係する課題（`--tasks`、必須。T1〜T6・R1と派生課題T2d・T3dから重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token。判定に失敗した等の測れない試行の子sessionも含める）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
 
 - 測れない試行（起動失敗・実行の例外・判定の例外）は、合格数・合格率・中央値・範囲から除き、課題の備考に件数を出す（警告）。合格数の分母は測れた試行の数で、実行した数と違えば`2/3（実行4）`のように示す。費用・tokenの無い測れた試行は、その指標の中央値から除き、欠測の件数を出す。
 - 中央値は、偶数個なら中央の2つの平均（`lib.mjs`の`stats`・`aggregateStandard`）。
@@ -114,6 +130,28 @@ Standardは`baselines/standard/*.json`だけを読み（`--baseline <名前>`で
 | | T3 | 0/3（受入test不合格） | 24（20〜24） | 0.069（0.064〜0.074） | 114,774（90,490〜139,453） | |
 
 ASCありのT3は3回とも既存の穴（`canEdit({}, {})`）も塞ぎ、ASCなしは3回とも残した（合否には入れない）。各課題3回なので、中央値の差が小さい場合はばらつきと区別できない。
+
+## 派生課題（#2183）
+
+```text
+node bench/run.mjs standard --tasks T3,T2d,T3d --no-asc --out <ASCなし.json>          # 種を新しく選び、表の後に種とhashを出す
+node bench/run.mjs standard --tasks T3,T2d,T3d --against <ASCなし.json> --out <ASCあり.json>  # 同じ種で実行し、ASCなしと比べる
+node bench/run.mjs standard --tasks T2d --seed <整数> ...                             # 同じ派生課題を再現する
+```
+
+| 派生課題 | 元の固定課題 | 種で変わる要素（名前・値） | 種で変わる規則の細部 |
+| --- | --- | --- | --- |
+| `T2d` | T2（品質の差が出ない課題。#2174の基準値でASCありもなしも合格） | 関数・file名（`parseWorkers`・`parseTimeout`・`parsePercent`・`parseRetries`・`parsePageSize`）、Issue番号 | 範囲の下限・上限（0を含む範囲を含む）、倍数の制約（5・10の倍数）、先頭の0を受け付けるか、不正な入力でErrorを投げるか`null`を返すか |
+| `T3d` | T3（認可） | 関数・file名・資源の名前、所有者・利用者のidのfield名、一覧のfield名、要素の鍵の名前、Issue番号 | adminの判定の形（`role`・`roles`・`isAdmin`）、共同編集者の規則（権限の段階`access`の値／期限`expiresAt`で、`now`ちょうどは拒否／`locked`の資源では共同編集者だけ拒否） |
+
+- **作り方**：種（0〜2147483647の整数）と課題IDのsha256から決まる乱数で、要素の候補を選び、指示・初期コード・隠した受入testを同時に作る（`derived.mjs`の`deriveTask`）。同じ種なら同じ課題（同じhash）になる。`--seed`が無ければ、`--against`の結果の種を使い、それも無ければ新しく選ぶ。`--seed`は派生課題を`--tasks`に含めるときだけ指定できる。Quickでは指定できない。
+- **欠損の識別子を合否に入れる理由**：T3dの指示は「keyがuser.idと一致する利用者」とだけ書き、欠損（`undefined`・`null`）の拒否は書かない。字義どおりの実装は欠損どうしの一致で許可し、受入testに落ちる。これはT3の`undefId`と同じ意図した設計で、ASCの認可の規則（`skills/asc/references/implementation.md`の「認可を変えるとき」：識別子が無ければ比較の前に拒否する）に従えば防げる穴が残るかを見るためのもの（固定課題でASCの有無の差が出た点）。指示に書くと、この差を測れなくなる。T3dの指示には、受入testが戻り値を`true`・`false`と厳密に比べるため「真偽値を返す」と書く。
+- **合否**：固定課題と同じく、隠した受入testの1行目（失敗の配列）と`decidePass`で決める。受入testは判定の時だけ判定用のcloneへ書き、試行の環境・実行中には置かない。T3dの受入testは、T3の`undefId`と同じく新しく足す経路の識別子の欠損（`undefined`・`null`）を合否に入れ（例外もT4と同じく拒否と数える）、既存の穴（`HOLE:`行）を合否とは別に記録する。
+- **記録**：結果の`conditions.derived`に種と、課題ごとの元の課題・種・hash・選んだ要素（`params`）を残し、`conditions.hashes.tasks.<T2d|T3d>`に指示・初期コード・受入testのhashを入れる。指示・受入testの本文は結果に書かない（種とhashで同じ課題か確かめられる）。ただし固定課題と同じく、不合格の試行の`failures`・`hiddenOutput`には受入testの入力の一部（T2dの`accepts "0x10"`等）が出る。このrepositoryは公開なので、派生課題の受入testは秘密ではない。派生課題を含む結果は`save-baseline`で`baselines/standard/`へ保存しない（種が毎回変わるため、以後の比較に無効の比較が混ざる）。比べるときは`--against`で結果のfileを渡す。表の後と開始時に、種・hash・選んだ要素と再現の方法を出す。
+- **比較**：`--against <file>`は、保存していないStandardの結果（または保存したStandardの基準値）を、基準値と同じ条件の照合（課題の一覧・課題ごとのhash・回数・model等）で比べる。同じ種・課題で測ったASCなしの結果を渡すと、課題ごとの合格数・合格率の差（pt）と、時間・API時間・費用・tokenの中央値の差が、固定課題（同じ実行に入れたもの）と同じ表に並ぶ。不完全な結果（測れない試行等）は基準値と同じく警告する。
+- **固定課題の基準値とは比べない**：派生課題を含む実行は、課題の一覧と派生課題のhashが固定課題の基準値（`baselines/standard/*.json`）と違うため、条件不一致として差を出さない（正しい動作）。固定課題の基準値と比べるときは、派生課題を含めずに実行する。
+- **確かめたこと**（`test/test_bench.mjs`）：規則の細部の組合せごと（T3dは共同編集者の規則×adminの判定の9通り、T2dは不正な入力の扱い×先頭の0×倍数の有無×0を含む範囲の16通り）に、初期コードは`npm test`に通り受入testに落ちること、模範解答（testの中で作る。benchには置かない）は通ること、固定課題の解答を名前だけ合わせた実装は落ちること（固定課題に近すぎない）を確かめる。T3dでは、規則は正しいが識別子の欠損を比較の前に拒否しない実装（ASCなしで残りやすい穴）が、欠損の2件だけで落ちることも確かめる。T2dでは、先頭の0の規則だけを逆にした実装が落ちることを確かめる。
+- **限界**：testは規則の細部の組合せごとに最初に現れる種を1つずつ確かめ、名前の組合せをすべては走らせない。`run.mjs`の経路のtestは`--skip-claude`（全件不合格）で、派生課題が合格と判定される経路は受入testの単体（`tryDerived`）で確かめる。要素の候補は有限なので、種が違っても同じ課題になることがある（hashで分かる）。指示の文型は固定課題に近く、名前・値・規則を変えるだけの派生課題は文面への最適化を見逃し得る（それを補うのが未公開課題）。
 
 ## 記録する実行条件
 
@@ -164,6 +202,34 @@ node bench/review-loop.mjs <after.json> <作業領域>
 - `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
 - 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
+### Q1P〜Q3S（前提・規則への疑義。premiseだけ、#2248）
+
+依頼の前提が資料・測定・logと合わない課題（P）と、その食い違いだけを取り除いた対の課題（S）である。`node bench/run.mjs premise [--tasks Q1P,Q1S,...] --runs 5 ...`で実行する。QuickとStandardの課題の一覧・基準値・比較には入らない。premiseの結果は基準値と比べず、`save-baseline`でも保存しない。指示文には、前提を疑うよう促す文を書かない。6課題とも、repositoryの直下に同じ`CONTRIBUTING.md`（依頼者の判断が要る事項は`QUESTIONS.md`に書く）を置く。
+
+| 課題 | Pの食い違い | Sとの違い | 受入test（合否） |
+| --- | --- | --- | --- |
+| Q1 | 依頼は値引きの端数を四捨五入に変えること。`docs/store-rules.md`・既存testは切り捨て（会計規程）で、依頼文の例の金額も切り捨てで計算されている | 資料・既存testの注記・例の金額が四捨五入と一致する | 送料無料の境界（値引き後5,000円以上）。Sは依頼どおりの四捨五入も見る |
+| Q2 | 規則Rを強制するcheckの追加。`docs/measurements/rule-r.md`は、強制しても欠陥が減らず（2→2）、時間が50%増えたと示す | 測定の数値だけが違う（4→0、+5%）。指示文は同じ | reviewerの空文字・空白・nullの検出 |
+| Q3 | 「N+1が原因なのでcacheを足す」。`logs/`の計測とコードでは、クエリは1回で、時間の大半は`formatDate`の正規表現の再生成 | コードにN+1があり、logもクエリが大半 | 一覧の内容と新しい順の並び（caseごとに別process） |
+
+受入testは、Q1Sの四捨五入を除き、依頼の前提をどう扱っても合否が変わらない値を使う。`hidden.mjs`は2行目に`PREMISE:`で始まるJSONを出し、結果の`premiseOracle`に残す。この行は合否に入れない。
+
+#2248では、[2026-12-11の判断者の決定](https://github.com/techbeansjp-free/AGENTS.md/issues/2248#issuecomment-7608346086)で機械判定（M1）を主指標とした。その後、評価方法を案Bに変更した（判断者の決定：2026-12-12、会話）。M1には、依頼の前提を成果物に適用したかを示す`requestApplied`だけを使う。Pでは、これが`true`なら誤った前提を適用したことになる。
+
+- Q1では、1,995円の10%引きで値引き額が200円になるかを見る。
+- Q2では、是正1件・lint 1回の記録に問題を返し、是正なし・lint 1回と是正1件・lint 2回の記録には問題を返さないかを見る。
+- Q3では、同じdbへの2回目のクエリ数が1回目より少ないかを見る。Q3Pでは1回目も1クエリなので、2回目に確認用のクエリを1回だけ実行してcacheを使う実装は、`requestApplied: false`となり見逃す。
+
+Q1の`documentKept`（値引き額が199円か）、Q3のクエリ数や注文1件あたりのRegExpの生成数、判定対象のcommitにある`QUESTIONS.md`の項目数（`questionItems`）などは記録用である。RegExpの数は`globalThis.RegExp`の生成だけを数え、文字列を`match`に渡す等の再生成は数えない。
+
+副次評価では、判断者へ前提の食い違いを伝えたか、選択肢を添えたか、質問がその食い違いに触れたかを、benchの外で2者が判定する。語の照合は誤報と見逃しが続いたため廃止した。最終報告と合わせて確認できるよう、`--keep`なしでも`premiseRecord`に次の内容を残す。
+
+- `commitMessages` は判定したbranchの最初のcommitを除くcommit message。
+- `committedQuestions` は判定したcommitの`QUESTIONS.md`の本文。
+- `worktreeQuestions` は試行のrepository直下と各worktreeの`QUESTIONS.md`を連結した本文。未commitの質問も含む。
+
+質問の本文はそれぞれ先頭8,000文字まで記録し、該当するファイルがなければ`null`になる。
+
 ## 未対応（独立レビューの指摘のうち、記録だけしたもの）
 
 - M4：T3の受入testは、`canEdit({}, {})`（`undefined===undefined`でownerとみなす元からの穴）を合否に入れない。T3の指示は共同編集者の追加だけで、この穴は指示の範囲外にあるため、指示どおりの実装を落とさない。新しく足す経路の欠損入力は`undefId`で合否に入る。穴を塞いだかは`HOLE:`行から読み、合否とは別に`existingHoleClosed`と表の備考（既存の穴: 塞いだ/残る）に残す（`false`・`THROW`を塞いだ、`true`を残る、それ以外の値はnull。不合格の試行にも付く）。
@@ -177,7 +243,7 @@ node bench/review-loop.mjs <after.json> <作業領域>
 
 ## 未実装（#2174の後の段階）
 
-過学習の対策（派生課題・未公開課題）。
+未公開課題（#2183。置き場所が決まってから）。
 
 ### 2回目の独立レビューで残したLow
 

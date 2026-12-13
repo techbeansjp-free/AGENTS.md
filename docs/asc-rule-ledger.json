@@ -38,8 +38,9 @@
           "injection": [{"hook": "resume-context", "section": "skills/asc/SKILL.md#進め方の原則", "lead": "**許可されていない操作は推定しない**"}]},
         {"id": "approval-only-for", "summary": "新たに承認を求める操作の一覧", "entry": "**新たに承認を求めるのは次に限る**", "mustStayInEntry": true,
           "machine": [
-            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の拒否・確認"},
-            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認"}
+            {"file": "src/delete-guard.mjs", "export": "deleteDecision", "does": "再帰削除の対象とsymlinkの解決先を同じ基準で判定する。値を取るoption付きのshellが標準入力から実行するhere-document・here-stringも調べる。repositoryの根で.gitや親に一致し得る部分globは拒否し、その下の削除は少なくとも確認する。部分globやfindの-name・-inameでは、括弧式の中身を解釈せず、globとして働く最初の[から最後の]まで（閉じ括弧として働く]が後ろになければ末尾まで）を任意の文字列（空文字列を含む）とみなす。ただし、その範囲が閉じていて、ASCIIの英数字と[・]だけでできているとき（範囲・文字クラス・否定が無いとき）は、そこに書かれた文字だけからなる任意の文字列とみなす。その範囲の外では*を任意の0文字以上、?を任意の1文字として、パターンを名前全体と照合する。展開を含まない語で引用したglob文字は文字どおりに扱う。repositoryの根での*/objectsのような削除は、ドットで始まる項目（リンク先が存在しない場合を除く）の下に残りのpathと一致するものがある場合や、一致しないと確かめられない場合に拒否する。その他は、親のglobで解決先が不明、findの有効な-L（-H・-L・-Pの最後の指定）・-follow（-nameの値を除く）で削除、同じ命令にln・リンクを作るcpがある場合は確認する。先行するcp・mvの宛先が不明か対象自身か祖先でも確認する（移動元が実在しsymlinkでないと確認でき、移動先そのものを消す場合を除く）。繰返し・関数・背景実行（&）・コマンド名の展開がある場合は、削除より後に書かれたcp・mvの宛先も同じ条件で照合する。拒否を優先する"},
+            {"file": "src/external-change-guard.mjs", "export": "externalChangeDecision", "does": "外部変更の確認（kubectl・ocの未知の操作、podへのコピー・コマンド実行・標準入力の送信（attach -iq等）、命令付きのoc observe、helm test、AWSのクエリ開始・停止とtest-*操作（events test-event-patternを除く）を含む）。--dry-run=falseや値が不明な指定では変更の確認を省かない"},
+            {"file": "src/edit-context.mjs", "export": "runEditContextHook", "does": "入力の上限超過・時間切れ・読取り失敗・JSONの解析失敗・安全判定の例外では確認を求める。編集toolと判別できた呼出しは対象外"}
           ]},
         {"id": "owner-decisions", "summary": "利用者側の判断は協議で確定せず、判断者へ推奨案を添えて聞く", "entry": "**利用者側の判断は協議で確定しない**", "mustStayInEntry": true,
           "reference": ["skills/decision-ownership/SKILL.md"]},
@@ -109,7 +110,11 @@
         {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "進行役が現在のHostの新規Contextへ独立レビューを依頼する。", "holds": "独立性はContextで確保し"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "remediation", "summary": "指摘の是正と再レビューの要否", "delivery": [{"cli": "risk-check", "kind": "review", "lead": "進行役が現在のHostの新規Contextへ独立レビューを依頼する。", "holds": "指摘の是正と再レビューの要否は"}],
-          "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"]},
+          "machine": [{"file": "src/host-session.mjs", "export": "remediationNote", "does": "是正と再確認を案内し、初回でHighかMediumがあり、対象commitにtestCommandがあればprobe pre・postの手順も示す。probeの結果は判定に使わない"}],
+          "reference": ["skills/asc/references/review.md#重要度別の是正と再レビュー", "skills/asc/references/review-request.md#依頼文と提出"],
+          "basis": {"purpose": "High・Mediumはすべて直し、直した後は独立レビューの再確認（--previous-review）を行う（今の規則を維持し、縮小はしない）。今後、指摘の解消・過去の反例の保持・重要度の下限の確認を機械（projectの宣言済みtestの実行）へ移し、AIの再確認は本体のコードを変えた是正と認可を変える是正で必ず残して、役割を「是正が生んだ新しい誤りの反例を探す」に絞る（2026-12-11 ownerの決定：#2179 問い1は(a)、問い2〜8は推奨どおり。移行はPRを分けて段階的に行い、それまでは今の再確認の規則のまま）",
+            "evidence": "#2249の再生（5 HEAD×14反例）：反例は是正前で失敗し是正後に通る（14/14）が、是正起因の回帰はすべて、その時点で誰も書いていなかった入力で起きた。既知の反例だけで閉じれば、上限の無いループに案内が出ない4例が壊れたままmergeに進んでいた。T4〜T6の再確認（N=8）：AIの再確認が直っていない指摘を「解消」と判定した例が1件。いずれも盲検でない、PR 1件の結果",
+            "reevaluate": "反例で表せる指摘でAIの再確認を省く案は、派生課題（#2183）で品質が劣らないこと（非劣性。幅は計測の前にownerが承認する）を示せた場合だけ再検討する。機械の確認を入れた後、旧の再確認が捕まえた回帰を新しい手順がmerge可能にした試行があれば戻す"}},
         {"id": "light-path", "summary": "小さく低リスクな変更はrisk-checkがlightなら独立レビューを省ける（Agentは上げるだけ）", "entry": "毎回`risk-check <worktree> --base <base>`を実行し",
           "machine": [{"file": "src/risk-check.mjs", "export": "riskCheck", "does": "差分と設定で軽い道の可否を判定する（fail-closed）"}, {"file": "src/risk-check.mjs", "export": "reviewLaunch", "does": "normalの出力のreviewで独立レビューの起動の手順（経路とサブエージェントの依頼の用意）を示す"}],
           "reference": ["skills/asc/references/light-path.md"]},
@@ -222,7 +227,9 @@
         {"id": "merge-precheck-headbind", "summary": "merge-checkで照合し、期待HEAD拘束を使ってmergeする", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "どの段階のmerge許可も、release", "holds": "期待HEAD拘束を使ってmergeする。"}],
           "machine": [
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
-            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "--match-head-commitの無い・実行時にremoteから取り直すgh pr mergeを拒否し、--adminを確認にする"}
+            {"file": "src/local-check.mjs", "export": "localCheck", "does": "baseのtestCommandをPRのHEADのclean checkoutで実行し証拠を記録する"},
+            {"file": "src/local-check.mjs", "export": "verifyLocalCheck", "does": "必須checkが無い場合の証拠とlogを照合する"},
+            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・git fetch・git pull・git remote update・git remote show <remote>（-nを除く）・git submodule update --remote・curl・wget）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は完全なSHAの直書きだけを許す。--adminは確認にする"}
           ],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["merge-check <owner/repo> <PR> --head"]},
@@ -230,7 +237,7 @@
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["期待HEAD拘束を使ってmergeする。"]}
           ],
-          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
+          "reference": ["skills/asc/references/merge-grant.md#許可されたmergeの直前", "skills/asc/references/merge-grant.md#必須checkが無い場合", "skills/asc/references/merge-grant.md#許可されたmergeの実行"]},
         {"id": "merge-check-steps", "summary": "merge前は毎回merge-check、merge後は毎回merge-check --after-merge、GitHub以外は節を読む、出力を絞らない", "entry": "mergeの前には毎回`merge-check`を実行し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": "許可された提出PRのmerge完了後は毎回`merge-check --after-merge`を実行し"}],
           "injection": [
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "mergeする前は毎回`merge-check`を実行し", "holds": ["mergeする前は毎回`merge-check`を実行し", "`merge-check`を使えないforge（GitHub以外）では"]},

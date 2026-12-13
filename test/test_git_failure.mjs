@@ -115,12 +115,15 @@ test('a migration Git failure names the exit status',t=>{
 test('local Git children take the null device from one place (#1711)',async()=>{
  const {GIT_NULL_DEVICE}=await import('../src/source-limits.mjs');
  assert.equal(GIT_NULL_DEVICE,process.platform==='win32'?'NUL':'/dev/null');
- // host-masked-paths stats the POSIX device on purpose: it identifies Linux sandbox mounts, not a Git path.
+ // host-masked-paths stats the POSIX device on purpose: it identifies Linux sandbox mounts, not a Git path. wait-loop
+ // reads the text of an agent's Bash command, where /dev/null is a file the shell names (#2246), not a Git path: only
+ // its comments, advice text and the one comparison of shell words are let through, so a Git call there is still caught.
  const allowed=new Set(['source-limits.mjs','host-masked-paths.mjs']);
+ const shellText=(name,line)=>name==='wait-loop.mjs'&&(/^\s*(?:\/\/|\*)/.test(line)||/\.includes\('\/dev\/null'\)\|\|c\.redirs\.some\(r=>r\.op==='<'&&r\.target==='\/dev\/null'\)/.test(line)||/^const FIX=|`\/dev\/null`を読む/.test(line));
  const src=new URL('../src/',import.meta.url),spelled=[];
  for(const name of fs.readdirSync(src).filter(n=>n.endsWith('.mjs')&&!allowed.has(n)))
   // A POSIX shell redirect in a Claude Code hook command (`2>/dev/null`) is not a Git path.
-  for(const [i,line] of fs.readFileSync(new URL(name,src),'utf8').split('\n').entries())if(/\/dev\/null|['"`]NUL['"`]|=NUL\b/.test(line.replaceAll('2>/dev/null','')))spelled.push(`${name}:${i+1}`);
+  for(const [i,line] of fs.readFileSync(new URL(name,src),'utf8').split('\n').entries())if(!shellText(name,line)&&/\/dev\/null|['"`]NUL['"`]|=NUL\b/.test(line.replaceAll('2>/dev/null','')))spelled.push(`${name}:${i+1}`);
  assert.deepEqual(spelled,[]);
 });
 

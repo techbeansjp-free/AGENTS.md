@@ -30,10 +30,16 @@ const TEST_FILE=[/(^|\/)(tests?|__tests__|spec|specs)\//i,/(^|\/)test_[^/]+$|_te
 const TEST_INFRA=[...TEST_FILE,/(^|\/)[^/]*(Test|Tests|Spec)\.[^/]+$|_spec\.[^/]+$|(^|\/)conftest\.py$|(^|\/)(test|spec)_?helper|(^|\/)setup(Tests)?\.[cm]?[jt]s$/];
 const TEST_DECL=/\b(?:it|test|describe|context)\s*\(|\bdef test_|\bfunc Test|@Test\b|#\[test\]/;
 const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\s*\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip(?:Now|f)?\(|@(?:Disabled|Ignore)\b|\bskip\s*\(|#\[ignore\b|\bx(?:it|describe|context)\s+['"]|^\s*(?:skip|pending)\s+['"]|\bf(?:it|describe)\s*\(|\.fixme\s*\(|\[Ignore\b|\bSkip\s*=\s*"|\bskip\s*:(?!\s*false\b)|\btodo\s*:(?!\s*false\b)|\.only\b|\bskipIf\b|\bskipUnless\b|@unittest\.skip|\bpending\s*\(/;
-const CONFIG_FILE='.agent-skill-chain/light-path.json';
+export const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
+/** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
+ * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
+ * (status, mode, protected path, test weakening), and the testCommand still has to pass. A document is always counted,
+ * also under a test or spec directory (specs/001-x/spec.md): no testCommand checks it, and a spec that drifts from the
+ * code is what the review catches. */
+export const countedFiles=files=>files.filter(f=>!isTest(f.path)||DOCS.test(f.path));
 // Comment lines are not declarations: `// test('a')` must not stand in for a removed test.
 const decls=lines=>(lines??[]).filter(l=>!/^\s*(?:\/\/|#(?!\[)|\*|\/\*)/.test(l)&&TEST_DECL.test(l)).length;
 // Whole-file counts (new minus old) catch what the added lines hide: `skip:\n false` -> `skip:\n true` changes one line only.
@@ -54,7 +60,8 @@ export function riskGate(files,config){
  if(cfg?.deployOnMerge===true)reasons.push('deployOnMerge is true in light-path.json');
  if(!files.length)reasons.push('no change');
  const maxFiles=posInt(cfg?.maxFiles,3),maxLines=posInt(cfg?.maxLines,50);
- if(files.length>maxFiles)reasons.push(`${files.length} files changed (max ${maxFiles})`);
+ const nonTestFiles=countedFiles(files).length;
+ if(nonTestFiles>maxFiles)reasons.push(`${nonTestFiles} non-test files changed (max ${maxFiles}; test files are not counted)`);
  const nonTestLines=files.filter(f=>!isTest(f.path)).reduce((n,f)=>n+(f.additions||0)+(f.deletions||0),0);
  if(nonTestLines>maxLines)reasons.push(`${nonTestLines} non-test lines changed (max ${maxLines})`);
  let extra=[];
@@ -80,7 +87,7 @@ export function riskGate(files,config){
  }
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>DOCS.test(f.path));
  if(!docsOnly&&files.length&&!(Array.isArray(cfg?.testCommand)&&cfg.testCommand.length&&cfg.testCommand.every(s=>typeof s==='string')))reasons.push('testCommand is not set for a change that is not docs only');
- return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestLines,docsOnly}};
+ return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
 
 /** Workflows (as {name,text}) that run on push and look like deploy or release: such a merge ships the change. */
@@ -135,6 +142,10 @@ export function localFiles(worktree,base){
  return [...files.values()];
 }
 
+export function parseLightConfig(text){
+ try{const c=JSON.parse(text);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
+}
+
 /** The config at the BASE commit (never the working tree): null only when the base tree has no such file, {invalid:true} when unreadable. */
 export function localConfig(worktree,base){
  // Absence enables the light path, so it is read from the tree listing, never inferred from a failed read (fail closed).
@@ -143,7 +154,7 @@ export function localConfig(worktree,base){
  if(!l.out.trim())return null;
  const r=git(worktree,['show',`${base}:${CONFIG_FILE}`]);
  if(!r.ok)return {invalid:true};
- try{const c=JSON.parse(r.out);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
+ return parseLightConfig(r.out);
 }
 
 /** Reasons for the base's workflows that deploy on merge; a workflow that cannot be read counts as a deploy (fail closed). */
@@ -197,7 +208,7 @@ function pendingFiles(worktree,unread){
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
@@ -258,8 +269,8 @@ export function verdictLine(r,jsonFile){
 // The v0.5.358 trials read this line and still started the subagent before preparing (6/7), ran route 1 under the
 // shell's `timeout` (absent on macOS), without --model or into a fixed /tmp directory left by an earlier run (EEXIST),
 // and gave the subagent /tmp/... where prepare had printed /private/tmp/...: numbered steps, a numbered --model line and a new
-// output directory each run. #2179: the model hint of host-session.md 一括実行, here before the first launch (a reviewer
-// opus found a decimal-percent rounding bug 3/3 that sonnet found 0/3).
+// output directory each run. #2260: the model is decided by host-session (a reviewer opus found a decimal-percent
+// rounding bug 3/3 that sonnet found 0/3, and parents still chose sonnet), so the line no longer asks for --model.
 // #2179 (v0.5.383): with the subagent steps here, 3/3 trials prepared or tried route 2 before route 1 and then switched
 // (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
 // `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
@@ -268,7 +279,7 @@ export function verdictLine(r,jsonFile){
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
-  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --model <変更ごとに選んだモデル> --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
-  '（出力の最後の行にも結果とstatus.jsonのpathが出る。`--model`は必須で、費用のために下げない。数値計算・入力の型と検証・認可・データ消失・並行処理の変更では、利用を許可されたモデル（Fable・Astraは利用者の明示指定がある場合だけ）のうち推論能力の最も高いもの（例：opus）を選ぶ。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
+  `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
+  '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }

@@ -56,15 +56,15 @@ test('the reason says how to rewrite and go on: host-session first, else the nam
  // The rewrites the reason gives pass.
  for(const c of ["claude -p -n '自動: #1 協議' x","claude -p --resume id -n '済: 自動: #1 協議' --model haiku --max-turns 1 --tools ''",'claude -p --no-session-persistence x','codex exec --ephemeral x'])assert.equal(decide(c),null,c);
 });
-test('0, off, false and no keep it off; other tools, non-strings and errors give no decision',()=>{
+test('0, off, false and no keep it off; other tools and non-strings pass, exceptions ask',()=>{
  for(const v of ['0','off','false','no','OFF'])assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:v}),null,v);
  assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:'1'})?.decision,'deny');
  assert.equal(sessionNamingDecision({tool_name:'Edit',tool_input:{command:'claude -p x'}}),null);
  assert.equal(sessionNamingDecision({tool_name:'Bash',tool_input:{command:42}}),null);
  assert.equal(sessionNamingDecision(null),null);
- // An error in the decision is no decision (fail-open), and the call goes on to the guidance.
+ // #2271: a decision failure asks for confirmation.
  const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
- assert.equal(toolDecision(broken,{env:{}}),null);
+ assert.equal(toolDecision(broken,{env:{}})?.decision,'ask');
 });
 test('is one of the hook decisions: a deny before the external-change ask, the guidance kept for the rewritten call',t=>{
  assert.ok(DECISIONS.includes(sessionNamingDecision));

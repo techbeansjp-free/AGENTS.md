@@ -180,7 +180,7 @@ export function gitMetadataNotWritableMessage(common,code){
  // JSON string escapes are valid TOML basic-string escapes, so Windows paths and quotes stay parseable.
  return `Git metadata is not writable: ${common} (${code}). worktree-create writes the new branch and worktree record there. `+
   'A Host sandbox, file permissions or a read-only mount can cause this. In a Codex workspace-write sandbox .git stays read-only; '+
-  `the user can start Codex at the repository root with the setting sandbox_workspace_write.writable_roots = ${JSON.stringify([common])} `+
+  `the user can start Codex at the repository root (the main worktree, the first entry of git worktree list) with the setting sandbox_workspace_write.writable_roots = ${JSON.stringify([common])} `+
   '(passed with -c or in config.toml). This lets the Agent change refs, hooks, config and every worktree and branch of this clone. '+
   'An Agent must not widen its own sandbox or permissions; ask the user to decide. See v05/USAGE.md.';
 }
@@ -408,6 +408,19 @@ export function excludeWorktrees(origin,common){
  }
 }
 
+/**
+ * The main worktree of the clone (the first entry of git worktree list), or null when it is bare or cannot be read (#2254).
+ * Called after the worktree exists, so it never throws: the guidance is left out instead.
+ */
+function mainWorktree(root){
+ try{
+  const [first='']=String(git(root,'worktree','list','--porcelain','-z')).split('\0\0');
+  const lines=first.split('\0');
+  if(!lines[0].startsWith('worktree ')||lines.includes('bare'))return null;
+  return fs.realpathSync.native(lines[0].slice('worktree '.length));
+ }catch{return null;}
+}
+
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
@@ -478,5 +491,7 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  }
  git(destination,'read-tree',head);
  const indexStat=refreshIndexStat(destination);
- return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude};
+ // #2254: the main worktree and the Git common directory, for the commit guidance under a parent Codex sandbox (createdView).
+ // origin may be a linked worktree, where a Codex launch cannot commit; null when the main worktree is bare.
+ return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat,...exclude,repositoryRoot:mainWorktree(origin),gitCommonDir:common};
 }

@@ -24,17 +24,21 @@
 
 mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](#許可の段階と範囲)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](review.md#完了の基準の照合)と[repositoryの外での観測](review.md#repositoryの外での観測を完了に含める)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](review.md#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
 
-GitHubでは、機械で観測できる項目を`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --review-status <status.json>...`で読む。`--review-status`には、PRのレビューの`status.json`を初回から最後の再確認まで順に渡す（[再確認](host-session.md#再確認)）。PRがopenでDraftでない、HEAD・baseの一致、`mergeStateStatus`、HEADが最後にレビューしたHEADかその上のbaseのclean mergeの連鎖、baseの必須check（rulesets・branch保護）の`--head`での全成功、strictならHEADがbaseを含むこと、未解決thread 0件も照合し、closing keywordと関連付けを一覧する。[軽い道](light-path.md#merge)では`--light`を付ける。従来の`--reviewed`は照合されない（`legacy-unverified`）。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[常に許可の照合](#記録した常に許可でmergeする前)）。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)の最初の段落のとおり確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は完了の基準の照合の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
+GitHubでは`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --base <マージ先> --review-status <status.json>...`で読む。`--review-status`には、PRのレビューの`status.json`を初回から最後の再確認まで順に渡す（[再確認](host-session.md#再確認)）。open・非Draft、HEAD・baseの一致、`mergeStateStatus`、HEADが最後にレビューしたHEADかその上のbaseのclean mergeの連鎖、baseの必須checkのHEADでの全成功、strictならHEADがbaseを含むこと、未解決thread 0件を照合する。[軽い道](light-path.md#merge)では`--light`を付ける。従来の`--reviewed`は照合されない（`legacy-unverified`）。記録された「常に許可」を使うときは`--grant-at`と範囲を付け、取消しも照合する（[常に許可の照合](#記録した常に許可でmergeする前)）。必須checkが無い場合は[代わりの検証](#必須checkが無い場合)を照合する。exit 0以外は、読めない・未完了・必須checkの未設定を含めてmergeしない。`BEHIND`・cancelled等は出力の`next`を参照して許可の範囲で行い（baseの取込みは次にmergeするPRだけ）、HEADが変われば新しいHEADで実行し直す。`reviewedHead`が成功でも、取り込んだbaseとの意味的な不整合は[許可されたmergeの実行](#許可されたmergeの実行)に従って確かめる。出力はmergeの許可ではない。closing keywordと関連付けの一覧は完了の基準の照合の入力として使う。GitHub以外では同じ項目を実際のremote状態で読み、読めない項目を無いと扱わない。
 
 指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは[重要度別の是正](review.md#重要度別の是正と再レビュー)に従う。
 
 照合後は[許可されたmergeの実行](#許可されたmergeの実行)に従う。
 
+## 必須checkが無い場合
+
+GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHubのcheckを各`--require-check <name>`で指定するか、ローカルの検証を照合する。ローカルでは`local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>`で、baseの`.agent-skill-chain/light-path.json`の`testCommand`をPRのHEADのclean checkoutで実行する。exit 0なら証拠とlogをそのまま保管し、merge直前の`merge-check`に`--local-check <evidence>`を足す。HEADかbaseが変われば取り直す。設定済みの必須checkは代替できない。
+
 ## 許可されたmergeの実行
 
 baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。
 
-確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
+確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。確認済みの完全なSHA（40桁または64桁の16進）を直接書くか、確認済みの値を入れた変数を、空なら止まる `"${HEAD:?}"` の形で渡す。空になり得るcommand置換（`$(git rev-parse HEAD)`やバッククォート等）は使わない。同じ命令にremoteを読む呼出し（`gh pr merge`以外の`gh`・`git ls-remote`・`git fetch`・`git pull`・`git remote update`・`git remote show <remote>`（`-n`を除く）・`git submodule update --remote`・`curl`・`wget`。置換の中も含む）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は、変数の由来にかかわらず確認済みの完全なSHAを直接書く。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
 
 ## 許可の段階と範囲
 
