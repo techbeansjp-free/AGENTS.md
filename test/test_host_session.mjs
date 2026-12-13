@@ -1776,7 +1776,8 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
   '依頼に個別の列挙がなくても','既存の共通処理を迂回した重複や規則の分岐','共通のgolden・契約test','計算量','依存方向','循環依存','相互再帰','再試行の上限と中断','相互参照だけで手順へ届かない','終了の証明としない','隠れた結合','信頼境界','秘密情報と実行権限','新しい設計思想を作らない',
   // review-method.md and SKILL.md: evidence, past findings, a finding and the report
   '未実行のtestを再現済みとせず','確信度の数字だけで重要な懸念を消さない','元要求が曖昧なら未決事項','過去の指摘','現在の対象でも成立するか','現在の根拠を示す','対象commit・コマンドと対応付けて','未検証と報告','並行更新で値を差し替えられる','再試行のkeyを消費しないか','別のIssueの要求・結果を混ぜない','未解決のリスクがあれば調査を広げる','path名や変更行数だけで低リスクとみなさない',
-  '発生する条件と反例の入力','期待する動作','既存の対策による反証','必要な是正と検証','確認した重要なシナリオ','それ以前の判定をそのまま使わない','網羅性や完成を宣言せず'];
+  '発生する条件と反例の入力','期待する動作','既存の対策による反証','必要な是正と検証','確認した重要なシナリオ','それ以前の判定をそのまま使わない','網羅性や完成を宣言せず','重要な不足・未決事項が残るうちは合格としない','外部製品との同等性',
+  '読取りの成否を確かめ','不適切な責務の結合まで求めない','一律に不適合としない','test自体の構文・環境のエラーと製品の失敗を区別','の成功をtestの成功としない'];
  for(const word of viewpoints)assert(section.includes(word),`the first request lacks the viewpoint: ${word}`);
  // The words come from the packaged review.md only: a copy without one gives a request without it (so the assertion
  // above fails when the word is deleted from the section), and a copy without an item gives no section at all.
@@ -1806,7 +1807,7 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
  assert(section.startsWith('\n\n## ASC review rules\n')&&section.includes('skills/asc/references/review.md#Reviewerが確かめること'));
  // Well under the three files the Reviewer used to read (review.md 18.7 KB, SKILL.md and review-method.md about 21 KB
  // more). 5000 B before review M1 restored the viewpoints of the other two; growth past this bound is a decision, not a drift.
- assert(Buffer.byteLength(section)<8000,`${Buffer.byteLength(section)} B`);
+ assert(Buffer.byteLength(section)<9000,`${Buffer.byteLength(section)} B`);
  // The severity criteria, the verdict format and the authorization rules stay where they were (not restated here).
  assert(!/ASC-REVIEW|High|Medium/.test(section));
  // A package without the section gives nothing, and the caller lists the file as before.
