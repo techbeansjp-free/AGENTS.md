@@ -107,6 +107,19 @@ for(const [label,given,expected,notice] of [
  if(notice)assert.match(status.modelChoice.notice,notice);else assert.equal(status.modelChoice.notice,null);
 });
 
+test('#2224: claude: a CLAUDE_CODE_PROMPT_CACHE_TTL the user has set is kept for the Reviewer; an empty one gets the default',async t=>{
+ const saved=process.env.CLAUDE_CODE_PROMPT_CACHE_TTL;t.after(()=>{if(saved===undefined)delete process.env.CLAUDE_CODE_PROMPT_CACHE_TTL;else process.env.CLAUDE_CODE_PROMPT_CACHE_TTL=saved;});
+ for(const [parent,expected] of [['1h','1h'],['','5m']]){
+  process.env.CLAUDE_CODE_PROMPT_CACHE_TTL=parent;
+  const f=fixture(t,'claude');const result=await runHostSession(f.options);
+  assert.equal(result.status,'completed',result.error);
+  const [review,rename]=f.calls().filter(call=>call.args);
+  assert.equal(review.ttl,expected);assert.equal(rename.ttl,expected);
+  assert.equal(process.env.CLAUDE_CODE_PROMPT_CACHE_TTL,parent,'The parent environment is unchanged');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8')).promptCacheTtl,expected);
+ }
+});
+
 test('claude: a re-check passes the decided model and gets it without a notice',async t=>{
  const f=fixture(t,'claude');const first=await runHostSession({...f.options,model:'fable'});
  assert.equal(first.status,'completed',first.error);assert.equal(first.model,'fable');
