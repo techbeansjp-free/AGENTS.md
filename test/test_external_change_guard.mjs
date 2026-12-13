@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
+import {checkExternal,externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
@@ -489,4 +489,56 @@ test('#2186 (review H1): npm takes null after yes and workspaces, and the word a
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['pnpm --no-bail x publish','pnpm --yes null publish','yarn --no-default-rc x publish','npm --yes nul publish'])
   assert.equal(decide(c),null,c);
+});
+
+test('#2186 (CodeRabbit 3): npm and npx are found in the words after quote removal, not only in the raw text',()=>{
+ const E="export npm_config_call='terraform apply'; ";
+ for(const c of [E+"n'p'x",E+'"npx"',E+'\\npx',E+'np\\x',E+"$'npx'",E+'/usr/bin/npx',E+"n'p'm run build",E+"sudo n'p'x",
+  E+"sh -c \"n'p'x\"",E+nest(4,WRAPS.sh,"n'p'x"),"n'p'x; "+E,
+  "n'p'm config set call 'terraform apply'","n\"p\"m set call='terraform apply'","/usr/bin/np\\m config set call 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // ordinary forms pass; pnpm and yarn do not read npm's call (as before)
+ for(const c of ['npx vitest','npm run build',"npm config set call 'echo ok'","n'p'x vitest","n'p'm config set call 'echo ok'",
+  E+'ls',E+'pnpm exec x',E+"p'n'pm exec x",E+'yarn x',"export npm_config_call='echo ok'; n'p'x"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (CodeRabbit, same kind): a listed command name split by quotes or backslashes is read after quote removal',()=>{
+ for(const c of ["ter'r'aform apply",'terr\\aform apply','"terraform" apply',"kube'c'tl delete ns prod","sh -c \"ter'r'aform apply\"",
+  'terr\\\naform apply',"$'terraform' apply","g'h' release create v1",nest(4,WRAPS.npm,"ter'r'aform apply")])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["ter'r'aform plan","kube'c'tl get pods","echo 'ter''r''aform'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (CodeRabbit 1): the call key of npm config set is read in time linear in the word (a run of spaces)',()=>{
+ // The old regex (^\s* and [^=]*) took about 1 s for 32000 spaces and grows with the square; 200000 would take about 40 s.
+ const c=`npm config set call='echo release' '${' '.repeat(200000)}x'`,t=Date.now();
+ assert.equal(decide(c),null);
+ assert.ok(Date.now()-t<5000,`${Date.now()-t} ms`);
+ // keys with spaces, case and a scope still set call
+ for(const c of ["npm config set ' call '='terraform apply'","npm config set CALL 'terraform apply'","npm config set '@s:call' 'terraform apply'",
+  "npm config set ' @s:call ' 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["npm config set 'recall' 'terraform apply'","npm config set 'call x' 'terraform apply'","npm config set 'calls=terraform apply'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (CodeRabbit 2): the words after many call keys are kept once each, and the reading of set is bounded',()=>{
+ const n=2000;
+ // work counts, not time: the kept values and the bound spent grow with the words, not their square (n*(n+1)/2 before)
+ const b={left:1e6};
+ assert.equal(checkExternal(`npm config set ${'call '.repeat(n)}'echo release'`,{cwd:CWD},0,b),null);
+ assert.ok(b.env.length<=2*n+2,`${b.env.length}`);
+ assert.ok(1e6-b.left<=10*(n+4),`${1e6-b.left}`);
+ assert.equal(decide(`npm config set ${'call '.repeat(n)}'terraform apply'`)?.decision,'ask');
+ assert.equal(decide(`npm config set ${'call=x '.repeat(n)}'terraform apply'`),null);
+ assert.equal(decide(`npm config set ${'call=x '.repeat(n)}call='terraform apply'`)?.decision,'ask');
+ // many readings of set (npm config --x set --x set …): bounded, and asked past the bound
+ const m=decide(`npm config ${'--x set '.repeat(3000)}call 'echo release'`);
+ assert.equal(m?.decision,'ask');
+ assert.match(m.reason,/読み方が多く読み切れない/);
+ // a word after -- is still the value; many words after -- are read (not a spread that overflows)
+ assert.equal(decide("npm config set call -- '-x& terraform apply'")?.decision,'ask');
+ assert.equal(decide(`aws s3 ls -- ${'x '.repeat(200000)}`),null);
 });

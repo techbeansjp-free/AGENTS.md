@@ -7,7 +7,8 @@
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
  * such as env, sudo, time, xargs, npx, npm exec -c are read too; also the first word that npm exec runs as shell code, an
  * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
- * `.git` upwards: no process, no network. A command without a listed word gives null before lexing. */
+ * `.git` upwards: no process, no network. A command without a listed word (also with its quotes removed) gives null
+ * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
@@ -17,8 +18,15 @@ const P=path.posix;
 // same words in npm 10.9.2 and 11.19.1 (pu…publis, unp…unpublis, dep…deprecat; exe for exec). An upper-case letter
 // becomes -<letter> there, so no other spelling reaches these commands.
 const NPM_ABBREV='pu(?:b(?:l(?:i(?:s)?)?)?)?|unp(?:u(?:b(?:l(?:i(?:s)?)?)?)?)?|dep(?:r(?:e(?:c(?:a(?:t)?)?)?)?)?';
-// A Bash command without one of these words cannot be in the list (checked before lexing).
+// A Bash command without one of these words, also with quotes removed (hinted), cannot be in the list (checked before lexing).
 const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|${NPM_ABBREV}|push|release|workflow|rerun|close|reset|worktree|repo)\\b`);
+// #2186 (CodeRabbit, same kind as the npm/npx check): a word split by quotes or backslashes (ter'r'aform, n'p'x, np\x,
+// "npx", $'npx') is one word after quote removal, so the text is also tested with them (and line continuations)
+// removed. This only lets more commands be lexed; the lexed words decide. (Brace expansion, $'\NNN' escapes and
+// variables are not read: lex does not expand them.)
+const QUOTED=/['"\\]/;
+const unquoted=s=>QUOTED.test(s)?s.replace(/\\\n|['"\\]/g,''):s;
+const hinted=s=>HINT.test(s)||QUOTED.test(s)&&HINT.test(unquoted(s));
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
@@ -47,7 +55,7 @@ const base=v=>v.split('/').at(-1);
 function positionals(ws,valueOption){
  const args=[];
  for(let i=0;i<ws.length;i++){
-  if(valueOption&&ws[i]==='--'){args.push(...ws.slice(i+1));break;}
+  if(valueOption&&ws[i]==='--'){for(let k=i+1;k<ws.length;k++)args.push(ws[k]);break;} // not a spread: many words would overflow the stack
   if(valueOption?.test(ws[i])){i++;continue;}
   if(!ws[i].startsWith('-'))args.push(ws[i]);
  }
@@ -173,21 +181,32 @@ const NPM_CALL_ENV=/^npm_config_call=/i;
 // command names as lib/utils/cmd-list.js deref reads them in npm 10.9.2 and 11.19.1 (c is an alias, co is also
 // completion); config takes set only as it is (lib/commands/config.js). keyValues there reads key=value or key value;
 // a key in another case or with a scope is read too, and every later word after a bare call key.
-const NPM_CONFIG=/^c(?:on(?:f(?:i(?:g)?)?)?)?$/,CALL_KEY=/^\s*(?:[^=]*:)?call\s*(?==|$)/i;
+const NPM_CONFIG=/^c(?:on(?:f(?:i(?:g)?)?)?)?$/;
+// The length of the call key in v (up to its =), or -1: call with spaces around it, in any case, or with a scope
+// (@s:call). CodeRabbit (Major): string operations, linear in the word (a regex with ^\s* and [^=]* took quadratic time
+// on a run of spaces).
+function callKey(v){
+ const e=v.indexOf('='),k=(e<0?v:v.slice(0,e)).trimEnd().toLowerCase();
+ return k.trimStart()==='call'||k.endsWith(':call')?(e<0?v.length:e):-1;
+}
 // The values that cw (npm …) sets call to with npm config set or npm set; r: the reading (its bound is spent).
 function configCalls(cw,r){
  if(!cw.length||base(cw[0])!=='npm'||!cw.some(v=>/call/i.test(v)))return [];
  const rest=cw.slice(1),out=[];
- const take=args=>{for(let k=0;k<args.length;k++){
-  const m=CALL_KEY.exec(args[k]);if(!m)continue;
-  if(args[k].length>m[0].length)out.push(args[k].slice(m[0].length+1));else out.push(...args.slice(k+1)); // a word that starts with - is kept: after -- npm takes it as the value
+ // CodeRabbit (Major): one pass over the words after set. Every word after the first bare call key is kept once (a word
+ // that starts with - too: after -- npm takes it as the value), and so is the value of each call=… key.
+ const take=(args,from)=>{let all=false;for(let k=from;k<args.length;k++){
+  if(all)out.push(args[k]);
+  const e=callKey(args[k]);if(e<0)continue;
+  if(e<args[k].length)out.push(args[k].slice(e+1));else all=true;
  }};
  for(const i of leadingPositionals(rest,NPM_FLAG)){
   if(!spend(r,rest.length))break;
-  if(rest[i]==='set')take(rest.slice(i+1));
+  if(rest[i]==='set')take(rest,i+1);
   if(!NPM_CONFIG.test(rest[i]))continue;
   const t=rest.slice(i+1);
-  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set')take(t.slice(j+1));
+  // Each reading of set costs its words (npm config --x set --x set …), so the readings are bounded too (CUT past it).
+  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set'){if(!spend(r,t.length))return out;take(t,j+1);}
  }
  return out;
 }
@@ -203,7 +222,7 @@ const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
 // #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, the call key of npm config set, a shell, eval)
 // with a listed word.
 // A word that npm exec may run as shell code (SCRIPT) with a listed word in it too.
-const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&CALL_KEY.test(v)||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&HINT.test(v))&&HINT.test(cw.join(' '));
+const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&callKey(v)>=0||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&hinted(v))&&hinted(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
@@ -496,7 +515,7 @@ export function innerCode(cmd,cw,depth=0){
 /** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). bound: the
  * bound of the reading left (see reading). */
 export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
- if(typeof command!=='string'||!HINT.test(command))return null;
+ if(typeof command!=='string'||!hinted(command))return null;
  let dir=ctx.cwd,loop=0;const scopes=[];
  for(const cmd of commands(lex(command))){
   if(cmd.scope==='('){scopes.push(dir);continue;}
@@ -507,6 +526,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(words[0]==='done'&&loop>0)loop--;
   const calls=[],runs=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls,runs);
   const n=cw.length?base(cw[0]):'';
+  // CodeRabbit (Major): npm or npx runs here, read from the words after quote removal (n'p'x, "npx", np\x, $'npx',
+  // /usr/bin/npx) and from npx as a wrapper (RUNS_AS: npx … is npm exec …).
+  if(n==='npm'||n==='npx'||runs.some(s=>s[0]==='npm'))bound.npm=true;
   // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
   // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
   // command (below). An assignment before a command only reaches that command (commandWords), and also the code of a
@@ -521,7 +543,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(r.call)for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
   if(bound.left<0)return CUT;
   if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
-  else if([...codes].some(code=>HINT.test(code)))r.deep=true;
+  else if([...codes].some(hinted))r.deep=true;
   if(r.deep){
    let op=externalOperation(cw,r);
    for(const s of runs)op||=externalOperation(s,r,true);
@@ -551,8 +573,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
   }
  }
- // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read.
- if(depth===0&&/\bnp[mx]\b/.test(command))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
+ // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
+ // npm or npx runs in a command that was read (bound.npm) or is a word in the text with quotes removed (code that is not
+ // read: below the depth bound, or without a listed word, as sh -c "n'p'x").
+ if(depth===0&&bound.env?.length&&(bound.npm||/\bnp[mx]\b/.test(unquoted(command))))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
  return null;
 }
 
@@ -566,7 +590,7 @@ export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 export function externalChangeDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!HINT.test(command))return null;
+ if(typeof command!=='string'||!hinted(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const op=checkExternal(command,{cwd});
@@ -633,7 +657,7 @@ const SESSION_REASON={
 export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
+ if(typeof command!=='string'||!SESSION_HINT.test(unquoted(command)))return null;
  // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
  if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
