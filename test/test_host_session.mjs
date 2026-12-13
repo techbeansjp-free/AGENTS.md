@@ -1216,7 +1216,7 @@ test('re-check gate: a failing declared test stops the re-check before any outpu
  assert.equal(second.status,'completed',second.error);assert.equal(second.review.round,1);
  assert.equal(f.runs(),3,'Run once per re-check');assert.equal(f.launches(),launched+1);
 });
-test('re-check gate: no declaration runs nothing; a timeout or a command that cannot start warns and launches; a changed worktree',async t=>{
+test('re-check gate: no declaration runs nothing; a timeout warns and launches; a command that cannot start stops except on Windows; a changed worktree',async t=>{
  const errors=[],write=process.stderr.write;
  const captured=async run=>{process.stderr.write=chunk=>{errors.push(String(chunk));return true;};try{return await run();}finally{process.stderr.write=write;}};
  // No light-path.json: the re-check runs as before.
@@ -1240,13 +1240,25 @@ test('re-check gate: no declaration runs nothing; a timeout or a command that ca
  const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300}));
  assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
  assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
- // A command that cannot start: warned and launched too.
+ // #2179 review M1: a command that cannot start stops (linux, darwin) with no output and no round used; on Windows (npm's
+ // .cmd cannot start without a shell) it warns and launches.
  const g=gateFixture(t);
  const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
- g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[path.join(g.root,'no-such-runner')]}));errors.length=0;
- const missing=await captured(()=>g.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[gFirst.outputDir]}));
- assert.equal(missing.status.status,'completed',missing.status.error);
- assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('起動できない')),errors.join(''));
+ const runner=path.join(g.root,'no-such-runner'),gOut=path.join(g.root,'missing-recheck'),gRecheck={...g.options,cwd:g.target,diffPaths:[],previousReviews:[gFirst.outputDir],outputDir:gOut};
+ g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));errors.length=0;
+ for(const platform of ['linux','darwin']){
+  await assert.rejects(captured(()=>runHostSession({...gRecheck,recheckTestPlatform:platform})),new RegExp(`^Error: ASC host-session: 再確認を起動していない。宣言されたtest（${runner.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）を起動できない（.*ENOENT.*）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。$`));
+  assert.equal(fs.existsSync(gOut),false,'No output directory, no status.json');
+ }
+ assert(!errors.some(line=>line.includes('宣言されたtest')),errors.join(''));
+ // Fixed and committed (a command that starts): the same arguments run the re-check.
+ g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:['node','check.mjs',g.log]}));
+ const gFixed=await runHostSession({...gRecheck,recheckTestPlatform:'linux'});
+ assert.equal(gFixed.status,'completed',gFixed.error);assert.equal(gFixed.review.round,1);assert.equal(g.runs(),1);
+ g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));
+ const windows=await captured(()=>runHostSession({...gRecheck,previousReviews:[gOut],recheckTestPlatform:'win32',outputDir:path.join(g.root,'windows-recheck')}));
+ assert.equal(windows.status,'completed',windows.error);assert.equal(windows.review.round,2);
+ assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('を起動できない')&&line.includes('Windowsではこのcommandをshellなしで起動できず、testを確かめていない')),errors.join(''));
  // A test that writes a tracked file: stopped (its pass is not trusted, as in probe post), nothing written.
  const h=gateFixture(t);
  const hFirst=await h.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:h.branch});
@@ -1259,6 +1271,35 @@ test('re-check gate: no declaration runs nothing; a timeout or a command that ca
  const untracked=await h.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[hFirst.outputDir]});
  assert.equal(untracked.status.status,'completed',untracked.status.error);
  assert.deepEqual(untracked.status.review.worktree,{tracked:0,untracked:1});
+});
+// #2179 review M1: a declaration ASC cannot read stops (as risk-check, fail closed); no testCommand runs nothing.
+test('re-check gate: an unreadable declaration stops before any output; a file without testCommand runs nothing',async t=>{
+ const f=gateFixture(t),file='.agent-skill-chain/light-path.json';
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ const outputDir=path.join(f.root,'recheck'),recheck={...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir};
+ for(const [text,reason] of [['{"testCommand":','JSONのobjectとして読めない'],['[]','JSONのobjectとして読めない'],['{"testCommand":"npm test"}','testCommandが空でない文字列の配列でない'],['{"testCommand":[]}','testCommandが空でない文字列の配列でない'],['{"testCommand":["node",42]}','testCommandが空でない文字列の配列でない']]){
+  const head=f.commit(file,text);
+  await assert.rejects(runHostSession(recheck),{message:`ASC host-session: 再確認を起動していない。.agent-skill-chain/light-path.jsonをHEAD ${head.slice(0,12)}で読めない（${reason}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。`},text);
+  assert.equal(fs.existsSync(outputDir),false,text);
+ }
+ assert.equal(f.runs(),0);
+ // Fixed by removing the testCommand: the same arguments run the re-check, and no test runs.
+ f.commit(file,'{"enabled":false}');
+ const done=await runHostSession(recheck);
+ assert.equal(done.status,'completed',done.error);assert.equal(done.review.round,1);assert.equal(f.runs(),0);
+});
+// #2179 review L1: an existing --output-dir is refused before the test runs; a failing test still creates nothing.
+test('re-check gate: an existing --output-dir is refused before the test runs',async t=>{
+ const f=gateFixture(t);
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIXED\n');
+ const outputDir=path.join(f.root,'taken');fs.mkdirSync(outputDir);
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir}),/^Error: EEXIST: the output directory already exists: /);
+ assert.equal(f.runs(),0,'No test ran');assert.deepEqual(fs.readdirSync(outputDir),[]);
+ // A parent that is a file: refused before the test runs too.
+ const file=path.join(f.root,'a-file');fs.writeFileSync(file,'x');
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir:path.join(file,'review')}),/^Error: The parent of --output-dir is not a directory: /);
+ assert.equal(f.runs(),0,'No test ran');
 });
 // --complete returns before the gate (runHostSession's first line), so the test runs only where the request is prepared.
 test('re-check gate: claude-subagent runs the test once when the re-check is prepared',async t=>{
@@ -1521,7 +1562,8 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  assert.equal(noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=0'),null);
  // #2179: a Low-only first review gets the re-check line for a fix, never the probe steps.
  const lowNote=noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=1');
- assert(lowNote.includes('Lowだけ。既定は直さず記録する。')&&lowNote.includes('--previous-review')&&!lowNote.includes('probe '),lowNote);
+ // No diff recorded: whether authorization changed is unknown, so the caveat stays (#2179 review M2).
+ assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。')&&lowNote.includes('--previous-review')&&!lowNote.includes('probe '),lowNote);
  for(const targetHead of [missingScript,compoundScript,plainScript]){
   assert.match(noteAt(targetHead),/probe pre .*probe post .*--previous-review/);
  }
@@ -1541,7 +1583,18 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   assert.equal(got,want,`${round} ${verdict}: ${note}`);
  }
  // #2179: Low only gets the line in the first review; Low only in a re-check and no finding get none.
- assert(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs').includes('Lowだけ。既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w '));
+ // #2179 review M2: without a diff ASC cannot tell whether authorization changed, so the line keeps the caveat (fail closed).
+ assert(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs').includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w '));
+ // A recorded diff: the caveat only when it changes authorization lines; a recorded diff that cannot be read keeps it.
+ const dir=tempDir('asc-low-note-'),lowWith=(diffText,file='review.diff')=>{if(diffText!==null)fs.writeFileSync(path.join(dir,file),diffText);return remediationNote({...state(0,'ASC-REVIEW high=0 medium=0 low=1'),outputDir:dir,diff:{file,coveredPathList:['x'],changedPaths:1}},'/cli.mjs');};
+ const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す。';
+ try{
+  const plainDiff='diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+a typo\n';
+  const authzDiff='diff --git a/access.mjs b/access.mjs\nnew file mode 100644\n--- /dev/null\n+++ b/access.mjs\n@@ -0,0 +1 @@\n+export const canEdit=(user,doc)=>doc.ownerId==user.id;\n';
+  const plain=lowWith(plainDiff,'plain.diff');assert(plain.includes('Lowだけ。既定は直さず記録する。')&&!plain.includes(caveat),plain);
+  const authz=lowWith(authzDiff,'authz.diff');assert(authz.includes(`Lowだけ。${caveat}それ以外は`),authz);
+  const unread=lowWith(null,'missing.diff');assert(unread.includes(caveat),unread);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
  for(const [round,verdict] of [[1,'ASC-REVIEW high=0 medium=0 low=2'],[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
  // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
  const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');

@@ -212,7 +212,7 @@ const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'}
 // Said once before the writing sections: the text of this very call is written already.
 // #2179 (v0.5.408 bench): a parent amended a reviewed commit, so probe post and the re-check refused it and the whole review
 // ran again: a commit that a review or `probe pre` saw is not rewritten.
-const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、新しいcommitで直す。PRは`gh pr edit`）。\n';
+const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、内容は新しいcommitで直し、messageの不足はPR本文で補う。PRは`gh pr edit`）。\n';
 // #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
 // new_source), or of a Bash command that statically writes the file (a here-document, sed -i...; a real-host run wrote
 // src/doc.mjs with `cat > src/doc.mjs <<'E'`), that names authorization by the narrow set of src/authz-line.mjs (canEdit,

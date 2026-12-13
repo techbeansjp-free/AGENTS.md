@@ -582,7 +582,7 @@ test('a code-only session gets no writing rules; its first commit gets the brief
  const commit=run('Bash',{command:'git add -A && git commit -m "feat: a"'});
  assert.deepEqual(commit.sections,['writing-brief'],'only the brief: a commit is not a change of files');
  const text=ctx(commit.output).additionalContext;
- assert.match(text,/^ASCの案内（commit messageを書く操作に当てはまる節。各節はこのsessionで1回だけ示す）\n次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。[^\n]*`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、新しいcommitで直す。PRは`gh pr edit`/,'the note before the rules: the text of this call is written already; a reviewed commit is not amended (#2179)');
+ assert.match(text,/^ASCの案内（commit messageを書く操作に当てはまる節。各節はこのsessionで1回だけ示す）\n次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。[^\n]*`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、内容は新しいcommitで直し、messageの不足はPR本文で補う。PRは`gh pr edit`/,'the note before the rules: the text of this call is written already; a reviewed commit is not amended (#2179)');
  assert(!text.includes('ASCの手順（作業場所の決定'),'no ASC entry line for a commit');
  assert.match(text,/\n【skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く】\n/);
  const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
