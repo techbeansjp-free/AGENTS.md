@@ -164,6 +164,8 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredChecks` は `missing` になる。GitHubのcheck runやcommit statusを求める場合は `--require-check <name>` を必要な数だけ付ける。ローカルで検証する場合は次の手順を使う。設定済みの必須checkがある場合は、ローカルの証拠を渡してもGitHubでの全成功が必要になる。
 
+GitHubの無料プランのprivate repository等で、rulesetsのAPIが `Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)` を返す場合も、rulesetsは無いとみなして同じ手順になり、`requiredChecks` のdetailにその扱いを書く。branchの情報に表れるbranch保護の必須checkは引き続き求め、別の403やその他の読取り失敗は従来どおり `unreadable` になる。
+
 1. マージ先のcommitにある `.agent-skill-chain/light-path.json` の `testCommand` を確認する。例えば `{"enabled":false,"testCommand":["npm","test"]}` と書く。`enabled` は独立レビューを省けるかだけを決める。既存の設定は維持する。宣言がなければ先にbaseで整える。PR側で足しても使えない。
 2. GitHubで確認したPRのHEADとマージ先の先端を手元に用意する。両方とも完全SHAを使う。マージ先の先端は `missing` の案内にも出る。検証は現在の権限でPRのコードを実行するため、信頼できる環境で行う。新しいcheckoutに手元の依存は引き継がれない。必要なら依存の準備を含む命令を宣言する。
 3. 次の1行目がexit 0なら、出力JSONの `evidence` の値を2行目に渡す。2行目の `--base` はbranch名を指定する。レビューや許可の照合に必要な引数も従来どおり付ける。
@@ -514,6 +516,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
 - 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。初回レビューでHighかMediumがあり、対象commitに`testCommand`の宣言があるときだけ、`host-session`は`result.txt`の判定行直前の「ASCの是正」の行に両コマンドを添える。是正前に反例のtestだけを足し、`id`に指摘ID、`selector`に`相対path::test名`を設定して`probe pre`を実行する。是正をcommitしてから`probe post`を実行する。node:test・jest・vitest・pytestで同じtestが是正前にassertで失敗し、是正後に通ったことを確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。
+- `host-session`の再確認（`--previous-review`）は、起動の前にHEADの`testCommand`を1回実行する（`enabled`によらない）。失敗すれば何も書かず・起動せずに終了1で止まり、再確認の回数は消費しない（直してcommitすれば同じコマンドで起動できる）。宣言を読めない・commandを起動できない場合も同じく止まる。10分を超えた場合（仮置き）と、Windowsで起動できない場合（`npm`等の`.cmd`はshellなしで起動できない）は、警告して起動する。
 - 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。promptや許可リストとして実行時に読む文書（`prompts/*.md`等）があれば、`protectedPaths`に宣言する。
 
 ### 配布資産を撤去する
@@ -807,7 +810,7 @@ repositoryの根で`.git`や親に一致し得る部分glob（`.gi?`・`.g*`・`
 
 `kubectl`・`oc`・`helm`・`npm publish`等で、`--dry-run=false`・`--dry-run=none`や値が不明な指定は変更の確認を省かない。試行には`--dry-run`や、対応する操作で`--dry-run=client`・`--dry-run=server`を使う。
 
-`env`・`sudo`・`time`・`timeout`・`nohup`・`xargs`・`npx`・`pnpm exec`等の前置き、代入の前置き、`terraform -chdir=… apply`・`kubectl -n … apply`のような前のoption、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは確認しない。判定はcommandの字句と（`git reset --hard`だけ）`.git`の位置を読み、network・別processを使わない。安全判定で例外が起きたら確認を求める。当てはまらないcommandの出力は変わらない。
+`env`・`sudo`・`time`・`timeout`・`nohup`・`xargs`・`npx`・`pnpm exec`等の前置き、代入の前置き、`terraform -chdir=… apply`・`kubectl -n … apply`のような前のoption、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。`npm exec`・`pnpm dlx`・`npx`・`pnpx`・`bunx`等は、`exec`の前後のoption（`--registry …`・`-p …`等）と、操作の前後どちらに置いた`--`も越えて起動するcommandを読み、`-c`・`--call`の文字列も読む。値を取るか分からないoption（`npm --tag next publish`・`docker --config /x push`・`gh -R o/r release create`）は、次の語を値とみる読み方とみない読み方の両方で調べ、どちらかで一覧の操作になれば確認する。そのため、値を取るoptionの値がたまたま`publish`等の名前のとき（`npm --prefix publish install`・`pnpm --filter publish build`）も確認になる（既知の止めすぎ）。読み方が多すぎて読み切れないcommand（入れ子の`npm exec`等）は確認にする。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは確認しない。判定はcommandの字句と（`git reset --hard`だけ）`.git`の位置を読み、network・別processを使わない。安全判定で例外が起きたら確認を求める。当てはまらないcommandの出力は変わらない。
 
 この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
 
