@@ -67,7 +67,8 @@ const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','
 const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross']);
 const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
 // A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
-const noStrings=l=>l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
+// A line over AUTHZ_LINE_MAX keeps its strings (the pattern is quadratic on a long line of unclosed quotes): read as is.
+const noStrings=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
 const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
 function moneyReason(path,changed,around){
  const all=[...pathWords(path),...changed.flatMap(idWords),...around.flatMap(idWords)];
@@ -75,7 +76,7 @@ function moneyReason(path,changed,around){
  if(word)return `changes code that names an amount of money (${word})`;
  const amount=all.find(w=>AMOUNT_WORDS.has(w));
  if(amount&&changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
- const line=changed.find(l=>ARITHMETIC.test(noStrings(l))&&idWords(l).some(w=>AMOUNT_WORDS.has(w)));
+ const line=changed.find(l=>idWords(l).some(w=>AMOUNT_WORDS.has(w))&&ARITHMETIC.test(noStrings(l)));
  return line?`changes a calculation of an amount (${idWords(line).find(w=>AMOUNT_WORDS.has(w))})`:null;
 }
 // Stored data: words of a stored form and its conversion, storage APIs and SQL statements on a changed line, a file

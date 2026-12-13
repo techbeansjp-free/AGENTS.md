@@ -40,6 +40,8 @@ test('amounts of money: words that are in most code do not make a change normal 
  for(const l of ['total += 1;','const rate = limiter.rate;','let round = 0;','const cost = tokens.length;','items.sort(byOrder);','return sum;','const totalFiles = files.length;','const n = Math.floor(x / 2);','const i = Math.floor(Math.random() * n);','const pages = Math.ceil(items.length / size);','const ratio = a / b;','import {sum} from "../lib/sum.mjs";','// the price of this is a slower build','const taxonomy = [];','const payload = {};','const feed = [];'])
   light('src/lines.mjs',[],[l]);
  light('src/checksum.mjs',[],['const n = a % b;']);
+ // A long line of unclosed quotes (generated data) is read without the pattern that removes strings: still fast.
+ const t=Date.now();normal(/calculation of an amount \(total\)/,'src/data.mjs',[],[`const total = a * b; ${'"a '.repeat(40000)}`]);assert(Date.now()-t<5000);
  // A test file is left out (its code is read where it is changed), and so is a document.
  light('test/tax.test.mjs',[],["assert.equal(tax(100), 10);"]);
  assert.equal(riskGate([file('docs/pricing.md',[],['The price is 100 yen.'])],{enabled:true}).path,'light');
