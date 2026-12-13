@@ -13,7 +13,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
-import {hasTestCommand,runOnce} from './probe.mjs';
+import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
@@ -692,8 +692,10 @@ function withAuthorizationRemediation(state){
 }
 // #2268: probe needs the worktree root, even when the review targets a subdirectory. Check only the
 // declaration at the reviewed commit. Probe records whether the script and runner are usable.
+// The first review and re-check 1 (#2268: v0.5.408 had no steps after a re-check); after re-check 2 the loop stops. Each
+// round records in its own output directory (--review), so ids that repeat across rounds do not clash.
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
- if(review?.kind!=='initial'||review.round!==0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
+ if(!review||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
   const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
   if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
@@ -737,7 +739,10 @@ export function remediationNote(state,cli=ascCli()){
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
- const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足し、idに指摘ID、selectorに相対path::test名を設定して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」。`:'';
+ // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
+ // the same kind its catalogue lists (a re-check result has no catalogue).
+ const places=review.round?'':'（目録のsameKindの各箇所にも足して--where <箇所>を続け、要求外の箇所は--not-applicable "$id:<箇所>" --reason <理由>）';
+ const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足し${places}、commitせずに、idに指摘ID、selectorに相対path::test名を設定して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」。`:'';
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
@@ -911,6 +916,8 @@ export async function runHostSession(options){
  const previousDirs=options.previousReviews??[];
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
  const previous=previousDirs.length?previousReviews(previousDirs):null;
+ // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
+ for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=scope?scope.paths:options.diffPaths??[];
  if(scope&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);

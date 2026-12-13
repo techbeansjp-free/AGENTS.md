@@ -358,8 +358,22 @@ export function reviewCatalog(dir){
   block=lines.slice(i+1,end).join('\n');i=end;
  }
  if(block===null)return out;
- try{const list=JSON.parse(block);if(!Array.isArray(list)||!list.every(f=>f&&typeof f.id==='string'))throw Error('shape');out.catalog='ok';out.ids=list.map(f=>f.id);}
+ try{const list=JSON.parse(block);if(!Array.isArray(list)||!list.every(f=>f&&typeof f.id==='string'))throw Error('shape');out.catalog='ok';out.ids=list.map(f=>f.id);out.sameKind=sameKindOf(list);}
  catch{out.catalog='invalid';}
+ return out;
+}
+
+/** #2268: the places of the same kind each finding lists ({id: [{where, counterexample}]}). The field is optional: a
+ * finding whose sameKind is missing, empty or not an array of objects with a where string has no entry (as before). */
+function sameKindOf(list){
+ const out=Object.create(null); // ids are the Reviewer's text: "__proto__" stays a key
+ for(const f of list){
+  if(Object.hasOwn(out,f.id)||!Array.isArray(f.sameKind)||!f.sameKind.length)continue;
+  if(!f.sameKind.every(p=>p&&typeof p==='object'&&typeof p.where==='string'&&p.where.trim()))continue;
+  const places=[];
+  for(const p of f.sameKind)if(!places.some(q=>q.where===p.where))places.push({where:p.where,counterexample:typeof p.counterexample==='string'?p.counterexample:null});
+  out[f.id]=places;
+ }
  return out;
 }
 
@@ -374,32 +388,56 @@ function writeClosures(file,data){
  fs.writeFileSync(tmp,`${JSON.stringify(data,null,2)}\n`,{mode:0o600});fs.renameSync(tmp,file);
 }
 
-const NOTE='Shadow record: it does not change any review verdict or merge-check result. A finding with closedBy null goes to the AI re-check.';
+const NOTE='Shadow record: it does not change any review verdict or merge-check result. A finding is closed only when its main test (where null) is closed and every place of its sameKind has a closed test (where) or a notApplicable reason; any other finding goes to the AI re-check.';
+const MAX_REASON=1000;
+const whereOf=e=>e.where??null;
+const placesOf=(map,id)=>map&&typeof map==='object'&&Object.hasOwn(map,id)&&Array.isArray(map[id])?map[id].filter(p=>typeof p?.where==='string'):null;
 
-/** probe pre: record that each new test fails on an assertion at the unfixed HEAD. pairs: [{finding, test}]. */
-export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
- if(!pairs.length)throw Error('probe pre needs --finding <id> --test <file>::<name> (one pair or more)');
+/** probe pre: record that each new test fails on an assertion at the unfixed HEAD. pairs: [{finding, test, where?}]
+ * (where: a place of the same kind the catalogue lists; none for the main counterexample). notApplicable:
+ * [{finding, where, reason}], places the parent leaves out of the requirement, with its reason (no test is run). */
+export async function probePre(worktree,pairs,{review,output,timeoutMs,notApplicable=[]}={}){
+ if(!pairs.length&&!notApplicable.length)throw Error('probe pre needs --finding <id> --test <file>::<name> (one pair or more) or --not-applicable <id>:<where> --reason <text>');
  worktree=path.resolve(worktree);
  if(fs.realpathSync(must(worktree,['rev-parse','--show-toplevel']).trim())!==fs.realpathSync(worktree))throw Error('probe runs at the root of a worktree');
- const tests=pairs.map(p=>({finding:p.finding,test:parseSelector(p.test)}));
+ const text=(v,what,max)=>{if(typeof v!=='string'||!v.trim()||/[\r\n]/.test(v)&&what==='where'||v.length>max)throw Error(`${what} must be a non-empty string of at most ${max} characters${what==='where'?' on one line':''}`);return v;};
+ const tests=pairs.map(p=>({finding:p.finding,where:p.where===undefined||p.where===null?null:text(p.where,'where',300),test:parseSelector(p.test)}));
+ const excluded=notApplicable.map(n=>({finding:n.finding,where:text(n.where,'where',300),reason:text(n.reason,'reason',MAX_REASON)}));
  const dir=outputDir(worktree,{review,output}),catalog=review?reviewCatalog(dir):null;
- if(catalog?.catalog==='ok'){const unknown=tests.filter(t=>!catalog.ids.includes(t.finding)).map(t=>t.finding);if(unknown.length)throw Error(`finding not in the review's asc-findings block: ${unknown.join(', ')} (ids: ${catalog.ids.join(', ')})`);}
+ if(catalog?.catalog==='ok'){
+  const unknown=[...tests,...excluded].filter(t=>!catalog.ids.includes(t.finding)).map(t=>t.finding);if(unknown.length)throw Error(`finding not in the review's asc-findings block: ${[...new Set(unknown)].join(', ')} (ids: ${catalog.ids.join(', ')})`);
+  // A place must be written as the catalogue lists it, or post could not tell it is covered.
+  for(const t of [...tests,...excluded]){
+   const places=placesOf(catalog.sameKind,t.finding);
+   if(t.where!==null&&places&&!places.some(p=>p.where===t.where))throw Error(`${t.where} is not a sameKind place of ${t.finding} in the review's asc-findings block (places: ${places.map(p=>p.where).join(', ')})`);
+  }
+ }
  const head=must(worktree,['rev-parse','HEAD']).trim(),command=declaredCommand(worktree,'HEAD'),file=path.join(dir,CLOSURES_FILE);
  const data=readClosures(file)??{schema:SCHEMA,shadow:true,note:NOTE,review:null,entries:[]};
  // pre runs at the unfixed code: only the new tests (of this call and of the records not yet committed) may differ from
  // HEAD. An untracked module or conftest.py could change the result too, so untracked files count (ignored ones do not).
+ // A call with reasons only runs no test, so it may come after the fix.
  const files=new Set([...tests.map(t=>t.test.file),...data.entries.filter(e=>e.pre&&!e.post).map(e=>e.test.file)]),before=porcelain(worktree);
- const others=changedPaths(before).filter(c=>!files.has(c.path)).map(c=>c.path);
+ const others=tests.length?changedPaths(before).filter(c=>!files.has(c.path)).map(c=>c.path):[];
  if(others.length)throw Error(`probe pre runs at the unfixed HEAD: only the new tests may be uncommitted or untracked. Commit, undo or move away first: ${others.slice(0,10).join(', ')}`);
  // Ids repeat across review rounds, so a record is replaced only by its own round, and never once closed. The round is the
  // review result (findingKey) when --review names one, else the HEAD of the earlier pre: pre again after a post that said
  // "run pre again" works at that HEAD (or with the same --review); another round's record is kept and the call stops.
+ // A finding has one record per place (where; null for the main test): a closed place is kept, another place is added.
  const key=catalog?.resultSha256?`${catalog.resultSha256}:`:null,round=e=>e.head??e.pre?.head??null;
- const clash=tests.map(t=>data.entries.find(e=>e.finding===t.finding)).filter(e=>e&&(e.closedBy||(key&&e.findingKey?e.findingKey!==`${key}${e.finding}`:round(e)!==head)));
- if(clash.length)throw Error(`${clash.map(e=>e.finding).join(', ')} already recorded in ${file} by another round${clash[0].closedBy?' and closed':''} (pre at ${round(clash[0])?.slice(0,12)??'-'}): use --review <this round's output> or a new --output-dir for each round`);
+ const otherRound=e=>key&&e.findingKey?e.findingKey!==`${key}${e.finding}`:round(e)!==head;
+ data.notApplicable??=[];
+ const clash=[...tests,...excluded].flatMap(t=>[...data.entries,...data.notApplicable].filter(e=>e.finding===t.finding&&((e.closedBy&&whereOf(e)===t.where&&!t.reason)||otherRound(e))));
+ if(clash.length)throw Error(`${[...new Set(clash.map(e=>e.finding))].join(', ')} already recorded in ${file} by another round${clash[0].closedBy?' and closed':''} (pre at ${round(clash[0])?.slice(0,12)??'-'}): use --review <this round's output> or a new --output-dir for each round`);
  if(catalog)data.review={dir:catalog.dir,statusSha256:catalog.statusSha256,resultSha256:catalog.resultSha256,findingsCatalog:catalog.catalog};
- for(const {finding,test} of tests){
-  const entry={finding,head,findingKey:catalog?.resultSha256?`${catalog.resultSha256}:${finding}`:null,test,command:null,runner:null,env:environment(),pre:null,post:null,closedBy:null,route:AI,reason:null};
+ if(catalog?.catalog==='ok')data.sameKind=catalog.sameKind;
+ const at=new Date().toISOString();
+ for(const n of excluded){
+  data.notApplicable=data.notApplicable.filter(e=>!(e.finding===n.finding&&e.where===n.where));
+  data.notApplicable.push({...n,head,findingKey:key?`${key}${n.finding}`:null,at});
+ }
+ for(const {finding,where,test} of tests){
+  const entry={finding,where,head,findingKey:catalog?.resultSha256?`${catalog.resultSha256}:${finding}`:null,test,command:null,runner:null,env:environment(),pre:null,post:null,closedBy:null,route:AI,reason:null};
   const abs=path.join(worktree,test.file);
   if(command.reason)entry.reason=command.reason;
   else if(!fs.existsSync(abs))entry.reason=`test file not found: ${test.file}`;
@@ -421,12 +459,34 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs}={}){
   }
   entry.status??='not-machine';
   if(entry.status==='pre-recorded')entry.route=null;
-  data.entries=data.entries.filter(e=>e.finding!==finding);data.entries.push(entry);
+  data.entries=data.entries.filter(e=>!(e.finding===finding&&whereOf(e)===where));data.entries.push(entry);
  }
- const mine=data.entries.filter(e=>tests.some(t=>t.finding===e.finding));
+ const mine=data.entries.filter(e=>tests.some(t=>t.finding===e.finding&&t.where===whereOf(e)));
  if(porcelain(worktree)!==before)for(const e of mine)if(e.pre){e.status='not-machine';e.route=AI;e.reason='the test run changed the worktree';}
  writeClosures(file,data);
- return {schema:'asc-probe-result/v1',step:'pre',shadow:true,file,head,findings:mine.map(e=>({finding:e.finding,status:e.status,outcome:e.pre?.outcome??null,route:e.route,reason:e.reason}))};
+ return {schema:'asc-probe-result/v1',step:'pre',shadow:true,file,head,findings:mine.map(e=>({finding:e.finding,...(e.where?{where:e.where}:{}),status:e.status,outcome:e.pre?.outcome??null,route:e.route,reason:e.reason})),
+  ...(excluded.length?{notApplicable:excluded.map(({finding,where})=>({finding,where}))}:{})};
+}
+
+/** #2268: whether each finding of one record is closed. Closed: the main test (where null) closed by post, and every place
+ * of the same kind its catalogue listed with a closed test or a reason. A closed main test with a place left is partial,
+ * which is not closed (closedBy null, the AI re-check). Returns one summary line per finding. */
+function findingVerdicts(data,itemOf){
+ const lines=[],reasons=data.notApplicable??[];
+ for(const finding of [...new Set(data.entries.map(e=>e.finding))]){
+  const main=data.entries.find(e=>e.finding===finding&&whereOf(e)===null);
+  if(!main){lines.push(`${finding}: open。主な反例のtest（--whereなし）の記録が無い`);continue;}
+  // post has just run every recorded test, so the main test is closed, open or not-machine here (never partial).
+  if(main.status!=='closed'){lines.push(`${finding}: ${main.status==='not-machine'?'not-machine':'open'}${main.reason?`（${main.reason}）`:''}`);continue;}
+  const missing=(placesOf(data.sameKind,finding)??[]).map(p=>p.where).filter(where=>!data.entries.some(e=>e.finding===finding&&e.where===where&&e.status==='closed')&&!reasons.some(n=>n.finding===finding&&n.where===where));
+  if(!missing.length){lines.push(`${finding}: closed`);continue;}
+  // Not closed: the main test's own pass stays in its post record.
+  const reason=`partial。同じ種類の箇所 ${missing.join(', ')} にtestも要求外の理由も無い`;
+  Object.assign(main,{status:'partial',closedBy:null,route:AI,reason,missing});
+  const item=itemOf(main);if(item)Object.assign(item,{closed:false,status:'partial',route:AI,reason});
+  lines.push(`${finding}: ${reason}`);
+ }
+ return lines;
 }
 
 /** probe post: at HEAD, rerun every recorded test of the given rounds; closed only on pass in every run with the patch held. */
@@ -436,7 +496,7 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
  const dirs=[...reviews.map(r=>outputDir(worktree,{review:r})),...outputs.map(o=>outputDir(worktree,{output:o}))];
  if(!dirs.length)dirs.push(outputDir(worktree,{}));
  const head=must(worktree,['rev-parse','HEAD']).trim(),before=porcelain(worktree),changed=changedPaths(before),dirty=new Set(changed.map(c=>c.path));
- const command=declaredCommand(worktree,'HEAD'),summary=[],files=[];
+ const command=declaredCommand(worktree,'HEAD'),summary=[],files=[],lines=[];
  // post runs the fix that HEAD holds: with an uncommitted or untracked file the run would test the working tree instead.
  const unclean=changed.length?`the worktree differs from HEAD (${changed.slice(0,5).map(c=>c.path).join(', ')}${changed.length>5?', ...':''}): commit the fix and the test, then run post again`:null;
  const loaded=dirs.map(dir=>{const file=path.join(dir,CLOSURES_FILE);return {file,data:readClosures(file)};});
@@ -445,8 +505,9 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
  for(const {file,data} of loaded){
   if(!data){summary.push({file,reason:'no closures.json (run probe pre first)'});continue;}
   files.push(file);
+  const items=new Map(),add=(e,item)=>{const full={finding:e.finding,...(e.where?{where:e.where}:{}),...item};items.set(e,full);summary.push(full);};
   for(const e of data.entries){
-   if(!e.pre||e.status==='not-machine'){summary.push({finding:e.finding,closed:false,route:AI,reason:e.reason});continue;}
+   if(!e.pre||e.status==='not-machine'){add(e,{closed:false,status:'not-machine',route:AI,reason:e.reason});continue;}
    const post={head,at:new Date().toISOString(),testMatch:null,runs:[],outcome:null};
    let reason=null;
    const blob=spawnSync('git',['show',`${head}:${e.test.file}`],{cwd:worktree,maxBuffer:64*1024*1024});
@@ -465,11 +526,24 @@ export async function probePost(worktree,{reviews=[],outputs=[],timeoutMs}={}){
    }
    e.post=post;
    e.closedBy=reason?null:{kind:'probe',preHead:e.pre.head,postHead:head,patchSha256:e.pre.patchSha256,selector:e.test.selector,runner:e.runner};
-   e.route=reason?AI:null;e.reason=reason;e.status=reason?'open':'closed';
-   summary.push({finding:e.finding,closed:!reason,route:e.route,outcome:post.outcome,testMatch:post.testMatch,reason});
+   e.route=reason?AI:null;e.reason=reason;e.status=reason?'open':'closed';delete e.missing;
+   add(e,{closed:!reason,status:e.status,route:e.route,outcome:post.outcome,testMatch:post.testMatch,reason});
   }
-  if(porcelain(worktree)!==before)for(const e of data.entries)if(e.post?.head===head&&e.closedBy){e.closedBy=null;e.route=AI;e.status='open';e.reason='the test run changed the worktree';const s=summary.find(x=>x.finding===e.finding);if(s){s.closed=false;s.route=AI;s.reason=e.reason;}}
+  if(porcelain(worktree)!==before)for(const e of data.entries)if(e.post?.head===head&&e.closedBy){e.closedBy=null;e.route=AI;e.status='open';e.reason='the test run changed the worktree';const s=items.get(e);if(s)Object.assign(s,{closed:false,status:'open',route:AI,reason:e.reason});}
+  // After the revert above: a finding is closed only with every place of the same kind covered.
+  lines.push(...findingVerdicts(data,e=>items.get(e)));
   writeClosures(file,data);
  }
- return {schema:'asc-probe-result/v1',step:'post',shadow:true,head,files,findings:summary};
+ return {schema:'asc-probe-result/v1',step:'post',shadow:true,head,files,findings:summary,summary:lines};
+}
+
+/** #2268: the places a parent left out of the requirement (probe pre --not-applicable) in a review output directory, for
+ * the re-check request. Only a record of that review's result (resultSha256); anything unreadable gives none. */
+export function probeNotApplicable(dir,resultSha256){
+ try{
+  const data=readClosures(path.join(dir,CLOSURES_FILE));
+  if(!data||data.review?.resultSha256!==resultSha256||!Array.isArray(data.notApplicable))return [];
+  const one=(v,max)=>String(v).replace(/\s+/g,' ').trim().slice(0,max);
+  return data.notApplicable.filter(n=>n&&typeof n.finding==='string'&&typeof n.where==='string'&&typeof n.reason==='string').slice(0,50).map(n=>({finding:one(n.finding,40),where:one(n.where,300),reason:one(n.reason,MAX_REASON)}));
+ }catch{return [];}
 }
