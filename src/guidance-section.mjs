@@ -79,31 +79,61 @@ export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w))
  * that read each line once). It only selects guidance. In doubt it is not given (the reader pays for a section that does
  * not apply): one use of a pattern alone, a call of a parser, a file of tests.
  * A text is one when (a) it declares a function named for the work (DECIDE as a whole part of the name: parseLine,
- * tokenize, classify_row, matchesRoute, validateEmail; a call, an import or a string of the name is not a declaration),
- * (b) it uses a pattern to decide twice or more (PATTERN_USE: a regular expression literal or an upper-case constant
- * with .test( or .exec(, .match(/…/), new RegExp(, and the same of Python, Go, Java, Rust and PHP; not .replace(/…/),
- * .split(/…/), db.exec( or a lower-case name), or (c) it holds a set of words written out and looks a word up in a set
- * (new Set(['a',…]) and .has(). */
+ * tokenize, classify_row, matchesRoute, validateEmail; a call, an import, a string or a comment of the name is not a
+ * declaration), (b) it writes two or more different patterns that decide (PATTERN_USE: a regular expression literal or
+ * an upper-case constant with .test( or .exec(, .match(/…/), new RegExp(, and the same of Python, Go, Java, Rust and PHP;
+ * not .replace(/…/), .split(/…/), db.exec(, an upper-case handle's .exec('sql') or a lower-case name), or (c) it holds a
+ * set of words written out and looks a word up in a set (new Set(['a',…]) and .has().
+ * Review M1 on #2179: (b) counts the patterns written, not the lines or the places that use them. An Edit gives the
+ * replaced and the new text, so whatever is counted per line or per use counts twice when a line is rewritten: a changed
+ * message beside one pattern was two uses by Edit and one by Write. Counted as the pattern itself (the literal, or the
+ * constant, with its method; a call with its first argument), the unchanged pattern of a rewritten line is one pattern
+ * in any tool, and the same final file gives the same answer by Edit, MultiEdit, Write and Bash. One pattern used in two
+ * places (/^a/.test(x) twice, RE.test(a)||RE.test(b)) is therefore one, and not given: the cheaper side, and the only
+ * count that does not depend on how much of the file the tool carries. What stays different by the tool is named: an
+ * Edit that changes the pattern itself shows the replaced pattern and the new one (two: given), and a Write of the
+ * result shows one (not given, as every single pattern) — only the tool that carries the replaced text can show that a
+ * pattern changed. Not taken: reading only the new text (an Edit of one pattern's own change would never be given),
+ * and dropping repeated lines after removing their strings (`return 1` to `return 2` beside a pattern still differs). */
 const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
-const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|(?:<[^>]{0,80}>\s*)?\([^)]{0,200}\)\s*(?::[^=]{0,80})?=>|[A-Za-z_$][\w$]*\s*=>)/g;
-const PATTERN_USE=/\/[a-z]*\.(?:test|exec)\(|\.(?:match|matchAll|search)\(\s*\/|\b[A-Z][A-Z0-9_]*\.(?:test|exec)\(|\bnew RegExp\(|\bre\.(?:match|search|fullmatch|compile|findall|finditer)\(|\bregexp\.(?:MustCompile|Compile|MatchString)\(|\bPattern\.compile\(|\bRegex::new\(|\bpreg_match(?:_all)?\(/g;
+// Review L1: match and matches are also nouns (startMatch, create_match, JoinMatch, listMatches: a game, a result). They
+// count where they stand as the verb: first in the name (matchRoute, matchesRoute, Match) or after an auxiliary
+// (isMatch, does_match). The other words are verbs or name the code itself wherever they stand (tryParse, createParser).
+// Not told apart by the position, and left as they fall: a noun first (matchCount: given), a subject before the verb
+// (pathMatches: not given, as getMatches).
+const VERB_FIRST=new Set(['match','matches']),AUXILIARY=new Set(['is','does','can','should','try']);
+const namesDecision=id=>{const parts=words(id);return parts.some((w,i)=>DECIDE.has(w)&&(!VERB_FIRST.has(w)||i===0||AUXILIARY.has(parts[i-1])));};
+// The name may follow a receiver (Go `func (r *T) Name`, Ruby `def self.name`, Kotlin `fun String.name`).
+const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?(?:[A-Za-z_$][\w$]{0,80}\.)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|(?:<[^>]{0,80}>\s*)?\([^)]{0,200}\)\s*(?::[^=]{0,80})?=>|[A-Za-z_$][\w$]*\s*=>)/g;
+// Review L1: a declaration is not read inside a string closed on its line, nor after a comment mark on its line
+// (`const help = "use function parseArgs first";`, `x = 1 // function parseArgs`, `x = 1  # def parse_row`). For the
+// declarations only: a pattern is written inside strings and slashes (new RegExp('x'), /["']/, /\/\//).
+const QUOTED=/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g,TRAILING_COMMENT=/\/\/.*$|(?:^|\s)#\s.*$/;
+const withoutText=line=>line.replace(QUOTED,'""').replace(TRAILING_COMMENT,'');
+// Each match is one pattern as written: `/^a/i.test(`, `.match(/^a/`, `RE.test(`, `new RegExp("^a"`, `re.match(r"^a"`,
+// `regexp.MustCompile(\`^a\``. Never more of the line than the pattern (the value it is applied to and the words around
+// it are not part of it; a call's argument that is not a string is read to the first , or )). A handle's .exec( of a
+// string written out is a statement run, not a pattern (DB.exec("delete from t")).
+const LITERAL=String.raw`\/(?:[^\/\\]|\\.)+\/[a-z]*`,STRING=String.raw`[rRbBfF]{0,2}(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|${'`[^`]*`'})`;
+const PATTERN_USE=new RegExp([
+ String.raw`${LITERAL}\.(?:test|exec)\(`,
+ String.raw`\.(?:match\??|matchAll|search)\(\s*\/(?:(?:[^\/\\]|\\.)*\/[a-z]*)?`,
+ String.raw`\b[A-Z][A-Z0-9_]*\.(?:test\(|exec\((?!\s*['"${'`'}]))`,
+ String.raw`\b(?:new RegExp|re\.(?:match|search|fullmatch|compile|findall|finditer)|regexp\.(?:MustCompile|Compile|MatchString)|Pattern\.compile|Regex::new|preg_match(?:_all)?)\(\s*(?:${STRING}|[^,)]*)`,
+].join('|'),'g');
 const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
-// What the header shows of a pattern use: `.test`, `TEST_PATH.test`, `new RegExp`, `re.match`.
-const useName=m=>m.replace(/^\/[a-z]*/,'').replace(/\(\s*\/?$/,'');
-/** What in the text writes a decision, a match or a parse (the declared function's name, the first pattern use of two,
- * or `new Set`), or null. */
+// What the header shows of a pattern use: `.test`, `.match`, `TEST_PATH.test`, `new RegExp`, `re.match`.
+const useName=m=>/^[/.]/.test(m)?(m.startsWith('/')?m.slice(m.lastIndexOf('.'),-1):m.slice(0,m.indexOf('('))):m.slice(0,m.indexOf('('));
+/** What in the text writes a decision, a match or a parse (the declared function's name, the first of two different
+ * patterns, or `new Set`), or null. */
 export function decisionWord(text){
- let uses=0,first=null,set=false,lookup=false;
- // A line is read once however often it is written: an Edit gives the unchanged lines around a change in both the
- // replaced and the new text, and one pattern there is one use (the same change by Write gives the same answer). A
- // line that holds a pattern and is rewritten is two lines, so two uses.
- for(const line of new Set(codeLines(text).map(l=>l.trim()))){
-  for(const m of line.matchAll(DECLARED)){const id=m[1]??m[2];if(words(id).some(w=>DECIDE.has(w)))return id;}
-  const found=line.match(PATTERN_USE);
-  if(found){uses+=found.length;first??=useName(found[0]);}
+ const patterns=new Set();let first=null,set=false,lookup=false;
+ for(const line of codeLines(text)){
+  for(const m of withoutText(line).matchAll(DECLARED)){const id=m[1]??m[2];if(namesDecision(id))return id;}
+  for(const [m] of line.matchAll(PATTERN_USE)){patterns.add(m.replace(/\s+/g,''));first??=useName(m);}
   set||=WORD_SET.test(line);lookup||=SET_LOOKUP.test(line);
  }
- return uses>=2?first:set&&lookup?'new Set':null;
+ return patterns.size>=2?first:set&&lookup?'new Set':null;
 }
 // A file named for such code (src/parser.mjs, lib/lexer.py, app/validators/user.rb): nouns only, as a whole part of a
 // segment. Not the verbs (src/parse.mjs, src/match.ts: the text decides) nor words that hold them (matchmaking). Not
