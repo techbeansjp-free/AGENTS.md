@@ -45,7 +45,7 @@ const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|
 // (ASC_SECRET_GUARD=0 turns the guard off for that session). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
 const NAME='(?:[a-z0-9_]*_)?(?:token|passw(?:or)?d|pwd|secret|key)|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z0-9]+_)*(?:TOKEN|PASSW(?:OR)?D|PWD|SECRET|KEY)';
 const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][A-Za-z_]*\\(\\)|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
-const ASSIGNMENT='パスワード等の代入',AUTHORIZATION='Authorizationの値';
+const ASSIGNMENT='パスワード等の代入',AUTHORIZATION='Authorizationの値',URL_CREDENTIAL='URL内の認証情報';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
  ['AWSのアクセスキー',/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
@@ -53,7 +53,7 @@ const PATTERNS=[
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
  [AUTHORIZATION,/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#"'`<>]+|[^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\({|\u0080-\uffff][^\s/?#]*)?)/gi],
+ [URL_CREDENTIAL,/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#"'`<>]+|[^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\({|\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -66,7 +66,10 @@ export function detectSecrets(text){
   for(const match of text.matchAll(pattern)){
    // A URL password is read up to the last '@' of the authority (it ends at / ? # or a quote), as URL does; one that has
    // such a character itself (Xk9q?Lm2Rw7@host) is read up to its first '@', as before.
-   const value=match[1];
+   // When another '@' follows before '/' or a space, what was read may be a piece of the password (K9@vT#2mQxL7wR): the
+   // length and the test-value exclusions then look at everything up to that last '@', so a piece is never short.
+   let value=match[1];
+   if(kind===URL_CREDENTIAL){const span=/^[^\s/]*/.exec(text.slice(match.index+match[0].length-1-value.length))[0],full=span.slice(0,span.lastIndexOf('@'));if(full.length>value.length)value=full;}
    if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
   }
  }

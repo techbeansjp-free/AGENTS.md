@@ -102,7 +102,9 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   ['{"url":"smtp://u:Xk9qLm2Rw7@smtp.corp.com","from":"noreply@example.com"}','URL内の認証情報'],
   // R6-only review M1, M2, L1: a password with ? # or a quote, an Authorization value that looks like a placeholder, a host cut at | ( {.
   ['mysql://root:Xk9q?Lm2Rw7@db.corp.internal/app','URL内の認証情報'],['postgres://app:Xk9q#Lm2Rw7@db.corp.internal:5432/db','URL内の認証情報'],["redis://default:Xk9q'Lm2Rw7@redis.corp.internal:6379",'URL内の認証情報'],
-  ['Authorization: Bearer YourZq9xK2mWvT7pL4','Authorizationの値'],['https://u:Xk9qLm2Rw7@localhost|db.corp.internal/','URL内の認証情報'],['https://u:Xk9qLm2Rw7@localhost:80{x','URL内の認証情報'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
+  ['Authorization: Bearer YourZq9xK2mWvT7pL4','Authorizationの値'],['https://u:Xk9qLm2Rw7@localhost|db.corp.internal/','URL内の認証情報'],['https://u:Xk9qLm2Rw7@localhost:80{x','URL内の認証情報'],
+  // Recheck: a password with '@' and ? or #: the piece that was read is not measured alone.
+  ['postgres://app:Xk9q?L@m2Rw7@db.corp.internal/','URL内の認証情報'],['postgres://app:K9@vT#2mQxL7wR@db.corp.internal/','URL内の認証情報'],['https://u:Password@Xk9q?Lm2Rw7@db.corp.internal/','URL内の認証情報'],[`https://u:${pass}@localhosté.corp/`,'URL内の認証情報'],[`redis://u:${pass}@localhostに繋ぐ`,'URL内の認証情報'],[`https://admin:${pass}@localhost\u2024corp/`,'URL内の認証情報'],[`https://admin:${pass}@localhost\uFE52corp/`,'URL内の認証情報']];
  assert.deepEqual(detectSecrets(`mongodb://admin:${pass}@localhost:27017,127.0.0.1:27018/app`),[]);
  assert.deepEqual(detectSecrets(`http://u:${pass}@[::1]:8080/`),[]);
  // A URL followed by Japanese text or a trailing comma is still read as local (re-review L1).
