@@ -438,7 +438,7 @@ test('#2186: npm runs a command from a unique prefix of its name (lib/utils/cmd-
 
 test('#2186 (review M1): the first word of npm exec is read as cmd.exe splits it (, ; = and ^), as on Windows',()=>{
  for(const c of ['npx terraform,apply','npm exec -- kubectl,delete,ns,prod','npx terraform=apply','npx terraform^,apply','npx -y aws,s3,rm,s3://b/k',
-  'npx kubectl,delete,ns,%NS%'])
+  'npx kubectl,delete,ns,%NS%',"npx 'terraform;apply'"])
   assert.equal(decide(c)?.decision,'ask',c);
  const d=decide(nest(4,WRAPS.npm,'npx terraform,apply'));
  assert.equal(d?.decision,'ask');
@@ -455,8 +455,14 @@ test('#2186 (review M2): a call kept by npm config set (c, con…config, npm set
   "npm set call 'terraform apply'","npm c set call 'terraform apply'","npm conf set call 'terraform apply' --location=user",
   "npm config set --location user call 'terraform apply'","npm -g config set CALL='terraform apply'","npm config set -L project call='kubectl delete ns prod'",
   "npm config set registry https://r.example call 'terraform apply'","npm config set call 'terraform apply'; npx",
-  "sh -c \"npm config set call 'terraform apply'\"","npm --location=user set ' call'='terraform apply'"])
+  "sh -c \"npm config set call 'terraform apply'\"","npm --location=user set ' call'='terraform apply'",
+  // run by npm exec, npx or pnpm exec
+  "npm exec -- npm config set call 'terraform apply'","npm x npm set call='terraform apply'","pnpm exec npm config set call 'terraform apply'",
+  "npx npm config set call 'terraform apply'"])
   assert.equal(decide(c)?.decision,'ask',c);
+ const d=decide(nest(4,WRAPS.npm,"npm config set call 'terraform apply'"));
+ assert.equal(d?.decision,'ask');
+ assert.match(d.reason,/入れ子が深く読み切れない/);
  for(const c of ['npm config set registry https://release.example',"npm config set call 'echo ok'","npm config set call 'echo release'",
   'npm config get call; echo terraform apply',"npm config set tag 'terraform apply'","npm co set call 'terraform apply'",
   "npm config delete call 'terraform apply'","pnpm config set call 'terraform apply'","npm run set call 'terraform apply'"])

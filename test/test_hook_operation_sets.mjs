@@ -99,7 +99,8 @@ const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','ku
  // the first word of npx run as shell code, npm_config_call set in its own statement, npm's abbreviated command names
  "npx 'terraform apply'","export npm_config_call='terraform apply'; npx",'npm pub',"npm exe -c 'terraform apply'",
  // the first word of npx as cmd.exe splits it, a call kept by npm config set, a command after an option value (review M1, M2, L1)
- 'npx terraform,apply',"npm config set call 'terraform apply'","npm set call='terraform apply'",'npm --tag next pub'];
+ 'npx terraform,apply',"npm config set call 'terraform apply'","npm set call='terraform apply'",'npm --tag next pub',
+ "npm exec -- npm config set call 'terraform apply'"];
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const c of ASK){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',`${c} -> ${JSON.stringify(d)}`);}

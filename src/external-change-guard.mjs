@@ -64,19 +64,25 @@ const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--
 const npmValue=(prev,v,flag)=>flag===NPM_FLAG&&prev!==undefined&&(/^--no-./.test(prev)||v==='null'&&flag.test(prev));
 // #2186 (review L1): npm options known to take the next word whatever it is (not Boolean in their types: workspace
 // [String, Array] with -w, prefix path with -C, registry url, otp [null, String], tag String), in npm 10.9.2 and 11.19.1
-// definitions and nopt. Their value is skipped only where the option itself is surely an option (sure below); an
+// definitions and nopt. Their value is skipped only where the option itself is surely an option (sureAt); an
 // abbreviation or a run of one-letter options keeps both readings.
-const NPM_VALUE=/^(?:-[wC]|--(?:workspace|prefix|registry|otp|tag))$/;
+const NPM_VALUE=new Set(['-w','-C','--workspace','--prefix','--registry','--otp','--tag']);
+// Whether ws[k] is surely not the value of an option before it: the options right before it take no word (a value with
+// =, or a known flag other than --no-<name>). An unknown option may take it, and so may a known value option, which also
+// takes a word starting with -. Read back only for a word after NPM_VALUE, so the reading of other words costs nothing.
+function sureAt(ws,k){
+ for(;k>0;k--){
+  const p=ws[k-1];
+  if(!(p.length>1&&p.startsWith('-')))return true;
+  if(!(p.includes('=')||!p.startsWith('--no-')&&NPM_FLAG.test(p)))return false;
+ }
+ return true;
+}
 function leadingPositionals(ws,flag){
  const out=[],npm=flag===NPM_FLAG;
- // npm: sure: ws[i] is surely not the value of an option before it (an unknown option may take it, and so may a known
- // value option that takes a word starting with -); skip: ws[i] is surely the value of NPM_VALUE before it.
- let sure=true,skip=false;
  for(let i=0;i<ws.length;i++){
-  const dash=ws[i].length>1&&ws[i].startsWith('-');
-  if(skip&&!dash){skip=false;sure=true;continue;}
-  if(npm&&dash&&ws[i]!=='--'){skip=sure&&NPM_VALUE.test(ws[i]);sure=sure&&!skip&&(ws[i].includes('=')||NPM_FLAG.test(ws[i])&&!/^--no-/.test(ws[i]));}
-  else{skip=false;sure=true;}
+  // npm: the value of a known value option that is surely an option is not a positional.
+  if(npm&&NPM_VALUE.has(ws[i-1])&&!(ws[i].length>1&&ws[i].startsWith('-'))&&sureAt(ws,i-1))continue;
   // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish), and so is the
   // first word after -- that does not start with - (npm -- --x publish; review 2).
   if(ws[i]==='--'){
@@ -131,8 +137,9 @@ const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ�
 const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)・npm exec 等の4段以上の入れ子）';
 // b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
 // command let many commands near it take seconds); the memos are per command. deep: code was left unread at the depth
-// bound (#2186).
-const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false});
+// bound (#2186). call: the command text may hold the call key of npm config set (review M2; checked once per command,
+// so a long command is not scanned once per reading).
+const reading=(b={left:READ_LIMIT},call=true)=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false,call});
 const spend=(r,n)=>(r.b.left-=n)>=0;
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
 // the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
@@ -193,10 +200,10 @@ const DECLARE=/^(?:export|declare|typeset|readonly|local)$/;
 // take it as a value. After an option the word may be its value (npm exec --no-package grep -c …), so the -c after it
 // is still read.
 const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
-// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, a shell, eval)
+// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, the call key of npm config set, a shell, eval)
 // with a listed word.
 // A word that npm exec may run as shell code (SCRIPT) with a listed word in it too.
-const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&HINT.test(v))&&HINT.test(cw.join(' '));
+const unreadCode=(cw,call)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&CALL_KEY.test(v)||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&HINT.test(v))&&HINT.test(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
@@ -204,7 +211,7 @@ const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eva
  * listed is marked in r.deep. */
 export function execCalls(cw,depth=0,r=reading()){
  if(!cw.length||!RUNNER.includes(base(cw[0])))return [];
- if(depth>=INNER_DEPTH){if(unreadCode(cw))r.deep=true;return [];}
+ if(depth>=INNER_DEPTH){if(unreadCode(cw,r.call))r.deep=true;return [];}
  if(!spend(r,cw.length))return [];
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
@@ -233,6 +240,8 @@ export function execCalls(cw,depth=0,r=reading()){
     for(const s of calls)found.add(s);
     for(const s of runs)for(const x of execCalls(s,depth+1,r))found.add(x);
     if(!c.length)continue;
+    // Review M2 (same kind): a call kept by an npm config set that it runs (npm exec -- npm config set call …).
+    if(r.call)for(const s of configCalls(c,r))found.add(s);
     const m=base(c[0]);
     if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
     if(m==='eval')found.add(c.slice(1).join(' '));
@@ -507,9 +516,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
-  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
+  const r=reading(bound,/call/i.test(command)),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
   // Review M2: a call kept by npm config set is read like one set in its own statement (below).
-  for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
+  if(r.call)for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
   if(bound.left<0)return CUT;
   if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
   else if([...codes].some(code=>HINT.test(code)))r.deep=true;
