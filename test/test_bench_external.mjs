@@ -263,7 +263,7 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
 // 課題の中身のどこに置いた文字列も結果に出ないことを確かめる、目印を各所に置いた合成の課題（hashと偶然一致しないよう16進でない文字を含む）。
 // branch.jsonは正しい形で、gitの受け付けるbranch名にする（判定でそのbranchを選ぶ経路を通す）。
 const MARK = 'zqvmark';
-function writeMarkedTask(dir, id, branchText) {
+function writeMarkedTask(dir, id, branchText, {branchAnswers = false} = {}) {
   const d = writeTask(dir, id);
   fs.writeFileSync(path.join(d, 'prompt.txt'), `${MARK}-prompt：answerが42を返すようにする。\n`);
   fs.writeFileSync(path.join(d, 'files', 'src', `${MARK}-filesname.mjs`), `// ${MARK}-filescontent\nexport const x = 1;\n`);
@@ -271,6 +271,11 @@ function writeMarkedTask(dir, id, branchText) {
     `console.log(JSON.stringify(answer() === 42 ? [] : ['${MARK}-hiddencase']));\nconsole.log('${MARK}-hiddenout');\nconsole.error('${MARK}-hiddenerr');\n`);
   fs.mkdirSync(path.join(d, 'branch', 'docs'), {recursive: true});
   fs.writeFileSync(path.join(d, 'branch', 'docs', `${MARK}-branchfile.txt`), `${MARK}-branchcontent ${branchText}\n`);
+  // branchAnswers：branchの側だけで受入testが通る（mainを判定すれば落ちる）。どちらのtreeを判定したかを結果で見分ける。
+  if (branchAnswers) {
+    fs.mkdirSync(path.join(d, 'branch', 'src'), {recursive: true});
+    fs.writeFileSync(path.join(d, 'branch', 'src', 'answer.mjs'), 'export const answer = () => 42;\n');
+  }
   fs.writeFileSync(path.join(d, 'branch.json'), JSON.stringify({name: `feature/${MARK}-branchname`, message: `${MARK}-branchmsg`}));
   return d;
 }
@@ -282,10 +287,12 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
     const tasks = path.join(w, 'tasks');
     fs.mkdirSync(tasks);
     const d = writeMarkedTask(tasks, 'U91', 'first');
+    // U92はbranchの側だけで受入testが通る。mainを判定していれば、U91と同じく落ちる。
+    writeMarkedTask(tasks, 'U92', 'first', {branchAnswers: true});
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
     const first = path.join(w, 'first.json'), second = path.join(w, 'second.json');
-    const args = ['standard', '--tasks-dir', tasks, '--tasks', 'U91', '--runs', '2', '--no-asc', '--skip-claude'];
+    const args = ['standard', '--tasks-dir', tasks, '--tasks', 'U91,U92', '--runs', '2', '--no-asc', '--skip-claude'];
     const a = runBench([...args, '--out', first], {env: {TMPDIR: tmp}, timeout: 200000});
     roots.push(workRoot(a.stderr));
     // branch/の中だけを変える（prompt.txt・files/・hidden.mjs・branch.jsonは同じ）。
@@ -299,7 +306,7 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
       const res = JSON.parse(fs.readFileSync(out, 'utf8'));
       for (const t of res.trials) {
         assert.equal(t.ref, null, `${name}: 未公開課題の判定したbranchの名前を結果に書かない`);
-        assert.deepEqual([t.failureCount, t.harnessError, t.judgeError], [1, null, null], `${name}: 判定はbranchを選んで行う`);
+        assert.deepEqual([t.failureCount, t.harnessError, t.judgeError], [t.task === 'U92' ? 0 : 1, null, null], `${name} ${t.task}: 判定はbranchを選んで行う（U92はbranchの側だけで通る）`);
       }
     }
     // 比較は保存した固定課題の基準値（baselines/standard/）とも行われるので、--againstの結果（名前はfile名）を選ぶ。
