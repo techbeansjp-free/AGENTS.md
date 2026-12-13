@@ -118,8 +118,10 @@ test('local Git children take the null device from one place (#1711)',async()=>{
  // host-masked-paths stats the POSIX device on purpose: it identifies Linux sandbox mounts, not a Git path. wait-loop
  // reads the text of an agent's Bash command, where /dev/null is a file the shell names (#2246), not a Git path: only
  // its comments, advice text and the one comparison of shell words are let through, so a Git call there is still caught.
+ // external-change-guard reads a Bash command the same way: only its one test of a redirection's target (#2186 rev2186f).
  const allowed=new Set(['source-limits.mjs','host-masked-paths.mjs']);
- const shellText=(name,line)=>name==='wait-loop.mjs'&&(/^\s*(?:\/\/|\*)/.test(line)||/\.includes\('\/dev\/null'\)\|\|c\.redirs\.some\(r=>r\.op==='<'&&r\.target==='\/dev\/null'\)/.test(line)||/^const FIX=|`\/dev\/null`を読む/.test(line));
+ const shellText=(name,line)=>name==='wait-loop.mjs'&&(/^\s*(?:\/\/|\*)/.test(line)||/\.includes\('\/dev\/null'\)\|\|c\.redirs\.some\(r=>r\.op==='<'&&r\.target==='\/dev\/null'\)/.test(line)||/^const FIX=|`\/dev\/null`を読む/.test(line))||
+  name==='external-change-guard.mjs'&&/^const SURE_REDIR=\(r,closed\)=>r\.target&&!r\.target\.expand&&\(r\.target\.v==='\/dev\/null'&&/.test(line);
  const src=new URL('../src/',import.meta.url),spelled=[];
  for(const name of fs.readdirSync(src).filter(n=>n.endsWith('.mjs')&&!allowed.has(n)))
   // A POSIX shell redirect in a Claude Code hook command (`2>/dev/null`) is not a Git path.

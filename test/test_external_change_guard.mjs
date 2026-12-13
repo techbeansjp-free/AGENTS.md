@@ -848,3 +848,76 @@ test('#2186 (re-check N1): forms around the known moves (reviewed counterexample
   'f() { make; }; f; git reset --hard',`cd ${src} # go to src\ngit reset --hard`,`cd ${link}; cd ..; cd wt/src; git reset --hard`])
   assert.equal(decide(c,wt),null,c);
 });
+
+// #2186 (rev2186f H1, property): a line break, a comment, blanks or a line continuation after an operator (&&, ||, a
+// pipe, &, ;) or a reserved word do not end its list (the shell's grammar): every row of the table keeps its decision.
+test('#2186 (rev2186f H1, property): line breaks, comments and line continuations around the operators keep each decision',t=>{
+ const {rows,wt}=moveTable(t);
+ const ops=(and,semi,bg)=>c=>c.replace(/ (&&|\|\||\|) /g,(m,o)=>and(o)).replace(/(?<!;);(?!;) /g,semi).replace(/(?<![&>])& (?!&)/g,bg);
+ const rewrites={
+  newline:ops(o=>` ${o}\n `,';\n','&\n'),
+  blankLines:ops(o=>` ${o}\n\n\t`,'\n\n','&\n\n'),
+  comment:ops(o=>` ${o} # c\n`,' # c\n','& # c\n'),
+  continuation:ops(o=>` \\\n${o} \\\n `,';\\\n','&\\\n'),
+  words:c=>c.replace(/\b(then|do|else) /g,'$1\n').replace(/([({]) /g,'$1\n').replace(/ \)/g,'\n)'),
+ };
+ // two of the rewrites on each row (time), each row a different pair (the periods of the table are 2, 3, 4, 16 and 5)
+ const names=Object.keys(rewrites),wrong=[];let n=0;
+ rows.forEach((r,i)=>{for(const name of [names[i%5],names[(i+2)%5]]){
+  const c=rewrites[name](r.c);n++;
+  if((decide(c,wt)?.decision??null)!==r.want)wrong.push(`${name} ${r.key}: ${JSON.stringify(c)} -> want ${r.want}`);
+ }});
+ assert.equal(n,rows.length*2);
+ assert.deepEqual(wrong.slice(0,20),[],`${wrong.length} wrong`);
+});
+
+// #2186 (rev2186f H1, M1): the partitions of the review. A cd that may not run as read (a list joined over a line break,
+// a setting that changes how cd resolves or whether it runs, a redirection that may fail, code a shell reads before -c)
+// leaves the directory not known; the common forms around them still pass.
+test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or with a redirection that may fail',t=>{
+ const {wt,other,src}=checkouts(t);
+ const K="export npm_config_call='git reset --hard'; ";
+ const link=path.join(wt,'..','link');fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),link);
+ const env=path.join(wt,'..','env.sh');fs.writeFileSync(env,`cd ${other}\n`);
+ const O=other,S=src,L=link,R='git reset --hard';
+ const ask=[
+  // H1: an operator then a line break (bash runs the reset in other)
+  `cd ${O}; false &&\n cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`,`cd ${O}; cd ${S} && make &\n${R}`,`cd ${O}; true ||\n cd ${S}; ${R}`,
+  `cd ${O}; ls |&\n cd ${S}; ${R}`,`cd ${O}; false && # why\n cd ${S}; ${R}`,`cd ${O}; false &&\n\n cd ${S}; ${R}`,`${K}cd ${O}; false &&\n cd ${S}; npx`,
+  `cd ${O}; cd ${S} &\n\n${R}`,`cd ${O}; false &&\n{ cd ${S}; }; ${R}`,
+  // M1: a setting that changes how cd resolves (bash set -P, -o physical; zsh chase_links, chase_dots) or whether it runs
+  `set -P; cd ${L}; cd ..; cd wt/src; ${R}`,`set -o physical; cd ${L}; cd ..; cd wt/src; ${R}`,`setopt chase_links; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `setopt chase_dots; cd ${L}; cd ..; cd wt/src; ${R}`,`set -eP; cd ${L}; cd ..; cd wt/src; ${R}`,`set -o errexit -o physical; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `builtin set -P; cd ${L}; cd ..; cd wt/src; ${R}`,`eval set -P; cd ${L}; cd ..; cd wt/src; ${R}`,`time set -P; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `cd ${L}; set -P; cd ..; cd wt/src; ${R}`,`trap 'set -P' DEBUG; cd ${L}; cd ..; cd wt/src; ${R}`,`f() { set -P; }; f; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `cd ${O}; enable -n cd; cd ${S}; ${R}`,`cd ${O}; disable cd; cd ${S}; ${R}`,`cd ${O}; ulimit -n 3; cd ${S}; ${R}`,`shopt -s cdable_vars; cd ${O}; cd ${S}; ${R}`,
+  `setopt auto_cd; cd ${S}; ${O}; ${R}`,`cd ${O}; exec 1>&-; cd ${S} 2>&1; ${R}`,`set -o posix; cd ${S}; ${R}`,
+  // M1: a redirection of cd that may fail (then cd does not run)
+  `cd ${O}; cd ${S} < missing-file; ${R}`,`cd ${O}; cd ${S} > /nonexistent/f; ${R}`,`cd ${O}; cd ${S} 2>log/x; ${R}`,`cd ${O}; pushd ${S} >/nonexistent/f; ${R}`,
+  `cd ${O}; eval cd ${S} < missing-file; ${R}`,`cd ${O}; cd ${S} <<< x; ${R}`,`cd ${O}; cd ${S} > "$F"; ${R}`,
+  // code that a shell reads before its -c code (BASH_ENV; zsh: $ZDOTDIR/.zshenv) may move it
+  `BASH_ENV=${env} bash -c '${R}'`,`export BASH_ENV=${env}; cd ${S}; bash -c '${R}'`,`ZDOTDIR=${wt}/.. zsh -c '${R}'`,`${K}export BASH_ENV=${env}; bash -c npx`,
+  `HOME=${wt}/.. zsh -c '${R}'`,`HOME=${wt}/.. bash -l -c '${R}'`,`bash --rcfile ${env} -i -c '${R}'`,`ENV=${env} sh -i -c '${R}'`,
+  // a shell started with a setting that changes its cd (an option, SHELLOPTS): no directory in its code is known
+  `bash -P -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -o physical -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`zsh -w -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,
+  `zsh -o chaselinks -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`env SHELLOPTS=physical bash -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -O cdable_vars -c 'cd ${S}; ${R}'`,
+  // a copy of a stream that the command closes fails, so the cd does not run
+  `cd ${O}; ( cd ${S} >&2; ${R} ) 2>&-`,`cd ${O}; ( cd ${S} 2>&1; ${R} ) >&-`,
+ ];
+ for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
+ const pass=[
+  `git fetch &&\n cd ${S} &&\n ${R}`,`cd ${S};\n${R}`,`cd ${S}\n\n${R}`,`cd ${S} &&\n ${R}`,`cd ${S} && # go\n ${R}`,`cd ${S} \\\n && ${R}`,`cd ${O} ||\n true; cd ${S}; ${R}`,
+  `cd ${S} > /dev/null; ${R}`,`cd ${S} >/dev/null 2>&1; ${R}`,`pushd ${S} >/dev/null; ${R}`,`cd ${S} 2>/dev/null; ${R}`,`cd ${S} &>/dev/null; ${R}`,`cd ${S} </dev/null; ${R}`,
+  `set -euo pipefail; cd ${S}; ${R}`,`set -e; cd ${S}; ${R}`,`set -eux; cd ${S}; ${R}`,`set -o pipefail; cd ${S}; ${R}`,`set +e; cd ${S}; ${R}`,`set -o errexit -o nounset; cd ${S}; ${R}`,
+  `set -- a b; cd ${S}; ${R}`,`set; cd ${S}; ${R}`,`cd ${L}; cd ..; cd wt/src; ${R}`,`cd ${O}; cd ..; cd ${S}; ${R}`,`cd ${S}; ${K}npx`,`bash -c '${R}'`,`cd ${S}; bash -c '${R}'`,
+  `sh -c 'set -P'; cd ${S}; ${R}`,`( set -P; cd ${L}; cd .. ); cd ${S}; ${R}`,`npm config set x y; cd ${S}; ${R}`,
+  `bash -e -c 'cd ${S}; ${R}'`,`bash -euo pipefail -c '${R}'`,`sh -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`cd $HOME/x 2>/dev/null; cd ${S}; ${R}`,
+  // exec and set as words of another command (npm exec, npm config set) in a function are not settings
+  `f() { npm exec x; npm config set a b; }; f; ${R}`,`f() { set -euo pipefail; make; }; f; ${R}`,
+ ];
+ for(const c of pass)assert.equal(decide(c,wt),null,c);
+ // the same result: a line break or a comment after an operator is the operator's (ask and pass)
+ for(const [a,b] of [[`cd ${O}; false && cd ${S}; ${R}`,`cd ${O}; false &&\n cd ${S}; ${R}`],[`cd ${O}; ls | cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`],
+  [`cd ${S} && ${R}`,`cd ${S} &&\n ${R}`],[`cd ${S}; ${R}`,`cd ${S} >/dev/null; ${R}`],[`cd ${O}; cd ${S} && make & ${R}`,`cd ${O}; cd ${S} && make &\n${R}`]])
+  assert.equal(decide(a,wt)?.decision??null,decide(b,wt)?.decision??null,`${a} / ${b}`);
+});

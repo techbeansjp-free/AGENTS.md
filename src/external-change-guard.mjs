@@ -610,11 +610,20 @@ export function externalOperation(cw,r=reading(),nested=false){
 // The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')',
 // start?, end?: the operator before and after it (#2186 review M3: a command in a pipeline or in the background runs
 // in a subshell, or in zsh the last of a pipeline in the shell, so where its cd leaves the shell is not known); a
-// scope has them too (re-check N1: the operator before a '(' and after a ')')}.
+// scope has them too (re-check N1: the operator before a '(' and after a ')')}. rev2186f H1: a line break (lex drops
+// comments and line continuations) with no command before it does not end a list: after &&, ||, a pipe, & or ; the next
+// command keeps that operator as its start, as the shell's grammar reads it (a newline there is a line break).
 export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
  const empty=()=>!cur.words.length&&!cur.redirs.length;
- const push=sep=>{if(!empty()){cur.end=sep;out.push(cur);}else if(sep!==undefined&&out.at(-1)?.scope===')'&&out.at(-1).end===undefined)out.at(-1).end=sep;cur={words:[],redirs:[],start:sep};};
+ const push=sep=>{
+  if(!empty()){cur.end=sep;out.push(cur);}
+  else{
+   if(sep!==undefined&&out.at(-1)?.scope===')'&&out.at(-1).end===undefined)out.at(-1).end=sep;
+   if(sep==='\n'&&cur.start!==undefined)return;
+  }
+  cur={words:[],redirs:[],start:sep};
+ };
  for(let k=0;k<tokens.length;k++){
   const t=tokens[k];
   if(t.t==='op'&&(t.v==='('||t.v===')')){const start=empty()?cur.start:undefined;push();out.push(t.v==='('?{scope:t.v,start}:{scope:t.v});continue;}
@@ -676,8 +685,61 @@ export function innerCode(cmd,cw,depth=0){
 // A word or text that may move the shell (a mover, a function definition, a trap or alias, a word that expands).
 // (chdir: zsh's other name of cd)
 const MOVERS=new Set(['cd','chdir','pushd','popd','source','eval']);
-const MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
-const FN_MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
+// rev2186f M1: the shell's settings that may change how cd resolves or whether it runs (bash set -P, set -o physical,
+// shopt -s cdable_vars, enable -n cd, ulimit; zsh setopt chase_links, chase_dots, auto_cd, disable cd; emulate; exec
+// with only redirections may close the stream a later redirection copies). Only set with the options in SET_SAFE is known
+// not to; every other one leaves the directory not known from there on (code in a trap, an eval or a function too).
+const SETTINGS=new Set(['set','setopt','unsetopt','shopt','emulate','enable','disable','ulimit','exec']);
+// In a text (a trap, eval code, a function's body): one of them as a command name with something after it (after an
+// operator, a quote or a reserved word or wrapper that runs it in the shell; npm exec or npm config set are not one,
+// also when holds reads the word exec or set of them alone); exec only with a redirection (exec with a command does not
+// come back), set only with an option that is not in SET_SAFE (set -e, set -euo pipefail are not one).
+const SET_SAFE_TEXT='(?:\\s+(?:[-+][euxv]+|[-+][euxv]*o\\s+(?:pipefail|errexit|nounset|xtrace|verbose)))*\\s*(?:[;&|\\n})\'"]|$)';
+const SETTING_TEXT=`(?:^|[;&|({}\\n!\`'"]|\\b(?:builtin|command|eval|time|then|do|else|elif|if|while|until)\\b)\\s*(?:set(?=[\\s<>])(?!${SET_SAFE_TEXT})|(?:setopt|unsetopt|shopt|emulate|enable|disable|ulimit)(?=[\\s<>])|exec(?=\\s*\\d*[<>&]))`;
+const MOVES=new RegExp(`(?<!-)\\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias)\\b|${SETTING_TEXT}|(?:^|[\\s;&|(])\\.(?:\\s|$)|[$\`()]`);
+const FN_MOVES=new RegExp(`(?<!-)\\b(?:cd|chdir|pushd|popd|source|eval|trap|alias)\\b|${SETTING_TEXT}|(?:^|[\\s;&|(])\\.(?:\\s|$)|[$\`]`);
+// set -e, -u, -x, -v and +, their groups, -o and +o pipefail, errexit, nounset, xtrace or verbose; -- or - and the
+// positional parameters after them (or a first word that is not an option).
+const SET_OPTION=/^[-+][euxv]*$/,SET_LONG=/^[-+][euxv]*o$/,SET_SAFE=new Set(['pipefail','errexit','nounset','xtrace','verbose']);
+function setSafe(args,tok){
+ for(let i=0;i<args.length;i++){
+  const v=args[i];
+  if(tok(i)?.expand)return false;
+  if(v==='--'||v==='-'||!/^[-+]/.test(v))return true;
+  if(SET_LONG.test(v)){if(!SET_SAFE.has(args[++i]??'')||tok(i)?.expand)return false;continue;}
+  if(!SET_OPTION.test(v)||v.length<2)return false;
+ }
+ return true;
+}
+// Whether a command (one reading of its words, cw; tok(i): the token of cw[i]) changes a setting that may change cd.
+function changesCd(cw,tok){
+ const n=cw.length?base(cw[0]):'';
+ if(!SETTINGS.has(n))return false;
+ if(n==='exec')return cw.length===1;
+ return n!=='set'||!setSafe(cw.slice(1),i=>tok(i+1));
+}
+// The redirections of a cd that cannot fail: output to or input from the null device, and a copy of the standard output or
+// error (2>&1, >&2) when the Bash command closes no stream (closed: a >&- or <&- in it; a copy of a closed one fails).
+// Any other (a file that may be missing or not writable, a here-string) may stop cd from running.
+const SURE_REDIR=(r,closed)=>r.target&&!r.target.expand&&(r.target.v==='/dev/null'&&['>','>>','>|','&>','&>>','<'].includes(r.op)||!closed&&r.op==='>&'&&/^[12]$/.test(r.target.v));
+// The options of a shell that change nothing about cd or what runs before its code: -c, -s, -e, -u, -x, -v and their
+// groups, and -o with an option of SET_SAFE. Any other (bash -P, -o physical, -O cdable_vars, -i, -l, --rcfile; zsh -w,
+// -o chaselinks) may change where the code's cd goes or run code before it.
+function shellOptsSafe(cw){
+ for(let i=1;i<cw.length;i++){
+  const v=cw[i];
+  if(v==='--'||v==='-'||!v.startsWith('-'))return true;
+  if(/^-[ceuxvs]*o$/.test(v)){if(!SET_SAFE.has(cw[++i]??''))return false;continue;}
+  if(!/^-[ceuxvs]+$/.test(v))return false;
+ }
+ return true;
+}
+// rev2186f: the environment that makes a shell read code before its -c code (BASH_ENV, ENV for an interactive sh,
+// $ZDOTDIR/.zshenv or $HOME/.zshenv, a login shell's profile under HOME) or start with settings (SHELLOPTS, BASHOPTS),
+// set or exported in the Bash command
+const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=|\b(?:export|declare|typeset|readonly|local)\b[^;&|\n]*\b(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)\b/;
+// The start of code that such a shell runs: no directory in it is known (it is read with bound.lost)
+const LOST=Symbol('lost');
 const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
 const CLOSERS=new Set(Object.values(OPENERS));
 // A list starts after these (an operator not &&, || or a pipe; '&' ends a list run in the background).
@@ -720,13 +782,16 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  // builtin cd is the shell's cd in bash and zsh; command cd is not in zsh (it runs a cd program)
  const k=words[0]==='builtin'?1:0,n=words[k];
  const tok=i=>cmd.words[off+i];
+ // code that is not read here (a sourced script, eval of code that expands or is not read, a command name that expands)
+ // may also define a function or a trap that moves later: nothing after it is known
+ const hidden=()=>{bound.lost=true;return null;};
+ // rev2186f M1: a setting that may change how a later cd resolves or whether it runs (exec with only redirections too)
+ const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v));
+ if(views.some(v=>changesCd(v.cw,v.tok))||words[j]==='exec'&&j===words.length-1)return hidden();
  if(n==='cd'||n==='pushd'){
   if(words.some((v,i)=>i!==k&&MOVERS.has(v)))return null;
   return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
  }
- // code that is not read here (a sourced script, eval of code that expands or is not read, a command name that expands)
- // may also define a function or a trap that moves later: nothing after it is known
- const hidden=()=>{bound.lost=true;return null;};
  if(n==='eval'&&words.length>k+1){
   // eval -- code (bash and zsh skip --) and eval -x (bash refuses it, zsh runs it as code): not followed
   if(words[k+1].startsWith('-')||words.slice(k+1).some((v,i)=>tok(k+1+i)?.expand))return hidden();
@@ -741,7 +806,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
  if(words.some(v=>MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
- const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v)),m=words[j]==='builtin'||words[j]==='command'?j+1:j;
+ const m=words[j]==='builtin'||words[j]==='command'?j+1:j;
  for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return hidden();
  return undefined;
 }
@@ -789,7 +854,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  else if(!spendText(bound,command.length))return CUT;
  const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
  if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.startup=STARTUP_ENV.test(command);bound.closed=/[<>]&-/.test(command);bound.top=command;}
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
@@ -865,7 +930,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // B: each code with the directory it starts in (null: not known; a code given twice in two places: not known). A
   // substitution runs in the shell's directory, the code of a shell or eval in the command's (env -C), and the code that
   // npm exec and the like run where they run it (execDir).
-  const codeDirs=new Map(),put=(c,d)=>codeDirs.set(c,codeDirs.has(c)&&codeDirs.get(c)!==d?null:d);
+  // LOST: code whose shell may resolve cd another way or run code before it: no directory in it is known
+  const codeDirs=new Map(),put=(c,d)=>codeDirs.set(c,d===LOST||codeDirs.get(c)===LOST?LOST:codeDirs.has(c)&&codeDirs.get(c)!==d?null:d);
   const subsCode=substitutionCode(cmd);
   for(const c of subsCode)put(c,run);
   const views=[];
@@ -881,7 +947,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // npx). #2186 (B, CodeRabbit): the directory where it runs a call is kept, so a call set before a cd is read where
    // npm runs it.
    const npmRead=n==='npm'||n==='npx'||rd.npx||runs.some(s=>s[0]==='npm');
-   if(npmRead)(bound.npmDirs??=new Set()).add(npmCallDir(cw,n,runs,words,at,bound.ws,rd.npx));
+   if(npmRead)(bound.npmDirs??=new Set()).add(bound.startup?null:npmCallDir(cw,n,runs,words,at,bound.ws,rd.npx));
    // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
    // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
    // command (below). An assignment before a command only reaches that command (commandReadings), and also the code of a
@@ -890,7 +956,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // Review M2: a Set, so the same value (kept by many readings) is read once. B: a workspace set the same way makes the
    // directory of every npm exec not known.
    for(const v of set){if(NPM_CALL_ENV.test(v))(bound.env??=new Set()).add(v.slice(v.indexOf('=')+1));if(NPM_WS_ENV.test(v))bound.ws=true;}
-   for(const c of innerCode(cmd,cw,0).slice(subsCode.length))put(c,at);
+   // rev2186f: a shell may read code before its -c code (BASH_ENV, .zshenv, a profile) or resolve cd another way (an
+   // option, SHELLOPTS): where its code runs is not known with such an option, or when the Bash command sets such a
+   // variable
+   const shellAt=bound.startup||!shellOptsSafe(cw)?LOST:at;
+   for(const c of innerCode(cmd,cw,0).slice(subsCode.length))put(c,SHELL.test(n)?shellAt:at);
    const runDir=calls.length||RUNNER.includes(n)||runs.length?execDir(cw,n,runs,words,at,bound.ws):at;
    for(const c of [...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))])put(c,runDir);
    // Review M2: a call kept by npm config set is read like one set in its own statement (below).
@@ -919,7 +989,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of views)if(v.n==='eval'&&!v.cw.slice(1).some((x,i)=>v.tok(i+1)?.expand))evals.set(v.cw.slice(1).join(' '),undefined);
   if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){
    const out=evals.has(code)?{}:undefined;
-   const was=bound.lost,d=checkExternal(code,{cwd:ctx.cwd,dir:d0,out},depth+1,bound);if(d)return d;if(!out)bound.lost=was;
+   const was=bound.lost;if(d0===LOST)bound.lost=true;
+   const d=checkExternal(code,{cwd:ctx.cwd,dir:d0===LOST?null:d0,out},depth+1,bound);if(d)return d;if(!out)bound.lost=was;
    if(out)evals.set(code,{dir:out.dir,moved:out.moved});
   }
   else{
@@ -955,7 +1026,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   }
   // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
   // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
-  const mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath):undefined;
+  let mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath):undefined;
+  // rev2186f M1: a redirection that may fail stops the move from running (the shell stays): not known
+  if(mv&&!cmd.redirs.every(x=>SURE_REDIR(x,bound.closed)))mv=null;
   if(mv!==undefined){
    const top=!frames.length||frames.at(-1).kind==='(';
    const sure=mv!==null&&top&&!neg&&!lost()&&!PIPE(cmd.start)&&!PIPE(cmd.end)&&cmd.end!=='&'&&(LIST_START(cmd.start)||cmd.start==='&&'&&!S.or);
