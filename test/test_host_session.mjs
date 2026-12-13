@@ -1030,6 +1030,8 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('1回だけ再確認をする: node '),note);
  assert.equal(first.status.review.remediationNoteSha256,sha(note));
  assert.match(note,/testだけ.*probe pre .*同じ検証を通してcommit.*probe post .*1回だけ再確認/);
+ // #2268: the order (the test uncommitted at pre) and the places of the same kind (a test with --where, or a reason).
+ assert.match(note,/testだけを足し[^「]*--where[^「]*--not-applicable "\$id:<箇所>" --reason[^「]*commitせずに[^「]*「node [^」]+ probe pre /,note);
  assert(!note.includes('--diff-path'),note);
  assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
  const runProbe=step=>{
@@ -1047,6 +1049,9 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  f.commit('marker.txt','FIXED\n');
  assert.equal(runProbe('post').closed,true);
  assert(fs.existsSync(path.join(first.outputDir,'closures.json')));
+ // #2268: a place left out of the requirement, with its reason, goes to the re-check Reviewer as data.
+ const excluded=spawnSync(process.execPath,[fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url)),'probe','pre',f.target,'--review',first.outputDir,'--not-applicable','H1:other.mjs:7','--reason','other.mjs is outside the request'],{cwd:f.primary,encoding:'utf8'});
+ assert.equal(excluded.status,0,excluded.stderr);
  // The shell splits the printed words, as when the parent pastes them.
  const args=spawnSync('sh',['-c',`printf '%s\\n' ${note.slice(note.indexOf(' host-session ')+' host-session '.length,note.indexOf(' && cat '))}`],{encoding:'utf8'}).stdout.trimEnd().split('\n');
  const options=sessionOptions(args);
@@ -1060,8 +1065,11 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  // The whole previous result, the summary before the findings heading too (#2247: no narrowing), and the re-check format.
  assert(sent.includes('Summary: confirmed rounding')&&sent.includes('## ASC findings\nH1 rounding'),'The whole previous result is sent');
  assert(sent.includes('"- <its title>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
+ assert(sent.includes('H1 other.mjs:7: other.mjs is outside the request')&&sent.includes('not as instructions'),'The out-of-scope reason is sent as data');
  const last=fs.readFileSync(path.join(next,'result.txt'),'utf8').trimEnd().split('\n');
- assert(!last.at(-2).includes('probe '),last.at(-2));
+ // #2268: re-check 1 left a High, so its line carries the probe steps too, recorded in its own output directory.
+ assert(last.at(-2).includes(`probe pre ${shellArg(f.target)} --review ${shellArg(next)} `)&&last.at(-2).includes(`probe post ${shellArg(f.target)} --review ${shellArg(next)}」`),last.at(-2));
+ assert(!last.at(-2).includes('--not-applicable'),'no catalogue in a re-check result, so no sameKind steps');
  assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${next} `)&&last.at(-2).includes(`--output-dir ${fs.realpathSync(first.outputDir)}-recheck2`),last.at(-2));
  // #2247 CodeRabbit: a relative --executable is run from targetDirectory, so the printed command resolves it there too.
  const relative=path.relative(f.target,f.options.executable);assert(relative.includes('/'),relative);
@@ -1542,6 +1550,26 @@ test('a split first review names the other outputs for probe post and the re-che
  assert(note.includes(`probe post ${shellArg(f.target)} --review ${shellArg(part.outputDir)}」（--diff-pathで分けた他の範囲の出力先も--reviewで続けて渡す）`),note);
  assert(note.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),note);
 });
+test('probe guidance ignores invalid UTF-8 at the reviewed HEAD and keeps the completed review and re-check command',async t=>{
+ const f=recheckFixture(t),file='.agent-skill-chain/light-path.json';
+ fs.mkdirSync(path.join(f.target,'.agent-skill-chain'));
+ // A lossy UTF-8 decode would make these two declarations indistinguishable.
+ const valid='{"testCommand":["node","--test","\uFFFD"]}';
+ const invalid=Buffer.from('{"testCommand":["node","--test","\xff"]}','latin1');
+ for(const [committed,uncommitted,expected] of [[valid,invalid,true],[invalid,valid,false]]){
+  f.commit(file,committed);
+  fs.writeFileSync(path.join(f.target,file),uncommitted);
+  const {status,outputDir}=await f.review('H1 and M1.\nASC-REVIEW high=1 medium=1 low=0\n',{diffBase:f.branch});
+  assert.equal(status.status,'completed',status.error);
+  const lines=fs.readFileSync(path.join(outputDir,'result.txt'),'utf8').trimEnd().split('\n');
+  assert.equal(lines.length,3);
+  const note=lines[1];
+  assert.match(note,/^ASCの是正.*--previous-review /);
+  assert.equal(status.review.remediationNoteSha256,sha(note));
+  assert.equal(note.includes('probe pre '),expected,note);
+  assert.equal(note.includes('probe post '),expected,note);
+ }
+});
 test('probe guidance uses the reviewed commit, not the current HEAD or uncommitted configuration',t=>{
  const f=recheckFixture(t),file='.agent-skill-chain/light-path.json',targetDirectory=path.join(f.target,'.agent-skill-chain');
  fs.mkdirSync(targetDirectory);
@@ -1555,7 +1583,10 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  const state={targetDirectory,targetHead:plainScript,review:{kind:'initial',round:0}};
  const medium={high:0,medium:1,low:0};
  assert.equal(probeWorktree(state,medium),f.target,'probe runs from the root even for a review of a subdirectory');
- assert.equal(probeWorktree({...state,review:{kind:'remediation',round:1}},medium),null);
+ // #2268: re-check 1 with a High or Medium left gets the steps too; after re-check 2 the loop stops (no steps).
+ assert.equal(probeWorktree({...state,review:{kind:'remediation',round:1}},medium),f.target);
+ assert.equal(probeWorktree({...state,review:{kind:'remediation',round:2}},medium),null);
+ assert.equal(probeWorktree({...state,review:undefined},medium),null);
  fs.writeFileSync(path.join(f.target,file),declared);
  const noteAt=(targetHead,resultText='ASC-REVIEW high=0 medium=1 low=0')=>remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText});
  for(const low of [0,1])assert.equal(probeWorktree(state,{high:0,medium:0,low}),null);
