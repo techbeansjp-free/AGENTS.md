@@ -9,6 +9,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
@@ -206,5 +207,48 @@ test('#2253: read the command of npm exec and pnpm dlx, and the verb, after opti
   // an option known to take no value does not take the next word
   'pnpm -r run publish','npm --silent run publish','npm exec --yes echo terraform apply',"npm exec -- sh -c 'terraform plan'",
   'docker --config /x pull i','docker --log-level debug build -t push .','gh -R o/r release view v1','gh --repo o/r release list'])
+  assert.equal(decide(c),null,c);
+});
+
+// The decision of each command in a child process that is killed after limitMs: [decision or null, ms] per command.
+function decideTimed(commands,limitMs){
+ const src=new URL('../src/external-change-guard.mjs',import.meta.url).href;
+ const code=`import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of ${JSON.stringify(commands)}){const t=Date.now();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});out.push([r?.decision??null,Date.now()-t]);}console.log(JSON.stringify(out));`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:limitMs});
+ assert.equal(r.error,undefined,`not decided within ${limitMs}ms`);
+ assert.equal(r.status,0,r.stderr);
+ return JSON.parse(r.stdout);
+}
+
+test('#2253 (review M1): many readings of npm exec are decided in bounded time, and a cut-off asks',()=>{
+ const unit='--o exec --o npm --o exec --o npm';
+ const tail='; aws s3 rm s3://prod/k --recursive';
+ const cases=[['npm',...Array(15).fill(unit)].join(' ')+tail,
+  "npm exec -c 'true' "+Array(15).fill('npm --o exec --o').join(' ')+tail,
+  // nested runners whose readings are not all read before the limit: asked, not passed
+  ['npm',...Array(300).fill(unit)].join(' ')+' eslint push',
+  // all the readings are read: nothing listed
+  ['npm',...Array(15).fill(unit)].join(' ')+' eslint push'];
+ const got=decideTimed(cases,8000);
+ assert.deepEqual(got.map(([d])=>d),['ask','ask','ask',null]);
+ for(const [,ms] of got)assert.ok(ms<2000,`${ms}ms`);
+});
+
+test('#2253 (review M2): the string of npx -c and --call (also bunx, pnpx) is read like npm exec -c',()=>{
+ for(const c of ["npx -c 'terraform apply'","npx --call 'terraform apply'","npx --call='aws s3 rm s3://prod/k'","npx -y --call='terraform apply'",
+  "bunx -c 'terraform apply'","pnpx --call 'kubectl delete ns x'","sudo npx -c 'terraform apply'","npm exec -- npx -c 'terraform apply'",
+  'npx -c terraform apply','npx --call terraform apply',"npm exec --call 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['npx -c eslint',"npx -c 'terraform plan'","npx --call='eslint .' push"])assert.equal(decide(c),null,c);
+});
+
+test('#2253 (review L1, L2): options known to take no value differ by runner; a Boolean may take true or false',()=>{
+ for(const c of ['bun -r ./setup.ts publish','bun --preload ./setup.ts publish','npm --foreground-scripts false publish',
+  'npm --legacy-peer-deps true publish','npm --yes true publish','npm --tag next publish',
+  // main read the word after a run of -- and after a lone - too
+  'npm -- -- publish','pnpm --silent -- -- publish','npm - publish','docker - push i','gh - release create v1','npm exec - terraform apply'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['pnpm -r run publish','npm --verbose run publish','npm --foreground-scripts run publish','npm --legacy-peer-deps run publish',
+  'npm --legacy-peer-deps false run publish'])
   assert.equal(decide(c),null,c);
 });

@@ -56,43 +56,69 @@ const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--
 function leadingPositionals(ws,flag){
  const out=[];
  for(let i=0;i<ws.length;i++){
-  if(ws[i]==='--'){if(i+1<ws.length)out.push(i+1);break;}
+  // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish).
+  if(ws[i]==='--'){let j=i+1;if(j<ws.length)out.push(j);while(ws[j]==='--')j++;if(j>i+1&&j<ws.length)out.push(j);break;}
   if(ws[i].length>1&&ws[i].startsWith('-'))continue;
   out.push(i);
-  if(!bareOption(ws[i-1],flag))break;
+  // A lone - may be an operand (stdin) or the value of the option before it; main skipped it, so read on.
+  if(ws[i]==='-')continue;
+  // A Boolean option of npm and pnpm also takes a following true or false (npm --yes true publish).
+  if(!bareOption(ws[i-1],flag)&&!(flag?.test(ws[i-1]??'')&&/^(?:true|false)$/.test(ws[i])))break;
  }
  return out;
 }
 // Options of npm, pnpm, yarn and bun (and of their exec) that take no value. npm -w takes one, so -w is not here.
-const RUNNER_FLAG=/^(?:-[rsgqyDSEOP]|--(?:recursive|silent|global|quiet|yes|if-present|ignore-scripts|dry-run|force|offline|prefer-offline|stream|parallel|json|workspaces|include-workspace-root|workspace-root)|--no-[\w-]+)$/;
+// --verbose, --foreground-scripts and --legacy-peer-deps: a shorthand and Booleans in npm's config definitions.
+const FLAG_NAMES='recursive|silent|global|quiet|yes|if-present|ignore-scripts|dry-run|force|offline|prefer-offline|stream|parallel|json|workspaces|include-workspace-root|workspace-root|verbose|foreground-scripts|legacy-peer-deps';
+const RUNNER_FLAG=new RegExp(`^(?:-[rsgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`);
+// bun -r is --preload, which takes a module (bun -r ./setup.ts publish).
+const BUN_FLAG=new RegExp(`^(?:-[sgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`);
+const runnerFlag=n=>n==='bun'?BUN_FLAG:RUNNER_FLAG;
 // The two leading positionals (a subcommand and its own subcommand) of each reading: [[a1, a2], …].
 const leadingPairs=(ws,flag)=>leadingPositionals(ws,flag).flatMap(i=>{const r=ws.slice(i+1),js=leadingPositionals(r,flag);return js.length?js.map(j=>[ws[i],r[j]]):[[ws[i],'']];});
 const RUNNER=['npm','pnpm','yarn','bun'];
-// The words after exec/dlx/x of npm, pnpm, yarn and bun in each reading of the subcommand ([] when it is none of them).
-const execArgs=(n,rest)=>RUNNER.includes(n)?leadingPositionals(rest,RUNNER_FLAG).filter(i=>['exec','dlx','x'].includes(rest[i])).map(i=>rest.slice(i+1)):[];
-// The command words that npm exec and the like may run: from each candidate start (leading -- skipped). The -- that ends
-// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it.
-function execCommands(args){
- return leadingPositionals(args,RUNNER_FLAG).map(j=>{while(args[j]==='--')j++;return commandWords(args.slice(j));}).filter(cw=>cw.length);
-}
+// The indexes of exec/dlx/x in each reading of the subcommand of npm, pnpm, yarn and bun (rest: the words after it).
+const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>['exec','dlx','x'].includes(rest[i]));
+// The command words that npm exec and the like may run from the candidate start j (leading -- skipped). The -- that ends
+// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls: see commandWords.
+function execCommand(args,j,calls){while(args[j]==='--')j++;return commandWords(args.slice(j),calls);}
+// #2253 (review M1): the readings of nested npm exec and the like share their tails, so each tail is read once. Every
+// word list read below one command is a suffix of its words, so its length is the key. The reading is bounded in word
+// steps; past the bound the command is asked (CUT), not passed.
+const READ_LIMIT=1e6;
+const CUT='npm exec 等の入れ子（読み方が多く、読み切れない）';
+const reading=()=>({left:READ_LIMIT,ops:new Map(),runs:new Map(),calls:new Map()});
+const spend=(r,n)=>(r.left-=n)>=0;
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
- * they start (also through an outer npm exec and the like). cw: the command words. */
-export function execCalls(cw,depth=0){
- if(!cw.length||depth>=INNER_DEPTH)return [];
- return execArgs(base(cw[0]),cw.slice(1)).flatMap(args=>{
-  const end=args.indexOf('--'),opts=end<0?args:args.slice(0,end),code=[];
-  for(let i=0;i<opts.length;i++){
-   if((opts[i]==='-c'||opts[i]==='--call')&&opts[i+1]!==undefined)code.push(opts[++i]);
-   else if(/^--call=/.test(opts[i]))code.push(opts[i].slice(7));
+ * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above). */
+export function execCalls(cw,depth=0,r=reading()){
+ if(!cw.length||depth>=INNER_DEPTH||!RUNNER.includes(base(cw[0]))||!spend(r,cw.length))return [];
+ const n=base(cw[0]),rest=cw.slice(1);
+ const flag=runnerFlag(n),code=new Set();
+ for(const i of execIndexes(rest,flag)){
+  const key=`${depth}:${flag===BUN_FLAG}:${rest.length-i-1}`;
+  if(!r.calls.has(key)){
+   if(!spend(r,rest.length-i))break;
+   const args=rest.slice(i+1),end=args.indexOf('--'),opts=end<0?args:args.slice(0,end),found=new Set();
+   for(let k=0;k<opts.length;k++){
+    if((opts[k]==='-c'||opts[k]==='--call')&&opts[k+1]!==undefined)found.add(opts[++k]);
+    else if(/^--call=/.test(opts[k]))found.add(opts[k].slice(7));
+   }
+   for(const j of leadingPositionals(args,flag)){
+    if(!spend(r,args.length))break;
+    const calls=[],c=execCommand(args,j,calls);
+    for(const s of calls)found.add(s);
+    if(!c.length)continue;
+    const m=base(c[0]);
+    if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
+    if(m==='eval')found.add(c.slice(1).join(' '));
+    for(const s of execCalls(c,depth+1,r))found.add(s);
+   }
+   r.calls.set(key,[...found]);
   }
-  for(const c of execCommands(args)){
-   const n=base(c[0]);
-   if(SHELL.test(n))code.push(...shellCode(c));
-   if(n==='eval')code.push(c.slice(1).join(' '));
-   code.push(...execCalls(c,depth+1));
-  }
-  return code;
- });
+  for(const s of r.calls.get(key))code.add(s);
+ }
+ return [...code];
 }
 // Only a known enabled mode before -- exempts a change. A conflicting flag makes it uncertain.
 function dryRun(ws,valueOption){
@@ -125,26 +151,51 @@ function attachStdin(opts){
  return false;
 }
 
-// The command words after assignments, wrappers and keywords.
-export function commandWords(words){
+// The command words after assignments, wrappers and keywords. calls (optional): collects the strings of -c/--call of
+// npx, bunx and pnpx (#2253), which run as shell code; the words returned do not change.
+export function commandWords(words,calls){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
   const w=words[k];if(w===undefined)return [];
   if(!WRAPPERS.has(w))return words.slice(k);
-  const arg=OPTION_ARG[w];k++;
-  while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){if(words[k]==='--'){k++;break;}if(arg?.test(words[k]))k++;k++;}
+  const arg=OPTION_ARG[w],runs=calls&&['npx','bunx','pnpx'].includes(w);k++;
+  while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){
+   if(words[k]==='--'){k++;break;}
+   if(runs&&(words[k]==='-c'||words[k]==='--call')&&words[k+1]!==undefined)calls.push(words[k+1]);
+   else if(runs&&/^--call=/.test(words[k]))calls.push(words[k].slice(7));
+   if(arg?.test(words[k]))k++;k++;
+  }
   if(w==='timeout')k++;
  }
 }
 
-/** The listed operation of one command (its words after wrappers), or null. */
-export function externalOperation(cw){
+/** The listed operation of one command (its words after wrappers), or null. r: the reading (above execCalls); nested:
+ * a command that npm exec and the like run (only its reading counts toward the bound). */
+export function externalOperation(cw,r=reading(),nested=false){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
+ const flag=RUNNER.includes(n)?runnerFlag(n):undefined,lead=leadingPositionals(rest,flag);
+ if(nested&&!spend(r,cw.length*(lead.length+1)))return CUT;
  // npm exec / pnpm dlx / yarn dlx run a command. #2253: npm passes the words on both sides of -- to it, and an option
  // of exec may take the next word, so each possible start is read; one listed operation asks.
- for(const args of execArgs(n,rest)){for(const c of execCommands(args)){const op=externalOperation(c);if(op)return op;}}
+ if(flag)for(const i of lead){
+  if(!['exec','dlx','x'].includes(rest[i]))continue;
+  const key=`${flag===BUN_FLAG}:${rest.length-i-1}`;
+  if(!r.runs.has(key)){
+   if(!spend(r,rest.length-i))return CUT;
+   const args=rest.slice(i+1);let op=null;
+   for(const j of leadingPositionals(args,flag)){
+    if(!spend(r,args.length)){op=CUT;break;}
+    const c=execCommand(args,j);
+    if(!c.length)continue;
+    if(!r.ops.has(c.length))r.ops.set(c.length,externalOperation(c,r,true));
+    if((op=r.ops.get(c.length)))break;
+   }
+   r.runs.set(key,op);
+  }
+  if(r.runs.get(key))return r.runs.get(key);
+ }
  const pos=positionals(rest,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -210,7 +261,7 @@ export function externalOperation(cw){
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
  // #2253: an outer option may take the next word (npm --tag next publish, docker --config /x push, gh -R o/r release
  // create), so the verb is read in each reading of the leading options; one listed verb asks.
- const pairs=leadingPairs(rest,RUNNER.includes(n)?RUNNER_FLAG:undefined);
+ const pairs=leadingPairs(rest,flag);
  if(RUNNER.includes(n)){
   if(dryRun(rest))return null;
   for(const [v1,v2] of pairs){const v=n==='yarn'&&v1==='npm'?v2:v1;if(/^(?:publish|unpublish|deprecate)$/.test(v))return `${n} ${v}`;}
@@ -300,18 +351,20 @@ export function checkExternal(command,ctx,depth=0){
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  const cw=commandWords(words[0]==='do'?words.slice(1):words);
+  const calls=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls);
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of [...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?execCalls(cw):[])]){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  const r=reading(),codes=[...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?[...calls,...execCalls(cw,0,r)]:[])];
+  if(r.left<0)return CUT;
+  for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw);
+  const op=externalOperation(cw,r);
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
