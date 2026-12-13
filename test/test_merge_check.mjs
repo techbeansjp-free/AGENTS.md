@@ -818,18 +818,22 @@ test('questions: the table of a question\'s state and the re-check that follows 
   ownerOut:['asc-question r0-Q1 未確認 探した場所: 要求の文','対象外'],
   ownerIn:['asc-question r0-Q1 未確認 探した場所: 要求の文','対象内'],
  };
+ // 'pass', or the item that stops the merge: questions, or reviewEvidence when the asked re-check left a Medium.
+ const Q_='questions',E='reviewEvidence';
  const want={
-  unconfirmed:{none:false,notAsked:false,askedFixed:false,askedUnfixed:false},
-  parentOut:{none:false,notAsked:false,askedFixed:false,askedUnfixed:false},
-  parentIn:{none:false,notAsked:false,askedFixed:true,askedUnfixed:false},
-  ownerOut:{none:true,notAsked:true,askedFixed:true,askedUnfixed:false},
-  ownerIn:{none:false,notAsked:false,askedFixed:true,askedUnfixed:false},
+  unconfirmed:{none:Q_,notAsked:Q_,askedFixed:Q_,askedUnfixed:E},
+  parentOut:{none:Q_,notAsked:Q_,askedFixed:Q_,askedUnfixed:E},
+  parentIn:{none:Q_,notAsked:Q_,askedFixed:'pass',askedUnfixed:E},
+  ownerOut:{none:'pass',notAsked:'pass',askedFixed:'pass',askedUnfixed:E},
+  ownerIn:{none:Q_,notAsked:Q_,askedFixed:'pass',askedUnfixed:E},
  };
+ const outcome=result=>{const failed=result.items.filter(i=>!['pass','info','not-applicable'].includes(i.status)).map(i=>i.name);return result.passed?'pass':failed.includes(E)?E:failed.join(',');};
  const got={};
  for(const [state,[body,decision]] of Object.entries(held)){
   got[state]={};
   // The first review alone reviewed the PR HEAD, from the merge base.
-  for(const [after,chain] of Object.entries(later))got[state][after]=questions(body,chain(),w=>{w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(decision)withComments(comment(1,`asc-question-decision r0-Q1 ${decision}`))(w);}).result.passed;
+  for(const [after,chain] of Object.entries(later))got[state][after]=questions(body,chain(),w=>{w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};if(decision)withComments(comment(1,`asc-question-decision r0-Q1 ${decision}`))(w);}).result;
+  for(const after of Object.keys(later))got[state][after]=outcome(got[state][after]);
  }
  assert.deepEqual(got,want);
  // Two re-checks: the one asked about it leaves a Medium, so the next is asked again; one not asked again confirms nothing.

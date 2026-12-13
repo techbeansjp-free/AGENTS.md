@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,questionIds,partialDiff,QUESTION_ID} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,questionIds,partialDiff,QUESTION_ID,questionCountProblem} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -771,7 +771,11 @@ export function remediationNote(state,cli=ascCli()){
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
  const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
- if(!review||!verdict||(found===0&&!lowOnly&&!asked))return null;
+ if(!review||!verdict)return null;
+ // #2179: questions listed but not counted make this review unusable for --previous-review and merge-check
+ // (questionCountProblem): the line says so before any fix, instead of a re-check command that would be refused.
+ if(questionCountProblem(state.resultText,verdict))return `${REMEDIATION_NOTE_MARK}結果の## ASC questionsに挙げた質問が判定行のquestion=より多く、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。`;
+ if(found===0&&!lowOnly&&!asked)return null;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&partialDiff(state.diff);
  // #2179 C3 items 3 and 4: with questions the line gives their ids, the one check of the reach and the two records
@@ -814,7 +818,7 @@ export function remediationNote(state,cli=ascCli()){
  // kind left unfixed must reach the re-check (recheckSection), or it is judged unresolved. probe pre records reasons alone
  // without running a test, so the line names that call.
  let top=null;if(!root&&!review.round&&found){try{top=worktreeTop(state.targetDirectory);}catch{top='<worktreeのroot>';}}
- const reasons=top?`直さない同じ種類の箇所は、理由を「node ${q(cli)} probe pre ${q(top)} --review ${q(state.outputDir)} --not-applicable "$id:<箇所>" --reason <理由>」で記録する（再確認の依頼に入る）。`:'';
+ const reasons=top?`直さない同じ種類の箇所は、理由を「node ${q(cli)} probe pre ${q(top)} --review ${q(state.outputDir)} --not-applicable "<指摘ID>:<箇所>" --reason <理由>」で記録する（再確認の依頼に入る）。`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.

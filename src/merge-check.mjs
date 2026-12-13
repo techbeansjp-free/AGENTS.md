@@ -336,7 +336,7 @@ function checkQuestions(gh,repo,pr,base,prData,questions,paths,lastReview){
  const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
  if(unfixed.length){
   const dirs=lastReview?.dirs??[],ids=unfixed.map(id=>`--in-scope-question ${id}`).join(' ');
-  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${ghq(dir)}`).join(' ')} ${ids}`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
+  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${ghq(dir)}`).join(' ')} ${ids} (a re-check needs a commit after that review; with nothing left to commit, start again with a new first review)`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
   return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
  }
  const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length} 対象内 and re-checked, ${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
