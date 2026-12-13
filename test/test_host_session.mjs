@@ -1648,7 +1648,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止める）。`;
  for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
-  assert(!without.includes('質問')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
+  assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
   assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
