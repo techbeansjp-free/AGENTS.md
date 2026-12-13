@@ -41,13 +41,18 @@ export function storedDataWord(text){
  }
  return null;
 }
-/** Whether a path names a migration: every path the risk-check gate protects as one (`migrat` anywhere in it; the same
- * loose match, so the implementer gets the rules for what the reviewer will be asked about), and backfill or a
- * versioned-shape name as a part of a segment. The caller limits it to code. */
-export const storedDataPathName=p=>/migrat/i.test(ownPath(p))||segments(p).some(parts=>parts.some((w,i)=>storedPart(parts,i)));
+// A file named for the stored data itself (src/db.ts, src/userRepository.ts, lib/local_storage.py): the change that
+// forgets the migration never writes the word. Directories of these names are STORAGE_PATH already. Not store (a state
+// store holds nothing saved), model or schema (validation, API).
+const STORED_NAME=new Set(['db','database','databases','storage','persistence','persist','repository','repositories','dao']);
+/** Whether a path names a migration or stored data: every path the risk-check gate protects as a migration (`migrat`
+ * anywhere in it; the same loose match, so the implementer gets the rules for what the reviewer will be asked about),
+ * and backfill, a versioned-shape name or a name of the stored data as a part of a segment. The caller limits it to code. */
+export const storedDataPathName=p=>/migrat/i.test(ownPath(p))||segments(p).some(parts=>parts.some((w,i)=>storedPart(parts,i)||STORED_NAME.has(w)));
 // Money. CALC: words of a calculation of money, enough alone. NAMES: words of money that are also in code which
-// calculates nothing (a payment webhook, a price label), so in a text they count only next to arithmetic or rounding;
-// in a path they are enough. Not: amount, total, rate, cost, charge, quote, balance, percent, round (in most code).
+// calculates nothing (a payment webhook, a price label), so they count only in a text and next to arithmetic or
+// rounding; a path is read for CALC only (src/payments/webhook.ts and components/PriceTag.tsx give nothing by their
+// names). Not: amount, total, rate, cost, charge, quote, balance, percent, round (in most code).
 const CALC=new Set(['tax','taxes','taxed','taxable','vat','discount','discounts','discounted','subtotal','subtotals','surcharge','surcharges','payroll','salary','salaries','wage','wages','rebate','rebates','tariff','tariffs','proration','prorate','prorated']);
 const NAMES=new Set(['price','prices','priced','pricing','fee','fees','invoice','invoices','invoicing','billing','payment','payments','refund','refunds','refunded','coupon','coupons','commission','commissions','currency','currencies','money','monetary','royalty','royalties','payout','payouts','cents','yen']);
 const ARITHMETIC=/\b(?:round|floor|ceil|trunc|truncate|toFixed|quantize|setScale|BigDecimal|Decimal|divmod)\b|[\w)\]]\s*\*\s*[\w(]|[\w)\]]\s*\/\s*[\d(]|[\w)\]] \/ \w|%\s*\d/;
@@ -65,8 +70,8 @@ export function moneyWord(text){
  }
  return name&&arithmetic?name:null;
 }
-/** Whether a path names money (src/tax.mjs, app/services/payroll/overtime.rb, lib/pricing.py). The caller limits it to code. */
-export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)||NAMES.has(w)));
+/** Whether a path names a calculation of money (src/tax.mjs, app/services/payroll/overtime.rb, web/discount_rules.ts). The caller limits it to code. */
+export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)));
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';

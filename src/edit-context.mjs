@@ -311,7 +311,8 @@ function editBody(input){
   const strings=texts.filter(x=>typeof x==='string');
   if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
   const body=strings.join('\n');
-  return bash?body.replace(/(^|[\s'"`=(])\/(?![/*])[^\s'"`)]*/g,'$1'):body;
+  // An absolute path: a slash after a space, quote, = or ( and before a character of a name (`total / 3` is a division).
+  return bash?body.replace(/(^|[\s'"`=(])\/[\w.@~+-][^\s'"`)]*/g,'$1'):body;
  }catch{return null;}
 }
 // The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).

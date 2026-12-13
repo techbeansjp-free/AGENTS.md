@@ -62,8 +62,15 @@ test('paths: a migration or money name in a code path (tests too) gives its own 
  for(const p of ['src/migrate.mjs','lib/data_migration.py','scripts/migrate-users.ts','tools/backfill_orders.go','internal/store/schema_version.go','app/Services/ProfileMigrator.php'])
   assert.deepEqual(of(p),['precheck','storage','implementation'],p);
  assert.deepEqual(of('test/migrate.test.mjs'),['precheck','test','storage','implementation']);
- for(const p of ['src/tax.mjs','src/invoice.mjs','lib/pricing.py','app/services/payroll/overtime.rb','internal/billing/proration.go','src/ShippingFee.java','web/discount_rules.ts'])
+ // A file named for the stored data itself (the change that forgets the migration never writes the word).
+ for(const p of ['src/db.ts','src/database.py','src/storage.ts','src/persistence.mjs','src/userRepository.ts','lib/local_storage.py','internal/order_dao.go'])
+  assert.deepEqual(of(p),['precheck','storage','implementation'],p);
+ for(const p of ['src/tax.mjs','app/services/payroll/overtime.rb','internal/billing/proration.go','src/VatCalculator.java','web/discount_rules.ts','lib/salary.py'])
   assert.deepEqual(of(p),['precheck','money','implementation'],p);
+ // Decided misses by the name alone (pinned): names of money in code that often calculates nothing; the edit's text decides.
+ for(const p of ['src/invoice.mjs','src/payments/webhook.ts','lib/currency_format.py','lib/pricing.py','src/ShippingFee.java'])
+  assert.deepEqual(of(p),BASE,p);
+ assert.deepEqual(of('web/components/PriceTag.tsx'),['precheck','boundary','implementation']);
  assert.deepEqual(of('test/tax.test.mjs'),['precheck','test','money','implementation']);
  // A directory that held stored data before still gives both of its sections, and the new paragraph with them.
  assert.deepEqual(of('db/migrations/0002_rename.sql'),['precheck','storage','boundary','implementation']);
@@ -81,6 +88,8 @@ test('paths: a migration or money name in a code path (tests too) gives its own 
  assert(!startGuidance(['src/a.mjs']).sections.some(h=>h===STORAGE||h===MONEY));
 });
 
+// Of the gate's schema/migration/persistence category, the file names of migrations and of the stored data are covered;
+// model, schema and prisma names are covered only where STORAGE_PATH has them (decided: they name validation and API too).
 test('every code path the risk-check gate protects as a migration gets the stored-data rules while it is written (the gap of #2179)',()=>{
  const gate=PROTECTED.find(p=>p.pattern.test('src/migrate.mjs'));
  assert(gate,'risk-check protects src/migrate.mjs');
@@ -106,7 +115,7 @@ test('an edit gives the section by its path or by its own text, whole, once per 
   ['src/prefs.ts','req.onupgradeneeded = () => upgrade(req.result)'],['app/jobs/nightly.rb','ProfileMigrator.new(rows).run']])
   assert.deepEqual(ids(edit(file,text),opts),['precheck','storage','implementation'],file);
  for(const [file,text] of [['src/shipping.ts','const shippingFee = Math.ceil(weight * perKg);'],['app/hr/overtime.rb','(hours * wage * 1.25).floor'],['core/order.py','vat = (net * Decimal("0.2")).quantize(CENT)'],
-  ['src/quote.mjs','const tax = taxOf(sub);']])
+  ['src/quote.mjs','const tax = taxOf(sub);'],['src/invoice.mjs','const due = net - discountFor(net, code);'],['lib/pricing.py','price = round(base * factor, 2)']])
   assert.deepEqual(ids(edit(file,text),opts),['precheck','money','implementation'],file);
  // The text being replaced counts (old_string), and Write, MultiEdit and a Bash here-document are read the same way.
  assert(ids(edit('src/a.mjs','x',{old_string:'return Math.round(amount * TAX_RATE)'}),opts).includes('money'));
@@ -114,6 +123,8 @@ test('an edit gives the section by its path or by its own text, whole, once per 
  assert(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/a.mjs',edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:'const discount = 0;'}]}},opts).includes('money'));
  assert(ids(bash("cat > src/a.mjs <<'E'\nexport const schemaVersion = 2;\nE"),opts).includes('storage'));
  assert(ids(bash("sed -i '' 's/Math.round(sub \\* TAX_RATE)/taxOf(sub)/' src/a.mjs"),opts).includes('money'));
+ // A division in a here-document is not taken for an absolute path.
+ assert(ids(bash("cat > src/a.mjs <<'E'\nconst fee = total / 3;\nE"),opts).includes('money'));
  // Both in one edit.
  assert.deepEqual(ids(edit('src/a.mjs','if (d.schemaVersion < 2) d.tax = Math.floor(d.net * 0.1);'),opts),['precheck','storage','money','implementation']);
  // Neither: the same as before this change, byte for byte of the section list.
