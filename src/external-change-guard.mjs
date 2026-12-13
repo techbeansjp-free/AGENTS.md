@@ -609,13 +609,15 @@ export function externalOperation(cw,r=reading(),nested=false){
 
 // The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')',
 // start?, end?: the operator before and after it (#2186 review M3: a command in a pipeline or in the background runs
-// in a subshell, or in zsh the last of a pipeline in the shell, so where its cd leaves the shell is not known)}.
+// in a subshell, or in zsh the last of a pipeline in the shell, so where its cd leaves the shell is not known); a
+// scope has them too (re-check N1: the operator before a '(' and after a ')')}.
 export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
- const push=sep=>{if(cur.words.length||cur.redirs.length){cur.end=sep;out.push(cur);}cur={words:[],redirs:[],start:sep};};
+ const empty=()=>!cur.words.length&&!cur.redirs.length;
+ const push=sep=>{if(!empty()){cur.end=sep;out.push(cur);}else if(sep!==undefined&&out.at(-1)?.scope===')'&&out.at(-1).end===undefined)out.at(-1).end=sep;cur={words:[],redirs:[],start:sep};};
  for(let k=0;k<tokens.length;k++){
   const t=tokens[k];
-  if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
+  if(t.t==='op'&&(t.v==='('||t.v===')')){const start=empty()?cur.start:undefined;push();out.push(t.v==='('?{scope:t.v,start}:{scope:t.v});continue;}
   if(t.t==='op'&&SEP.has(t.v)){push(t.v);continue;}
   if(t.t==='redir'){
    const r={op:t.v};
@@ -641,7 +643,8 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
 function resetWhy(dir,cwd){
  if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
- const here=gitRoot(cwd),there=gitRoot(dir);
+ // re-check N1: the physical places (a symbolic link to another checkout is that checkout)
+ const here=gitRoot(physical(cwd)),there=gitRoot(physical(dir));
  if(!there)return null;
  if(!here||here.root!==there.root)return `git reset --hard を別の作業場所（${there.root}）で行う`;
  if(there.main&&hasWorktrees(there.root))return `git reset --hard を、worktreeを持つ本体のcheckout（${there.root}）で行う`;
@@ -658,31 +661,83 @@ export function innerCode(cmd,cw,depth=0){
  const inner=substitutionCode(cmd);
  const n=cw.length?base(cw[0]):'';
  if(SHELL.test(n))inner.push(...shellCode(cw,cmd.redirs));
- if(n==='eval')inner.push(cw.slice(1).join(' '));
+ // re-check N1: eval -- code (bash and zsh skip the --) is read without it too
+ if(n==='eval'){inner.push(cw.slice(1).join(' '));if(cw[1]==='--'&&cw.length>2)inner.push(cw.slice(2).join(' '));}
  return inner;
 }
 
-// #2186 (review M3): a word that may move the shell to another directory (a cd in the code of eval, a sourced script).
-const MOVES=/\b(?:cd|pushd|popd|source|eval)\b|(?:^|[\s;&|(])\.(?:\s|$)/;
-// The directory after a command that moves the shell, from dir: null when it is not known; undefined for a command that
-// does not move it. Not known: a cd to a word that expands or to ~, a relative cd from a directory not known or in a
-// loop (it moves again each round), pushd +N, -N and -n (the stack), popd, a sourced script, and eval of code that
-// expands or is not read (below the depth bound) and may move it; eval of code that was read ends where its code ended
-// (evals: the code of eval to that directory, from checkExternal).
-function moveDir(cw,n,tok,dir,inLoop,evals,bound){
- if(n==='cd'||n==='pushd'){
-  const args=cw.slice(1).map((v,i)=>tok(i+1));
-  if(n==='pushd'&&args.some(w=>/^[+-]/.test(w.v)&&w.v!=='--'))return null;
-  const a=args.find(w=>!w.v.startsWith('-'));
-  if(!a||a.expand||a.v.startsWith('~')||(dir===null||inLoop)&&!P.isAbsolute(a.v))return null;
-  return P.resolve(dir??'/',a.v);
+// #2186 (review M3, re-check N1): the directory that the commands run in is followed only where it is surely known, and
+// is not known (null: git reset --hard and a kept npm call ask) after anything else that may move the shell. Known: a
+// literal cd or pushd (below) or an eval of code that was read, that surely runs in the shell: at the start of a command
+// list (or after && while only && came before it), not in a compound command ({ }, if, loops, case, a function), not in a
+// pipeline or the background. Parentheses run a subshell: the directory inside is followed the same way, and comes back
+// after them. A move anywhere else, or by another command (env cd, $c, a function, source, popd, a trap), is not
+// followed: the directory after it is not known, also when it does not run.
+// A word or text that may move the shell (a mover, a function definition, a trap or alias, a word that expands).
+const MOVERS=new Set(['cd','pushd','popd','source','eval']);
+const MOVES=/\b(?:cd|pushd|popd|source|eval|function|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
+const FN_MOVES=/\b(?:cd|pushd|popd|source|eval|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
+const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
+const CLOSERS=new Set(Object.values(OPENERS));
+// A list starts after these (an operator not &&, || or a pipe; '&' ends a list run in the background).
+const LIST_START=k=>k===undefined||k===';'||k==='\n'||k==='&'||k===';;';
+const PIPE=k=>k==='|'||k==='|&';
+// The physical path of d (of its deepest existing part; git and pwd -P see that one).
+function physical(d){
+ for(let p=d,rest='';;){
+  try{return P.join(fs.realpathSync(p),rest);}catch{/* not there */}
+  if(p==='/')return d;
+  rest=P.join(P.basename(p),rest);p=P.dirname(p);
  }
- if(n==='popd'||n==='source'||n==='.')return null;
- if(n!=='eval')return undefined;
- const code=cw.slice(1).join(' ');
- if(!evals.has(code))return null;
- if(evals.get(code)!==undefined)return evals.get(code);
- return holds(MOVES,code,bound)?null:undefined;
+}
+// The directory a literal cd or pushd at words[k] moves to from run (null: not known): one operand (options -L, -P,
+// --), not expanding, not a glob or braces, not ~, - or +N; relative only from a known directory (and not through CDPATH
+// set in the command); an existing directory (else cd fails and the shell stays). Logical, like cd -L (bash, zsh);
+// cd -P with .. is not followed.
+function cdTarget(cmd,words,k,run,cdpath){
+ let i=k+1,phys=false;
+ for(;i<words.length&&words[i].startsWith('-')&&words[i]!=='-';i++){
+  if(words[i]==='--'){i++;break;}
+  if(words[i]==='-P')phys=true;else if(words[i]!=='-L')return null;
+ }
+ const ops=cmd.words.slice(i);
+ if(ops.length!==1)return null;
+ const a=ops[0],v=a.v;
+ if(a.expand||a.globs?.length||!v||/^[~+-]|[*?[\]{}]/.test(v))return null;
+ const rel=!P.isAbsolute(v);
+ if(rel&&(run===null||cdpath&&!/^\.\.?(?:\/|$)/.test(v)))return null;
+ if(phys&&/(?:^|\/)\.\.(?:\/|$)/.test(v))return null;
+ const t=P.resolve(run??'/',v);
+ try{if(!fs.statSync(t).isDirectory())return null;}catch{return null;}
+ return t;
+}
+// How a command moves the shell: undefined (it does not), null (it may, to a place not known) or the directory it moves
+// to for sure when it runs (a known form). words: its words after the reserved words; evals: the code of eval read, to
+// {dir, moved}.
+function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
+ // builtin cd is the shell's cd in bash and zsh; command cd is not in zsh (it runs a cd program)
+ const k=words[0]==='builtin'?1:0,n=words[k];
+ const tok=i=>cmd.words[off+i];
+ if(n==='cd'||n==='pushd'){
+  if(words.some((v,i)=>i!==k&&MOVERS.has(v)))return null;
+  return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
+ }
+ if(n==='eval'&&words.length>k+1){
+  // eval -- code (bash and zsh skip --) and eval -x (bash refuses it, zsh runs it as code): not followed
+  if(words[k+1].startsWith('-')||words.slice(k+1).some((v,i)=>tok(k+1+i)?.expand))return null;
+  const code=words.slice(k+1).join(' ');
+  if(!evals.has(code))return null;
+  const e=evals.get(code);
+  if(e===undefined)return holds(MOVES,code,bound)?null:undefined;
+  return e.moved?e.dir:undefined;
+ }
+ // a trap or alias with code that may move runs it later: nothing after it is known
+ if(views.some(v=>v.n==='trap'||v.n==='alias')&&holds(MOVES,words.slice(1).join(' '),bound)){bound.lost=true;return null;}
+ if(words.some(v=>MOVERS.has(v))||views.some(v=>v.n==='.'||MOVERS.has(v.n)))return null;
+ // a command name that expands may be cd
+ const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v)),m=words[j]==='builtin'||words[j]==='command'?j+1:j;
+ for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return null;
+ return undefined;
 }
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
 function chdirTo(dir,dirs){
@@ -722,21 +777,75 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // Review M2: the code read below the Bash command (and the npm_config_call values) is paid for by its characters.
  if(depth===0)bound.text??=TEXT_TIMES*command.length+TEXT_BASE;
  else if(!spendText(bound,command.length))return CUT;
- let dir=ctx.dir===undefined?ctx.cwd:ctx.dir,loop=0;const scopes=[];
- if(ctx.out)ctx.out.dir=dir;
+ const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
+ if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;}
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
- for(const cmd of commands(lex(command))){
-  if(cmd.scope==='('){scopes.push(dir);continue;}
-  if(cmd.scope===')'){if(scopes.length)dir=scopes.pop();continue;}
+ // Re-check N1: the command list being read (S): dir, where its next command runs on the path where all before it ran
+ // and succeeded; after, where the shell is after the list; moved, a move in the list; or, a || in it; prev, where the
+ // last command ran (a pipeline runs its parts there). frames: the compound commands and parentheses around it, each
+ // with the list outside it (saved) and where it runs (run). A move in a compound command makes the list outside not
+ // known; parentheses give back the list outside them. bound.lost (a function or a trap may move later): never known.
+ const fresh=d=>({dir:d,after:d,moved:false,or:false,prev:d});
+ let S=fresh(start),anyMove=false;const frames=[];
+ const lost=()=>bound.lost===true;
+ const connect=k=>{
+  let run;
+  if(LIST_START(k)){if(k==='&'&&S.moved)S.after=null;S.dir=S.after;S.moved=false;S.or=false;run=S.dir;}
+  else if(k==='&&')run=S.or&&S.moved?null:S.dir;
+  else if(k==='||'){S.or=true;run=S.moved?null:S.dir;}
+  else run=S.dir===null?null:S.prev;
+  if(lost())run=null;
+  S.prev=run;return run;
+ };
+ const moved=()=>{S.moved=true;anyMove=true;const f=frames.at(-1);if(f&&f.kind!=='(')f.moved=true;};
+ const unknown=()=>{moved();S.dir=S.after=null;};
+ // a function (name ( ) …, function name) runs its body when it is called: with a word that may move anywhere in the
+ // Bash command, nothing after the definition is known
+ const defined=()=>{bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
+ const list=commands(lex(command));
+ for(let ci=0;ci<list.length;ci++){
+  const cmd=list[ci];
+  if(cmd.scope==='('){
+   // a function definition (name ( ) …): what it runs later is not followed
+   if(list[ci+1]?.scope===')'){defined();ci++;continue;}
+   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run});S=fresh(run);continue;
+  }
+  if(cmd.scope===')'){
+   const f=frames.at(-1);
+   // a ) in case is the end of a pattern
+   if(f?.kind==='('){frames.pop();S=f.saved;S.prev=f.run;}
+   else if(f?.kind!=='case')unknown();
+   continue;
+  }
   const words=cmd.words.map(word);
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  // Review M3: a command of a pipeline or in the background runs in a subshell (the last of a pipeline in the shell in
-  // zsh), so where a move in it leaves the next command is not known
-  const sub=cmd.start==='|'||cmd.start==='|&'||cmd.end==='|'||cmd.end==='|&'||cmd.end==='&';
+  // the reserved words at its start open and close compound commands; the rest (from off) is the command
+  let run=connect(cmd.start),off=0,neg=false;
+  for(;off<words.length;off++){
+   const v=words[off];
+   if(CLOSERS.has(v)){
+    const f=frames.at(-1);
+    if(!f||OPENERS[f.kind]!==v){unknown();continue;}
+    frames.pop();S=f.saved;S.prev=run=f.run;
+    if(f.moved||lost())unknown();
+    continue;
+   }
+   if(Object.hasOwn(OPENERS,v)){
+    frames.push({kind:v,saved:S,run,moved:false});S=fresh(run);
+    // the words of for, select and case are not commands
+    if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
+    continue;
+   }
+   if(v==='function'){defined();off++;continue;}
+   if(v==='!')neg=true;
+   else if(v!=='then'&&v!=='else'&&v!=='elif'&&v!=='do')break;
+  }
+  if(lost())run=null;
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
   const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
   if(rds.cut){bound.left=-1;return CUT;}
@@ -748,7 +857,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // npm exec and the like run where they run it (execDir).
   const codeDirs=new Map(),put=(c,d)=>codeDirs.set(c,codeDirs.has(c)&&codeDirs.get(c)!==d?null:d);
   const subsCode=substitutionCode(cmd);
-  for(const c of subsCode)put(c,dir);
+  for(const c of subsCode)put(c,run);
   const views=[];
   for(const rd of rds){
    const cw=rd.cw;
@@ -756,7 +865,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(rd!==rds[0]&&!spend(r,cost(cw)))return CUT;
    const n=cw.length?base(cw[0]):'';
    // B: the directory this command runs in (env -C, sudo -D; review M3: sudo -i runs it in the home, not known).
-   const at=chdirTo(dir,rd.dirs);
+   const at=chdirTo(run,rd.dirs);
    // CodeRabbit (Major): npm or npx runs here, read from the words after quote removal (n'p'x, "npx", np\x, $'npx',
    // /usr/bin/npx) and from npx as a wrapper (RUNS_AS: npx … is npm exec …; review M2: also after another runner, bunx
    // npx). #2186 (B, CodeRabbit): the directory where it runs a call is kept, so a call set before a cd is read where
@@ -801,7 +910,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){
    const out=evals.has(code)?{}:undefined;
    const d=checkExternal(code,{cwd:ctx.cwd,dir:d0,out},depth+1,bound);if(d)return d;
-   if(out)evals.set(code,out.dir);
+   if(out)evals.set(code,{dir:out.dir,moved:out.moved});
   }
   else{
    if([...codes].some(c=>holds(HINT,c,bound)))r.deep=true;
@@ -815,12 +924,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    for(const s of runs)op||=externalOperation(s,r,true);
    return op||DEEP;
   }
-  // #2186 (review M3): the directory after this command in each reading; readings that differ make it not known.
-  const after=new Set();
   for(const {cw,n,at,tok} of views){
-   const moved=moveDir(cw,n,tok,dir,inLoop,evals,bound);
-   after.add(moved===undefined?dir:moved);
-   if(moved!==undefined)continue;
    let op=externalOperation(cw,r);
    // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
    for(const s of runs)op||=externalOperation(s,r,true);
@@ -839,10 +943,22 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
   }
-  const moved=after.size===1?[...after][0]:null;
-  dir=sub&&moved!==dir?null:moved;
+  // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
+  // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
+  const mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath):undefined;
+  if(mv!==undefined){
+   const top=!frames.length||frames.at(-1).kind==='(';
+   const sure=mv!==null&&top&&!neg&&!lost()&&!PIPE(cmd.start)&&!PIPE(cmd.end)&&cmd.end!=='&'&&(LIST_START(cmd.start)||cmd.start==='&&'&&!S.or);
+   moved();
+   if(!sure)S.dir=S.after=null;
+   else if(LIST_START(cmd.start))S.dir=S.after=mv;
+   else{S.dir=mv;S.after=null;}
+  }
  }
- if(ctx.out)ctx.out.dir=dir;
+ if(ctx.out){
+  if(list.at(-1)?.end==='&'&&S.moved)S.after=null;
+  ctx.out.dir=frames.length||lost()?null:S.after;ctx.out.moved=anyMove||lost();
+ }
  // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
  // npm or npx runs in it (code with npm or npx is read; below the depth bound it may run anywhere). B (CodeRabbit): each
  // value is read in each directory where npm runs a call (bound.npmDirs; null: not known), not where it was set.
