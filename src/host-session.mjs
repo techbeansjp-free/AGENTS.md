@@ -687,6 +687,14 @@ export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記
 // The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
 // re-check loop): there is no status.json, and the error after it is the whole diagnosis.
 export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは、初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
+// #2179 (CodeRabbit on #2299): an error after status.json was first written (its last save failing on a full disk, closing
+// the Host connection, printing the output) also reaches the CLI's handler. The Host may have run and a result may be
+// on disk, so this note asserts neither and sends the parent to the files. startedError marks such an error.
+// The next step follows the recorded status: a --complete whose first save failed may leave `prepared` (result.txt is
+// written only after that save), and the same --complete then finishes it; a save that emptied the file leaves it
+// unreadable, which is the last case (prepare anew).
+export const startedError=(error,outputDir)=>Object.assign(error instanceof Error?error:Error(String(error)),{hostSessionOutputDir:outputDir});
+export const stoppedAfterStartNote=outputDir=>`ASC: host-sessionは出力先 ${JSON.stringify(outputDir)} のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。次の行の診断（容量不足等）を直してから、そのstatus.jsonのstatusで決める：completedならその結果を使う。preparedなら同じ--completeをやり直す（用意で止まったなら、そのrequestでsubagentを起動してから）。それ以外（running・読めない等）は未完了なので、新しい--output-dirで起動し直す。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。`;
 // Independent review of #2179 (M1): the route section also held route 2's limits and the record a PR needs after it, and
 // nothing replaced them when the launch hook stopped giving it. They come at the moments they are used, read from
 // review.md (one source): the limits with a failure that moves the parent to route 2 (the action holds ROUTE2) and with
@@ -813,7 +821,8 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
  const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
  if(state.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.outputDir!==outputDir)throw Error('Only a prepared claude-subagent output directory can be completed');
  const save=()=>fs.writeFileSync(statusFile,JSON.stringify(state,null,2)+'\n',{mode:0o600});
- state.status='running';state.agentId=agentId;save();
+ state.status='running';state.agentId=agentId;
+ try{save();
  try{
   const files=findSubagentRecord(agentId,configDirectory);
   if(!files.length&&subagentTranscriptNotSaved(agentId,configDirectory))throw Error(`Subagent transcript is missing for a finished agent ${agentId} (only its meta.json under ${path.join(configDirectory,'projects')}): likely the parent session does not save session records, or the transcript was moved or deleted`);
@@ -837,6 +846,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
+ }catch(error){throw startedError(error,outputDir);}
  return state;
 }
 
@@ -1095,7 +1105,9 @@ export async function runHostSession(options){
  if(modelChoice)state.modelChoice=modelChoice;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
- try{
+ // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after
+ // status.json was written and maybe after the launch: startedError marks it for the CLI.
+ try{try{
   if(subagent){
    // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
@@ -1185,5 +1197,6 @@ export async function runHostSession(options){
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
+ }catch(error){throw startedError(error,outputDir);}
  return state;
 }
