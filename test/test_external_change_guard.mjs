@@ -9,6 +9,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
@@ -177,5 +178,116 @@ test('#2277: observe commands and attach stdin in option groups',()=>{
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['oc observe pods','oc observe pods --','oc observe pods --namespace ns','kubectl attach -qt pod','kubectl attach -qi=false pod',
   'kubectl attach -csidecar pod','kubectl attach -c sidecar pod','kubectl attach pod -- -iq'])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2253: read the command of npm exec and pnpm dlx, and the verb, after options and their values',()=>{
+ const ask=[
+  // an option value joined by '=' or separated by a space, before exec/dlx or after it
+  'npm exec --registry=http://localhost:4873 -- aws s3 rm s3://prod/k','pnpm dlx --registry=http://localhost:4873 wrangler deploy',
+  'npm exec --registry http://localhost:4873 -- aws s3 rm s3://prod/k','npm exec -p @aws/cli -- aws s3 rm s3://prod/k',
+  'pnpm dlx --package wrangler wrangler deploy','npm --registry http://localhost:4873 exec -- terraform apply',
+  // -- after the operation (npm passes the words on both sides of -- to the command; the previous PR missed this form)
+  'npm exec wrangler deploy -- --env production','npm exec aws s3 rm s3://prod/k -- --recursive','pnpm dlx wrangler deploy -- --env prod',
+  // the shell code of -c and --call
+  "npm exec -c 'aws s3 rm s3://prod/k'","npm exec --call 'terraform apply'","npm exec --call='terraform apply'",
+  "npm exec -- npm exec -c 'terraform apply'","npm exec -- sh -c 'terraform apply'","pnpm dlx --package p bash -c 'kubectl delete ns x'",
+  // publish after outer options and their values
+  'pnpm --filter @o/pkg publish','npm --tag next publish','npm --registry https://registry.npmjs.org publish',
+  // a value-taking global option before the verb (addendum 1)
+  'docker --config /x push ghcr.io/o/a','docker --log-level debug push ghcr.io/o/a','docker -H tcp://h:2375 image push i',
+  'gh -R o/r release create v1','gh release -R o/r create v1',
+  // the words after -- are not a dry run (addendum 2)
+  'kubectl run p --image=x -- app --dry-run=client',
+ ];
+ for(const c of ask){const d=decide(c);assert.equal(d?.decision,'ask',c);assert.notEqual(d?.decision,'deny',c);}
+ for(const c of ['npm exec --registry http://localhost:4873 -- eslint .','pnpm dlx create-vite app','npm --registry http://localhost:4873 install',
+  'npm exec --registry http://localhost:4873 -- terraform plan','npm exec -p @aws/cli -- aws s3 ls s3://prod','npm exec -c eslint',
+  'npm run publish','npm install publish','npm --tag next publish --dry-run','pnpm --filter @o/pkg run build',
+  // an option known to take no value does not take the next word
+  'pnpm -r run publish','npm --silent run publish','npm exec --yes echo terraform apply',"npm exec -- sh -c 'terraform plan'",
+  'docker --config /x pull i','docker --log-level debug build -t push .','gh -R o/r release view v1','gh --repo o/r release list'])
+  assert.equal(decide(c),null,c);
+});
+
+// The decision of each command in a child process that is killed after limitMs: [decision or null, ms] per command.
+function decideTimed(commands,limitMs){
+ const src=new URL('../src/external-change-guard.mjs',import.meta.url).href;
+ // The commands go through stdin: one argument is limited to 128 KiB on Linux (E2BIG), whatever the total.
+ const code=`import {readFileSync} from 'node:fs';import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of JSON.parse(readFileSync(0,'utf8'))){const t=Date.now();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});out.push([r?.decision??null,Date.now()-t]);}console.log(JSON.stringify(out));`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:limitMs,input:JSON.stringify(commands)});
+ assert.equal(r.error,undefined,`not decided within ${limitMs}ms`);
+ assert.equal(r.status,0,r.stderr);
+ return JSON.parse(r.stdout);
+}
+
+test('#2253 (review M1): many readings of npm exec are decided in bounded time, and a cut-off asks',()=>{
+ const unit='--o exec --o npm --o exec --o npm';
+ const tail='; aws s3 rm s3://prod/k --recursive';
+ const cases=[['npm',...Array(15).fill(unit)].join(' ')+tail,
+  "npm exec -c 'true' "+Array(15).fill('npm --o exec --o').join(' ')+tail,
+  // nested runners whose readings are not all read before the limit: asked, not passed
+  ['npm',...Array(300).fill(unit)].join(' ')+' eslint push',
+  // all the readings are read: nothing listed
+  ['npm',...Array(15).fill(unit)].join(' ')+' eslint push'];
+ const got=decideTimed(cases,8000);
+ assert.deepEqual(got.map(([d])=>d),['ask','ask','ask',null]);
+ for(const [,ms] of got)assert.ok(ms<2000,`${ms}ms`);
+});
+
+test('#2253 (review M2): the string of npx -c and --call (also bunx, pnpx) is read like npm exec -c',()=>{
+ for(const c of ["npx -c 'terraform apply'","npx --call 'terraform apply'","npx --call='aws s3 rm s3://prod/k'","npx -y --call='terraform apply'",
+  "bunx -c 'terraform apply'","pnpx --call 'kubectl delete ns x'","sudo npx -c 'terraform apply'","npm exec -- npx -c 'terraform apply'",
+  'npx -c terraform apply','npx --call terraform apply',"npm exec --call 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['npx -c eslint',"npx -c 'terraform plan'","npx --call='eslint .' push"])assert.equal(decide(c),null,c);
+});
+
+test('#2253 (review 2 M1): the command that npx, pnpx and bunx run is read like that of npm exec, after an option value',()=>{
+ for(const c of ['npx --registry http://localhost:4873 -- aws s3 rm s3://prod/k','pnpx --registry http://x wrangler deploy',
+  'npx --prefix ./p terraform apply','npx --cache /tmp/c aws s3 rm s3://prod/k','bunx --cwd ./p wrangler deploy',
+  'sudo npx --registry http://x terraform apply','npm exec -- npx --registry http://x terraform apply',
+  "npx --registry http://x sh -c 'terraform apply'",
+  // already asked: kept
+  'npx --registry=http://localhost:4873 -- aws s3 rm s3://prod/k',"npx -c 'terraform apply'",'npx wrangler deploy'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['npx --registry http://localhost:4873 -- eslint .','npx --registry http://x wrangler whoami','npx eslint .',
+  'pnpx --registry http://x create-vite app','bunx --cwd ./p eslint .'])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2253 (review 2): a word after -- that starts with - and an operation after it are read as main read them',()=>{
+ for(const c of ['npm -- --x publish','yarn npm -- --x publish','docker -- --x push i','gh -- --x release create v1','npm -- -- --x publish'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+
+test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-off asks',()=>{
+ const rep=(s,n)=>Array(n).fill(s).join(' ');
+ const unit='--o exec --o npm --o exec --o npm',near=['npm',...Array(19).fill(unit)].join(' ')+' eslint push';
+ const cases=['tar -cf a.tar '+rep('--exclude x',20000)+'; npm publish',
+  // a runner's own long options: a verdict or a cut-off, both asked
+  'npm '+rep('--x y',5000)+' publish','yarn '+rep('--x npm',20000)+' publish','docker '+rep('--x image',20000)+' push',
+  'gh '+rep('--x release',20000)+' create','npx '+rep('--x y',20000)+' aws s3 rm s3://prod/k',
+  // the second words of the outermost command are not all read before the bound: asked, not passed
+  'gh '+rep('--x release',20000)+' view','docker '+rep('--x image',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
+  // many commands that each read up to near the bound share one bound
+  Array(40).fill(near).join('; ')+'; echo push'];
+ // One child process per command: all of them in one argument list would pass the system's limit.
+ for(const c of cases){
+  // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
+  const [[d,ms]]=decideTimed([c],10000);
+  assert.equal(d,'ask',c.slice(0,40));
+  assert.ok(ms<5000,`${ms}ms: ${c.slice(0,40)}`);
+ }
+});
+
+test('#2253 (review L1, L2): options known to take no value differ by runner; a Boolean may take true or false',()=>{
+ for(const c of ['bun -r ./setup.ts publish','bun --preload ./setup.ts publish','npm --foreground-scripts false publish',
+  'npm --legacy-peer-deps true publish','npm --yes true publish','npm --tag next publish',
+  // main read the word after a run of -- and after a lone - too
+  'npm -- -- publish','pnpm --silent -- -- publish','npm - publish','docker - push i','gh - release create v1','npm exec - terraform apply'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['pnpm -r run publish','npm --verbose run publish','npm --foreground-scripts run publish','npm --legacy-peer-deps run publish',
+  'npm --legacy-peer-deps false run publish'])
   assert.equal(decide(c),null,c);
 });
