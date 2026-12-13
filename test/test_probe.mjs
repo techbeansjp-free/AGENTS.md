@@ -541,6 +541,49 @@ test('CLI: --where follows a --test, --not-applicable needs --reason, and pre ta
  assert.equal(r.status,0,r.stderr);
  assert.deepEqual(JSON.parse(r.stdout).notApplicable.map(n=>[n.finding,n.where]),[['M1','lib.mjs:3']]);
 });
+test('CLI: an empty or blank reason, an empty, blank or multi-line place and an over-long text are refused',t=>{
+ const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t);
+ const run=(...args)=>spawnSync(process.execPath,[bin,'probe','pre',dir,'--review',review,...args],{encoding:'utf8'});
+ const pair=where=>['--finding','M1','--test','test/none.test.mjs::x','--where',where];
+ const reason=text=>['--not-applicable','M1:lib.mjs:3','--reason',text];
+ // Refused by the text check itself (not by the catalogue's places), so the message is the check's.
+ const passed=[];
+ for(const bad of [reason(''),reason('   '),reason('x'.repeat(1001)),pair(''),pair(' '),pair('lib.mjs:2\nx'),pair('x'.repeat(301)),['--not-applicable','M1: ','--reason','r'],['--not-applicable','M1:lib.mjs:2\nx','--reason','r']]){
+  const r=run(...bad);
+  if(r.status!==1||!/(where|reason) must be a non-empty string of at most (300|1000) characters/.test(r.stderr))passed.push(`${JSON.stringify(bad).slice(0,80)}: exit ${r.status} ${r.stderr.trim().slice(0,120)}`);
+ }
+ assert.deepEqual(passed,[]);
+ for(const good of [reason('outside the request'),reason('x'.repeat(1000)),pair('lib.mjs:2')]){
+  const r=run(...good);assert.equal(r.status,0,`${JSON.stringify(good)}: ${r.stderr}`);
+ }
+});
+// The round of a record: a call with reasons only runs no test, so it may come after the fix in every kind of output.
+test('reasons alone after the fix are recorded with --review or --output-dir; a test pre at another HEAD is still refused',async t=>{
+ const {dir,out}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ const review=sameKindReview(t),bare=tempDir('asc-probe-bare-');t.after(()=>fs.rmSync(bare,{recursive:true,force:true}));
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ for(const o of [{review},{review:bare},{output:out}])assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],o)).findings[0].status,'pre-recorded');
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f');
+ const reason=[{finding:'M1',where:'lib.mjs:3',reason:'h is not in the request'}];
+ for(const o of [{review},{review:bare},{output:out}]){
+  const r=await probePre(dir,[],{...o,notApplicable:reason});
+  assert.deepEqual(r.notApplicable,[{finding:'M1',where:'lib.mjs:3'}],JSON.stringify(o));
+ }
+ // The reason recorded at the fixed HEAD does not stop pre again at the unfixed HEAD (after a post that said so).
+ const fixed=git(dir,'rev-parse','HEAD').trim(),edited=fs.readFileSync(path.join(dir,'test/f.test.mjs'),'utf8');
+ git(dir,'checkout','-q','-b','redo','HEAD~1');write(dir,'test/f.test.mjs',edited);
+ for(const o of [{review:bare},{output:out}])assert.equal((await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],o)).findings[0].status,'pre-recorded',JSON.stringify(o));
+ fs.rmSync(path.join(dir,'test/f.test.mjs'));git(dir,'merge','-q','--ff-only',fixed);
+ // A test pre after the fix (another HEAD) is still another round without --review's result.
+ write(dir,'test/g.test.mjs',SAME_HEAD+nodeTest('g is 1','assert.equal(g(),1);'));
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/g.test.mjs::g is 1',where:'lib.mjs:2'}],{output:out}),/M1 already recorded .* by another round/);
+ await assert.rejects(probePre(dir,[{finding:'M1',test:'test/g.test.mjs::g is 1',where:'lib.mjs:2'}],{output:out,notApplicable:reason}),/M1 already recorded .* by another round/);
+ // With --review's result, the round is the result: a reason for another result's M1 is refused.
+ fs.appendFileSync(path.join(review,'result.txt'),'another round\n');
+ await assert.rejects(probePre(dir,[],{review,notApplicable:reason}),/M1 already recorded .* by another round/);
+});
 
 test('CLI: --timeout-ms above the timer limit is refused',()=>{
  const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));

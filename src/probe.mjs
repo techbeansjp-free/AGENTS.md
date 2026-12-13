@@ -416,18 +416,21 @@ export async function probePre(worktree,pairs,{review,output,timeoutMs,notApplic
  const data=readClosures(file)??{schema:SCHEMA,shadow:true,note:NOTE,review:null,entries:[]};
  // pre runs at the unfixed code: only the new tests (of this call and of the records not yet committed) may differ from
  // HEAD. An untracked module or conftest.py could change the result too, so untracked files count (ignored ones do not).
- // A call with reasons only runs no test, so it may come after the fix.
+ // A call with reasons only runs no test, so it may come after the fix (with --review or --output-dir).
  const files=new Set([...tests.map(t=>t.test.file),...data.entries.filter(e=>e.pre&&!e.post).map(e=>e.test.file)]),before=porcelain(worktree);
  const others=tests.length?changedPaths(before).filter(c=>!files.has(c.path)).map(c=>c.path):[];
  if(others.length)throw Error(`probe pre runs at the unfixed HEAD: only the new tests may be uncommitted or untracked. Commit, undo or move away first: ${others.slice(0,10).join(', ')}`);
  // Ids repeat across review rounds, so a record is replaced only by its own round, and never once closed. The round is the
  // review result (findingKey) when --review names one, else the HEAD of the earlier pre: pre again after a post that said
  // "run pre again" works at that HEAD (or with the same --review); another round's record is kept and the call stops.
+ // The HEAD tells no round for reasons (they may come after the fix), so a call with reasons only and a reason record
+ // are told apart by findingKey alone. Without it no sameKind is recorded, so a reason there changes no verdict.
  // A finding has one record per place (where; null for the main test): a closed place is kept, another place is added.
  const key=catalog?.resultSha256?`${catalog.resultSha256}:`:null,round=e=>e.head??e.pre?.head??null;
- const otherRound=e=>key&&e.findingKey?e.findingKey!==`${key}${e.finding}`:round(e)!==head;
+ const otherKey=e=>Boolean(key&&e.findingKey)&&e.findingKey!==`${key}${e.finding}`;
+ const otherRound=e=>key&&e.findingKey?otherKey(e):tests.length>0&&round(e)!==head;
  data.notApplicable??=[];
- const clash=[...tests,...excluded].flatMap(t=>[...data.entries,...data.notApplicable].filter(e=>e.finding===t.finding&&((e.closedBy&&whereOf(e)===t.where&&!t.reason)||otherRound(e))));
+ const clash=[...tests,...excluded].flatMap(t=>[...data.entries.filter(e=>e.finding===t.finding&&((e.closedBy&&whereOf(e)===t.where&&!t.reason)||otherRound(e))),...data.notApplicable.filter(e=>e.finding===t.finding&&otherKey(e))]);
  if(clash.length)throw Error(`${[...new Set(clash.map(e=>e.finding))].join(', ')} already recorded in ${file} by another round${clash[0].closedBy?' and closed':''} (pre at ${round(clash[0])?.slice(0,12)??'-'}): use --review <this round's output> or a new --output-dir for each round`);
  if(catalog)data.review={dir:catalog.dir,statusSha256:catalog.statusSha256,resultSha256:catalog.resultSha256,findingsCatalog:catalog.catalog};
  if(catalog?.catalog==='ok')data.sameKind=catalog.sameKind;
