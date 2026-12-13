@@ -242,6 +242,43 @@ test('#2253 (review M2): the string of npx -c and --call (also bunx, pnpx) is re
  for(const c of ['npx -c eslint',"npx -c 'terraform plan'","npx --call='eslint .' push"])assert.equal(decide(c),null,c);
 });
 
+test('#2253 (review 2 M1): the command that npx, pnpx and bunx run is read like that of npm exec, after an option value',()=>{
+ for(const c of ['npx --registry http://localhost:4873 -- aws s3 rm s3://prod/k','pnpx --registry http://x wrangler deploy',
+  'npx --prefix ./p terraform apply','npx --cache /tmp/c aws s3 rm s3://prod/k','bunx --cwd ./p wrangler deploy',
+  'sudo npx --registry http://x terraform apply','npm exec -- npx --registry http://x terraform apply',
+  "npx --registry http://x sh -c 'terraform apply'",
+  // already asked: kept
+  'npx --registry=http://localhost:4873 -- aws s3 rm s3://prod/k',"npx -c 'terraform apply'",'npx wrangler deploy'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['npx --registry http://localhost:4873 -- eslint .','npx --registry http://x wrangler whoami','npx eslint .',
+  'pnpx --registry http://x create-vite app','bunx --cwd ./p eslint .'])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2253 (review 2): a word after -- that starts with - and an operation after it are read as main read them',()=>{
+ for(const c of ['npm -- --x publish','yarn npm -- --x publish','docker -- --x push i','gh -- --x release create v1','npm -- -- --x publish'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+
+test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-off asks',()=>{
+ const rep=(s,n)=>Array(n).fill(s).join(' ');
+ const unit='--o exec --o npm --o exec --o npm',near=['npm',...Array(19).fill(unit)].join(' ')+' eslint push';
+ const cases=['tar -cf a.tar '+rep('--exclude x',20000)+'; npm publish',
+  // a runner's own long options: a verdict or a cut-off, both asked
+  'npm '+rep('--x y',5000)+' publish','yarn '+rep('--x npm',20000)+' publish','docker '+rep('--x image',20000)+' push',
+  'gh '+rep('--x release',20000)+' create','npx '+rep('--x y',20000)+' aws s3 rm s3://prod/k',
+  // the second words of the outermost command are not all read before the bound: asked, not passed
+  'gh '+rep('--x release',20000)+' view','docker '+rep('--x image',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
+  // many commands that each read up to near the bound share one bound
+  Array(40).fill(near).join('; ')+'; echo push'];
+ // One child process per command: all of them in one argument list would pass the system's limit.
+ for(const c of cases){
+  const [[d,ms]]=decideTimed([c],8000);
+  assert.equal(d,'ask',c.slice(0,40));
+  assert.ok(ms<2000,`${ms}ms: ${c.slice(0,40)}`);
+ }
+});
+
 test('#2253 (review L1, L2): options known to take no value differ by runner; a Boolean may take true or false',()=>{
  for(const c of ['bun -r ./setup.ts publish','bun --preload ./setup.ts publish','npm --foreground-scripts false publish',
   'npm --legacy-peer-deps true publish','npm --yes true publish','npm --tag next publish',

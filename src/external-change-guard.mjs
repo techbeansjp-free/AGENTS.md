@@ -56,8 +56,13 @@ const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--
 function leadingPositionals(ws,flag){
  const out=[];
  for(let i=0;i<ws.length;i++){
-  // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish).
-  if(ws[i]==='--'){let j=i+1;if(j<ws.length)out.push(j);while(ws[j]==='--')j++;if(j>i+1&&j<ws.length)out.push(j);break;}
+  // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish), and so is the
+  // first word after -- that does not start with - (npm -- --x publish; review 2).
+  if(ws[i]==='--'){
+   let j=i+1;if(j<ws.length)out.push(j);while(ws[j]==='--')j++;if(j>i+1&&j<ws.length)out.push(j);
+   let k=j;while(k<ws.length&&ws[k].startsWith('-'))k++;if(k>j&&k<ws.length)out.push(k);
+   break;
+  }
   if(ws[i].length>1&&ws[i].startsWith('-'))continue;
   out.push(i);
   // A lone - may be an operand (stdin) or the value of the option before it; main skipped it, so read on.
@@ -74,21 +79,32 @@ const RUNNER_FLAG=new RegExp(`^(?:-[rsgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+
 // bun -r is --preload, which takes a module (bun -r ./setup.ts publish).
 const BUN_FLAG=new RegExp(`^(?:-[sgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`);
 const runnerFlag=n=>n==='bun'?BUN_FLAG:RUNNER_FLAG;
-// The two leading positionals (a subcommand and its own subcommand) of each reading: [[a1, a2], …].
-const leadingPairs=(ws,flag)=>leadingPositionals(ws,flag).flatMap(i=>{const r=ws.slice(i+1),js=leadingPositionals(r,flag);return js.length?js.map(j=>[ws[i],r[j]]):[[ws[i],'']];});
 const RUNNER=['npm','pnpm','yarn','bun'];
+// npx, pnpx and bunx are npm exec, pnpm dlx and bun x (#2253, review 2 M1).
+const RUNS_AS={npx:['npm','exec'],pnpx:['pnpm','dlx'],bunx:['bun','x']};
 // The indexes of exec/dlx/x in each reading of the subcommand of npm, pnpm, yarn and bun (rest: the words after it).
 const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>['exec','dlx','x'].includes(rest[i]));
 // The command words that npm exec and the like may run from the candidate start j (leading -- skipped). The -- that ends
-// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls: see commandWords.
-function execCommand(args,j,calls){while(args[j]==='--')j++;return commandWords(args.slice(j),calls);}
+// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls, runs: see commandWords.
+function execCommand(args,j,calls,runs){while(args[j]==='--')j++;return commandWords(args.slice(j),calls,runs);}
 // #2253 (review M1): the readings of nested npm exec and the like share their tails, so each tail is read once. Every
 // word list read below one command is a suffix of its words, so its length is the key. The reading is bounded in word
 // steps; past the bound the command is asked (CUT), not passed.
 const READ_LIMIT=1e6;
-const CUT='npm exec 等の入れ子（読み方が多く、読み切れない）';
-const reading=()=>({left:READ_LIMIT,ops:new Map(),runs:new Map(),calls:new Map()});
-const spend=(r,n)=>(r.left-=n)>=0;
+const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ子、長いoptionの並び）';
+// b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
+// command let many commands near it take seconds); the memos are per command.
+const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map()});
+const spend=(r,n)=>(r.b.left-=n)>=0;
+// Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
+// the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
+function nextWords(ws,i,flag,r){
+ if(!spend(r,ws.length-i))return null;
+ const t=ws.slice(i+1);
+ return leadingPositionals(t,flag).map(j=>t[j]);
+}
+const VERB=/^(?:publish|unpublish|deprecate)$/;
+const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above). */
 export function execCalls(cw,depth=0,r=reading()){
@@ -106,8 +122,9 @@ export function execCalls(cw,depth=0,r=reading()){
    }
    for(const j of leadingPositionals(args,flag)){
     if(!spend(r,args.length))break;
-    const calls=[],c=execCommand(args,j,calls);
+    const calls=[],runs=[],c=execCommand(args,j,calls,runs);
     for(const s of calls)found.add(s);
+    for(const s of runs)for(const x of execCalls(s,depth+1,r))found.add(x);
     if(!c.length)continue;
     const m=base(c[0]);
     if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
@@ -152,18 +169,21 @@ function attachStdin(opts){
 }
 
 // The command words after assignments, wrappers and keywords. calls (optional): collects the strings of -c/--call of
-// npx, bunx and pnpx (#2253), which run as shell code; the words returned do not change.
-export function commandWords(words,calls){
- let k=0;
+// npx, bunx and pnpx (#2253), which run as shell code. runs (optional): collects the first npx, pnpx or bunx with the
+// words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like theirs (an option may take the
+// next word). The words returned do not change.
+export function commandWords(words,calls,runs){
+ let k=0,ran=false;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
   const w=words[k];if(w===undefined)return [];
   if(!WRAPPERS.has(w))return words.slice(k);
-  const arg=OPTION_ARG[w],runs=calls&&['npx','bunx','pnpx'].includes(w);k++;
+  const arg=OPTION_ARG[w],runner=calls&&['npx','bunx','pnpx'].includes(w);k++;
+  if(runs&&Object.hasOwn(RUNS_AS,w)&&!ran){ran=true;runs.push([...RUNS_AS[w],...words.slice(k)]);}
   while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){
    if(words[k]==='--'){k++;break;}
-   if(runs&&(words[k]==='-c'||words[k]==='--call')&&words[k+1]!==undefined)calls.push(words[k+1]);
-   else if(runs&&/^--call=/.test(words[k]))calls.push(words[k].slice(7));
+   if(runner&&(words[k]==='-c'||words[k]==='--call')&&words[k+1]!==undefined)calls.push(words[k+1]);
+   else if(runner&&/^--call=/.test(words[k]))calls.push(words[k].slice(7));
    if(arg?.test(words[k]))k++;k++;
   }
   if(w==='timeout')k++;
@@ -187,7 +207,10 @@ export function externalOperation(cw,r=reading(),nested=false){
    const args=rest.slice(i+1);let op=null;
    for(const j of leadingPositionals(args,flag)){
     if(!spend(r,args.length)){op=CUT;break;}
-    const c=execCommand(args,j);
+    const runs=[],c=execCommand(args,j,undefined,runs);
+    // An npx (pnpx, bunx) that it runs is read as npm exec (not a suffix of the words, so not kept by length).
+    for(const s of runs)if((op=externalOperation(s,r,true)))break;
+    if(op)break;
     if(!c.length)continue;
     if(!r.ops.has(c.length))r.ops.set(c.length,externalOperation(c,r,true));
     if((op=r.ops.get(c.length)))break;
@@ -260,24 +283,33 @@ export function externalOperation(cw,r=reading(),nested=false){
  }
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
  // #2253: an outer option may take the next word (npm --tag next publish, docker --config /x push, gh -R o/r release
- // create), so the verb is read in each reading of the leading options; one listed verb asks.
- const pairs=leadingPairs(rest,flag);
+ // create), so the verb is read in each reading of the leading options; one listed verb asks. The word after it is read
+ // only for a first word that needs one (yarn npm, docker image, gh release), within the bound (review 2 M2).
  if(RUNNER.includes(n)){
   if(dryRun(rest))return null;
-  for(const [v1,v2] of pairs){const v=n==='yarn'&&v1==='npm'?v2:v1;if(/^(?:publish|unpublish|deprecate)$/.test(v))return `${n} ${v}`;}
+  for(const i of lead){
+   if(VERB.test(rest[i]))return `${n} ${rest[i]}`;
+   if(n!=='yarn'||rest[i]!=='npm')continue;
+   const v=nextWords(rest,i,flag,r);if(!v)return CUT;
+   const p=v.find(x=>VERB.test(x));if(p)return `${n} ${p}`;
+  }
   return null;
  }
  if(n==='docker'||n==='podman'){
-  if(pairs.some(([v1,v2])=>v1==='push'||v1==='image'&&v2==='push'))return `${n} push`;
+  for(const i of lead){
+   if(rest[i]==='push')return `${n} push`;
+   if(rest[i]!=='image')continue;
+   const v=nextWords(rest,i,flag,r);if(!v)return CUT;
+   if(v.includes('push'))return `${n} push`;
+  }
   if(rest.includes('--push')||rest.some(v=>/^--output=.*push=true/.test(v)))return `${n} ${a1} --push`;
   return null;
  }
  if(n==='gh'){
-  for(const [v1,v2] of pairs){
-   if(v1==='release'&&/^(?:create|delete|upload|edit)$/.test(v2))return `gh release ${v2}`;
-   if(v1==='workflow'&&v2==='run')return 'gh workflow run';
-   if(v1==='run'&&v2==='rerun')return 'gh run rerun';
-   if(v1==='repo'&&v2==='delete')return 'gh repo delete';
+  for(const i of lead){
+   const second=GH_SECOND.get(rest[i]);if(!second)continue;
+   const v=nextWords(rest,i,flag,r);if(!v)return CUT;
+   const p=v.find(x=>second.test(x));if(p)return `gh ${rest[i]} ${p}`;
   }
   return null;
  }
@@ -340,8 +372,9 @@ export function innerCode(cmd,cw,depth=0){
  return inner;
 }
 
-/** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). */
-export function checkExternal(command,ctx,depth=0){
+/** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). bound: the
+ * bound of the reading left (see reading). */
+export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  if(typeof command!=='string'||!HINT.test(command))return null;
  let dir=ctx.cwd,loop=0;const scopes=[];
  for(const cmd of commands(lex(command))){
@@ -351,20 +384,22 @@ export function checkExternal(command,ctx,depth=0){
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  const calls=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls);
+  const calls=[],runs=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls,runs);
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  const r=reading(),codes=[...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?[...calls,...execCalls(cw,0,r)]:[])];
-  if(r.left<0)return CUT;
-  for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?[...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]:[])]);
+  if(bound.left<0)return CUT;
+  for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
    continue;
   }
   if(n==='popd'){dir=null;continue;}
-  const op=externalOperation(cw,r);
+  let op=externalOperation(cw,r);
+  // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
+  for(const s of runs)op||=externalOperation(s,r,true);
   if(op)return op;
   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
