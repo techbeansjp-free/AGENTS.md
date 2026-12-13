@@ -21,7 +21,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
-import {commands,commandWords,innerCode,INNER_DEPTH,switchedOff} from './external-change-guard.mjs';
+import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,21 +117,26 @@ export function mergeCalls(command,depth=0){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
-   const cw=commandWords(words[0]==='do'?words.slice(1):words);
+   // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
+   // the next word or not); too many readings are refused as code not read.
+   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   if(rds.cut)merges.push({cut:true});
    // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
-   const nested=innerCode(cmd,cw);
-   for(const r of cmd.redirs)nested.push(...r.target?.subs??[]);
+   const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
+   for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
     else if(inner.trim())live=true;
    }
-   const flags=mergeFlags(cw);
-   if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
-   else if(readsRemote(cw))live=true;
+   for(const {cw} of rds){
+    const flags=mergeFlags(cw);
+    if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
+    else if(readsRemote(cw))live=true;
+   }
   }
  }
  visit(command,depth);
- return merges.map(({cw,tokens,code,flags})=>mergeCall(cw,tokens,live,code,flags)).filter(Boolean);
+ return merges.map(({cut,cw,tokens,code,flags})=>cut?{admin:false,head:'live'}:mergeCall(cw,tokens,live,code,flags)).filter(Boolean);
 }
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
@@ -218,8 +223,8 @@ function anyCommand(command,pick,depth=0,resolve=false){
  for(const cmd of commands(lex(command))){
   if(cmd.scope){if(cmd.scope==='('){scopes.push(known);known=new Map(known);}else if(scopes.length)known=scopes.pop();continue;}
   const words=cmd.words.map(w=>resolve?resolved(w,command,known):w.v);
-  const cw=commandWords(words[0]==='do'?words.slice(1):words);
-  if(pick(cw)||innerCode(cmd,cw,depth).some(code=>anyCommand(code,pick,depth+1,resolve)))return true;
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+  if(rds.some(({cw})=>pick(cw))||[...new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth)))].some(code=>anyCommand(code,pick,depth+1,resolve)))return true;
   if(resolve)assign(known,cmd);
  }
  return false;

@@ -382,3 +382,20 @@ test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sud
   assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),want,c);
  assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{}})),[]);
 });
+
+test('#2186 (review M1, property): other spellings of a wrapper option give the same merge decision',()=>{
+ const forms=['env -C /w','env -iC /w','env -i -C /w','env -C/w','env --chdir /w','env --chdir=/w','env --chd /w','env -iu V','env --uns V',
+  'sudo -u me','sudo -iu me','sudo --user me','sudo --user=me','sudo --us me','sudo -D /w','sudo -nD /w','sudo --chd /w',
+  // an option that is not known may take the next word or not
+  'sudo --frob me','env -Z me','nice --frob 5','xargs -Z me'];
+ let n=0;
+ for(const f of forms){
+  for(const [c,want] of [[`${f} gh pr merge 12 --merge`,'deny'],[`${f} gh pr merge 12 --merge --match-head-commit ${H}`,null],[`${f} gh pr view 12 --merge`,null]]){
+   assert.equal(decide(c)?.decision??null,want,c);n++;
+  }
+  assert.equal(mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).some(m=>m.admin),true,f);n++;
+ }
+ assert.equal(n,21*4);
+ // too many readings of the wrappers' options are not read: refused, not passed
+ assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`)?.decision,'deny');
+});
