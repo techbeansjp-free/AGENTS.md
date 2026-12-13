@@ -1388,6 +1388,26 @@ test('a split first review names the other outputs for probe post and the re-che
  assert(note.includes(`probe post ${shellArg(f.target)} --review ${shellArg(part.outputDir)}」（--diff-pathで分けた他の範囲の出力先も--reviewで続けて渡す）`),note);
  assert(note.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),note);
 });
+test('probe guidance ignores invalid UTF-8 at the reviewed HEAD and keeps the completed review and re-check command',async t=>{
+ const f=recheckFixture(t),file='.agent-skill-chain/light-path.json';
+ fs.mkdirSync(path.join(f.target,'.agent-skill-chain'));
+ // A lossy UTF-8 decode would make these two declarations indistinguishable.
+ const valid='{"testCommand":["node","--test","\uFFFD"]}';
+ const invalid=Buffer.from('{"testCommand":["node","--test","\xff"]}','latin1');
+ for(const [committed,uncommitted,expected] of [[valid,invalid,true],[invalid,valid,false]]){
+  f.commit(file,committed);
+  fs.writeFileSync(path.join(f.target,file),uncommitted);
+  const {status,outputDir}=await f.review('H1 and M1.\nASC-REVIEW high=1 medium=1 low=0\n',{diffBase:f.branch});
+  assert.equal(status.status,'completed',status.error);
+  const lines=fs.readFileSync(path.join(outputDir,'result.txt'),'utf8').trimEnd().split('\n');
+  assert.equal(lines.length,3);
+  const note=lines[1];
+  assert.match(note,/^ASCの是正.*--previous-review /);
+  assert.equal(status.review.remediationNoteSha256,sha(note));
+  assert.equal(note.includes('probe pre '),expected,note);
+  assert.equal(note.includes('probe post '),expected,note);
+ }
+});
 test('probe guidance uses the reviewed commit, not the current HEAD or uncommitted configuration',t=>{
  const f=recheckFixture(t),file='.agent-skill-chain/light-path.json',targetDirectory=path.join(f.target,'.agent-skill-chain');
  fs.mkdirSync(targetDirectory);

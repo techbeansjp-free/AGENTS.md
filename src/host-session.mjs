@@ -1,5 +1,6 @@
 /** Read-only, named Host sessions. Result artifacts are independent of display-name updates. */
 import fs from 'node:fs';
+import {isUtf8} from 'node:buffer';
 import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,10 +82,10 @@ export function sessionOptions(args){
  * project-assets). Repository-local configuration and .gitattributes still apply, so a clean filter of the target
  * repository can run when the working tree is diffed.
  */
-function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000}={}){
+function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000,encoding='utf8'}={}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
  Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
- const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout,maxBuffer});
+ const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding,timeout,maxBuffer});
  if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
  if(result.error||!codes.includes(result.status))throw Error('Git command failed');
  return result.stdout;
@@ -693,8 +694,8 @@ function withAuthorizationRemediation(state){
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
  if(review?.kind!=='initial'||review.round!==0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
-  const config=JSON.parse(git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`]));
-  if(!hasTestCommand(config))return null;
+  const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
+  if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
   return gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
  }catch{return null;} // Missing or unreadable configuration must not suppress the re-check command.
 }
@@ -732,7 +733,7 @@ export function remediationNote(state,cli=ascCli()){
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
- const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」（idは指摘ID、selectorは相対path::test名）。`:'';
+ const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足し、idに指摘ID、selectorに相対path::test名を設定して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」。`:'';
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
