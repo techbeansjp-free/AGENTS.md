@@ -72,10 +72,12 @@ export function detectSecrets(text){
    // A quote, ';' or ')' does not end the authority for URL: localhost"@db.corp.internal names db.corp.internal and
    // localhost;corp.internal is one other host. So a host is local only when nothing but punctuation or non-ASCII text
    // (no ASCII letter, digit or '@') follows it before a space or / ? #. A minified "…@localhost","port":5432 is stopped.
+   // URL maps full-width letters to ASCII (localhost;ｃｏｒｐ is localhost;corp), so what follows is checked in NFKC form,
+   // and without a port no non-ASCII character may follow at all (after a port, …:6379に繋ぐ。 is text, not a host).
    let value=match[1];
-   const after=kind===URL_CREDENTIAL?/^[^\s/?#]*/.exec(text.slice(match.index+match[0].length))[0]:'';
+   const after=kind===URL_CREDENTIAL?/^[^\s/?#]*/.exec(text.slice(match.index+match[0].length))[0]:'',rest=after.slice((match[2]??'').length);
    if(kind===URL_CREDENTIAL){const span=/^[^\s/]*/.exec(text.slice(match.index+match[0].length-1-value.length))[0],full=span.slice(0,span.lastIndexOf('@'));if(full.length>value.length)value=full;}
-   if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2])&&!/[A-Za-z0-9@]/.test(after.slice(match[2].length)))){kinds.push(kind);break;}
+   if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2])&&!/[A-Za-z0-9@]/.test(rest.normalize('NFKC'))&&(/:\d+$/.test(match[2])||!/[\u0080-￿]/.test(rest)))){kinds.push(kind);break;}
   }
  }
  return kinds;

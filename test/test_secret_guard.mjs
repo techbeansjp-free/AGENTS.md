@@ -99,7 +99,10 @@ test('#2186 R6: the generic kinds skip short values, known test values and the c
   [`https://u:${pass}@localhost'part@db.corp.internal/`,'URL内の認証情報'],
   // ; " ' ) are host characters for URL: what follows them is part of the same, other host.
   [`https://u:${pass}@localhost;corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@example.com;corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@localhost"corp.internal/`,'URL内の認証情報'],
-  [`https://u:${pass}@localhost'corp/`,'URL内の認証情報'],[`https://u:${pass}@localhost)corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@127.0.0.1:8080;evil.io/`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
+  [`https://u:${pass}@localhost'corp/`,'URL内の認証情報'],[`https://u:${pass}@localhost)corp.internal/`,'URL内の認証情報'],[`https://u:${pass}@127.0.0.1:8080;evil.io/`,'URL内の認証情報'],
+  // URL maps full-width letters to ASCII, and without a port no non-ASCII text may follow the host.
+  [`https://u:${pass}@localhost;ｃｏｒｐ．ｉｎｔｅｒｎａｌ/`,'URL内の認証情報'],[`https://u:${pass}@localhost)ｃｏｒｐ/`,'URL内の認証情報'],[`https://u:${pass}@example.com;ｃｏｒｐ/`,'URL内の認証情報'],
+  [`https://u:${pass}@127.0.0.1:8080;ｅｖｉｌ．ｉｏ/`,'URL内の認証情報'],[`redis://u:${pass}@localhost"に繋ぐ`,'URL内の認証情報'],[`https://u:${pass}@api.example日本.jp/`,'URL内の認証情報'],
   // CodeRabbit: an ideographic full stop goes on with the host (localhost。corp.internal is localhost.corp.internal).
   [`https://admin:${pass}@localhost。corp.internal/`,'URL内の認証情報'],[`https://admin:${pass}@localhost。corp/`,'URL内の認証情報'],[`https://u:${pass}@localhostｃｏｒｐ/`,'URL内の認証情報'],
   // Re-review M2: a password with '@' is read up to the last '@'; an assigned value cut at ; is measured whole.
