@@ -69,9 +69,12 @@ export function detectSecrets(text){
    // http(s) URL too, so the last '@' is not looked for beyond it (u:pw@remote\@localhost names remote).
    // When another '@' follows before '/' or a space, what was read may be a piece of the password (K9@vT#2mQxL7wR): the
    // length and the test-value exclusions then look at everything up to that last '@', so a piece is never short.
+   // An '@' left after the host, before a space or / ? #, means the real destination may be a later host
+   // (localhost"@db.corp.internal: a quote does not end the authority for URL), so the host is not taken as local.
    let value=match[1];
+   const after=kind===URL_CREDENTIAL?/^[^\s/?#]*/.exec(text.slice(match.index+match[0].length))[0]:'';
    if(kind===URL_CREDENTIAL){const span=/^[^\s/]*/.exec(text.slice(match.index+match[0].length-1-value.length))[0],full=span.slice(0,span.lastIndexOf('@'));if(full.length>value.length)value=full;}
-   if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
+   if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2])&&!after.includes('@'))){kinds.push(kind);break;}
   }
  }
  return kinds;
