@@ -365,6 +365,9 @@ test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sud
   const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);
  }
  assert.equal(decide(`/usr/bin/env gh pr merge 12 --merge --match-head-commit ${H}`),null);
+ // #2186 (B): env --chdir, --unset and --split-string take the next word, so the command after it is read
+ for(const c of ['env --chdir /w gh pr merge 12 --merge','env --unset GH_TOKEN gh pr merge 12','env -C /w gh pr merge 12'])
+  assert.equal(decide(c)?.decision,'deny',c);
  // a remote read through a path-named wrapper makes the variable binding live, as without the path
  const variable='gh pr merge 1 --match-head-commit "${H:?}"';
  for(const code of ['/usr/bin/env git fetch','git fetch']){

@@ -269,7 +269,7 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
   'npm '+rep('--x y',5000)+' publish','yarn '+rep('--x npm',20000)+' publish','docker '+rep('--x image',20000)+' push',
   'gh '+rep('--x release',20000)+' create','npx '+rep('--x y',20000)+' aws s3 rm s3://prod/k',
   // the second words of the outermost command are not all read before the bound: asked, not passed
-  'gh '+rep('--x release',20000)+' view','docker '+rep('--x push',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
+  'gh '+rep('--x release',20000)+' view','docker '+rep('--x image',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
   // many commands that each read up to near the bound share one bound
   Array(40).fill(near).join('; ')+'; echo push'];
  // One child process per command: all of them in one argument list would pass the system's limit.
@@ -279,11 +279,6 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
   assert.equal(d,'ask',c.slice(0,40));
   assert.ok(ms<5000,`${ms}ms: ${c.slice(0,40)}`);
  }
- // #2186: a command whose lexed words hold no listed word (docker … image … pull) cannot be listed in any reading, so it is
- // not read (it was cut and asked before only because the whole text held push)
- const [[d,ms]]=decideTimed(['docker '+rep('--x image',20000)+' pull; echo push'],10000);
- assert.equal(d,null);
- assert.ok(ms<5000,`${ms}ms`);
 });
 
 test('#2253 (review L1, L2): options known to take no value differ by runner; a Boolean may take true or false',()=>{
@@ -666,4 +661,31 @@ test('#2186 (B, CodeRabbit): a kept npm call is read in the directory where npm 
  for(const c of [`env -C ${wt}/src git reset --hard`,`sh -c 'git reset --hard'`,`(cd ${work}; ls); sh -c 'git reset --hard'`,
   `env -C ${work} echo $(git reset --hard)`])
   assert.equal(decide(c,wt),null,c);
+ // a workspace moves the code that npm exec runs, however it is given (call option, assignment, kept call); without one,
+ // all of them run in the session's checkout
+ const ws=[`npm exec -w pkg -c 'git reset --hard'`,`npm_config_call='git reset --hard' npm exec -w pkg`,`${R}npm exec -w pkg`,
+  `npx --workspace=pkg -c 'git reset --hard'`,`npm_config_workspace=pkg npm exec -c 'git reset --hard'`,`pnpm -r exec git reset --hard; pnpm -r exec -c 'git reset --hard'`];
+ for(const c of ws)assert.equal(decide(c,wt)?.decision,'ask',c);
+ for(const c of [`npm exec -c 'git reset --hard'`,`npm_config_call='git reset --hard' npm exec`,`${R}npm exec`,`npx -c 'git reset --hard'`,`pnpm exec -c 'git reset --hard'`])
+  assert.equal(decide(c,wt),null,c);
+});
+
+test('#2186 (B, review): an npm or npx that is not read as a command still runs a kept call (where, not known)',()=>{
+ const E="export npm_config_call='terraform apply'; ";
+ for(const c of [E+'mise exec -- npx',E+'find . -exec npx \\;',E+'pnpm exec npx',E+"mise exec -- sh -c \"n'p'x\"",E+'xargs -I{} sh -c npx',
+  "export npm_config_call='git reset --hard'; mise exec -- npx"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["export npm_config_call='echo ok'; mise exec -- npx",E+'mise exec -- vitest',E+"git commit -m 'it is ready'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (review): code below the depth bound is tested in the words that lex reads, and a kept substitution ends',()=>{
+ // lex keeps $(…) as written in the word; its code is tested once, not the same text again (a false cut before)
+ const c=nest(3,WRAPS.sh,'echo push; '+WRAPS.sh("echo $(date +'%F')"));
+ assert.equal(decide(c),null);
+ const d=decide(nest(3,WRAPS.sh,'echo push; '+WRAPS.sh("echo $(ter'r'aform apply)")));
+ assert.equal(d?.decision,'ask');
+ assert.match(d.reason,/入れ子が深く読み切れない/);
+ for(const s of ["echo ${x:-$(date +'%F')}","echo $((1+2)) 'a'","[[ -n 'x' ]] && echo $(printf '%s' ok)"])
+  assert.equal(decide(nest(3,WRAPS.sh,'echo push; '+WRAPS.sh(s))),null,s);
 });

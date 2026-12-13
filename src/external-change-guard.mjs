@@ -29,21 +29,17 @@ const QUOTED=/['"\\]/;
 const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 const hinted=s=>mayHold(HINT,s);
 // npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
-const NPX=/\bnp[mx]\b/;
-// The lexed words that make a command read even without a listed word: code nested in quotes, npm and npx (the
-// directory of their call), cd/pushd/popd (the directory), a shell or eval (their code), and an npm_config_call or a
-// workspace setting (call, workspace).
-const INERT_NOT=/['"\\]|\b(?:np[mx]|cd|pushd|popd|eval|(?:ba|z|da|k)?sh)\b|call|workspace/i;
-// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
-// code nested in them (each word is shorter than the text, so this ends), each lexing paid for by its characters from
-// the bound b (past it: true, and the command is cut).
+const NPX=/\bnp[mx]\b/;// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
+// code nested in them, each lexing paid for by its characters from the bound b (past it: true, and the command is cut).
+// A word is read again only when it is shorter than the text (lex keeps $(…), ${…}, ((…)) and [[ … ]] as written, and
+// their code is read as subs), so this ends.
 function holds(re,s,b){
  if(re.test(s))return true;
  if(!QUOTED.test(s))return false;
  if(!spendText(b,s.length))return true;
  for(const t of lex(s)){
-  if(t.t==='w'&&(holds(re,t.v,b)||t.subs.some(x=>holds(re,x,b))))return true;
-  if(t.heredoc!==undefined&&holds(re,t.heredoc,b))return true;
+  if(t.t==='w'&&(t.v.length<s.length&&holds(re,t.v,b)||t.subs.some(x=>x.length<s.length&&holds(re,x,b))))return true;
+  if(t.heredoc!==undefined&&t.heredoc.length<s.length&&holds(re,t.heredoc,b))return true;
  }
  return false;
 }
@@ -574,15 +570,24 @@ function chdirTo(dir,dirs){
 // --workspaces and their abbreviations): npm exec then runs in each workspace (lib/commands/exec.js execWorkspaces
 // `runPath: path`, npm 10.9.2 and 11.19.1), not in the shell's directory.
 const NPM_WS=/^(?:-[A-Za-z]*w|--+w)/,NPM_WS_ENV=/^npm_config_workspaces?=/i;
-// The directory where the call of npm (an npm_config_call value) runs for the command words cw (n: the name of cw[0];
-// runs: the npx that it runs as npm exec) in the directory at, or null when it is not known: npm exec, npx (and npm x,
-// exe) run it in the shell's directory (process.cwd()); a workspace option runs it in each workspace; another npm command
-// (npm run, npm test) reaches it only through a script, which runs in the package root (npm's prefix, found upwards);
-// an npm run by the command (npm exec -- npm test) is read the same way.
-function npmCallDir(cw,n,runs,words,at){
- if(words.some(v=>NPM_WS.test(v)||NPM_WS_ENV.test(v))||cw.slice(1).some(v=>base(v)==='npm'))return null;
+// The directory where npm exec and the like run code (their -c, call or first word) for the command words cw (n: the name
+// of cw[0]; runs: the npx, pnpx and bunx that it runs) in the directory at, or null when it is not known: npm exec and
+// npx run it in the shell's directory (process.cwd(), npm 10.9.2 and 11.19.1); a workspace (an option, or set in the
+// environment: ws) runs it in each workspace; an option of pnpm, yarn or bun may move it (pnpm -C, -r, --filter; yarn
+// --cwd), so any option there other than -c, --call and -- makes it not known.
+function execDir(cw,n,runs,words,at,ws){
+ if(ws||words.some(v=>NPM_WS.test(v)||NPM_WS_ENV.test(v)))return null;
+ const other=n!=='npm'&&n!=='npx'&&RUNNER.includes(n)||runs.some(s=>s[0]!=='npm');
+ return other&&words.some(v=>v.length>1&&v.startsWith('-')&&v!=='--'&&!CALL.test(v))?null:at;
+}
+// The directory where npm runs a kept call (an npm_config_call value) for this command, or null: npm exec, npx (and npm
+// x, exe) run it where they run code (execDir); another npm command (npm run, npm test) reaches it only through a
+// script, which runs in the package root (npm's prefix, found upwards); an npm or npx run by the command (npm exec -- npm
+// test) is read the same way.
+function npmCallDir(cw,n,runs,words,at,ws){
+ if(cw.slice(1).some(v=>/^np[mx]$/.test(base(v))))return null;
  const exec=n==='npx'||runs.some(s=>s[0]==='npm')||n==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length>0;
- return exec?at:null;
+ return exec?execDir(cw,n,runs,words,at,ws):null;
 }
 /** null, or the description of the first listed operation in a Bash command. ctx: {cwd, dir?}: cwd, the session's
  * directory (absolute or null; git reset --hard elsewhere asks); dir, the directory the command starts in (default
@@ -603,10 +608,6 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  // #2186: a command whose lexed words hold no listed word and nothing read below (INERT_NOT) and that runs no code of
-  // its own (a substitution, a here-document) changes nothing that is read: it is not read further (time; a long script
-  // of ordinary commands is lexed now when it has a quote).
-  if(!cmd.redirs.some(x=>x.heredoc!==undefined)&&!cmd.words.some(w=>w.subs?.length||HINT.test(w.v)||INERT_NOT.test(w.v)))continue;
   const calls=[],runs=[],chdirs=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls,runs,chdirs);
   const n=cw.length?base(cw[0]):'';
   // B: the directory this command runs in (env -C).
@@ -614,7 +615,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // CodeRabbit (Major): npm or npx runs here, read from the words after quote removal (n'p'x, "npx", np\x, $'npx',
   // /usr/bin/npx) and from npx as a wrapper (RUNS_AS: npx … is npm exec …). #2186 (B, CodeRabbit): the directory where
   // it runs a call is kept, so a call set before a cd is read where npm runs it.
-  if(n==='npm'||n==='npx'||runs.some(s=>s[0]==='npm'))(bound.npmDirs??=new Set()).add(npmCallDir(cw,n,runs,words,at));
+  const npmRead=n==='npm'||n==='npx'||runs.some(s=>s[0]==='npm');
+  if(npmRead)(bound.npmDirs??=new Set()).add(npmCallDir(cw,n,runs,words,at,bound.ws));
   // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
   // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
   // command (below). An assignment before a command only reaches that command (commandWords), and also the code of a
@@ -626,13 +628,30 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
-  const r=reading(bound,words.some(v=>/call/i.test(v))),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
+  const r=reading(bound,words.some(v=>/call/i.test(v)));
+  // B: each code with the directory it starts in (null: not known; a code given twice in two places: not known). A
+  // substitution runs in the shell's directory, the code of a shell or eval in the command's (env -C), and the code that
+  // npm exec and the like run where they run it (execDir).
+  const codeDirs=new Map(),put=(c,d)=>codeDirs.set(c,codeDirs.has(c)&&codeDirs.get(c)!==d?null:d);
+  const subsCode=substitutionCode(cmd),inner=innerCode(cmd,cw,0);
+  for(const c of subsCode)put(c,dir);
+  for(const c of inner.slice(subsCode.length))put(c,at);
+  const runDir=calls.length||RUNNER.includes(n)||runs.length?execDir(cw,n,runs,words,at,bound.ws):at;
+  for(const c of [...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))])put(c,runDir);
+  const codes=new Set(codeDirs.keys());
   // Review M2: a call kept by npm config set is read like one set in its own statement (below).
   if(r.call)for(const v of configCalls(cw,r))(bound.env??=new Set()).add(v);
   if(bound.left<0)return CUT;
-  // B: a substitution runs in the shell's directory; the code that the command runs, in the command's (env -C).
-  const subs=at===dir?null:new Set(substitutionCode(cmd));
-  if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:ctx.cwd,dir:subs?.has(code)?dir:at},depth+1,bound);if(d)return d;}
+  // B (review): a word that may hold npm or npx and is not read as a command or as code (mise exec -- npx, find -exec
+  // npx, pnpm exec npx, a quoted code of a command that is not read) may run a kept call anywhere; it is tested only
+  // when a call is kept (below).
+  const pre=words.length-cw.length;
+  for(let i=0;i<words.length;i++){
+   const v=words[i];
+   if(!(NPX.test(v)||QUOTED.test(v))||i===pre&&npmRead||i<pre&&base(v)==='npx'||codes.has(v))continue;
+   (bound.npxMaybe??=[]).push(v);
+  }
+  if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){const d=checkExternal(code,{cwd:ctx.cwd,dir:d0},depth+1,bound);if(d)return d;}
   else{
    if([...codes].some(c=>holds(HINT,c,bound)))r.deep=true;
    // B: an npm or npx in code left unread may run after a cd there.
@@ -671,6 +690,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
  // npm or npx runs in it (code with npm or npx is read; below the depth bound it may run anywhere). B (CodeRabbit): each
  // value is read in each directory where npm runs a call (bound.npmDirs; null: not known), not where it was set.
+ // A word with npm or npx that is not read as a command (bound.npxMaybe) runs it in a directory not known.
+ if(depth===0&&bound.env?.size&&bound.npxMaybe?.some(v=>holds(NPX,v,bound)))(bound.npmDirs??=new Set()).add(null);
+ if(bound.left<0)return CUT;
  if(depth===0&&bound.env?.size&&bound.npmDirs?.size){
   const dirs=new Set(bound.npmDirs);if(bound.ws)dirs.add(null);
   for(const v of bound.env)for(const d of dirs){const x=checkExternal(v,{cwd:ctx.cwd,dir:d},1,bound);if(x)return x;}
