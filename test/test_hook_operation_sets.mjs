@@ -127,11 +127,12 @@ test('3. a decision that throws asks except for edit tools, and never hides a de
  }
  finally{DECISIONS.shift();}
 });
-const UNREADABLE=['','{','\u0000ÿ',JSON.stringify({tool_name:'Bash',session_id:'s',tool_input:{command:'x'.repeat(2*1024*1024)}})];
-const BROKEN=[...UNREADABLE,'null','[]','42','"x"','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Agent","tool_input":{"subagent_type":"asc-independent-reviewer","prompt":{}}}',
- '{"tool_name":"Edit","tool_input":{"file_path":42}}'];
+// #2281: JSON that parses to a wrong shape for the tools edit-context judges asks too (it passed before); an edit tool stays unjudged.
+const UNREADABLE=['','{','\u0000ÿ',JSON.stringify({tool_name:'Bash',session_id:'s',tool_input:{command:'x'.repeat(2*1024*1024)}}),
+ 'null','[]','42','"x"','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Agent","tool_input":{"subagent_type":"asc-independent-reviewer","prompt":{}}}'];
+const BROKEN=[...UNREADABLE,'{"tool_name":"Edit","tool_input":{"file_path":42}}'];
 const blocked=out=>/"permissionDecision"\s*:\s*"(?:deny|ask)"|"decision"\s*:\s*"block"/.test(out);
-test('3. the CLI hooks on a broken stdin: exit 0, only edit-context asks on parse failure or overflow',()=>{
+test('3. the CLI hooks on a broken stdin: exit 0, only edit-context asks on parse failure, overflow or a wrong shape',()=>{
  for(const hook of ['edit-context','secret-guard','delegation-stop'])for(const input of BROKEN){
   const r=spawnSync(process.execPath,[cli,hook,'--hook'],{input,encoding:'utf8',timeout:30000,env:{...process.env,ASC_NOTIFY:'0'}});
   assert.equal(r.status,0,`${hook} ${input.slice(0,40)}: ${r.stderr}`);
