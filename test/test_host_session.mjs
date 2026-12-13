@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -561,7 +561,12 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=${cause} status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
  // #2179: the failed launch itself says that the review is not done and where the routes are (the launch hook no longer
  // gives the route section with every launch); on stderr after the action, and on stdout without --json.
- const failed=`host-session failed (${cause}): ${result.failure.action}\n${FAILED_LAUNCH_NOTE}\n`;
+ // Independent review M1: a cause that moves the parent to route 2 also carries route 2's limits, read from review.md,
+ // between the action and the note (the launch hook that gave the whole route section is gone).
+ const limits=route2Rule(ROUTE2_LIMITS_LEAD);
+ assert.match(limits,/^ASC（review\.md「独立レビューの経路を選ぶ」）: \*\*経路2を使わない場合\*\*：プロジェクト契約が読取り範囲の限定を必須とする.*--no-session-persistence.*managed設定・managed hook・`--agents`.*配布した`asc-independent-reviewer`以外のサブエージェントで代えない。$/);
+ assert(!limits.includes('\n'),limits);
+ const failed=`host-session failed (${cause}): ${result.failure.action}\n${limits}\n${FAILED_LAUNCH_NOTE}\n`;
  assert(cli.stderr.includes(failed),cli.stderr);
  assert.match(FAILED_LAUNCH_NOTE,/レビューは未完了.*止めてmergeせず.*自己確認・別Hostへの切替え.*review\.mdの「独立レビューの経路を選ぶ」/);
  // The route section is named by a path that exists (the project's shared copy in an installation, else the package's file).
@@ -797,7 +802,10 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  const outLines=out.stdout.trimEnd().split('\n'),added=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
  assert.throws(()=>JSON.parse(out.stdout));assert.equal(outLines.at(-1),out.stderr.trimEnd().split('\n').at(-1));
  assert(added.startsWith('ASCの是正')&&outLines.at(-2)===added,'the re-check line of result.txt comes right before the summary');
- assert.deepEqual(outLines.slice(0,-2),done.authorizationRemediation.trimEnd().split('\n'));
+ // Independent review M1: route 2's PR record comes first (a completed --complete), read from review.md with the agentId.
+ assert.equal(outLines[0],route2RecordLine(done));assert(out.stderr.includes(`${outLines[0]}\n`),out.stderr);
+ assert.match(outLines[0],new RegExp(`^ASC（review\\.md「独立レビューの経路を選ぶ」）: \\*\\*経路2のPRの記録\\*\\*：PRには、経路1の\`status\\.json\`の\`failure\\.cause\`、経路2.*読取り範囲が対象worktreeに限られないこと、\`--complete\`の\`agentId\`と\`status\`を記録する。 この記録: agentId=${agent} status=completed`));
+ assert.deepEqual(outLines.slice(1,-2),done.authorizationRemediation.trimEnd().split('\n'));
  assert(out.stdout.length<JSON.stringify(done,null,2).length/2,'shorter than the status JSON');
  // #2179: the summary is the last line (stderr); the rules come again right before it.
  const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
@@ -831,6 +839,33 @@ test('claude: a completed initial review of an authorization diff with findings 
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
 test('preparedNextStep names the model ASC decided for the Agent call',()=>{
  assert.match(preparedNextStep({model:'opus',request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ opus）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く/);
+});
+// Independent review of #2179 (M1): route 2's limits and PR record reach the parent only where route 2 is chosen, prepared
+// and recorded; every other output stays as short as before (the cost this branch removed does not come back).
+test('route 2 limits come with the failures that allow route 2 and the prepared step; its record with a completed --complete; nothing else gets them',()=>{
+ const limits=route2Rule(ROUTE2_LIMITS_LEAD),record=route2Rule(ROUTE2_RECORD_LEAD);
+ for(const cause of ['unsupported-version','authentication']){
+  const failure=diagnoseFailure({error:cause==='authentication'?'Not logged in · Please run /login':"error: unknown option '--restricted'",outputDir:'/nonexistent',environment:{}});
+  assert.equal(failure.cause,cause);assert(failureLines({host:'claude',failure}).split('\n').includes(limits),cause);
+ }
+ // Other causes (route 3), the host-sandbox case of a missing login, and a failed --complete: no route 2 rules.
+ const others=[diagnoseFailure({error:'Claude exited 7',outputDir:'/nonexistent',environment:{}}),diagnoseFailure({error:'Target HEAD changed during session',outputDir:'/nonexistent',environment:{}}),
+  diagnoseFailure({error:'Not logged in · Please run /login',outputDir:'/nonexistent',environment:{CODEX_SANDBOX:'seatbelt'}})];
+ assert.deepEqual(others.map(f=>f.cause),['unknown','target-changed','host-sandbox']);
+ for(const failure of others){const lines=failureLines({host:'claude',failure});assert(!lines.includes('経路2を使わない場合')&&!lines.includes('経路2のPRの記録'),lines);}
+ assert(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs').split('\n').includes(limits));
+ const summary=state=>hostSessionOutput(state);
+ // A completed route 1 review, a prepared request and a failed --complete print the summary line only.
+ for(const state of [{host:'claude',status:'completed',outputDir:'/o'},{host:'claude-subagent',status:'prepared',request:'/o/request.md',outputDir:'/o'},{host:'claude-subagent',status:'failed',agentId:'a1',outputDir:'/o',failure:{cause:'unknown',action:'x'}}]){
+  const out=summary(state);assert(!out.includes('経路2を使わない場合')&&!out.includes('経路2のPRの記録'),out);
+  if(!state.failure)assert.equal(out,hostSessionSummary(state));
+ }
+ assert.equal(route2RecordLine({host:'claude',status:'completed',agentId:'a1',outputDir:'/o'}),'');
+ assert(summary({host:'claude-subagent',status:'completed',agentId:'a1',outputDir:'/o'}).startsWith(`${record} この記録: agentId=a1 status=completed`));
+ // A package without the blocks names the section to read, never nothing.
+ const empty=tempDir('asc-route2-');try{
+  for(const lead of [ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD])assert.match(route2Rule(lead,empty),new RegExp(`^ASC: .+review\\.mdの「独立レビューの経路を選ぶ」の2の「${lead.replaceAll('**','').replace(/：$/,'')}」を読む。$`));
+ }finally{fs.rmSync(empty,{recursive:true,force:true});}
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.

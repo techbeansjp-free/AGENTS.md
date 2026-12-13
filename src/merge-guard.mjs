@@ -175,7 +175,8 @@ export const SUBMIT_SECTIONS=[
 // model-selection rule: about 3.4k tokens that reached the model with the review's result, after the request was written
 // and the route taken (no parent of 18 measured trials launched again after them). Now: the points of the request come
 // with risk-check's `review`, before the launch (src/risk-check.mjs); a failed launch says itself what to do and where
-// the routes are (the CLI's output, also on a Host without hooks); and only a launch that names a model gets the model
+// the routes are (the CLI's output, also on a Host without hooks), and route 2's limits and PR record come with the
+// outputs where route 2 is chosen, prepared and recorded (host-session.mjs route2Rule; independent review M1); and only a launch that names a model gets the model
 // paragraph (#2260: ASC decides the model, opus for Claude Code; Codex needs --model; route 2 uses the model in route 1's
 // status.json), once per session.
 export const REVIEW_LAUNCH_SECTIONS=[

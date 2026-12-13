@@ -683,11 +683,26 @@ export function hostSessionSummary(state){
 // #2179: a failed launch says itself what the review-route section said with every launch (the hook gave it, about 1.6k
 // characters each time, also to the launches that succeeded): the review is not done, and what must not stand in for it.
 // The CLI prints it after the cause and its action, so it also reaches a Host without hooks.
-export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
+export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（環境を直して再実行するか未完了のままにするかは利用者が決める。自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
 // The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
 // re-check loop): there is no status.json, and the error after it is the whole diagnosis.
 export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは、初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
-export const failureLines=state=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${FAILED_LAUNCH_NOTE}`:'';
+// Independent review of #2179 (M1): the route section also held route 2's limits and the record a PR needs after it, and
+// nothing replaced them when the launch hook stopped giving it. They come at the moments they are used, read from
+// review.md (one source): the limits with a failure that moves the parent to route 2 (the action holds ROUTE2) and with
+// the prepared request (a parent may prepare without route 1), the record with a completed --complete (closest to the
+// PR, with the agentId and status it records). Nothing else gets them, so a launch that succeeds costs nothing more.
+const ROUTE_SECTION={file:'skills/asc/references/review.md',heading:'独立レビューの経路を選ぶ'};
+export const ROUTE2_LIMITS_LEAD='**経路2を使わない場合**：',ROUTE2_RECORD_LEAD='**経路2のPRの記録**：';
+// The block as one line without its list marker, or a pointer to the section when the package lacks it (never nothing).
+export function route2Rule(lead,packageRoot=defaultPackageRoot()){
+ const g=guidanceOf({...ROUTE_SECTION,leads:[lead],label:`${ROUTE_SECTION.file}#${ROUTE_SECTION.heading}`},packageRoot);
+ const text=g?.text.replace(/^\s*-\s+/,'').replace(/\s*\n\s*/g,' ');
+ return text?`ASC（review.md「${ROUTE_SECTION.heading}」）: ${text}`:`ASC: ${skillFile(ROUTE_SECTION.file,packageRoot)}の「${ROUTE_SECTION.heading}」の2の「${lead.replaceAll('**','').replace(/：$/,'')}」を読む。`;
+}
+const route2Failure=state=>typeof state.failure?.action==='string'&&state.failure.action.includes(ROUTE2);
+export const route2RecordLine=(state,packageRoot)=>state.host==='claude-subagent'&&state.status==='completed'&&state.agentId?`${route2Rule(ROUTE2_RECORD_LEAD,packageRoot)} この記録: agentId=${state.agentId} status=${state.status}（failure.causeは経路1の出力先のstatus.json）。`:'';
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
  const noted=state.review?.remediationNoteSha256;
@@ -701,10 +716,10 @@ export function addedRemediationNote(state){
  * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
  */
 export function hostSessionOutput(state){
- return [failureLines(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+ return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
 }
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,

@@ -18,7 +18,7 @@ import {ACTION_RULES} from '../src/action-rules.mjs';
 import {RULES,MODEL_SELECTION} from '../src/rule-delivery.mjs';
 import {sectionText,blockText} from '../src/guidance-section.mjs';
 import {reviewLaunch} from '../src/risk-check.mjs';
-import {reviewRulesSection} from '../src/host-session.mjs';
+import {reviewRulesSection,diagnoseFailure,failureLines,preparedNextStep,hostSessionOutput} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
 
 const root=new URL('..',import.meta.url);
@@ -34,7 +34,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'no-inferred-permission','approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope',
  'principle-parallel','coordination-read','coordinator-split','implementation-sections','secrets-by-name','writing-rules','asc-update',
  'review-new-context','session-naming','review-tool-restriction','review-request-contents','review-request-procedure','review-request-requirement',
- 'review-request-target','review-request-independent','review-no-dedicated-worktree','remediation','light-path','submission-record','closing-keyword',
+ 'review-request-target','review-request-independent','review-no-dedicated-worktree','review-route2-limits','review-route2-record','remediation','light-path','submission-record','closing-keyword',
  'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
  'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge','merge-rules-where','model-selection','fable-astra-explicit',
@@ -178,6 +178,12 @@ function deliveredText(d){
  // request host-session writes (reviewRulesSection; the first review's, which holds every item): the text the command itself produces.
  if(d.field==='review'){assert.equal(d.cli,'risk-check');return reviewLaunch('/w','main');}
  if(d.field==='request'){assert.equal(d.cli,'host-session');return reviewRulesSection(fileURLToPath(root));}
+ // Independent review of #2179 (M1): route 2's limits with a failure that moves the parent to route 2 and with the
+ // prepared step, its PR record with a completed --complete (the outputs host-session prints at those moments).
+ if(d.field?.startsWith('route2-'))assert.equal(d.cli,'host-session');
+ if(d.field==='route2-failure'){const failure=diagnoseFailure({error:'Not logged in · Please run /login',outputDir:'/nonexistent',environment:{}});assert.equal(failure.cause,'authentication');return failureLines({host:'claude',failure});}
+ if(d.field==='route2-prepared')return preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs');
+ if(d.field==='route2-complete')return hostSessionOutput({host:'claude-subagent',status:'completed',agentId:'a1',outputDir:'/r'});
  const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
  const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
  const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
@@ -188,6 +194,9 @@ const DELIVERED=['review-new-context','session-naming','review-tool-restriction'
  // #2179: the items of a request left the launch hook (its context came with the review's result, after the request was
  // written): what the parent writes is in risk-check's `review`, what the Reviewer checks is in the request host-session writes.
  'review-request-procedure','review-request-requirement','review-request-target','review-request-independent',
+ // Independent review of #2179 (M1): the route section left the launch hook; route 2's limits and record come with the
+ // host-session outputs where route 2 is chosen, prepared and recorded.
+ 'review-route2-limits','review-route2-record',
  'submission-record','closing-keyword','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge'];
 test('a delivered rule is in the block its command prints',()=>{
