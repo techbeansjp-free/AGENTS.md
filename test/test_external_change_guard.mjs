@@ -380,11 +380,57 @@ test('#2186 (review M1): the other ways npm sets call are read (nopt of npm 10.9
   "npm_config_call='terraform apply' npx","npm_config_call='terraform apply' npx grep","npm_config_call='terraform apply' npm exec grep",
   "npm exec -- npm_config_call='terraform apply' npm exec"])
   assert.equal(decide(c)?.decision,'ask',c);
- // not a call in npm: --cal (read as -c -a -l), --ca (npm's ca), npx --shell (npx makes it --script-shell), a run where c is
- // not last, npm_config_c, and npm_config_call before a command that is not npm exec; other runners read -c=… as before
- for(const c of ["npm exec --cal 'terraform apply' x","npx --shell 'terraform apply'","npm exec -cy 'terraform apply' x",
-  "npm_config_c='terraform apply' npm exec","npm_config_call='terraform apply' npm run build","npm_config_call='terraform apply' pnpm exec",
+ // not a call in npm: --cal (read as -c -a -l), npx --shell (npx makes it --script-shell) and a run where c is not last. The
+ // word after them may still be the first word that npm exec runs as shell code, so they ask by that reading (#2186).
+ for(const c of ["npm exec --cal 'terraform apply' x","npx --shell 'terraform apply'","npm exec -cy 'terraform apply' x"]){
+  assert.equal(decide(c)?.decision,'ask',c);
+  assert.equal(decide(c.replace("'terraform apply'",'terraform')),null,c);
+ }
+ // not a call in npm: npm_config_c, and npm_config_call before a command that is not npm exec; other runners read -c=… as before
+ for(const c of ["npm_config_c='terraform apply' npm exec","npm_config_call='terraform apply' npm run build","npm_config_call='terraform apply' pnpm exec",
   "pnpm exec -c='terraform apply'","pnpm exec -yc 'terraform apply'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186: the first word that npm exec and npx run is read as shell code (libnpmexec run-script.js, npm 10.9.2; 11.19.1 on Windows)',()=>{
+ for(const c of ["npx 'terraform apply'","npx -p x 'aws s3' rm s3://b/k","npm exec -- 'terraform apply -auto-approve'","npm exec --package=x -- 'echo ok; kubectl delete ns prod'",
+  "npx 'sh -c' 'terraform apply'","npx -y 'terraform apply'","npm x 'npm publish'","npm exe 'terraform apply'","sudo npx 'terraform apply'",
+  "npm exec -- npx 'terraform apply'","npx 'echo $(terraform apply)'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // a plain command name, and the words after the first one (escaped by npm), are read as before
+ for(const c of ['npx vitest','npx vitest run','npm exec -- eslint .',"npx grep 'terraform apply' README.md","npm exec grep 'terraform apply' README.md",
+  "npx eslint 'src/**/*.ts'","npx 'echo ok' 'terraform apply'","npx 'grep -c' 'terraform apply' README.md","pnpm dlx 'terraform plan'"])
+  assert.equal(decide(c),null,c);
+ // below the depth bound, a word with shell syntax and a listed word asks; without a listed word it passes
+ const d=decide(nest(4,WRAPS.npm,"npx 'terraform apply'"));
+ assert.equal(d?.decision,'ask');
+ assert.match(d.reason,/入れ子が深く読み切れない/);
+ assert.equal(decide(nest(4,WRAPS.npm,"npx 'echo ok'")+'; echo push'),null);
+});
+
+test('#2186: an npm_config_call set in its own statement is read when npm or npx is in the Bash command',()=>{
+ for(const c of ["export npm_config_call='terraform apply'; npx","npm_config_call='terraform apply'; export npm_config_call; npx",
+  "declare -x NPM_CONFIG_CALL='terraform apply'; npm exec","typeset -x npm_config_call='terraform apply'\nnpm x",
+  "export npm_config_call='terraform apply'; sh -c 'npx'","export npm_config_call='terraform apply'; npm run build",
+  "if true; then export npm_config_call='terraform apply'; fi; npx","sh -c \"export npm_config_call='terraform apply'; npx\""])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["export NODE_ENV=test; npx vitest","export npm_config_yes=true; npx eslint .","export npm_config_call='echo ok'; npx",
+  "export npm_config_call='terraform apply'; ls","export npm_config_call='terraform apply'; pnpm exec x",
+  // an assignment before a command reaches only that command, as before
+  "npm_config_call='terraform apply' npm run build; npm test"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186: npm runs a command from a unique prefix of its name (lib/utils/cmd-list.js deref, npm 10.9.2 and 11.19.1)',()=>{
+ const pre=(w,min)=>Array.from({length:w.length-min+1},(_,i)=>w.slice(0,min+i));
+ for(const v of [...pre('publish',2),...pre('unpublish',3),...pre('deprecate',3)])
+  for(const c of [`npm ${v} x`,`npm --tag next ${v}`,`npx npm ${v}`,`sh -c 'npm ${v}'`])
+   assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["npm exe -c 'terraform apply'",'npm exe -- terraform apply',"npm --yes exe -c 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // not those commands: run of a script, other npm commands, a dry run, other runners (their abbreviations are not verified)
+ for(const c of ['npm pub --dry-run','npm exe -- eslint .','npm run pub','npm run deploy','npm dedupe','npm depends','npm p','npm de x','npm un x',
+  'npm Pub','pnpm pub','yarn pub','bun pub',"pnpm exe -c 'terraform apply'",'echo pub',"git commit -m 'dep update'"])
   assert.equal(decide(c),null,c);
 });
 

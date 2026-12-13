@@ -5,15 +5,20 @@
  * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
- * such as env, sudo, time, xargs, npx, npm exec -c are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
- * network. A command without a listed word gives null before lexing. */
+ * such as env, sudo, time, xargs, npx, npm exec -c are read too; also the first word that npm exec runs as shell code, an
+ * npm_config_call set in its own statement, and npm's abbreviated command names) and, for git reset --hard only, stats
+ * `.git` upwards: no process, no network. A command without a listed word gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
 
 const P=path.posix;
+// #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
+// same words in npm 10.9.2 and 11.19.1 (pu…publis, unp…unpublis, dep…deprecat; exe for exec). An upper-case letter
+// becomes -<letter> there, so no other spelling reaches these commands.
+const NPM_ABBREV='pu(?:b(?:l(?:i(?:s)?)?)?)?|unp(?:u(?:b(?:l(?:i(?:s)?)?)?)?)?|dep(?:r(?:e(?:c(?:a(?:t)?)?)?)?)?';
 // A Bash command without one of these words cannot be in the list (checked before lexing).
-const HINT=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|push|release|workflow|rerun|close|reset|worktree|repo)\b/;
+const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|${NPM_ABBREV}|push|release|workflow|rerun|close|reset|worktree|repo)\\b`);
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
@@ -91,7 +96,14 @@ const RUNNER=['npm','pnpm','yarn','bun'];
 // npx, pnpx and bunx are npm exec, pnpm dlx and bun x (#2253, review 2 M1).
 const RUNS_AS={npx:['npm','exec'],pnpx:['pnpm','dlx'],bunx:['bun','x']};
 // The indexes of exec/dlx/x in each reading of the subcommand of npm, pnpm, yarn and bun (rest: the words after it).
-const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>['exec','dlx','x'].includes(rest[i]));
+// #2186: npm also runs exec from exe (NPM_ABBREV); pnpm, yarn and bun are read as before.
+const execWord=(v,flag)=>(flag===NPM_FLAG?/^(?:exec|exe|dlx|x)$/:/^(?:exec|dlx|x)$/).test(v??'');
+const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>execWord(rest[i],flag));
+// #2186: the first word that npm exec runs is shell code (libnpmexec lib/run-script.js `script = call || args.shift()`:
+// npm 10.9.2 puts it in the script as it is, npm 11.19.1 single-quotes it except on Windows; the words after it are
+// escaped). A word with a character outside these is read as shell code, followed by the other words quoted.
+const SCRIPT=/[^\w@%+,./:=^~-]/;
+const quote=v=>`'${v.replace(/'/g,`'\\''`)}'`;
 // The command words that npm exec and the like may run from the candidate start j (leading -- skipped). The -- that ends
 // the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls, runs: see commandWords.
 function execCommand(args,j,calls,runs){while(args[j]==='--')j++;return commandWords(args.slice(j),calls,runs);}
@@ -114,7 +126,7 @@ function nextWords(ws,i,flag,r){
  const t=ws.slice(i+1);
  return leadingPositionals(t,flag).map(j=>t[j]);
 }
-const VERB=/^(?:publish|unpublish|deprecate)$/;
+const VERB=/^(?:publish|unpublish|deprecate)$/,NPM_VERB=new RegExp(`^(?:publish|unpublish|deprecate|${NPM_ABBREV})$`);
 const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
 // #2186 (review M1): the options that set npm's call, as nopt reads them in npm 10.9.2 and 11.19.1: c, call and a run of
 // one-letter options that ends in c (yc), after any number of dashes (-c, --c, ---call, -yc), with the value after = or
@@ -135,6 +147,8 @@ function readCalls(ws,end,npm,out){
 }
 // #2186 (review M1): an assignment before npm exec or npx that sets npm's call (npm reads npm_config_* in any case).
 const NPM_CALL_ENV=/^npm_config_call=/i;
+// The builtins whose assignments stay in the shell (export npm_config_call=…; npx).
+const DECLARE=/^(?:export|declare|typeset|readonly|local)$/;
 // #2186 (review H1): a word that is surely a command name: not an option and not a word that may expand ($, backtick,
 // glob, brace) into nothing or into other words. Only after npm exec (npm x) or npx with no option before it, it is
 // surely the command (npx puts -- before it; npm exec stops with a usage error when a command and a call are both given,
@@ -144,7 +158,8 @@ const NPM_CALL_ENV=/^npm_config_call=/i;
 const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
 // #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, a shell, eval)
 // with a listed word.
-const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
+// A word that npm exec may run as shell code (SCRIPT) with a listed word in it too.
+const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&HINT.test(v))&&HINT.test(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
@@ -169,6 +184,10 @@ export function execCalls(cw,depth=0,r=reading()){
    readCalls(args,end<0?args.length:end,npmExec,found);
    for(const j of leadingPositionals(args,flag)){
     if(!spend(r,args.length))break;
+    if(npmExec){
+     let k=j;while(args[k]==='--')k++;
+     if(SCRIPT.test(args[k]??'')){if(!spend(r,args.length-k))break;found.add([args[k],...args.slice(k+1).map(quote)].join(' '));}
+    }
     const calls=[],runs=[],c=execCommand(args,j,calls,runs);
     for(const s of calls)found.add(s);
     for(const s of runs)for(const x of execCalls(s,depth+1,r))found.add(x);
@@ -252,7 +271,7 @@ export function externalOperation(cw,r=reading(),nested=false){
  // npm exec / pnpm dlx / yarn dlx run a command. #2253: npm passes the words on both sides of -- to it, and an option
  // of exec may take the next word, so each possible start is read; one listed operation asks.
  if(flag)for(const i of lead){
-  if(!['exec','dlx','x'].includes(rest[i]))continue;
+  if(!execWord(rest[i],flag))continue;
   const key=`${flagId(flag)}:${rest.length-i-1}`;
   if(!r.runs.has(key)){
    if(!spend(r,rest.length-i))return CUT;
@@ -340,7 +359,7 @@ export function externalOperation(cw,r=reading(),nested=false){
  if(RUNNER.includes(n)){
   if(dryRun(rest))return null;
   for(const i of lead){
-   if(VERB.test(rest[i]))return `${n} ${rest[i]}`;
+   if((n==='npm'?NPM_VERB:VERB).test(rest[i]))return `${n} ${rest[i]}`;
    if(n!=='yarn'||rest[i]!=='npm')continue;
    const v=nextWords(rest,i,flag,r);if(!v)return CUT;
    const p=v.find(x=>VERB.test(x));if(p)return `${n} ${p}`;
@@ -438,6 +457,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(words[0]==='done'&&loop>0)loop--;
   const calls=[],runs=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls,runs);
   const n=cw.length?base(cw[0]):'';
+  // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
+  // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
+  // command (below). An assignment before a command only reaches that command (commandWords).
+  if(!cw.length||DECLARE.test(n))for(const v of words)if(NPM_CALL_ENV.test(v))(bound.env??=[]).push(v.slice(v.indexOf('=')+1));
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
@@ -474,6 +497,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
   }
  }
+ // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read.
+ if(depth===0&&/\bnp[mx]\b/.test(command))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
  return null;
 }
 
