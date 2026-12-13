@@ -181,7 +181,7 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  // #2179: a launch that stops before it starts says, after its error, that no review ran and what must not stand in for it.
  const stopped=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude','.','--name','n','--prompt','x'],{encoding:'utf8'});
  assert.equal(stopped.status,1);assert(stopped.stderr.startsWith(`${STOPPED_LAUNCH_NOTE}\nInvalid host-session option "--prompt"`),stopped.stderr);
- assert.match(STOPPED_LAUNCH_NOTE,/レビューは行われていない.*--diff-pathで範囲を分ける.*止めてmergeせず.*自己確認・別Hostへの切替え/);
+ assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*--diff-pathで範囲を分ける.*止めてmergeせず.*自己確認・別Hostへの切替え/);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
  await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
  fs.writeFileSync(options.promptFile,'review\n');
@@ -563,6 +563,8 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  const failed=`host-session failed (${cause}): ${result.failure.action}\n${FAILED_LAUNCH_NOTE}\n`;
  assert(cli.stderr.includes(failed),cli.stderr);
  assert.match(FAILED_LAUNCH_NOTE,/レビューは未完了.*止めてmergeせず.*自己確認・別Hostへの切替え.*review\.mdの「独立レビューの経路を選ぶ」/);
+ // The route section is named by a path that exists (the project's shared copy in an installation, else the package's file).
+ assert(fs.existsSync(/経路の順序は(.+review\.md)の「/.exec(FAILED_LAUNCH_NOTE)[1]),FAILED_LAUNCH_NOTE);
  const plain=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-plain','--executable',options.executable],{encoding:'utf8'});
  assert.equal(plain.status,2);assert.equal(plain.stdout,`${failed}ASC host-session: failed cause=${cause} status=${path.join(options.outputDir+'-plain','status.json')}\n`);
 });
@@ -1783,7 +1785,7 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
  const instruction=()=>{const call=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(args=>args.includes('--append-system-prompt')&&!args.includes('--resume')).at(-1);return call[call.indexOf('--append-system-prompt')+1];};
  const first=await f.review('H1 marker is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
  assert.equal(first.result.status,'completed',first.result.error);
- assert(first.sent.startsWith('\n\n## ASC review rules\n')&&first.sent.indexOf('## ASC review rules')<first.sent.indexOf('## ASC review diff')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ assert(first.sent.startsWith('\n\n## ASC review rules\n')&&first.sent.indexOf('## ASC review rules')<first.sent.indexOf('## ASC review diff')&&first.sent.indexOf('## ASC review diff')<first.sent.indexOf('## ASC review result format'));
  for(const item of [...items,...questions])assert(first.sent.includes(item),item.slice(0,30));
  assert(instruction().includes('do not read skills/asc/references/review.md')&&!instruction().includes("the Reviewer's part"),instruction());
  f.commit('marker.txt','FIXED\n');

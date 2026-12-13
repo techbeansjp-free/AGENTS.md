@@ -175,7 +175,7 @@ test('a rule outside the entry has a machine check or an injection, not only a r
 // command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
 function deliveredText(d){
  // #2179: a rule held by a field of the command's JSON (risk-check's `review`, src/risk-check.mjs reviewLaunch) or by the
- // request host-session writes for a first review (reviewRulesSection): the text the command itself produces.
+ // request host-session writes (reviewRulesSection; the first review's, which holds every item): the text the command itself produces.
  if(d.field==='review'){assert.equal(d.cli,'risk-check');return reviewLaunch('/w','main');}
  if(d.field==='request'){assert.equal(d.cli,'host-session');return reviewRulesSection(fileURLToPath(root));}
  const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);

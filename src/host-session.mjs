@@ -683,10 +683,10 @@ export function hostSessionSummary(state){
 // #2179: a failed launch says itself what the review-route section said with every launch (the hook gave it, about 1.6k
 // characters each time, also to the launches that succeeded): the review is not done, and what must not stand in for it.
 // The CLI prints it after the cause and its action, so it also reaches a Host without hooks.
-export const FAILED_LAUNCH_NOTE='ASC: この起動が独立レビューなら、レビューは未完了。上の対処で起動し直す。直せなければ止めてmergeせず、原因を利用者へ示す（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序はskills/asc/references/review.mdの「独立レビューの経路を選ぶ」。';
+export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
 // The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
 // re-check loop): there is no status.json, and the error after it is the whole diagnosis.
-export const STOPPED_LAUNCH_NOTE='ASC: host-sessionは起動の前に止まった（レビューは行われていない）。次の行からの診断に従う（差分の上限超えは--diff-pathで範囲を分ける）。診断のとおりに直せなければ、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
+export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは--diff-pathで範囲を分ける）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
 export const failureLines=state=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){

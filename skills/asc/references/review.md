@@ -6,7 +6,7 @@ ASCでは次の契約を維持する。
 
 - 進行役は現在のHostの別Contextへ独立レビューを依頼する。起動時の必須tool制限を実際の設定で満たし、プロンプトの「read-only」で代用しない。詳細は[依頼文と提出](review-request.md#依頼文と提出)を参照する。
 - 指定された既存worktreeと依存環境を使い、レビューのためだけにworktreeやsnapshotを複製しない。対象を確認できない、必要なtool制限を満たせない、独立Contextが使えない場合は未完了として扱う。
-- Reviewerが確かめる項目は[Reviewerが確かめること](#reviewerが確かめること)にまとめる。`host-session`は初回の依頼にその節の全文を入れるので、Reviewerにこのfileを読ませない。
+- Reviewerが確かめる項目は[Reviewerが確かめること](#reviewerが確かめること)にまとめる。`host-session`は依頼にその節を入れる（初回は全文、再確認は再確認が使う項目）ので、Reviewerにこのfileを読ませない。
 - 原則1系統で行い、認可・データ損失・並行処理・サービス間契約等で未解決の不確実性がある場合だけ、問いを限定して追加Reviewerを選ぶ。
 
 ## 独立レビューと提出
