@@ -609,7 +609,7 @@ export function externalOperation(cw,r=reading(),nested=false){
 
 // The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')',
 // start?, end?: the operator before and after it (#2186 review M3: a command in a pipeline or in the background runs
-// in a subshell, so its cd does not move the shell)}.
+// in a subshell, or in zsh the last of a pipeline in the shell, so where its cd leaves the shell is not known)}.
 export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
  const push=sep=>{if(cur.words.length||cur.redirs.length){cur.end=sep;out.push(cur);}cur={words:[],redirs:[],start:sep};};
@@ -722,7 +722,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // Review M2: the code read below the Bash command (and the npm_config_call values) is paid for by its characters.
  if(depth===0)bound.text??=TEXT_TIMES*command.length+TEXT_BASE;
  else if(!spendText(bound,command.length))return CUT;
- let dir=ctx.dir===undefined?ctx.cwd:ctx.dir,loop=0,pipeStart=dir;const scopes=[];
+ let dir=ctx.dir===undefined?ctx.cwd:ctx.dir,loop=0;const scopes=[];
  if(ctx.out)ctx.out.dir=dir;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
@@ -734,9 +734,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  // Review M3: each command of a pipeline starts where the pipeline started (each runs in a subshell)
-  const piped=cmd.start==='|'||cmd.start==='|&',pipe=cmd.end==='|'||cmd.end==='|&';
-  if(piped)dir=pipeStart;else pipeStart=dir;
+  // Review M3: a command of a pipeline or in the background runs in a subshell (the last of a pipeline in the shell in
+  // zsh), so where a move in it leaves the next command is not known
+  const sub=cmd.start==='|'||cmd.start==='|&'||cmd.end==='|'||cmd.end==='|&'||cmd.end==='&';
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
   const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
   if(rds.cut){bound.left=-1;return CUT;}
@@ -840,9 +840,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    }
   }
   const moved=after.size===1?[...after][0]:null;
-  // Review M3: a move in a pipeline or in the background (a subshell) does not stay; the last command of a pipeline
-  // runs in the shell itself in zsh (and in bash with lastpipe), so a move there makes the directory not known.
-  dir=pipe||cmd.end==='&'?dir:piped&&moved!==pipeStart?null:moved;
+  dir=sub&&moved!==dir?null:moved;
  }
  if(ctx.out)ctx.out.dir=dir;
  // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when

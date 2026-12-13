@@ -767,12 +767,13 @@ test('#2186 (review M3, property): other spellings of a cd give the same decisio
  for(const c of [`pushd ${other}; pushd ${wt}; pushd +1; git reset --hard`,`pushd ${other}; pushd ${wt}; pushd -1; git reset --hard`,`cd ${other}; pushd -n ${wt}; git reset --hard`,
   'eval "$C"; git reset --hard','eval $(cat f); git reset --hard','source ./env.sh; git reset --hard','. ./env.sh; git reset --hard','for i in 1 2; do cd ..; done; git reset --hard',
   `sudo -D ${other} git reset --hard`,`sudo --chdir=${other} git reset --hard`,`${K}eval cd ${other}; npx`,`${K}eval "$C"; npx`,
-  // zsh runs the last command of a pipeline in the shell itself
-  `cat | cd ${other}; git reset --hard`,`cd ${other}; cd ${wt} | cat; git reset --hard`])
+  // a move in a pipeline or in the background (a subshell; the last of a pipeline runs in the shell in zsh)
+  `cat | cd ${other}; git reset --hard`,`cd ${other}; cd ${wt} | cat; git reset --hard`,`cd ${other} | cat; git reset --hard`,
+  `eval cd ${other} | git reset --hard`,`cd ${other} & git reset --hard`,`cd ${other}; (cd ${wt}; ls) | git reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
- // a move in a subshell (parentheses, a pipeline, the background) or in code run by another shell does not move this
- // one; eval code that does not cd keeps it
+ // a move in parentheses or in code run by another shell does not move this one; eval code that does not cd keeps it;
+ // a pipeline without a move keeps it
  for(const c of [`(eval cd ${other}); git reset --hard`,`sh -c 'cd ${other}'; git reset --hard`,"eval 'echo ok'; git reset --hard",`eval cd ${src}; ${K}npx`,
-  `cd ${other} | cat; git reset --hard`,`eval cd ${other} | git reset --hard`,`cd ${other} & git reset --hard`,`cd ${src} && git reset --hard | tee log`])
+  `cd ${src} && git reset --hard | tee log`,`ls | cat; git reset --hard`])
   assert.equal(decide(c,wt),null,c);
 });
