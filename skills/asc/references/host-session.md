@@ -6,7 +6,7 @@
 
 配布パッケージのNode CLIで起動・結果保存・完了時改名を一度に行う。実行するHostを明示し、別Hostへ自動切替えしない。位置引数は**レビュー対象のworktree**のまま指定する。新規Contextを作り、既存セッションの履歴を独立レビューへ継承しない。
 
-独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う（ASCが出す再確認のコマンドは、決めたモデルを`--model`でそのまま渡す）。強い系統の別名（`fable`等。Fableは利用者の明示指定がある場合だけ）は通し、弱い・判定できない`--model`と版の付いたID（古い世代でありうる）は`opus`へ上げ、`status.json`の`modelChoice`と標準エラーに注記する（`opus`より下げる手段はない）。CodexのモデルはASCが強さを判定できないため、`--model`が要る。経路2のAgentツールの`model`は経路1の`status.json`の`model`にする。Claude CodeのReviewerはprompt cacheを5分TTLで書く（子の環境だけ）。
+独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う（ASCが出す再確認のコマンドは、決めたモデルを`--model`でそのまま渡す）。強い系統の別名（`fable`等。Fableは利用者の明示指定がある場合だけ）は通し、弱い・判定できない`--model`と版の付いたID（古い世代でありうる）は`opus`へ上げ、`status.json`の`modelChoice`と標準エラーに注記する（`opus`より下げる手段はない）。CodexのモデルはASCが強さを判定できないため、`--model`が要る。経路2のAgentツールの`model`は経路1の`status.json`の`model`にする。Claude CodeのReviewerはprompt cacheを5分TTLで書く（子の環境だけ。利用者が`CLAUDE_CODE_PROMPT_CACHE_TTL`を設定していればその値を使う）。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \

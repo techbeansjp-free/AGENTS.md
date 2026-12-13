@@ -347,7 +347,7 @@ export function reviewModelChoice({host,requested}){
  if(alias&&given!==null&&given>CLAUDE_MODEL_RANK[floor])return record(alias,'requested');
  return record(floor,'default',`--model ${requested} ${given===null?'is not a Claude model ASC can rank':given<CLAUDE_MODEL_RANK[floor]?'is weaker than the Reviewer default':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer default'}; using ${floor}`);
 }
-/** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
+/** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write), unless the user has set one. */
 export const REVIEW_PROMPT_CACHE_TTL='5m';
 
 /**
@@ -1019,9 +1019,11 @@ export async function runHostSession(options){
    const auth=spawnSync(executable,['auth','status','--json'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment(),stdio:['ignore','pipe','ignore']});
    let login=null;try{login=JSON.parse(auth.stdout);}catch{/* not reported: launch */}
    if(login&&login.loggedIn===false&&(login.apiProvider===undefined||login.apiProvider==='firstParty'))throw Error(`Not logged in: claude auth status reports loggedIn=false (authMethod=${JSON.stringify(login.authMethod??null)}) in this command's environment; nothing was launched`);
-   state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=REVIEW_PROMPT_CACHE_TTL;save();
-   // Only the child gets the TTL; the rename resumes the same session with the same environment.
-   const reviewEnv={...hostEnvironment(),CLAUDE_CODE_PROMPT_CACHE_TTL:REVIEW_PROMPT_CACHE_TTL};
+   // Only the child gets the TTL; the rename resumes the same session with the same environment. #2224 (the owner's decision,
+   // 2026-12-13): a TTL the user has set in the environment is kept; the 5-minute default applies only when none is set.
+   const parentEnv=hostEnvironment(),promptCacheTtl=parentEnv.CLAUDE_CODE_PROMPT_CACHE_TTL||REVIEW_PROMPT_CACHE_TTL;
+   state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=promptCacheTtl;save();
+   const reviewEnv={...parentEnv,CLAUDE_CODE_PROMPT_CACHE_TTL:promptCacheTtl};
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    const result=await command(executable,args,{cwd,input:request,timeout,env:reviewEnv,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
