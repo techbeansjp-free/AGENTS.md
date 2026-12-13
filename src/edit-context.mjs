@@ -532,10 +532,23 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
+// #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
+// what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
+// A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
+const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const optional=(v,type)=>v===undefined||typeof v===type;
+function malformedInput(input){
+ if(!plainObject(input)||typeof input.tool_name!=='string'||!input.tool_name||!optional(input.cwd,'string'))return true;
+ const tool=input.tool_name,t=input.tool_input;
+ if(tool==='Bash')return !plainObject(t)||typeof t.command!=='string'||!t.command.trim()||!optional(t.run_in_background,'boolean');
+ if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
+ return false;
+}
 export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
+ try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
  const asks=[];
  for(const decide of DECISIONS){
   try{
