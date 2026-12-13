@@ -11,7 +11,7 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
-import {ascCli,shellArg,skillFile,defaultPackageRoot} from './guidance-section.mjs';
+import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -22,24 +22,28 @@ import {previousReviews,recheckSection,verdictSection,reviewRecord,completeRevie
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
  // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
+ // #2179: --json (the CLI prints the whole status JSON on stdout, as before; default: the summary line) is read by the
+ // CLI only; in the --complete form it is accepted as the last argument.
  if(args[0]==='claude-subagent'&&args[1]==='--complete'){
-  if(args.length!==5||args[3]!=='--agent-id'||!args[2]?.trim())throw Error('Usage: host-session claude-subagent --complete <output-dir> --agent-id <id>');
+  const json=args.length===6&&args[5]==='--json';
+  if(!(args.length===5||json)||args[3]!=='--agent-id'||!args[2]?.trim())throw Error('Usage: host-session claude-subagent --complete <output-dir> --agent-id <id> [--json]');
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
-  return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4]};
+  return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
- const options={ephemeral:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
+ const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
   if(args[i]==='--ephemeral'){if(options.ephemeral)throw Error(`host-session option --ephemeral is a duplicate: give it once. ${usage(options.host)}`);options.ephemeral=true;continue;}
+  if(args[i]==='--json'){if(options.json)throw Error(`host-session option --json is a duplicate: give it once. ${usage(options.host)}`);options.json=true;continue;}
   if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
@@ -676,8 +680,46 @@ export function hostSessionSummary(state){
  parts.push(`status=${value(path.join(dir,'status.json'))}`);
  return parts.join(' ');
 }
+// #2179: a failed launch says itself what the review-route section said with every launch (the hook gave it, about 1.6k
+// characters each time, also to the launches that succeeded): the review is not done, and what must not stand in for it.
+// The CLI prints it after the cause and its action, so it also reaches a Host without hooks.
+export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（環境を直して再実行するか未完了のままにするかは利用者が決める。自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
+// The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
+// re-check loop): there is no status.json, and the error after it is the whole diagnosis.
+export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは、初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
+// Independent review of #2179 (M1): the route section also held route 2's limits and the record a PR needs after it, and
+// nothing replaced them when the launch hook stopped giving it. They come at the moments they are used, read from
+// review.md (one source): the limits with a failure that moves the parent to route 2 (the action holds ROUTE2) and with
+// the prepared request (a parent may prepare without route 1), the record with a completed --complete (closest to the
+// PR, with the agentId and status it records). Nothing else gets them, so a launch that succeeds costs nothing more.
+const ROUTE_SECTION={file:'skills/asc/references/review.md',heading:'独立レビューの経路を選ぶ'};
+export const ROUTE2_LIMITS_LEAD='**経路2を使わない場合**：',ROUTE2_RECORD_LEAD='**経路2のPRの記録**：';
+// The block as one line without its list marker, or a pointer to the section when the package lacks it (never nothing).
+export function route2Rule(lead,packageRoot=defaultPackageRoot()){
+ const g=guidanceOf({...ROUTE_SECTION,leads:[lead],label:`${ROUTE_SECTION.file}#${ROUTE_SECTION.heading}`},packageRoot);
+ const text=g?.text.replace(/^\s*-\s+/,'').replace(/\s*\n\s*/g,' ');
+ return text?`ASC（review.md「${ROUTE_SECTION.heading}」）: ${text}`:`ASC: ${skillFile(ROUTE_SECTION.file,packageRoot)}の「${ROUTE_SECTION.heading}」の2の「${lead.replaceAll('**','').replace(/：$/,'')}」を読む。`;
+}
+const route2Failure=state=>typeof state.failure?.action==='string'&&state.failure.action.includes(ROUTE2);
+export const route2RecordLine=(state,packageRoot)=>state.host==='claude-subagent'&&state.status==='completed'&&state.agentId?`${route2Rule(ROUTE2_RECORD_LEAD,packageRoot)} この記録: agentId=${state.agentId} status=${state.status}（failure.causeは経路1の出力先のstatus.json）。`:'';
+export const failureLines=(state,packageRoot)=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${route2Failure(state)?`${route2Rule(ROUTE2_LIMITS_LEAD,packageRoot)}\n`:''}${FAILED_LAUNCH_NOTE}`:'';
+/** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
+export function addedRemediationNote(state){
+ const noted=state.review?.remediationNoteSha256;
+ if(state.status!=='completed'||typeof noted!=='string')return null;
+ try{return fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8').split('\n').find(line=>line.startsWith(REMEDIATION_NOTE_MARK)&&sha256(line)===noted)??null;}catch{return null;}
+}
+/**
+ * #2179: what the CLI prints on stdout (without --json): only what the parent acts on, the summary line last. Before, it
+ * was the whole status JSON (about 2.5k characters; the diff record, the session ids and the settings stay in
+ * status.json, whose path the summary names). A failure's cause and action, the authorization remediation rules and
+ * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
+ */
+export function hostSessionOutput(state){
+ return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+}
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
@@ -813,18 +855,61 @@ const RULES_FALLBACK='Read the target\'s applicable AGENTS.md/CLAUDE.md and nest
  * only when it is a file inside targetDirectory (the Reviewer reads nothing outside it). Without changed paths nested
  * rules are not scanned, and an unreadable context (a symlink, a bad manifest) gives the old sentence, never a failure.
  */
-export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
- if(paths===null)return RULES_FALLBACK;
- let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
+export function reviewRulesNote(targetDirectory,paths=[],packageRoot,inline){
+ const told=RULES_INLINE[inline]??'';
+ if(paths===null)return RULES_FALLBACK+told;
+ let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK+told;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
- const review=reviewRulesFile(targetDirectory,packageRoot);
+ // #2179: with the Reviewer's part in the request review.md is not listed.
+ const review=told?null:reviewRulesFile(targetDirectory,packageRoot);
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
- if(!list.length&&!index)return RULES_FALLBACK;
+ if(!list.length&&!index)return RULES_FALLBACK+told;
  // #2224: most of review.md is the parent's procedure (routes, launch, remediation order); the request carries the rest.
  const named=item=>`${JSON.stringify(item)}${item===review?REVIEW_PART:''}`;
- return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+ return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}${told}`;
 }
-const REVIEW_MD='skills/asc/references/review.md',REVIEW_PART=' (the Reviewer\'s part: its opening list and 「完了の基準の照合」)';
+const REVIEW_MD='skills/asc/references/review.md',REVIEWER_HEADING='Reviewerが確かめること',REVIEW_PART=` (the Reviewer's part: 「${REVIEWER_HEADING}」)`;
+/**
+ * #2179 (v0.5.417, 36 trials): reading review.md whole was 22% of a Reviewer's cost (about 7k tokens, most of it the
+ * parent's procedure), in first reviews and re-checks alike. A first review's request now carries the Reviewer's part
+ * itself: the items of review.md「Reviewerが確かめること」 and the questions of implementation.md「テストを足すとき」 that
+ * one of them names, read from the package (one source; so they also reach a target that holds no copy of the file,
+ * which #2224 could not list). A re-check carries the items it uses (RECHECK_LEADS below).
+ * A package without one of the blocks gives '' and the caller lists the file as before (never a silent nothing).
+ */
+// A re-check is a new session that holds nothing of the first review (independent check, 2026-12-14), so it gets the
+// items it uses too: how to read the target, the viewpoints and the form of a finding, and the questions on tests (a
+// remediation adds tests). The two items on the Issue's completion criteria were matched in the first review and are
+// outside a re-check's scope (the previous findings, the remediation diff and its regressions), so it gets neither.
+// 根拠: the rules of review-method.md (which review.md's lead used to send the Reviewer to, through two files) that a
+// Reviewer needs without following the links: derive the expected behaviour independently, check defences outside the diff
+// as counter-evidence, tell reproduced from static from unconfirmed, follow a validated value to its use, lowered criteria.
+// Independent review of #2179 (M1, 2026-12-14): the Reviewer no longer follows review.md's lead to
+// review-and-remediation/SKILL.md and review-method.md, so every rule of those two that a Reviewer's detection uses is
+// held in the items in short words (観点: the behaviours to choose from; 設計: the design viewpoints; 根拠 and 指摘と報告:
+// evidence, past findings, what a finding and the report hold). A test holds the words in both requests.
+const RECHECK_ITEMS=6;
+const RULE_LEADS=['**実体**：','**観点**：','**設計**：','**根拠**：','**指摘と報告**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],RECHECK_LEADS=RULE_LEADS.slice(0,RECHECK_ITEMS);
+const REVIEWER_LABEL=`${REVIEW_MD}#${REVIEWER_HEADING}`;
+// Each item is read as its own block (guidanceOf gives a block whole or null, and bounds each one, GUIDANCE_MAX_BYTES):
+// an item that is missing or over the bound gives null for the whole, never a request with part of the rules.
+function reviewerRules(recheck,packageRoot){
+ const parts=(recheck?RECHECK_LEADS:RULE_LEADS).map(lead=>guidanceOf({file:REVIEW_MD,heading:REVIEWER_HEADING,leads:[lead],label:REVIEWER_LABEL},packageRoot));
+ return parts.some(part=>!part)?null:{source:REVIEWER_LABEL,text:parts.map(part=>part.text).join('\n')};
+}
+const TEST_QUESTIONS={heading:'テストを足すとき',lead:'テストを足す・変える前と'};
+const RULES_INLINE={
+ section:` The ASC review rules for the Reviewer are in the request under "## ASC review rules": do not read ${REVIEW_MD} for them, also when the request names that file (the rest of it is the parent's procedure).`,
+};
+export function reviewRulesSection(targetDirectory,packageRoot=defaultPackageRoot(),recheck=false){
+ const rules=reviewerRules(recheck,packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
+ if(!rules||!tests)return '';
+ // The links are written relative to review.md: its place in the target when the Reviewer can read it there.
+ const at=reviewRulesFile(targetDirectory,packageRoot);
+ const links=at?`Its links are relative to ${JSON.stringify(at)} in targetDirectory; read a linked file only when a judgment needs it.`:'The files its links name may not be in targetDirectory; read one only when it is there and a judgment needs it.';
+ const what=recheck?`What the Reviewer checks in a re-check (${rules.source}: the items a re-check uses, each whole; the scope of this re-check, given below, limits what you report)`:`What the Reviewer checks (${rules.source}, given whole here)`;
+ return `\n\n## ASC review rules\n${what}. ${links}\n\n${rules.text}\n\n${tests.source}\n${tests.text}\n`;
+}
 /**
  * review.md as a path relative to targetDirectory that the Reviewer can read, or null. The Claude Reviewer reads only
  * targetDirectory (--restricted, no --add-dir), so a file outside it is never listed. #2224: in all 43 Reviewer sessions of
@@ -971,10 +1056,14 @@ export async function runHostSession(options){
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])])))} Do not modify files or use external write tools.`;
+ // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
+ // re-check the items it uses), and the instruction says not to read the file. A target without Git (no verdict
+ // section either) and a package without the blocks list the file as before.
+ const reviewRules=review?reviewRulesSection(targetDirectory,undefined,Boolean(previous)):'';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

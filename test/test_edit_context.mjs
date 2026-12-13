@@ -693,8 +693,8 @@ test('after compaction or /clear the once-per-session sections are given again; 
   const file=marker('h');const r=resume('h',source);
   assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(file),kept,source);
  }
- // The once-only guidance of the other hooks (the review request at a host-session launch) comes again too.
- const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --prompt-file p --output-dir o --diff-base main"}})}).stdout;
+ // The once-only guidance of the other hooks (the model paragraph at a host-session launch that names a model) comes again too.
+ const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
  assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
  assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');

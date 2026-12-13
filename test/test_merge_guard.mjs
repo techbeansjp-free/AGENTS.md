@@ -178,28 +178,48 @@ test('a PR creation gets the record and the criteria each time; ready, a dry run
  assert.doesNotMatch(guidanceOf(SUBMIT_SECTIONS[1]).text,/repositoryの外で動くもの/);
 });
 
-test('a host-session launch gets the review request once per session and the route sections each time',()=>{
+// #2179 (v0.5.417, 18 trials): the launch sections (the request block, the routes, the model paragraph; about 3.4k tokens
+// with the model-selection rule) reached the model with the review's result, and no parent launched again after them. The
+// request points are in risk-check's `review` (before the launch), the routes come with a failed launch (the CLI's own
+// output), and the model paragraph comes only with a launch that names a model.
+const named=c=>c.replace(/host-session (claude|codex)/,'host-session $1 --model m');
+test('a host-session launch that names a model gets the model paragraph once; a plain launch gets no section (#2179)',()=>{
  const g=(c,once)=>sources(reviewLaunchGuidance(call(c),{env:{},once}));
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.map(s=>s.id),['review-model']);
  for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
   'node bin/asc-v05.mjs host-session codex /w','nohup node --no-warnings /p/bin/asc-v05.mjs host-session claude /w &','npx agent-skill-chain host-session claude /w',
   'pnpm exec asc-v05 host-session codex /w','npm exec agent-skill-chain host-session claude /w','npm exec --yes -- agent-skill-chain host-session claude /w',
   'node --import tsx bin/asc-v05.mjs host-session claude /w','node --import=tsx bin/asc-v05.mjs host-session claude /w',
   'npm exec --package agent-skill-chain -- asc-v05 host-session claude /w','npm exec --package=agent-skill-chain -- asc-v05 host-session claude /w',
-  'npm x asc-v05 host-session codex /w','npm exec asc-v05 --yes -- host-session claude /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."'])assert.deepEqual(g(c),want,c);
- for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
+  'npm x asc-v05 host-session codex /w','npm exec asc-v05 --yes -- host-session claude /w','npm exec agent-skill-chain -- host-session claude /w','npx -p agent-skill-chain asc-v05 host-session claude /w','cd /w && asc-v05 host-session claude .','bash -c "node bin/asc.mjs host-session claude ."']){assert.deepEqual(g(named(c)),want,c);assert.deepEqual(g(c),[],`no --model: ${c}`);}
+ // The --model of another command, or after the subagent's --complete, is not a launch that names a model.
+ for(const c of ['node bin/asc.mjs host-session claude /w && claude --model m -p x','node bin/asc.mjs host-session claude-subagent --complete /o --agent-id a'])assert.deepEqual(g(c),[],c);
+ for(const c of ['node bin/asc-v05.mjs host-session --help','node bin/asc-v05.mjs host-session claude /w --model m --help','node bin/asc-v05.mjs start /w','echo host-session','grep host-session src/a.mjs','node scripts/host-session.mjs claude',
   'npm exec other-tool host-session','npm install agent-skill-chain host-session','claude -p -n "自動: x" hi',
   // After a `--` before the bin (and through npx, which adds one), npm passes a later `--` to the bin: the CLI's
   // command is then `--`, not host-session.
   'npm exec --yes -- agent-skill-chain -- host-session claude /w','npx agent-skill-chain -- host-session claude /w'])assert.deepEqual(g(c),[],c);
- // once(id) false: the request was given already in this session, so only the routes.
- assert.deepEqual(g('node bin/asc.mjs host-session claude .',()=>false),[want[1]]);
- assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-request','review-model']);
+ // once(id) false: the paragraph was given already in this session.
+ assert.deepEqual(g('node bin/asc.mjs host-session claude . --model m',()=>false),[]);
+ assert.deepEqual(REVIEW_LAUNCH_SECTIONS.filter(s=>s.once).map(s=>s.id),['review-model']);
  // #2260: the model paragraph only: ASC decides the model (opus for Claude Code), Codex needs --model, and route 2 uses route 1's model.
  const model=guidanceOf(REVIEW_LAUNCH_SECTIONS.find(s=>s.id==='review-model')).text;
  assert.match(model,/^独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う/);assert.match(model,/Codexの.*`--model`が要る/);assert.doesNotMatch(model,/review-model\.json/);assert.match(model,/経路2のAgentツールの`model`は経路1の`status\.json`の`model`にする/);assert.doesNotMatch(model,/配布パッケージ/);
- for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
- assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+ for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude . --model m'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
+ assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude . --model m'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+ // The model-selection rule (once per session) comes with an Agent launch and with a host-session launch that names a
+ // model; a plain host-session launch (ASC decides the model) gets none and leaves the rule for the next Agent launch.
+ const stateDir=tempDir('asc-model-rule-');
+ try{
+  const hook=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput.additionalContext??'':'';};
+  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x'}};
+  assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
+  assert(hook(agent,'m1').includes(RULE),'the rule was not used up by the plain launch');
+  const withModel=hook(bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p'),'m2');
+  assert(withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'a launch that names a model gets both');
+  assert(!hook(agent,'m2').includes(RULE),'once per session');
+ }finally{fs.rmSync(stateDir,{recursive:true,force:true});}
 });
 
 // #2224: 1 of 20 v0.5.408 trials launched with the CLI path in a variable (`A=…/asc.mjs; node $A host-session …`) and got
@@ -214,22 +234,23 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
   'export A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w','A=/x/other.mjs; A=/p/bin/asc.mjs; node $A host-session claude /w',
   "A='/p/my dir/asc.mjs'; node \"$A\" host-session claude /w",
   // The risk-check template: the path is written out, the variable is only the output directory (read before too).
-  'D=$(mktemp -d) && node /p/.agent-skill-chain/bin/asc.mjs host-session claude /w --prompt-file "$D/request.md" --output-dir "$D/review"'])assert.deepEqual(g(c),want,c);
+  'D=$(mktemp -d) && node /p/.agent-skill-chain/bin/asc.mjs host-session claude /w --prompt-file "$D/request.md" --output-dir "$D/review"'])assert.deepEqual(g(named(c)),want,c);
  for(const c of ['node $A host-session claude /w','A=$(command -v asc.mjs); node $A host-session claude /w',"A=\"$HOME/asc.mjs\"; node $A host-session claude /w",
   'A=/p/bin/asc.mjs node $A host-session claude /w',"A=/p/bin/asc.mjs; node '$A' host-session claude /w",'A=/p/bin/asc.mjs; node \\$A host-session claude /w',
   'A=/p/bin/asc.mjs; node "\\$A" host-session claude /w','A=/p/bin/asc.mjs; A=$(x); node $A host-session claude /w','A=/p/bin/asc.mjs; unset A; node $A host-session claude /w',
   '(A=/p/bin/asc.mjs); node $A host-session claude /w',"A='/p/my dir/asc.mjs'; node $A host-session claude /w",'A=/p/bin/other.mjs; node $A host-session claude /w',
-  'A=/p/bin/asc.mjs; node $A host-session --help','A=/p/bin/asc.mjs; node $A start /w','A=/p/bin/asc.mjs; echo $A host-session'])assert.deepEqual(g(c),[],c);
+  'A=/p/bin/asc.mjs; node $A host-session --help','A=/p/bin/asc.mjs; node $A start /w','A=/p/bin/asc.mjs; echo $A host-session'])assert.deepEqual(g(named(c)),[],c);
  // The same reading gives the model-selection rule and the step blocks of the ASC CLI's other calls.
- assert.notEqual(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w'),{env:{}}),'');
+ assert.notEqual(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w --model m'),{env:{}}),'');
+ assert.equal(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w'),{env:{}}),'','#2179: ASC decides the model of a plain launch');
  const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
  assert(stepGuidance(call('W=/p/bin/asc-v05.mjs; node $W worktree-verify /w main /o.json'),{env:{}}).includes(VERIFY.text));
  assert(stepGuidance(call('M=/p/.agent-skill-chain/bin/asc.mjs\nnode "$M" merge-check /w 12 --head abc'),{env:{}}).includes(CI.text));
  assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{}}),'');
  // Through the hook entry, with no decision.
  const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
- assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('依頼文には次を含める。'));
+ const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
+ assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
  // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
  for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
   assert.deepEqual(decide(`A=/p/bin/asc.mjs; node $A host-session claude /w && ${c}`),decide(`node /p/bin/asc.mjs host-session claude /w && ${c}`),c);
@@ -254,7 +275,9 @@ test('ascArgs gives the words the ASC CLI receives (npm 10.5 measured forms)',()
 
 test('the submission and review sections are whole blocks under the cap',()=>{
  for(const s of [...SUBMIT_SECTIONS,...REVIEW_LAUNCH_SECTIONS]){const g=guidanceOf(s);assert(g,s.id);assert(Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,s.id);}
- const request=guidanceOf(REVIEW_LAUNCH_SECTIONS[0]).text;
+ // The request block of review-request.md is still one block by its lead (the parent reads it there when it needs the
+ // whole; its points come with risk-check's `review`, test_risk_check).
+ const request=guidanceOf({file:'skills/asc/references/review-request.md',heading:'依頼文と提出',lead:'依頼文には次を含める。'}).text;
  for(const item of ['**手順**','**要求**','**対象**','**独立確認**'])assert(request.includes(`- ${item}`),item);
  assert.doesNotMatch(request,/独立性はContextで確保し/,'the next paragraph is not given');
  // blockText: one block by its lead, a paragraph with the list right after it, a list item alone; none or two give null.
@@ -283,24 +306,26 @@ test('the submission and review sections are whole blocks under the cap',()=>{
  assert.equal(blockText('- top\n  - child\n\n    more\n- other','top'),'- top\n  - child\n\n    more');
 });
 
-test('hook: creation and launch sections join the edit guidance; the request once per session',t=>{
+test('hook: creation and launch sections join the edit guidance; the model paragraph once per session',t=>{
  const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
+ const context=text=>text?JSON.parse(text).hookSpecificOutput.additionalContext??'':'';
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
- const launch='node bin/asc.mjs host-session claude .';
- assert(out(launch).additionalContext.includes('依頼文には次を含める。'));
- const again=out(launch).additionalContext;
- assert(!again.includes('依頼文には次を含める。')&&again.includes(REVIEW_LAUNCH_SECTIONS.map(id)[1]),'the request once per session; the routes each time');
- // Another session gets the request again.
- assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes('依頼文には次を含める。'));
- // An asked call carries the request without using it up (refused, it reaches no one): the next launch still gets it.
+ const launch='node bin/asc.mjs host-session claude . --model m',MODEL='独立レビューのモデルはASCが決める';
+ assert(out(launch).additionalContext.includes(MODEL));
+ assert(!context(preToolUse(call(launch),o)).includes(MODEL),'the model paragraph once per session');
+ // #2179: no section comes with every launch any more (the routes come with a failed launch, from the CLI).
+ assert(!context(preToolUse(call(launch),o)).includes('独立レビューの経路を選ぶ')&&!context(preToolUse({...call(launch),session_id:'fresh'},o)).includes('依頼文には次を含める。'));
+ // Another session gets the paragraph again.
+ assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes(MODEL));
+ // An asked call carries the paragraph without using it up (refused, it reaches no one): the next launch still gets it.
  const askedLaunch=c=>JSON.parse(preToolUse({...call(c),session_id:'ask'},o)).hookSpecificOutput;
- for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes('依頼文には次を含める。'),String(i));}
- assert(askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
- assert(!askedLaunch(launch).additionalContext.includes('依頼文には次を含める。'));
+ for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes(MODEL),String(i));}
+ assert(askedLaunch(launch).additionalContext.includes(MODEL));
+ assert(!context(preToolUse({...call(launch),session_id:'ask'},o)).includes(MODEL));
  // Given already, an asked call does not repeat it.
- assert(!askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext.includes('依頼文には次を含める。'));
+ assert(!(askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext??'').includes(MODEL));
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c='gh pr create --draft -t x -b y';

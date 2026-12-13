@@ -17,6 +17,9 @@ import {RESEND_SECTIONS} from '../src/resume-context.mjs';
 import {ACTION_RULES} from '../src/action-rules.mjs';
 import {RULES,MODEL_SELECTION} from '../src/rule-delivery.mjs';
 import {sectionText,blockText} from '../src/guidance-section.mjs';
+import {reviewLaunch} from '../src/risk-check.mjs';
+import {reviewRulesSection,diagnoseFailure,failureLines,preparedNextStep,hostSessionOutput} from '../src/host-session.mjs';
+import {fileURLToPath} from 'node:url';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -31,7 +34,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'no-inferred-permission','approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope',
  'principle-parallel','coordination-read','coordinator-split','implementation-sections','secrets-by-name','writing-rules','asc-update',
  'review-new-context','session-naming','review-tool-restriction','review-request-contents','review-request-procedure','review-request-requirement',
- 'review-request-target','review-request-independent','review-no-dedicated-worktree','remediation','light-path','submission-record','closing-keyword',
+ 'review-request-target','review-request-independent','review-no-dedicated-worktree','review-route2-limits','review-route2-record','remediation','light-path','submission-record','closing-keyword',
  'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
  'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge','merge-rules-where','model-selection','fable-astra-explicit',
@@ -62,9 +65,10 @@ const MUST_STAY_BLOCKS={
  'merge-grant-explicit':'4dbfc3d0d1594ff2',
  'merge-not-inferred':'4dbfc3d0d1594ff2',
  'merge-grant-excludes-release':'4dbfc3d0d1594ff2',
- 'fable-astra-explicit':'7863ffd75c07c171',
- 'snapshot-explicit':'7863ffd75c07c171',
- 'controller-explicit':'7863ffd75c07c171',
+ // #2179: the pointer's note names the launches that get the section (an Agent; a host-session only with --model). The boundaries are unchanged.
+ 'fable-astra-explicit':'30edddc334a39d54',
+ 'snapshot-explicit':'30edddc334a39d54',
+ 'controller-explicit':'30edddc334a39d54',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
@@ -170,6 +174,16 @@ test('a rule outside the entry has a machine check or an injection, not only a r
 // #2179: a delivery names a block that a CLI prints at the action (src/action-rules.mjs): the block must be one of that
 // command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
 function deliveredText(d){
+ // #2179: a rule held by a field of the command's JSON (risk-check's `review`, src/risk-check.mjs reviewLaunch) or by the
+ // request host-session writes (reviewRulesSection; the first review's, which holds every item): the text the command itself produces.
+ if(d.field==='review'){assert.equal(d.cli,'risk-check');return reviewLaunch('/w','main');}
+ if(d.field==='request'){assert.equal(d.cli,'host-session');return reviewRulesSection(fileURLToPath(root));}
+ // Independent review of #2179 (M1): route 2's limits with a failure that moves the parent to route 2 and with the
+ // prepared step, its PR record with a completed --complete (the outputs host-session prints at those moments).
+ if(d.field?.startsWith('route2-'))assert.equal(d.cli,'host-session');
+ if(d.field==='route2-failure'){const failure=diagnoseFailure({error:'Not logged in · Please run /login',outputDir:'/nonexistent',environment:{}});assert.equal(failure.cause,'authentication');return failureLines({host:'claude',failure});}
+ if(d.field==='route2-prepared')return preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs');
+ if(d.field==='route2-complete')return hostSessionOutput({host:'claude-subagent',status:'completed',agentId:'a1',outputDir:'/r'});
  const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
  const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
  const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
@@ -177,6 +191,12 @@ function deliveredText(d){
 }
 // #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
 const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
+ // #2179: the items of a request left the launch hook (its context came with the review's result, after the request was
+ // written): what the parent writes is in risk-check's `review`, what the Reviewer checks is in the request host-session writes.
+ 'review-request-procedure','review-request-requirement','review-request-target','review-request-independent',
+ // Independent review of #2179 (M1): the route section left the launch hook; route 2's limits and record come with the
+ // host-session outputs where route 2 is chosen, prepared and recorded.
+ 'review-route2-limits','review-route2-record',
  'submission-record','closing-keyword','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge'];
 test('a delivered rule is in the block its command prints',()=>{
@@ -185,7 +205,7 @@ test('a delivered rule is in the block its command prints',()=>{
  // mustStayInEntry means it stays in the entry, delivered or not.
  for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
  for(const r of delivered)for(const d of r.delivery){
-  assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
+  assert(['merge-check','merge-check --after-merge','risk-check','host-session'].includes(d.cli),`${r.id}: ${d.cli}`);
   assert(deliveredText(d).includes(d.holds??r.entry),`${r.id}: the printed block 「${d.lead}」 does not hold ${d.holds}`);
  }
  // Every block a command prints carries a rule of the ledger.
@@ -205,7 +225,6 @@ const DELIVERED_BLOCKS={
  'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
  'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
  'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
- 'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
  'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
  'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
 };

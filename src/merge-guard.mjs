@@ -16,8 +16,9 @@
  * - writing a PR (`gh pr create|new`, not --dry-run), each time: the record of a submission and the check of the
  *   completion criteria (closing keywords). `gh pr ready` gets nothing (the record came with create; the rule on
  *   undrafting stays in the entry). ASC_SUBMIT_GUIDANCE=0 turns it off.
- * - starting a separate session with the ASC CLI's `host-session`: what a review request holds once per session, and
- *   the order of the review routes each time. ASC_REVIEW_GUIDANCE=0 turns it off.
+ * - starting a separate session with the ASC CLI's `host-session` and naming its model (`--model`): the reviewer model
+ *   paragraph, once per session. A plain launch gets nothing (#2179: the request's points come with risk-check's
+ *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt} from './bash-writes.mjs';
@@ -175,11 +176,15 @@ export const SUBMIT_SECTIONS=[
  {id:'submit-record',heading:'依頼文と提出',lead:'許可されたDraft PR提出とCI確認を行い',file:REQUEST},
  {id:'submit-criteria',heading:'完了の基準の照合',file:REVIEW,note:'PR本文の欠けは`gh pr edit`で直す'},
 ];
+// #2179: a launch used to get three sections (what a request holds, the order of the routes, the model paragraph) and the
+// model-selection rule: about 3.4k tokens that reached the model with the review's result, after the request was written
+// and the route taken (no parent of 18 measured trials launched again after them). Now: the points of the request come
+// with risk-check's `review`, before the launch (src/risk-check.mjs); a failed launch says itself what to do and where
+// the routes are (the CLI's output, also on a Host without hooks), and route 2's limits and PR record come with the
+// outputs where route 2 is chosen, prepared and recorded (host-session.mjs route2Rule; independent review M1); and only a launch that names a model gets the model
+// paragraph (#2260: ASC decides the model, opus for Claude Code; Codex needs --model; route 2 uses the model in route 1's
+// status.json), once per session.
 export const REVIEW_LAUNCH_SECTIONS=[
- {id:'review-request',heading:'依頼文と提出',lead:'依頼文には次を含める。',file:REQUEST,once:true,note:'依頼に欠けがあれば結果を使わず、依頼を直して起動し直す'},
- {id:'review-route',heading:'独立レビューの経路を選ぶ',file:REVIEW},
- // #2260: the reviewer model paragraph: ASC decides the model (opus for Claude Code; Codex needs --model), and route 2
- // uses the model in route 1's status.json. Given once per session at the first host-session launch.
  {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
 ];
 const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
@@ -197,6 +202,13 @@ export function submitCall(cw){
 export function hostSessionCall(cw){
  const k=ascCommandAt(cw);
  return k>=0&&cw[k]==='host-session'&&!cw.slice(k+1).some(HELP);
+}
+/** Whether one command starts a host-session that names its model (`--model <m>` or `--model=<m>` among its own words;
+ * not the recording of a subagent's review, `--complete`, which starts nothing). */
+export function modelNamedLaunch(cw){
+ if(!hostSessionCall(cw))return false;
+ const args=cw.slice(ascCommandAt(cw)+1);
+ return !args.includes('--complete')&&args.some(a=>a==='--model'||a.startsWith('--model='));
 }
 // #2224: a launch with the CLI path in a variable (`A=…/asc.mjs; node $A host-session …`, 1 of 20 v0.5.408 trials) got
 // none of its sections. With resolve, a word that is only `$NAME` or `${NAME}` (bare or in double quotes, as written) takes
@@ -244,12 +256,13 @@ export function submitGuidance(input,options={}){
  return anyCommand(command,submitCall)?give(SUBMIT_SECTIONS,'PRの作成（`gh pr create`）',options):'';
 }
 
-/** The review-launch sections for a Bash command starting `host-session`, or ''. options.once(id): whether a section
- * given once per session is still to be given (it marks it given; default: always). ASC_REVIEW_GUIDANCE=0 turns it off. */
+/** The model paragraph for a Bash command starting a `host-session` that names a model, or '' (a plain launch gets
+ * nothing: #2179). options.once(id): whether a section given once per session is still to be given (it marks it given;
+ * default: always). ASC_REVIEW_GUIDANCE=0 turns it off. */
 export function reviewLaunchGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!LAUNCH_HINT.test(command)||switchedOff((options.env??process.env).ASC_REVIEW_GUIDANCE))return '';
- return anyCommand(command,hostSessionCall,0,true)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動',options):'';
+ return anyCommand(command,modelNamedLaunch,0,true)?give(REVIEW_LAUNCH_SECTIONS,'`host-session`の起動（`--model`を付けたとき）',options):'';
 }
 
 // #2217: the output directory of a `host-session claude-subagent --complete <dir>` call, or null. An absolute path; a
@@ -315,7 +328,7 @@ export function stepGuidance(input,options={}){
 // the post-merge rules only; a command with any redirection or capture, which may throw stderr away or keep it from the
 // model: stderr to the null device or a file, stdout to the null device with `2>&1`, `|&`, `$(…)`) counts as a `gh pr` command and the hook gives the rule (review
 // M1, N1), and so does one that may not run (MAY_NOT_RUN): a wrong guess gives the rule once more, never drops it.
-// model-selection: with the result of the first subagent launch (Agent or Task, any type; `host-session`). Later launches
+// model-selection: with the result of the first subagent launch (Agent or Task, any type; a `host-session` with --model). Later launches
 // follow it; a prompt that speaks of delegation gets it before any launch (src/prompt-context.mjs).
 // options.once(id) marks the rule given (given(id) only reads); options.read(text): the block is already in the Context.
 function ghPrCall(cw){
@@ -349,6 +362,8 @@ export function grantGuidance(input,options={}){
 }
 export function modelGuidance(input,options={}){
  const agent=input?.tool_name==='Agent'||input?.tool_name==='Task',command=bash(input);
- if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,hostSessionCall,0,true)))return '';
- return giveRule('model-selection','サブエージェントの最初の起動（Agent・`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
+ // #2179: a host-session launch without --model chooses nothing (ASC decides the reviewer's model), so it gets no rule
+ // and leaves it for the first launch that does choose: an Agent or Task, or a host-session that names a model.
+ if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)))return '';
+ return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }
