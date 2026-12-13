@@ -221,8 +221,10 @@ test('review M2: the arguments of a call that saves, and a change inside a decla
  const toJson='class Doc {\n  toJSON() {\n    return {id: this.id};\n  }\n}\n';
  assert.match(reasonsOf('src/x.mjs',toJson,'{id: this.id}','{id: this.id, title: this.title}'),/inside a declaration naming stored data/);
  // Calls that save nothing by their shape stay light.
- for(const l of ['this.setState({open: true});','map.set(key, value);','fs.writeFileSync(out, text);','process.stdout.write(`${line}\\n`);','view.update();','const updated = merge(a, b);','console.log(JSON.stringify(o));','await page.goto(url, {wait: true});'])
+ for(const l of ['this.setState({open: true});','map.set(key, value);','fs.writeFileSync(out, text);','process.stdout.write(`${line}\\n`);','view.update();','const updated = merge(a, b);','console.log(JSON.stringify(o));','await page.goto(url, {wait: true});','onUpdate(() => {','app.put("/x", function (req, res) {','function updateTitle(el) {'])
   light('src/lines.mjs',[],[l]);
+ // A function given to such a call is no saved object: a change inside it is read as any other code.
+ assert.equal(inText('src/lines.mjs','onUpdate(() => {\n  render(view);\n});\n','render(view);','renderAll(view);').path,'light');
 });
 
 test('review M3: a sum, a number or a comparison changed where an amount is named is normal; a counter is not',()=>{
@@ -239,6 +241,15 @@ test('review M3: a sum, a number or a comparison changed where an amount is name
  assert.match(reasonsOf('src/lines.mjs',shipping.replace('(cart)','(weight)'),'return 500;','return 800;'),sum);
  // A counter (the unit step) and a line that names an amount without a sum, a number or a comparison.
  for(const l of ['total += 1;','total++;','total -= 1;','--total;','const total = files.length;','return sum;','const rate = limiter.rate;'])light('src/lines.mjs',[],[l]);
+ // Where the path or the enclosing function names an amount, a tag, an attribute with hyphens and a sign after
+ // return are no sum and no comparison; a comparison written without spaces still is.
+ const lightIn=(p,open,from,to)=>{const text=`${open}\n  ${from}\n}\n`,r=inText(p,text,from,to);assert.equal(r.path,'light',`${from}: ${r.reasons.join('; ')}`);};
+ lightIn('src/order.tsx','export function OrderTitle() {','return <p>Hello</p>;','return <p>Hello there</p>;');
+ lightIn('src/lines.tsx','function RateBadge() {','return <i aria-label="x" />;','return <i aria-label="y" />;');
+ lightIn('src/lines.tsx','function RateBadge() {','aria-label="x"','aria-label="y"');
+ lightIn('src/lines.mjs','function sumOf(xs) {','return -x;','return -y;');
+ normal(sum,'src/lines.mjs',['  if (total<n&&j>m) stop();'],['  if (total<n&&j>k) stop();']);
+ normal(sum,'src/order.tsx',['  return <p>{a + b}</p>;'],['  return <p>{a - b}</p>;']);
  // A number or a sum where no amount is named.
  for(const l of ['const n = a + b;','if (n > 65535) throw new RangeError("bad port");','const LIMIT = 500;'])light('src/lines.mjs',[],[l]);
 });
@@ -246,7 +257,9 @@ test('review M3: a sum, a number or a comparison changed where an amount is name
 test('review M4: sign-in, session, token and refusal (401, 403, Unauthorized) are normal; another error is not',()=>{
  const access=/naming a sign-in, a session, a token or a refusal/;
  normal(access,'src/server.mjs',['  if (!req.session.uid) throw new UnauthorizedError();'],[]);
- for(const l of ['  throw new UnauthorizedError();','  return res.sendStatus(403);','  res.status(401).end();','  if (!req.isAuthenticated()) return next();','  const token = header.slice(7);','  await login(name, secret);','  if (!session) return null;','  throw new HttpError(403, "no");','  if (unauthenticated) return;'])
+ for(const l of ['  throw new UnauthorizedError();','  return res.sendStatus(403);','  res.status(401).end();','  if (!req.isAuthenticated()) return next();','  const token = header.slice(7);','  await login(name, secret);','  if (!session) return null;','  throw new HttpError(403, "no");','  if (unauthenticated) return;',
+  // A sign-in written as two words of one identifier.
+  '  if (!isLoggedIn) return redirect(x);','  await signIn(a, b);','  if (signed_in) go();','  logOut();','  const ok = await signUp(form);'])
   normal(access,'src/server.mjs',[l],[]);
  normal(/naming authorization/,'src/server.mjs',['  if (!user.isAdmin) return;'],[]);
  // Inside a check that names nothing by the earlier words: the removed line is the refusal.
@@ -255,7 +268,7 @@ test('review M4: sign-in, session, token and refusal (401, 403, Unauthorized) ar
  // Inside a block that names a session: the changed line names nothing.
  const inside='export function current(req) {\n  if (req.session) {\n    return req.uid;\n  }\n  return null;\n}\n';
  assert.match(reasonsOf('src/docs.mjs',inside,'return req.uid;','return req.id;'),/inside a block naming a sign-in, a session, a token or a refusal/);
- for(const l of ["  throw new RangeError('bad port');",'  const n = 4030;','  const port = 14010;','  const v = 1.403;','  // returns 403 for a guest','  const tokenize = s => s.split(" ");','  uninstall(pkg);'])light('src/lines.mjs',[],[l]);
+ for(const l of ["  throw new RangeError('bad port');",'  const n = 4030;','  const port = 14010;','  const v = 1.403;','  // returns 403 for a guest','  const tokenize = s => s.split(" ");','  uninstall(pkg);','  logInfo(msg);','  const signal = sign(x);','  log.out(x);','  <a href="/login">Sign in</a>'])light('src/lines.mjs',[],[l]);
 });
 
 test('review M5: display text inside an HTML element with role= or a link stays light; a decision stays normal',()=>{
@@ -326,15 +339,18 @@ test('review M6: the enclosing lines are found in one pass, the same lines in th
  assert.equal(r.path,'normal');assert(at.length>8000,String(at.length));
 });
 
-test('review M6: localFiles does not read the enclosing lines of a file that is over the line limit',()=>{
- const body=n=>`export function canDelete(user, doc) {\n${Array.from({length:60},(_,i)=>`  if (doc.k${i} === ${n}) return false;`).join('\n')}\n  return true;\n}\n`;
- const r=repo({...FIXTURE,'src/big.mjs':body(1),'src/small.mjs':'export function titleOf(doc) {\n  return doc.title;\n}\n'});
+test('review M6: localFiles skips the enclosing lines only where no result changes (over the line limit, and a changed line names authorization)',()=>{
+ const body=(n,line)=>`export function canDelete(user, doc) {\n${Array.from({length:60},(_,i)=>`  if (${line}${i} === ${n}) return false;`).join('\n')}\n  return true;\n}\n`;
+ const r=repo({...FIXTURE,'src/named.mjs':body(1,'user.role'),'src/silent.mjs':body(1,'doc.k'),'src/small.mjs':'export function titleOf(doc) {\n  return doc.title;\n}\n'});
  try{
-  r.put('src/big.mjs',body(2));r.put('src/small.mjs','export function titleOf(doc) {\n  return doc.name;\n}\n');r.commit('big');
+  r.put('src/named.mjs',body(2,'user.role'));r.put('src/silent.mjs',body(2,'doc.k'));r.put('src/small.mjs','export function titleOf(doc) {\n  return doc.name;\n}\n');r.commit('big');
   const by=fs=>Object.fromEntries(fs.map(f=>[f.path,f.enclosingLines]));
-  assert.deepEqual(by(localFiles(r.dir,'main',{maxLines:50})),{'src/big.mjs':undefined,'src/small.mjs':['export function titleOf(doc) {']});
-  assert.deepEqual(by(localFiles(r.dir,'main'))['src/big.mjs'],['export function canDelete(user, doc) {']);
+  // silent.mjs is over the limit too, but only its enclosing line names authorization: it is read, so the rules are given.
+  assert.deepEqual(by(localFiles(r.dir,'main',{maxLines:50})),{'src/named.mjs':undefined,'src/silent.mjs':['export function canDelete(user, doc) {'],'src/small.mjs':['export function titleOf(doc) {']});
+  assert.deepEqual(by(localFiles(r.dir,'main'))['src/named.mjs'],['export function canDelete(user, doc) {']);
   const o=riskCheck(r.dir,'main');
-  assert.equal(o.path,'normal');assert(o.reasons.some(x=>/122 non-test lines changed \(max 50\)/.test(x)),o.reasons.join('; '));
+  assert.equal(o.path,'normal');assert(o.reasons.some(x=>/242 non-test lines changed \(max 50\)/.test(x)),o.reasons.join('; '));
+  assert.deepEqual(o.authorization?.paths,['src/named.mjs','src/silent.mjs']);
+  assert(o.reasons.some(x=>/src\/silent\.mjs: changes code inside a declaration naming authorization/.test(x)),o.reasons.join('; '));
  }finally{r.done();}
 });

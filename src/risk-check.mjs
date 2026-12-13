@@ -138,8 +138,10 @@ function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git 
 const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
 
 /** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks.
- * With `maxLines` (riskCheck gives the limit of the config), the enclosing lines of a file that is not a test and
- * changes more lines than that are not read: the size already makes the change normal (review M6). */
+ * With `maxLines` (riskCheck gives the limit of the config), the enclosing lines are not read for a file that is not a
+ * test, changes more lines than that and has a changed line naming authorization (review M6): the size already makes
+ * the change normal and the file is already among the paths of the authorization rules, so no result changes. A large
+ * file whose changed lines name none is still read (the rules reach a rewrite inside canDelete; one pass is cheap). */
 export function localFiles(worktree,base,{maxLines=Infinity}={}){
  const mb=mergeBaseOf(worktree,base),files=new Map();
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
@@ -173,7 +175,7 @@ export function localFiles(worktree,base,{maxLines=Infinity}={}){
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
   if(plain){
    const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`HEAD:${f.path}`]);
-   Object.assign(f,textDeltas(was,now),isTest(f.path)||f.additions+f.deletions<=maxLines?enclosingOf(changedLineNumbers(body),was,now):null);
+   Object.assign(f,textDeltas(was,now),isTest(f.path)||f.additions+f.deletions<=maxLines||!changesAuthorization(f)?enclosingOf(changedLineNumbers(body),was,now):null);
   }
  }
  return [...files.values()];

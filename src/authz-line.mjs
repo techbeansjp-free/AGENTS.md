@@ -83,26 +83,34 @@ const idWords=l=>(l.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).flatMap(words);
  * lines and the lines that enclose them. They are not in AUTHZ_WORDS: that set also decides when the authorization
  * rules are given (authz-guidance: the review request, the edit-context hook), and token and session are in much code
  * that decides no access (a lexer, a chat session). On the gate a word alone cannot tell, so the change is normal.
- * A word with un- is read as the word (Unauthorized, unauthenticated, unprivileged). 401 and 403 as numbers of their
- * own (not 4030, 1.403, #403). */
-const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt']);
+ * A word with un- is read as the word (Unauthorized, unauthenticated, unprivileged). A sign-in written as two words of
+ * one identifier is read as a pair (signIn, sign_in, logIn, isLoggedIn, signedOut, signUp; not logInfo). 401 and 403
+ * as numbers of their own (not 4030, 1.403, #403). */
+const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','signout','signup','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt']);
+const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
 const REFUSAL_STATUS=/(?<![\w.#])(?:401|403)(?![\w.])/;
 const accessWord=l=>{
  const code=codeOf(l);if(!code)return null;
- return idWords(code).find(w=>ACCESS_WORDS.has(w)||w.startsWith('un')&&(ACCESS_WORDS.has(w.slice(2))||AUTHZ_WORDS.has(w.slice(2))))??REFUSAL_STATUS.exec(code)?.[0]??null;
+ for(const id of code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]){
+  const parts=words(id);
+  const w=parts.find((w,i)=>ACCESS_WORDS.has(w)||w.startsWith('un')&&(ACCESS_WORDS.has(w.slice(2))||AUTHZ_WORDS.has(w.slice(2)))||SIGN.has(w)&&IN_OUT.has(parts[i+1]));
+  if(w)return SIGN.has(w)?id:w;
+ }
+ return REFUSAL_STATUS.exec(code)?.[0]??null;
 };
 /** The reasons a changed file (not a document) needs the independent review for a sign-in, a session, a token or a
  * refusal, on its changed lines or the lines that enclose them. The caller leaves test files out. */
 export function accessReasons(f){
  if(DOCS.test(f.path))return [];
  const find=lines=>{for(const l of lines){const w=accessWord(l);if(w)return w;}return null;};
- const on=find([...(f.addedLines??[]),...(f.removedLines??[])]),inside=on?null:find((f.enclosingLines??[]).map(enclosingCode));
+ // The address or text of an HTML attribute names no check (<a href="/login">), on a changed line too.
+ const on=find([...(f.addedLines??[]),...(f.removedLines??[])].map(enclosingCode)),inside=on?null:find((f.enclosingLines??[]).map(enclosingCode));
  return on?[`changes a line naming a sign-in, a session, a token or a refusal (${on})`]:inside?[`changes code inside a block naming a sign-in, a session, a token or a refusal (${inside})`]:[];
 }
 // Words that name an amount of money wherever they are, and words that do so only with a calculation (total, rate, cost
 // and round are in most code: a total of files, a rate limit, a review round).
 const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings']);
-const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping','wallet','wallets','checkout']);
+const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping']);
 const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
 // A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
 // A line over AUTHZ_LINE_MAX keeps its strings (the pattern is quadratic on a long line of unclosed quotes): read as is.
@@ -112,7 +120,11 @@ const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
 // `x -= y`), a number, and a comparison (`amount > limit`), outside string literals. Not the unit step of a counter
 // (`total += 1`, `total++`), and not the numbers 0 and 1. Read on a line that names an amount, and on every changed
 // line when the path or an enclosing line names one (`return 500` inside shippingFor(cart)).
-const UNIT_STEP=/\+\+|--|[+-]=\s*1(?![\w.])/g;
+// Taken out first, with the strings, as no sum and no comparison: the unit step, a whole HTML or JSX tag (<p>, </p>,
+// <i aria-label="x" />: only a name and attributes, so `i<n&&j>m` is kept), an attribute name with hyphens before `=`
+// (aria-label=), and a keyword before a sign (`return -x`).
+// A line over AUTHZ_LINE_MAX only loses the unit step (the other patterns are slow on a long line of a-a-a-).
+const UNIT_STEP=/\+\+|--|[+-]=\s*1(?![\w.])/g,NO_SUM=new RegExp(`${UNIT_STEP.source}|<\\/?[A-Za-z][\\w.-]*(?:\\s+[\\w:-]+(?:=(?:""|\\{[^{}]*\\}))?)*\\s*\\/?>|\\b[a-z]+(?:-[a-z]+)+(?==)|\\b(?:return|case|yield|await|typeof|in|of)\\b`,'g');
 const SUM_NUMBER_COMPARISON=/[\w)\]]\s*[+-]=?\s*[\w(.]|(?<![\w.])(?![01](?![\w.]))\d|[\w)\]]\s*[<>]=?\s*[\w(.-]/;
 function moneyReason(path,changed,around){
  const outside=[...pathWords(path),...around.flatMap(idWords)],all=[...outside,...changed.flatMap(idWords)];
@@ -126,7 +138,7 @@ function moneyReason(path,changed,around){
  const everywhere=outside.find(w=>AMOUNT_WORDS.has(w));
  for(const l of changed){
   const named=everywhere??idWords(l).find(w=>AMOUNT_WORDS.has(w));
-  if(named&&SUM_NUMBER_COMPARISON.test(noStrings(l).replace(UNIT_STEP,' ')))return `changes a sum, a number or a comparison of an amount (${named})`;
+  if(named&&SUM_NUMBER_COMPARISON.test(noStrings(l).replace(l.length>AUTHZ_LINE_MAX?UNIT_STEP:NO_SUM,';')))return `changes a sum, a number or a comparison of an amount (${named})`;
  }
  return null;
 }
@@ -136,7 +148,8 @@ const STORED_WORD=/^(?:schemas?|migrat\w*|persist\w*|(?:de)?seriali[sz]\w*)$/,SA
 // Review M2: a call that saves, read by its form: the name has a word of saving (repo.save, prisma.user.update,
 // insertOne, writeState, put) and its arguments hold an object or a list written out (`{`, or `[` at the start of an
 // argument), or a serialization; a name with set counts only with a serialization (redis.set(k, JSON.stringify(v)),
-// not setState({open}) or map.set(k, v)). A plain call (view.update(), fs.writeFileSync(out, text)) is not one.
+// not setState({open}) or map.set(k, v)). A plain call (view.update(), fs.writeFileSync(out, text)) is not one, and
+// the `{` of a function given as an argument (onUpdate(() => {, put('/x', function (req) {) is no object.
 const SAVE_VERB=/^(?:sav(?:e|es|ed|ing)|insert\w*|upsert\w*|updat(?:e|es|ed|ing)|writ(?:e|es|ing)|persist\w*|put)$/;
 // A declaration that gives the stored form by its name (toJSON, fromJSON, to_json, to_dict).
 const FORM_NAME=/\b(?:to|from)_?(?:JSON|Json|json|dict)\b/;
@@ -154,7 +167,7 @@ function saveCall(line){
   const parts=words(m[1]),saves=parts.some(w=>SAVE_VERB.test(w));
   if(!saves&&!parts.includes('set'))continue;
   const args=long?code:argumentsOf(code.slice(m.index+m[0].length));
-  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:/\{|(?:^|,)\s*\[/.test(args)};
+  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:/(?<!(?:=>|\))\s*)\{|(?:^|,)\s*\[/.test(args)};
   if(found.serialized||saves&&found.written)return m[1];
  }
  return null;
