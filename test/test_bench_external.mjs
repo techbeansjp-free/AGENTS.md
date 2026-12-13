@@ -85,6 +85,8 @@ test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの�
     const kanaRepo = path.join(w, 'repo-が');
     fs.mkdirSync(path.join(kanaRepo, 'bench', 'tasks'), {recursive: true});
     for (const f of fs.readdirSync(BENCH_DIR).filter(f => f.endsWith('.mjs'))) fs.copyFileSync(path.join(BENCH_DIR, f), path.join(kanaRepo, 'bench', f));
+    // benchのscriptは../src/（ASCの判定行の読み方等）も読むので、srcも写す（無いと起動の前にimportで落ち、拒否を確かめられない）。
+    fs.cpSync(path.join(path.dirname(BENCH_DIR), 'src'), path.join(kanaRepo, 'src'), {recursive: true});
     const nfdRepo = path.join(w, 'repo-が'.normalize('NFD'));
     if (sameDirByOtherName(nfdRepo, kanaRepo)) {
       const r = spawnSync(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
