@@ -545,10 +545,11 @@ export function saveBaselineFile({resultPath, name, dir, overwrite = false, allo
 }
 
 // 初期コードと課題（指示・追加file・受入test）のhash。基準値との条件の照合に使う。
-export function benchHashes(benchDir, tasks) {
+// dirOfは課題のdirectory（未公開課題は--tasks-dirの中。#2183）。省略すればbench/tasks/<課題>で、値は従来と同じ。
+export function benchHashes(benchDir, tasks, dirOf = t => path.join(benchDir, 'tasks', t)) {
   const out = {};
   for (const t of tasks) {
-    const d = path.join(benchDir, 'tasks', t);
+    const d = dirOf(t);
     out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs'))),
       // レビュー対象のbranchを持つ課題だけ（既存の課題の条件は変えない）。
       ...(fs.existsSync(path.join(d, 'branch')) ? {branch: hashTree(path.join(d, 'branch')), branchMeta: sha256(fs.readFileSync(path.join(d, 'branch.json')))} : {})};

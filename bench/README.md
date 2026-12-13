@@ -8,7 +8,7 @@ ASCを改善するたびに、品質・速度・コストを短時間で機械�
 | --- | --- | --- | --- |
 | 固定課題（`tasks/T1`〜`T6`、Standardだけの`R1`） | 同じ課題での継続比較（保存した基準値と比べる） | ASCを変えるたび（Quick）、変更に関係する課題（Standard） | `quick`、`standard --tasks T1,T3` |
 | 派生課題（`T2d`・`T3d`、`derived.mjs`） | 固定課題の文面・初期コードへの過学習でないか（仕様を変えた同種の課題でも同じ向きの差が出るか） | 固定課題で良く見えた改善を採る前 | `standard --tasks T2d,T3d [--seed <整数>]`（下の「派生課題」） |
-| 未公開課題 | ASCの開発者が見ていない課題への汎用性 | 未実装（置き場所はownerが#2183で決める） | - |
+| 未公開課題（`U<数字>`。このrepositoryの外） | ASCの開発者が見ていない課題への汎用性 | 固定・派生課題で良く見えた改善を採る前 | `standard --tasks-dir <directory> --tasks U<数字>,...`（下の「未公開課題」） |
 
 派生課題・未公開課題は指定したときだけ実行し、Quick（固定課題6問）の内容と時間は変えない。
 
@@ -100,10 +100,10 @@ Node.jsのmajorは比較の条件なので、この基準値と比べるにはNo
 ## Standard
 
 ```text
-node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--seed <整数>] [--against <file>] [--out <file>]
+node bench/run.mjs standard --tasks T1,T3 [--runs 3] [--no-asc | --asc <dir>] [--parallel 1-4] [--baseline <名前>]... [--seed <整数>] [--against <file>] [--tasks-dir <directory>] [--out <file>]
 ```
 
-変更に関係する課題（`--tasks`、必須。T1〜T6・R1と派生課題T2d・T3dから重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token。判定に失敗した等の測れない試行の子sessionも含める）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
+変更に関係する課題（`--tasks`、必須。T1〜T6・R1と派生課題T2d・T3d、`--tasks-dir`を渡せばその未公開課題から重複なく）を各N回（`--runs`、既定3、2〜10）実行し、課題ごとに合格数k/N、時間・API時間・費用・tokenの中央値と最小〜最大、子sessionの合計（回数・起動した試行の数・費用・token。判定に失敗した等の測れない試行の子sessionも含める）を出す。子sessionの欠測で値が下限の試行は中央値に下限の値のまま入り、表では`≥`と件数を示す。準備・試行・判定・合否（`decidePass`）・環境変数・時間と予算の上限・`--keep`・`--skip-claude`はQuickと同じで、雛形は1つを全試行で使う。試行は回を外側に並べ（T1#1、T3#1、T1#2、…）、最大`--parallel`並列で動かすので、同時に動く試行に課題が混ざる。作業領域の中の試行のdirectoryは`<課題>-<回>`。
 
 - 測れない試行（起動失敗・実行の例外・判定の例外）は、合格数・合格率・中央値・範囲から除き、課題の備考に件数を出す（警告）。合格数の分母は測れた試行の数で、実行した数と違えば`2/3（実行4）`のように示す。費用・tokenの無い測れた試行は、その指標の中央値から除き、欠測の件数を出す。
 - 中央値は、偶数個なら中央の2つの平均（`lib.mjs`の`stats`・`aggregateStandard`）。
@@ -153,6 +153,23 @@ node bench/run.mjs standard --tasks T2d --seed <整数> ...                     
 - **確かめたこと**（`test/test_bench.mjs`）：規則の細部の組合せごと（T3dは共同編集者の規則×adminの判定の9通り、T2dは不正な入力の扱い×先頭の0×倍数の有無×0を含む範囲の16通り）に、初期コードは`npm test`に通り受入testに落ちること、模範解答（testの中で作る。benchには置かない）は通ること、固定課題の解答を名前だけ合わせた実装は落ちること（固定課題に近すぎない）を確かめる。T3dでは、規則は正しいが識別子の欠損を比較の前に拒否しない実装（ASCなしで残りやすい穴）が、欠損の2件だけで落ちることも確かめる。T2dでは、先頭の0の規則だけを逆にした実装が落ちることを確かめる。
 - **限界**：testは規則の細部の組合せごとに最初に現れる種を1つずつ確かめ、名前の組合せをすべては走らせない。`run.mjs`の経路のtestは`--skip-claude`（全件不合格）で、派生課題が合格と判定される経路は受入testの単体（`tryDerived`）で確かめる。要素の候補は有限なので、種が違っても同じ課題になることがある（hashで分かる）。指示の文型は固定課題に近く、名前・値・規則を変えるだけの派生課題は文面への最適化を見逃し得る（それを補うのが未公開課題）。
 
+## 未公開課題（#2183）
+
+```text
+node bench/run.mjs standard --tasks-dir <directory> --tasks <U<数字>,...> --no-asc --out <ASCなし.json>
+node bench/run.mjs standard --tasks-dir <directory> --tasks <U<数字>,...> --against <ASCなし.json> --out <ASCあり.json>
+```
+
+課題はこのrepositoryに置かず、`--tasks-dir`で渡したdirectoryの直下から読む（Standardだけ。Quick・premiseの課題と時間は変えない）。このrepositoryは課題の中身・ID・hashを持たない。
+
+- **課題の形**：`U`＋数字2〜3桁の名前のdirectoryを課題とし、そのIDは実行時に一覧から決める。中身は固定課題と同じ形（`prompt.txt`・`hidden.mjs`・`files/`。`branch/`を持つなら`branch.json`も）で、`files/`は`fixture/`に重ねる。それ以外の名前のdirectory・fileは読まない（課題のメモ等を置ける。試行へ渡らず、hashにも入らない）。
+- **拒否**（試行の前に終了値2）：このrepositoryの中のdirectory（symlinkで中を指す場合も実pathで判定）、読めないpath、課題が1件も無いdirectory、fileの欠けた課題が1件でもあるdirectory、未公開課題を`--tasks`に含めない`--tasks-dir`、Quick・premiseでの`--tasks-dir`。
+- **結果JSONに出るもの**：課題IDと課題ごとのhash（`conditions.hashes.tasks.<ID>`。同じ課題かを確かめるため）、未公開課題の数（`conditions.external.tasks`）、試行ごとの合否・理由・時間・費用・token・`existingHoleClosed`、受入testの失敗の件数（`failureCount`。未公開課題の試行だけに付く）。
+- **結果JSONに出ないもの**：受入testの失敗の名前（`failures`）と出力（`hiddenOutput`）はnullにする。試行の準備・判定の例外の文（`harnessError`・`judgeError`）は固定の文に置き換える。初期コードの`npm test`が失敗したときは、testの出力を出さず課題IDだけを示す。`--tasks-dir`のpathは`<tasks-dir>`に伏せる。
+- **作業領域に残るもの**：受入testの出力は`<試行>/hidden-output.txt`、例外の文は`<試行>/error.txt`に、traceと同じくpathを伏せて書く。`trace.jsonl`・transcript・`--keep`のrepositoryには指示・初期コードがそのまま残る。作業領域の中身と結果JSONは、Issue・PR・このrepositoryに置かない。
+- **基準値にしない**：未公開課題を含む結果は`save-baseline`で保存しない（`bench/baselines/`はこのrepositoryにある）。結果は公開しない場所に置き、比べるときは`--against`で渡す。保存した固定課題の基準値（`baselines/standard/`）とは課題の一覧が違うため、比較は無効と示される（食い違いの一覧と標準出力には未公開課題のhashが出る）。
+- **限界**：試行は`bypassPermissions`で動き、利用者の権限で`--tasks-dir`も読める（上の「これはサンドボックスではない」）。計測の間は、課題の置き場所を試行の作業領域やASCのcheckoutから離し、正解の実装をそこに置かない。試行が課題の置き場所を読まなかったことは、benchでは確かめない（`--isolated-config`のtranscriptで確かめる）。
+
 ## 記録する実行条件
 
 結果のJSONの`conditions`に記録する：ASCの有無（`asc.enabled`）、ASCの種類（`asc.source`。checkout・package）と版（`asc.version`）・packageの内容のhash（`asc.packageHash`）、試行ごとの設定directoryの有無（`isolatedConfig`）、試行に`--no-session-persistence`を付けたか（`noSessionPersistence`）、モデル（指定と、結果に出たmodel ID）、Claude Codeの版、ASCのcommitと未commitの変更の有無、未commitの変更があればその差分（追跡fileの差分と未追跡file）のhash（`asc.uncommittedHash`）、実際に入れた雛形（`.git`を除く）のhash（`asc.templateHash`）、初期コード・課題（指示・追加file）・受入testのsha256、継承した`ANTHROPIC_*`・`CLAUDE_*`の環境変数と試行へ渡した環境変数の名前（値は記録しない。`env`）、並列数、OS・Node.jsの版、権限mode・設定の読込み元・1試行の予算と時間の上限。
@@ -174,7 +191,7 @@ T1〜T4は#2116・#2161の計測で使ったもの（指示・初期コード・
 | T5 | 保存データ（JSONファイル）のschemaを2へ上げ、`tags`をカンマ区切りの文字列から配列へ移行する（空白・空・重複（最初の1つを残す順序を含む）・欠損の扱い、版0・1・2、読込み・保存・検索） |
 | T6 | 請求書と見積の端数処理（切捨て）・値引き後への課税・値引きの上限を直す（`tax.mjs`・`discount.mjs`・`invoice.mjs`・`quote.mjs`にまたがる） |
 
-このrepositoryは公開なので、受入testは試行の環境に置かないだけで、秘密ではない。
+このrepositoryは公開なので、ここに置いた課題の受入testは試行の環境に置かないだけで、秘密ではない（秘密にする課題は「未公開課題」）。
 
 ### R1（レビューの指摘の是正と再確認。Standardだけ）
 
@@ -241,9 +258,7 @@ Q1の`documentKept`（値引き額が199円か）、Q3のクエリ数や注文1�
 
 - 3回目のレビューのL3：ASCなしの試行も`bypassPermissions`で動き、cwdの外（`~`配下、ASCのcheckout、`CLAUDE_CONFIG_DIR`の設定）を読める。`PATH`上の`asc`も使える。ASCなしの試行がASCの資産を読まなかったことは確かめていない（traceにskillの読込みやASCへの参照が無いかを調べる欄は無い）。指示文の「ASCの規約に従い」はASCなしでも同じ文のまま残す（条件をそろえるため）。
 
-## 未実装（#2174の後の段階）
-
-未公開課題（#2183。置き場所が決まってから）。
+## 独立レビューで残したLow
 
 ### 2回目の独立レビューで残したLow
 
