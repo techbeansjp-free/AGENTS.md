@@ -36,7 +36,8 @@ const indentOf=l=>/^\s*/.exec(l)[0].length;
  * the top level (function canDelete(user, doc) {, class X, an if). A line that starts with a closing bracket (`) {`,
  * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
  * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
-export function enclosingLines(text,lineNumbers){
+export const enclosingLines=(text,lineNumbers)=>enclosingAt(text,lineNumbers).map(j=>j.line);
+function enclosingAt(text,lineNumbers){
  // One pass (review M6: a walk to the top per changed line was quadratic on a regenerated lockfile). `open` holds the
  // code lines that can still enclose a later line, with indents strictly rising: a line takes out the ones at its
  // indent or deeper. The line that encloses a line is the last of them with a smaller indent (found by bisection, so a
@@ -54,12 +55,29 @@ export function enclosingLines(text,lineNumbers){
   open.push(i);
  }
  // In the order of the given line numbers, as before; a line reached once has its own enclosing lines in already.
- const out=new Set(),seen=new Set();
- for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);out.add(lines[j]);}
- return [...out];
+ const out=new Map(),seen=new Set();
+ for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);if(!out.has(lines[j]))out.set(lines[j],{line:lines[j],at:j,lines,indent});}
+ return [...out.values()];
 }
-/** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text. */
-export const enclosingOf=(f,oldText,newText)=>({enclosingLines:[...new Set([...enclosingLines(newText,f.addedAt??[]),...enclosingLines(oldText,f.removedAt??[])])]});
+// Review recheck N2: the body of an enclosing line that names saving (the lines below it with a larger indent, and the
+// closing brackets at its indent) is read for a write of data, so a change of a record inside writeState is seen when
+// fs.writeFileSync(F, JSON.stringify(rec)) is a line beside it. Only for those lines, each body once.
+function writesInBody({at,lines,indent}){
+ for(let i=at+1;i<lines.length;i++){
+  const l=lines[i];if(!l.trim())continue;
+  const code=codeOf(l);
+  if(indentOf(l)<=indent[at]){if(!code||/^\s*[)\]}]/.test(l))continue;return false;}
+  if(code&&writesData(code))return true;
+ }
+ return false;
+}
+/** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text.
+ * enclosingWrites: those of them that name saving and whose body writes data (a file, a serialization, a save call). */
+export const enclosingOf=(f,oldText,newText)=>{
+ const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
+ const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
+ return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes]};
+};
 // A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
 // than a decision (function renderProfile(user), class AccountView, openEditor), and with visibility.
 const NOT_A_DECISION=new Set(['user','users','account','actor','principal','editor','editors','viewer','viewers','collaborator','collaborators','staff']);
@@ -160,29 +178,90 @@ function argumentsOf(rest){
  for(let i=0;i<rest.length;i++){if(rest[i]==='(')depth++;else if(rest[i]===')'&&--depth===0)return rest.slice(0,i);}
  return rest;
 }
+/* Review recheck N1: the calls of an ORM or a document store that create or add a record, read by their form too.
+ * - create, add, set and values as the whole name, after a receiver (. ?. :: ->), with an argument that starts with an
+ *   object or a list, or a keyword argument: prisma.post.create({data}), Post.create!(title: t),
+ *   Post.objects.create(title=t), docRef.set({title}), batch.set(ref, {title}), collection.add({title}),
+ *   db.update(t).set({a}), db.insert(t).values({a}). Not: React.createElement, document.createElement, createTheme({}),
+ *   setState({}) (not the whole name), map.set(k, v), set.add(x), classList.add('x') (no argument that starts with an
+ *   object), Object.values(x ?? {}) (the object is not where an argument starts), and the receivers StyleSheet, axios,
+ *   Object and Reflect (a style sheet, an HTTP client, a prototype). Accepted as normal (the same form as a record):
+ *   map.set(k, {v}), cache.set(k, {v}), res.set({header}), moment().add({days}).
+ * - Names of their own without a receiver: createMany, bulkCreate (bulk_create), findOrCreate, getOrCreate, setDoc,
+ *   addDoc, replaceOne, replaceMany, findOneAndReplace, findByIdAndReplace. insertOne, insertMany, updateOne, updateDoc,
+ *   bulkWrite and putItem are read by SAVE_VERB.
+ * - A save called on a record built on the same line: new Post({title}).save(), Post.build({a}).save(),
+ *   Post(title=t).save(), Post.new(title: t).save!, db.get('posts').push({id}).write().
+ * Not read (decided): push (arr.push({id}), router.push({path}), errors.push({..}) are everywhere; Firebase's
+ * ref.push({..}) is missed), a record built on one line and saved on another (const p = new Post({..}); then
+ * await p.save();), and a save that is a call of another library's own name. */
+const RECEIVER_SAVE=/^(?:create|add|set|values)$/,NAMED_SAVE=/^(?:createmany|bulkcreate|findorcreate|getorcreate|setdoc|adddoc|replaceone|replacemany|findoneandreplace|findbyidandreplace)$/;
+const RECEIVER=/(?:\.|::|->)\s*$/,NOT_A_STORE=/\b(?:StyleSheet|axios|Object|Reflect)\s*(?:\?\.|\.)\s*$/;
+// An argument that starts with an object or a list, or a keyword argument (title=t, title: t; not == or ::).
+const ARGUMENT_LITERAL=/(?:^|,)\s*(?:[{[]|[A-Za-z_]\w*\s*(?:=(?![=>])|:(?!:)))/;
+const WRITTEN=/(?<!(?:=>|\))\s*)\{|(?:^|,)\s*\[/;
 function saveCall(line){
  const code=noStrings(line),long=line.length>AUTHZ_LINE_MAX;
  let whole=null;
- for(const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)){
-  const parts=words(m[1]),saves=parts.some(w=>SAVE_VERB.test(w));
-  if(!saves&&!parts.includes('set'))continue;
-  const args=long?code:argumentsOf(code.slice(m.index+m[0].length));
-  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:/(?<!(?:=>|\))\s*)\{|(?:^|,)\s*\[/.test(args)};
-  if(found.serialized||saves&&found.written)return m[1];
+ for(const m of code.matchAll(/([A-Za-z_$][\w$]*)[!?]?\s*\(/g)){
+  const name=m[1],parts=words(name),saves=parts.some(w=>SAVE_VERB.test(w)),before=code.slice(Math.max(0,m.index-12),m.index);
+  const received=RECEIVER.test(before),creates=received&&RECEIVER_SAVE.test(name)&&!NOT_A_STORE.test(before)||NAMED_SAVE.test(name.replace(/_/g,'').toLowerCase());
+  if(!saves&&!creates&&!parts.includes('set'))continue;
+  const after=code.slice(m.index+m[0].length),args=long?code:argumentsOf(after);
+  // A declaration is no call (function SaveButton({onSave}) {, save({id}) {, def save(self, rec={}):).
+  if(!long&&(/\b(?:function\*?|def|fn|func)\s*$/.test(before)||!received&&/^\)\s*(?::[^;{}=()]*)?\{/.test(after.slice(args.length))))continue;
+  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:saves&&WRITTEN.test(args)||(creates||saves&&received)&&ARGUMENT_LITERAL.test(args)};
+  if(found.serialized||(saves||creates)&&found.written)return name;
+ }
+ // A save called on what a call returns: the arguments of that call (back to its opening bracket).
+ for(const m of code.matchAll(/\)\s*(?:\?\.|\.|::|->)\s*([A-Za-z_$][\w$]*)/g)){
+  if(!words(m[1]).some(w=>SAVE_VERB.test(w)))continue;
+  if(long)return /[{[]/.test(code)?m[1]:null;
+  let depth=0,i=m.index;
+  for(;i>=0;i--){if(code[i]===')')depth++;else if(code[i]==='('&&--depth===0)break;}
+  const args=i<0?'':code.slice(i+1,m.index);
+  if(WRITTEN.test(args)||ARGUMENT_LITERAL.test(args))return m[1];
  }
  return null;
 }
 const STORAGE_API=/\b(?:localStorage|sessionStorage|indexedDB|AsyncStorage)\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i;
 const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes)\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
 const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
-function storedReason(changed,around){
+/** Whether a line of code writes data: a file write, a serialization, a storage call or SQL, or a call that saves. */
+function writesData(code){return FILE_WRITE.test(code)||SERIALIZATION.test(code)||STORAGE_API.test(code)||Boolean(saveCall(code));}
+/* Review recheck N2: a word of saving on an enclosing line is also a word of display and of the DOM (writeUsage(out)
+ * with out.write('Usage: ...'), insertBanner(el), SaveButton, renderStoreHours, PersistentHeader, isSaving), so it counts
+ * only with a sign of stored data in the same declaration: a changed or enclosing line that writes data (writesData) or
+ * writes out an object or a list (`const rec = {`, `items: state.items,`, `[a, b]`), or a body that writes data
+ * (enclosingWrites, from enclosingOf). Text, a tag and a condition changed inside it stay light. Without enclosingWrites
+ * (an input that did not read the body) the word counts as before. Counted with no such sign, as they name the stored
+ * form itself: schema, migrat*, (de)serializ* and toJSON/fromJSON/to_dict (FORM_NAME). */
+const GATED_SAVING=/^(?:sav(?:e|es|ed|ing)|writ(?:e|es|ing)|insert\w*|upsert\w*|persist\w*|stor(?:e|es|ed|ing|age))$/;
+function savingWordOf(line){
+ const code=codeOf(enclosingCode(line));
+ return code?idWords(code).find(w=>GATED_SAVING.test(w))??null:null;
+}
+// An object or a list written out: `{` or `[` after =, :, (, ',', [, ?, or return, or a line that is a field
+// (`seen: state.seen,`, `"a": 1,`; not else:, default:). Strings, HTML/JSX tags (onClick={save}), => and the comparisons
+// are taken out first: the body of `(x) => {`, `if (a) {` and `} else {` is no object.
+const LITERAL=/(?:[=:(,[?]|\breturn)\s*[{[]|^\s*(?!(?:else|try|finally|default|case)\s*:)(?:""|[A-Za-z_$][\w$]*)\s*:(?!:)/;
+const OPENS_BODY=/(?:\)|=>)\s*\{\s*$|\b(?:function|def|fn|func)\b/;
+const writesOut=code=>LITERAL.test(noStrings(code.length>AUTHZ_LINE_MAX?code:code.replace(TAG,' ')).replace(/(?<![=!<>])=>|[=!<>]=+/g,' '));
+function storedReason(changed,around,writes){
  const word=changed.flatMap(idWords).find(w=>STORED_WORD.test(w));
  if(word)return `changes code that names stored data or its form (${word})`;
  if(changed.some(l=>STORAGE_API.test(l)))return 'changes a storage call or an SQL statement';
  if(changed.some(l=>FILE_WRITE.test(l))&&changed.some(l=>SERIALIZATION.test(l)))return 'changes serialized data written to a file';
  for(const l of changed){const call=saveCall(l);if(call)return `changes the arguments of a call that saves data (${call})`;}
- const saving=around.flatMap(idWords).find(w=>SAVING_WORD.test(w))??around.map(l=>FORM_NAME.exec(l)?.[0]).find(Boolean);
- if(saving)return `changes code inside a declaration naming stored data (${saving})`;
+ const form=around.flatMap(idWords).find(w=>SAVING_WORD.test(w)&&!GATED_SAVING.test(w))??around.map(l=>FORM_NAME.exec(l)?.[0]).find(Boolean);
+ if(form)return `changes code inside a declaration naming stored data (${form})`;
+ // A declaration or a block that encloses the change is read for a write of data, not for an object: its parameters
+ // (function SaveButton({onSave}) {, items.map(({id}) => {) are no record.
+ const sign=!writes||changed.some(l=>writesData(l)||writesOut(l))||around.some(l=>writesData(l)||!OPENS_BODY.test(l)&&writesOut(l));
+ for(const l of around){
+  const saving=idWords(l).find(w=>GATED_SAVING.test(w));
+  if(saving&&(sign||writes.has(l)))return `changes code inside a declaration naming stored data (${saving})`;
+ }
  for(const l of around){const call=saveCall(l);if(call)return `changes code inside a call that saves data (${call})`;}
  return null;
 }
@@ -190,8 +269,10 @@ function storedReason(changed,around){
  * from its path, its changed lines and the lines that enclose them. The caller leaves test files out. */
 export function requiredReviewReasons(f){
  if(DOCS.test(f.path))return [];
- const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=(f.enclosingLines??[]).map(l=>codeOf(enclosingCode(l))).filter(Boolean);
- return [moneyReason(f.path,changed,around),storedReason(changed,around)].filter(Boolean);
+ const aroundOf=lines=>lines.map(l=>codeOf(enclosingCode(l))).filter(Boolean);
+ const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=aroundOf(f.enclosingLines??[]);
+ const writes=f.enclosingWrites?new Set(aroundOf(f.enclosingWrites)):null;
+ return [moneyReason(f.path,changed,around),storedReason(changed,around,writes)].filter(Boolean);
 }
 
 /* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context

@@ -227,6 +227,63 @@ test('review M2: the arguments of a call that saves, and a change inside a decla
  assert.equal(inText('src/lines.mjs','onUpdate(() => {\n  render(view);\n});\n','render(view);','renderAll(view);').path,'light');
 });
 
+// The re-check of the remediation (N1, N2): every counterexample, its same kind, and both sides of the partitions.
+test('review recheck N1: a call that creates or adds a record with an object is normal; createElement, Set#add, Map#set, push are not',()=>{
+ const call=/arguments of a call that saves data/;
+ normal(call,'src/publish.mjs',['  await prisma.post.create({data: {title}});'],['  await prisma.post.create({data: {title, slug}});']);
+ normal(call,'src/publish.mjs',['  await new Post({title}).save();'],['  await new Post({title, slug}).save();']);
+ normal(call,'src/publish.mjs',['  await docRef.set({title});'],['  await docRef.set({title, slug});']);
+ normal(call,'src/publish.mjs',['  await collection.add({title});'],['  await collection.add({title, slug});']);
+ // The same kind, enumerated: ORMs, document stores and query builders, in several languages.
+ for(const l of ['await batch.set(ref, {title});','await db.collection("p").doc(id).set({title}, {merge: true});','await Post.create({title});','await sequelize.models.Post.bulkCreate([{title}]);',
+  'await prisma.post.createMany({data: rows});','await Post.findOrCreate({where: {slug}});','await setDoc(doc(db, "p", id), {title});','await addDoc(collection(db, "p"), {title});',
+  'await posts.insertOne({title});','await posts.insertMany([a, b]);','await posts.updateOne({_id}, {$set: {title}});','await updateDoc(ref, {title});','await posts.replaceOne({_id}, {title});',
+  'await db.update(posts).set({title});','await db.insert(posts).values({title});','await Post.build({title}).save();','db.get("posts").push({id}).write();',
+  'Post.objects.create(title=t, slug=s)','Post.objects.bulk_create([Post(title=t)])','Post(title=t).save()','Post.create!(title: t)','Post.new(title: t).save!','$repo->create([\'title\' => $t]);','Post::create([\'title\' => $t]);'])
+  normal(call,'src/publish.mjs',[],[`  ${l}`]);
+ // Accepted as normal (decided): an object given to Map#set has the form of a record (Firestore's batch.set(ref, {..})).
+ normal(call,'src/publish.mjs',[],['  cache.set(key, {value, at});']);
+ // The call is over several lines: the changed line only names a field.
+ const multi='export async function publish(title, slug) {\n  await prisma.post.create({\n    data: {\n      title,\n    },\n  });\n}\n';
+ assert.match(reasonsOf('src/publish.mjs',multi,'      title,','      title,\n      slug,'),/inside a call that saves data \(create\)|inside a declaration naming stored data/);
+ // Not a record: create in a compound or on a style sheet, an HTTP client or a prototype; add, set and push without an
+ // object (Set#add, Map#set, classList.add, arr.push); push with an object (decided: arrays, routers and error lists).
+ for(const l of ['const el = React.createElement(Foo, {a});','const el = document.createElement("div");','const theme = createTheme({palette});','const s = StyleSheet.create({box: {flex: 1}});',
+  'const api = axios.create({baseURL});','const o = Object.create({});','this.setState({open: true});','seen.add(x);','map.set(key, value);','el.classList.add("x");','arr.push(1);',
+  'rows.push({id, title});','router.push({path: "/x"});','const n = Object.values(m).length;','const v = Object.values(c ?? {});','const xs = list.add(a, b ?? {});','const store = createStore(reducer);','parser.add_argument("--x", help="y")'])
+  light('src/publish.mjs',[],[`  ${l}`]);
+ // Decided miss, pinned: a record built on one line and saved on another (the save is a line beside the change).
+ assert.equal(inText('src/publish.mjs','export async function publish(title) {\n  const p = new Post({title});\n  await p.save();\n}\n','new Post({title})','new Post({title, slug})').path,'light');
+});
+
+test('review recheck N2: a word of saving on an enclosing line counts only with a sign of stored data in the declaration',()=>{
+ const inside=/inside a declaration naming stored data/;
+ const lightIn=(p,text,from,to)=>{const r=inText(p,text,from,to);assert.equal(r.path,'light',`${p} ${to}: ${r.reasons.join('; ')}`);};
+ lightIn('src/cli.mjs',"function writeUsage(out) {\n  out.write('Usage: x <cmd>\\n');\n}\n","'Usage: x <cmd>\\n'","'Usage: x <command>\\n'");
+ lightIn('src/banner.mjs',"function insertBanner(el) {\n  el.textContent = 'Welcome';\n}\n","'Welcome'","'Welcome back'");
+ // The same error with the other words of saving: display text and a tag stay light.
+ lightIn('src/a.jsx','export function SaveButton({onSave}) {\n  return <button onClick={onSave}>Save</button>;\n}\n','>Save<','>Save draft<');
+ lightIn('src/a.jsx','export function SavingSpinner() {\n  return (\n    <p className="x">\n      Saving...\n    </p>\n  );\n}\n','Saving...','Saving, please wait');
+ lightIn('src/a.mjs',"function renderStoreHours(el) {\n  el.textContent = 'Open 9-5';\n}\n","'Open 9-5'","'Open 9-6'");
+ lightIn('src/a.mjs',"function PersistentHeader() {\n  return title('Docs');\n}\n","'Docs'","'Guides'");
+ lightIn('src/a.mjs',"function insertRow(table) {\n  if (table.rows.length > 1) {\n    table.appendChild(row);\n  }\n}\n",'appendChild(row)','appendChild(makeRow())');
+ // The counterexample's normal side: the body writes the record to a file (a line beside the change).
+ const writeState='function writeState(s) {\n  const rec = {items: s.items};\n  fs.writeFileSync(F, JSON.stringify(rec));\n}\n';
+ assert.match(reasonsOf('src/state.mjs',writeState,'{items: s.items}','{items: s.items, seen: s.seen}'),/inside a declaration naming stored data \(write\)/);
+ // A condition changed in it is normal as well: the body writes data.
+ const guarded='function writeState(s) {\n  if (s.dirty) {\n    fs.writeFileSync(F, JSON.stringify(s));\n  }\n}\n';
+ assert.match(reasonsOf('src/state.mjs',guarded,'s.dirty','s.changed'),/inside a declaration naming stored data \(write\)/);
+ // The record written out (an object or a field line) inside a declaration naming saving, and a body with a save call.
+ assert.match(reasonsOf('src/state.mjs','export function save(state) {\n  const rec = {\n    items: state.items,\n  };\n  write(rec);\n}\n','    items: state.items,','    items: state.items,\n    seen: state.seen,'),inside);
+ assert.match(reasonsOf('src/s.mjs','async function storeUser(u) {\n  const row = [u.id];\n  return db.query(q, row);\n}\n','[u.id]','[u.id, u.name]'),inside);
+ assert.match(reasonsOf('src/s.mjs','async function persistDraft(d) {\n  const x = d.body;\n  await repo.save({id: d.id, x});\n}\n','d.body','d.text'),inside);
+ // The words that name the stored form itself count with no other sign.
+ for(const open of ['function migrateV2(s) {','function serializeDoc(d) {','const schema = build(() => {','toJSON() {'])
+  assert.match(reasonsOf('src/f.mjs',`${open}\n  return label('a');\n}\n`,"'a'","'b'"),inside,open);
+ // An input that did not read the body (no enclosingWrites) counts the word, as before.
+ assert.equal(riskGate([file('src/cli.mjs',[],["  out.write('b');"],{enclosingLines:['function writeUsage(out) {']})],CFG).path,'normal');
+});
+
 test('review M3: a sum, a number or a comparison changed where an amount is named is normal; a counter is not',()=>{
  const sum=/changes a sum, a number or a comparison of an amount/;
  normal(sum,'src/wallet.mjs',['  wallet.balance += amount;'],['  wallet.balance -= amount;']);
