@@ -1,6 +1,8 @@
-<!-- evidence-summary: 計画のみ・未実行。GraphQLite v1.0.0と標準SQLite再帰CTEをQ1〜Q8・独立oracle・再構築・故障注入・性能で比べる計画と試験器を事前に固定した（比較結果は無い） -->
+<!-- evidence-summary: 事前登録の計画（実行済み。結果は[2220-graphqlite-study-results](2220-graphqlite-study-results/)：正確性は両方式とも合格、性能はGraphQLiteが4基準のうち3つで不合格）。GraphQLite v1.0.0と標準SQLite再帰CTEをQ1〜Q8・独立oracle・再構築・故障注入・性能で比べる計画と試験器を、実行前に固定した -->
 
 # 2220-graphqlite-study：GraphQLite対標準SQLite再帰CTEの比較研究（研究計画）
+
+**実行後の注記（2026-12-13）：** この計画は2026-12-11に実行した。結果と判定は[2220-graphqlite-study-results](../2220-graphqlite-study-results/README.md)にある。閾値・試行数は測定前にownerが承認した（下の「ownerの決裁（測定前）」）。Node 22.13での手順2・3も実行した（結果の「手順5」）。この注記より下の本文（「計画のみ・未実行」「案・未承認」「この機械にNode 22.13が無く」等の記述を含む）は、実行前に固定した計画のまま書き換えていない。実行後に変えた点は、末尾の「実行後の注記」に記す。
 
 **状態：計画のみ・未実行。** この文書は結果を観測する前に固定する事前計画であり、比較の結果ではない。計画をcommitした後に、別の担当が下の手順で実行し、結果を別の記録に残す。実行時に問い合わせ・期待値・合格条件を変える必要が出たら、それは計画からの逸脱として理由とともに記録し、この計画を上書きしない。閾値・試行数は**案・未承認**で、owner（[#2220](https://github.com/techbeansjp-free/AGENTS.md/issues/2220)の依存と未決、添付仕様のO-05・O-07）が測定前に決める。
 
@@ -78,6 +80,8 @@ macOS 26.7.3（Darwin 25.6.0）・x86_64・Node v24.11.0（同梱SQLite 3.50.4�
 
 一次資料（Node v22.13.0の`doc/api/sqlite.md`と`CHANGELOG_V22.md`、`deps/sqlite/sqlite3.h`）によれば、v22.13.0で`node:sqlite`はflagなしで使え（"unflag sqlite module"）、`allowExtension`と`database.loadExtension(path)`が追加され（`added: v22.13.0`）、同梱SQLiteは3.47.2でGraphQLiteの要求（3.45以上）を満たす。v22.12.0では`--experimental-sqlite`が必要で`allowExtension`が無い。**この機械にNode 22.13が無く、実測していない。** 文書上は可能、実測では未確認とする。試験器は`readOnly`の接続も使うため、実行前に22.13でその可否も確かめる。
 
+（実行後の注記：Node v22.13.0で手順2・3を実行し、Node 24と同じ結果だった。結果の「手順5」を参照。）
+
 ### 他のOS・CPU
 
 Linux x86_64・aarch64、macOS arm64、Windows x86_64のassetがreleaseにあるが、**どれも未計測**。旧v0.4でもWindowsは対象外にしていた（下記）。対象OS・CPUの範囲はownerが決める。
@@ -149,7 +153,7 @@ oracleは、グラフ拡張にもCTEにも依存しない。
     - `graph-lib.mjs`：`canonCell`・`canonRows`・`diffParts`・`typed`（`invalid-uuid`の扱いを含む）、`PINNED_EXTENSION`・`checkExtension`、`projectToGraph`の型の写し方、`graphLogicalDigest`、`SOURCE_DDL`（索引を含む）。
     - `run.mjs`：`compare`、`summarizeStatuses`、`queryShapeCheck`、`fixtureCases`、`crashCheck`の合格式、`staleCheck`、`transactionCheck`、`planQ5Reverse`の正規表現、`sourceUnchanged`の期待table一覧。
   - 判断に迷う変更は逸脱として扱う。
-- **判定に関わるfileのSHA-256**：本実行の前に、次の値と実際のfileを照合する（手順0）。1つでも違えば、その差を上の区分に当てはめて結果の記録に残す。この文書自身は自己参照になるため一覧から除く（この文書は、手順0の`git status`で未commit・未追跡の変更が無いことと、`git log`で最後に変えたcommitが改訂履歴の最終版であることを確かめる）。値は計画の改訂（下の「計画の改訂履歴」の第3版）の時点のもの。
+- **判定に関わるfileのSHA-256**：本実行の前に、次の値と実際のfileを照合する（手順0）。1つでも違えば、その差を上の区分に当てはめて結果の記録に残す。この文書自身は自己参照になるため一覧から除く（この文書は、手順0の`git status`で未commit・未追跡の変更が無いことと、`git log`で最後に変えたcommitが改訂履歴の最終版であることを確かめる）。値は下の「計画の改訂履歴」の第3版の補足の時点のもの。第3版の決裁ではこの一覧のfileを変えていないので、本実行に使った版（commit `2785e13d8`）の値と同じで、結果の`raw/`の各JSONの`env.files`（`bench/research-graph/README.md`を除く23 file）と一致する。
 
 | file | SHA-256 |
 | --- | --- |
@@ -278,6 +282,8 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 | 他OS・CPU、Node 22.13 | この機械に無い。未計測と明記する |
 | 増分投影 | 仕様どおり初期は全体投影。増分は実測で必要になってから |
 
+（実行後の注記：表のNode 22.13は、手順5で手順2・3を実行した（性能は測っていない）。他OS・CPUは未計測のまま。）
+
 ## 確かめられなかったこと
 
 - Cypher版がoracleと一致するか（実行前のため。事前登録のために観測していない）。
@@ -299,6 +305,15 @@ node bench/research-graph/run.mjs perf --timing --confirm-quiet-machine --engine
 | 第3版 | この行を足したcommit | PR #2245の外部の自動レビュー（CodeRabbit）の指摘による改訂。本実行の前で、結果は1件も観測していない。(1) `fixture.mjs`：Q6の引数選びで、再現先ごとに全記録を走査していたのを、研究ごとのRun一覧と再現先の一覧を1回ずつ作る形に直した。生成する内容は変えていない（seed 2220・2221・2222×1,000・10,000・100,000ノードの合成fixture9件とgolden fixtureの`dump-fixture`の出力のSHA-256が、変更前とすべて一致）。(2) `graph-lib.mjs`：`checkExtension`は、通常fileでない・読めない拡張pathを例外にせず`error`で返す（照合する値と条件は同じ）。`projectToGraph`は、投影する記録・linkとmetaに残す正本のdigestを、正本の同じ読取りtransactionで読み、metaに世代の識別子`generation`を足した（型の写し方は変えていない）。`sourceLogicalDigest`はrecordとlinkを同じ読取りtransactionで読む（計算する値は同じ）。(3) `projector.mjs`：拡張のロードに失敗したら接続を閉じる。グラフの接続を開けなくても正本の接続を閉じる。`buildGeneration`・`openPublished`は`generation`を返す。(4) `run.mjs`：`crashCheck`の合格式に世代の確認を足した（公開前に止まれば前の世代のまま、公開後なら前と違う新しい世代）。合格条件の表の「障害（G05）」の行はもともとこれを求めており、論理digestだけでは同じ正本から作った前後の世代を区別できなかった。`sourceUnchanged`は、拡張の照合に通っても投影が最後まで動かなければ`not_run`にする（表の「正本の保全」の行の「投影が動かなかった場合は`not_run`」に合わせた。期待table一覧は同じ）、同じ場合に投影に続く項目（`projectionMatchesSource`・`rebuild`・`staleProjectionRefused`・`transaction`・`crash`）の`not_run`の理由を「拡張が無い」でなく「投影が動かなかった」にした。`check`・`validate-cypher`は結果のJSONを書き終えてから終了する（`process.exit()`で、pipeへの出力が64 KiBで切れていた）。空の`--ext`（環境変数へ落とさない）と、64桁の小文字16進でない`--ext-sha256`を終了値2で拒否する。同じ`--work`での並行実行を`<work>/.run.lock`で止める。`HARNESS_VERSION`を2にした。(5) `perf`（性能の節。案・未承認）：coldを先頭の1 caseだけでなく全caseで測り（「試行数」の行のとおり）、`graph:freshness-check`は正本のdigestの再計算だけを測る。「試行数」の行の「Bは拡張のロードと鮮度の確認を含む」は、同じ節の鮮度の確認の行と試験器（鮮度の確認を別に記録する）と食い違っていたので、「鮮度の確認は含まない」に揃えた。(6) 手順0に、未commit・未追跡の変更を`git status`で確かめる行を足し、手順1で取得先と拡張の置き場のdirectoryを作るようにした。合格条件の表・閾値の案・問い合わせ・期待値・fixtureの内容は変えていない。方式Bの配線（世代の確認を含む）は、この版でも拡張を使って実行していない |
 | 第3版の補足 | この行を足したcommit | 第3版の独立レビューの指摘（Low）による文言の修正。`run.mjs`で、投影は最後まで動いたが公開した世代を開けなかった場合に、続く項目の`not_run`の理由を「投影が動かなかった」でなく「公開した投影を開けなかった」とした。判定（status）は変えていない。合格条件・閾値・問い合わせ・期待値・fixtureも変えていない。値はこの補足の時点のSHA-256に更新した |
 | 第3版の決裁 | この行を足したcommit | 「ownerの決裁（測定前）」の節を足した。案の値を承認したことと、拡張のロードの許可を記録しただけで、試験器・合格条件・閾値・問い合わせ・期待値・fixtureは変えていない |
+
+## 実行後の注記
+
+本実行の後（2026-12-13）に、PR #2245の独立レビューの指摘で次を変えた。上の本文・合格条件・閾値・改訂履歴、「判定に関わるfileのSHA-256」の表の値は書き換えていない（表の値は本実行に使った版のもので、記録済みの結果はすべてその版で得た）。
+
+- `bench/research-graph/run.mjs`（指摘M1、Medium）：`perf`は、1回目の試行の照合（`correctness`）にfailがあっても終了値0で、誤った答えの時間を`summary`に残していた。照合が1件でもpassでなければ、結果のJSONの`verdict`を`fail`にして終了値1で終え、誤った答えを返した方式・Qの時間の名前を規模ごとの`timingsNotComparable`に挙げるようにした。変えたのは`perf`の終了値と判定の出力（`verdict`・`timingsNotComparable`の追加と標準エラーの1行）だけで、照合が全件passのときは既存のfieldと値は変わらず、`verdict: "pass"`が増えるだけである。問い合わせ・期待値・fixture・合格条件・閾値・計測の手順と、`check`の判定・「逸脱として扱う」の関数（`compare`等）は変えていない。記録済みの`perf`の結果は照合が全件passで、この変更の後の条件でも`pass`に当たる。
+- `bench/research-graph/README.md`：`perf`の説明に、上の`verdict`・終了値・`timingsNotComparable`の1文を足した。
+- 変更後のSHA-256：`run.mjs` `290cb1027b185607310fc71671230c3db523b4b391a91b3e3f817699a571c919`、`README.md` `19c802f1c1b6f8711089bf0b0e119898266545af07a32a32b0935af524560ac7`（表の値はそれぞれ`7270c08d…`・`c4f14a6d…`のまま）。ほかの22 fileは変えていない。
+- 文書（指摘L1・L2、Low）：1行目の結論と冒頭に実行後の注記と結果へのlinkを足し、Node 22.13の2か所に実行後の注記を足した。SHA-256の表の前置きは、値がいつの時点のものかの記述が改訂履歴（第3版の補足）と食い違っていたので、事実（第3版の補足の時点、本実行の版と同じ）に合わせた。
 
 ## 見直しの条件
 

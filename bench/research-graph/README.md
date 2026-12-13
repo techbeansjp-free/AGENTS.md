@@ -49,7 +49,7 @@ node bench/research-graph/run.mjs dump-fixture --fixture golden
 
 投影の世代は、正本の論理digestとは別に世代の識別子（`generation`、`asc_projection_meta`に残す）を持つ。障害の試験は、公開前に止まれば前の世代が、公開後に止まれば新しい世代が公開名にあることを、この識別子で確かめる。投影する記録・linkと投影のmetaに残す正本のdigestは、正本の同じ読取りtransactionで読む。
 
-`perf`は、規模ごとに正本の作成時間・投影時間・DB fileの大きさ・RSS、Qごとの問い合わせ時間を試行数だけ記録し、生の値と中央値・P95を出す。各試行で全caseを、caseごとに接続を開き直すcold（接続を開く時間は`<方式>:cold-open`、その接続での問い合わせの時間は`<方式>:cold:<Q>`）と、同じ接続を使い続けるwarm（`<方式>:<Q>`）の両方で1回ずつ流す。方式の順序は試行ごとにseed固定の乱数で入れ替える。試験器の鮮度の確認（正本のdigestの再計算）はGraphQLiteの費用ではないので、coldの接続時間に含めず`graph:freshness-check`として別に記録する（正本を開いてdigestを計算する時間だけで、拡張のロード・投影のmetaの読取りを含めない）。投影は1件ずつの`cypher('CREATE …')`で行う（GraphQLiteの大量投入APIはPython・Rustのbindingにしか無い）ため、投影時間はこの試験器の方法での値である。1回目の試行で結果を期待値と照合し、`correctness`に残す（速くても誤った答えを比較に使わない）。RSSはprocess全体の値なので、方式ごとのRSSは`--engine cte`と`--engine graph`を別processで測る。
+`perf`は、規模ごとに正本の作成時間・投影時間・DB fileの大きさ・RSS、Qごとの問い合わせ時間を試行数だけ記録し、生の値と中央値・P95を出す。各試行で全caseを、caseごとに接続を開き直すcold（接続を開く時間は`<方式>:cold-open`、その接続での問い合わせの時間は`<方式>:cold:<Q>`）と、同じ接続を使い続けるwarm（`<方式>:<Q>`）の両方で1回ずつ流す。方式の順序は試行ごとにseed固定の乱数で入れ替える。試験器の鮮度の確認（正本のdigestの再計算）はGraphQLiteの費用ではないので、coldの接続時間に含めず`graph:freshness-check`として別に記録する（正本を開いてdigestを計算する時間だけで、拡張のロード・投影のmetaの読取りを含めない）。投影は1件ずつの`cypher('CREATE …')`で行う（GraphQLiteの大量投入APIはPython・Rustのbindingにしか無い）ため、投影時間はこの試験器の方法での値である。1回目の試行で結果を期待値と照合し、`correctness`に残す（速くても誤った答えを比較に使わない）。照合が全件passなら`verdict`は`pass`で終了値0。1件でもpassでなければ、`verdict`を`fail`（終了値1）にし、誤った答えを返した方式・Qの時間（`<方式>:<Q>`と`<方式>:cold:<Q>`）の名前を規模ごとの`timingsNotComparable`に挙げる（`summary`からは消さない。比較に使わない）。RSSはprocess全体の値なので、方式ごとのRSSは`--engine cte`と`--engine graph`を別processで測る。
 
 ## 期待値の作り方
 

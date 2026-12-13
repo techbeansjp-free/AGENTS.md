@@ -453,10 +453,25 @@ function runPerf() {
     for (const db of Object.values(warm)) db.close();
     sz.rss.end = process.memoryUsage().rss;
     sz.summary = Object.fromEntries(Object.entries(sz.queries).map(([k, v]) => [k, summarize(v)]));
+    // 誤った答えを返した方式・問い合わせの時間（warmとcold）は比較に使えない。summaryから消さず、ここに名前を挙げる（全件passなら出さない）。
+    const notComparable = new Set();
+    for (const [k, s] of Object.entries(sz.correctness)) {
+      if (s === 'pass') continue;
+      const [e, q] = k.split(':');
+      notComparable.add(`${e}:${q}`).add(`${e}:cold:${q}`);
+    }
+    if (notComparable.size) sz.timingsNotComparable = [...notComparable].sort();
     res.sizes.push(sz);
   }
   if (!opt.work) rmSync(work, { recursive: true, force: true });
+  // 1回目の試行の照合が1件でもpassでなければ、判定をfail（errorがあればerror）にし、終了値を0以外にする（checkと同じ対応）。
+  const statuses = res.sizes.flatMap((sz) => Object.values(sz.correctness));
+  res.verdict = statuses.includes('error') ? 'error' : statuses.every((s) => s === 'pass') ? 'pass' : 'fail';
   emit(res);
+  if (res.verdict !== 'pass') {
+    process.stderr.write(`perf: correctness is not pass for every case (verdict ${res.verdict}); timings listed in timingsNotComparable must not be compared\n`);
+  }
+  process.exitCode = res.verdict === 'pass' ? 0 : res.verdict === 'fail' ? 1 : 2;
 }
 
 function runDump() {
