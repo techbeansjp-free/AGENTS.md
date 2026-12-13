@@ -833,7 +833,11 @@ test('#2186 (re-check N1): forms around the known moves (reviewed counterexample
   `f() { cd ${other}; }; cd ${src}; f; git reset --hard`,`function f { cd ${other}; }; cd ${src}; f; git reset --hard`,
   `eval 'f() { cd ${other}; }'; cd ${src}; f; git reset --hard`,`c=cd; cd ${src}; $c ${other}; git reset --hard`,
   `trap 'cd ${other}' DEBUG; cd ${src}; git reset --hard`,`cd ${src}; FOO=1 cd ${other}; git reset --hard`,
-  `cd ${link}; git reset --hard`,`git -C ${link} reset --hard`,`cd ${src}; cd -; git reset --hard`,`cd ${src}; fi; git reset --hard`])
+  `cd ${link}; git reset --hard`,`git -C ${link} reset --hard`,`cd ${src}; cd -; git reset --hard`,`cd ${src}; fi; git reset --hard`,
+  // a physical move after a symbolic link (cd -P, a program's chdir), zsh's chdir, code not read that may define a function
+  `cd -P ${link}; cd ..; git reset --hard`,`cd ${link}; git -C .. reset --hard`,`cd ${link}; env -C .. git reset --hard`,`chdir ${other}; git reset --hard`,
+  `source ./lib.sh; cd ${src}; f; git reset --hard`,`. ./lib.sh; cd ${src}; f; git reset --hard`,`eval "$X"; cd ${src}; f; git reset --hard`,
+  `$c ./lib.sh; cd ${src}; f; git reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // pass: a known move into the session's checkout, and compounds, pipelines and the background without a move
  for(const c of [`cd ${src}; git reset --hard`,`cd ${src} && git reset --hard`,`cd ${src}; { make; } | cat; git reset --hard`,`eval cd ${src}; git reset --hard`,
@@ -841,6 +845,6 @@ test('#2186 (re-check N1): forms around the known moves (reviewed counterexample
   `cd ${other} && make; cd ${src}; git reset --hard`,`cd ${src} || exit 1; git reset --hard`,`git fetch && cd ${src} && git reset --hard`,
   `builtin cd ${src}; git reset --hard`,`cd -P ${src}; git reset --hard`,`cd ${other}; (cd ${src}); cd ${src}; git reset --hard`,
   `{ cd ${other}; }; cd ${src}; git reset --hard`,`cd ${src}; ${K}npx`,`cd ${other}; cd ..; cd ${src}; git reset --hard`,
-  'f() { make; }; f; git reset --hard',`cd ${src} # go to src\ngit reset --hard`])
+  'f() { make; }; f; git reset --hard',`cd ${src} # go to src\ngit reset --hard`,`cd ${link}; cd ..; cd wt/src; git reset --hard`])
   assert.equal(decide(c,wt),null,c);
 });

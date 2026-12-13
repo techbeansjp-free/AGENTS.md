@@ -674,9 +674,10 @@ export function innerCode(cmd,cw,depth=0){
 // after them. A move anywhere else, or by another command (env cd, $c, a function, source, popd, a trap), is not
 // followed: the directory after it is not known, also when it does not run.
 // A word or text that may move the shell (a mover, a function definition, a trap or alias, a word that expands).
-const MOVERS=new Set(['cd','pushd','popd','source','eval']);
-const MOVES=/\b(?:cd|pushd|popd|source|eval|function|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
-const FN_MOVES=/\b(?:cd|pushd|popd|source|eval|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
+// (chdir: zsh's other name of cd)
+const MOVERS=new Set(['cd','chdir','pushd','popd','source','eval']);
+const MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
+const FN_MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|trap|alias)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
 const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
 const CLOSERS=new Set(Object.values(OPENERS));
 // A list starts after these (an operator not &&, || or a pipe; '&' ends a list run in the background).
@@ -709,7 +710,8 @@ function cdTarget(cmd,words,k,run,cdpath){
  if(phys&&/(?:^|\/)\.\.(?:\/|$)/.test(v))return null;
  const t=P.resolve(run??'/',v);
  try{if(!fs.statSync(t).isDirectory())return null;}catch{return null;}
- return t;
+ // cd -P leaves the shell in the physical directory (a later cd .. goes up from there)
+ return phys?physical(t):t;
 }
 // How a command moves the shell: undefined (it does not), null (it may, to a place not known) or the directory it moves
 // to for sure when it runs (a known form). words: its words after the reserved words; evals: the code of eval read, to
@@ -722,26 +724,34 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
   if(words.some((v,i)=>i!==k&&MOVERS.has(v)))return null;
   return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
  }
+ // code that is not read here (a sourced script, eval of code that expands or is not read, a command name that expands)
+ // may also define a function or a trap that moves later: nothing after it is known
+ const hidden=()=>{bound.lost=true;return null;};
  if(n==='eval'&&words.length>k+1){
   // eval -- code (bash and zsh skip --) and eval -x (bash refuses it, zsh runs it as code): not followed
-  if(words[k+1].startsWith('-')||words.slice(k+1).some((v,i)=>tok(k+1+i)?.expand))return null;
+  if(words[k+1].startsWith('-')||words.slice(k+1).some((v,i)=>tok(k+1+i)?.expand))return hidden();
   const code=words.slice(k+1).join(' ');
-  if(!evals.has(code))return null;
+  if(!evals.has(code))return hidden();
   const e=evals.get(code);
-  if(e===undefined)return holds(MOVES,code,bound)?null:undefined;
+  if(e===undefined)return holds(MOVES,code,bound)?hidden():undefined;
   return e.moved?e.dir:undefined;
  }
  // a trap or alias with code that may move runs it later: nothing after it is known
- if(views.some(v=>v.n==='trap'||v.n==='alias')&&holds(MOVES,words.slice(1).join(' '),bound)){bound.lost=true;return null;}
- if(words.some(v=>MOVERS.has(v))||views.some(v=>v.n==='.'||MOVERS.has(v.n)))return null;
- // a command name that expands may be cd
+ if(views.some(v=>v.n==='trap'||v.n==='alias')&&holds(MOVES,words.slice(1).join(' '),bound))return hidden();
+ if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
+ if(words.some(v=>MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
+ // a command name that expands may be cd (or eval, source)
  const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v)),m=words[j]==='builtin'||words[j]==='command'?j+1:j;
- for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return null;
+ for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return hidden();
  return undefined;
 }
+// Re-check N1: the directory that a program's chdir(v) reaches from dir (env -C, sudo -D, git -C): a relative v is
+// taken from the physical directory (the program does not know the shell's logical path; .. after a symbolic link
+// goes up from its target).
+const chdirPath=(dir,v)=>P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v);
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
 function chdirTo(dir,dirs){
- for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:P.resolve(dir??'/',v);
+ for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:chdirPath(dir,v);
  return dir;
 }
 // #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
@@ -811,12 +821,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(cmd.scope==='('){
    // a function definition (name ( ) …): what it runs later is not followed
    if(list[ci+1]?.scope===')'){defined();ci++;continue;}
-   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run});S=fresh(run);continue;
+   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run,lost:bound.lost});S=fresh(run);continue;
   }
   if(cmd.scope===')'){
    const f=frames.at(-1);
    // a ) in case is the end of a pattern
-   if(f?.kind==='('){frames.pop();S=f.saved;S.prev=f.run;}
+   if(f?.kind==='('){frames.pop();S=f.saved;S.prev=f.run;bound.lost=f.lost;}
    else if(f?.kind!=='case')unknown();
    continue;
   }
@@ -909,7 +919,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of views)if(v.n==='eval'&&!v.cw.slice(1).some((x,i)=>v.tok(i+1)?.expand))evals.set(v.cw.slice(1).join(' '),undefined);
   if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){
    const out=evals.has(code)?{}:undefined;
-   const d=checkExternal(code,{cwd:ctx.cwd,dir:d0,out},depth+1,bound);if(d)return d;
+   const was=bound.lost,d=checkExternal(code,{cwd:ctx.cwd,dir:d0,out},depth+1,bound);if(d)return d;if(!out)bound.lost=was;
    if(out)evals.set(code,{dir:out.dir,moved:out.moved});
   }
   else{
@@ -934,7 +944,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(n==='git'){
     let d=at,k=1;
     for(;k<cw.length&&cw[k].startsWith('-');k++){
-     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:P.resolve(d??'/',cw[k+1]??'.');k++;}
+     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:chdirPath(d,cw[k+1]??'.');k++;}
      else if(cw[k]==='-c')k++;
      else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
     }
