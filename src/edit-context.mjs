@@ -22,7 +22,7 @@ import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
-import {readCommand} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -210,7 +210,9 @@ const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き
 const READ_SECTIONS=['precheck','implementation'];
 const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'};
 // Said once before the writing sections: the text of this very call is written already.
-const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
+// #2179 (v0.5.408 bench): a parent amended a reviewed commit, so probe post and the re-check refused it and the whole review
+// ran again: a commit that a review or `probe pre` saw is not rewritten.
+const WRITING_NOTE='次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。この操作で書いた文章も沿わなければ直す（pushの前のcommitは`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、内容は新しいcommitで直し、messageの不足はPR本文で補う。PRは`gh pr edit`）。\n';
 // #2179: the identifier of an Edit/Write/MultiEdit/NotebookEdit's own text (old_string, new_string, content, edits[],
 // new_source), or of a Bash command that statically writes the file (a here-document, sed -i...; a real-host run wrote
 // src/doc.mjs with `cat > src/doc.mjs <<'E'`), that names authorization by the narrow set of src/authz-line.mjs (canEdit,
@@ -533,13 +535,22 @@ export function reviewUnpreparedGuidance(input,options={}){
  if(t?.subagent_type!==REVIEWER||preparedRequest(t.prompt))return '';
  return (options.once?.('review-unprepared')??true)?REVIEW_UNPREPARED_NOTE:'';
 }
+// #2179 (v0.5.408 bench): a bare `sed -i <script>` on macOS (src/bash-writes.mjs bareSedInPlaceScript). A note only, once
+// per session or subagent, with the call's result: GNU sed on the PATH takes the same form, so the call is never refused.
+const BSD_SED_NOTE='ASCの案内：macOS標準のsedは`sed -i \'\' …`の形（裸の`-i`は次の引数を拡張子として読み、失敗する）。Editツールで直すか、実行後に差分を確かめる。';
+export function bsdSedGuidance(input,options={}){
+ if(input?.tool_name!=='Bash'||(options.platform??process.platform)!=='darwin')return '';
+ const command=input.tool_input?.command;
+ if(typeof command!=='string'||!command.includes('sed')||!bareSedInPlaceScript(command))return '';
+ return (options.once?.('bsd-sed')??true)?BSD_SED_NOTE:'';
+}
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
-const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,waitLoopGuidance];
+const OPERATION_GUIDANCE=[grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,bsdSedGuidance,waitLoopGuidance];
 function operationText(input,options,mark=true){
  const stateDir=options.stateDir??defaultStateDir();let read=null;
  // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).
- const o={env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir,mark),read:text=>(read??=alreadyRead(input,{stateDir}))(text)};
+ const o={env:options.decision?.env,packageRoot:options.packageRoot,platform:options.platform,once:onceGiven(input,stateDir,mark),read:text=>(read??=alreadyRead(input,{stateDir}))(text)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and

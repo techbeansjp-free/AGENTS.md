@@ -9,10 +9,11 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
-import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
+import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
-import {hasTestCommand} from './probe.mjs';
+import {hasTestCommand,runOnce} from './probe.mjs';
+import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
@@ -707,7 +708,10 @@ export function probeWorktree({review,targetDirectory,targetHead},verdict){
 // macOS sed error or a test it broke), so the line adds nothing about batching them.
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
- if(!review||!verdict||verdict.high+verdict.medium===0)return null;
+ // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
+ // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
+ const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly))return null;
  const head=REMEDIATION_NOTE_MARK;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
@@ -736,6 +740,10 @@ export function remediationNote(state,cli=ascCli()){
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
+ // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
+ // Without a readable diff (codex without --diff-base) ASC cannot tell, so the line says so too (fail closed, #2179 review M2).
+ let authz=true;if(lowOnly&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
+ if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
@@ -823,6 +831,54 @@ export function targetRelativePaths(targetDirectory,paths){
  return prefix?paths.filter(item=>item.startsWith(prefix)).map(item=>item.slice(prefix.length)).filter(Boolean):paths;
 }
 
+// #2179 (v0.5.408 bench): 2 of 20 parents launched a re-check on a commit whose tests failed and spent a round on it.
+// Before a re-check (every host; not a first review, not --complete) ASC runs the testCommand that
+// .agent-skill-chain/light-path.json declares at the reviewed HEAD once, from the worktree root, as risk-check runs it (the
+// argv as declared, no shell: `npm test` keeps its pre/post scripts), with probe's runner (own process group, CI=1, killed
+// at the bound). A failure stops before any output, so the same command runs the re-check once the fix is committed.
+// A declaration ASC cannot read (as risk-check's localConfig: an unreadable or non-object file; here also a testCommand
+// that is not a non-empty argv of strings) and a command that cannot start stop too (fail closed, #2179 review M1), except
+// that on Windows a command that cannot start warns and launches: spawn without a shell cannot start npm's .cmd there, and
+// a stop would leave no re-check at all. No file, or no testCommand (absent or null), runs nothing.
+export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
+// provisional: #2179（時間超過の扱いはownerの決定待ち）. Over the bound: warn and launch; 'stop' makes it stop.
+const RECHECK_TEST_UNDECIDED='warn';
+const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
+/** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. */
+export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform}){
+ let root=null,config;
+ try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
+ if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
+ if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
+ const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
+ const before=state();
+ const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true});
+ if(run.error){
+  if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+  process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
+  return {ran:false};
+ }
+ const after=state();
+ if(!run.timedOut&&run.code!==0){
+  // One line (the error is the last line of stderr): the last 200 characters of the output's non-empty lines.
+  const tail=String(run.tail??'').split(/\r?\n/).map(line=>line.replace(/[\x00-\x1f\x7f]/g,' ').trim()).filter(Boolean).join(' / ');
+  const short=[...tail].length>200?`…${[...tail].slice(-200).join('')}`:tail;
+  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）がHEAD ${targetHead.slice(0,12)}で失敗した（exit ${run.code??run.signal}。末尾：${short||'出力なし'}）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ }
+ // As in probe post, a run that changed the worktree is not trusted: a tracked file (or HEAD) changed stops here.
+ if(after.head!==before.head||after.tracked.length){
+  const paths=after.tracked.map(line=>line.slice(3));
+  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）の実行で追跡fileかHEADが変わった（${paths.slice(0,5).join(', ')||'HEAD'}${paths.length>5?' 等':''}）。testが書いた変更を戻し、testが追跡fileを書かないようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ }
+ if(run.timedOut){
+  if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
+  process.stderr.write(`ASC: 宣言されたtest（${shown}）の結果が分からないまま再確認を起動する（${timeoutMs} msで止めた。provisional: #2179）。\n`);
+ }
+ return {ran:true};
+}
+
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
 export function sessionDisplayName(name){
  const rest=String(name).replace(/^\s*(?:(?:済|自動):\s*)+/u,'').trim();
@@ -830,6 +886,8 @@ export function sessionDisplayName(name){
  return `自動: ${rest}`;
 }
 
+const outputDirExists=(dir,cause)=>Error(`EEXIST: the output directory already exists: ${path.resolve(dir)}. Omit --output-dir to let ASC create a new directory for this run, or give a path that does not exist yet`,cause?{cause}:undefined);
+const outputParentNotDirectory=(dir,cause)=>Error(`The parent of --output-dir is not a directory: ${path.dirname(path.resolve(dir))}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause});
 export async function runHostSession(options){
  if(options.complete)return completeSubagentReview(options);
  const displayName=sessionDisplayName(options.name);
@@ -859,15 +917,26 @@ export async function runHostSession(options){
  // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
  if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
  if(diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
- let diff=null;
- if(diffBase!==undefined)try{diff=reviewDiff({targetDirectory,targetHead,base:diffBase,paths:diffPaths});}catch(error){
-  // A re-check is one run and cannot be split with --diff-path: past the limit, review the whole change again in parts.
-  if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
-  throw error;
- }
- const worktree=targetHead?worktreeState(targetDirectory):null;
+ const makeDiff=()=>{
+  if(diffBase===undefined)return null;
+  try{return reviewDiff({targetDirectory,targetHead,base:diffBase,paths:diffPaths});}catch(error){
+   // A re-check is one run and cannot be split with --diff-path: past the limit, review the whole change again in parts.
+   if(scope&&error.hostSessionDiagnostic)throw Object.assign(Error(`The remediation diff since the previous review's HEAD ${scope.diffBase} is over the ${REVIEW_DIFF_MAX_BYTES}-byte limit, and a re-check is not split. Run a full review again without --previous-review, split with --diff-base <base> --diff-path <path> (the parts must cover every changed path); merge-check then starts the chain from it`),{hostSessionDiagnostic:error.hostSessionDiagnostic});
+   throw error;
+  }
+ };
+ let diff=makeDiff();
+ let worktree=targetHead?worktreeState(targetDirectory):null;
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
+ // #2179: the declared test, once per re-check, before any output (recheckTestGate). A file it left untracked (also one
+ // killed at the bound) is part of the tree the Reviewer reads, so once it ran the diff and the counts are taken again.
+ // An existing --output-dir is refused before the test runs (#2179 review L1); the directory is still made after it.
+ if(previous&&options.outputDir!==undefined){
+  let found;try{found=fs.lstatSync(path.resolve(options.outputDir),{throwIfNoEntry:false});}catch(error){if(error.code==='ENOTDIR')throw outputParentNotDirectory(options.outputDir,error);throw error;}
+  if(found)throw outputDirExists(options.outputDir);
+ }
+ if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
@@ -887,9 +956,9 @@ export async function runHostSession(options){
  // new, so an existing one (even empty) is refused and nothing is overwritten.
  const parent=path.dirname(path.resolve(options.outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
- catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw Error(`The parent of --output-dir is not a directory: ${parent}. Omit --output-dir to let ASC create a new directory for this run, or give a path under a directory`,{cause:error});}
+ catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(options.outputDir,error);}
  try{fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});}
- catch(error){if(error.code!=='EEXIST')throw error;throw Error(`EEXIST: the output directory already exists: ${path.resolve(options.outputDir)}. Omit --output-dir to let ASC create a new directory for this run, or give a path that does not exist yet`,{cause:error});}
+ catch(error){if(error.code!=='EEXIST')throw error;throw outputDirExists(options.outputDir,error);}
  const outputDir=fs.realpathSync(path.resolve(options.outputDir));
  const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);

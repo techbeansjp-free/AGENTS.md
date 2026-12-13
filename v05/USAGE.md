@@ -516,6 +516,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
 - 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。初回レビューでHighかMediumがあり、レビュー対象のcommitに`testCommand`の宣言があれば、`host-session`が`result.txt`の是正の案内に両コマンドを添える。是正前に新しいtestがassertで失敗し、是正のcommit後に同じtestが通ったことを、node:test・jest・vitest・pytestで確かめて`closures.json`に残す。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。
+- `host-session`の再確認（`--previous-review`）は、起動の前にHEADの`testCommand`を1回実行する（`enabled`によらない）。失敗すれば何も書かず・起動せずに終了1で止まり、再確認の回数は消費しない（直してcommitすれば同じコマンドで起動できる）。宣言を読めない・commandを起動できない場合も同じく止まる。10分を超えた場合（仮置き）と、Windowsで起動できない場合（`npm`等の`.cmd`はshellなしで起動できない）は、警告して起動する。
 - 更新するときの注意：この版から既定で有効になった。設定のfileが無い利用先では文書だけの変更が、`enabled`の無い設定（`testCommand`だけ等）では小さなコードの変更も、独立レビューを省けるようになる。使わない利用先は、更新の前にmerge先branchへ`"enabled": false`をcommitする。promptや許可リストとして実行時に読む文書（`prompts/*.md`等）があれば、`protectedPaths`に宣言する。
 
 ### 配布資産を撤去する
