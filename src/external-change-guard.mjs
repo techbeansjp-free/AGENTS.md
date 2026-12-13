@@ -651,6 +651,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(!(NPX.test(v)||QUOTED.test(v))||i===pre&&npmRead||i<pre&&base(v)==='npx'||codes.has(v))continue;
    (bound.npxMaybe??=[]).push(v);
   }
+  // The same for a here-document, a here-string and a redirection target that is not read as code (cat <<EOF | sh).
+  for(const x of cmd.redirs){
+   const v=x.heredoc??x.target?.v;
+   if(v!==undefined&&(NPX.test(v)||QUOTED.test(v))&&!codes.has(v))(bound.npxMaybe??=[]).push(v);
+  }
   if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){const d=checkExternal(code,{cwd:ctx.cwd,dir:d0},depth+1,bound);if(d)return d;}
   else{
    if([...codes].some(c=>holds(HINT,c,bound)))r.deep=true;

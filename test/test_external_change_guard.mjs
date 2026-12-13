@@ -626,7 +626,8 @@ test('#2186 (property): other quotes, escapes and line continuations of the same
   for(const [name,nest1] of Object.entries(NESTS))
    for(const v of [render(stmts),...variants(stmts)]){assert.equal(session(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
  }
- assert.ok(n>1500,`${n}`);
+ // 479 forms of the commands and 136 of the sessions, each plain and in 3 nests
+ assert.equal(n,2460);
 });
 
 test('#2186 (CodeRabbit): an ANSI-C quoted part of a command name is read as lex reads it',()=>{
@@ -673,10 +674,23 @@ test('#2186 (B, CodeRabbit): a kept npm call is read in the directory where npm 
 test('#2186 (B, review): an npm or npx that is not read as a command still runs a kept call (where, not known)',()=>{
  const E="export npm_config_call='terraform apply'; ";
  for(const c of [E+'mise exec -- npx',E+'find . -exec npx \\;',E+'pnpm exec npx',E+"mise exec -- sh -c \"n'p'x\"",E+'xargs -I{} sh -c npx',
-  "export npm_config_call='git reset --hard'; mise exec -- npx"])
+  "export npm_config_call='git reset --hard'; mise exec -- npx",
+  // a here-document, a here-string or a redirection that is not read as code
+  E+'cat <<EOF | sh\nnpx\nEOF',E+"cat <<'EOF' | sh\nn'p'x\nEOF",E+'cat <<< npx | sh',E+'cat > run.sh <<EOF\nnpx\nEOF\nsh run.sh'])
   assert.equal(decide(c)?.decision,'ask',c);
- for(const c of ["export npm_config_call='echo ok'; mise exec -- npx",E+'mise exec -- vitest',E+"git commit -m 'it is ready'"])
+ for(const c of ["export npm_config_call='echo ok'; mise exec -- npx",E+'mise exec -- vitest',E+"git commit -m 'it is ready'",
+  E+'cat <<EOF | sh\necho ok\nEOF',E+"cat <<< 'echo ok' | sh"])
   assert.equal(decide(c),null,c);
+});
+
+test('#2186 (B, review): a here-document that a shell reads as code is read in its directory',t=>{
+ const dir=tempDir('asc-external-heredoc-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'work');
+ for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ const R="export npm_config_call='git reset --hard'; ";
+ assert.equal(decide(`${R}sh <<EOF\nnpx\nEOF`,wt),null);
+ assert.equal(decide(`${R}sh <<EOF\ncd ${work}; npx\nEOF`,wt)?.decision,'ask');
+ assert.equal(decide(`${R}cat <<EOF | sh\nnpx\nEOF`,wt)?.decision,'ask');
 });
 
 test('#2186 (review): code below the depth bound is tested in the words that lex reads, and a kept substitution ends',()=>{
