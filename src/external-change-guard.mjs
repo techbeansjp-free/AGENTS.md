@@ -142,8 +142,9 @@ const NPM_CALL_ENV=/^npm_config_call=/i;
 // take it as a value. After an option the word may be its value (npm exec --no-package grep -c …), so the -c after it
 // is still read.
 const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
-// #2186: words left unread at the depth bound that could hold shell code (-c, --call, a shell, eval) with a listed word.
-const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
+// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, a shell, eval)
+// with a listed word.
+const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not

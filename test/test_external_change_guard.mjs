@@ -328,6 +328,21 @@ test('#2186: code below the depth bound with a listed word asks; without one it 
  assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
 });
 
+test('#2186 (review r2 M1): an npm_config_call assignment below the depth bound with a listed word asks',()=>{
+ const n4=s=>nest(4,WRAPS.npm,s);
+ for(const c of [n4("npm_config_call='terraform apply' npm exec"),n4("env npm_config_CALL='terraform apply' npx"),
+  n4("NPM_CONFIG_CALL='terraform apply' npm exec")]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/^ASCの外部変更の確認：入れ子が深く読み切れないcommand/,c);
+ }
+ // without a listed word it passes; 3 deep is read as before
+ assert.equal(decide(n4("npm_config_call='echo ok' npm exec")),null);
+ const d3=decide(nest(3,WRAPS.npm,"npm_config_call='terraform apply' npm exec"));
+ assert.equal(d3?.decision,'ask');
+ assert.doesNotMatch(d3.reason,/入れ子が深く/);
+});
+
 test('#2186: the -c after a command name right after npx or npm exec is not read (npm 7.21.1-11.19.1)',()=>{
  // npx puts -- before the command name; npm exec stops with a usage error when it is given a command and a call
  for(const c of ["npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npx grep --call='terraform apply' x","npx grep -yc 'terraform apply'",
