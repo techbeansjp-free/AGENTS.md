@@ -9,7 +9,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
-import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
+import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {hasTestCommand,runOnce} from './probe.mjs';
@@ -740,7 +740,9 @@ export function remediationNote(state,cli=ascCli()){
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
- if(lowOnly)return `${head}Lowだけ。既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
+ // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
+ let authz=false;if(lowOnly){try{authz=reviewChangesAuthorization(state);}catch{authz=false;}}
+ if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
@@ -838,22 +840,22 @@ export function targetRelativePaths(targetDirectory,paths){
 export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
-/** {untrackedChanged} after a run; throws the stop. */
+/** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. */
 export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
- if(!config?.invalid&&!hasTestCommand(config))return {untrackedChanged:false};
+ if(!config?.invalid&&!hasTestCommand(config))return {ran:false};
  const shown=hasTestCommand(config)?config.testCommand.map(shellArg).join(' '):'';
- const undecided=reason=>{
+ const undecided=(reason,ran)=>{
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtestの結果が分からない（${reason}）。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest${shown?`（${shown}）`:''}の結果が分からないまま再確認を起動する（${reason}。provisional: #2179）。\n`);
-  return {untrackedChanged:false};
+  return {ran};
  };
- if(!root||config.invalid)return undecided('.agent-skill-chain/light-path.jsonをHEADで読めない');
- const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? ')),untracked:lines.filter(line=>line.startsWith('?? ')).join('\0')};};
+ if(!root||config.invalid)return undecided('.agent-skill-chain/light-path.jsonをHEADで読めない',false);
+ const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  const before=state();
  const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true});
- if(run.error)return undecided(`起動できない: ${run.error}`);
+ if(run.error)return undecided(`起動できない: ${run.error}`,false);
  const after=state();
  if(!run.timedOut&&run.code!==0){
   // One line (the error is the last line of stderr): the last 200 characters of the output's non-empty lines.
@@ -866,8 +868,8 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
   const paths=after.tracked.map(line=>line.slice(3));
   throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）の実行で追跡fileかHEADが変わった（${paths.slice(0,5).join(', ')||'HEAD'}${paths.length>5?' 等':''}）。testが書いた変更を戻し、testが追跡fileを書かないようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  }
- if(run.timedOut)return undecided(`${timeoutMs} msで止めた`);
- return {untrackedChanged:after.untracked!==before.untracked};
+ if(run.timedOut)return undecided(`${timeoutMs} msで止めた`,true);
+ return {ran:true};
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
@@ -918,9 +920,9 @@ export async function runHostSession(options){
  let worktree=targetHead?worktreeState(targetDirectory):null;
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
- // #2179: the declared test, once per re-check, before any output (recheckTestGate). A file it left untracked is part of
- // the tree the Reviewer reads, so the diff and the counts are taken again.
- if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout})).untrackedChanged){diff=makeDiff();worktree=worktreeState(targetDirectory);}
+ // #2179: the declared test, once per re-check, before any output (recheckTestGate). A file it left untracked (also one
+ // killed at the bound) is part of the tree the Reviewer reads, so once it ran the diff and the counts are taken again.
+ if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).

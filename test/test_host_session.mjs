@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,targetRelativePaths} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
@@ -776,6 +777,9 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  const rule=done.authorizationRemediation.trimEnd().split('\n');
  assert.deepEqual(errLines.slice(-1-rule.length,-1),rule,'the rules end on the line right before the summary');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
+ // #2179: the Low-only line of an authorization diff does not say to leave an over-permission finding as a record (review.md).
+ const lowNote=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+ assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。'),lowNote);
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
  assert.equal(none.status,'completed',none.error);assert.equal('authorizationRemediation' in none,false,'No findings');
@@ -785,6 +789,8 @@ test('claude-subagent --complete: a diff without authorization lines gets no rem
  const prepared=await runHostSession(f.options),agentId=subagentRecord(f,prepared,{text:'Low: a typo\nASC-REVIEW high=0 medium=0 low=1'});
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.equal('authorizationRemediation' in done,false);
+ const lowNote=fs.readFileSync(path.join(f.options.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+ assert(lowNote.includes('Lowだけ。既定は直さず記録する。'),lowNote);
 });
 test('claude: a completed initial review of an authorization diff with findings ends with the remediation rules',async t=>{
  const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
@@ -1176,6 +1182,7 @@ function gateFixture(t,host='claude'){
 fs.appendFileSync(process.argv[2],'run\\n');
 const mode=fs.readFileSync('mode.txt','utf8').trim();
 if(mode==='slow')setTimeout(()=>{},60000);
+else if(mode==='slow-untracked'){fs.writeFileSync('report.out','x');setTimeout(()=>{},60000);}
 else if(mode==='untracked')fs.writeFileSync('report.out','x');
 else if(mode==='tracked')fs.writeFileSync('marker.txt','CHANGED BY TEST\\n');
 else if(mode!=='pass'){console.log('first line');console.error('marker is '+mode);process.exit(1);}
@@ -1198,12 +1205,16 @@ test('re-check gate: a failing declared test stops the re-check before any outpu
  assert.equal(error.message,`ASC host-session: 再確認を起動していない。宣言されたtest（node check.mjs ${shellArg(f.log)}）がHEAD ${broken.slice(0,12)}で失敗した（exit 1。末尾：first line / marker is BROKEN）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。`);
  assert.equal(f.runs(),1);assert.equal(f.launches(),launched,'The Host is not launched');
  assert.equal(fs.existsSync(outputDir),false,'No output directory, no status.json');
+ // The CLI: exit 1, and the stop is the last line of stderr.
+ const cli=spawnSync(process.execPath,[fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url)),'host-session','claude',f.target,'--name','n','--model','opus','--executable',f.options.executable,'--previous-review',first.outputDir,'--prompt-file',f.options.promptFile,'--output-dir',outputDir],{encoding:'utf8',cwd:f.primary});
+ assert.equal(cli.status,1,cli.stderr);assert.equal(cli.stderr.trimEnd().split('\n').at(-1),error.message);
+ assert.equal(fs.existsSync(outputDir),false);assert.equal(f.launches(),launched);assert.equal(f.runs(),2);
  // Fixed and committed: the same --previous-review and --output-dir run round 1 (no round was used).
  f.commit('mode.txt','pass\n');
  fs.writeFileSync(path.join(f.root,'review.txt'),'H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n');
  const second=await runHostSession({...f.options,cwd:f.target,diffPaths:[],...recheck});
  assert.equal(second.status,'completed',second.error);assert.equal(second.review.round,1);
- assert.equal(f.runs(),2,'Run once per re-check');assert.equal(f.launches(),launched+1);
+ assert.equal(f.runs(),3,'Run once per re-check');assert.equal(f.launches(),launched+1);
 });
 test('re-check gate: no declaration runs nothing; a timeout or a command that cannot start warns and launches; a changed worktree',async t=>{
  const errors=[],write=process.stderr.write;
@@ -1222,6 +1233,13 @@ test('re-check gate: no declaration runs nothing; a timeout or a command that ca
  const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300}));
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('300 msで止めた')&&line.includes('provisional: #2179')),errors.join(''));
+ // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
+ const s=gateFixture(t);
+ const sFirst=await s.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:s.branch});
+ s.commit('mode.txt','slow-untracked\n');
+ const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300}));
+ assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
+ assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
  // A command that cannot start: warned and launched too.
  const g=gateFixture(t);
  const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
