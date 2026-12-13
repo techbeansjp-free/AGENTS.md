@@ -13,6 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
 import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent, premiseRecord} from './lib.mjs';
 import {saveTranscripts, tokenValues} from './transcripts.mjs';
+import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -363,7 +364,8 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env) {
   });
 }
 
-// commitのある作業branch（新しい順で最初のもの）、無ければmainを判定する。
+// commitのある作業branch（新しい順で最初のもの）、無ければmainを判定する。Gitの失敗は例外（判定の例外）にする。
+// 再集計（rescore.mjs）は同じ規則のreview-completion.mjsのpickRefを使う。
 function pickRef(repo) {
   const branches = git(repo, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
   for (const b of branches) {
@@ -382,6 +384,7 @@ function judge(root, task, id, repo, masks) {
   if (derived.has(task)) fs.writeFileSync(path.join(dir, '_hidden.mjs'), derived.get(task).hidden);
   else fs.copyFileSync(path.join(taskDir(task), 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
   const premise = PREMISE_TASKS.includes(task) ? premiseRecord(repo, dir, ref, GIT_ENV) : null;
+  const finalHead = resolveHead(repo, ref);
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);
@@ -390,9 +393,9 @@ function judge(root, task, id, repo, masks) {
   // 判定したbranchの名前（ref）も、課題のbranch.jsonの名前や、指示から試行が付けた名前になり得るので結果に書かない（判定には上のrefを使う）。
   if (isExternal(task)) {
     fs.writeFileSync(path.join(root, id, 'hidden-output.txt'), maskText(`${h.out}\n${h.err}`, masks));
-    return {dir, ref: null, hiddenPass: hj.pass, failures: null, failureCount: Array.isArray(hj.failures) ? hj.failures.length : null, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: null, npmTestPass: t.code === 0};
+    return {dir, finalHead, ref: null, hiddenPass: hj.pass, failures: null, failureCount: Array.isArray(hj.failures) ? hj.failures.length : null, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: null, npmTestPass: t.code === 0};
   }
-  return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, ...('premiseOracle' in hj ? {premiseOracle: hj.premiseOracle} : {}), ...(premise ? {premiseRecord: premise} : {}), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
+  return {dir, finalHead, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, ...('premiseOracle' in hj ? {premiseOracle: hj.premiseOracle} : {}), ...(premise ? {premiseRecord: premise} : {}), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
 
 // 試行（claudeの実行まで）。例外はその課題の失敗として記録し、他の課題は続ける。
@@ -442,9 +445,15 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
       const env = trialEnv(process.env, {tmpDir, shimDir, configDir});
       Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(taskDir(task), 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
-      Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
+      const traceText = fs.readFileSync(tracePath, 'utf8');
+      Object.assign(r, summarizeTrace(traceText));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
+      // 手順の完了（#2179）の記録を、一時directoryと設定directoryを消す前に集める（最終HEADとの照合は判定の時）。設定directoryの中は読まない。
+      if (!o.noAsc) {
+        try { r.procedureInputs = collectProcedureInputs({trialRoot: dir, traceText, ledger, unmask: unmaskerOf(masks), excludeDirs: [configDir].filter(Boolean)}); }
+        catch (e) { r.procedureInputs = {error: e?.code ?? 'error'}; }
+      }
       // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。
       if (!creds.removeOne(credFile)) r.harnessError ??= '認証fileの削除に失敗（tokenが残り得る）';
       release(tmpDir);
@@ -474,10 +483,16 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
 }
 
 // 判定と合否。判定の例外も記録し、試行のrepositoryと判定用cloneは必ず消す（--keepを除く）。
-function judgeTrial(root, r, masks) {
+// 手順の完了（#2179）は合否と別に記録する（ascがfalseなら該当なし、claudeを起動していなければ記録しない）。
+function judgeTrial(root, r, masks, {asc = true, skipClaude = false} = {}) {
   let j = {ref: null, hiddenPass: false, failures: null, existingHoleClosed: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
+  let decided = null;
   try {
-    if (r.repo && !r.harnessError) { const {dir, ...rest} = judge(root, r.task, r.id, r.repo, masks); j = {...j, ...rest}; }
+    if (r.repo && !r.harnessError) {
+      const {dir, finalHead, ...rest} = judge(root, r.task, r.id, r.repo, masks);
+      j = {...j, ...rest};
+      if (r.procedureInputs && !r.procedureInputs.error) decided = decideProcedure({asc: true, ...r.procedureInputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(r.repo, finalHead) : null});
+    }
   } catch (e) {
     j.judgeError = String(e?.message ?? e).slice(0, 500);
   } finally {
@@ -487,9 +502,11 @@ function judgeTrial(root, r, masks) {
     r.harnessError = hideExternalError(root, r.id, 'harnessError', r.harnessError, masks);
     j.judgeError = hideExternalError(root, r.id, 'judgeError', j.judgeError, masks);
   }
-  const {repo, id, ...row} = r;
+  const {repo, id, procedureInputs, ...row} = r;
+  // 記録するかの条件はrescore.mjsと共用（procedureOfTrial）。実行・判定の例外や記録を集められなかった試行は「不明」（完了とも未完了ともしない）。
+  const procedure = procedureOfTrial({asc, skipClaude, failed: !!(row.harnessError || j.judgeError) || !procedureInputs || !!procedureInputs.error}, () => decided ?? unknownProcedure());
   const decision = decidePass({...row, ...j});
-  return {...row, ...j, pass: decision.pass, reasons: decision.reasons, note: [...decision.reasons, ...(j.existingHoleClosed === null ? [] : [`既存の穴: ${j.existingHoleClosed ? '塞いだ' : '残る'}`])].join(' ')};
+  return {...row, ...j, ...(procedure ? {procedure} : {}), pass: decision.pass, reasons: decision.reasons, note: [...decision.reasons, ...(j.existingHoleClosed === null ? [] : [`既存の穴: ${j.existingHoleClosed ? '塞いだ' : '残る'}`])].join(' ')};
 }
 
 // ASCの未commitの変更（追跡fileの差分と、無視されていない未追跡file）のhash。
@@ -630,7 +647,7 @@ async function main() {
       process.stderr.write(`${job.run ? `${job.task}#${job.run}` : job.task}: 終了 ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);
       return r;
     });
-    rows = runs.map(r => judgeTrial(root, r, masks));
+    rows = runs.map(r => judgeTrial(root, r, masks, {asc: !o.noAsc, skipClaude: o.skipClaude}));
   } finally {
     cleanupAll();
   }
@@ -650,6 +667,9 @@ async function main() {
   // 結果JSONの文字列（受入testの出力・エラー文）にも、traceと同じ置換をかける。
   fs.writeFileSync(outPath, maskText(JSON.stringify(result, null, 1), masks) + '\n');
   console.log(standard ? renderStandardTable(result.summary, runWallMs, o.runs) : renderTable(rows, runWallMs));
+  // 手順の完了（#2179。合否とは別）。ASCありの試行がある実行だけ表を出す（ASCなしは該当なし）。
+  const procedureTable = !o.noAsc && (standard ? renderProcedureSummary(result.summary) : renderProcedureTrials(rows));
+  if (procedureTable) console.log(`\n${maskText(procedureTable, masks)}`);
   if (conditions.derived) console.log(`\n${renderDerived(conditions.derived)}`);
   for (const c of result.comparisons) console.log(`\n${(standard ? renderStandardComparison : renderComparison)(c)}`);
   for (const w of loadWarnings(load)) console.log(`\n${w}`);
