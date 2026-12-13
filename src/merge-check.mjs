@@ -114,7 +114,7 @@ function planUnavailable(error){
  const at=error.message.indexOf(' failed: ');
  return at>=0&&PLAN_UNAVAILABLE.test(error.message.slice(at+' failed: '.length));
 }
-const PLAN_NOTE='the rulesets API is not available on this repository\'s GitHub plan (HTTP 403 "Upgrade to GitHub Pro or make this repository public"), so the base is taken to have no ruleset; required checks come only from the branch protection in the branch summary and --require-check, and the up-to-date requirement from that protection\'s strict setting or, when none is read, mergeStateStatus';
+const PLAN_NOTE='the rulesets API is not available on this repository\'s GitHub plan (HTTP 403 "Upgrade to GitHub Pro or make this repository public"), so the base is taken to have no ruleset; required checks come only from the branch protection in the branch summary and --require-check, and the up-to-date requirement only from that protection\'s strict setting when it is true, otherwise from mergeStateStatus';
 
 /** Required checks and the strict (up to date) setting of the base, from rulesets and branch protection. */
 function baseRules(gh,repo,base,extra){

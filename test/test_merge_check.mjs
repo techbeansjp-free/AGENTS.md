@@ -937,6 +937,8 @@ test('a plan-limited rulesets API still requires what the branch summary shows, 
  w.compare[`main...${head}`]='diverged';w.pr.mergeStateStatus='CLEAN';
  w.classicStrict=true;assert.equal(status(check({localCheck:null}),'upToDate'),'fail');
  w.classicStrict=false;assert.equal(status(check({localCheck:null}),'upToDate'),'info');
+ // A strict setting read as false does not decide either: BEHIND still fails.
+ w.pr.mergeStateStatus='BEHIND';assert.equal(status(check({localCheck:null}),'upToDate'),'fail');w.pr.mergeStateStatus='CLEAN';
  delete w.classicStrict;w.compare[`main...${head}`]='ahead';
  w.statuses=[];
  w.branch={protected:true,commit:{sha:baseSha}};assert.equal(checksItem(check()).status,'unreadable');
