@@ -360,6 +360,7 @@ test('#2186 (review M1): the other ways npm sets call are read (nopt of npm 10.9
   "npm exec -c='terraform apply'","npm exec --c 'terraform apply'","npm exec --c='terraform apply'","npm exec -call 'terraform apply'","npm exec -call='terraform apply'",
   "npm -c 'terraform apply' exec","npm --call 'terraform apply' x","npm -c 'terraform apply' exec grep","npm --yes null --call='terraform apply' exec",
   "npx -yc 'terraform apply'","npx --c 'terraform apply'","npx -c='terraform apply'",
+  "npm exec ---call 'terraform apply'","npm exec ---c 'terraform apply'","npm exec ----yc 'terraform apply'","npx ---c 'terraform apply'","npm ---c 'terraform apply' exec",
   "npm_config_call='terraform apply' npm exec","NPM_CONFIG_CALL='terraform apply' npm x","env npm_config_CALL='terraform apply' npm exec",
   "npm_config_call='terraform apply' npx","npm_config_call='terraform apply' npx grep","npm_config_call='terraform apply' npm exec grep",
   "npm exec -- npm_config_call='terraform apply' npm exec"])

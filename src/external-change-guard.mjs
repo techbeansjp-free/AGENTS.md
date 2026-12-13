@@ -116,11 +116,11 @@ function nextWords(ws,i,flag,r){
 }
 const VERB=/^(?:publish|unpublish|deprecate)$/;
 const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
-// #2186 (review M1): the options that set npm's call, as nopt reads them in npm 10.9.2 and 11.19.1: -c, --c, -call,
-// --call and a run of one-letter options that ends in c (-yc, --yc), with the value after = or in the next word. An
-// abbreviation (--cal) does not set it: nopt reads it as the run c, a, l, and --ca is npm's ca. The other runners: -c,
-// --call and --call=.
-const NPM_CALL=/^--?(?:call|[A-Za-z]*c)(?==|$)/,CALL=/^(?:-c$|--call(?==|$))/;
+// #2186 (review M1): the options that set npm's call, as nopt reads them in npm 10.9.2 and 11.19.1: c, call and a run of
+// one-letter options that ends in c (yc), after any number of dashes (-c, --c, ---call, -yc), with the value after = or
+// in the next word. An abbreviation (--cal) does not set it: nopt reads it as the run c, a, l, and --ca is npm's ca. The
+// other runners: -c, --call and --call=.
+const NPM_CALL=/^-+(?:call|[A-Za-z]*c)(?==|$)/,CALL=/^(?:-c$|--call(?==|$))/;
 // The value of the call option at ws[k] and the number of words it takes, or null.
 function callAt(ws,k,npm){
  const v=ws[k],m=(npm?NPM_CALL:CALL).exec(v);
