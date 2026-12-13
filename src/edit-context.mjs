@@ -299,6 +299,21 @@ function editText(input){
  }catch{return null;}
 }
 const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
+// #2179: the sections also chosen by what an edit writes (a migration of stored data, a calculation of money;
+// storedDataWord and moneyWord of src/guidance-section.mjs), and that text: the edit tool's strings without its path, or the Bash command that statically
+// writes the file without its absolute paths (a directory named tax-service or …-migration-fix is not what is written).
+// null when it cannot be read or is over the cap: then only the path decides (nothing more is given).
+const BY_BODY=['storage','money'];
+function editBody(input){
+ try{
+  const t=input?.tool_input??{},bash=input?.tool_name==='Bash',texts=bash?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
+  if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
+  const strings=texts.filter(x=>typeof x==='string');
+  if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
+  const body=strings.join('\n');
+  return bash?body.replace(/(^|[\s'"`=(])\/(?![/*])[^\s'"`)]*/g,'$1'):body;
+ }catch{return null;}
+}
 // The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
 function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
  const file=markerOf(sid,stateDir,'facts',aid);
@@ -351,6 +366,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
  const wantFacts=target.trigger!=='text'&&target.trigger!=='read'&&CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
  let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ // #2179: what the edit writes, read only at an edit or a static write and while a section chosen by it is not given
+ // (so also after every conditional paragraph was given).
+ if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid))))facts={...facts,body:editBody(input)};
  // A read: the two sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
  // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);

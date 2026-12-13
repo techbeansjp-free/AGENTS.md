@@ -11,6 +11,63 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {authzPathName} from './authz-line.mjs';
 
+/* #2179: whether a path or the text of an edit names a migration of stored data, or a calculation of money, so the
+ * edit-context hook gives the rules for it (保存済みデータの形を変えるとき, 金額を計算するとき) with the first such edit,
+ * before the independent review finds what they ask for. Like the narrow authorization words of src/authz-line.mjs:
+ * fixed words as whole parts of an identifier (split at _ - and camelCase), comment lines not read, long lines not read,
+ * the project's files never read. It only selects guidance: no decision depends on it. The words are of the two domains
+ * in general (any business, file name, language or storage), never of one task. */
+export const KIND_LINE_MAX=4000;
+const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
+const COMMENT_LINE=/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*|<!--|--\s)/;
+const IDENTIFIER=/[A-Za-z][A-Za-z0-9_]*/g;
+// The code lines of a text (comment lines and inline /* */ dropped, lines over the cap not read).
+const codeLines=text=>String(text).split('\n').filter(l=>l.length<=KIND_LINE_MAX).map(l=>l.replace(/\/\*.*?\*\//g,' ')).filter(l=>!COMMENT_LINE.test(l));
+// A leading ASC worktree directory is not part of the file's own name (.worktrees/20260101-12-billing-fix/src/a.mjs).
+const ownPath=p=>String(p).replace(/^(?:.*\/)?\.worktrees\/[^/]+\//,'');
+const segments=p=>ownPath(p).split('/').map(s=>s.replace(/\.[^.]*$/,'').split(/[-._ ]+/).flatMap(words));
+// Stored data: a migration (migrate, migration, migrator, backfill), a version of the stored shape (schemaVersion,
+// schema_version, dataVersion, formatVersion, storageVersion, dbVersion; SQLite user_version; IndexedDB
+// onupgradeneeded) and SQL that changes a table. Not: version alone, schema alone (validation schemas), upgrade alone.
+const MIGRATION=new Set(['migrate','migrates','migrated','migrating','migration','migrations','migrator','migrators','backfill','backfills','backfilled','onupgradeneeded']);
+const VERSIONED=new Set(['schema','data','format','storage','db','database','store','user']);
+const storedPart=(parts,i)=>MIGRATION.has(parts[i])||parts[i]==='version'&&i>0&&VERSIONED.has(parts[i-1]);
+const DDL=/\b(?:alter|create|drop)\s+table\b|\b(?:add|drop|rename)\s+column\b/i;
+/** The first identifier (or SQL statement) of the text that names a migration or a version of stored data, or null. */
+export function storedDataWord(text){
+ for(const line of codeLines(text)){
+  for(const id of line.match(IDENTIFIER)??[]){const parts=words(id);if(parts.some((w,i)=>storedPart(parts,i)))return id;}
+  const sql=DDL.exec(line);if(sql)return sql[0];
+ }
+ return null;
+}
+/** Whether a path names a migration: every path the risk-check gate protects as one (`migrat` anywhere in it; the same
+ * loose match, so the implementer gets the rules for what the reviewer will be asked about), and backfill or a
+ * versioned-shape name as a part of a segment. The caller limits it to code. */
+export const storedDataPathName=p=>/migrat/i.test(ownPath(p))||segments(p).some(parts=>parts.some((w,i)=>storedPart(parts,i)));
+// Money. CALC: words of a calculation of money, enough alone. NAMES: words of money that are also in code which
+// calculates nothing (a payment webhook, a price label), so in a text they count only next to arithmetic or rounding;
+// in a path they are enough. Not: amount, total, rate, cost, charge, quote, balance, percent, round (in most code).
+const CALC=new Set(['tax','taxes','taxed','taxable','vat','discount','discounts','discounted','subtotal','subtotals','surcharge','surcharges','payroll','salary','salaries','wage','wages','rebate','rebates','tariff','tariffs','proration','prorate','prorated']);
+const NAMES=new Set(['price','prices','priced','pricing','fee','fees','invoice','invoices','invoicing','billing','payment','payments','refund','refunds','refunded','coupon','coupons','commission','commissions','currency','currencies','money','monetary','royalty','royalties','payout','payouts','cents','yen']);
+const ARITHMETIC=/\b(?:round|floor|ceil|trunc|truncate|toFixed|quantize|setScale|BigDecimal|Decimal|divmod)\b|[\w)\]]\s*\*\s*[\w(]|[\w)\]]\s*\/\s*[\d(]|[\w)\]] \/ \w|%\s*\d/;
+/** The first identifier of the text that names a calculation of money, or null. */
+export function moneyWord(text){
+ let name=null,arithmetic=false;
+ for(const raw of codeLines(text)){
+  const line=raw.replace(/\b(?:import|export)\s*\*/g,' ');
+  for(const id of line.match(IDENTIFIER)??[]){
+   const parts=words(id);
+   if(parts.some(w=>CALC.has(w)))return id;
+   if(!name&&parts.some(w=>NAMES.has(w)))name=id;
+  }
+  arithmetic||=ARITHMETIC.test(line);
+ }
+ return name&&arithmetic?name:null;
+}
+/** Whether a path names money (src/tax.mjs, app/services/payroll/overtime.rb, lib/pricing.py). The caller limits it to code. */
+export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)||NAMES.has(w)));
+
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
 // The rules for text people read (reports, PR bodies, commit messages, README; #2076): sections of this packaged Skill.
@@ -67,6 +124,16 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 export const isCodePath=p=>/\.ipynb$/i.test(p)||!isDocument(p)&&CODE_EXT.test(p);
 export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
+// #2179: a migration of stored data and a calculation of money, by the path's name or by the edit's own text (ctx.body
+// of src/edit-context.mjs: the text an edit writes or replaces, without its path). The risk-check gate knew
+// src/migrate.mjs as a migration while only the two general sections were chosen for it here, so the rules came to no one
+// before the independent review. These give their own section only, never the boundary section (2.5 KB, about screens
+// and APIs). Without ctx (the start listing), or with a text that could not be read (null), only the path decides: an
+// unreadable text gives nothing more (unlike the logs paragraph, these are not part of every change).
+// Tests count, as for authorization: the rules ask for tests, and a test may be written first.
+export const isMigrationPath=p=>isCodePath(p)&&storedDataPathName(p);
+export const isMoneyPath=p=>isCodePath(p)&&moneyPathName(p);
+const bodyNames=(paths,ctx,word)=>typeof ctx?.body==='string'&&paths.some(isCodePath)&&!!word(ctx.body);
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 // implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
@@ -92,9 +159,10 @@ export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
  {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令で届く',match:paths=>paths.some(isTest)},
- {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
+ {id:'storage',heading:'保存済みデータの形を変えるとき',match:(paths,texts,unknown,ctx)=>paths.some(p=>isStorage(p)||isMigrationPath(p))||bodyNames(paths,ctx,storedDataWord)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
+ {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
  // worktree-verify comes with its own command (the paragraph is about its result).
  {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},

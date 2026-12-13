@@ -1,0 +1,197 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+/**
+ * #2179: the rules for a migration of stored data (implementation.md 保存済みデータの形を変えるとき) and for a calculation
+ * of money (金額を計算するとき) come with the first edit of code whose path or own text names one, once per session, as
+ * guidance only. The choice is by words of the two domains in general: other businesses, file names, languages and
+ * storage give the same sections, and edits of neither give nothing more.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {KIND_LINE_MAX,GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,isMigrationPath,isMoneyPath,moneyWord,sectionText,sectionsFor,storedDataWord} from '../src/guidance-section.mjs';
+import {editContext,preToolUse} from '../src/edit-context.mjs';
+import {PROTECTED} from '../src/risk-check.mjs';
+import {startGuidance} from '../src/worktree-execution.mjs';
+const root=fileURLToPath(new URL('..',import.meta.url));
+const md=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+const STORAGE='保存済みデータの形を変えるとき',MONEY='金額を計算するとき';
+const state=t=>{const dir=tempDir('asc-kind-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),probe:()=>({docker:false,workspace:false})};};
+const ctx=out=>JSON.parse(out).hookSpecificOutput;
+let n=0;
+const edit=(file,new_string,{sid=`s${n++}`,cwd='/w',old_string='x'}={})=>({session_id:sid,cwd,tool_name:'Edit',tool_input:{file_path:`${cwd}/${file}`,old_string,new_string}});
+const bash=(command,sid=`b${n++}`)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
+const ids=(input,opts)=>editContext(input,opts).sections??[];
+const BASE=['precheck','implementation'];
+
+test('stored data: migration words, a version of the stored shape and SQL that changes a table hit; version or schema alone, comments and long lines do not',()=>{
+ for(const [text,word] of [['export function migrate(data){','migrate'],['runMigrations(db)','runMigrations'],['class ProfileMigrator:','ProfileMigrator'],['def backfill_totals(rows):','backfill_totals'],
+  ['if (d.schemaVersion < 3)','schemaVersion'],['schema_version = doc.get("schema_version", 0)','schema_version'],['const DATA_VERSION = 4','DATA_VERSION'],['formatVersion: 2,','formatVersion'],
+  ['PRAGMA user_version = 5','user_version'],['req.onupgradeneeded = e => {','onupgradeneeded'],['db.Exec("ALTER TABLE settings ADD COLUMN theme TEXT")','ALTER TABLE'],['op.execute("create table if not exists t (id int)")','create table'],
+  ['t.rename column :a, :b','rename column']])
+  assert.equal(storedDataWord(text),word,text);
+ // Decided misses (pinned): words that most code has, and what is not code.
+ for(const text of ['const version = pkg.version','apiVersion: v1','const schema = z.object({})','validateSchema(input)','upgrade(deps)','immigrationForm.submit()','// migrate later','# schema_version bump',
+  ' * ALTER TABLE in the docs','x(1 /* migrate */)','const table = createTableView(rows)','fs.writeFileSync(file, JSON.stringify(data))','const store = configureStore(reducers)'])
+  assert.equal(storedDataWord(text),null,text);
+ assert.equal(storedDataWord('x'.repeat(KIND_LINE_MAX)+' migrate()'),null,'a line over the cap is not read');
+});
+
+test('money: words of a calculation hit alone; words of money only next to arithmetic or rounding; words inside other words and generic words do not',()=>{
+ for(const [text,word] of [['return Math.floor(amount * TAX_RATE)','TAX_RATE'],['def vat_for(order):','vat_for'],['applyDiscount(cart)','applyDiscount'],['const subtotal = sum(items)','subtotal'],
+  ['gross_salary - deductions','gross_salary'],['prorated = days / total_days','prorated'],
+  ['const shippingFee = Math.ceil(weight * perKg)','shippingFee'],['price.multiply(qty).setScale(2, RoundingMode.DOWN)','price'],['unit_price * quantity','unit_price'],
+  ['refund = (paid / 3).round(2)','refund'],['const cents = total % 100','cents']])
+  assert.equal(moneyWord(text),word,text);
+ // Words of money in code that calculates nothing, words inside other words, and generic words (also with arithmetic).
+ for(const text of ['await payments.capture(invoiceId)','<PriceTag price={item.price} />','onPaymentWebhook(event)','const currency = "JPY"',"import * as billing from './billing.js'",
+  'const syntax = taxonomy(feedback)','concurrency = percent * 2','const totalCount = Math.round(amount * rate)','rateLimit(cost + balance)','const quote = `"${charge}"`','// tax is 10%','# discount applies later',
+  'coffee.pricey()','const feed = feeder * 2'])
+  assert.equal(moneyWord(text),null,text);
+ assert.equal(moneyWord('x'.repeat(KIND_LINE_MAX)+' tax()'),null,'a line over the cap is not read');
+ // The word and the arithmetic may be on different lines of one edit.
+ assert.equal(moneyWord('const fee = base;\nreturn Math.round(x);'),'fee');
+ const t0=Date.now();
+ for(const text of ['a*'.repeat(32768),('a /'.repeat(1300)+'\n').repeat(16),('/*'.repeat(1999)+'\n').repeat(16)]){moneyWord(text);storedDataWord(text);}
+ assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+});
+
+test('paths: a migration or money name in a code path (tests too) gives its own section and not the boundary section; other names and documents give nothing more',()=>{
+ const of=p=>sectionsFor([p]).filter(s=>!s.writing).map(s=>s.id);
+ for(const p of ['src/migrate.mjs','lib/data_migration.py','scripts/migrate-users.ts','tools/backfill_orders.go','internal/store/schema_version.go','app/Services/ProfileMigrator.php'])
+  assert.deepEqual(of(p),['precheck','storage','implementation'],p);
+ assert.deepEqual(of('test/migrate.test.mjs'),['precheck','test','storage','implementation']);
+ for(const p of ['src/tax.mjs','src/invoice.mjs','lib/pricing.py','app/services/payroll/overtime.rb','internal/billing/proration.go','src/ShippingFee.java','web/discount_rules.ts'])
+  assert.deepEqual(of(p),['precheck','money','implementation'],p);
+ assert.deepEqual(of('test/tax.test.mjs'),['precheck','test','money','implementation']);
+ // A directory that held stored data before still gives both of its sections, and the new paragraph with them.
+ assert.deepEqual(of('db/migrations/0002_rename.sql'),['precheck','storage','boundary','implementation']);
+ // Neither: names that only look alike, generic names, a store that may hold no saved data, documents.
+ for(const p of ['src/store.mjs','src/syntax.ts','src/taxonomy/tree.py','src/feedback.ts','src/quote.mjs','src/cart.mjs','src/rate-limit.ts','src/version.ts','src/total.go','src/parser.mjs','scripts/checkout.sh'])
+  assert.deepEqual(of(p),BASE,p);
+ for(const p of ['docs/migration-guide.md','docs/pricing.md','README.md'])assert.deepEqual(of(p),[],p);
+ assert(!isMigrationPath('docs/migrate.md')&&!isMoneyPath('docs/tax.md')&&!isMoneyPath('config/tax.yaml'),'code only');
+ // The name of an ASC worktree directory is not the file's name.
+ for(const p of ['.worktrees/20260101_000000-12-migrate-billing-tax/src/a.mjs','repo/.worktrees/x-tax-fix/src/a.mjs'])assert(!isMigrationPath(p)&&!isMoneyPath(p),p);
+ assert(isMoneyPath('.worktrees/x-1-a/src/tax.mjs')&&isMigrationPath('.worktrees/x-1-a/src/migrate.mjs'));
+ // start --path names the sections (a Host without the hook reads them there).
+ assert(startGuidance(['src/migrate.mjs']).sections.includes(STORAGE));
+ assert(startGuidance(['src/tax.mjs']).sections.includes(MONEY));
+ assert(!startGuidance(['src/a.mjs']).sections.some(h=>h===STORAGE||h===MONEY));
+});
+
+test('every code path the risk-check gate protects as a migration gets the stored-data rules while it is written (the gap of #2179)',()=>{
+ const gate=PROTECTED.find(p=>p.pattern.test('src/migrate.mjs'));
+ assert(gate,'risk-check protects src/migrate.mjs');
+ for(const p of ['src/migrate.mjs','src/migration.ts','lib/migrator.rb','app/data_migrations.py','cmd/migratectl/main.go','src/automigrate.ts','pkg/Migrations.cs']){
+  assert(gate.pattern.test(p),p);
+  assert(sectionsFor([p]).some(s=>s.id==='storage'),p);
+ }
+});
+
+test('an edit gives the section by its path or by its own text, whole, once per session; nothing more for an edit of neither',t=>{
+ const opts=state(t);
+ const storage=sectionText(md,STORAGE),money=sectionText(md,MONEY);
+ // By the path, with a text that names nothing.
+ const m=editContext(edit('src/migrate.mjs','const a = 1;'),opts);
+ assert.deepEqual(m.sections,['precheck','storage','implementation']);
+ assert(ctx(m.output).additionalContext.includes(`【skills/asc/references/implementation.md#${STORAGE}】\n${storage}`),'the whole section');
+ assert.equal(ctx(m.output).permissionDecision,undefined);
+ const x=editContext(edit('src/tax.mjs','const a = 1;'),opts);
+ assert.deepEqual(x.sections,['precheck','money','implementation']);
+ assert(ctx(x.output).additionalContext.includes(`【skills/asc/references/implementation.md#${MONEY}】\n${money}`));
+ // By the text, in a path that names nothing: other businesses, languages and storage.
+ for(const [file,text] of [['lib/upgrade_profiles.py','if doc.get("schema_version", 0) < 3:\n    doc = to_v3(doc)'],['internal/settings/file.go','_, err := db.Exec("ALTER TABLE settings ADD COLUMN theme TEXT")'],
+  ['src/prefs.ts','req.onupgradeneeded = () => upgrade(req.result)'],['app/jobs/nightly.rb','ProfileMigrator.new(rows).run']])
+  assert.deepEqual(ids(edit(file,text),opts),['precheck','storage','implementation'],file);
+ for(const [file,text] of [['src/shipping.ts','const shippingFee = Math.ceil(weight * perKg);'],['app/hr/overtime.rb','(hours * wage * 1.25).floor'],['core/order.py','vat = (net * Decimal("0.2")).quantize(CENT)'],
+  ['src/quote.mjs','const tax = taxOf(sub);']])
+  assert.deepEqual(ids(edit(file,text),opts),['precheck','money','implementation'],file);
+ // The text being replaced counts (old_string), and Write, MultiEdit and a Bash here-document are read the same way.
+ assert(ids(edit('src/a.mjs','x',{old_string:'return Math.round(amount * TAX_RATE)'}),opts).includes('money'));
+ assert(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'export const LATEST = 2;\nexport function migrate(d){return d;}\n'}},opts).includes('storage'));
+ assert(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/a.mjs',edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:'const discount = 0;'}]}},opts).includes('money'));
+ assert(ids(bash("cat > src/a.mjs <<'E'\nexport const schemaVersion = 2;\nE"),opts).includes('storage'));
+ assert(ids(bash("sed -i '' 's/Math.round(sub \\* TAX_RATE)/taxOf(sub)/' src/a.mjs"),opts).includes('money'));
+ // Both in one edit.
+ assert.deepEqual(ids(edit('src/a.mjs','if (d.schemaVersion < 2) d.tax = Math.floor(d.net * 0.1);'),opts),['precheck','storage','money','implementation']);
+ // Neither: the same as before this change, byte for byte of the section list.
+ for(const [file,text] of [['src/a.mjs','const a = 1;'],['src/parser.mjs','const syntax = taxonomy(feedback); const totalCount = Math.round(x * 2);'],['src/store.mjs','const note = {id, title, labels: [...labels]};'],
+  ['src/api-client.ts','await payments.capture(invoiceId)'],['src/release.mjs','const version = pkg.version; const schema = z.object({});'],['src/a.mjs','// migrate and tax are only in this comment']])
+  assert.deepEqual(ids(edit(file,text),opts),BASE,`${file}: ${text}`);
+ // A document that names them gets no code section.
+ assert.deepEqual(ids(edit('docs/notes.md','migrate the schemaVersion and the tax'),opts).filter(id=>!id.startsWith('writing')),[]);
+ // An ASC or Host file gets nothing.
+ assert.equal(editContext(edit('.claude/hooks/x.mjs','migrate(); tax()'),opts).output,'');
+});
+
+test('once per session, sharing one marker between the path and the text; a later edit adds only the section that is new; a subagent gets its own',t=>{
+ const opts=state(t);
+ const s={sid:'one'};
+ assert.deepEqual(ids(edit('src/a.mjs','const a = 1;',s),opts),BASE);
+ // After every other section and conditional paragraph was given, the text is still read.
+ assert.deepEqual(ids(edit('src/a.mjs','export function migrate(d){return d;}',s),opts),['storage']);
+ assert.equal(editContext(edit('src/migrate.mjs','steps[2] = d => d;',s),opts).output,'','the path after the text: not again');
+ assert.equal(editContext(edit('src/b.mjs','if (d.schemaVersion === 1) {}',s),opts).output,'');
+ assert.deepEqual(ids(edit('src/b.mjs','const tax = Math.floor(net * rate);',s),opts),['money']);
+ assert.equal(editContext(edit('src/tax.mjs','const a = 1;',s),opts).output,'');
+ assert.deepEqual(ids({...edit('src/b.mjs','const tax = 1; migrate(d);',s),agent_id:'sub'},opts),['precheck','storage','money','implementation']);
+ // start --path gives them at the start; the edits after it do not repeat them.
+ const st=editContext(bash('node .agent-skill-chain/bin/asc.mjs start /w --path src/migrate.mjs --path src/tax.mjs','st'),opts);
+ assert.deepEqual(st.sections,['precheck','storage','money','implementation']);
+ assert.equal(editContext(edit('src/migrate.mjs','const tax = migrate(d);',{sid:'st'}),opts).output,'');
+ // A read of code inside ASC work gives only the two general sections; the section of the path stays with the write.
+ const rd=editContext({session_id:'rd',cwd:'/w/.worktrees/x-1-a',tool_name:'Bash',tool_input:{command:'cat src/migrate.mjs src/tax.mjs'}},opts);
+ assert.deepEqual(rd.sections,BASE);
+ assert.deepEqual(ids(edit('src/migrate.mjs','const a = 1;',{sid:'rd',cwd:'/w/.worktrees/x-1-a'}),opts),['storage']);
+});
+
+test('names of directories do not count as what is written: the worktree, the project directory, an absolute path in a Bash command',t=>{
+ const opts=state(t);
+ // The file path of the edit tool is not part of the text, whatever the project or worktree is called.
+ assert.deepEqual(ids(edit('src/a.mjs','const a = 1;',{cwd:'/home/u/tax-service/.worktrees/20260101_000000-9-migrate-billing'}),opts),BASE);
+ assert.deepEqual(ids(edit('.worktrees/20260101_000000-9-migrate-billing/src/a.mjs','const a = 1;',{cwd:'/home/u/tax-service'}),opts),BASE);
+ assert.deepEqual(ids(bash("cd /w && sed -i '' 's/a/b/' /w/src/a.mjs && cat /srv/tax-migration/notes.txt"),opts),BASE);
+ // Accepted extra hit (as for authorization): a word elsewhere in a Bash command that writes code.
+ assert(ids(bash("sed -i '' 's/a/b/' src/a.mjs && git commit -m 'fix tax rounding'"),opts).includes('money'));
+});
+
+test('fail-open and limits: a text that cannot be read or is over the cap leaves the path to decide; the hook never denies or asks an edit',t=>{
+ const opts=state(t);
+ const bad={get old_string(){throw new Error('boom');}};
+ const unread=input=>({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{...input,edits:[bad]}});
+ assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','implementation','impl-logs'],'unreadable: nothing more than before');
+ assert.deepEqual(ids(unread({file_path:'/w/src/tax.mjs'}),opts),['precheck','money','implementation','impl-logs'],'the path still decides');
+ const big=`${'x'.repeat(65536)}\nmigrate(); const tax = 1;`;
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','implementation','impl-logs'],'over the cap: not read');
+ // Without ctx (the start listing, other callers) only the path decides.
+ assert.deepEqual(sectionsFor(['src/a.mjs']).map(s=>s.id),BASE);
+ assert.deepEqual(sectionsFor(['src/a.mjs'],[],false,{docker:false,workspace:false,text:'',body:null}).map(s=>s.id),BASE);
+ assert.deepEqual(sectionsFor(['README.md'],[],false,{body:'migrate(); tax()'}).filter(s=>!s.writing).map(s=>s.id),[],'a document');
+ assert.deepEqual(sectionsFor([],[],true,{docker:false,workspace:false,text:'',body:'migrate(); tax()'}).map(s=>s.id),BASE,'an unknown path');
+ for(const tool_name of ['Edit','Write','MultiEdit']){
+  const out=preToolUse({session_id:`p-${tool_name}`,cwd:'/w',tool_name,tool_input:{file_path:'/w/src/migrate.mjs',old_string:'a',new_string:'const tax = 1;',content:'const tax = 1;',edits:[{old_string:'a',new_string:'const tax = 1;'}]}},opts);
+  const h=ctx(out);
+  assert.equal(h.permissionDecision,undefined,tool_name);
+  assert(h.additionalContext.includes(`#${STORAGE}`)&&h.additionalContext.includes(`#${MONEY}`),tool_name);
+ }
+});
+
+test('the rules are short, general, and add nothing to the entry: sizes, no words of one task, SKILL.md unchanged in size',()=>{
+ const storage=guidanceOf(SECTIONS.find(s=>s.id==='storage')),money=guidanceOf(SECTIONS.find(s=>s.id==='money'));
+ assert(storage&&money);
+ // The whole of what a session can get more than before: the new paragraph of the stored-data section and the money section.
+ const added=storage.text.split('\n\n').at(-1);
+ assert(added.startsWith('移し替えの処理を書く・変える前に'),added.slice(0,20));
+ assert(Buffer.byteLength(added)<=600,`${Buffer.byteLength(added)} B`);
+ assert(Buffer.byteLength(money.text)<=900,`${Buffer.byteLength(money.text)} B`);
+ assert(Buffer.byteLength(storage.text)<=GUIDANCE_MAX_BYTES&&Buffer.byteLength(storage.text)<=1400);
+ // General rules: no file name, identifier or value of a task (the bench tasks' own words are the examples here).
+ for(const text of [added,money.text])for(const w of [/\.mjs|\.js|src\//,/[A-Za-z_]{3,}\(/,/schemaVersion|tags?|notes?|invoice|quote|coupon|クーポン|タグ|メモ|請求書|見積/i,/10%|1円|円未満/])
+  assert(!w.test(text),`${w}: ${text.slice(0,30)}`);
+ // The entry does not grow: it names the stored-data section already, and the money section comes by the hook and start.
+ const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
+ assert(!skill.includes(MONEY));
+ assert(skill.includes(`#${STORAGE})`));
+});
