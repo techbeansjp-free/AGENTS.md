@@ -44,7 +44,7 @@ export function substitutionsIn(raw,quotes=false){
  return subs;
 }
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
-// process substitutions that run)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+// process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
@@ -114,8 +114,9 @@ export function lex(s){
    }
    out.push({t:'op',v:op});continue;
   }
-  const w=word();
-  if(w){w.adjacent=i;out.push(w);}else i++;
+  const start=i,w=word();
+  // start..adjacent: the word as written (src/merge-guard.mjs tells `$A` from a quoted or escaped `$`, #2224).
+  if(w){w.start=start;w.adjacent=i;out.push(w);}else i++;
  }
  return out;
 }

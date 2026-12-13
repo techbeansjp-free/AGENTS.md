@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
+import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,grantGuidance,modelGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
@@ -200,6 +200,39 @@ test('a host-session launch gets the review request once per session and the rou
  assert.match(model,/^独立レビューのモデルはASCが決める。Claude Codeでは`--model`を付けず、ASCが`opus`を使う/);assert.match(model,/Codexの.*`--model`が要る/);assert.doesNotMatch(model,/review-model\.json/);assert.match(model,/経路2のAgentツールの`model`は経路1の`status\.json`の`model`にする/);assert.doesNotMatch(model,/配布パッケージ/);
  for(const v of ['0','off','false','No'])assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_REVIEW_GUIDANCE:v}}),'',v);
  assert.equal(reviewLaunchGuidance(call('node bin/asc.mjs host-session claude .'),{env:{ASC_SUBMIT_GUIDANCE:'0',ASC_MERGE_GUARD:'0'}}).length>0,true,'switched separately');
+});
+
+// #2224: 1 of 20 v0.5.408 trials launched with the CLI path in a variable (`A=…/asc.mjs; node $A host-session …`) and got
+// none of the launch sections. A path assigned as fixed text by an earlier command of the same Bash input is resolved; a
+// substitution, a variable from outside, a prefix assignment of the same command and a quoted or escaped `$` are not.
+test('#2224: a CLI path assigned earlier in the same command is read; what the shell would not give that path is not',t=>{
+ const g=c=>sources(reviewLaunchGuidance(call(c),{env:{}}));
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ['A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --name x',
+  'ASC=/p/.agent-skill-chain/bin/asc.mjs; node "$ASC" host-session claude /w',
+  "A='/p/bin/asc-v05.mjs' && node ${A} host-session claude /w",'A="/p/bin/asc-v05.mjs"\nnode "${A}" host-session codex /w',
+  'export A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w','A=/x/other.mjs; A=/p/bin/asc.mjs; node $A host-session claude /w',
+  "A='/p/my dir/asc.mjs'; node \"$A\" host-session claude /w",
+  // The risk-check template: the path is written out, the variable is only the output directory (read before too).
+  'D=$(mktemp -d) && node /p/.agent-skill-chain/bin/asc.mjs host-session claude /w --prompt-file "$D/request.md" --output-dir "$D/review"'])assert.deepEqual(g(c),want,c);
+ for(const c of ['node $A host-session claude /w','A=$(command -v asc.mjs); node $A host-session claude /w',"A=\"$HOME/asc.mjs\"; node $A host-session claude /w",
+  'A=/p/bin/asc.mjs node $A host-session claude /w',"A=/p/bin/asc.mjs; node '$A' host-session claude /w",'A=/p/bin/asc.mjs; node \\$A host-session claude /w',
+  'A=/p/bin/asc.mjs; node "\\$A" host-session claude /w','A=/p/bin/asc.mjs; A=$(x); node $A host-session claude /w','A=/p/bin/asc.mjs; unset A; node $A host-session claude /w',
+  '(A=/p/bin/asc.mjs); node $A host-session claude /w',"A='/p/my dir/asc.mjs'; node $A host-session claude /w",'A=/p/bin/other.mjs; node $A host-session claude /w',
+  'A=/p/bin/asc.mjs; node $A host-session --help','A=/p/bin/asc.mjs; node $A start /w','A=/p/bin/asc.mjs; echo $A host-session'])assert.deepEqual(g(c),[],c);
+ // The same reading gives the model-selection rule and the step blocks of the ASC CLI's other calls.
+ assert.notEqual(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w'),{env:{}}),'');
+ const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
+ assert(stepGuidance(call('W=/p/bin/asc-v05.mjs; node $W worktree-verify /w main /o.json'),{env:{}}).includes(VERIFY.text));
+ assert(stepGuidance(call('M=/p/.agent-skill-chain/bin/asc.mjs\nnode "$M" merge-check /w 12 --head abc'),{env:{}}).includes(CI.text));
+ assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{}}),'');
+ // Through the hook entry, with no decision.
+ const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
+ assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('依頼文には次を含める。'));
+ // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
+ for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
+  assert.deepEqual(decide(`A=/p/bin/asc.mjs; node $A host-session claude /w && ${c}`),decide(`node /p/bin/asc.mjs host-session claude /w && ${c}`),c);
 });
 
 test('ascArgs gives the words the ASC CLI receives (npm 10.5 measured forms)',()=>{

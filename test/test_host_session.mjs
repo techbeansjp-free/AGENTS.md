@@ -1680,6 +1680,46 @@ test('reviewRulesNote: the project context and review.md inside the target; the 
  fs.rmSync(path.join(target,'.agent-skill-chain','project','context.json'));
  assert(reviewRulesNote(target,['a.mjs'],outside).includes('.agent-skill-chain/project has no context.json'));
 });
+// #2224: in all 43 Reviewer sessions of v0.5.408 the list held no review.md. The parent runs the CLI of the primary
+// checkout (its .agent-skill-chain/managed-runtime, or this repository's own bin) and the target is a worktree under
+// .worktrees/, so the package's review.md is outside the target. The same file in the target is listed instead: the shared
+// copy a project install holds, or the same path in a worktree of the package's own repository. Outside only: not listed.
+test('#2224: review.md of a package in the primary checkout is listed as the same file in the worktree',t=>{
+ const root=tempDir('asc-rules-wt-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const REVIEW='skills/asc/references/review.md',SHARED=`.agent-skill-chain/${REVIEW}`;
+ const write=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
+ const listed=note=>/"([^"]*review\.md)"/.exec(note)?.[1]??null;
+ // A user project: the install is committed (tracked) or kept in the primary checkout only (untracked).
+ for(const tracked of [true,false]){
+  const primary=path.join(root,tracked?'tracked':'untracked');fs.mkdirSync(primary);git(primary,'init','-q','-b','main');
+  write(path.join(primary,'CLAUDE.md'),'rules');write(path.join(primary,'.gitignore'),tracked?'.worktrees/\n':'.worktrees/\n.agent-skill-chain/\n');
+  write(path.join(primary,SHARED),'review');write(path.join(primary,'.agent-skill-chain','managed-runtime',REVIEW),'review');
+  git(primary,'add','.');git(primary,'commit','-q','-m','base');
+  const worktree=path.join(primary,'.worktrees','20261213_000000-1-x');git(primary,'worktree','add','-q','-b','fix/1-x',worktree);
+  const note=reviewRulesNote(worktree,['src/a.mjs'],path.join(primary,'.agent-skill-chain','managed-runtime'));
+  assert.equal(listed(note),tracked?SHARED:null,note);
+  assert(note.includes('"CLAUDE.md"')&&note.includes('ASC review rules')===tracked,note);
+  // The package's own copy in the worktree (a launch of the worktree's CLI) is listed as before.
+  if(tracked)assert.equal(listed(reviewRulesNote(worktree,['src/a.mjs'],path.join(worktree,'.agent-skill-chain','managed-runtime'))),SHARED);
+ }
+ // This repository: the primary checkout's bin and a worktree of the same repository hold the same path.
+ const repo=path.join(root,'asc');fs.mkdirSync(repo);git(repo,'init','-q','-b','main');
+ write(path.join(repo,'AGENTS.md'),'rules');write(path.join(repo,REVIEW),'review');write(path.join(repo,'.gitignore'),'.worktrees/\n');
+ git(repo,'add','.');git(repo,'commit','-q','-m','base');
+ const worktree=path.join(repo,'.worktrees','w');git(repo,'worktree','add','-q','-b','fix/2-w',worktree);
+ assert.equal(listed(reviewRulesNote(worktree,['src/a.mjs'],repo)),REVIEW);
+ // Another repository with a file at that path is not the package's: not listed.
+ const other=path.join(root,'other');fs.mkdirSync(other);git(other,'init','-q','-b','main');
+ write(path.join(other,'AGENTS.md'),'rules');write(path.join(other,REVIEW),'not ASC');git(other,'add','.');git(other,'commit','-q','-m','base');
+ assert.equal(listed(reviewRulesNote(other,['src/a.mjs'],repo)),null);
+ // The shared copy that is a symlink to a file outside the target is not listed (as the package's own copy, #2247).
+ const linked=path.join(root,'linked');fs.mkdirSync(path.join(linked,'.agent-skill-chain','skills','asc','references'),{recursive:true});
+ write(path.join(linked,'AGENTS.md'),'rules');fs.symlinkSync(path.join(repo,REVIEW),path.join(linked,SHARED));
+ assert.equal(listed(reviewRulesNote(linked,['a.mjs'],path.join(root,'tracked','.agent-skill-chain','managed-runtime'))),null);
+ // The note names the parts that are the Reviewer's; that heading is in the distributed review.md.
+ assert.match(reviewRulesNote(worktree,['src/a.mjs'],repo),/\(the Reviewer's part: its opening list and 「完了の基準の照合」\)/);
+ assert.match(fs.readFileSync(fileURLToPath(new URL(`../${REVIEW}`,import.meta.url)),'utf8'),/^## 完了の基準の照合$/m);
+});
 // #2179 (owner, 2026-12-11): the re-check is not narrowed. A plain Medium first review written by host-session is not
 // merge evidence on its own: merge-check's chain asks for the re-check.
 // #2247 review M2: what runHostSession does with an ignored --diff-base, and with no free next output directory.
