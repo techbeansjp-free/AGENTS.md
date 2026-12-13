@@ -803,7 +803,8 @@ export function remediationNote(state,cli=ascCli()){
  // the over-permission rule stays in this line for an authorization diff (#2217).
  // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
- const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
  if(!found&&!lowOnly)return `${head}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  if(lowOnly)return `${head}Lowだけ。${authz?`${caveat}。それ以外は`:''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).

@@ -1693,7 +1693,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   // cannot read) keeps the over-permission rule in that line too (#2217), since its Lows are no longer fixed wholesale.
   const mixedWith=(diffText,file)=>{if(diffText!==null)fs.writeFileSync(path.join(dir,file),diffText);return remediationNote({...state(0,'ASC-REVIEW high=0 medium=1 low=2'),outputDir:dir,diff:{file,coveredPathList:['x'],changedPaths:1}},'/cli.mjs');};
   const lows='Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）、同じ検証を通してcommitしてから';
-  const mixedPlain=mixedWith(plainDiff,'mixed-plain.diff');assert(mixedPlain.includes(`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し、${lows}`)&&!mixedPlain.includes(caveat),mixedPlain);
+  const mixedPlain=mixedWith(plainDiff,'mixed-plain.diff');assert(mixedPlain.includes(`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し、${lows}`)&&!mixedPlain.includes(caveat),mixedPlain);
   const mixedAuthz=mixedWith(authzDiff,'mixed-authz.diff');assert(mixedAuthz.includes(`すべて直し（${caveat.replace(/。$/,'')}）、${lows}`),mixedAuthz);
   const mixedUnread=mixedWith(null,'mixed-missing.diff');assert(mixedUnread.includes(`すべて直し（${caveat.replace(/。$/,'')}）、`)&&!mixedUnread.includes('Lowと挙げられた'),mixedUnread);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}

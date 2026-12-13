@@ -48,20 +48,17 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
  // #2179 (independent check M2): a place of the same kind joins the finding only with a shown reach; else it is a Question.
- assert(verdictSection('initial').includes('so that one remediation fixes all of them. A place of the same kind you cannot show reached is a Question, not part of the finding.'));
+ assert(verdictSection('initial').includes('so that one remediation fixes all of them. A place of the same kind you cannot show reached is a Question (unless it is of the always-Medium kinds), not part of the finding.'));
  // #2179 (decision 7673143164, C3): the verdict line counts the questions too.
  for(const kind of ['initial','remediation'])assert(verdictSection(kind).endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),kind);
  // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
  // #2179 C3 1-2: a severity needs a shown reach (requirement, contract, real caller or stored data, file:line); an input
- // without one is a Question (no severity, not fixed). Authorization, a real trust boundary the diff touches, and
- // destruction or data loss stay at least Medium without it; a file the code writes itself and a person edits is no boundary.
+ // without one is a Question (no severity, not fixed). The kinds kept at least Medium are in the table test below.
  for(const kind of ['initial','remediation']){
   const text=verdictSection(kind);
   for(const part of ['Rate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line).',
    'A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium.',
    'An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test).','Questions are not fixed.',
-   'Always at least Medium: authorization (over-permission whatever its label; never a Question),',
-   'a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code\'s own file edited by hand), destruction or data loss.',
    'List questions under ## ASC questions, before ## ASC findings, each starting with its id (Q1, Q2, ...).','counting the findings you report by severity and the questions (0 when none)',
    'or a missing test of a changed requirement.'])assert(text.includes(part),`${kind}: ${part}`);
   for(const old of ['user-authored files','record only; so is','plausible input'])assert(!text.includes(old),`${kind}: ${old}`);
@@ -74,6 +71,47 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.deepEqual(questionIds(0,2),['r0-Q1','r0-Q2']);assert.deepEqual(questionIds(1,1),['r1-Q1']);assert.deepEqual(questionIds(0,1,2),['r0.2-Q1']);assert.deepEqual(questionIds(2,0),[]);
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
+});
+// #2179 (owner: quality is not lowered for cost): which way the severity text tips each kind of finding. "keep": named
+// inside the one "Always at least Medium and never a Question" sentence, so neither a missing reach nor an unknown one
+// turns it into a Question. "question": an ordinary input without a shown reach stays a Question (the branch's aim).
+// "low": no change of behaviour. The terms are matched inside the sentence that decides them, so a term moved to the
+// other sentence fails.
+test('the severity text keeps security, data loss and boundaries at Medium and leaves only ordinary unreached inputs as Questions',()=>{
+ const rows=[
+  ['認可','keep','authorization (over-permission whatever its label)'],
+  ['security：秘密','keep','a secret leak'],
+  ['security：injection','keep','injection'],
+  ['security：権限の昇格','keep','privilege escalation'],
+  ['security：信頼できない値','keep','an untrusted value used unchecked'],
+  ['データ消失・破壊','keep','destruction or data loss'],
+  ['信頼境界そのもの','keep','a trust boundary the diff touches'],
+  ['境界の下流で差分が変えた関数','keep','a changed function a value from one reaches'],
+  ['環境変数・外部APIの応答・DBの中身','keep','environment variables, external API responses, database contents'],
+  ['共有の状態file（/tmp・共有の設定）','keep','a file another process or user can write (under /tmp, a shared config)'],
+  ['コード自身だけが書く保存fileを手で壊す','excluded','not a file only this code writes, edited by hand'],
+  ['契約の外の入力（内部APIへのnull等）','question','An input you cannot show reached is a Question'],
+  ['同じ種類の別の箇所（上の種類以外）','question','A place of the same kind you cannot show reached is a Question (unless it is of the always-Medium kinds)'],
+  ['文言・名前・書式','low','Low: no change of behaviour, contract or permission (wording, naming, style'],
+ ];
+ for(const kind of ['initial','remediation']){
+  const text=verdictSection(kind);
+  const start=text.indexOf('Always at least Medium and never a Question');
+  assert(start>=0,`${kind}: the always-Medium sentence names "never a Question" for every kind in it`);
+  const always=text.slice(start,text.indexOf(' List questions',start));
+  // (b): an unknown reach does not lower a kept kind; the finding says what was checked and what is unknown.
+  assert(always.includes('even when you cannot tell whether it is reached (then say what you checked and what is unknown)'),kind);
+  const outside=text.slice(0,start)+text.slice(start+always.length);
+  for(const [name,side,term] of rows){
+   if(side==='keep')assert(always.includes(term)&&!always.includes(`not ${term}`),`${kind} ${name}: ${term}`);
+   else if(side==='excluded')assert(always.includes(term),`${kind} ${name}: ${term}`);
+   else if(side==='question'&&term.startsWith('A place of the same kind'))assert.equal(text.includes(term),kind==='initial',`${kind} ${name}`);
+   else assert(outside.includes(term)&&!always.includes(term),`${kind} ${name}: ${term}`);
+  }
+  // The question sentence does not name a kept kind, so it cannot be read as covering one.
+  const question=outside.slice(outside.indexOf('An input you cannot show reached'),outside.indexOf('Questions are not fixed.'));
+  for(const kept of ['authorization','security','data loss','trust boundary'])assert(!question.includes(kept),`${kind}: ${kept}`);
+ }
 });
 
 // A status.json is an object; a previous review needs its verdict line, a clean tracked tree, and (as a first review
