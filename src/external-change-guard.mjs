@@ -138,12 +138,13 @@ export function execCalls(cw,depth=0,r=reading(),shorthand=false){
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
  for(const i of execIndexes(rest,flag)){
-  const key=`${depth}:${flag===BUN_FLAG}:${shorthand}:${rest.length-i-1}`;
+  // The reading of -c differs for npm exec (npm x) and the others, so they do not share a memo.
+  const npmExec=n==='npm'&&rest[i]!=='dlx',key=`${depth}:${flag===BUN_FLAG}:${npmExec}:${shorthand}:${rest.length-i-1}`;
   if(!r.calls.has(key)){
    if(!spend(r,rest.length-i))break;
    const args=rest.slice(i+1),found=new Set();
    let end=args.indexOf('--');
-   if(n==='npm'&&rest[i]!=='dlx'){
+   if(npmExec){
     const p=certainPositional(args,flag);
     if(p>=0)end=shorthand?(end<0?p:Math.min(end,p)):0;
    }

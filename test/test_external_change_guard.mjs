@@ -307,8 +307,13 @@ test('#2186: code below the depth bound with a listed word asks; without one it 
  }
  // a listed operation itself at the bound keeps its own reason
  assert.match(decide(nest(3,WRAPS.sh,'kubectl delete pod $(terraform apply)')).reason,/：kubectl delete は/);
- // 4 deep without a listed word in the unread code, with one outside it
- for(const w of Object.values(WRAPS))assert.equal(decide('echo push; '+nest(4,w,'echo ok')),null);
+ // 4 deep without a listed word in the unread code, with one in the deepest code that is read
+ for(const w of ['sh','eval','sub']){
+  const c=nest(3,WRAPS[w],'echo push; '+WRAPS[w]('echo ok'));
+  assert.equal(decide(c),null,c);
+  assert.equal(decide(c.replace('echo ok','terraform apply'))?.decision,'ask',c);
+ }
+ assert.equal(decide("npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'echo ok'; echo push"),null);
  // 3 deep: read as before
  for(const w of ['sh','eval','sub']){
   assert.equal(decide(nest(3,WRAPS[w],'terraform apply'))?.decision,'ask',w);
@@ -337,6 +342,8 @@ test('#2186: npx reads -c before its first positional; npm exec with a positiona
   "npx $EMPTY -c 'terraform apply'","npm exec $EMPTY -c 'terraform apply'","npm exec -c 'terraform apply' -- \"$CMD\"",
   "npm exec -- npx -c 'terraform apply'","npx sh -c 'terraform apply'","npm exec -y sh -c 'terraform apply'",
   "pnpm exec -c 'terraform apply'","pnpm dlx -c 'terraform apply'","pnpm exec grep -c 'terraform apply' README.md","pnpx grep -c 'terraform apply'",
-  "bunx grep -c 'terraform apply'","yarn dlx grep -c 'terraform apply'"])
+  "bunx grep -c 'terraform apply'","yarn dlx grep -c 'terraform apply'",
+  // a reading of npm exec and one of pnpm exec over the same words do not share their result
+  "npx --registry npm --audit pnpm exec grep -c 'terraform apply'","npm exec --foo npm --bar pnpm exec grep -c 'terraform apply'"])
   assert.equal(decide(c)?.decision,'ask',c);
 });
