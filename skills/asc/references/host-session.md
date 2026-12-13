@@ -26,7 +26,7 @@ CLIは、Hostごとに読取りツールと読取り範囲の制限を起動設�
 
 Reviewerへの指示には、最初に読む規約のpathを並べる。並べるのは、レビューする差分のpath（再確認ではbase側の差分だけに出るpathも含む。対象がrepositoryの下位directoryなら、その下のpathを対象からの相対にしたもの）について`start --path`と同じproject contextが選んだ規約で、対象worktreeの中のfileだけである（Reviewerは対象worktreeの外を読めない）。project contextが読めない場合や並べるfileが無い場合は、従来どおり該当する規約を自分で探すよう指示する。
 
-ASCのレビュー規則は、Reviewerに`review.md`を読ませず、Reviewerが使う部分だけを依頼に入れる。Gitの対象の初回のレビューでは、依頼文の直後に`## ASC review rules`として、配布パッケージの`review.md`の「[Reviewerが確かめること](review.md#reviewerが確かめること)」の箇条書きと、`implementation.md`の「テストを足すとき」の問いを入れる（対象worktreeに導入の写しが無くても届く）。指示には、規則が依頼にあり`review.md`を読まないことを書く。再確認（`--previous-review`）の依頼にはこの規則を入れず、前回の指摘・是正の差分・範囲の指示だけにする（認可の節と結果の書式は、初回・再確認とも付く）。配布パッケージにその節が無い場合と、Gitで管理されていない対象では、従来どおり対象worktreeの中の`review.md`（commitした導入の`.agent-skill-chain/skills/asc/references/review.md`等。節の名前を添える）を読む規約に並べる。
+ASCのレビュー規則は、Reviewerに`review.md`を読ませず、Reviewerが使う部分だけを依頼に入れる。Gitの対象の初回のレビューでは、依頼文の直後に`## ASC review rules`として、配布パッケージの`review.md`の「[Reviewerが確かめること](review.md#reviewerが確かめること)」の箇条書きと、`implementation.md`の「テストを足すとき」の問いを入れる（対象worktreeに導入の写しが無くても届く）。指示には、規則が依頼にあり`review.md`を読まないことを書く。再確認（`--previous-review`）は新しいsessionで初回の規則を持たないため、再確認が使う項目（実体・観点・根拠・テストと、その問い）を同じ見出しで入れ、完了の基準とrepositoryの外での観測の項目は入れない（前回の指摘・是正の差分・範囲の指示、認可の節、結果の書式は、これまでどおり付く）。配布パッケージにその節が無い場合と、Gitで管理されていない対象では、従来どおり対象worktreeの中の`review.md`（commitした導入の`.agent-skill-chain/skills/asc/references/review.md`等。節の名前を添える）を読む規約に並べる。
 
 Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動前に確認する。必須制限を満たせない場合は未完了。表示名のためにsandboxや承認を解除しない。セッションのjsonl・index・DBを直接編集しない。Claudeのworktree別の保存場所を探したり、Codexの最新セッションを推測して改名したりせず、この実行のIDだけを使う（サブエージェントの完了処理は、Agentツールが返したIDの記録だけを読む）。
 
@@ -65,6 +65,6 @@ Gitの対象では、初回・再確認とも、依頼の末尾に重要度の�
 
 ## 結果と失敗
 
-`status.json`に処理状態と命名状態が、`result.txt`に応答が保存される。成功コードだけで改名成功やレビュー合格と判定せず、`status.json`の状態と本文を確認する。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）と利用者がすること（`action`）が出るので、[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。改名だけ失敗した場合（`naming: failed`）は、結果を使い、レビューを再実行しない。結果のfileは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。`--timeout-ms`は本体の待機上限（既定15分）で、`running`が残れば未完了として扱う。保存する項目、完了とみなす条件、終了コード、改名の再試行と復旧は[結果と失敗の詳細](host-session-details.md#結果と失敗の詳細)にある。
+`status.json`に処理状態と命名状態が、`result.txt`に応答が保存される。成功コードだけで改名成功やレビュー合格と判定せず、`status.json`の状態と本文を確認する。標準出力は短い要約で、最後の行に状態・判定（`high=<n> medium=<n> low=<n>`）・`result.txt`と`status.json`のpathが出る（標準エラーの最後の行も同じ）。その前に、失敗の原因と対処、認可の是正の規則、ASCが`result.txt`へ足した`ASCの是正`の行が、あるときだけ出る。`status.json`と同じJSONを標準出力に出すには`--json`を付ける。失敗時は`status.json`の`failure`と標準出力・標準エラーに原因（`cause`）と利用者がすること（`action`）が出て、独立レビューが未完了であることと経路の所在の1行が続くので、その対処と[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。改名だけ失敗した場合（`naming: failed`）は、結果を使い、レビューを再実行しない。結果のfileは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。`--timeout-ms`は本体の待機上限（既定15分）で、`running`が残れば未完了として扱う。保存する項目、完了とみなす条件、終了コード、改名の再試行と復旧は[結果と失敗の詳細](host-session-details.md#結果と失敗の詳細)にある。
 
 `host-session claude`が`unsupported-version`か`authentication`で失敗した場合に限り、[Claude Codeのサブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)を読んで使う。順序は、`host-session claude-subagent`で用意する→Agentツールで起動する→`--complete`で記録する、とし、用意の前に起動しない。再確認（`--previous-review`）が失敗した場合は、用意にも`--diff-base`でなく同じ`--previous-review`を付け、初回として用意し直さない（`failure`の`action`にそのpathが出る）。Hostの記録を残さない起動と、命名機能が使えないHostは[記録を残さないとき](host-session-details.md#記録を残さないとき)にある。

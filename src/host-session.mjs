@@ -29,17 +29,21 @@ const HOST_SESSION_USAGE={
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
  // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
+ // #2179: --json (the CLI prints the whole status JSON on stdout, as before; default: the summary line) is read by the
+ // CLI only; in the --complete form it is accepted as the last argument.
  if(args[0]==='claude-subagent'&&args[1]==='--complete'){
-  if(args.length!==5||args[3]!=='--agent-id'||!args[2]?.trim())throw Error('Usage: host-session claude-subagent --complete <output-dir> --agent-id <id>');
+  const json=args.length===6&&args[5]==='--json';
+  if(!(args.length===5||json)||args[3]!=='--agent-id'||!args[2]?.trim())throw Error('Usage: host-session claude-subagent --complete <output-dir> --agent-id <id> [--json]');
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
-  return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4]};
+  return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
- const options={ephemeral:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
+ const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
   if(args[i]==='--ephemeral'){if(options.ephemeral)throw Error(`host-session option --ephemeral is a duplicate: give it once. ${usage(options.host)}`);options.ephemeral=true;continue;}
+  if(args[i]==='--json'){if(options.json)throw Error(`host-session option --json is a duplicate: give it once. ${usage(options.host)}`);options.json=true;continue;}
   if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
@@ -676,6 +680,29 @@ export function hostSessionSummary(state){
  parts.push(`status=${value(path.join(dir,'status.json'))}`);
  return parts.join(' ');
 }
+// #2179: a failed launch says itself what the review-route section said with every launch (the hook gave it, about 1.6k
+// characters each time, also to the launches that succeeded): the review is not done, and what must not stand in for it.
+// The CLI prints it after the cause and its action, so it also reaches a Host without hooks.
+export const FAILED_LAUNCH_NOTE='ASC: この起動が独立レビューなら、レビューは未完了。上の対処で起動し直す。直せなければ止めてmergeせず、原因を利用者へ示す（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序はskills/asc/references/review.mdの「独立レビューの経路を選ぶ」。';
+// The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
+// re-check loop): there is no status.json, and the error after it is the whole diagnosis.
+export const STOPPED_LAUNCH_NOTE='ASC: host-sessionは起動の前に止まった（レビューは行われていない）。次の行からの診断に従う（差分の上限超えは--diff-pathで範囲を分ける）。診断のとおりに直せなければ、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
+export const failureLines=state=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${FAILED_LAUNCH_NOTE}`:'';
+/** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
+export function addedRemediationNote(state){
+ const noted=state.review?.remediationNoteSha256;
+ if(state.status!=='completed'||typeof noted!=='string')return null;
+ try{return fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8').split('\n').find(line=>line.startsWith(REMEDIATION_NOTE_MARK)&&sha256(line)===noted)??null;}catch{return null;}
+}
+/**
+ * #2179: what the CLI prints on stdout (without --json): only what the parent acts on, the summary line last. Before, it
+ * was the whole status JSON (about 2.5k characters; the diff record, the session ids and the settings stay in
+ * status.json, whose path the summary names). A failure's cause and action, the authorization remediation rules and
+ * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
+ */
+export function hostSessionOutput(state){
+ return [failureLines(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+}
 export function preparedNextStep(state,cli=CLI){
  return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}`;
 }
@@ -818,7 +845,7 @@ export function reviewRulesNote(targetDirectory,paths=[],packageRoot,inline){
  if(paths===null)return RULES_FALLBACK+told;
  let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK+told;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
- // #2179: with the Reviewer's part in the request (or a re-check, which carries none) review.md is not listed.
+ // #2179: with the Reviewer's part in the request review.md is not listed.
  const review=told?null:reviewRulesFile(targetDirectory,packageRoot);
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
  if(!list.length&&!index)return RULES_FALLBACK+told;
@@ -832,22 +859,30 @@ const REVIEW_MD='skills/asc/references/review.md',REVIEWER_HEADING='Reviewerが�
  * parent's procedure), in first reviews and re-checks alike. A first review's request now carries the Reviewer's part
  * itself: the items of review.md「Reviewerが確かめること」 and the questions of implementation.md「テストを足すとき」 that
  * one of them names, read from the package (one source; so they also reach a target that holds no copy of the file,
- * which #2224 could not list). A re-check carries none: its scope is the previous findings and the remediation diff.
+ * which #2224 could not list). A re-check carries the items it uses (RECHECK_LEADS below).
  * A package without one of the blocks gives '' and the caller lists the file as before (never a silent nothing).
  */
-const REVIEWER_RULES={file:REVIEW_MD,heading:REVIEWER_HEADING,leads:['**実体**：','**観点**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],label:`${REVIEW_MD}#${REVIEWER_HEADING}`};
+// A re-check is a new session that holds nothing of the first review (independent check, 2026-12-14), so it gets the
+// items it uses too: how to read the target, the viewpoints and the form of a finding, and the questions on tests (a
+// remediation adds tests). The two items on the Issue's completion criteria were matched in the first review and are
+// outside a re-check's scope (the previous findings, the remediation diff and its regressions), so it gets neither.
+// 根拠: the rules of review-method.md (which review.md's lead used to send the Reviewer to, through two files) that a
+// Reviewer needs without following the links: derive the expected behaviour independently, check defences outside the diff
+// as counter-evidence, tell reproduced from static from unconfirmed, follow a validated value to its use, lowered criteria.
+const RULE_LEADS=['**実体**：','**観点**：','**根拠**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],RECHECK_LEADS=RULE_LEADS.slice(0,4);
+const REVIEWER_RULES=recheck=>({file:REVIEW_MD,heading:REVIEWER_HEADING,leads:recheck?RECHECK_LEADS:RULE_LEADS,label:`${REVIEW_MD}#${REVIEWER_HEADING}`});
 const TEST_QUESTIONS={heading:'テストを足すとき',lead:'テストを足す・変える前と'};
 const RULES_INLINE={
  section:` The ASC review rules for the Reviewer are in the request under "## ASC review rules": do not read ${REVIEW_MD} for them, also when the request names that file (the rest of it is the parent's procedure).`,
- recheck:` This is a re-check: its scope and the previous findings are in the request, and you need not read ${REVIEW_MD}.`,
 };
-export function reviewRulesSection(targetDirectory,packageRoot=defaultPackageRoot()){
- const rules=guidanceOf(REVIEWER_RULES,packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
+export function reviewRulesSection(targetDirectory,packageRoot=defaultPackageRoot(),recheck=false){
+ const rules=guidanceOf(REVIEWER_RULES(recheck),packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
  if(!rules||!tests)return '';
  // The links are written relative to review.md: its place in the target when the Reviewer can read it there.
  const at=reviewRulesFile(targetDirectory,packageRoot);
  const links=at?`Its links are relative to ${JSON.stringify(at)} in targetDirectory; read a linked file only when a judgment needs it.`:'The files its links name may not be in targetDirectory; read one only when it is there and a judgment needs it.';
- return `\n\n## ASC review rules\nWhat the Reviewer checks (${rules.source}, given whole here). ${links}\n\n${rules.text}\n\n${tests.source}\n${tests.text}\n`;
+ const what=recheck?`What the Reviewer checks in a re-check (${rules.source}: the items a re-check uses, each whole; the scope of this re-check, given below, limits what you report)`:`What the Reviewer checks (${rules.source}, given whole here)`;
+ return `\n\n## ASC review rules\n${what}. ${links}\n\n${rules.text}\n\n${tests.source}\n${tests.text}\n`;
 }
 /**
  * review.md as a path relative to targetDirectory that the Reviewer can read, or null. The Claude Reviewer reads only
@@ -995,11 +1030,11 @@ export async function runHostSession(options){
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
- // #2179: a first review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection),
- // a re-check none; either way the instruction says not to read the file. A target without Git (no verdict section
- // either) and a package without the blocks list the file as before.
- const reviewRules=review&&!previous?reviewRulesSection(targetDirectory):'';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,previous?'recheck':reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
+ // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
+ // re-check the items it uses), and the instruction says not to read the file. A target without Git (no verdict
+ // section either) and a package without the blocks list the file as before.
+ const reviewRules=review?reviewRulesSection(targetDirectory,undefined,Boolean(previous)):'';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

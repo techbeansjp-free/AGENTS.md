@@ -91,7 +91,7 @@ import {restartGoal} from '../src/goal-restart.mjs';
 import {runIssues} from '../src/issue-run.mjs';
 /** Linux distribution candidate. Unsupported operations stop; never invoke v0.4 implicitly. */
 import fs from 'node:fs';
-import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary} from '../src/host-session.mjs';
+import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,STOPPED_LAUNCH_NOTE} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
 import {executionHost} from '../src/execution-host.mjs';
 import {probeNativeSandbox} from '../src/native-probe.mjs';
@@ -150,6 +150,7 @@ try {
 
   host-session <claude|codex> <project-directory> --name <内容> [--model <model>（codexは必須）] --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> | (--previous-review <前回のoutput-dir>)...]
       独立レビュー・相談を命名して実行、結果保存後に完了名へ変更。是正後の再確認は--previous-review
+      標準出力は要約（失敗の原因と対処・是正の行・最後に状態と判定と出力先の1行）。status.jsonと同じJSONが要れば--jsonを付ける
   host-session claude-subagent <project-directory> --name <内容> --prompt-file <file> [--output-dir <new-directory>] (--diff-base <base> | (--previous-review <前回のoutput-dir>)...)
       Hostを起動せず（--model不要）、Gitの対象では--diff-baseか--previous-review必須。親が起動するサブエージェント用のrequest.mdを準備
   host-session claude-subagent --complete <output-dir> --agent-id <id>
@@ -220,10 +221,12 @@ snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に
 必要環境・入力例・承認・検証資産の準備: ${fileURLToPath(new URL('../v05/USAGE.md',import.meta.url))}
 v0.5の実行入口です。使用版は--versionで確認してください。明示Host経路はOS名で拒否しません。標準経路は現在のHost権限を使います。snapshot経路は実行時の隔離検査が必須です。公開・merge・releaseの承認は別途必要です。`);
   } else if(command==='host-session'){
-    // #2179: the JSON is written out before the notes, so the summary stays the last line of `2>&1 | tail` too.
+    // #2179: stdout is written out before the notes, so the summary stays the last line of `2>&1 | tail` too. Without
+    // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, the
+    // re-check line, the summary line last); the whole status is in status.json, and --json prints it as before.
     // A closed reader (EPIPE, also on stderr with `2>&1 | head`) does not stop the notes or the exit code: the status is already saved.
-    const result=await runHostSession(sessionOptions(args));process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});await new Promise(done=>process.stdout.write(JSON.stringify(result,null,2)+'\n',()=>done()));
-    if(result.failure)console.error(`host-session failed (${result.failure.cause}): ${result.failure.action}`);
+    const options=sessionOptions(args),result=await runHostSession(options);process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});await new Promise(done=>process.stdout.write((options.json?JSON.stringify(result,null,2):hostSessionOutput(result))+'\n',()=>done()));
+    if(result.failure)console.error(failureLines(result));
     if(result.status==='prepared'&&result.request)console.error(preparedNextStep(result,fileURLToPath(import.meta.url)));
     // #2217: the authorization remediation rules again, right before the summary (route 1 has no hook giving them).
     if(result.authorizationRemediation)console.error(result.authorizationRemediation);
@@ -394,5 +397,9 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   // Preserve existing controller observations without turning a failed run into success.
   const diagnostic=e.goalDiagnostic??e.workflowDiagnostic??e.hostSessionDiagnostic;
   if(diagnostic)console.log(JSON.stringify(diagnostic,null,2));
+  // #2179: a host-session that stops before it starts (a bad --diff-base, a diff over the limit, the end of the re-check
+  // loop) has no status.json and no failure; the route section, which the launch hook no longer gives, covered it.
+  // The note comes first, so the diagnosis stays the last line (`2>&1 | tail`).
+  if(process.argv[2]==='host-session'&&!process.argv.slice(3).some(a=>a==='--help'||a==='-h'))console.error(STOPPED_LAUNCH_NOTE);
   console.error(e.message);process.exitCode=1;
 }
