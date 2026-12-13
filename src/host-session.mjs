@@ -10,7 +10,7 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
-import {ascCli,shellArg,skillFile} from './guidance-section.mjs';
+import {ascCli,shellArg,skillFile,defaultPackageRoot} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {hasTestCommand,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -347,7 +347,7 @@ export function reviewModelChoice({host,requested}){
  if(alias&&given!==null&&given>CLAUDE_MODEL_RANK[floor])return record(alias,'requested');
  return record(floor,'default',`--model ${requested} ${given===null?'is not a Claude model ASC can rank':given<CLAUDE_MODEL_RANK[floor]?'is weaker than the Reviewer default':!alias?'is a versioned ID, which may be an older generation (only an alias of a stronger family passes)':'is not stronger than the Reviewer default'}; using ${floor}`);
 }
-/** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write). */
+/** #2260: a Reviewer runs once, so its prompt cache is written with the 5-minute TTL (cheaper than the 1-hour write), unless the user has set one. */
 export const REVIEW_PROMPT_CACHE_TTL='5m';
 
 /**
@@ -811,13 +811,36 @@ export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
  if(paths===null)return RULES_FALLBACK;
  let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
- const relative=path.relative(targetDirectory,skillFile('skills/asc/references/review.md',packageRoot));
- // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
- const inside=file=>{try{const real=fs.realpathSync(file),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}};
- const review=relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&inside(path.join(targetDirectory,relative))?relative.split(path.sep).join('/'):null;
+ const review=reviewRulesFile(targetDirectory,packageRoot);
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
  if(!list.length&&!index)return RULES_FALLBACK;
- return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(item=>JSON.stringify(item)).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+ // #2224: most of review.md is the parent's procedure (routes, launch, remediation order); the request carries the rest.
+ const named=item=>`${JSON.stringify(item)}${item===review?REVIEW_PART:''}`;
+ return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+}
+const REVIEW_MD='skills/asc/references/review.md',REVIEW_PART=' (the Reviewer\'s part: its opening list and 「完了の基準の照合」)';
+/**
+ * review.md as a path relative to targetDirectory that the Reviewer can read, or null. The Claude Reviewer reads only
+ * targetDirectory (--restricted, no --add-dir), so a file outside it is never listed. #2224: in all 43 Reviewer sessions of
+ * v0.5.408 none was listed: the parent ran the primary checkout's CLI and the target is a worktree, so the package's file
+ * is outside. In order: the package's own file inside the target; the shared copy a project install holds
+ * (.agent-skill-chain/skills/…, project-assets) in the target; for a package that is a checkout of the target's
+ * repository (this repository's own bin), the same path in the target. An install kept only in the primary checkout
+ * (not committed) has no copy in the worktree: nothing is listed.
+ */
+function reviewRulesFile(targetDirectory,packageRoot=defaultPackageRoot()){
+ // Only a regular file whose real path is inside the target: a symlink to a file outside is not listed (#2247 CodeRabbit).
+ const inside=relative=>{
+  if(!relative||relative.startsWith('..')||path.isAbsolute(relative))return false;
+  try{const real=fs.realpathSync(path.join(targetDirectory,relative)),from=path.relative(fs.realpathSync(targetDirectory),real);return Boolean(from)&&!from.startsWith('..')&&!path.isAbsolute(from)&&fs.statSync(real).isFile();}catch{return false;}
+ };
+ const root=path.resolve(packageRoot),source=skillFile(REVIEW_MD,root);
+ const common=dir=>{try{return fs.realpathSync(gitPathOutput(git(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));}catch{return null;}};
+ const managed=path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain';
+ const candidates=[()=>path.relative(targetDirectory,source),()=>`.agent-skill-chain/${REVIEW_MD}`,
+  ()=>{if(managed)return null;const at=path.relative(root,source),repo=common(root);return repo&&repo===common(targetDirectory)?at:null;}];
+ for(const candidate of candidates){const relative=candidate();if(inside(relative))return relative.split(path.sep).join('/');}
+ return null;
 }
 
 /**
@@ -996,9 +1019,11 @@ export async function runHostSession(options){
    const auth=spawnSync(executable,['auth','status','--json'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment(),stdio:['ignore','pipe','ignore']});
    let login=null;try{login=JSON.parse(auth.stdout);}catch{/* not reported: launch */}
    if(login&&login.loggedIn===false&&(login.apiProvider===undefined||login.apiProvider==='firstParty'))throw Error(`Not logged in: claude auth status reports loggedIn=false (authMethod=${JSON.stringify(login.authMethod??null)}) in this command's environment; nothing was launched`);
-   state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=REVIEW_PROMPT_CACHE_TTL;save();
-   // Only the child gets the TTL; the rename resumes the same session with the same environment.
-   const reviewEnv={...hostEnvironment(),CLAUDE_CODE_PROMPT_CACHE_TTL:REVIEW_PROMPT_CACHE_TTL};
+   // Only the child gets the TTL; the rename resumes the same session with the same environment. #2224 (the owner's decision,
+   // 2026-12-13): a TTL the user has set in the environment is kept; the 5-minute default applies only when none is set.
+   const parentEnv=hostEnvironment(),promptCacheTtl=parentEnv.CLAUDE_CODE_PROMPT_CACHE_TTL||REVIEW_PROMPT_CACHE_TTL;
+   state.sessionId=randomUUID();state.effort=claudeEffortRecord();state.promptCacheTtl=promptCacheTtl;save();
+   const reviewEnv={...parentEnv,CLAUDE_CODE_PROMPT_CACHE_TTL:promptCacheTtl};
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
    const result=await command(executable,args,{cwd,input:request,timeout,env:reviewEnv,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
