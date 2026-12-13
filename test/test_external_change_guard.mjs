@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
@@ -290,4 +290,53 @@ test('#2253 (review L1, L2): options known to take no value differ by runner; a 
  for(const c of ['pnpm -r run publish','npm --verbose run publish','npm --foreground-scripts run publish','npm --legacy-peer-deps run publish',
   'npm --legacy-peer-deps false run publish'])
   assert.equal(decide(c),null,c);
+});
+
+// A shell word of s (single quotes), and s wrapped n times by wrap.
+const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+const nest=(n,wrap,s)=>{for(let i=0;i<n;i++)s=wrap(s);return s;};
+const WRAPS={sh:s=>`sh -c ${sq(s)}`,eval:s=>`eval ${sq(s)}`,sub:s=>`echo $(${s})`,npm:s=>`npm exec -- ${s}`};
+test('#2186: code below the depth bound with a listed word asks; without one it passes; 3 deep is unchanged',()=>{
+ const deep=["npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'terraform apply'",nest(4,WRAPS.sh,'terraform apply'),
+  'echo $(echo $(echo $(echo $(terraform apply))))',nest(4,WRAPS.eval,'terraform apply'),nest(5,WRAPS.sh,'kubectl delete ns x'),
+  nest(3,WRAPS.sh,"npm exec -c 'terraform apply'"),nest(3,WRAPS.sh,'cd $(terraform apply)')];
+ for(const c of deep){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/^ASCの外部変更の確認：入れ子が深く読み切れないcommand/,c);
+ }
+ // a listed operation itself at the bound keeps its own reason
+ assert.match(decide(nest(3,WRAPS.sh,'kubectl delete pod $(terraform apply)')).reason,/：kubectl delete は/);
+ // 4 deep without a listed word in the unread code, with one outside it
+ for(const w of Object.values(WRAPS))assert.equal(decide('echo push; '+nest(4,w,'echo ok')),null);
+ // 3 deep: read as before
+ for(const w of ['sh','eval','sub']){
+  assert.equal(decide(nest(3,WRAPS[w],'terraform apply'))?.decision,'ask',w);
+  assert.doesNotMatch(decide(nest(3,WRAPS[w],'terraform apply')).reason,/入れ子が深く/,w);
+  assert.equal(decide(nest(3,WRAPS[w],'terraform plan')),null,w);
+ }
+ assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
+ // the refusal of an unnamed session reads innerCode as before: 3 deep is read, 4 deep is not
+ const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
+ assert.equal(session(nest(3,WRAPS.eval,'claude -p x')),'deny');
+ assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),null);
+ assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
+});
+
+test('#2186: npx reads -c before its first positional; npm exec with a positional runs no -c (npm 7.21.1-11.19.1)',()=>{
+ // the -c of the command that npx runs, and the -c of npm exec with a positional (npm refuses: a usage error)
+ for(const c of ["npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npx -y grep --call='terraform apply' x",
+  "npx --registry http://x grep -c 'terraform apply'","npm exec grep -c 'terraform apply' README.md","npm x grep -c 'terraform apply'",
+  "npm exec --yes -c 'terraform apply' -- grep x","npm exec -c 'terraform apply' grep","npm exec --registry http://x grep --call 'terraform apply'",
+  "npm exec -- npx eslint -c 'terraform apply'"])
+  assert.equal(decide(c),null,c);
+ // still asked: no positional, a word that may be an option value or may expand, the code of a shell, and other runners
+ for(const c of ["npm exec -c 'terraform apply'","npm exec --call 'terraform apply'","npm exec --call='terraform apply'","npm exec -y -c 'terraform apply'",
+  "npm exec --package foo -c 'terraform apply'","npm exec --foo bar -c 'terraform apply'","npm exec --registry http://x -c 'terraform apply'",
+  "npx -c 'terraform apply' grep","npx --foo -c 'terraform apply' grep","npx --registry http://x -c 'terraform apply'","npx --foo grep -c 'terraform apply' x",
+  "npx $EMPTY -c 'terraform apply'","npm exec $EMPTY -c 'terraform apply'","npm exec -c 'terraform apply' -- \"$CMD\"",
+  "npm exec -- npx -c 'terraform apply'","npx sh -c 'terraform apply'","npm exec -y sh -c 'terraform apply'",
+  "pnpm exec -c 'terraform apply'","pnpm dlx -c 'terraform apply'","pnpm exec grep -c 'terraform apply' README.md","pnpx grep -c 'terraform apply'",
+  "bunx grep -c 'terraform apply'","yarn dlx grep -c 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
 });

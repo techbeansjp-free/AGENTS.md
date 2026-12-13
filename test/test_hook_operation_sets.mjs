@@ -56,6 +56,8 @@ const PASS_BASH=[
  'bash scripts/summarize.sh','npm run ask-claude','node scripts/review.mjs',
  // a user's own claude -p or codex exec run directly (the naming refusal is off by default)
  'claude -p "summarize README"','codex exec "review this diff"',
+ // -c of the command that npx runs, and of npm exec with a command (npm runs no -c then)
+ "npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npm exec grep -c 'terraform apply' README.md",
 ];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
@@ -85,7 +87,8 @@ test('1. the independent reviewer launched without a prepared request or in the 
 const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete','rm -rf "$UNSET_VAR/x"',
  'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash'];
 const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','kubectl delete ns prod','npm publish','docker push example/app:1','gh release create v1',
- 'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`];
+ 'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`,
+ 'echo $(echo $(echo $(echo $(terraform apply))))'];
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const c of ASK){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',`${c} -> ${JSON.stringify(d)}`);}

@@ -92,9 +92,12 @@ function execCommand(args,j,calls,runs){while(args[j]==='--')j++;return commandW
 // steps; past the bound the command is asked (CUT), not passed.
 const READ_LIMIT=1e6;
 const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ子、長いoptionの並び）';
+// #2186: the code below the depth bound (INNER_DEPTH) is not read; if it holds a listed word, the command is asked.
+const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)・npm exec 等の4段以上の入れ子）';
 // b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
-// command let many commands near it take seconds); the memos are per command.
-const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map()});
+// command let many commands near it take seconds); the memos are per command. deep: code was left unread at the depth
+// bound (#2186).
+const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false});
 const spend=(r,n)=>(r.b.left-=n)>=0;
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
 // the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
@@ -105,17 +108,46 @@ function nextWords(ws,i,flag,r){
 }
 const VERB=/^(?:publish|unpublish|deprecate)$/;
 const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
+// #2186: the index of the first word of ws (the words after npm exec) that is a positional in every reading: not an
+// option, and after a known flag, a non-option word or nothing (an option not known to take no value may take it), or
+// the word after --. -1 if there is none, or if a word before it may expand ($, backtick, glob) into nothing or into
+// other words. npm 7.21.1-11.19.1 read the options listed in RUNNER_FLAG as taking no value.
+const EXPANDS=/[$`*?[]/;
+function certainPositional(ws,flag){
+ for(let i=0;i<ws.length;i++){
+  const v=ws[i];
+  if(EXPANDS.test(v))return -1;
+  if(v==='--')return i+1<ws.length&&!EXPANDS.test(ws[i+1])?i+1:-1;
+  if(v.length>1&&v.startsWith('-')||v==='-')continue;
+  if(!bareOption(ws[i-1],flag)&&!(flag?.test(ws[i-1]??'')&&/^(?:true|false)$/.test(v)))return i;
+ }
+ return -1;
+}
+// #2186: words left unread at the depth bound that could hold shell code (-c, --call, a shell, eval) with a listed word.
+const unreadCode=cw=>cw.some(v=>v==='-c'||v==='--call'||/^--call=/.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
- * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above). */
-export function execCalls(cw,depth=0,r=reading()){
- if(!cw.length||depth>=INNER_DEPTH||!RUNNER.includes(base(cw[0]))||!spend(r,cw.length))return [];
+ * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
+ * shorthand: cw is the npm exec (pnpm dlx, bun x) that npx (pnpx, bunx) runs. #2186: npx reads -c and --call only
+ * before the first positional (npm's bin/npx-cli.js puts -- before it), and npm exec (npm x) runs no -c or --call
+ * when it is given a positional (lib/commands/exec.js: `if (call && args.length) throw this.usageError()`, npm
+ * 7.21.1-11.19.1). Past the depth bound, code that may be listed is marked in r.deep. */
+export function execCalls(cw,depth=0,r=reading(),shorthand=false){
+ if(!cw.length||!RUNNER.includes(base(cw[0])))return [];
+ if(depth>=INNER_DEPTH){if(unreadCode(cw))r.deep=true;return [];}
+ if(!spend(r,cw.length))return [];
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
  for(const i of execIndexes(rest,flag)){
-  const key=`${depth}:${flag===BUN_FLAG}:${rest.length-i-1}`;
+  const key=`${depth}:${flag===BUN_FLAG}:${shorthand}:${rest.length-i-1}`;
   if(!r.calls.has(key)){
    if(!spend(r,rest.length-i))break;
-   const args=rest.slice(i+1),end=args.indexOf('--'),opts=end<0?args:args.slice(0,end),found=new Set();
+   const args=rest.slice(i+1),found=new Set();
+   let end=args.indexOf('--');
+   if(n==='npm'&&rest[i]!=='dlx'){
+    const p=certainPositional(args,flag);
+    if(p>=0)end=shorthand?(end<0?p:Math.min(end,p)):0;
+   }
+   const opts=end<0?args:args.slice(0,end);
    for(let k=0;k<opts.length;k++){
     if((opts[k]==='-c'||opts[k]==='--call')&&opts[k+1]!==undefined)found.add(opts[++k]);
     else if(/^--call=/.test(opts[k]))found.add(opts[k].slice(7));
@@ -124,7 +156,7 @@ export function execCalls(cw,depth=0,r=reading()){
     if(!spend(r,args.length))break;
     const calls=[],runs=[],c=execCommand(args,j,calls,runs);
     for(const s of calls)found.add(s);
-    for(const s of runs)for(const x of execCalls(s,depth+1,r))found.add(x);
+    for(const s of runs)for(const x of execCalls(s,depth+1,r,true))found.add(x);
     if(!c.length)continue;
     const m=base(c[0]);
     if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
@@ -388,9 +420,16 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?[...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]:[])]);
+  // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
+  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r,true))]);
   if(bound.left<0)return CUT;
-  for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
+  if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
+  else if([...codes].some(code=>HINT.test(code)))r.deep=true;
+  if(r.deep){
+   let op=externalOperation(cw,r);
+   for(const s of runs)op||=externalOperation(s,r,true);
+   return op||DEEP;
+  }
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
