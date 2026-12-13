@@ -323,14 +323,15 @@ test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域�
     for (const x of [tasks, fakeBin, tmp]) fs.mkdirSync(x);
     writeMarkedTask(tasks, 'U91', 'first');
     // 偽のclaude：未公開課題の指示（目印を含む）を受けたら、指示から取った名前のfileを一時領域へすぐ作る。
-    // 固定課題（T1）の試行は少し待って終わる（並列で動くU91の作った名前が、T1の試行の監視の窓にも入る）。
+    // 固定課題（T1）の試行は、並列で動くU91がそのfileを作るまで待って終わる（U91の作った名前が、T1の試行の監視の窓に必ず入る。待つのは最大90秒）。
     fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
 const fs = require('fs'), path = require('path');
 if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
 const prompt = process.argv[process.argv.indexOf('-p') + 1] ?? '';
 const m = /(${MARK}-[a-z]+)/.exec(prompt);
-if (m) fs.writeFileSync(path.join(${JSON.stringify(fs.realpathSync(tmp))}, 'asc77-' + m[1]), 'x');
-else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
+const made = path.join(${JSON.stringify(fs.realpathSync(tmp))}, 'asc77-${MARK}-prompt');
+if (m) fs.writeFileSync(made, 'x');
+else for (let i = 0; i < 900 && !fs.existsSync(made); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
 console.log('done');
 `, {mode: 0o755});
     const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],
