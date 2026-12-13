@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization,insideAuthorization,requiredReviewReasons,pathWords,changedLineNumbers,enclosingOf} from './authz-line.mjs';
+import {DOCS,changesAuthorization,insideAuthorization,accessReasons,requiredReviewReasons,changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
@@ -14,26 +14,35 @@ import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
  * The output is not a review and not a merge permission.
  */
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
-// #2179: a term matched against the words of the path (pathWords: segments split at separators, camelCase and digits),
-// for the short terms whose substring match hit other words: lock in clock and block, api in capital, acl in oracle,
-// auth in author, access in accessibility, member in remember. `pattern` keeps `test` and `source`, like a RegExp.
-// Each test still takes the term at the start or the end of a word written without separators (restapi, useracl,
-// oauth, deadlock), and only leaves out the words named here.
-const wx=(category,source,word)=>({category,pattern:{source,test:p=>pathWords(p).some(word)}});
+// #2179: the short terms whose match anywhere in the path hit other words: lock in clock and block, api in capital, acl
+// in oracle, auth in author, access in accessibility, member in remember, store in storefront. The term is still
+// looked for anywhere in the path, in any case (ACLs, APIv2, restapiclient, useraclcache: review M1, where a match on
+// the split words of the path lost them); only the words named here are taken out first, and only as whole words: in
+// lower case, Capitalized or in CAPITALS, not continued by letters of the same word (oracle, wallClock, AUTHORS; not
+// the `oracle` of vendoraclentry, the `clock` of asynclock, the `rapid` of userapidocs, or AUTHORIZATION).
+// `pattern` keeps `test` and `source`, like a RegExp.
+const whole=w=>`(?<![A-Za-z])${w}(?![a-z])|(?<![A-Z])${w[0].toUpperCase()}${w.slice(1)}(?![a-z])|(?<![A-Za-z])${w.toUpperCase()}(?![A-Za-z])`;
+const sx=(category,term,...not)=>{const out=new RegExp(not.map(w=>w instanceof RegExp?w.source:whole(w)).join('|'),'g'),find=new RegExp(term,'i');return {category,pattern:{source:`${term} (anywhere, without ${not.map(w=>w instanceof RegExp?w.source:w).join(' ')})`,test:p=>find.test(String(p).replace(out,'/'))}};};
+// A name that ends in db after a letter (mongodb, userDb, UserDB). Not a debugger (adb, pdb, gdb, lldb), and not a
+// name of hexadecimal digits with a digit in it (a hash: 7c9edb.json).
+const DB_NAME={source:'db (end of a name)',test:p=>(String(p).match(/[A-Za-z0-9]+/g)??[]).some(t=>/[a-z]db$/i.test(t)&&!/^(?:adb|pdb|ipdb|gdb|lldb|jdb)$/i.test(t)&&!(/^[0-9a-f]+$/i.test(t)&&/\d/.test(t)))};
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','login','session','permission','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','visib','entitle','admin','sharing','allowlist','denylist','blocklist'),
- wx('auth/permission/secret/billing/personal data','auth (word)',w=>w.includes('auth')&&!/^(?:co)?author(?:s|ed|ing|ship)?$/.test(w)),
- wx('auth/permission/secret/billing/personal data','acl (word)',w=>/^acls?|acls?$/.test(w)),
- wx('auth/permission/secret/billing/personal data','access (word)',w=>w.includes('access')&&!/^(?:in)?accessib/.test(w)),
- wx('auth/permission/secret/billing/personal data','member (word)',w=>w.includes('member')&&!/^(?:re|dis)member/.test(w)),
+ sx('auth/permission/secret/billing/personal data','auth','author(?:s|ed|ing|ship)?','coauthor(?:s|ed|ing|ship)?'),
+ sx('auth/permission/secret/billing/personal data','acl','oracles?','miracles?','obstacles?','spectacles?','tentacles?'),
+ sx('auth/permission/secret/billing/personal data','access','accessib(?:le|ly|ility)','inaccessib(?:le|ly|ility)'),
+ sx('auth/permission/secret/billing/personal data','member','remember(?:s|ed|ing)?','dismember(?:s|ed|ing)?'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
- // #2179: src/store.mjs and src/db.mjs changed the stored form on the light path.
- wx('schema/migration/persistence','store (word)',w=>/^stor(?:e|es|ed|age)|stor(?:e|es|age)$/.test(w)),
- // db by its separators, not by pathWords: digits split a word there, and a hash name (db1e623d-1.md) is no database.
- ...rx('schema/migration/persistence','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]d[bB]([^a-zA-Z0-9]|$)'),
+ // #2179: src/store.mjs and src/db.mjs changed the stored form on the light path. Review M5: a shop front, a restore
+ // and the App Store before another word (AppStoreBadge, app-store-link) are no stored data; a name that ends there
+ // (appStore.ts, the store of an app) is still one.
+ sx('schema/migration/persistence','stor(?:e|age)','storefronts?','restor(?:e|es|ed|er)',/(?<![A-Za-z])(?:[Aa]pp|[Pp]lay)[-_]?[Ss]tore(?=[A-Z][a-z]|[-_][A-Za-z])/),
+ // db by its separators, not by the words of the path: digits split a word there, and a hash name (db1e623d-1.md) is no database.
+ ...rx('schema/migration/persistence','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)'),
+ {category:'schema/migration/persistence',pattern:DB_NAME},
  ...rx('public API/wire format','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
- wx('public API/wire format','api (word)',w=>/^apis?|apis?$/.test(w)),
- wx('dependencies/lockfiles','lock (word)',w=>w.includes('lock')&&!/[bcf]lock/.test(w)),
+ sx('public API/wire format','api','capital(?:s|ize|izes|ized|ization)?','rapid(?:ly)?','therapi(?:st|sts|es)'),
+ sx('dependencies/lockfiles','lock','clocks?','blocks?','blocked','blocker','blocking','blockquotes?','unblock(?:s|ed)?','flocks?'),
  ...rx('dependencies/lockfiles','(^|/)package\\.json$','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
  ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc','(^|/)vercel\\.json$','(^|/)netlify\\.toml$','(^|/)fly\\.toml$','(^|/)Procfile','(^|/)wrangler\\.toml$','(^|/)serverless\\.ya?ml$','(^|/)app\\.ya?ml$','\\.platform\\.app'),
  ...rx('hooks/permissions','^\\.claude/','^\\.codex/','^\\.husky/','\\.githooks','settings\\.json$','\\.env','(^|/)CODEOWNERS$','(^|/)\\.gitattributes$'),
@@ -96,7 +105,7 @@ export function riskGate(files,config){
   // for the size limit: a changed test of a price is checked by the testCommand, and the code it tests is read here.
   if(!isTest(f.path)){
    if(insideAuthorization(f))reasons.push(`${f.path}: changes code inside a declaration naming authorization`);
-   for(const r of requiredReviewReasons(f))reasons.push(`${f.path}: ${r}`);
+   for(const r of [...accessReasons(f),...requiredReviewReasons(f)])reasons.push(`${f.path}: ${r}`);
   }
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
@@ -128,8 +137,10 @@ function git(cwd,args,raw=false){
 function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
 const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
 
-/** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks. */
-export function localFiles(worktree,base){
+/** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks.
+ * With `maxLines` (riskCheck gives the limit of the config), the enclosing lines of a file that is not a test and
+ * changes more lines than that are not read: the size already makes the change normal (review M6). */
+export function localFiles(worktree,base,{maxLines=Infinity}={}){
  const mb=mergeBaseOf(worktree,base),files=new Map();
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
@@ -162,7 +173,7 @@ export function localFiles(worktree,base){
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
   if(plain){
    const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`HEAD:${f.path}`]);
-   Object.assign(f,textDeltas(was,now),enclosingOf(changedLineNumbers(body),was,now));
+   Object.assign(f,textDeltas(was,now),isTest(f.path)||f.additions+f.deletions<=maxLines?enclosingOf(changedLineNumbers(body),was,now):null);
   }
  }
  return [...files.values()];
@@ -243,7 +254,7 @@ export function riskCheck(worktree,base){
   // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
   const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (files and digest cover merge-base..HEAD only)`]:[];
   if(dirty){out.uncommitted=dirty;out.reasons.push(...dirtyReasons);}
-  const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
+  const cfg=localConfig(worktree,base),files=localFiles(worktree,base,{maxLines:posInt(cfg?.maxLines,50)}),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
   // A dirty tree adds its uncommitted lines, so the rules reach a change that is not committed yet (over-inclusive).
   const unread=[];

@@ -37,16 +37,25 @@ const indentOf=l=>/^\s*/.exec(l)[0].length;
  * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
  * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
 export function enclosingLines(text,lineNumbers){
- const lines=String(text).split('\n'),out=new Set();
- for(const no of lineNumbers){
-  const at=lines[no-1];if(at===undefined||!at.trim())continue;
-  let cur=indentOf(at);
-  for(let j=no-2;j>=0&&cur>0;j--){
-   const l=lines[j];if(!l.trim()||!codeOf(l))continue;
-   const k=indentOf(l);if(k>=cur)continue;
-   out.add(l);cur=/^\s*[)\]}]/.test(l)?k+1:k;
-  }
+ // One pass (review M6: a walk to the top per changed line was quadratic on a regenerated lockfile). `open` holds the
+ // code lines that can still enclose a later line, with indents strictly rising: a line takes out the ones at its
+ // indent or deeper. The line that encloses a line is the last of them with a smaller indent (found by bisection, so a
+ // comment line, which encloses nothing, is looked up without changing `open`).
+ const wanted=new Set(lineNumbers);if(!wanted.size)return [];
+ const lines=String(text).split('\n'),indent=[],above=[],first=new Map(),open=[];
+ const last=limit=>{let lo=0,hi=open.length;while(lo<hi){const mid=(lo+hi)>>1;if(indent[open[mid]]<limit)lo=mid+1;else hi=mid;}return lo?open[lo-1]:-1;};
+ for(let i=0;i<lines.length;i++){
+  const l=lines[i];if(!l.trim())continue;
+  const k=indent[i]=indentOf(l);
+  if(wanted.has(i+1))first.set(i+1,last(k));
+  if(!codeOf(l))continue;
+  above[i]=last(/^\s*[)\]}]/.test(l)?k+1:k);
+  while(open.length&&indent[open.at(-1)]>=k)open.pop();
+  open.push(i);
  }
+ // In the order of the given line numbers, as before; a line reached once has its own enclosing lines in already.
+ const out=new Set(),seen=new Set();
+ for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);out.add(lines[j]);}
  return [...out];
 }
 /** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text. */
@@ -55,34 +64,101 @@ export const enclosingOf=(f,oldText,newText)=>({enclosingLines:[...new Set([...e
 // than a decision (function renderProfile(user), class AccountView, openEditor), and with visibility.
 const NOT_A_DECISION=new Set(['user','users','account','actor','principal','editor','editors','viewer','viewers','collaborator','collaborators','staff']);
 const INSIDE_WORDS=new Set([...[...AUTHZ_WORDS].filter(w=>!NOT_A_DECISION.has(w)),'visible','visibility']);
+// Review M5: an enclosing line that opens an HTML or JSX element is read without what only describes the element, so a
+// text changed inside <div role="alert"> or <a href="/privacy-policy"> stays light. Taken out, inside a tag only: the
+// string value of an attribute that holds an address, a text or a style name (href, src, alt, title, class, className,
+// id, placeholder, aria-*, data-*), and role="..." of an element whose name is in lower case (an HTML element; the
+// ARIA role). Still read: a component's role (<Gate role="admin">), an expression ({!canEdit}), every other attribute.
+// A tag is `<name` followed by a space, `/` or `>` (`return <div role="alert">`; not `i<n;`).
+const TAG=/<[A-Za-z][\w.-]*(?=[\s/>])[^<>]*/g,DISPLAY_ATTRIBUTE=/(\s)(?:href|src|alt|title|class|className|id|placeholder|aria-[\w-]+|data-[\w-]+)\s*=\s*(?:"[^"\n]*"|'[^'\n]*')/g,HTML_ROLE=/(\s)role\s*=\s*(?:"[^"\n]*"|'[^'\n]*')/g;
+const enclosingCode=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(TAG,tag=>{const t=tag.replace(DISPLAY_ATTRIBUTE,'$1');return /^<[a-z]/.test(tag)?t.replace(HTML_ROLE,'$1'):t;});
 /** Whether a changed line of the file (not a document) is inside a declaration or block naming authorization. */
-export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).some(l=>namesAuthz(l,INSIDE_WORDS));
+export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).some(l=>namesAuthz(enclosingCode(l),INSIDE_WORDS));
 
 /** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
 export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
 const idWords=l=>(l.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).flatMap(words);
+
+/* Review M4: a sign-in, a session, a token and a refusal are read by the light path gate only (riskGate), on the changed
+ * lines and the lines that enclose them. They are not in AUTHZ_WORDS: that set also decides when the authorization
+ * rules are given (authz-guidance: the review request, the edit-context hook), and token and session are in much code
+ * that decides no access (a lexer, a chat session). On the gate a word alone cannot tell, so the change is normal.
+ * A word with un- is read as the word (Unauthorized, unauthenticated, unprivileged). 401 and 403 as numbers of their
+ * own (not 4030, 1.403, #403). */
+const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt']);
+const REFUSAL_STATUS=/(?<![\w.#])(?:401|403)(?![\w.])/;
+const accessWord=l=>{
+ const code=codeOf(l);if(!code)return null;
+ return idWords(code).find(w=>ACCESS_WORDS.has(w)||w.startsWith('un')&&(ACCESS_WORDS.has(w.slice(2))||AUTHZ_WORDS.has(w.slice(2))))??REFUSAL_STATUS.exec(code)?.[0]??null;
+};
+/** The reasons a changed file (not a document) needs the independent review for a sign-in, a session, a token or a
+ * refusal, on its changed lines or the lines that enclose them. The caller leaves test files out. */
+export function accessReasons(f){
+ if(DOCS.test(f.path))return [];
+ const find=lines=>{for(const l of lines){const w=accessWord(l);if(w)return w;}return null;};
+ const on=find([...(f.addedLines??[]),...(f.removedLines??[])]),inside=on?null:find((f.enclosingLines??[]).map(enclosingCode));
+ return on?[`changes a line naming a sign-in, a session, a token or a refusal (${on})`]:inside?[`changes code inside a block naming a sign-in, a session, a token or a refusal (${inside})`]:[];
+}
 // Words that name an amount of money wherever they are, and words that do so only with a calculation (total, rate, cost
 // and round are in most code: a total of files, a rate limit, a review round).
 const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings']);
-const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross']);
+const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping','wallet','wallets','checkout']);
 const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
 // A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
 // A line over AUTHZ_LINE_MAX keeps its strings (the pattern is quadratic on a long line of unclosed quotes): read as is.
 const noStrings=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
 const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
+// Review M3: what else changes an amount, read by its form and not by more names: a sum or a difference (`a + b`,
+// `x -= y`), a number, and a comparison (`amount > limit`), outside string literals. Not the unit step of a counter
+// (`total += 1`, `total++`), and not the numbers 0 and 1. Read on a line that names an amount, and on every changed
+// line when the path or an enclosing line names one (`return 500` inside shippingFor(cart)).
+const UNIT_STEP=/\+\+|--|[+-]=\s*1(?![\w.])/g;
+const SUM_NUMBER_COMPARISON=/[\w)\]]\s*[+-]=?\s*[\w(.]|(?<![\w.])(?![01](?![\w.]))\d|[\w)\]]\s*[<>]=?\s*[\w(.-]/;
 function moneyReason(path,changed,around){
- const all=[...pathWords(path),...changed.flatMap(idWords),...around.flatMap(idWords)];
+ const outside=[...pathWords(path),...around.flatMap(idWords)],all=[...outside,...changed.flatMap(idWords)];
  const word=all.find(w=>MONEY_WORDS.has(w));
  if(word)return `changes code that names an amount of money (${word})`;
  const amount=all.find(w=>AMOUNT_WORDS.has(w));
  if(!amount)return null;
  if(changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
  // The word may be in the path or an enclosing line only (src/quote.mjs: `return net * 0.1` -> `return net * 0.08`).
- return changed.some(l=>ARITHMETIC.test(noStrings(l)))?`changes a calculation of an amount (${amount})`:null;
+ if(changed.some(l=>ARITHMETIC.test(noStrings(l))))return `changes a calculation of an amount (${amount})`;
+ const everywhere=outside.find(w=>AMOUNT_WORDS.has(w));
+ for(const l of changed){
+  const named=everywhere??idWords(l).find(w=>AMOUNT_WORDS.has(w));
+  if(named&&SUM_NUMBER_COMPARISON.test(noStrings(l).replace(UNIT_STEP,' ')))return `changes a sum, a number or a comparison of an amount (${named})`;
+ }
+ return null;
 }
 // Stored data: words of a stored form and its conversion, storage APIs and SQL statements on a changed line, a file
 // write together with a serialization among the changed lines, and a change inside a declaration that names saving.
-const STORED_WORD=/^(?:schemas?|migrat\w*|persist\w*|(?:de)?seriali[sz]\w*)$/,SAVING_WORD=/^(?:sav(?:e|es|ed|ing)|persist\w*|(?:de)?seriali[sz]\w*|migrat\w*|stor(?:e|es|ed|ing|age)|schemas?)$/;
+const STORED_WORD=/^(?:schemas?|migrat\w*|persist\w*|(?:de)?seriali[sz]\w*)$/,SAVING_WORD=/^(?:sav(?:e|es|ed|ing)|writ(?:e|es|ing)|insert\w*|upsert\w*|persist\w*|(?:de)?seriali[sz]\w*|migrat\w*|stor(?:e|es|ed|ing|age)|schemas?)$/;
+// Review M2: a call that saves, read by its form: the name has a word of saving (repo.save, prisma.user.update,
+// insertOne, writeState, put) and its arguments hold an object or a list written out (`{`, or `[` at the start of an
+// argument), or a serialization; a name with set counts only with a serialization (redis.set(k, JSON.stringify(v)),
+// not setState({open}) or map.set(k, v)). A plain call (view.update(), fs.writeFileSync(out, text)) is not one.
+const SAVE_VERB=/^(?:sav(?:e|es|ed|ing)|insert\w*|upsert\w*|updat(?:e|es|ed|ing)|writ(?:e|es|ing)|persist\w*|put)$/;
+// A declaration that gives the stored form by its name (toJSON, fromJSON, to_json, to_dict).
+const FORM_NAME=/\b(?:to|from)_?(?:JSON|Json|json|dict)\b/;
+// The arguments are the text up to the bracket that closes the call (to the end of the line when it is closed later):
+// the `{` of a body is outside them (function updateTitle(el) {). A line over AUTHZ_LINE_MAX is read as one whole.
+function argumentsOf(rest){
+ let depth=1;
+ for(let i=0;i<rest.length;i++){if(rest[i]==='(')depth++;else if(rest[i]===')'&&--depth===0)return rest.slice(0,i);}
+ return rest;
+}
+function saveCall(line){
+ const code=noStrings(line),long=line.length>AUTHZ_LINE_MAX;
+ let whole=null;
+ for(const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)){
+  const parts=words(m[1]),saves=parts.some(w=>SAVE_VERB.test(w));
+  if(!saves&&!parts.includes('set'))continue;
+  const args=long?code:argumentsOf(code.slice(m.index+m[0].length));
+  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:/\{|(?:^|,)\s*\[/.test(args)};
+  if(found.serialized||saves&&found.written)return m[1];
+ }
+ return null;
+}
 const STORAGE_API=/\b(?:localStorage|sessionStorage|indexedDB|AsyncStorage)\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i;
 const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes)\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
 const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
@@ -91,14 +167,17 @@ function storedReason(changed,around){
  if(word)return `changes code that names stored data or its form (${word})`;
  if(changed.some(l=>STORAGE_API.test(l)))return 'changes a storage call or an SQL statement';
  if(changed.some(l=>FILE_WRITE.test(l))&&changed.some(l=>SERIALIZATION.test(l)))return 'changes serialized data written to a file';
- const saving=around.flatMap(idWords).find(w=>SAVING_WORD.test(w));
- return saving?`changes code inside a declaration naming stored data (${saving})`:null;
+ for(const l of changed){const call=saveCall(l);if(call)return `changes the arguments of a call that saves data (${call})`;}
+ const saving=around.flatMap(idWords).find(w=>SAVING_WORD.test(w))??around.map(l=>FORM_NAME.exec(l)?.[0]).find(Boolean);
+ if(saving)return `changes code inside a declaration naming stored data (${saving})`;
+ for(const l of around){const call=saveCall(l);if(call)return `changes code inside a call that saves data (${call})`;}
+ return null;
 }
 /** The reasons a changed file (not a document) needs the independent review for amounts of money or stored data, read
  * from its path, its changed lines and the lines that enclose them. The caller leaves test files out. */
 export function requiredReviewReasons(f){
  if(DOCS.test(f.path))return [];
- const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=(f.enclosingLines??[]).map(codeOf).filter(Boolean);
+ const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=(f.enclosingLines??[]).map(l=>codeOf(enclosingCode(l))).filter(Boolean);
  return [moneyReason(f.path,changed,around),storedReason(changed,around)].filter(Boolean);
 }
 

@@ -38,7 +38,7 @@ test('amounts of money: the three light candidates of the investigation are norm
 });
 
 test('amounts of money: words that are in most code do not make a change normal by themselves',()=>{
- for(const l of ['total += 1;','const rate = limiter.rate;','let round = 0;','const cost = tokens.length;','items.sort(byOrder);','return sum;','const totalFiles = files.length;','const n = Math.floor(x / 2);','const i = Math.floor(Math.random() * n);','const pages = Math.ceil(items.length / size);','const ratio = a / b;','import {sum} from "../lib/sum.mjs";','// the price of this is a slower build','const taxonomy = [];','const payload = {};','const feed = [];'])
+ for(const l of ['total += 1;','const rate = limiter.rate;','let round = 0;','const cost = items.length;','items.sort(byOrder);','return sum;','const totalFiles = files.length;','const n = Math.floor(x / 2);','const i = Math.floor(Math.random() * n);','const pages = Math.ceil(items.length / size);','const ratio = a / b;','import {sum} from "../lib/sum.mjs";','// the price of this is a slower build','const taxonomy = [];','const payload = {};','const feed = [];'])
   light('src/lines.mjs',[],[l]);
  light('src/checksum.mjs',[],['const n = a % b;']);
  // A long line of unclosed quotes (generated data) is read without the pattern that removes strings: still fast.
@@ -177,4 +177,164 @@ test('protected paths: short terms are matched as words, and the names that must
   'src/blocklist.mjs','src/denylist.py','src/allowlist.ts'])
   assert(prot(p).reasons.some(x=>x.startsWith(`${p}: protected path (`)),p);
  assert(PROTECTED.every(p=>p.category&&typeof p.pattern.test==='function'&&typeof p.pattern.source==='string'));
+});
+
+// The independent review of ccc3e8e6a (M1-M6, L1): every counterexample, its same kind, and both sides of the partitions.
+const prot=p=>riskGate([file(p,[],['x'])],CFG);
+const isProtected=p=>prot(p).reasons.some(x=>x.startsWith(`${p}: protected path (`));
+const inText=(p,text,from,to)=>riskGate([changed(p,text,text.replace(from,to))],CFG);
+const reasonsOf=(...a)=>inText(...a).reasons.join('; ');
+
+test('review M1: a short term is found anywhere in the path, and only the named whole words are left out',()=>{
+ for(const p of ['src/acl.mjs','src/ACLs.ts','src/APIs.ts','src/apis.ts','src/restapiclient.go','src/services/ExternalAPIs.ts','src/APIv2/client.ts','src/UserACLsCache.ts','src/useraclcache.go',
+  // The same kind: a named word that only appears by joining other words is not left out.
+  'src/asynclock.py','src/dblock.go','src/userapidocs.go','src/vendoraclentry.go','src/AUTHORIZATION.mjs','src/authorizer.ts','src/oracleAcl.ts','src/capitalApi.ts','src/clockLock.ts','src/rememberMember.ts','src/accessibleAccess.ts'])
+  assert(isProtected(p),p);
+ for(const p of ['src/oracle.mjs','src/capital.mjs','src/rapid.mjs','src/Oracle.java','src/ORACLE.java','src/capitalize.ts','src/authorName.ts','src/AUTHORS.txt'])
+  assert.equal(prot(p).path,'light',`${p}: ${prot(p).reasons.join('; ')}`);
+ assert.deepEqual(prot('src/APIs.ts').reasons.map(r=>r.replace('APIs','apis')),prot('src/apis.ts').reasons);
+});
+
+test('review M5 (paths): store inside storefront, restore and AppStore is no stored data; a store still is',()=>{
+ for(const p of ['src/storefront/Hero.tsx','src/components/AppStoreBadge.tsx','src/ui/restoreScroll.ts','src/restore.mjs','src/app-store-link.ts'])
+  assert.equal(prot(p).path,'light',`${p}: ${prot(p).reasons.join('; ')}`);
+ for(const p of ['src/store.mjs','src/userStore.ts','lib/userstore.py','src/storage/index.js','src/stores/cart.ts','src/datastore.go','src/restoreStore.ts','src/storefrontStore.ts','src/AppStoreStorage.ts','src/appStore.ts','src/AppStore.ts','src/app-store/index.ts'])assert(isProtected(p),p);
+});
+
+test('review L1: a hash name and a debugger are no database; a name that ends in db is',()=>{
+ for(const p of ['answers/7c9edb.json','tools/adb.ts','scripts/pdb.py','src/answers/db1e623d-1.mjs','src/gdb/run.py'])assert.equal(prot(p).path,'light',`${p}: ${prot(p).reasons.join('; ')}`);
+ for(const p of ['src/mongodb.js','src/UserDB.ts','src/userDb.ts','src/leveldb/index.js','src/db.mjs','src/dbs/a.js','app/dao/user.java'])assert(isProtected(p),p);
+});
+
+test('review M2: the arguments of a call that saves, and a change inside a declaration that writes, are normal',()=>{
+ const call=/arguments of a call that saves data/;
+ normal(call,'src/x.mjs',['  await repo.save({id, items});'],['  await repo.save({id, items, seen});']);
+ normal(call,'src/x.mjs',['  await prisma.user.update({data: {a}});'],['  await prisma.user.update({data: {a, b}});']);
+ normal(call,'src/x.mjs',['  await users.insertOne({name});'],['  await users.insertOne({name, age});']);
+ normal(call,'src/x.mjs',['  await redis.set(k, JSON.stringify(v));'],['  await redis.set(k, JSON.stringify({v, at}));']);
+ normal(call,'src/x.mjs',[],['  await table.insertMany([a, b]);']);
+ // The call is over several lines: the changed line only names a field.
+ const prisma='export async function rename(id, a) {\n  await prisma.user.update({\n    where: {id},\n    data: {\n      a,\n    },\n  });\n}\n';
+ assert.match(reasonsOf('src/x.mjs',prisma,'      a,','      a,\n      b,'),/inside a call that saves data|inside a declaration naming stored data/);
+ const writeState='function writeState(state) {\n  const rec = {items: state.items};\n  fs.writeFileSync(F, JSON.stringify(rec));\n}\n';
+ assert.match(reasonsOf('src/x.mjs',writeState,'{items: state.items}','{items: state.items, seen: state.seen}'),/inside a declaration naming stored data \(write\)/);
+ const toJson='class Doc {\n  toJSON() {\n    return {id: this.id};\n  }\n}\n';
+ assert.match(reasonsOf('src/x.mjs',toJson,'{id: this.id}','{id: this.id, title: this.title}'),/inside a declaration naming stored data/);
+ // Calls that save nothing by their shape stay light.
+ for(const l of ['this.setState({open: true});','map.set(key, value);','fs.writeFileSync(out, text);','process.stdout.write(`${line}\\n`);','view.update();','const updated = merge(a, b);','console.log(JSON.stringify(o));','await page.goto(url, {wait: true});'])
+  light('src/lines.mjs',[],[l]);
+});
+
+test('review M3: a sum, a number or a comparison changed where an amount is named is normal; a counter is not',()=>{
+ const sum=/changes a sum, a number or a comparison of an amount/;
+ normal(sum,'src/wallet.mjs',['  wallet.balance += amount;'],['  wallet.balance -= amount;']);
+ normal(sum,'src/lines.mjs',['  account.balance += amount;'],['  account.balance -= amount;']);
+ normal(sum,'src/lines.mjs',['  const net = gross - cost;'],['  const net = gross + cost;']);
+ normal(sum,'src/lines.mjs',['  if (amount > 10000) {'],['  if (amount > 20000) {']);
+ normal(sum,'src/lines.mjs',['  if (amount > limit) {'],['  if (amount >= limit) {']);
+ normal(/calculation of an amount \(total\)/,'src/lines.mjs',['  return total * 1.1;'],['  return total * 1.08;']);
+ // The amount is named by the enclosing function only (shippingFor(cart)): the changed line is a number.
+ const shipping='export function shippingFor(cart) {\n  if (cart.items.length === 0) return 0;\n  return 500;\n}\n';
+ assert.match(reasonsOf('src/checkout.mjs',shipping,'return 500;','return 800;'),sum);
+ assert.match(reasonsOf('src/lines.mjs',shipping.replace('(cart)','(weight)'),'return 500;','return 800;'),sum);
+ // A counter (the unit step) and a line that names an amount without a sum, a number or a comparison.
+ for(const l of ['total += 1;','total++;','total -= 1;','--total;','const total = files.length;','return sum;','const rate = limiter.rate;'])light('src/lines.mjs',[],[l]);
+ // A number or a sum where no amount is named.
+ for(const l of ['const n = a + b;','if (n > 65535) throw new RangeError("bad port");','const LIMIT = 500;'])light('src/lines.mjs',[],[l]);
+});
+
+test('review M4: sign-in, session, token and refusal (401, 403, Unauthorized) are normal; another error is not',()=>{
+ const access=/naming a sign-in, a session, a token or a refusal/;
+ normal(access,'src/server.mjs',['  if (!req.session.uid) throw new UnauthorizedError();'],[]);
+ for(const l of ['  throw new UnauthorizedError();','  return res.sendStatus(403);','  res.status(401).end();','  if (!req.isAuthenticated()) return next();','  const token = header.slice(7);','  await login(name, secret);','  if (!session) return null;','  throw new HttpError(403, "no");','  if (unauthenticated) return;'])
+  normal(access,'src/server.mjs',[l],[]);
+ normal(/naming authorization/,'src/server.mjs',['  if (!user.isAdmin) return;'],[]);
+ // Inside a check that names nothing by the earlier words: the removed line is the refusal.
+ const guard='export function remove(req, res, doc) {\n  if (doc.createdBy !== req.uid) {\n    return res.sendStatus(403);\n  }\n  return drop(doc);\n}\n';
+ assert.match(reasonsOf('src/docs.mjs',guard,'    return res.sendStatus(403);\n',''),access);
+ // Inside a block that names a session: the changed line names nothing.
+ const inside='export function current(req) {\n  if (req.session) {\n    return req.uid;\n  }\n  return null;\n}\n';
+ assert.match(reasonsOf('src/docs.mjs',inside,'return req.uid;','return req.id;'),/inside a block naming a sign-in, a session, a token or a refusal/);
+ for(const l of ["  throw new RangeError('bad port');",'  const n = 4030;','  const port = 14010;','  const v = 1.403;','  // returns 403 for a guest','  const tokenize = s => s.split(" ");','  uninstall(pkg);'])light('src/lines.mjs',[],[l]);
+});
+
+test('review M5: display text inside an HTML element with role= or a link stays light; a decision stays normal',()=>{
+ const banner='export function ErrorBanner() {\n  return (\n    <div role="alert">\n      Something went wrong\n    </div>\n  );\n}\n';
+ const lightIn=(p,text,from,to)=>{const r=inText(p,text,from,to);assert.equal(r.path,'light',`${p}: ${r.reasons.join('; ')}`);};
+ lightIn('src/Error.tsx',banner,'Something went wrong','Try again');
+ lightIn('src/Error.html',banner.replace('role="alert"',"role='status' class=\"admin-note\""),'Something went wrong','Try again');
+ const link='export function Footer() {\n  return (\n    <a href="/privacy-policy">\n      Read more\n    </a>\n  );\n}\n';
+ lightIn('src/Footer.tsx',link,'Read more','Learn more');
+ lightIn('src/Footer.tsx',link.replace('"/privacy-policy"','"/pricing" title="Our prices"'),'Read more','Learn more');
+ lightIn('src/v.mjs','export function renderProfile(user) {\n  const label = "Profile";\n  return label + user.name;\n}\n','"Profile"','"Your profile"');
+ // A component that takes a role, an expression in an attribute, and a role outside a tag are still read.
+ for(const open of ['<RequireRole role="admin">','<Gate role="admin">','<div hidden={!canEdit}>','<Route path="/x" element={<AdminOnly />}>']){
+  const text=`export function Page() {\n  return (\n    ${open}\n      <Danger />\n    </x>\n  );\n}\n`;
+  assert.match(reasonsOf('src/Page.tsx',text,'<Danger />','<Purge />'),/inside a declaration naming authorization/,open);
+ }
+ assert.match(reasonsOf('src/a.mjs','function f(u, d) {\n  if (u.role == "admin") {\n    return d.x;\n  }\n}\n','d.x','d.y'),/inside a declaration naming authorization/);
+ assert.match(reasonsOf('src/documents.mjs','export function canDelete(user, doc) {\n  return doc.mine;\n}\n','return doc.mine;','return true;'),/inside a declaration naming authorization/);
+ // Left normal on purpose (not decidable by words without reopening M3 and M4): an error text inside a check of an
+ // allowed list, and a page count that rounds a total.
+ assert.match(reasonsOf('src/upload.mjs','function check(t) {\n  if (!allowedTypes.includes(t)) {\n    throw new Error("bad type");\n  }\n}\n','"bad type"','"unsupported type"'),/inside a declaration naming authorization/);
+ normal(/rounding in code that names an amount \(total\)/,'src/lines.mjs',['  const pages = Math.ceil(total / size);'],['  const pages = Math.ceil(total / perPage);']);
+});
+
+// The earlier enclosingLines (one walk up per changed line), kept as the reference of the one-pass version.
+function enclosingLinesBefore(text,lineNumbers){
+ const codeOf=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)?'':code;},indentOf=l=>/^\s*/.exec(l)[0].length;
+ const lines=String(text).split('\n'),out=new Set();
+ for(const no of lineNumbers){
+  const at=lines[no-1];if(at===undefined||!at.trim())continue;
+  let cur=indentOf(at);
+  for(let j=no-2;j>=0&&cur>0;j--){
+   const l=lines[j];if(!l.trim()||!codeOf(l))continue;
+   const k=indentOf(l);if(k>=cur)continue;
+   out.add(l);cur=/^\s*[)\]}]/.test(l)?k+1:k;
+  }
+ }
+ return [...out];
+}
+// A lockfile as npm writes it: one shallow opener far above many deeper entries.
+function lockfile(packages,version){
+ const out=['{','  "name": "x",','  "lockfileVersion": 3,','  "packages": {'];
+ for(let i=0;i<packages;i++)out.push(`    "node_modules/p${i}": {`,`      "version": "${version}.0.${i}",`,`      "resolved": "https://registry.example/p${i}-${version}.tgz",`,'      "dependencies": {',`        "q${i}": "^${version}.0.0"`,'      }','    },');
+ out.push('  }','}','');
+ return out.join('\n');
+}
+
+test('review M6: the enclosing lines are found in one pass, the same lines in the same order as before',()=>{
+ // Random texts of nested, closing, comment and empty lines, and random line numbers (a fixed seed).
+ let seed=20261214;const rnd=n=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed%n;};
+ const kinds=[k=>`${' '.repeat(k)}open${rnd(9)} {`,k=>`${' '.repeat(k)}} else {`,k=>`${' '.repeat(k)})`,k=>`${' '.repeat(k)}// note`,()=>'',k=>`${' '.repeat(k)}x${rnd(9)};`,k=>`${'\t'.repeat(k%3)}tab${rnd(9)}`,k=>`${' '.repeat(k)}/* c */ y${rnd(9)}`,k=>`${' '.repeat(k)}# hash`];
+ for(let round=0;round<300;round++){
+  const lines=[];for(let i=0,n=1+rnd(60);i<n;i++)lines.push(kinds[rnd(kinds.length)](rnd(7)));
+  const text=lines.join('\n'),nos=[];for(let i=0,n=rnd(12);i<n;i++)nos.push(rnd(lines.length+3));
+  assert.deepEqual(enclosingLines(text,nos),enclosingLinesBefore(text,nos),JSON.stringify({text,nos}));
+ }
+ // A regenerated lockfile: about 30,000 lines, nearly all changed. Before: one walk to the top per changed line.
+ const was=lockfile(4300,1),now=lockfile(4300,2),count=now.split('\n').length,all=Array.from({length:count},(_,i)=>i+1);
+ assert(count>30000,String(count));
+ const t=Date.now(),got=enclosingLines(now,all),ms=Date.now()-t;
+ assert(ms<5000,`enclosingLines of ${count} lines took ${ms} ms`);
+ assert.equal(got.length,4300+3,'each package line, and the lines {, "packages": { and "dependencies": { (the same text in every package)');
+ assert.deepEqual(enclosingLines(now,all.slice(0,400)),enclosingLinesBefore(now,all.slice(0,400)));
+ const oldLines=was.split('\n'),newLines=now.split('\n'),at=newLines.map((l,i)=>l===oldLines[i]?0:i+1).filter(Boolean);
+ const f=file('package-lock.json',at.map(i=>oldLines[i-1]),at.map(i=>newLines[i-1]),{addedAt:at,removedAt:at});
+ const t2=Date.now(),r=riskGate([Object.assign(f,enclosingOf(f,was,now))],CFG);
+ assert(Date.now()-t2<10000,`enclosingOf and riskGate took ${Date.now()-t2} ms`);
+ assert.equal(r.path,'normal');assert(at.length>8000,String(at.length));
+});
+
+test('review M6: localFiles does not read the enclosing lines of a file that is over the line limit',()=>{
+ const body=n=>`export function canDelete(user, doc) {\n${Array.from({length:60},(_,i)=>`  if (doc.k${i} === ${n}) return false;`).join('\n')}\n  return true;\n}\n`;
+ const r=repo({...FIXTURE,'src/big.mjs':body(1),'src/small.mjs':'export function titleOf(doc) {\n  return doc.title;\n}\n'});
+ try{
+  r.put('src/big.mjs',body(2));r.put('src/small.mjs','export function titleOf(doc) {\n  return doc.name;\n}\n');r.commit('big');
+  const by=fs=>Object.fromEntries(fs.map(f=>[f.path,f.enclosingLines]));
+  assert.deepEqual(by(localFiles(r.dir,'main',{maxLines:50})),{'src/big.mjs':undefined,'src/small.mjs':['export function titleOf(doc) {']});
+  assert.deepEqual(by(localFiles(r.dir,'main'))['src/big.mjs'],['export function canDelete(user, doc) {']);
+  const o=riskCheck(r.dir,'main');
+  assert.equal(o.path,'normal');assert(o.reasons.some(x=>/122 non-test lines changed \(max 50\)/.test(x)),o.reasons.join('; '));
+ }finally{r.done();}
 });
