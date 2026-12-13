@@ -354,7 +354,9 @@ function analyse(cmd,depth){
   let k=0;while(args[k]&&/^-[LPe@]+$/.test(args[k].v))k++;
   if(args[k]?.v==='--')k++;
   const d=args[k];
-  return {writes,starts,texts,reads,cd:!d?{v:'~',expand:true}:d.v==='-'?{v:'-',expand:true}:lit(d)};
+  // #2179 (review M1): `cd ~/x` is the home directory, like a bare `cd`: not a directory named `~` inside the project
+  // (its name chose sections of a write after it, while a write to `~/x/…` itself gives none).
+  return {writes,starts,texts,reads,cd:!d?{v:'~',expand:true}:d.v==='-'||d.v.startsWith('~')?{v:d.v,expand:true}:lit(d)};
  }
  if(READERS.has(name)){for(const a of readerFiles(name,args))if(!a.expand)reads.push(a.v);}
  else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
@@ -430,15 +432,29 @@ export function bareSedInPlaceScript(command){
 // (a bare word may be a directory there: an accepted extra hit). sh -c, a script on a shell's stdin, xargs and find -exec
 // are read as the commands they run. Pieces are joined by line; a here-document keeps its lines. Nothing is run.
 const PATH_OPERANDS=new Set(['mkdir','rmdir','ls','stat','chmod','chown','touch','truncate','rm','unlink','shred','cp','mv','install','ln','tee','cat','head','tail','less','more','nl','bat','wc','diff','source','.']);
-const PATH_WORD=/^[\w.@~+\-/*?[\]{}$:%=,]*\/[\w.@~+\-/*?[\]{}$:%=,]*$/;
+// One pass each (a word of slashes and one other character must not backtrack).
+const PATH_CHARS=/^[\w.@~+\-/*?[\]{}$:%=,]+$/,isPathWord=v=>v.startsWith('~')||(v.includes('/')&&PATH_CHARS.test(v));
 const GIT_DIR_OPTION=new Set(['-C','--git-dir','--work-tree']);
+const XARGS_VALUE=new Set(['-n','-P','-I','-L','-s','-d','-E','-a']);
 const CODE_OPTION=(lang,a)=>['-c','-e','-E','--eval'].includes(a)||(lang==='node'&&(a==='-p'||a==='--print'))||(lang==='perl'&&/^-[a-zA-Z]*[eE]$/.test(a));
-const withoutWrittenPaths=(lang,code)=>{for(const p of codeWrites(lang,code))if(p)code=code.split(p).join('');return code;};
+// Inline code without the literal paths of its writes (codeWrites): each is cut where the write names it, and the same
+// characters elsewhere in the code stay (`open('x','w').write(x_table)`).
+function withoutWrittenPaths(lang,code){
+ const cuts=new Map();
+ for(const re of CODE_WRITES[lang]??[]){
+  for(const m of code.matchAll(new RegExp(re.source,'g'))){
+   const q=m[1],lit=m[2];if(!q||!lit||/[${}]/.test(lit))continue;
+   const at=m[0].indexOf(q+lit+q);if(at>=0)cuts.set(m.index+at+1,lit.length);
+  }
+ }
+ for(const [at,len] of [...cuts].sort((a,b)=>b[0]-a[0]))code=code.slice(0,at)+code.slice(at+len);
+ return code;
+}
 export function commandBody(command,depth=0){
  const out=[];
  for(const cmd of simpleCommands(lex(String(command)))){
   const keep=[],nested=[];
-  const other=w=>{if(!PATH_WORD.test(w.v)&&!w.v.startsWith('~'))keep.push(w.v);};
+  const other=w=>{if(!isPathWord(w.v))keep.push(w.v);};
   const read=(cw)=>{
    if(!cw.length)return null;
    const name=base(cw[0]),args=cw.slice(1);
@@ -448,7 +464,7 @@ export function commandBody(command,depth=0){
    if(name==='sed'||name==='gsed'){const files=new Set(sedFiles(args).files);for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(READER_OPTIONS[name]?.first){const files=new Set(readerFiles(name,args));for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(PATH_OPERANDS.has(name)){for(const a of args)if(a.v.startsWith('-'))other(a);return null;}
-   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k++;return read(args.slice(k));}
+   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k));}
    if(name==='find'){
     for(let j=0;j<args.length;j++){
      if(!/^-(?:exec|execdir|ok|okdir)$/.test(args[j].v)){other(args[j]);continue;}
@@ -493,18 +509,21 @@ export function commandBody(command,depth=0){
 // {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 export function readCommand(command,depth=0){
- const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
+ const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.',cdWord=null;
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth);
   for(const w of r.writes){
    if(w===null||typeof w==='object'){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
-   writes.push({path:w,base:cdBase});
+   // After a cd that is not static, the write names that directory as written (expand): the caller tells the home and
+   // temp directories (outside the project) from a directory it cannot know.
+   writes.push({path:w,base:cdBase,...(cdBase===null&&cdWord?{expand:cdWord}:{})});
   }
   for(const s of r.starts)starts.push({...s,base:cdBase});
   if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});
   for(const t of r.texts)texts.add(t);
   if(r.cd!==null){
    const d=r.cd;
+   if(typeof d!=='string'&&cdBase!==null)cdWord=d.v;
    cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
   }
  }

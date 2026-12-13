@@ -211,8 +211,19 @@ test('a Bash command: a path is told by its position, in any spelling, and is no
  // A regular expression, or a string that looks like a path, in what is written is content.
  assert.deepEqual(ids(at(here('src/a.mjs','if (/tax/.test(name)) return;')),opts),['precheck','money','implementation']);
  assert.deepEqual(ids(at(here('src/a.mjs',"const steps = load('/var/lib/app/migrate');")),opts),['precheck','storage','implementation']);
- // A write outside the project gives nothing, as before.
+ // The literal path of an inline interpreter's write is cut where the write names it; the same letters in the code stay.
+ assert.equal(commandBody(`python3 -c "open('tax','w').write(tax_table)"`),"python3 open('','w').write(tax_table)");
+ assert.equal(commandBody("ls | xargs -n 1 sed -i.bak 's/tax/levy/'"),"ls\nxargs sed -i.bak s/tax/levy/");
+ // A long word of slashes does not slow the reading down (the cap of the text is 65,536 characters).
+ const t0=Date.now();
+ for(const word of ['/'.repeat(60000)+' x','a/'.repeat(30000)+'"','/a'.repeat(30000)+'!'])commandBody(`run '${word}' && git add '${word}'`);
+ assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+ // A write outside the project gives nothing, as before, however the home directory is reached.
  assert.equal(editContext(at(here('~/proj/tax-service/src/a.mjs','const a = 1;')),opts).output,'');
+ assert.equal(editContext(at(`cd ~/proj/tax-migrate-service && ${here('src/a.mjs','const a = 1;')}`),opts).output,'');
+ assert.equal(editContext(at(`cd "$HOME/tax-migrate-service" && ${here('src/a.mjs','const a = 1;')}`),opts).output,'');
+ // A directory that is not known statically gives the general sections only, also when its name holds the words.
+ assert.deepEqual(ids(at(`cd "$WT/tax-migrate-service" && ${here('src/a.mjs','const a = 1;')}`),opts),BASE);
 });
 
 // Review L1: a section chosen by what is written says so, and that it arrives after that edit (as the authorization section does).
