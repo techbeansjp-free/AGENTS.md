@@ -65,9 +65,10 @@ const MUST_STAY_BLOCKS={
  'merge-grant-explicit':'4dbfc3d0d1594ff2',
  'merge-not-inferred':'4dbfc3d0d1594ff2',
  'merge-grant-excludes-release':'4dbfc3d0d1594ff2',
- 'fable-astra-explicit':'7863ffd75c07c171',
- 'snapshot-explicit':'7863ffd75c07c171',
- 'controller-explicit':'7863ffd75c07c171',
+ // #2179: the pointer's note names the launches that get the section (an Agent; a host-session only with --model). The boundaries are unchanged.
+ 'fable-astra-explicit':'30edddc334a39d54',
+ 'snapshot-explicit':'30edddc334a39d54',
+ 'controller-explicit':'30edddc334a39d54',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
@@ -184,6 +185,9 @@ function deliveredText(d){
 }
 // #2179: the rules the CLIs deliver are pinned like MUST_STAY, so dropping a delivery fails until this list is changed on purpose.
 const DELIVERED=['review-new-context','session-naming','review-tool-restriction','review-request-contents','review-no-dedicated-worktree','remediation',
+ // #2179: the items of a request left the launch hook (its context came with the review's result, after the request was
+ // written): what the parent writes is in risk-check's `review`, what the Reviewer checks is in the request host-session writes.
+ 'review-request-procedure','review-request-requirement','review-request-target','review-request-independent',
  'submission-record','closing-keyword','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge'];
 test('a delivered rule is in the block its command prints',()=>{

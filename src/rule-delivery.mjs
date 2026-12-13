@@ -5,7 +5,7 @@
  *   before a merge, ACTION_RULES.merge), with a prompt that speaks of a merge or a permission (UserPromptSubmit,
  *   src/prompt-context.mjs) and with the result of the first `gh pr` command (src/merge-guard.mjs grantGuidance).
  * - model-selection: the whole section skills/asc/references/coordination.md#サブエージェントのモデル選択, with a prompt
- *   that speaks of delegation and with the result of the first subagent launch (Agent/Task, `host-session`).
+ *   that speaks of delegation and with the result of the first subagent launch (Agent/Task, a `host-session` that names a model).
  * Each section is given as blocks: a block the model already holds whole in this session (the transcript, alreadyRead of
  * src/edit-context.mjs; merge-check's own output, a full read of the file) is not given again, and the header says so.
  * A block that cannot be read is named with its file, never dropped in silence. */

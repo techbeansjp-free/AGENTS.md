@@ -281,8 +281,8 @@ export function verdictLine(r,jsonFile){
 // before the launch, also on a Host without hooks. The Reviewer's rules and the diff are added by host-session, so the
 // request names neither. The rule ledger holds each sentence (test_rule_ledger).
 export const REVIEW_REQUEST_BRIEF='依頼（request.md）に書くのは、元要求の原文の所在（Issue・受入条件・適用するproject規約。要約と原文が食い違えば原文に従うと添える）、対象（worktree・base・完全HEAD）、実行した検証のコマンドと結果、特に確かめてほしい不確実な点だけ。'+
- '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない。'+
- '独立レビューは現在のHostの新規Contextで行い、実装の会話履歴・自己評価は渡さない。読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）。独立性はContextで確保し、レビュー用のworktree・snapshotは作らない。'+
+ '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない。依頼の欠けに後で気づいたら、その結果を使わず、依頼を直して起動し直す。'+
+ '独立レビューは現在のHostの新規Contextで行い（既定は1系統）、実装の会話履歴・自己評価は渡さない（Codexで`fork_turns`を選べる場合は`none`）。読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）。独立性はContextで確保し、レビュー用のworktree・snapshotは作らない。'+
  '起動が失敗したら独立レビューは未完了：失敗の出力の対処に従い、自己確認や別Hostへの切替えで代えない。指摘の是正と再確認は、結果の判定行の直前の「ASCの是正」の行に従う。';
 // The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){

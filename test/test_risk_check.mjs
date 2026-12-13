@@ -319,12 +319,17 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  // #2179: what the request holds and the rules of the launch come here, before the launch (the hook gave the request
  // block with the review's result, and no parent of 18 trials launched again; the stderr paragraph said the same twice).
  for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文の所在','要約と原文が食い違えば原文に従う','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
-  '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない','現在のHostの新規Contextで行い、実装の会話履歴・自己評価は渡さない',
+  '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない','現在のHostの新規Contextで行い（既定は1系統）、実装の会話履歴・自己評価は渡さない（Codexで`fork_turns`を選べる場合は`none`）',
+  // Independent check (2026-12-14): every rule of the stderr paragraph that is no longer printed (review.md「独立レビューと提出」,
+  // its first paragraph: new Context, one Reviewer, naming, the tool restriction by launch settings, no history or
+  // self-assessment, fork_turns, the request's contents, no review worktree, remediation) and the hook's note on a
+  // request with a gap must be here, before the launch. The naming is in the command (--name).
+  '依頼の欠けに後で気づいたら、その結果を使わず、依頼を直して起動し直す',"--name '<Issue> 独立レビュー'",
   '読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）','独立性はContextで確保し、レビュー用のworktree・snapshotは作らない',
   '起動が失敗したら独立レビューは未完了','自己確認や別Hostへの切替えで代えない','結果の判定行の直前の「ASCの是正」の行に従う'])assert(o.review.includes(words),words);
  // The command stays first and whole; the request points follow it.
  assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
- assert([...o.review].length<1500,`${[...o.review].length} characters`);
+ assert([...o.review].length<1600,`${[...o.review].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).

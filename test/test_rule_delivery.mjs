@@ -127,7 +127,9 @@ test('the first subagent launch gives the model rule once; a refused merge does 
  const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'},cwd:'/w'});
  assert(context(preToolUse(agent('m1'),{stateDir})).includes(model));
  assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
- assert(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})).includes(model));
+ // #2179: a host-session launch without --model chooses no model (ASC decides it): no rule, and the rule is not used up.
+ assert.equal(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})),'');
+ assert(context(preToolUse(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2'),{stateDir})).includes(model));
  // A gh pr merge without --match-head-commit is refused: the reason alone, the rule stays to be given.
  const denied=JSON.parse(preToolUse(bash('gh pr merge 12 --merge','m3'),{stateDir})).hookSpecificOutput;
  assert.equal(denied.permissionDecision,'deny');assert.equal(denied.additionalContext,undefined);
