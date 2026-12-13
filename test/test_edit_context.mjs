@@ -220,7 +220,37 @@ test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input}).stdout;
  assert.equal(ctx(run(sized(1<<20))).permissionDecision,'deny');
  assert.equal(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{content:'あ'.repeat(400000)}})),'');
- assert.equal(run('{"session_id":"x"}'),'');
+ // #2281: an input without a tool name is not a tool call the hook can judge, so it asks (it was let through before).
+ assert.equal(ctx(run('{"session_id":"x"}')).permissionDecision,'ask');
+});
+test('#2281: a Bash, Agent or Task input of the wrong shape asks; an edit tool or another tool name is not judged',()=>{
+ const FAILED='ASCの安全判定ができなかった。操作を確かめてから許可する',env={env:{}};
+ const malformed=[null,7,'Bash',[],{},{tool_name:7},{tool_name:['Bash'],tool_input:{command:'ls'}},
+  {tool_name:'Bash'},{tool_name:'Bash',tool_input:null},{tool_name:'Bash',tool_input:[]},{tool_name:'Bash',tool_input:'rm -rf /'},
+  {tool_name:'Bash',tool_input:{}},{tool_name:'Bash',tool_input:{command:7}},{tool_name:'Bash',tool_input:{command:['rm','-rf','/']}},
+  {tool_name:'Bash',tool_input:{command:''}},{tool_name:'Bash',tool_input:{command:'  \n'}},
+  {tool_name:'Bash',tool_input:{command:'ls'},cwd:7},
+  {tool_name:'Agent',tool_input:null},{tool_name:'Task',tool_input:'x'},{tool_name:'Agent',tool_input:[]},
+  {tool_name:'Agent',tool_input:{subagent_type:['asc-independent-reviewer'],prompt:'review'}},
+  {tool_name:'Agent',tool_input:{prompt:7}},{tool_name:'Agent',tool_input:{prompt:'x',run_in_background:'true'}}];
+ for(const input of malformed){
+  const d=toolDecision(input,env);
+  assert.equal(d?.decision,'ask',JSON.stringify(input));assert.equal(d.reason,FAILED,JSON.stringify(input));
+  assert.equal(ctx(preToolUse(input,{decision:env})).permissionDecision,'ask',JSON.stringify(input));
+ }
+ // The issue's reproduction through the CLI: JSON that parses to a wrong shape asks too.
+ for(const text of ['null','7','[]','"x"','{}','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Bash","tool_input":{"command":7}}']){
+  const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input:text});
+  assert.equal(r.status,0);assert.equal(r.stderr,'');assert.equal(ctx(r.stdout).permissionDecision,'ask',text);
+ }
+ // Well-formed calls keep their decisions: an edit tool is never judged (#2186), a tool the guards do not read is not
+ // judged, and a plain command or launch is not asked. cwd and the Agent fields the guards read stay optional.
+ for(const input of [{tool_name:'Edit',tool_input:null},{tool_name:'Write'},{tool_name:'NotebookEdit',tool_input:7},
+  {tool_name:'Read',tool_input:{file_path:'/x'}},{tool_name:'mcp__x__y',tool_input:null},
+  {tool_name:'Bash',tool_input:{command:'ls'}},{tool_name:'Bash',tool_input:{command:'ls',run_in_background:true},cwd:'/w'},
+  {tool_name:'Agent',tool_input:{prompt:'x'}},{tool_name:'Agent',tool_input:{description:'d',prompt:'x',subagent_type:'Explore',run_in_background:false}},
+  {tool_name:'Task',tool_input:{prompt:'x',subagent_type:'general-purpose'}}])
+  assert.equal(toolDecision(input,env),null,JSON.stringify(input));
 });
 test('#2271: an unprepared background reviewer is refused only with ASC_REVIEW_WAIT enabled, as in help',()=>{
  const input={tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',run_in_background:true,prompt:'review'}};
