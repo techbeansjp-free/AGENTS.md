@@ -75,9 +75,10 @@ function moneyReason(path,changed,around){
  const word=all.find(w=>MONEY_WORDS.has(w));
  if(word)return `changes code that names an amount of money (${word})`;
  const amount=all.find(w=>AMOUNT_WORDS.has(w));
- if(amount&&changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
- const line=changed.find(l=>idWords(l).some(w=>AMOUNT_WORDS.has(w))&&ARITHMETIC.test(noStrings(l)));
- return line?`changes a calculation of an amount (${idWords(line).find(w=>AMOUNT_WORDS.has(w))})`:null;
+ if(!amount)return null;
+ if(changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
+ // The word may be in the path or an enclosing line only (src/quote.mjs: `return net * 0.1` -> `return net * 0.08`).
+ return changed.some(l=>ARITHMETIC.test(noStrings(l)))?`changes a calculation of an amount (${amount})`:null;
 }
 // Stored data: words of a stored form and its conversion, storage APIs and SQL statements on a changed line, a file
 // write together with a serialization among the changed lines, and a change inside a declaration that names saving.

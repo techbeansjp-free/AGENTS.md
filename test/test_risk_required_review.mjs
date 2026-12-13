@@ -26,6 +26,7 @@ test('amounts of money: the three light candidates of the investigation are norm
  normal(/amount of money \(tax\)/,'src/quote.mjs',['  const tax = Math.round(net * 0.1);'],['  const tax = Math.floor(net * 0.1);']);
  // A quote whose changed lines name no tax: the path and the lines name an amount, and a rounding or a calculation changes.
  normal(/rounding in code that names an amount \(quote\)/,'src/quote.mjs',['  return Math.round(x);'],['  return Math.floor(x);']);
+ normal(/calculation of an amount \(quote\)/,'src/quote.mjs',['  return net * 0.1;'],['  return net * 0.08;']);
  normal(/calculation of an amount \(total\)/,'src/lines.mjs',['  return total * 1.1;'],['  return total * 1.08;']);
  normal(/calculation of an amount \(rate\)/,'src/lines.mjs',['  const v = base * rate;'],['  const v = base * rate / 100;']);
  for(const l of ['const price = item.unitPrice;','fee += 100;','return formatCurrency(v);','refund(order);','const amountCents = 0;','invoice.paid = true;','x = to_usd(y)'])normal(/amount of money/,'src/lines.mjs',[],[l]);
@@ -162,7 +163,7 @@ test('the local diff gives the enclosing lines: T4 return true is normal with th
 test('protected paths: short terms are matched as words, and the names that must stay normal do',()=>{
  const prot=p=>riskGate([file(p,[],['x'])],CFG);
  // Substring hits of other words: light now.
- for(const p of ['src/clock.mjs','src/capital.mjs','src/oracle.mjs','src/block.mjs','src/blockquote.ts','src/unblock.js','src/rapid.mjs','src/miracle.py','src/author.mjs','src/authors/list.mjs','src/coauthor.js','src/accessibility.mjs','src/a11y/accessible.ts','src/remember.mjs','src/Clock.tsx','lib/wallClock.go'])
+ for(const p of ['src/clock.mjs','src/capital.mjs','src/oracle.mjs','src/block.mjs','src/blockquote.ts','src/unblock.js','src/rapid.mjs','src/miracle.py','src/author.mjs','src/authors/list.mjs','src/coauthor.js','src/accessibility.mjs','src/a11y/accessible.ts','src/remember.mjs','src/Clock.tsx','lib/wallClock.go','src/answers/db1e623d-1.mjs'])
   assert.equal(prot(p).path,'light',`${p}: ${prot(p).reasons.join('; ')}`);
  // Must stay normal (regression): authorization, migration, billing, permissions, and the words of a user's own code.
  for(const p of ['src/authorization.mjs','src/authz.ts','src/unauthorized.mjs','src/authorize.js','src/auth.mjs','src/auth/index.ts','lib/oauth2.py','src/userAuth.ts','src/userauth.js','src/authn.go','src/authenticate.rb','src/authority.mjs',

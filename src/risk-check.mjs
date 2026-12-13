@@ -29,7 +29,8 @@ export const PROTECTED=[
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
  // #2179: src/store.mjs and src/db.mjs changed the stored form on the light path.
  wx('schema/migration/persistence','store (word)',w=>/^stor(?:e|es|ed|age)|stor(?:e|es|age)$/.test(w)),
- wx('schema/migration/persistence','db (word)',w=>/^dbs?$|db$|^dao$/.test(w)),
+ // db by its separators, not by pathWords: digits split a word there, and a hash name (db1e623d-1.md) is no database.
+ ...rx('schema/migration/persistence','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]d[bB]([^a-zA-Z0-9]|$)'),
  ...rx('public API/wire format','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
  wx('public API/wire format','api (word)',w=>/^apis?|apis?$/.test(w)),
  wx('dependencies/lockfiles','lock (word)',w=>w.includes('lock')&&!/[bcf]lock/.test(w)),
