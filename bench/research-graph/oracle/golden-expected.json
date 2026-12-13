@@ -1,0 +1,74 @@
+{
+  "about": "#2220 golden fixture（fixture.mjsのgoldenFixture）に対する期待値。問い合わせの定義（docs/evidence/2220-graphqlite-study/README.md）からfixtureの定義だけを見て手で書いた。CTE版・Cypher版・oracle.mjsの出力を写していない。記録・linkは名前で書き、run.mjsがfixtureのUUIDへ置き換える。値は {t, v} で型を明示する。",
+  "depth": 8,
+  "refDepth": 3,
+  "cases": {
+    "Q1": [
+      { "params": { "id": "C1" }, "expected": {
+        "evidence": [["E1", "supports", "S1a"], ["E1", "supports", "S1b"], ["E2", "supports", "S2"], ["E3", "contradicts", "X3"]],
+        "upstream": ["N1", "N2", "O1", "O2", "A1", "A2"],
+        "artifacts": ["A1", "A2"] } },
+      { "params": { "id": "C4" }, "expected": {
+        "evidence": [["E5", "supports", "S5"], ["E6", "supports", "S6"]],
+        "upstream": ["N3", "N4", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"],
+        "artifacts": [] } },
+      { "params": { "id": "C3" }, "expected": { "evidence": [], "upstream": [], "artifacts": [] } },
+      { "params": { "id": "E1" }, "expected": { "evidence": [], "upstream": [], "artifacts": [] } }
+    ],
+    "Q2": [
+      { "params": { "id": "DC1" }, "expected": {
+        "claims": ["C1", "C2"], "criteria": ["K1"], "evidence": ["E1", "E2", "E3", "E4"],
+        "upstream": ["N1", "N2", "O1", "O2", "A1", "A2"], "implementation": ["I1"] } },
+      { "params": { "id": "DC2" }, "expected": {
+        "claims": ["C3"], "criteria": [], "evidence": [], "upstream": [], "implementation": [] } }
+    ],
+    "Q3": [
+      { "params": { "id": "R1" }, "expected": { "runs": [["U2", "failed"], ["U3", "unknown"], ["U4", "excluded"], ["U7", "inconclusive"]] } },
+      { "params": { "id": "R2" }, "expected": { "runs": [["U9", "failed"]] } },
+      { "params": { "id": "R4" }, "expected": { "runs": [] } }
+    ],
+    "Q4": [
+      { "params": { "id": "R1" }, "expected": { "researches": ["R2", "R3", "R6", "R7"] } },
+      { "params": { "id": "R8" }, "expected": { "researches": ["R7", "R6", "R3"] } },
+      { "params": { "id": "R4" }, "expected": { "researches": [] } }
+    ],
+    "Q5": [
+      { "params": { "id": "A2" }, "expected": {
+        "derived": ["O2", "N1", "N2", "E1", "E2", "E3"], "evidence": ["E1", "E2", "E3"],
+        "claims": ["C1"], "decisions": ["DC1"], "implementation": ["I1"] } },
+      { "params": { "id": "A1" }, "expected": {
+        "derived": ["O1", "O2", "N1", "N2", "E1", "E2", "E3"], "evidence": ["E1", "E2", "E3"],
+        "claims": ["C1"], "decisions": ["DC1"], "implementation": ["I1"] } },
+      { "params": { "id": "E4" }, "expected": {
+        "derived": [], "evidence": ["E4"], "claims": ["C2"], "decisions": ["DC1"], "implementation": ["I1"] } },
+      { "params": { "id": "A4" }, "expected": {
+        "derived": ["D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "E7"], "evidence": ["E7"], "claims": [], "decisions": [], "implementation": [] } },
+      { "params": { "id": "N3" }, "expected": {
+        "derived": ["E5", "N3", "N4"], "evidence": ["E5"], "claims": ["C4"], "decisions": [], "implementation": [] } },
+      { "params": { "id": "A3" }, "expected": {
+        "derived": [], "evidence": [], "claims": [], "decisions": [], "implementation": [] } }
+    ],
+    "Q6": [
+      { "params": { "id": "U1" }, "expected": { "reproductions": [["RP1", "U8", "reproduced"], ["RP2", null, "not_reproducible"]] } },
+      { "params": { "id": "U2" }, "expected": { "reproductions": [["RP3", null, "unknown"]] } },
+      { "params": { "id": "U8" }, "expected": { "reproductions": [] } }
+    ],
+    "Q7": [
+      { "params": { "id": "X1" }, "expected": { "metrics": [
+        ["alice", "U1", "M1", { "t": "integer", "v": 3 }],
+        ["alice", "U1", "M2", { "t": "real", "v": 3 }],
+        ["bob", "U2", "M3", null],
+        ["ユーザー", "U4", "M6", { "t": "text", "v": "3" }],
+        ["é", "U5", "M4", { "t": "integer", "v": 0 }],
+        ["é", "U6", "M5", { "t": "real", "v": 2.5 }]
+      ] } },
+      { "params": { "id": "X2" }, "expected": { "metrics": [["alice", "U9", "M9", { "t": "integer", "v": 9 }]] } }
+    ],
+    "Q8": [
+      { "params": { "rid": "R1" }, "expected": {
+        "unsupported": ["C3"], "contested": ["C1"], "cycle": ["N3", "N4"], "no_artifact": ["E4", "E5", "E6"] } },
+      { "params": { "rid": "R2" }, "expected": {
+        "unsupported": ["C9"], "contested": [], "cycle": [], "no_artifact": [] } }
+    ]
+  }
+}
