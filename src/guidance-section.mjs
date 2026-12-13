@@ -1,6 +1,7 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
  * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model; the project's files
- * are never read. The edit-context hook also reads the edit tool's own input for the authorization section, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
+ * are never read. The edit-context hook also reads the edit tool's own input for the authorization section and for the
+ * stored-data, money and decision sections, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
  * of documents only (#2076: build, tests and Docker say nothing to a change of documents); tests, stored-data shapes
  * and UI/API/persistence boundaries add theirs. The
  * writing sections (#2076, of skills/work-coordination/SKILL.md) apply to documents and to the text of a commit or a PR
@@ -72,6 +73,42 @@ export function moneyWord(text){
 }
 /** Whether a path names a calculation of money (src/tax.mjs, app/services/payroll/overtime.rb, web/discount_rules.ts). The caller limits it to code. */
 export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)));
+/* #2179: whether a path or the text of an edit writes a decision, a match or a parse of input (判定・照合・解析を変えるとき):
+ * the changes the independent review kept finding counterexamples for, where a table of inputs and a property test
+ * before the change find most of them. Read like the words above (code lines only, long lines not read, fixed patterns
+ * that read each line once). It only selects guidance. In doubt it is not given (the reader pays for a section that does
+ * not apply): one use of a pattern alone, a call of a parser, a file of tests.
+ * A text is one when (a) it declares a function named for the work (DECIDE as a whole part of the name: parseLine,
+ * tokenize, classify_row, matchesRoute, validateEmail; a call, an import or a string of the name is not a declaration),
+ * (b) it uses a pattern to decide twice or more (PATTERN_USE: a regular expression literal or an upper-case constant
+ * with .test( or .exec(, .match(/…/), new RegExp(, and the same of Python, Go, Java, Rust and PHP; not .replace(/…/),
+ * .split(/…/), db.exec( or a lower-case name), or (c) it holds a set of words written out and looks a word up in a set
+ * (new Set(['a',…]) and .has(). */
+const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
+const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]{0,200}\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g;
+const PATTERN_USE=/\/[a-z]*\.(?:test|exec)\(|\.(?:match|matchAll|search)\(\s*\/|\b[A-Z][A-Z0-9_]*\.(?:test|exec)\(|\bnew RegExp\(|\bre\.(?:match|search|fullmatch|compile|findall|finditer)\(|\bregexp\.(?:MustCompile|Compile|MatchString)\(|\bPattern\.compile\(|\bRegex::new\(|\bpreg_match(?:_all)?\(/g;
+const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
+// What the header shows of a pattern use: `.test`, `TEST_PATH.test`, `new RegExp`, `re.match`.
+const useName=m=>m.replace(/^\/[a-z]*/,'').replace(/\(\s*\/?$/,'');
+/** What in the text writes a decision, a match or a parse (the declared function's name, the first pattern use of two,
+ * or `new Set`), or null. */
+export function decisionWord(text){
+ let uses=0,first=null,set=false,lookup=false;
+ for(const line of codeLines(text)){
+  for(const m of line.matchAll(DECLARED)){const id=m[1]??m[2];if(words(id).some(w=>DECIDE.has(w)))return id;}
+  const found=line.match(PATTERN_USE);
+  if(found){uses+=found.length;first??=useName(found[0]);}
+  set||=WORD_SET.test(line);lookup||=SET_LOOKUP.test(line);
+ }
+ return uses>=2?first:set&&lookup?'new Set':null;
+}
+// A file named for such code (src/parser.mjs, lib/lexer.py, app/validators/user.rb): nouns only, as a whole part of a
+// segment. Not the verbs (src/parse.mjs, src/match.ts: the text decides) nor words that hold them (matchmaking). Not
+// guard: of the last 60 merged changes of this repository, 5 touched a *-guard file without writing a decision in the
+// text, and 4 of those changed a message or a setting only; a guard that changes a decision is found by its text.
+const DECISION_NAME=new Set(['parser','parsers','lexer','lexers','tokenizer','tokenizers','matcher','matchers','validator','validators','classifier','classifiers']);
+/** Whether a path names code that decides, matches or parses. The caller limits it to code that is not a test. */
+export const decisionPathName=p=>segments(p).some(parts=>parts.some(w=>DECISION_NAME.has(w)));
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
@@ -139,6 +176,12 @@ const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEM
 export const isMigrationPath=p=>isCodePath(p)&&storedDataPathName(p);
 export const isMoneyPath=p=>isCodePath(p)&&moneyPathName(p);
 const bodyNames=(paths,ctx,word)=>typeof ctx?.body==='string'&&paths.some(isCodePath)&&!!word(ctx.body);
+// #2179: a decision, a match or a parse, by the path's name or by the edit's own text, like the two above. Tests do not
+// count here, by the path or by the text (a test is full of patterns, and an edit of tests only is not the change the
+// rules are for); the text of a write to code and tests in one command counts.
+const isDecisionCode=p=>isCodePath(p)&&!isTest(p);
+export const isDecisionPath=p=>isDecisionCode(p)&&decisionPathName(p);
+const decides=(paths,ctx)=>paths.some(isDecisionPath)||typeof ctx?.body==='string'&&paths.some(isDecisionCode)&&!!decisionWord(ctx.body);
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 // implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
@@ -168,6 +211,7 @@ export const SECTIONS=[
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
  {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
+ {id:'decision',heading:'判定・照合・解析を変えるとき',match:(paths,texts,unknown,ctx)=>decides(paths,ctx)},
  // worktree-verify comes with its own command (the paragraph is about its result).
  {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},

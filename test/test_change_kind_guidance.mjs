@@ -10,14 +10,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {KIND_LINE_MAX,GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,isMigrationPath,isMoneyPath,moneyWord,sectionText,sectionsFor,storedDataWord} from '../src/guidance-section.mjs';
+import {KIND_LINE_MAX,GUIDANCE_MAX_BYTES,SECTIONS,decisionWord,guidanceOf,isDecisionPath,isMigrationPath,isMoneyPath,moneyWord,sectionText,sectionsFor,storedDataWord} from '../src/guidance-section.mjs';
 import {editContext,preToolUse} from '../src/edit-context.mjs';
 import {commandBody} from '../src/bash-writes.mjs';
 import {PROTECTED} from '../src/risk-check.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const md=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
-const STORAGE='保存済みデータの形を変えるとき',MONEY='金額を計算するとき';
+const STORAGE='保存済みデータの形を変えるとき',MONEY='金額を計算するとき',DECISION='判定・照合・解析を変えるとき';
+const DECIDED=['precheck','decision','implementation'];
 const state=t=>{const dir=tempDir('asc-kind-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),probe:()=>({docker:false,workspace:false})};};
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
 let n=0;
@@ -76,7 +77,7 @@ test('paths: a migration or money name in a code path (tests too) gives its own 
  // A directory that held stored data before still gives both of its sections, and the new paragraph with them.
  assert.deepEqual(of('db/migrations/0002_rename.sql'),['precheck','storage','boundary','implementation']);
  // Neither: names that only look alike, generic names, a store that may hold no saved data, documents.
- for(const p of ['src/store.mjs','src/syntax.ts','src/taxonomy/tree.py','src/feedback.ts','src/quote.mjs','src/cart.mjs','src/rate-limit.ts','src/version.ts','src/total.go','src/parser.mjs','scripts/checkout.sh'])
+ for(const p of ['src/store.mjs','src/syntax.ts','src/taxonomy/tree.py','src/feedback.ts','src/quote.mjs','src/cart.mjs','src/rate-limit.ts','src/version.ts','src/total.go','src/reader.mjs','scripts/checkout.sh'])
   assert.deepEqual(of(p),BASE,p);
  for(const p of ['docs/migration-guide.md','docs/pricing.md','README.md'])assert.deepEqual(of(p),[],p);
  assert(!isMigrationPath('docs/migrate.md')&&!isMoneyPath('docs/tax.md')&&!isMoneyPath('config/tax.yaml'),'code only');
@@ -129,7 +130,7 @@ test('an edit gives the section by its path or by its own text, whole, once per 
  // Both in one edit.
  assert.deepEqual(ids(edit('src/a.mjs','if (d.schemaVersion < 2) d.tax = Math.floor(d.net * 0.1);'),opts),['precheck','storage','money','implementation']);
  // Neither: the same as before this change, byte for byte of the section list.
- for(const [file,text] of [['src/a.mjs','const a = 1;'],['src/parser.mjs','const syntax = taxonomy(feedback); const totalCount = Math.round(x * 2);'],['src/store.mjs','const note = {id, title, labels: [...labels]};'],
+ for(const [file,text] of [['src/a.mjs','const a = 1;'],['src/reader.mjs','const syntax = taxonomy(feedback); const totalCount = Math.round(x * 2);'],['src/store.mjs','const note = {id, title, labels: [...labels]};'],
   ['src/api-client.ts','await payments.capture(invoiceId)'],['src/release.mjs','const version = pkg.version; const schema = z.object({});'],['src/a.mjs','// migrate and tax are only in this comment']])
   assert.deepEqual(ids(edit(file,text),opts),BASE,`${file}: ${text}`);
  // A document that names them gets no code section.
@@ -196,7 +197,11 @@ test('a Bash command: a path is told by its position, in any spelling, and is no
  for(const [name,make] of Object.entries(spellings)){
   assert.deepEqual(ids(make('const a = 1;'),opts),BASE,`miss: ${name}`);
   assert.deepEqual(ids(make('const tax = 1; migrate(d);'),opts),BOTH,`hit: ${name}`);
+  // The decision section (#2179) by the same rule: the text decides in every spelling, a directory's name never.
+  assert.deepEqual(ids(make('function parseLine(s){return s;}'),opts),DECIDED,`decision: ${name}`);
  }
+ assert.deepEqual(ids(at(`cd .worktrees/20260101_000000-9-parser-guard && ${here('src/a.mjs','const a = 1;')}`),opts),BASE);
+ assert.deepEqual(ids(at(`mkdir -p parser && ${here('src/a.mjs','const a = 1;')}\ncat lexer/notes.txt`),opts),BASE);
  // sed and perl: the files are paths, the script is what is written (an address is not an absolute path).
  assert.deepEqual(ids(at(`sed -i '' 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
  assert.deepEqual(ids(at(`perl -pi -e 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
@@ -307,6 +312,154 @@ test('fail-open and limits: a text that cannot be read or is over the cap leaves
   assert.equal(h.permissionDecision,undefined,tool_name);
   assert(h.additionalContext.includes(`#${STORAGE}`)&&h.additionalContext.includes(`#${MONEY}`),tool_name);
  }
+});
+
+/* #2179: the rules for a change of a decision, a match or a parse (判定・照合・解析を変えるとき) come once per session with
+ * the first edit of code (not a test, not a document) whose path names such code or whose own text writes it. The table
+ * below is the specification of that choice: what gives it, what does not, by the path alone, by the text alone, and
+ * the same thing written another way. Where it was in doubt the cheaper side was taken (not given): one pattern test
+ * alone, a call of a parser, a test file. */
+// [text, the word named] — given: a declared function named for the work, two or more uses of a pattern, a list of words with its lookup.
+const DECISION_HITS=[
+ ['export function parseVerdictLine(line){','parseVerdictLine'],['def tokenize(source):','tokenize'],['func (l *Scanner) Lex() Token {','Lex'],['fn classify_row(r: &Row) -> Kind {','classify_row'],
+ ['const normalizePath = p => p.trim();','normalizePath'],['const matchesRoute = (a, b) => a === b;','matchesRoute'],['let validateEmail = function (v) {','validateEmail'],['async function parseBody(req){','parseBody'],
+ ['if (/^a/.test(x) && /b$/i.test(y)) return;','.test'],['const isTest=p=>TEST_PATH.test(p)||TEST_NAME.test(p);','TEST_PATH.test'],
+ ['const re = new RegExp(src);\nreturn OTHER.exec(s);','new RegExp'],['m = re.match(p, s)\nif re.search(q, s):','re.match'],['if (a.match(/x/) || b.match(/y/)) return;','.match'],
+ ['const KEYWORDS = new Set(["if","else"]);\nreturn KEYWORDS.has(w);','new Set'],['var re = regexp.MustCompile(`^a`)\nvar other = regexp.MustCompile(`b$`)','regexp.MustCompile'],
+];
+// Not given (decided, pinned): ordinary edits, and one sign alone.
+const DECISION_MISSES=[
+ "const s2 = s.replace('a','b');","const s2 = s.replace(/a/g,'b');",'const parts = name.split(/\\s+/);','const data = JSON.parse(text);','const n = parseInt(v, 10);','const m = str.match(x);',
+ 'if (/^\\d+$/.test(id)) return;','const re = new RegExp(src);','db.exec("select 1");','child.exec(cmd);','const seen = new Set();\nif (seen.has(id)) return;','const tags = new Set(["a","b"]);',
+ 'const label = "parse error";','const title = t("validate.title");','timeout: 3000,','// function parseLine(s) {','/* validate */ const a = 1;','const ast = parser.parse(input);','const result = normalize(input);',
+ 'export const matchCount = 3;','const parsed = useMemo(() => x, []);','function render(items){ return items.map(format); }','const message = `no match for ${name}`;','import {parse} from "./parse.js";',
+];
+
+test('a decision: a declared function named for it, two or more pattern uses, or a word list with its lookup hit; ordinary edits and one sign alone do not',()=>{
+ for(const [text,word] of DECISION_HITS)assert.equal(decisionWord(text),word,text);
+ for(const text of DECISION_MISSES)assert.equal(decisionWord(text),null,text);
+ assert.equal(decisionWord('x'.repeat(KIND_LINE_MAX)+' function parseLine(){}'),null,'a line over the cap is not read');
+ // rewrite: one decision written in other ways gives the same answer (given, or not given).
+ for(const two of ['/x/.test(a)||/y/.test(b)','X.test(a)||Y.test(b)',"new RegExp('x').test(a)||new RegExp('y').test(b)",'a.match(/x/)||b.match(/y/)','/x/.exec(a)??/y/.exec(b)','X.test(a)||\n Y.test(b)'])assert(decisionWord(two),two);
+ for(const one of ['/x/.test(a)','X.test(a)',"new RegExp('x').test(a)",'a.match(/x/)','/x/.exec(a)'])assert.equal(decisionWord(one),null,one);
+ for(const decl of ['function parseX(s){}','export function parseX(s){}','async function parseX(s){}','function* parseX(s){}','const parseX = s => s;','const parseX = (s) => s;','const parseX = async (s) => s;','const parseX = function (s) {};','def parseX(s):','func parseX(s string) int {'])
+  assert.equal(decisionWord(decl),'parseX',decl);
+ // The same name called, read or in a string is not a declaration.
+ for(const use of ['parseX(s)','return parseX(s);','const v = parseX(s);','items.map(parseX)','const name = "parseX";','export {parseX};'])assert.equal(decisionWord(use),null,use);
+ const t0=Date.now();
+ for(const text of ['function ('.repeat(6000),('const a = ('.repeat(360)+'\n').repeat(16),('A'.repeat(3999)+'\n').repeat(16),'/a.test('.repeat(8000),('new Set(['.repeat(440)+'\n').repeat(16),'a.match( '.repeat(7000)])decisionWord(text);
+ assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+});
+
+test('a decision by the path: code named parser, lexer, tokenizer, matcher, validator or classifier; not guard, tests, documents, other names or the worktree name',()=>{
+ const of=p=>sectionsFor([p]).filter(s=>!s.writing).map(s=>s.id);
+ for(const p of ['src/parser.mjs','lib/lexer.py','internal/tokenizer/scan.go','src/url-matcher.ts','src/SpamClassifier.java','lib/input_validator.py','src/parsers/csv.ts'])
+  assert.deepEqual(of(p),DECIDED,p);
+ // With the sections the path had before.
+ assert.deepEqual(of('app/validators/user.rb'),DECIDED);
+ assert.deepEqual(of('web/components/FormValidator.tsx'),['precheck','boundary','decision','implementation']);
+ // Not given: verbs and other words (the text decides), guard (measured: mostly not a change of a decision), words
+ // inside other words, tests, documents, config.
+ for(const p of ['src/a.mjs','src/parse.mjs','src/match.ts','src/delete-guard.mjs','src/guards/session.ts','src/guardian.ts','src/sparse.ts','src/matchmaking/queue.ts','src/classification.py','src/format.mjs','src/safeguards.ts'])assert.deepEqual(of(p),BASE,p);
+ for(const p of ['test/parser.test.mjs','src/parser.test.ts','tests/test_lexer.py','spec/validators/user_spec.rb'])assert(!of(p).includes('decision'),p);
+ for(const p of ['docs/parser.md','README.md','config/validator.yaml'])assert(!of(p).includes('decision'),p);
+ assert(!isDecisionPath('.worktrees/20260101_000000-9-parser-guard/src/a.mjs')&&isDecisionPath('.worktrees/x-1-a/src/parser.mjs'));
+ // start --path names the section (a Host without the hook reads it there).
+ assert(startGuidance(['src/parser.mjs']).sections.includes(DECISION));
+ assert(!startGuidance(['src/a.mjs']).sections.includes(DECISION)&&!startGuidance(['test/parser.test.mjs']).sections.includes(DECISION));
+});
+
+test('an edit gives the decision section by its path or by its own text, whole, once per session; not for a test, a document or an ordinary edit',t=>{
+ const opts=state(t);
+ const whole=sectionText(md,DECISION);
+ // By the path alone (a text that writes nothing of it).
+ const p=editContext(edit('src/parser.mjs','const a = 1;'),opts);
+ assert.deepEqual(p.sections,DECIDED);
+ assert(ctx(p.output).additionalContext.includes(`【skills/asc/references/implementation.md#${DECISION}】\n${whole}`),'the whole section');
+ assert.equal(ctx(p.output).permissionDecision,undefined);
+ // By the text alone, in a path that names nothing.
+ for(const [text] of DECISION_HITS)assert.deepEqual(ids(edit('src/a.mjs',text),opts),DECIDED,text);
+ for(const text of DECISION_MISSES)assert.deepEqual(ids(edit('src/a.mjs',text),opts),BASE,text);
+ // The header of a section chosen by the text names the word and says it arrives after the edit.
+ const s={sid:'dec'};
+ assert.deepEqual(ids(edit('src/a.mjs','const a = 1;',s),opts),BASE);
+ const late=ctx(editContext(edit('src/a.mjs','export function parseLine(s){return s;}',s),opts).output).additionalContext;
+ assert(late.startsWith(`ASCの案内（skills/asc/references/implementation.md#${DECISION}。書き込む内容に`)&&late.includes('`parseLine`')&&late.includes('この案内はその編集の後に届く')&&late.includes('1回だけ示す'),late.slice(0,200));
+ assert(late.endsWith(whole));
+ // Once: neither the text nor the path again; a subagent gets its own.
+ assert.equal(editContext(edit('src/b.mjs','function tokenize(s){}',s),opts).output,'');
+ assert.equal(editContext(edit('src/parser.mjs','const a = 1;',s),opts).output,'');
+ assert.deepEqual(ids({...edit('src/b.mjs','function tokenize(s){}',s),agent_id:'sub'},opts),DECIDED);
+ // start --path gives it at the start; the edits after it do not repeat it.
+ assert.deepEqual(editContext(bash('node .agent-skill-chain/bin/asc.mjs start /w --path src/parser.mjs','dst'),opts).sections,DECIDED);
+ assert.equal(editContext(edit('src/parser.mjs','function parseLine(s){}',{sid:'dst'}),opts).output,'');
+ // The text being replaced counts (old_string), as for the other sections: a changed pattern is two uses.
+ assert(ids(edit('src/a.mjs','if (/^b/.test(x)) return;',{old_string:'if (/^a/.test(x)) return;'}),opts).includes('decision'));
+ // A test only, a document, an ASC or Host file: never, whatever is written.
+ assert.deepEqual(ids(edit('test/a.test.mjs','function parseLine(s){} X.test(a)||Y.test(b)'),opts),['precheck','test','implementation']);
+ assert.deepEqual(ids(edit('test/parser.test.mjs','const a = 1;'),opts),['precheck','test','implementation']);
+ assert.deepEqual(ids(edit('docs/notes.md','function parseLine(s){}'),opts).filter(id=>!id.startsWith('writing')),[]);
+ assert.equal(editContext(edit('.claude/hooks/parser.mjs','function parseLine(s){}'),opts).output,'');
+ // With another section of the same edit.
+ assert.deepEqual(ids(edit('src/a.mjs','function parseTax(s){ return Math.floor(s * TAX_RATE); }'),opts),['precheck','money','decision','implementation']);
+ // A test written with the code in one Bash command: the code counts.
+ assert(ids(bash("cat > src/a.mjs <<'E'\nexport function parseLine(s){return s;}\nE\ncat > test/a.test.mjs <<'E'\nimport {parseLine} from '../src/a.mjs';\nE"),opts).includes('decision'));
+});
+
+// The property: what is written decides, not the tool or the spelling of the command that writes it.
+test('the same text written by Edit, Write, MultiEdit or Bash (here-document, echo, printf and tee, sh -c) gives the same sections',t=>{
+ const opts=state(t);
+ const writers={
+  Edit:b=>edit('src/a.mjs',b),
+  Write:b=>({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:b}}),
+  MultiEdit:b=>({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/a.mjs',edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:b}]}}),
+  'here-document':b=>bash(`cat > src/a.mjs <<'E'\n${b}\nE`),
+  'here-document, appended, absolute':b=>bash(`cat >> /w/src/a.mjs <<'E'\n${b}\nE`),
+  echo:b=>bash(`echo '${b}' >> src/a.mjs`),
+  'printf and tee after cd':b=>bash(`cd /w/src && printf '%s\\n' '${b}' | tee a.mjs`),
+  'sh -c':b=>bash(`bash -c 'cat > src/a.mjs <<E\n${b}\nE'`),
+ };
+ // Texts without single quotes, $ or backticks, so that each writer holds them unchanged.
+ const given=['export function parseLine(s){return s;}','if(RE.test(a)||OTHER_RE.test(b))return;','const WORDS = new Set(["if","else"]); const ok = w => WORDS.has(w);','const fee = Math.ceil(weight * perKg); function classify(x){return x;}'];
+ const not=['const a = 1;','if(RE.test(a))return;','const v = parseLine(s);','const out = JSON.parse(text);','const s2 = s.replace(/a/g,1);'];
+ for(const body of [...given,...not]){
+  const want=ids(writers.Edit(body),opts);
+  assert.equal(want.includes('decision'),given.includes(body),body);
+  for(const [name,make] of Object.entries(writers))assert.deepEqual(ids(make(body),opts),want,`${name}: ${body}`);
+ }
+});
+
+test('the decision section is guidance only and fail-open: an unreadable or oversized text leaves the path to decide; the hook never denies or asks',t=>{
+ const opts=state(t);
+ const bad={get old_string(){throw new Error('boom');}};
+ const unread=input=>({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{...input,edits:[bad]}});
+ assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','implementation','impl-logs']);
+ assert.deepEqual(ids(unread({file_path:'/w/src/parser.mjs'}),opts),['precheck','decision','implementation','impl-logs'],'the path still decides');
+ const big=`${'x'.repeat(65536)}\nfunction parseLine(s){}`;
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','implementation','impl-logs'],'over the cap: not read');
+ assert.deepEqual(sectionsFor([],[],true,{docker:false,workspace:false,text:'',body:'function parseLine(s){}'}).map(s=>s.id),BASE,'an unknown path');
+ assert.deepEqual(sectionsFor(['README.md'],[],false,{body:'function parseLine(s){}'}).filter(s=>!s.writing).map(s=>s.id),[],'a document');
+ for(const tool_name of ['Edit','Write','MultiEdit']){
+  const h=ctx(preToolUse({session_id:`d-${tool_name}`,cwd:'/w',tool_name,tool_input:{file_path:'/w/src/a.mjs',old_string:'a',new_string:'function parseLine(s){}',content:'function parseLine(s){}',edits:[{old_string:'a',new_string:'function parseLine(s){}'}]}},opts));
+  assert.equal(h.permissionDecision,undefined,tool_name);
+  assert(h.additionalContext.includes(`#${DECISION}`),tool_name);
+ }
+ // A missing section in the packaged reference gives no such section and nothing else changes (guidanceOf null).
+ const dir=tempDir('asc-kind-pkg-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(dir,'skills/asc/references'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'skills/asc/references/implementation.md'),md.replace(`## ${DECISION}`,'## 別の見出し'));
+ assert.deepEqual(ids(edit('src/a.mjs','function parseLine(s){}'),{...opts,packageRoot:dir}),BASE);
+});
+
+test('the decision section is short and general, and the entry does not grow',()=>{
+ const g=guidanceOf(SECTIONS.find(s=>s.id==='decision'));
+ assert(g);
+ assert(Buffer.byteLength(g.text)<=1300&&Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(g.text)} B`);
+ for(const want of ['成立する入力','成立しない入力','判断できない入力','別の書き方','変更前から守っている結果','性質','再利用','反対側','設計','弱めて'])assert(g.text.includes(want),want);
+ // General rules: no file name, identifier, tool or task word.
+ for(const w of [/\.mjs|\.js|src\//,/[A-Za-z_]{3,}\(/,/guard|hook|risk-check|bench|rescore|verdict|light|worktree|glob|sed\b/i,/Reviewer|Medium|High|Low/])assert(!w.test(g.text),`${w}`);
+ const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
+ assert(!skill.includes(DECISION));
 });
 
 test('the rules are short, general, and add nothing to the entry: sizes, no words of one task, SKILL.md unchanged in size',()=>{
