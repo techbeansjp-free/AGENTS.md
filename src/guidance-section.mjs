@@ -1,6 +1,7 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
  * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model; the project's files
- * are never read. The edit-context hook also reads the edit tool's own input for the authorization section, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
+ * are never read. The edit-context hook also reads the edit tool's own input for the authorization section and for the
+ * stored-data, money and decision sections, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
  * of documents only (#2076: build, tests and Docker say nothing to a change of documents); tests, stored-data shapes
  * and UI/API/persistence boundaries add theirs. The
  * writing sections (#2076, of skills/work-coordination/SKILL.md) apply to documents and to the text of a commit or a PR
@@ -72,6 +73,89 @@ export function moneyWord(text){
 }
 /** Whether a path names a calculation of money (src/tax.mjs, app/services/payroll/overtime.rb, web/discount_rules.ts). The caller limits it to code. */
 export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)));
+/* #2179: whether a path or the text of an edit writes a decision, a match or a parse of input (判定・照合・解析を変えるとき):
+ * the changes the independent review kept finding counterexamples for, where a table of inputs and a property test
+ * before the change find most of them. Read like the words above (code lines only, long lines not read, fixed patterns
+ * that read each line once). It only selects guidance. In doubt it is not given (the reader pays for a section that does
+ * not apply): one use of a pattern alone, a call of a parser, a file of tests.
+ * A text is one when (a) it declares a function named for the work (DECIDE as a whole part of the name: parseLine,
+ * tokenize, classify_row, matchesRoute, validateEmail; a call, an import, a string or a comment of the name is not a
+ * declaration), (b) it writes two or more different patterns that decide (PATTERN_USE: a regular expression literal or
+ * an upper-case constant with .test( or .exec(, .match(/…/), new RegExp(, and the same of Python, Go, Java, Rust and PHP;
+ * not .replace(/…/), .split(/…/), db.exec(, an upper-case handle's .exec('sql') or a lower-case name), or (c) it holds a
+ * set of words written out and looks a word up in a set (new Set(['a',…]) and .has().
+ * Review M1 on #2179: (b) counts the patterns written, not the lines or the places that use them. An Edit gives the
+ * replaced and the new text, so whatever is counted per line or per use counts twice when a line is rewritten: a changed
+ * message beside one pattern was two uses by Edit and one by Write. Counted as the pattern itself (the literal, or the
+ * constant, with its method; a call with its first argument), the unchanged pattern of a rewritten line is one pattern
+ * in any tool: tools that carry the same lines of the same final file (Edit, MultiEdit, Write, Bash) give the same
+ * answer. One pattern used in two places (/^a/.test(x) twice, RE.test(a)||RE.test(b)) is therefore one, and not given
+ * (the cheaper side; counted per place, the unchanged pattern of a rewritten line would again be two by Edit).
+ * Two things still depend on the tool, and both are what the tool's input holds, never the file (it is not read):
+ * (1) an Edit or MultiEdit whose replaced text holds a pattern or a declaration that the new text does not (a pattern
+ * changed or removed, a function renamed) counts it — /^a/ made /^b/ is two patterns and given, while a Write of the
+ * result shows one and is not given, as every single pattern: only the tool that carries the replaced text can show
+ * that a pattern changed; (2) a pattern on a line the Edit does not carry is not seen.
+ * Not taken: reading only the new text (an Edit of one pattern's own change would never be given), and dropping
+ * repeated lines after removing their strings (`return 1` to `return 2` beside a pattern still differs).
+ * Known and left as they fall (a line is not parsed): pattern uses written in a string or after a comment mark count;
+ * a line of a string that runs over lines is read as code. */
+const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
+// Review L1: match and matches are also nouns (startMatch, create_match, JoinMatch, listMatches: a game, a result). They
+// count where they stand as the verb: first in the name (matchRoute, matchesRoute, Match) or after an auxiliary
+// (isMatch, does_match). The other words are verbs or name the code itself wherever they stand (tryParse, createParser).
+// Not told apart by the position, and left as they fall: a noun first (matchCount: given), a subject before the verb
+// (pathMatches: not given, as getMatches).
+const VERB_FIRST=new Set(['match','matches']),AUXILIARY=new Set(['is','does','can','should','try']);
+const namesDecision=id=>{const parts=words(id);return parts.some((w,i)=>DECIDE.has(w)&&(!VERB_FIRST.has(w)||i===0||AUXILIARY.has(parts[i-1])));};
+// The name may follow a receiver (Go `func (r *T) Name`, Ruby `def self.name`, Kotlin `fun String.name`).
+const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?(?:[A-Za-z_$][\w$]{0,80}\.)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|(?:<[^>]{0,80}>\s*)?\([^)]{0,200}\)\s*(?::[^=]{0,80})?=>|[A-Za-z_$][\w$]*\s*=>)/g;
+// Review L1: a declaration is not read inside a string closed on its line, nor after a comment mark on its line
+// (`const help = "use function parseArgs first";`, `x = 1 // function parseArgs`, `x = 1  # def parse_row`). For the
+// declarations only: a pattern is written inside strings and slashes (new RegExp('x'), /["']/, /\/\//).
+const QUOTED=/(?<!\\)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/g,TRAILING_COMMENT=/\/\/.*$|(?:^|\s)#\s.*$/;
+const withoutText=line=>line.replace(QUOTED,'""').replace(TRAILING_COMMENT,'');
+// Each match is one pattern as written: `/^a/i.test(`, `.match(/^a/`, `RE.test(`, `new RegExp("^a"`, `re.match(r"^a"`,
+// `regexp.MustCompile(\`^a\``. Never more of the line than the pattern (the value it is applied to and the words around
+// it are not part of it; a call's argument that is not a string is read to the first , or )). A handle's .exec( of a
+// string written out is a statement run, not a pattern (DB.exec("delete from t")).
+// The body of a literal: a character class whole (a / in it does not end the literal: /^a[^/]+$/), an escaped
+// character, or any other character but /. The first argument of a call: strings whole and what joins them
+// (new RegExp("^(" + a + ")$", "g") is `new RegExp("^(" + a + ")$"`), to the first , or ) outside a string.
+// Each character is read one way only (a [ is a class when one closes within 100 characters, else itself), so a line
+// that never ends its literal is given up in one pass; a literal does not begin at an escaped / (nor a string at an
+// escaped quote, QUOTED), so a line of them is not read again from each.
+const CLASS=String.raw`\[(?:[^\]\\]|\\.){0,100}\]`,BODY=String.raw`(?:${CLASS}|\[(?!(?:[^\]\\]|\\.){0,100}\])|[^\/\\\[]|\\.)`,STRING=String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|${'`[^`]*`'}`;
+const PATTERN_USE=new RegExp([
+ String.raw`(?<!\\)\/${BODY}+\/[a-z]*\.(?:test|exec)\(`,
+ String.raw`\.(?:match\??|matchAll|search)\(\s*\/(?:${BODY}*\/[a-z]*)?`,
+ String.raw`\b[A-Z][A-Z0-9_]*\.(?:test\(|exec\((?!\s*['"${'`'}]))`,
+ String.raw`\b(?:new RegExp|re\.(?:match|search|fullmatch|compile|findall|finditer)|regexp\.(?:MustCompile|Compile|MatchString)|Pattern\.compile|Regex::new|preg_match(?:_all)?)\((?:${STRING}|[^,)'"${'`'}])*`,
+].join('|'),'g');
+// One pattern as the count holds it: as written (a space inside a literal or a string is part of the pattern), without
+// the spaces after the opening ( and at the end.
+const patternKey=m=>m.startsWith('/')?m:m.replace(/\(\s+/,'(').trimEnd();
+const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
+// What the header shows of a pattern use: `.test`, `.match`, `TEST_PATH.test`, `new RegExp`, `re.match`.
+const useName=m=>/^[/.]/.test(m)?(m.startsWith('/')?m.slice(m.lastIndexOf('.'),-1):m.slice(0,m.indexOf('('))):m.slice(0,m.indexOf('('));
+/** What in the text writes a decision, a match or a parse (the declared function's name, the first of two different
+ * patterns, or `new Set`), or null. */
+export function decisionWord(text){
+ const patterns=new Set();let first=null,set=false,lookup=false;
+ for(const line of codeLines(text)){
+  for(const m of withoutText(line).matchAll(DECLARED)){const id=m[1]??m[2];if(namesDecision(id))return id;}
+  for(const [m] of line.matchAll(PATTERN_USE)){patterns.add(patternKey(m));first??=useName(m);}
+  set||=WORD_SET.test(line);lookup||=SET_LOOKUP.test(line);
+ }
+ return patterns.size>=2?first:set&&lookup?'new Set':null;
+}
+// A file named for such code (src/parser.mjs, lib/lexer.py, app/validators/user.rb): nouns only, as a whole part of a
+// segment. Not the verbs (src/parse.mjs, src/match.ts: the text decides) nor words that hold them (matchmaking). Not
+// guard: of the last 60 merged changes of this repository, 5 touched a *-guard file without writing a decision in the
+// text, and 4 of those changed a message or a setting only; a guard that changes a decision is found by its text.
+const DECISION_NAME=new Set(['parser','parsers','lexer','lexers','tokenizer','tokenizers','matcher','matchers','validator','validators','classifier','classifiers']);
+/** Whether a path names code that decides, matches or parses. The caller limits it to code that is not a test. */
+export const decisionPathName=p=>segments(p).some(parts=>parts.some(w=>DECISION_NAME.has(w)));
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
@@ -139,6 +223,12 @@ const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEM
 export const isMigrationPath=p=>isCodePath(p)&&storedDataPathName(p);
 export const isMoneyPath=p=>isCodePath(p)&&moneyPathName(p);
 const bodyNames=(paths,ctx,word)=>typeof ctx?.body==='string'&&paths.some(isCodePath)&&!!word(ctx.body);
+// #2179: a decision, a match or a parse, by the path's name or by the edit's own text, like the two above. Tests do not
+// count here, by the path or by the text (a test is full of patterns, and an edit of tests only is not the change the
+// rules are for); the text of a write to code and tests in one command counts.
+const isDecisionCode=p=>isCodePath(p)&&!isTest(p);
+export const isDecisionPath=p=>isDecisionCode(p)&&decisionPathName(p);
+const decides=(paths,ctx)=>paths.some(isDecisionPath)||typeof ctx?.body==='string'&&paths.some(isDecisionCode)&&!!decisionWord(ctx.body);
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 // implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
@@ -168,6 +258,7 @@ export const SECTIONS=[
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
  {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
+ {id:'decision',heading:'判定・照合・解析を変えるとき',match:(paths,texts,unknown,ctx)=>decides(paths,ctx)},
  // worktree-verify comes with its own command (the paragraph is about its result).
  {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},
