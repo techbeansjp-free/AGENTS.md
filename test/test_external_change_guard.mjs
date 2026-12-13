@@ -213,8 +213,9 @@ test('#2253: read the command of npm exec and pnpm dlx, and the verb, after opti
 // The decision of each command in a child process that is killed after limitMs: [decision or null, ms] per command.
 function decideTimed(commands,limitMs){
  const src=new URL('../src/external-change-guard.mjs',import.meta.url).href;
- const code=`import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of ${JSON.stringify(commands)}){const t=Date.now();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});out.push([r?.decision??null,Date.now()-t]);}console.log(JSON.stringify(out));`;
- const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:limitMs});
+ // The commands go through stdin: one argument is limited to 128 KiB on Linux (E2BIG), whatever the total.
+ const code=`import {readFileSync} from 'node:fs';import {externalChangeDecision as d} from ${JSON.stringify(src)};const out=[];for(const c of JSON.parse(readFileSync(0,'utf8'))){const t=Date.now();const r=d({tool_name:'Bash',tool_input:{command:c},cwd:'/r/repo'},{env:{}});out.push([r?.decision??null,Date.now()-t]);}console.log(JSON.stringify(out));`;
+ const r=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:limitMs,input:JSON.stringify(commands)});
  assert.equal(r.error,undefined,`not decided within ${limitMs}ms`);
  assert.equal(r.status,0,r.stderr);
  return JSON.parse(r.stdout);
@@ -273,9 +274,10 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
   Array(40).fill(near).join('; ')+'; echo push'];
  // One child process per command: all of them in one argument list would pass the system's limit.
  for(const c of cases){
-  const [[d,ms]]=decideTimed([c],8000);
+  // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
+  const [[d,ms]]=decideTimed([c],10000);
   assert.equal(d,'ask',c.slice(0,40));
-  assert.ok(ms<2000,`${ms}ms: ${c.slice(0,40)}`);
+  assert.ok(ms<5000,`${ms}ms: ${c.slice(0,40)}`);
  }
 });
 
