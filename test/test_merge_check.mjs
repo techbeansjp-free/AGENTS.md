@@ -926,12 +926,20 @@ test('a plan-limited rulesets API counts as no required check: local evidence is
 });
 
 test('a plan-limited rulesets API still requires what the branch summary shows, and other failures stay unreadable',t=>{
- const {w,check,baseSha}=localFixture(t);
+ const {w,check,baseSha,head}=localFixture(t);
  w.rulesError=PLAN_403;
  // Classic protection readable in the branch summary: its required checks still count.
  w.branch={protected:true,commit:{sha:baseSha},protection:{enabled:true,required_status_checks:{contexts:['ci'],checks:[]}}};
  assert.equal(checksItem(check()).status,'fail');
  w.statuses=[{context:'ci',state:'success'}];assert.equal(checksItem(check({localCheck:null})).status,'pass');
+ // A strict classic setting stays required under the plan limit, even when mergeStateStatus does not say BEHIND;
+ // without one, mergeStateStatus decides.
+ w.compare[`main...${head}`]='diverged';w.pr.mergeStateStatus='CLEAN';
+ w.classicStrict=true;assert.equal(status(check({localCheck:null}),'upToDate'),'fail');
+ w.classicStrict=false;assert.equal(status(check({localCheck:null}),'upToDate'),'info');
+ // A strict setting read as false does not decide either: BEHIND still fails.
+ w.pr.mergeStateStatus='BEHIND';assert.equal(status(check({localCheck:null}),'upToDate'),'fail');w.pr.mergeStateStatus='CLEAN';
+ delete w.classicStrict;w.compare[`main...${head}`]='ahead';
  w.statuses=[];
  w.branch={protected:true,commit:{sha:baseSha}};assert.equal(checksItem(check()).status,'unreadable');
  w.branch={protected:false,commit:{sha:baseSha}};
