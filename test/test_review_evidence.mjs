@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,questionIds,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
@@ -33,6 +33,10 @@ test('parseVerdict reads question=<n> when present and the old form unchanged',(
  assert.deepEqual(parseVerdict('x\nASC-REVIEW high=1 medium=0 low=2\n'),{high:1,medium:0,low:2});
  for(const text of ['ASC-REVIEW high=0 medium=0 low=0 question=','ASC-REVIEW high=0 medium=0 low=0 question=1 more','ASC-REVIEW high=0 medium=0 question=1 low=0','ASC-REVIEW high=0 medium=0 low=0 questions=1','ASC-REVIEW high=0 medium=0 low=0  question=1'])assert.equal(parseVerdict(text),null,text);
  const record={};completeReviewRecord(record,'x\nASC-REVIEW high=0 medium=1 low=0 question=2\n');assert.deepEqual(record.verdict,{high:0,medium:1,low:0,question:2});
+ // The record names the open questions by id (the round keeps re-checks apart); without questions it has no such field.
+ assert.deepEqual(record.questions.ids,['r0-Q1','r0-Q2']);assert.match(record.questions.open,/asc-question <id> 未確認 探した場所: /);
+ const recheck={round:1};completeReviewRecord(recheck,'x\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.deepEqual(recheck.questions.ids,['r1-Q1']);
+ for(const line of ['ASC-REVIEW high=0 medium=1 low=0 question=0','ASC-REVIEW high=0 medium=1 low=0']){const none={questions:{}};completeReviewRecord(none,`x\n${line}\n`);assert.equal('questions' in none,false,line);}
 });
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};
@@ -43,6 +47,8 @@ test('a null verdict is marked in the record and warned about',()=>{
 test('the request sections: the same kind is asked only first, and a re-check fences the previous findings as data',()=>{
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
+ // #2179 (independent check M2): a place of the same kind joins the finding only with a shown reach; else it is a Question.
+ assert(verdictSection('initial').includes('so that one remediation fixes all of them. A place of the same kind you cannot show reached is a Question, not part of the finding.'));
  // #2179 (decision 7673143164, C3): the verdict line counts the questions too.
  for(const kind of ['initial','remediation'])assert(verdictSection(kind).endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),kind);
  // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
@@ -56,13 +62,16 @@ test('the request sections: the same kind is asked only first, and a re-check fe
    'An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test).','Questions are not fixed.',
    'Always at least Medium: authorization (over-permission whatever its label; never a Question),',
    'a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code\'s own file edited by hand), destruction or data loss.',
-   'List questions under ## ASC questions, before ## ASC findings.','counting the findings you report by severity and the questions (0 when none)',
+   'List questions under ## ASC questions, before ## ASC findings, each starting with its id (Q1, Q2, ...).','counting the findings you report by severity and the questions (0 when none)',
    'or a missing test of a changed requirement.'])assert(text.includes(part),`${kind}: ${part}`);
   for(const old of ['user-authored files','record only; so is','plausible input'])assert(!text.includes(old),`${kind}: ${old}`);
  }
  assert(verdictSection('initial').includes('one object per High, Medium or Low finding')&&!verdictSection('initial').includes('one object per finding the verdict line counts'));
  assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
  assert(!verdictSection('remediation').includes('asc-findings'));
+ // #2179 C3 item 3: a re-check counts only new questions (each review's ids start at Q1; merge-check sums the reviews).
+ assert(verdictSection('remediation').includes('Do not repeat a previous question; list and count only new ones.')&&!verdictSection('initial').includes('previous question'));
+ assert.deepEqual(questionIds(0,2),['r0-Q1','r0-Q2']);assert.deepEqual(questionIds(1,1),['r1-Q1']);assert.deepEqual(questionIds(0,1,2),['r0.2-Q1']);assert.deepEqual(questionIds(2,0),[]);
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
  assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
@@ -89,7 +98,7 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
- // #2179 C3: questions are counted and recorded only. A first review with a question line continues as before; a re-check
+ // #2179 C3: questions start no re-check and end no loop (merge-check matches them with the PR's records). A first review with a question line continues as before; a re-check
  // with questions but no High or Medium ends the loop like one without them; an old record (no question key) still reads.
  const asked='M1\nQ1\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
  assert.equal(previousReviews([write('asked',status(asked),asked)]).round,1);

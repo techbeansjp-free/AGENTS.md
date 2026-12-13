@@ -260,7 +260,95 @@ function checkEvidence(gh,repo,head,base,entries){
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,paths:chain.paths};
+}
+
+/**
+ * #2179 C3 items 3 and 4: the questions of the reviews (inputs whose reach the Reviewer could not show) against their
+ * records. The parent writes one line per question in the PR body; the decision owner answers an unconfirmed one in a
+ * PR comment. Both are read at a line start outside fenced code, like the revocation line.
+ */
+export const QUESTION_LINE='asc-question',QUESTION_DECISION_LINE='asc-question-decision';
+const DISPOSITIONS=['対象内','未確認'],DECISIONS=['対象内','対象外','保留'];
+// A comment by anyone else (a passer-by on a public repository) decides nothing. GitHub cannot tell the owner from an
+// Agent using the owner's account: that an Agent writes the line only on the owner's statement is a rule (review.md).
+const DECIDERS=new Set(['OWNER','MEMBER','COLLABORATOR']);
+// The areas where a project's choice to merge with unconfirmed questions does not apply (money, migration): a narrow
+// list of its own over the paths the reviews covered. risk-check's protected categories join billing with every
+// authorization word and migration with `model`, which would stop nearly every change.
+const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
+export const stopArea=file=>STOP_AREA.test(String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2'));
+
+/** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
+export function markedLines(text,marker){
+ const hits=[];let fence=null;
+ for(const line of String(text??'').split(/\r?\n/)){
+  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
+  if(open){fence=open[1];continue;}
+  const match=/^[\s>*_#+\-\d.)[\]]*(asc-question(?:-decision)?)(?![\w-])(.*)$/.exec(line);
+  if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
+ }
+ return hits;
+}
+
+function checkQuestions(gh,repo,pr,base,prData,questions,paths){
+ const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
+ const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>" (review.md「質問の処置」)`;
+ for(const rest of markedLines(prData.body,QUESTION_LINE)){
+  const match=/^(\S+)\s+(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?$/.exec(rest),id=match?.[1];
+  if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form`);continue;}
+  if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
+  if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
+  records.set(id,{id,disposition:match[2],searched:(match[3]??'').trim()});
+  if(!DISPOSITIONS.includes(match[2]))problems.push(`${id}: the disposition is ${match[2].slice(0,40)}, not ${DISPOSITIONS.join(' or ')} (the parent does not decide 対象外; the decision owner does, in a PR comment)`);
+  else if(match[2]==='未確認'&&!records.get(id).searched)problems.push(`${id}: 未確認 needs 探した場所: <where you looked>`);
+ }
+ const missing=expected.filter(id=>!records.has(id));
+ if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
+ const extra={expected,records:[...records.values()]};
+ if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
+ const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認'),decisions=new Map(),ignored=[];
+ if(unconfirmed.length){
+  const issue=gh(['api',`repos/${repo}/issues/${pr}`]);
+  for(const c of pages(gh,`repos/${repo}/issues/${pr}/comments`,d=>d,issue.comments)){
+   const lines=markedLines(c.body,QUESTION_DECISION_LINE);if(!lines.length)continue;
+   const times=[c.created_at,c.updated_at].filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
+   for(const rest of lines){
+    const match=/^(\S+)\s+(\S+)$/.exec(rest),where=`comment ${c.id}`;
+    if(!DECIDERS.has(c.author_association))ignored.push({where,why:`author association ${c.author_association??'unknown'}`});
+    else if(!match||!DECISIONS.includes(match[2]))ignored.push({where,why:`not "${QUESTION_DECISION_LINE} <id> ${DECISIONS.join('|')}"`});
+    else if(!unconfirmed.includes(match[1]))ignored.push({where,why:`${match[1]} is not an unconfirmed question`});
+    // The newest comment decides; an unknown time is taken as the newest.
+    else if(!(at<(decisions.get(match[1])?.time??-Infinity)))decisions.set(match[1],{id:match[1],decision:match[2],by:c.user?.login??null,at:Number.isFinite(at)?new Date(at).toISOString():null,time:Number.isFinite(at)?at:Infinity,where});
+   }
+  }
+ }
+ const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
+ // 対象内 is a Medium: it needs a review after the one that raised it; a decision owner's 対象内, one that ended after it.
+ const unfixed=expected.filter(id=>{
+  const later=byId.get(id).laterReviewAt,decision=of(id);
+  if(records.get(id).disposition==='対象内')return later===null;
+  return decision?.decision==='対象内'&&(later===null||!(Date.parse(later)>decision.time));
+ });
+ const undecided=unconfirmed.filter(id=>!of(id)),deferred=unconfirmed.filter(id=>of(id)?.decision==='保留');
+ Object.assign(extra,{decisions:decided,undecided,deferred,...(ignored.length?{ignored}:{})});
+ const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
+ if(unfixed.length)return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no review ${unfixed.some(id=>byId.get(id).laterReviewAt!==null)?'ended after that decision':'follows the one that raised it'}: fix it with its test, commit, and run the re-check (host-session --previous-review <that review's output-dir>); when host-session runs no further re-check, report to the decision owner and start again with a new first review (review.md「質問の処置」)`,extra);
+ const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length} 対象内 and re-checked, ${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
+ if(!undecided.length)return item('questions','pass',summary,extra);
+ const ask=`the decision owner records, for each, one line in a PR comment: "${QUESTION_DECISION_LINE} <id> 対象内" (fix it as a Medium), "${QUESTION_DECISION_LINE} <id> 対象外" or "${QUESTION_DECISION_LINE} <id> 保留" (merge, the decision stays open). An Agent writes that line only for a decision the owner stated in this conversation. A merge grant, also a standing one, is not consent to merging with unconfirmed questions; report the count at the head of every report until it is decided (review.md「質問の処置」)`;
+ let found;
+ try{found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(base)}`);}
+ catch(error){return item('questions','unreadable',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} cannot be read (${error.message}), so whether this project merges with unconfirmed questions is unknown; retry, or ${ask}`,extra);}
+ let config=null;
+ if(found){try{config=JSON.parse(decode(found));}catch{config=undefined;}
+  if(!config||typeof config!=='object'||Array.isArray(config)||(config.allowUnconfirmedQuestions!==undefined&&typeof config.allowUnconfirmedQuestions!=='boolean'))return item('questions','fail',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} is not an object with "allowUnconfirmedQuestions": true|false; ${ask}`,extra);}
+ if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (not for money or migration paths)`,extra);
+ // The choice does not cover money or migration. The area is read from the paths the reviews covered; unknown stops.
+ const listed=paths.every(list=>Array.isArray(list)&&list.length&&list.every(p=>typeof p==='string')),area=listed?[...new Set(paths.flat())].filter(stopArea):[];
+ if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches money or migration paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
+ return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and no covered path is a money or migration path. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
 }
 
 /**
@@ -577,11 +665,16 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
-   let evidence=null;
+   let evidence=null,questions=[],paths=[];
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],paths=[]}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
-   }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
+   }else{
+    items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
+    // --reviewed carries no status.json, so the questions cannot be matched: a PR body that records some must not pass
+    // this way round the check (a PR without such a line is as before; the body is already read).
+    if(markedLines(prData.body,QUESTION_LINE).length)items.push(item('questions','fail',`the PR body records review questions (${QUESTION_LINE} lines), and --reviewed has no review record to match them with: pass every host-session review in order with --review-status <output-dir>/status.json instead (review.md「質問の処置」)`));
+   }
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
    // A re-check runs only after a first review (Low only); after a re-check without High or Medium none runs (review.md).
    const lastReview=evidence?.chain?.at?.(-1);
@@ -589,6 +682,8 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
     :'; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD';
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
+   // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
+   if(questions.length)items.push(attempt('questions',()=>checkQuestions(gh,repo,pr,base,prData,questions,paths)));
   }
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}

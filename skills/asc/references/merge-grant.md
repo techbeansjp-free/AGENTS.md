@@ -34,6 +34,10 @@ GitHubでは`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --bas
 
 GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHubのcheckを各`--require-check <name>`で指定するか、ローカルの検証を照合する。ローカルでは`local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>`で、baseの`.agent-skill-chain/light-path.json`の`testCommand`をPRのHEADのclean checkoutで実行する。exit 0なら証拠とlogをそのまま保管し、merge直前の`merge-check`に`--local-check <evidence>`を足す。HEADかbaseが変われば取り直す。設定済みの必須checkは代替できない。GitHubのプランの制約でrulesetsのAPIが`Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)`を返すrepositoryも、rulesetsが無いものとして同じ手順になる。それ以外の読めない応答は`unreadable`のまま失敗する。
 
+## レビューの質問が残る場合
+
+`merge-check --review-status`は、レビューに質問（判定行の`question=<n>`）があるときだけ項目`questions`を出し、PR本文の記録と判断者の記録を照合する。判断者の記録が無い未確認の質問が残ると失敗する。mergeの許可（「常に許可」を含む）は、未確認を残したmergeへの同意ではない。失敗の理由が、判断者が書く行を示す。処置と記録の形は[質問の処置](review.md#質問の処置)に従う。
+
 ## 許可されたmergeの実行
 
 baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。

@@ -26,13 +26,20 @@ export const FINDINGS_HEADING='## ASC findings';
  */
 export const FINDINGS_BLOCK='asc-findings';
 // #2179 C3: question=<n> (inputs without a shown reach) is optional, so an older Reviewer's line and existing records read
-// as before; the key is kept only when the line has it (a reader takes a missing one as 0). It is counted and recorded
-// only: no rule of the re-check, the remediation or merge-check reads it.
+// as before; the key is kept only when the line has it (a reader takes a missing one as 0). It starts no re-check and no
+// probe step. merge-check matches the count with the PR's records (questionIds below; C3 items 3 and 4).
 const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})(?: question=(\d{1,4}))?$/;
 export const VERDICT_FORMAT='ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>';
 // A trailing target-metadata line: a short label and one 40- or 64-hex value (sha256, HEAD, commit), nothing else.
 const TARGET_META=/^[\p{L}\p{N} _./()-]{1,30}[:：]\s*[`*_\s]*(?:[a-f0-9]{40}|[a-f0-9]{64})[`*_\s]*$/iu;
 export const sha256=data=>createHash('sha256').update(data).digest('hex');
+/**
+ * #2179 C3: the ids of a review's questions as the PR records them. The Reviewer labels them Q1, Q2, ... in each result;
+ * the round keeps them apart across re-checks (r0 the first review, r1 and r2 the re-checks), and `part` (1-based, in the
+ * order given to merge-check) across the parts of a first review split with --diff-path. They are derived from the count
+ * in the verdict line: ASC does not read the questions out of the free text (see FINDINGS_BLOCK).
+ */
+export const questionIds=(round,count,part=null)=>Array.from({length:count},(_,index)=>`r${round}${part?`.${part}`:''}-Q${index+1}`);
 
 /**
  * The verdict is the last non-blank line only (after trailing code-fence lines), stripped of Markdown emphasis or code
@@ -91,13 +98,16 @@ export function verdictSection(kind){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
  const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
-  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings.`;
+  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones.`;
  // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
  // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
  // record only"), a real trust boundary the diff touches, and destruction or data loss. A file the code writes itself and
  // a person breaks by hand is no trust boundary (v0.5.417 T5/T6).
- const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
- return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium: authorization (over-permission whatever its label; never a Question), a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code's own file edited by hand), destruction or data loss. List questions under ## ASC questions, before ${FINDINGS_HEADING}.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
+ // #2179 (independent check M2): the places of the same kind are searched widely, but only a place with a shown reach
+ // joins the finding and its remediation; one without is a Question (in a fixed-diff measurement such places undid the
+ // split into questions).
+ const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them. A place of the same kind you cannot show reached is a Question, not part of the finding.':'';
+ return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium: authorization (over-permission whatever its label; never a Question), a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code's own file edited by hand), destruction or data loss. List questions under ## ASC questions, before ${FINDINGS_HEADING}, each starting with its id (Q1, Q2, ...).${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
 }
 
 /** The re-check section: the previous findings as data, the fix diff that follows, and the limited scope. */
@@ -134,6 +144,12 @@ const VERDICT_MISSING_NOTICE='This review has no usable verdict line (it must be
 export function completeReviewRecord(record,resultText){
  if(!record)return;
  record.resultSha256=sha256(resultText);record.verdict=parseVerdict(resultText);
+ // #2179 C3: a review with questions records them as open, with their ids, so a reader of status.json alone (a report,
+ // a bench) sees that the review is not settled before merge-check says so. Without questions the record is as before.
+ const asked=record.verdict?.question??0;
+ if(asked>0)record.questions={count:asked,ids:questionIds(Number.isInteger(record.round)?record.round:0,asked),
+  open:`Each question needs its record in the PR body before the change is reported ready: "asc-question <id> 対象内" or "asc-question <id> 未確認 探した場所: <places>" (review.md 質問の処置; a first review split with --diff-path uses r0.<part>-Q<n>). merge-check fails on a missing record and on an 未確認 the decision owner has not decided.`};
+ else delete record.questions;
  if(record.verdict===null){
   record.verdictMissing=true;
   record.notice=VERDICT_MISSING_NOTICE;
@@ -242,7 +258,12 @@ export function verifyEvidenceChain(entries){
   const dirs=last.items.map(item=>`--previous-review ${path.dirname(item.file)}`).join(' ');
   return fail(`the last review (${last.kind} round ${last.round}) reports high=${counts.high} medium=${counts.medium}; ${last.round<MAX_RECHECKS?`fix all findings together, then run one re-check: host-session ... ${dirs}`:'two re-checks are done: stop and report the remaining findings to the decision owner'} (review.md)`);
  }
- return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length}))};
+ // #2179 C3: every question of every review in the chain, for merge-check. `group` is the index of its review in the
+ // chain and `finishedAt` when the latest review after it ended (null when it is the last review, '' when unrecorded).
+ const ended=group=>group.items.map(item=>item.status.finishedAt??item.status.completedAt??'').sort().at(0);
+ const questions=groups.flatMap((group,index)=>group.items.flatMap((item,part)=>questionIds(group.round,item.status.review.verdict.question??0,group.items.length>1?part+1:null)
+  .map(id=>({id,group:index,file:item.file,laterReviewAt:index<groups.length-1?ended(groups.at(-1)):null}))));
+ return {ok:true,reviewed:last.targetHead,initial:groups[0],last,counts,questions,paths:entries.map(entry=>entry.status.diff?.coveredPathList??null),groups:groups.map(group=>({kind:group.kind,round:group.round,targetHead:group.targetHead,parts:group.items.length}))};
 }
 
 /** CLI loader: each --review-status path is a status.json (or its output directory); result.txt is read beside it. */

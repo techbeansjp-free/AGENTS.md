@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
+import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
@@ -601,7 +601,7 @@ function reviewChain(specs){
  for(const [index,spec] of specs.entries()){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   const before=entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,...(spec.finishedAt?{finishedAt:spec.finishedAt}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -625,12 +625,16 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  const evidence=result.items.find(i=>i.name==='reviewEvidence');
  assert.equal(evidence.status,'pass');assert.equal(evidence.reviewed,HEAD);assert.match(evidence.detail,/initial at b{12} -> remediation 1 at a{12}; the last reports high=0 medium=0 low=2 \(record the Low/);
  assert.equal(status(result,'reviewedHead'),'pass');
- // #2179 C3: questions are counted only: a last review with questions and no High or Medium passes, and a chain mixing
- // the old verdict form (an older Reviewer) with the new one is read; High or Medium still fails with questions.
- const asked=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'Q1\nASC-REVIEW high=0 medium=0 low=1 question=3\n'}]));
- assert.equal(asked.passed,true,JSON.stringify(asked.items));
- const askedFirst=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=2\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=0\n'}]));
- assert.equal(askedFirst.passed,true,JSON.stringify(askedFirst.items));
+ // #2179 C3: a chain without questions (question=0, the old verdict form of an older Reviewer, or both mixed) gives the
+ // same items, texts and gh calls as before the questions were checked: no item is added and nothing more is read.
+ const calls=specs=>{const log=[],r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain(specs)},{runner:runner(evidenceWorld(),log),sleep:()=>{}});return {items:r.items,ghCalls:r.ghCalls,log};};
+ const old=calls([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=1\n'}]);
+ assert.deepEqual(old.items.map(i=>[i.name,i.status]),[['head','pass'],['base','pass'],['state','pass'],['mergeState','pass'],['reviewEvidence','pass'],['reviewedHead','pass'],['requiredChecks','pass'],['upToDate','pass'],['threads','pass'],['revocation','not-applicable'],['closing','info']]);
+ for(const [first,last] of [[' question=0',' question=0'],['',' question=0'],[' question=0','']]){
+  const zero=calls([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=1${last}\n`}]);
+  assert.deepEqual(zero,old,`${first}|${last}`);
+ }
+ // High or Medium in the last review still fails first, with or without questions.
  assert.match(detail(withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{result:'M2\nASC-REVIEW high=0 medium=1 low=0 question=1\n'}])),'reviewEvidence'),/reports high=0 medium=1/);
  // A first review with no High or Medium is evidence on its own.
  // The first review must start at the merge base of its own HEAD: here GitHub reports another merge base for HEAD.
@@ -644,6 +648,106 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  // A re-check is one run: two entries of one round are refused.
  const twice=reviewChain([{head:REVIEWED,medium:1},{},{round:1}]);
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/a re-check is one host-session run/);
+});
+// #2179 C3 items 3 and 4: the questions of the reviews (question=<n> in the verdict lines) against the PR body's records
+// and the decision owner's PR comments. The first review asks `first` questions and the re-check `second`.
+const asking=(first,second=0,spec={})=>reviewChain([{head:REVIEWED,result:`M1\nASC-REVIEW high=0 medium=1 low=0 question=${first}\n`},{result:`ok\nASC-REVIEW high=0 medium=0 low=0 question=${second}\n`,finishedAt:'2026-12-10T00:00:00Z',...spec}]);
+function questions(body,entries=asking(2),change=()=>{}){
+ const w=evidenceWorld(),log=[];w.pr.body=body;change(w);
+ const result=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w,log),sleep:()=>{}});
+ return {result,log,found:result.items.find(i=>i.name==='questions'),read:route=>log.some(args=>args[1].split('?')[0]===route)};
+}
+const comment=(id,body,author_association='OWNER',at='2026-12-09T00:00:00Z')=>({id,body,author_association,user:{login:'u'},created_at:at,updated_at:at});
+const withComments=(...list)=>w=>{w.comments[7]=list;w.issues[7].comments=list.length;};
+const BOTH='Relates to #1\n\n- asc-question r0-Q1 対象内\n- asc-question r0-Q2 未確認 探した場所: 要求の文、Issue #1、src/a.mjsの呼出し元\n';
+test('questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched',()=>{
+ const none=questions('Relates to #1');
+ assert.equal(none.result.passed,false);assert.equal(none.found.status,'fail');
+ assert.match(none.found.detail,/question=2 \(r0-Q1, r0-Q2\).*no record of r0-Q1, r0-Q2.*Check once whether each input is reached.*asc-question <id> 対象内.*asc-question <id> 未確認 探した場所: /);
+ // The records failed, so no comment and no project setting is read.
+ assert(!none.read(`repos/${REPO}/issues/7`)&&!none.read(`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`));
+ const problem=(body,pattern,entries)=>{const r=questions(body,entries);assert.equal(r.found.status,'fail',body);assert.match(r.found.detail,pattern,body);};
+ problem('asc-question r0-Q1 対象内\nasc-question r1-Q1 対象内\n',/r1-Q1 is not a question of these reviews; no record of r0-Q2/);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q1 対象内\nasc-question r0-Q2 対象内\n',/r0-Q1 is recorded more than once/);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認\n',/r0-Q2: 未確認 needs 探した場所: /);
+ problem('asc-question r0-Q1 対象内\nasc-question r0-Q2 未確認 探した場所:  \n',/r0-Q2: 未確認 needs 探した場所: /);
+ // The parent does not decide 対象外; any other value fails too.
+ for(const value of ['対象外','保留','done'])problem(`asc-question r0-Q1 対象内\nasc-question r0-Q2 ${value}\n`,/r0-Q2: the disposition is .*, not 対象内 or 未確認/);
+ problem('asc-question r0-Q1\nasc-question r0-Q2 対象内\n',/is not in the form; no record of r0-Q1/);
+ // A record inside a code block, in a line's middle, or a decision line in the body is no record.
+ problem('```\nasc-question r0-Q1 対象内\n```\nsee asc-question r0-Q2 対象内\nasc-question-decision r0-Q2 対象外\n',/no record of r0-Q1, r0-Q2/);
+ // Each review's ids start at Q1 and carry the round; the parts of a first review split with --diff-path carry their order.
+ problem('asc-question r0-Q1 対象内\n',/question=2 \(r0-Q1, r1-Q1\).*no record of r1-Q1/,asking(1,1));
+ const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],result:'Q\nASC-REVIEW high=0 medium=1 low=0 question=1\n'},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],result:'Q\nASC-REVIEW high=0 medium=0 low=0 question=1\n'},{low:0,round:1}]);
+ parts[2].status.review.previous=parts.slice(0,2).map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:REVIEWED}));
+ problem('asc-question r0-Q1 対象内\n',/question=2 \(r0\.1-Q1, r0\.2-Q1\)/,parts);
+ assert.equal(questions('asc-question r0.1-Q1 対象内\n**asc-question r0.2-Q1 対象内**\n',parts).result.passed,true);
+ // --reviewed has no status.json to match: a PR that records questions does not pass round the check that way.
+ const legacy=world();legacy.pr.body=BOTH;
+ const bypass=run(legacy);assert.equal(bypass.passed,false);assert.match(detail(bypass,'questions'),/--reviewed has no review record to match them with: pass every host-session review in order with --review-status/);
+ assert.equal(run(world()).items.some(i=>i.name==='questions'),false);
+});
+test('questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision',()=>{
+ // Both found reachable and a re-check follows the review that raised them: passes with no read beyond the usual ones.
+ const fixed=questions('asc-question r0-Q1 対象内\n> asc-question r0-Q2 対象内\n'),plain=questions('Relates to #1',asking(0));
+ assert.equal(fixed.result.passed,true,JSON.stringify(fixed.found));assert.equal(fixed.found.status,'pass');assert.equal(fixed.result.ghCalls,plain.result.ghCalls);assert.equal(plain.found,undefined);
+ // A question the last review raised and the parent found reachable was fixed by nobody's re-check.
+ const late=questions('asc-question r1-Q1 対象内\n',asking(0,1));
+ assert.equal(late.result.passed,false);assert.match(late.found.detail,/r1-Q1 is 対象内, a Medium, and no review follows the one that raised it: fix it .*new first review/);
+ // One unconfirmed question without a decision: the count leads the reason, which says what the decision owner records.
+ const open=questions(BOTH);
+ assert.equal(open.result.passed,false);assert.equal(open.found.status,'fail');
+ assert.match(open.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); the decision owner records, for each, one line in a PR comment: "asc-question-decision <id> 対象内".*"asc-question-decision <id> 対象外".*"asc-question-decision <id> 保留".*A merge grant, also a standing one, is not consent.*"allowUnconfirmedQuestions": true/);
+ assert.deepEqual(open.found.undecided,['r0-Q2']);assert(open.read(`repos/${REPO}/issues/7/comments`));
+ // The decision owner's line in a PR comment: 対象外 and 保留 let the merge pass; 保留 stays counted.
+ const out=questions(BOTH,asking(2),withComments(comment(1,'確認した。\nasc-question-decision r0-Q2 対象外')));
+ assert.equal(out.result.passed,true,JSON.stringify(out.found));assert.deepEqual(out.found.decisions,[{id:'r0-Q2',decision:'対象外',by:'u',at:'2026-12-09T00:00:00.000Z',where:'comment 1'}]);
+ assert(!out.read(`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`),'a decided question reads no project setting');
+ const deferred=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 保留')));
+ assert.equal(deferred.result.passed,true);assert.deepEqual(deferred.found.deferred,['r0-Q2']);assert.match(deferred.found.detail,/1 保留: the decision is still open/);
+ // 対象内 by the decision owner is a Medium: it needs a review that ended after the decision.
+ const before=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内')));
+ assert.equal(before.result.passed,true,'the re-check ended on 12-10, after the decision of 12-09');
+ const after=questions(BOTH,asking(2),withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-11T00:00:00Z')));
+ assert.equal(after.result.passed,false);assert.match(after.found.detail,/r0-Q2 is 対象内, a Medium, and no review ended after that decision/);
+ assert.equal(questions(BOTH,asking(2,0,{finishedAt:undefined}),withComments(comment(1,'asc-question-decision r0-Q2 対象内'))).result.passed,false,'a re-check without an end time is not taken as later');
+ // The newest comment decides, whatever its place; an edit counts as its time.
+ const newest=withComments(comment(1,'asc-question-decision r0-Q2 対象内','OWNER','2026-12-12T00:00:00Z'),comment(2,'asc-question-decision r0-Q2 対象外','MEMBER','2026-12-11T00:00:00Z'));
+ assert.equal(questions(BOTH,asking(2),newest).result.passed,false);
+ // A comment by someone outside the repository, a line in code, an unknown value or another id decides nothing.
+ for(const [text,association,why] of [['asc-question-decision r0-Q2 対象外','NONE',/author association NONE/],['asc-question-decision r0-Q2 対象外','CONTRIBUTOR',/author association/],['asc-question-decision r0-Q2 ok','OWNER',/not "asc-question-decision <id> /],['asc-question-decision r0-Q1 対象外','OWNER',/r0-Q1 is not an unconfirmed question/]]){
+  const r=questions(BOTH,asking(2),withComments(comment(1,text,association)));
+  assert.equal(r.result.passed,false,text);assert.deepEqual(r.found.undecided,['r0-Q2']);assert.match(r.found.ignored[0].why,why);
+ }
+ assert.equal(questions(BOTH,asking(2),withComments(comment(1,'```\nasc-question-decision r0-Q2 対象外\n```'))).result.passed,false);
+ // Comments that cannot be read are not read as no decision made: unreadable, not a pass.
+ const unreadable=questions(BOTH,asking(2),w=>{w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7`);});
+ assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
+});
+test('questions: a project may choose to merge with unconfirmed ones on the base, never for money or migration paths',()=>{
+ const allow=config=>w=>{w.evidenceConfig=config;};
+ const allowed=questions(BOTH,asking(2),allow({required:false,allowUnconfirmedQuestions:true}));
+ assert.equal(allowed.result.passed,true,JSON.stringify(allowed.found));assert.equal(allowed.found.allowed,true);assert.deepEqual(allowed.found.undecided,['r0-Q2']);
+ assert.match(allowed.found.detail,/^1 unconfirmed question\(s\) without a decision \(r0-Q2\); main allows merging with them .*Keep the count at the head of every report/);
+ // Off, absent, or not a boolean: the default stops; an unreadable setting is unreadable.
+ for(const config of [{required:true},{required:false,allowUnconfirmedQuestions:false}])assert.equal(questions(BOTH,asking(2),allow(config)).result.passed,false,JSON.stringify(config));
+ for(const config of ['{','[]','{"allowUnconfirmedQuestions":"yes"}'])assert.match(questions(BOTH,asking(2),allow(config)).found.detail,/is not an object with "allowUnconfirmedQuestions": true\|false/,config);
+ const unreadable=questions(BOTH,asking(2),w=>{w.evidenceConfigError='HTTP 502';});
+ assert.equal(unreadable.found.status,'unreadable');assert.equal(unreadable.result.passed,false);
+ // The setting is read on the base only: the runner answers 404 for any other ref, so a PR cannot allow itself.
+ assert(allowed.log.some(args=>args[1]===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json?ref=main`));
+ // Money and migration: a covered path of that area stops the merge in spite of the choice; so does a review without its path list.
+ const on={required:false,allowUnconfirmedQuestions:true};
+ for(const file of ['src/billing/plan.mjs','app/models/Invoice.ts','src/calcTax.mjs','lib/checkout.py','db/migrate/001_add.sql','prisma/schema.prisma','src/料金.mjs']){
+  const stopped=questions(BOTH,asking(2,0,{covered:['a',file]}),allow(on));
+  assert.equal(stopped.result.passed,false,file);assert.match(stopped.found.detail,/allows merging with unconfirmed questions .*but not here: the change touches money or migration paths \(/,file);assert.deepEqual(stopped.found.stopArea,[file]);
+ }
+ for(const file of ['src/syntax.mjs','src/feedback.mjs','src/payload.mjs','src/reorder.mjs','docs/guide.md'])assert.equal(stopArea(file),false,file);
+ const unknown=asking(2);delete unknown[1].status.diff.coveredPathList;
+ for(const entries of [unknown,asking(2,0,{covered:[]})])assert.match(questions(BOTH,entries,allow(on)).found.detail,/a review has no list of the paths it covered, so the area is unknown/);
+ // The decision owner's own record passes in that area too: the choice is what the area limits, not the decision.
+ const decided=questions(BOTH,asking(2,0,{covered:['src/billing/plan.mjs']}),w=>{allow(on)(w);withComments(comment(1,'asc-question-decision r0-Q2 保留'))(w);});
+ assert.equal(decided.result.passed,true,JSON.stringify(decided.found));
 });
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{

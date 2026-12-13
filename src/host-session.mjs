@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,questionIds} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -714,14 +714,20 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
  const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
- if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly))return null;
- // #2179 C3: questions start no re-check and add no line by themselves; a line says in a few words that they are recorded.
- const question=(verdict.question??0)>0?'質問は直さずPRへ記録する':'';
- const head=`${REMEDIATION_NOTE_MARK}${question&&`${question}。`}`;
+ const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
+ if(!review||!verdict||(found===0&&!lowOnly&&!asked))return null;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ // #2179 C3 items 3 and 4: with questions the line gives their ids, the one check of the reach and the two records
+ // merge-check matches (review.md「質問の処置」); questions alone get the line too, since merge-check stops on them.
+ // Without questions the line is as before.
+ const ids=asked?questionIds(review.round,asked,split?'<merge-checkへ渡す順>':null):[];
+ const question=asked?`質問${asked}件（${ids[0]}${asked>1?`〜Q${asked}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止める）。`:'';
+ const head=`${REMEDIATION_NOTE_MARK}${question}`;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
- if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
+ // Questions of a re-check that left no High or Medium: host-session runs no further re-check (previousReviews).
+ if(!found&&review.round)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
  const stem=review.round?state.outputDir.replace(/-recheck\d+$/,''):state.outputDir;
@@ -742,7 +748,7 @@ export function remediationNote(state,cli=ascCli()){
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
  // the same kind its catalogue lists (a re-check result has no catalogue).
- const places=review.round?'':'（目録のsameKindの各箇所にも足して--where <箇所>を続け、要求外の箇所は--not-applicable "$id:<箇所>" --reason <理由>）';
+ const places=review.round?'':'（目録のsameKindの各箇所にも足して--where <箇所>を続け、要求外・到達を確かめられない箇所は--not-applicable "$id:<箇所>" --reason <理由>）';
  const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足し${places}、commitせずに、idに指摘ID、selectorに相対path::test名を設定して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」。`:'';
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
@@ -753,7 +759,10 @@ export function remediationNote(state,cli=ascCli()){
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
  // #2179 (v0.5.417 T4/T5): fixing a first review's out-of-requirement Lows bred the next findings, so Lows are recorded;
  // the over-permission rule stays in this line for an authorization diff (#2217).
- const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ // #2179 (independent check M2): a place of the same kind without a shown reach is handled like a question, not fixed
+ // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ if(!found&&!lowOnly)return `${head}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  if(lowOnly)return `${head}Lowだけ。${authz?`${caveat}。それ以外は`:''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;

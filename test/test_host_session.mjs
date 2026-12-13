@@ -1631,7 +1631,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   // cannot read) keeps the over-permission rule in that line too (#2217), since its Lows are no longer fixed wholesale.
   const mixedWith=(diffText,file)=>{if(diffText!==null)fs.writeFileSync(path.join(dir,file),diffText);return remediationNote({...state(0,'ASC-REVIEW high=0 medium=1 low=2'),outputDir:dir,diff:{file,coveredPathList:['x'],changedPaths:1}},'/cli.mjs');};
   const lows='Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）、同じ検証を通してcommitしてから';
-  const mixedPlain=mixedWith(plainDiff,'mixed-plain.diff');assert(mixedPlain.includes(`High・Mediumを記録で残さず、挙げられた同じ種類の箇所も含めてすべて直し、${lows}`)&&!mixedPlain.includes(caveat),mixedPlain);
+  const mixedPlain=mixedWith(plainDiff,'mixed-plain.diff');assert(mixedPlain.includes(`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し、${lows}`)&&!mixedPlain.includes(caveat),mixedPlain);
   const mixedAuthz=mixedWith(authzDiff,'mixed-authz.diff');assert(mixedAuthz.includes(`すべて直し（${caveat.replace(/。$/,'')}）、${lows}`),mixedAuthz);
   const mixedUnread=mixedWith(null,'mixed-missing.diff');assert(mixedUnread.includes(`すべて直し（${caveat.replace(/。$/,'')}）、`)&&!mixedUnread.includes('Lowと挙げられた'),mixedUnread);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -1642,16 +1642,24 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  const summary=verdict=>hostSessionSummary({status:'completed',outputDir:'/o',review:{verdict}});
  assert.equal(summary({high:0,medium:1,low:0,question:2}),'ASC host-session: completed high=0 medium=1 low=0 question=2 result=/o/result.txt status=/o/status.json');
  assert.equal(summary({high:0,medium:1,low:0}),'ASC host-session: completed high=0 medium=1 low=0 result=/o/result.txt status=/o/status.json');
- // #2179 C3: questions alone start no re-check and get no line; with a line, it says in a few words that they are recorded
- // in the PR, not fixed. Without questions (or the old form) the line is as before.
- for(const [round,verdict] of [[0,'ASC-REVIEW high=0 medium=0 low=0 question=2'],[1,'ASC-REVIEW high=0 medium=0 low=1 question=1']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
- const questionNote='質問は直さずPRへ記録する';
- for(const [round,verdict] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2'],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1'],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1'],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1']]){
+ // #2179 C3 items 3 and 4: with questions the line names their ids (r<round>-Q<n>), the one check of the reach and the two
+ // PR records merge-check matches. Without questions (question=0 or the old form) the line is as before, to the character.
+ const MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
+ const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止める）。`;
+ for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
-  assert(with_.includes(questionNote)&&!without.includes('質問')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
-  assert.equal(with_.replace(new RegExp(`${questionNote}[。、]`),''),without,`${round} ${verdict}: only the words are added`);
+  assert(!without.includes('質問')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
+  assert.equal(with_,without.replace(MARK,MARK+questionNote(round,n)),`${round} ${verdict}: only the question words are added`);
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
+ // Questions alone get the line too (merge-check stops on them): a first review with the re-check command for a question
+ // found reachable; a re-check without High or Medium with no command, since host-session would refuse that re-check.
+ const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
+ assert(alone.startsWith(`${MARK}${questionNote(0,2)}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review ')&&!alone.includes('probe '),alone);
+ for(const [round,verdict] of [[1,'ASC-REVIEW high=0 medium=0 low=1 question=1'],[2,'ASC-REVIEW high=0 medium=0 low=0 question=1']])
+  assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),`${MARK}${questionNote(round,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`,`${round} ${verdict}`);
+ // A first review split with --diff-path: the id carries the part, which only the order given to merge-check fixes.
+ assert(remediationNote({...state(0,'ASC-REVIEW high=0 medium=1 low=0 question=1'),diff:{coveredPathList:['a'],changedPaths:2}},'/cli.mjs').includes('質問1件（r0.<merge-checkへ渡す順>-Q1）は直さず'));
  // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
  const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');
  assert(own.includes('--previous-review /o/review-recheck1 ')&&own.includes('--output-dir /o/review-recheck1-recheck1 '),own);
