@@ -269,7 +269,7 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
   'npm '+rep('--x y',5000)+' publish','yarn '+rep('--x npm',20000)+' publish','docker '+rep('--x image',20000)+' push',
   'gh '+rep('--x release',20000)+' create','npx '+rep('--x y',20000)+' aws s3 rm s3://prod/k',
   // the second words of the outermost command are not all read before the bound: asked, not passed
-  'gh '+rep('--x release',20000)+' view','docker '+rep('--x image',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
+  'gh '+rep('--x release',20000)+' view','docker '+rep('--x push',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
   // many commands that each read up to near the bound share one bound
   Array(40).fill(near).join('; ')+'; echo push'];
  // One child process per command: all of them in one argument list would pass the system's limit.
@@ -279,6 +279,11 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
   assert.equal(d,'ask',c.slice(0,40));
   assert.ok(ms<5000,`${ms}ms: ${c.slice(0,40)}`);
  }
+ // #2186: a command whose lexed words hold no listed word (docker … image … pull) cannot be listed in any reading, so it is
+ // not read (it was cut and asked before only because the whole text held push)
+ const [[d,ms]]=decideTimed(['docker '+rep('--x image',20000)+' pull; echo push'],10000);
+ assert.equal(d,null);
+ assert.ok(ms<5000,`${ms}ms`);
 });
 
 test('#2253 (review L1, L2): options known to take no value differ by runner; a Boolean may take true or false',()=>{
@@ -581,4 +586,84 @@ test('#2186 (re-check N1): a line continuation of the code nested in double quot
  // the outer shell makes \\ one backslash, so the inner shell reads \<newline> and runs terraform apply / npx
  for(const c of ['bash -c "terr\\\\\naform apply"',"export npm_config_call='terraform apply'; sh -c \"n\\\\\npx\""])assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['bash -c "terr\\\\\naform plan"','bash -c "echo terr\\\\\n aform apply"'])assert.equal(decide(c),null,c);
+});
+
+// #2186 (CodeRabbit $'…', design): the test before lexing only saves the lexing, so the same command written with other
+// quotes, escapes and line continuations, also nested in sh -c, bash -c "…" and eval, is decided the same.
+// A word is split in two parts a|b and written: a'b', a"b", a$'b', a\b (an escaped character), a\<newline>b, a''b.
+const SPLIT={sq:(a,b)=>`${a}'${b}'`,dq:(a,b)=>`${a}"${b}"`,ansi:(a,b)=>`${a}$'${b}'`,bs:(a,b)=>`${a}\\${b}`,cont:(a,b)=>`${a}\\\n${b}`,empty:(a,b)=>`${a}''${b}`};
+const dqEscape=s=>s.replace(/[\\"$`]/g,'\\$&');
+const NESTS={plain:s=>s,sh:s=>`sh -c ${sq(s)}`,bashDq:s=>`bash -c "${dqEscape(s)}"`,eval:s=>`eval ${sq(s)}`};
+// A statement is a list of words; a word with other characters than these is written single-quoted and not split.
+const SPLITTABLE=/^[\w./:@,=-]+$/;
+const render=stmts=>stmts.map(ws=>ws.map(w=>SPLITTABLE.test(w)?w:sq(w)).join(' ')).join('; ');
+// The variants of a command: every splittable word of length 2 or more, split after its first character and in its
+// middle, in every way of SPLIT.
+function variants(stmts){
+ const out=[];
+ stmts.forEach((ws,si)=>ws.forEach((w,wi)=>{
+  if(!SPLITTABLE.test(w)||w.length<2)return;
+  for(const k of new Set([1,Math.floor(w.length/2)]))for(const f of Object.values(SPLIT)){
+   const copy=stmts.map(x=>x.slice());copy[si][wi]=f(w.slice(0,k),w.slice(k));
+   out.push(copy.map((x,i)=>x.map((y,j)=>i===si&&j===wi||SPLITTABLE.test(y)?y:sq(y)).join(' ')).join('; '));
+  }
+ }));
+ return out;
+}
+test('#2186 (property): other quotes, escapes and line continuations of the same command give the same decision',()=>{
+ const reason=c=>decide(c)?.reason??null;
+ const ask=[[['terraform','apply']],[['npx','wrangler','deploy']],[['npm','publish']],[['gh','release','create','v1']],
+  [['kubectl','delete','ns','prod']],[['aws','s3','rm','s3://prod/k']],[['git','worktree','remove','--force','x']],
+  [['export','npm_config_call=terraform apply'],['npx']],[['npm','config','set','call','terraform apply']]];
+ const pass=[[['terraform','plan']],[['npx','vitest','run']],[['npm','test']],[['gh','pr','view','1']],[['kubectl','get','pods']],
+  [['echo','release']],[['export','npm_config_call=echo ok'],['npx']],[['git','commit','-m','push the release']]];
+ let n=0;
+ for(const [stmts,asked] of [...ask.map(s=>[s,true]),...pass.map(s=>[s,false])]){
+  const base=render(stmts),want=reason(base);
+  assert.equal(want!==null,asked,base);
+  for(const [name,nest1] of Object.entries(NESTS))
+   for(const v of [base,...variants(stmts)]){assert.equal(reason(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
+ }
+ // the session naming check (when turned on) is decided the same way
+ const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
+ for(const [stmts,want] of [[[['claude','-p','hi']],'deny'],[[['codex','exec','hi']],'deny'],[[['claude','-p','--no-session-persistence','hi']],null],
+  [[['codex','exec','--ephemeral','hi']],null]]){
+  for(const [name,nest1] of Object.entries(NESTS))
+   for(const v of [render(stmts),...variants(stmts)]){assert.equal(session(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
+ }
+ assert.ok(n>1500,`${n}`);
+});
+
+test('#2186 (CodeRabbit): an ANSI-C quoted part of a command name is read as lex reads it',()=>{
+ for(const c of ["ter$'raform' apply","$'ter'raform apply","n$'px' wrangler deploy","sh -c \"ter\\$'raform' apply\"","kube$'ctl' delete ns prod"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["ter$'raform' plan","echo $'terraform apply'","printf %s ter$'raform'"])assert.equal(decide(c),null,c);
+});
+
+test('#2186 (B, CodeRabbit): a kept npm call is read in the directory where npm runs it, not where it was set',t=>{
+ const dir=tempDir('asc-external-call-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'b','work'),victim=path.join(dir,'b','victim');
+ for(const d of [wt,work,victim])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ const E="export npm_config_call='git -C ../victim reset --hard'; ",R="export npm_config_call='git reset --hard'; ";
+ // asked: the call runs in another checkout (after cd, pushd, in a subshell, through env -C or sh -c), or where npm runs
+ // it is not known (a cd to a variable, a workspace, a script of npm run, code below the depth bound)
+ for(const c of [`${E}cd ${work}; npm exec`,`${E}cd ${work}; npx`,`${E}cd ${work} && npm x`,`${E}pushd ${work}; npx`,`${E}(cd ${work}; npx)`,
+  `${E}env -C ${work} npx`,`${E}env --chdir ${work} npm exec`,`${E}env --chdir=${work} npx`,`${E}sh -c 'cd ${work}; npx'`,
+  `npm config set call 'git -C ../victim reset --hard'; cd ${work}; npx`,`cd ${work}; ${E}npx`,
+  `${R}cd "$D"; npx`,`${R}cd ${work}; npx`,`${R}npm exec -w pkg`,`${R}npx --workspace=pkg`,`${R}npm exec --workspaces`,`${R}npm run build`,
+  `export npm_config_workspace=pkg; ${R}npx`,`${R}npm_config_workspaces=true npx`,`${R}`+nest(4,WRAPS.sh,`cd ${work}; npx`)])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ // passed: the call runs in the session's own checkout (its directory, a subdirectory, after a subshell that went
+ // elsewhere, a relative path inside it)
+ for(const c of [`${R}npx`,`${R}cd ${wt}/src; npm exec`,`${R}env -C ${wt}/src npx`,`(cd ${work}; ls); ${R}npx`,
+  "export npm_config_call='git -C sub reset --hard'; npx",`${R}sh -c 'cd ${wt}/src; npx'`,`${R}npm --prefix ${work} exec`])
+  assert.equal(decide(c,wt),null,c);
+ // the same kind without a call: the directory of env -C and of the code that a command runs
+ for(const c of [`env -C ${work} git reset --hard`,`env --chdir ${work} git reset --hard`,`env --chdir=${work} git reset --hard`,
+  `cd ${work}; sh -c 'git reset --hard'`,`cd ${work}; bash -c "git reset --hard"`,`env -C ${work} sh -c 'git reset --hard'`,
+  `cd ${work}; git -C ../victim reset --hard`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ for(const c of [`env -C ${wt}/src git reset --hard`,`sh -c 'git reset --hard'`,`(cd ${work}; ls); sh -c 'git reset --hard'`,
+  `env -C ${work} echo $(git reset --hard)`])
+  assert.equal(decide(c,wt),null,c);
 });
