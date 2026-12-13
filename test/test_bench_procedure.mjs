@@ -433,7 +433,8 @@ test('互換：手順の記録の無い旧い結果を集計・基準値化・�
   const base = standardBaselineOf(old, 'old', 'now');
   assert.equal(base.trials[0].procedure, null);
   // 旧い基準値（procedureの項目自体が無い）と、手順を記録した新しい結果を比べても有効
-  const oldBase = {...base, trials: base.trials.map(({procedure, ...r}) => r), summary: base.summary.map(({procedure, ...s}) => s)};
+  const without = row => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'procedure'));
+  const oldBase = {...base, trials: base.trials.map(without), summary: base.summary.map(without)};
   const fresh = {...old, trials: trials.map(r => ({...r, procedure: decideProcedure({asc: true, riskChecks: [], reviews: [], finalHead: HEAD_A})}))};
   fresh.summary = aggregateStandard(fresh.trials, ['T1']);
   const cmp = compareStandard(oldBase, fresh);
