@@ -218,12 +218,52 @@ test('a Bash command: a path is told by its position, in any spelling, and is no
  const t0=Date.now();
  for(const word of ['/'.repeat(60000)+' x','a/'.repeat(30000)+'"','/a'.repeat(30000)+'!'])commandBody(`run '${word}' && git add '${word}'`);
  assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
- // A write outside the project gives nothing, as before, however the home directory is reached.
- assert.equal(editContext(at(here('~/proj/tax-service/src/a.mjs','const a = 1;')),opts).output,'');
- assert.equal(editContext(at(`cd ~/proj/tax-migrate-service && ${here('src/a.mjs','const a = 1;')}`),opts).output,'');
- assert.equal(editContext(at(`cd "$HOME/tax-migrate-service" && ${here('src/a.mjs','const a = 1;')}`),opts).output,'');
  // A directory that is not known statically gives the general sections only, also when its name holds the words.
  assert.deepEqual(ids(at(`cd "$WT/tax-migrate-service" && ${here('src/a.mjs','const a = 1;')}`),opts),BASE);
+});
+
+// Branch review M1: a project is usually below the home directory, so `~` and `$HOME` are neither inside nor outside by
+// their spelling: they are resolved with the home directory and read like the absolute path they name.
+test('the home directory in a Bash command: ~ and $HOME are resolved and read like the same absolute path; what cannot be resolved is not known',t=>{
+ const HOME='/Users/u',APP=`${HOME}/projects/app`;
+ const opts={...state(t),home:HOME};
+ const at=(command,cwd=APP)=>({session_id:`h${n++}`,cwd,tool_name:'Bash',tool_input:{command}});
+ const here=(target,body='const a = 1;')=>`cat > ${target} <<'E'\n${body}\nE`;
+ const STORED=['precheck','storage','implementation'];
+ // rewrite: every spelling of the same directory gives the same sections as the absolute one.
+ for(const [file,want] of [['src/migrate.mjs',STORED],['src/a.mjs',BASE]]){
+  const absolute=ids(at(`cd ${APP} && ${here(file)}`),opts);
+  assert.deepEqual(absolute,want,file);
+  for(const command of [`cd ~/projects/app && ${here(file)}`,`cd ~ && cd projects/app && ${here(file)}`,`cd && cd projects/app && ${here(file)}`,
+   `cd "$HOME/projects/app" && ${here(file)}`,`cd \${HOME}/projects && cd app && ${here(file)}`,here(`~/projects/app/${file}`),here(`"$HOME/projects/app/${file}"`),
+   `cd /tmp && ${here(`~/projects/app/${file}`)}`,`bash -c "cd ~/projects/app && ${here(file)}"`,`cd ~/projects/app/src && sed -i '' 's/a/b/' ../${file}`])
+   assert.deepEqual(ids(at(command),opts),want,command);
+ }
+ // inside: the name of a directory above cwd is not the file's name, however it is spelled.
+ assert.deepEqual(ids(at(`cd ~/tax-migrate-service && ${here('src/a.mjs')}`,`${HOME}/tax-migrate-service`),opts),BASE);
+ // outside: resolved to a directory that is not under cwd, nothing is given (as for the absolute path).
+ for(const [command,cwd] of [[`cd ~/proj/tax-migrate-service && ${here('src/a.mjs')}`,'/w'],[`cd "$HOME/tax-migrate-service" && ${here('src/migrate.mjs')}`,'/w'],[here('~/proj/tax-service/src/a.mjs'),'/w'],
+  [`cd ~/projects/other && ${here('src/migrate.mjs')}`,APP],[`cd && ${here('notes.mjs')}`,APP],[`cp src/a.mjs ~/backup/`,APP]]){
+  assert.equal(editContext(at(command,cwd),opts).output,'',command);
+  assert.equal(editContext(at(command.replaceAll('~',HOME).replaceAll('$HOME',HOME).replace(/^cd &&/,`cd ${HOME} &&`),cwd),opts).output,'',`absolute: ${command}`);
+ }
+ // A target that is not static: outside only when its static directory can neither hold cwd nor be in it (as before for
+ // the home directory; the same target written as an absolute path is not known, also as before).
+ assert.equal(editContext(at(here('"$HOME/.cache/$name/migrate.mjs"')),opts).output,'');
+ assert.equal(editContext(at(here('~/.cache/$name/migrate.mjs')),opts).output,'');
+ // unknown: the default sections, never none (and never a section by the unresolved directory's name).
+ for(const command of [`cd ~+/sub && ${here('src/a.mjs')}`,`cd ~- && ${here('src/a.mjs')}`,`cd ~other/tax-migrate && ${here('src/a.mjs')}`,here('~other/tax-migrate/src/a.mjs'),
+  here('"$HOME/projects/$name/src/a.mjs"'),here('~/projects/app/$dir/a.mjs'),`cd "$HOME/$name" && ${here('src/a.mjs')}`])
+  assert.deepEqual(ids(at(command),opts),BASE,command);
+ // An unknown home directory: not known, the default sections.
+ for(const home of [null,'','relative/home'])for(const command of [`cd ~/projects/app && ${here('src/migrate.mjs')}`,`cd "$HOME/projects/app" && ${here('src/migrate.mjs')}`,here('~/projects/app/src/migrate.mjs'),here('"$HOME/x/$name"')])
+  assert.deepEqual(ids(at(command),{...opts,home}),BASE,`${home}: ${command}`);
+ // The temp directory stays outside.
+ assert.equal(editContext(at(here('"$TMPDIR/migrate.mjs"')),opts).output,'');
+ // A read of code through the home directory counts like the absolute one (inside ASC work).
+ const read=cmd=>ids({...at(cmd,`${APP}/.worktrees/x-1-a`)},opts);
+ assert.deepEqual(read('cat ~/projects/app/.worktrees/x-1-a/src/a.mjs'),BASE);
+ assert.deepEqual(read('cat ~/projects/other/src/a.mjs'),[]);
 });
 
 // Review L1: a section chosen by what is written says so, and that it arrives after that edit (as the authorization section does).

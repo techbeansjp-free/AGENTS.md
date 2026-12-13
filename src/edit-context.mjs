@@ -34,9 +34,28 @@ const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)
 const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
 // A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
 const BASH_HINT=/>|\b(?:cat|head|tail|less|more|nl|bat|wc|diff|e?f?grep|rg|awk|tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|worktree-create|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
-// A target that names the temp directory or the home directory is outside the project.
-const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
+// A target that is not static and names the temp directory is outside the project.
+const OUTSIDE_VAR=/^\$\{?(?:TMPDIR|TMP|TEMP)\b/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
+// #2179 (review M1): the home directory is not outside the project by its name: a project is usually below it
+// (`cd ~/projects/app` with cwd /Users/u/projects/app writes inside the project). A path or directory written from it
+// (`~`, `~/x`; readCommand gives `$HOME/x` so too) is resolved with the real home directory and then read like the same
+// absolute path. What cannot be resolved (`~user`, `~+`, `~-`, an unknown home directory) is not known: null, and the
+// caller gives the default sections (never "outside").
+const homeOf=()=>{try{return os.homedir();}catch{return null;}};
+const homeDir=home=>typeof home==='string'&&P.isAbsolute(slash(home))?P.normalize(slash(home)):null;
+const atHome=(p,home)=>typeof p!=='string'||!p.startsWith('~')?p:/^~(?:\/|$)/.test(p)&&homeDir(home)?P.join(homeDir(home),p.slice(1)):null;
+// A target that is not static and starts at the home directory (`~/x/$f`, `$HOME/.cache/$name`): outside the project
+// only when its static directory is neither cwd, nor above it, nor below it; else it is not known.
+const HOME_START=/^(?:~|\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
+function homeOutside(word,cwd,home){
+ const m=HOME_START.exec(word),h=homeDir(home);
+ if(!m||!h||typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return false;
+ const rest=word.slice(m[0].length),cut=rest.search(/[$`*?[]/);
+ const trim=d=>d.replace(/(?<=.)\/+$/,''),dir=trim(P.join(h,cut<0?rest:rest.slice(0,rest.lastIndexOf('/',cut)+1))),root=trim(P.normalize(slash(cwd)));
+ const under=(a,b)=>a===b||b==='/'||a.startsWith(b+'/');
+ return !under(root,dir)&&!under(dir,root);
+}
 // A file shown to the model: relative to cwd when inside it (shorter), else absolute.
 const realDir=d=>{try{return fs.realpathSync(d);}catch{return d;}};
 const shown=(cwd,file)=>{const r=typeof cwd==='string'&&path.isAbsolute(cwd)?path.relative(realDir(cwd),realDir(path.dirname(file))+path.sep+path.basename(file)):null;return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r:file;};
@@ -82,7 +101,8 @@ export function globbedPath(cwd,base,p){
 // worktree (trigger 'read'): a read path or cwd is inside an ASC worktree (.worktrees/),
 // texts (only when the command writes the text of a commit or a PR): ['commit'|'pr'|'issue']}. 'text': such a command that
 // neither starts ASC nor writes a file.
-export function hookTargets(input){
+// home: the home directory that `~` and `$HOME` in a Bash command name (the real one; given by tests).
+export function hookTargets(input,{home=homeOf()}={}){
  const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
  const none={trigger:null,paths:[],unknown:false};
  if(EDIT_TOOLS.has(tool)){
@@ -105,8 +125,11 @@ export function hookTargets(input){
  if(starts.length)return withCreate(startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly);
  const paths=[];let unknown=false;
  for(const w of writes){
-  if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
-  const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
+  if(w.path===null||w.base===null){if(!(w.expand&&(OUTSIDE_VAR.test(w.expand)||homeOutside(w.expand,cwd,home))))unknown=true;continue;}
+  // From the home directory: the same as the absolute path it names; not resolvable is not known.
+  const p=atHome(w.path,home),b=p!==null&&P.isAbsolute(slash(p))?'.':atHome(w.base,home);
+  if(p===null||b===null){unknown=true;continue;}
+  const r=projectPath(cwd,b,p)??globbedPath(cwd,b,p);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
  if(paths.length||unknown)return withCreate(withTexts({trigger:'write',paths:[...new Set(paths)],unknown}));
@@ -114,7 +137,10 @@ export function hookTargets(input){
  // comes with its result, before the first change (editContext gives it only inside ASC work: readGuidance).
  const read=[];
  for(const r of reads){
-  const p=projectPath(cwd,r.base,r.path)??globbedPath(cwd,r.base,r.path);
+  // A read from the home directory that cannot be resolved gives nothing (a read only gives sections early).
+  const rp=atHome(r.path,home),rb=rp!==null&&P.isAbsolute(slash(rp))?'.':atHome(r.base,home);
+  if(rp===null||rb===null)continue;
+  const p=projectPath(cwd,rb,rp)??globbedPath(cwd,rb,rp);
   if(p!==null&&!UNMATCHED.test(p)&&isCodePath(p))read.push(p);
  }
  if(read.length){
@@ -335,13 +361,13 @@ function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
  return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
 }
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
-export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts}={}){
+export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts,...rest}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
- let target=hookTargets(input);
+ let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};

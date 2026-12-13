@@ -354,9 +354,8 @@ function analyse(cmd,depth){
   let k=0;while(args[k]&&/^-[LPe@]+$/.test(args[k].v))k++;
   if(args[k]?.v==='--')k++;
   const d=args[k];
-  // #2179 (review M1): `cd ~/x` is the home directory, like a bare `cd`: not a directory named `~` inside the project
-  // (its name chose sections of a write after it, while a write to `~/x/…` itself gives none).
-  return {writes,starts,texts,reads,cd:!d?{v:'~',expand:true}:d.v==='-'||d.v.startsWith('~')?{v:d.v,expand:true}:lit(d)};
+  // A bare `cd` is the home directory, written `~` (readCommand keeps a directory from `~` as written; the caller resolves it).
+  return {writes,starts,texts,reads,cd:!d?'~':d.v==='-'?{v:'-',expand:true}:lit(d)};
  }
  if(READERS.has(name)){for(const a of readerFiles(name,args))if(!a.expand)reads.push(a.v);}
  else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
@@ -382,9 +381,9 @@ function analyse(cmd,depth){
   const c=args.findIndex(a=>/^-[a-z]*c$/.test(a.v));
   if(c>=0&&args[c+1]?.expand&&/^\$(?:\{[^}]*\}|\w+|\([^)]*\))$/.test(args[c+1].v.trim()))writes.push({v:args[c+1].v,expand:true});
   else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
-   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
+   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:/^[/~]/.test(w.path)||w.base==='.'?w.path:`${w.base}/${w.path}`);
    // The reads too, from the inner cwd (review: CodeRabbit; `bash -c 'cat src/a.mjs'`).
-   for(const r of inner.reads)reads.push(r.path.startsWith('/')||r.base==='.'?r.path:`${r.base}/${r.path}`);
+   for(const r of inner.reads)reads.push(/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path}`);
    starts.push(...inner.starts);texts.push(...inner.texts);}
  }
  else{
@@ -508,23 +507,27 @@ export function commandBody(command,depth=0){
 }
 // {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
+// #2179 (review M1): a path or a directory from the home directory is kept as written, starting with `~` (`~`, `~/x`,
+// also `~user`, `~+`, `~-`), and `$HOME/x`, `${HOME}/x` with a static rest are given as `~/x`: static, but only the
+// caller knows the home directory, so it resolves them (a project is usually below the home directory, so such a
+// path is neither inside nor outside the project by its spelling). A relative path after `cd ~/x` has the base `~/x`.
+const HOME_VAR=/^(?:\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
+const homeForm=v=>{const m=HOME_VAR.exec(v);if(!m)return null;const rest=v.slice(m[0].length);return /[$`]/.test(rest)?null:'~'+rest;};
 export function readCommand(command,depth=0){
- const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.',cdWord=null;
+ const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth);
   for(const w of r.writes){
-   if(w===null||typeof w==='object'){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
-   // After a cd that is not static, the write names that directory as written (expand): the caller tells the home and
-   // temp directories (outside the project) from a directory it cannot know.
-   writes.push({path:w,base:cdBase,...(cdBase===null&&cdWord?{expand:cdWord}:{})});
+   const home=w!==null&&typeof w==='object'?homeForm(w.v):null;
+   if(home===null&&(w===null||typeof w==='object')){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
+   writes.push({path:home??w,base:cdBase});
   }
   for(const s of r.starts)starts.push({...s,base:cdBase});
   if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});
   for(const t of r.texts)texts.add(t);
   if(r.cd!==null){
-   const d=r.cd;
-   if(typeof d!=='string'&&cdBase!==null)cdWord=d.v;
-   cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
+   const d=typeof r.cd==='string'?r.cd:homeForm(r.cd.v);
+   cdBase=typeof d==='string'&&cdBase!==null?(/^[/~]/.test(d)?d:`${cdBase}/${d}`):null;
   }
  }
  return {starts,writes,reads,texts:[...texts]};
