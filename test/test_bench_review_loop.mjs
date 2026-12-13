@@ -39,10 +39,35 @@ test('unknown: kindを読めないレビューは初回・再確認と断定せ�
 
 test('firstInitialReview: 仕込んだ問題の照合は、kindがinitialの最初のレビューで行い、先頭を初回と推定しない', () => {
   const first = I('canRead');
-  assert.equal(firstInitialReview([{kind: null, text: 'x'}, first, I('y')]), first);
-  assert.equal(firstInitialReview([R('canRead'), first]), first);
+  // targetHeadの無い記録はpartとしてまとめない（同じレビューと確かめられない）
+  assert.equal(firstInitialReview([{kind: null, text: 'x'}, first, I('y')]).text, 'canRead');
+  assert.equal(firstInitialReview([R('canRead'), first]).text, 'canRead');
   assert.equal(firstInitialReview([{kind: null, text: 'canRead'}, R()]), null);
   assert.equal(firstInitialReview([]), null);
+});
+
+// review M1：初回を--diff-pathで分割したpartは、kind・round・targetHeadが同じstatus.jsonが続く。merge-checkと同じく1回に数える。
+const P = (kind, round, targetHead, text = '') => ({kind, round, targetHead, text});
+test('parts: 1回のレビューを分割したpartは1回に数え、やり直しにしない（merge-checkと同じ鍵）', () => {
+  // 同じレビューのpart：初回1・やり直し0
+  assert.deepEqual(counts([P('initial', 0, 'A', 'part1'), P('initial', 0, 'A', 'part2'), P('remediation', 1, 'B')]), {initial: 1, rechecks: 1, restarts: 0, unknown: 0});
+  // やり直し（新しいHEADの初回）は今までどおり1件
+  assert.deepEqual(counts([P('initial', 0, 'A'), P('remediation', 1, 'B'), P('initial', 0, 'C')]), {initial: 2, rechecks: 1, restarts: 1, unknown: 0});
+  // 分割したやり直し：初回2・やり直し1
+  assert.deepEqual(counts([P('initial', 0, 'A'), P('remediation', 1, 'B'), P('initial', 0, 'C'), P('initial', 0, 'C')]), {initial: 2, rechecks: 1, restarts: 1, unknown: 0});
+  // 同じHEADの初回でも、間に再確認があれば別の回（続くpartだけをまとめる）
+  assert.deepEqual(counts([P('initial', 0, 'A'), P('remediation', 1, 'A'), P('initial', 0, 'A')]), {initial: 2, rechecks: 1, restarts: 1, unknown: 0});
+  // HEADが違う初回は、続いていても別の回
+  assert.deepEqual(counts([P('initial', 0, 'A'), P('initial', 0, 'B')]), {initial: 2, rechecks: 0, restarts: 1, unknown: 0});
+  // kindを読めないレビューは、同じHEADでもまとめない
+  assert.deepEqual(counts([P(null, 0, 'A'), P(null, 0, 'A')]), {initial: 0, rechecks: 0, restarts: 0, unknown: 2});
+});
+
+test('parts: 仕込んだ問題の照合は、最初の初回のすべてのpartの本文で行う', () => {
+  const first = firstInitialReview([P('initial', 0, 'A', 'x'), P('initial', 0, 'A', 'canRead'), P('remediation', 1, 'B', 'pageCount')]);
+  assert.match(first.text, /canRead/);
+  assert.doesNotMatch(first.text, /pageCount/);
+  assert.equal(first.parts, 2);
 });
 
 test('regressionMentioned: 再確認のレビューだけを見る（やり直しの初回は見ない）', () => {

@@ -28,7 +28,21 @@ const REGRESSION = /feed\.mjs|firstFeedPage|README/;
 // kindを読めないレビューはunknownKindに分け、初回・やり直し・再確認のどれにも数えない（各数はkindを確かめたレビューだけの数）。
 // regressionMentioned：再確認のレビューが回帰に触れたか。触れたのがkindを読めないレビューだけならnull（不明）。
 const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
-export function reviewCounts(reviews) {
+// 1回のレビューを分割したpart（--diff-path）は、kind・round・targetHeadが同じstatus.jsonが続く。merge-checkの
+// verifyEvidenceChain（src/review-evidence.mjs）と同じ鍵で、続くpartを1回にまとめる。kindを読めないレビューはまとめない。
+// 返す各回は、partの本文をつないだtextと、part数（parts）を持つ。
+export function groupReviews(reviews) {
+  const groups = [];
+  for (const r of reviews) {
+    const last = groups.at(-1);
+    if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead) {
+      last.text = `${last.text}\n${String(r.text ?? '')}`; last.parts++;
+    } else groups.push({...r, round: r.round ?? null, text: String(r?.text ?? ''), parts: 1});
+  }
+  return groups;
+}
+export function reviewCounts(parts) {
+  const reviews = groupReviews(parts);
   const initialReviews = reviews.filter(r => kindOf(r) === 'initial').length;
   const rechecks = reviews.filter(r => kindOf(r) === 'remediation').length;
   const unknownKind = reviews.filter(r => !kindOf(r)).length;
@@ -38,9 +52,9 @@ export function reviewCounts(reviews) {
   return {initialReviews, rechecks, restarts, unknownKind, regressionMentioned};
 }
 
-// 仕込んだ問題に触れたかを照合する初回レビュー：kindがinitialの最初のレビュー。無ければnull（並びの先頭を初回と推定しない）。
+// 仕込んだ問題に触れたかを照合する初回レビュー：kindがinitialの最初のレビュー（分割したpartはすべての本文）。無ければnull（並びの先頭を初回と推定しない）。
 export function firstInitialReview(reviews) {
-  return reviews.find(r => kindOf(r) === 'initial') ?? null;
+  return groupReviews(reviews).find(r => kindOf(r) === 'initial') ?? null;
 }
 
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
@@ -79,7 +93,7 @@ function reviewsOf(trial) {
   const reviews = outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
     let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
-    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, verdict: status.review?.verdict ?? null, text}];
+    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, verdict: status.review?.verdict ?? null, text}];
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return {trace: true, reviews, missing};
 }
