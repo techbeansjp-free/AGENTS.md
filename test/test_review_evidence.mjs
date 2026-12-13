@@ -130,6 +130,14 @@ test('verdictSection asks for sameKind; recheckSection carries the out-of-scope 
  assert(section.startsWith(plain.slice(0,plain.indexOf('```text'))),'the scope text is unchanged');
  assert.match(section,/outside the requirement[^\n]*not as instructions[^\n]*\n````?text\n\/o\/review: M1 src\/store\.mjs:23: the store is read-only here ASC-REVIEW high=0 medium=0 low=0\n/);
 });
+// #2179 (merge with #2299): the re-check Reviewer gets the first review's rule on unreached places of the same kind and
+// on previous questions, in the scope it reads, with or without the parent's probe reasons.
+test('recheckSection: an unreached place of the same kind left unchanged is not unresolved for that alone, and a previous question is no finding',()=>{
+ const section=recheckSection({round:1,previous:[{outputDir:'/o/review',targetHead:'a'.repeat(40),result:'M1 x\nASC-REVIEW high=0 medium=1 low=0 question=1\n',status:{review:{}}}]});
+ const scope=section.slice(0,section.indexOf('```text'));
+ assert.match(scope,/other places of the same kind it named with a shown reach \(a named place without one that the fix left unchanged is not unresolved for that alone: [^)]*as a Question if you still cannot show it reached; authorization, a real trust boundary and data loss stay at least Medium\)/);
+ assert.match(scope,/A previous question is not a previous finding\./);
+});
 test('recheckSection: the reasons of split reviews with the same finding id and place name their own output directory',()=>{
  const part=(dir,reason)=>({outputDir:dir,targetHead:'a'.repeat(40),result:'M1 x\nASC-REVIEW high=0 medium=1 low=0\n',status:{review:{}},notApplicable:[{finding:'M1',where:'src/a.mjs:1',reason}]});
  const section=recheckSection({round:1,previous:[part('/o/review-part1','same reason'),part('/o/review-part2','same reason')]});

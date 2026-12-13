@@ -764,7 +764,7 @@ export function remediationNote(state,cli=ascCli()){
  // merge-check matches (review.md「質問の処置」); questions alone get the line too, since merge-check stops on them.
  // Without questions the line is as before.
  const ids=asked?questionIds(review.round,asked,split?'<merge-checkへ渡す順>':null):[];
- const question=asked?`質問${asked}件（${ids[0]}${asked>1?`〜Q${asked}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止める）。`:'';
+ const question=asked?`質問${asked}件（${ids[0]}${asked>1?`〜Q${asked}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。`:'';
  const head=`${REMEDIATION_NOTE_MARK}${question}`;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
