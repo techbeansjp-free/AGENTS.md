@@ -459,8 +459,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const n=cw.length?base(cw[0]):'';
   // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
   // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
-  // command (below). An assignment before a command only reaches that command (commandWords).
-  if(!cw.length||DECLARE.test(n))for(const v of words)if(NPM_CALL_ENV.test(v))(bound.env??=[]).push(v.slice(v.indexOf('=')+1));
+  // command (below). An assignment before a command only reaches that command (commandWords), and also the code of a
+  // shell or eval it is (npm_config_call=… sh -c 'npx').
+  const set=!cw.length||DECLARE.test(n)?words:SHELL.test(n)||n==='eval'?words.slice(0,words.length-cw.length):[];
+  for(const v of set)if(NPM_CALL_ENV.test(v))(bound.env??=[]).push(v.slice(v.indexOf('=')+1));
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).

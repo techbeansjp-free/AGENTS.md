@@ -412,12 +412,14 @@ test('#2186: an npm_config_call set in its own statement is read when npm or npx
  for(const c of ["export npm_config_call='terraform apply'; npx","npm_config_call='terraform apply'; export npm_config_call; npx",
   "declare -x NPM_CONFIG_CALL='terraform apply'; npm exec","typeset -x npm_config_call='terraform apply'\nnpm x",
   "export npm_config_call='terraform apply'; sh -c 'npx'","export npm_config_call='terraform apply'; npm run build",
-  "if true; then export npm_config_call='terraform apply'; fi; npx","sh -c \"export npm_config_call='terraform apply'; npx\""])
+  "if true; then export npm_config_call='terraform apply'; fi; npx","sh -c \"export npm_config_call='terraform apply'; npx\"",
+  // an assignment before a shell or eval reaches the npx in its code
+  "npm_config_call='terraform apply' sh -c 'npx'","env npm_config_call='terraform apply' bash -c 'npm exec'","npm_config_call='terraform apply' eval npx"])
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ["export NODE_ENV=test; npx vitest","export npm_config_yes=true; npx eslint .","export npm_config_call='echo ok'; npx",
   "export npm_config_call='terraform apply'; ls","export npm_config_call='terraform apply'; pnpm exec x",
   // an assignment before a command reaches only that command, as before
-  "npm_config_call='terraform apply' npm run build; npm test"])
+  "npm_config_call='terraform apply' npm run build; npm test","npm_config_call='echo ok' sh -c 'npx'"])
   assert.equal(decide(c),null,c);
 });
 
