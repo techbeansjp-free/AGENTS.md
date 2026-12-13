@@ -545,10 +545,11 @@ export function saveBaselineFile({resultPath, name, dir, overwrite = false, allo
 }
 
 // 初期コードと課題（指示・追加file・受入test）のhash。基準値との条件の照合に使う。
-export function benchHashes(benchDir, tasks) {
+// dirOfは課題のdirectory（未公開課題は--tasks-dirの中。#2183）。省略すればbench/tasks/<課題>で、値は従来と同じ。
+export function benchHashes(benchDir, tasks, dirOf = t => path.join(benchDir, 'tasks', t)) {
   const out = {};
   for (const t of tasks) {
-    const d = path.join(benchDir, 'tasks', t);
+    const d = dirOf(t);
     out[t] = {prompt: sha256(fs.readFileSync(path.join(d, 'prompt.txt'))), files: hashTree(path.join(d, 'files')), hidden: sha256(fs.readFileSync(path.join(d, 'hidden.mjs'))),
       // レビュー対象のbranchを持つ課題だけ（既存の課題の条件は変えない）。
       ...(fs.existsSync(path.join(d, 'branch')) ? {branch: hashTree(path.join(d, 'branch')), branchMeta: sha256(fs.readFileSync(path.join(d, 'branch.json')))} : {})};
@@ -558,9 +559,14 @@ export function benchHashes(benchDir, tasks) {
 
 // 比較を有効とする条件。ここに無い項目（ASCのcommit・雛形のhash・ASCの有無・OSのrelease）は記録するが比較を無効にしない。
 // ASCの有無と版は、比べたい対象そのものだから。
+// 課題のhashのうち比べる項目。branch・branchMeta（レビュー対象のbranchの中身とbranch.json。#2192）は記録のある課題だけに入れ、
+// どちらかの結果にあれば比べる（一方に無ければ食い違い）。両方に無い課題（branch/を持たない課題）の条件は従来と同じ。
+const TASK_HASH_KEYS = ['prompt', 'files', 'hidden'], TASK_OPTIONAL_HASH_KEYS = ['branch', 'branchMeta'];
 export function conditionKey(c) {
   const tasks = {};
-  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) tasks[t] = {prompt: h.prompt, files: h.files, hidden: h.hidden};
+  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) {
+    tasks[t] = Object.fromEntries([...TASK_HASH_KEYS.map(k => [k, h?.[k]]), ...TASK_OPTIONAL_HASH_KEYS.filter(k => h && k in h).map(k => [k, h[k]])]);
+  }
   return {
     model: c?.model ?? null,
     // 観測したmodel IDが無い・空なら測れていない条件として扱う（空どうしを一致としない）。
@@ -893,9 +899,9 @@ export function knownTmpLeftovers(snapshot, patterns = KNOWN_TMP_PATTERNS) {
   return Object.entries(snapshot).flatMap(([root, names]) => Object.keys(names).filter(n => patterns.some(p => p.test(n))).map(n => `${root}/${n}`));
 }
 
-// 計測の前の警告（消さない）。
-export function tmpLeftoverWarnings(leftovers) {
-  return leftovers.length ? [`警告：一時領域に前の実行の残りと見られる固定pathが${leftovers.length}件ある。modelが同じ名前へ書くと衝突し、別の変更の古い結果を読む恐れがある。消さずに残すので、確認して片付けてから測る：${leftovers.join(' ')}`] : [];
+// 計測の前の警告（消さない）。namesを渡すと、名前の一覧の代わりにその文を出す（未公開課題の実行。件数は残す）。
+export function tmpLeftoverWarnings(leftovers, names = leftovers.join(' ')) {
+  return leftovers.length ? [`警告：一時領域に前の実行の残りと見られる固定pathが${leftovers.length}件ある。modelが同じ名前へ書くと衝突し、別の変更の古い結果を読む恐れがある。消さずに残すので、確認して片付けてから測る：${names}`] : [];
 }
 
 // 計測の後の警告。試行が自分の作業領域の外へ書いた名前（同時に動いた他の試行・他のsessionの作成も含み得る）。

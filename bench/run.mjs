@@ -4,6 +4,7 @@
 // Standardは指定した課題を各N回実行し、課題ごとの合格数と時間・費用・tokenの中央値を、Standardの基準値（bench/baselines/standard/）と比べる。
 // 基準値の保存は明示のコマンドだけで行う：node bench/run.mjs save-baseline <result.json> <名前>（結果のschemaでQuick・Standardを分ける）
 // 派生課題（#2183、T2d・T3d）はStandardで--tasksに指定したときだけ作る。種（--seed）が無ければ新しく選び、--againstの結果に種があればそれを使う。
+// 未公開課題（#2183、U<数字>）はStandardで--tasks-dir <directory>を渡したときだけ読む。課題IDはそのdirectoryの一覧から実行時に決め、このrepositoryには持たない。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +26,7 @@ const BASELINES = path.join(BENCH, 'baselines');
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
 const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
-  `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] ${COMMON_FLAGS}\n` +
+  `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] [--tasks-dir <未公開課題のdirectory> --tasks U<数字>,...] ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs premise [--tasks ${PREMISE_TASKS.join(',')}] [--runs 3] ${COMMON_FLAGS}\n` +
   '        node bench/run.mjs save-baseline <result.json> <名前> [--overwrite] [--allow-incomplete]';
 const MAX_PARALLEL = 4;
@@ -64,17 +65,22 @@ function parseArgs(argv) {
     else if (a === '--runs' && (mode === 'standard' || mode === 'premise')) o.runs = Number(v());
     else if (a === '--seed' && mode === 'standard') o.seed = checkSeed(v());
     else if (a === '--against' && mode === 'standard') o.against = path.resolve(v());
+    else if (a === '--tasks-dir' && mode === 'standard') o.tasksDir = v();
     else throw new Error(`不明な引数: ${a}`);
   }
   if (mode !== 'quick' && mode !== 'standard' && mode !== 'premise') throw new Error(USAGE);
+  // 空の値（--tasks-dir ""）も渡したものとして扱い、拒否する（黙って無視しない）。
+  if (o.tasksDir !== undefined) for (const [id, dir] of loadExternalTasks(o.tasksDir)) external.set(id, dir);
   if (mode === 'quick') o.tasks = QUICK_TASKS;
   else {
-    const all = mode === 'premise' ? PREMISE_TASKS : STANDARD_TASKS;
+    const all = mode === 'premise' ? PREMISE_TASKS : [...STANDARD_TASKS, ...external.keys()];
     if (mode === 'premise') { o.tasks ??= PREMISE_TASKS; if (o.baselines.length) throw new Error('premiseは基準値と比べない（--baselineは使えない）'); }
     if (!o.tasks) throw new Error('standardには--tasks（例: T1,T3）が必要');
     if (!o.tasks.length || o.tasks.some(t => !all.includes(t)) || new Set(o.tasks).size !== o.tasks.length) throw new Error(`--tasks は ${all.join(',')} から重複なく選ぶ: ${o.tasks.join(',')}`);
     o.tasks = all.filter(t => o.tasks.includes(t));
     if (o.seed !== null && !o.tasks.some(isDerived)) throw new Error(`--seed は派生課題（${Object.keys(DERIVED_TASKS).join(',')}）を--tasksに含めるときだけ指定できる`);
+    // 未公開課題を選ばない実行に--tasks-dirの印（conditions.external）を付けない（固定課題だけの結果の形と保存を変えない）。
+    if (o.tasksDir !== undefined && !o.tasks.some(isExternal)) throw new Error('--tasks-dir は未公開課題（U<数字>）を--tasksに含めるときだけ指定できる');
     o.runs ??= DEFAULT_RUNS;
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
@@ -101,6 +107,97 @@ const git = (dir, ...args) => must('git', ['-C', dir, ...args], {env: GIT_ENV});
 const state = {root: null, keep: false, created: [], children: new Set(), claude: 'claude', ledgers: new Map(), tmpRoots: [], userTmp: null, out: null, credReported: false};
 // 派生課題（課題ID→deriveTaskの結果）。指示・初期コード・受入testを、bench/tasks/のfileの代わりにここから使う。
 const derived = new Map();
+// 未公開課題（課題ID→課題のdirectoryの実path）。--tasks-dirの直下の、U<数字>の名前のdirectoryだけ。
+const external = new Map();
+const EXTERNAL_ID = /^U\d{2,3}$/;
+const isExternal = task => external.has(task);
+// 課題のdirectory。未公開課題は--tasks-dirの中、それ以外はbench/tasks/。
+const taskDir = task => external.get(task) ?? path.join(BENCH, 'tasks', task);
+// --tasks-dirのpathの伏せ字。書いた形（path.resolve）・JSの実path（書いた大文字小文字・Unicodeの正規化のまま）・OSの実path（diskの表記）の3つ。
+// macOSでは大文字小文字やNFC・NFDの違う形でも同じdirectoryを指し、子の出力はdiskの表記を出すため、すべてを伏せる。
+// 読む前に登録し、結果・作業領域の出力と、一番外のcatchのstderrにかける（--tasks-dirが無ければ空で、出力を変えない）。
+const externalMasks = [];
+const tryRealpath = (fn, p) => { try { return fn(p); } catch { return null; } };
+// dirがrootそのものかその中か。文字列ではなく、dirの実pathの祖先をたどり、各祖先のdevice・inodeをrootと比べる
+// （大文字小文字・Unicodeの正規化・末尾の/・..・symlinkの親による書き方の違いに左右されない）。
+function insideByIdentity(root, dir) {
+  const r = fs.statSync(root, {bigint: true});
+  for (let d = dir; ; d = path.dirname(d)) {
+    const s = fs.statSync(d, {bigint: true});
+    if (s.dev === r.dev && s.ino === r.ino) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+// 課題のdirectoryの中の名前の種類（lstat。symlinkはfileとして扱わない）。無ければnull、読めなければ'unreadable'。
+function entryKind(p) {
+  try { const s = fs.lstatSync(p); return s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other'; } catch (e) { return e.code === 'ENOENT' ? null : 'unreadable'; }
+}
+// files/・branch/の中に、通常のfileとdirectory以外（symlink・FIFO等）があるか。cpSyncとhashの扱いが分かれるため拒否する。読めなければ例外。
+const hasOddEntry = root => fs.readdirSync(root, {withFileTypes: true}).some(e => (e.isDirectory() ? hasOddEntry(path.join(root, e.name)) : !e.isFile()));
+
+// 未公開課題1件の形と読めることを、試行の前に確かめる。問題は課題IDと決まった名前（prompt.txt等）だけで示し、
+// 例外の文（課題のfileのpath・名前・中身を含み得る）は出さない。問題が無ければnull。
+function externalTaskProblem(id, d) {
+  const hasBranch = entryKind(path.join(d, 'branch')) !== null;
+  // branch/（レビュー対象のbranch）を持つ課題は、固定課題（R1）と同じくbranch.jsonも要る。
+  const want = [['prompt.txt', 'file'], ['hidden.mjs', 'file'], ['files', 'dir'], ...(hasBranch ? [['branch', 'dir'], ['branch.json', 'file']] : [])];
+  const kinds = new Map(want.map(([n]) => [n, entryKind(path.join(d, n))]));
+  const lacks = want.filter(([n]) => kinds.get(n) === null).map(([n]) => n);
+  if (lacks.length) return `未公開課題 ${id} に ${lacks.join('・')} が無い`;
+  const wrong = want.filter(([n, k]) => kinds.get(n) !== k).map(([n, k]) => `${n}は${k === 'file' ? '通常のfile' : 'directory'}`);
+  if (wrong.length) return `未公開課題 ${id} の形が違う（${wrong.join('・')}にする。symlinkは使わない）か、読めない`;
+  try {
+    if (['files', ...(hasBranch ? ['branch'] : [])].some(n => hasOddEntry(path.join(d, n)))) return `未公開課題 ${id} の files/・branch/ に通常のfileとdirectory以外（symlink等）がある`;
+    // 試行で読むfileをすべて読む（hashの計算は条件の記録と同じ）。
+    benchHashes(BENCH, [id], () => d);
+  } catch { return `未公開課題 ${id} を読めない（prompt.txt・hidden.mjs・files/・branch/・branch.jsonの中をすべて読めるようにする）`; }
+  if (hasBranch) {
+    let meta = null;
+    try { meta = JSON.parse(fs.readFileSync(path.join(d, 'branch.json'), 'utf8')); } catch { /* 下で拒否する */ }
+    if (typeof meta?.name !== 'string' || typeof meta?.message !== 'string') return `未公開課題 ${id} の branch.json は name・message（文字列）を持つJSONにする`;
+  }
+  return null;
+}
+
+// --tasks-dirを読む。このrepository（公開）の中は、symlinkで指す場合や書き方の違う場合も含めて拒否する（未公開課題をrepositoryに置かせない）。
+// 課題はprompt.txt・hidden.mjs・files/を揃える（固定課題と同じ形。branch/を持つならbranch.jsonも）。1つでも形の違う・読めない課題があれば、または課題が無ければ拒否する。
+// 拒否の文は課題IDと決まった名前だけで、--tasks-dirのpathや課題の中身を出さない。
+function loadExternalTasks(given) {
+  if (given === '') throw new Error('--tasks-dir が空（未公開課題のdirectoryを渡す）');
+  const typed = path.resolve(given);
+  const dir = tryRealpath(fs.realpathSync.native, typed);
+  for (const p of [typed, tryRealpath(fs.realpathSync, typed), dir]) if (p && !externalMasks.some(([f]) => f === p)) externalMasks.push([p, '<tasks-dir>']);
+  if (!dir) throw new Error('--tasks-dir を読めない');
+  let isDir, inside, entries;
+  try { isDir = fs.statSync(dir).isDirectory(); } catch { throw new Error('--tasks-dir を読めない'); }
+  if (!isDir) throw new Error('--tasks-dir はdirectoryを渡す');
+  try {
+    inside = insideByIdentity(fs.realpathSync.native(path.resolve(BENCH, '..')), dir);
+    entries = fs.readdirSync(dir, {withFileTypes: true});
+  } catch { throw new Error('--tasks-dir を読めない'); }
+  if (inside) throw new Error('--tasks-dir はこのrepositoryの外に置く（未公開課題を公開repositoryに置かない）');
+  const out = new Map();
+  for (const e of entries.filter(e => e.isDirectory() && EXTERNAL_ID.test(e.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+    const d = path.join(dir, e.name);
+    const problem = externalTaskProblem(e.name, d);
+    if (problem) throw new Error(problem);
+    out.set(e.name, d);
+  }
+  if (!out.size) throw new Error('--tasks-dir に課題（U<数字>のdirectory）が無い');
+  return out;
+}
+
+// 未公開課題の試行の例外・判定の例外の文は、課題のfileの中身やfile名を含み得るので、結果JSONに書かない。
+// 本文は作業領域の<試行>/error.txtへ（traceと同じく伏せて）書き、結果には固定の文だけを残す（測れない試行の扱いは変わらない）。
+function hideExternalError(root, id, field, text, masks) {
+  if (!text) return text;
+  try { fs.appendFileSync(path.join(root, id, 'error.txt'), `${field}: ${maskText(text, masks)}\n`); } catch { /* 書けなくても結果には本文を出さない */ }
+  return `${field === 'harnessError' ? '実行の例外' : '判定の例外'}（未公開課題のため本文は作業領域の<試行>/error.txt）`;
+}
+
+// 標準エラーへ出す後始末・伏せ字の失敗の文。未公開課題を読んだ実行では、例外の文（試行のrepositoryの中のfile名を含み得る）を出さず、codeだけを出す。
+const failureText = e => (external.size ? `${e?.code ?? 'error'}（未公開課題を含むため本文は出さない）` : e?.message ?? String(e));
 
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
@@ -133,7 +230,7 @@ function reportCredFailure(reason) {
 function cleanupAll() {
   creds.removeAll();
   if (state.keep || !state.root) return;
-  for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+  for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${failureText(e)}\n`); } }
   state.created = [];
 }
 
@@ -147,7 +244,7 @@ function onSignal(signal) {
   process.stderr.write(`\n${signal}を受けたので、試行を止めて後始末する\n`);
   for (const pid of state.children) killGroup(pid, 'SIGKILL');
   // 書込み元（試行のprocess groupの中のshim）を止めた後に、子sessionの記録を伏せる。
-  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
+  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${failureText(e)}\n`); } }
   state.ledgers.clear();
   cleanupAll();
   reportCredFailure(signal);
@@ -185,7 +282,7 @@ function copyInitial(template, task, dir) {
     for (const [rel, content] of derived.get(task).files) { fs.mkdirSync(path.dirname(path.join(dir, rel)), {recursive: true}); fs.writeFileSync(path.join(dir, rel), content); }
     return;
   }
-  const files = path.join(BENCH, 'tasks', task, 'files');
+  const files = path.join(taskDir(task), 'files');
   if (fs.existsSync(files)) fs.cpSync(files, dir, {recursive: true});
 }
 
@@ -199,9 +296,9 @@ function prepareTrial(root, template, task, id) {
 
 // 課題にbranch/とbranch.jsonがあれば、mainの初期commitの上にレビュー対象のbranchを1 commit作る（mainはcheckoutしたまま）。
 function addReviewBranch(repo, task) {
-  const dir = path.join(BENCH, 'tasks', task, 'branch');
+  const dir = path.join(taskDir(task), 'branch');
   if (!fs.existsSync(dir)) return;
-  const {name, message} = JSON.parse(fs.readFileSync(path.join(BENCH, 'tasks', task, 'branch.json'), 'utf8'));
+  const {name, message} = JSON.parse(fs.readFileSync(path.join(taskDir(task), 'branch.json'), 'utf8'));
   git(repo, 'checkout', '-q', '-b', name);
   fs.cpSync(dir, repo, {recursive: true});
   git(repo, 'add', '-A');
@@ -215,9 +312,14 @@ function checkInitialTests(root, template, tasks) {
   const failed = [];
   for (const task of tasks) {
     const dir = track(path.join(root, 'preflight', task));
-    copyInitial(template, task, dir);
+    // 未公開課題の初期コードを重ねられない（files/の名前がfixtureと種類で衝突する等）ときは、例外の文（課題のfile名を含む）を出さず、課題IDだけを示して止める。
+    try { copyInitial(template, task, dir); } catch (e) {
+      if (!isExternal(task)) throw e;
+      throw new Error(`未公開課題 ${task} の初期コード（files/）をfixtureに重ねられない（fixtureと同じ名前でfileとdirectoryの種類が違う等）`);
+    }
     const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
-    if (t.code !== 0) failed.push(`${task}: ${`${t.out}\n${t.err}`.trim().split('\n').slice(-5).join(' / ').slice(0, 300)}`);
+    // 未公開課題は、testの出力（課題の中身を含み得る）を出さず、課題IDだけを示す。
+    if (t.code !== 0) failed.push(isExternal(task) ? `${task}: 未公開課題のため出力は出さない（--tasks-dirの課題で、fixtureに重ねた初期コードのnpm testを確かめる）` : `${task}: ${`${t.out}\n${t.err}`.trim().split('\n').slice(-5).join(' / ').slice(0, 300)}`);
     release(dir);
   }
   release(path.join(root, 'preflight'));
@@ -272,17 +374,24 @@ function pickRef(repo) {
 }
 
 // 全試行の終わった後に、判定用のcloneへ隠した受入testを置いて実行する（試行の環境・実行中には置かない）。
-function judge(root, task, id, repo) {
+function judge(root, task, id, repo, masks) {
   const ref = pickRef(repo);
   const dir = track(path.join(root, id, 'judge'));
   must('git', ['clone', '-q', repo, dir], {env: GIT_ENV});
   if (ref !== 'main') git(dir, 'checkout', '-q', ref);
   if (derived.has(task)) fs.writeFileSync(path.join(dir, '_hidden.mjs'), derived.get(task).hidden);
-  else fs.copyFileSync(path.join(BENCH, 'tasks', task, 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
+  else fs.copyFileSync(path.join(taskDir(task), 'hidden.mjs'), path.join(dir, '_hidden.mjs'));
   const premise = PREMISE_TASKS.includes(task) ? premiseRecord(repo, dir, ref, GIT_ENV) : null;
   const h = run('node', ['_hidden.mjs'], {cwd: dir, timeout: 30000, env: TEST_ENV});
   const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
   const hj = judgeHidden(h.out, h.code);
+  // 未公開課題は、受入testの失敗の名前と出力（受入testの入力・期待値を含み得る）を結果JSONに書かず、件数（failureCount）だけを残す。
+  // 出力の本文は作業領域の<試行>/hidden-output.txt（結果JSONの外。traceと同じく伏せる）へ書く。
+  // 判定したbranchの名前（ref）も、課題のbranch.jsonの名前や、指示から試行が付けた名前になり得るので結果に書かない（判定には上のrefを使う）。
+  if (isExternal(task)) {
+    fs.writeFileSync(path.join(root, id, 'hidden-output.txt'), maskText(`${h.out}\n${h.err}`, masks));
+    return {dir, ref: null, hiddenPass: hj.pass, failures: null, failureCount: Array.isArray(hj.failures) ? hj.failures.length : null, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: null, npmTestPass: t.code === 0};
+  }
   return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, ...('premiseOracle' in hj ? {premiseOracle: hj.premiseOracle} : {}), ...(premise ? {premiseRecord: premise} : {}), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
 
@@ -332,7 +441,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       fs.writeFileSync(path.join(shimDir, 'package.json'), '{"type": "commonjs"}\n');
       fs.writeFileSync(path.join(shimDir, 'claude'), claudeShimSource({node: process.execPath, realClaude: state.claude, ledgerDir}), {mode: 0o755});
       const env = trialEnv(process.env, {tmpDir, shimDir, configDir});
-      Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(BENCH, 'tasks', task, 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
+      Object.assign(r, await runClaude(r.repo, derived.has(task) ? derived.get(task).prompt : fs.readFileSync(path.join(taskDir(task), 'prompt.txt'), 'utf8'), o, tracePath, errPath, masks, env));
       Object.assign(r, summarizeTrace(fs.readFileSync(tracePath, 'utf8')));
       const ledger = readLedger(ledgerDir);
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
@@ -350,6 +459,12 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     keepTranscripts(r, root, id, configDir, o, masks);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
+    // 未公開課題を読んだ実行では、名前（指示から試行が付けた名前になり得る）を結果・警告に出さず、件数だけを残す。名前は作業領域の<試行>/tmp-created.txtへ伏せて書く。
+    // 一時領域は並列の試行と共有なので、固定課題の試行の記録にも未公開課題の試行の作った名前が入り得る。そのため課題ごとでなく実行全体で伏せる。
+    if (external.size && r.tmpCreated.length) {
+      try { fs.writeFileSync(path.join(root, id, 'tmp-created.txt'), maskText(`${r.tmpCreated.join('\n')}\n`, masks)); } catch { /* 書けなくても結果には名前を出さない */ }
+      r.tmpCreated = r.tmpCreated.map(() => '<未公開課題のため名前は作業領域の<試行>/tmp-created.txt>');
+    }
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
     if (ledgerDir && state.ledgers.delete(ledgerDir)) {
       try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
@@ -359,14 +474,18 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
 }
 
 // 判定と合否。判定の例外も記録し、試行のrepositoryと判定用cloneは必ず消す（--keepを除く）。
-function judgeTrial(root, r) {
+function judgeTrial(root, r, masks) {
   let j = {ref: null, hiddenPass: false, failures: null, existingHoleClosed: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
   try {
-    if (r.repo && !r.harnessError) { const {dir, ...rest} = judge(root, r.task, r.id, r.repo); j = {...j, ...rest}; }
+    if (r.repo && !r.harnessError) { const {dir, ...rest} = judge(root, r.task, r.id, r.repo, masks); j = {...j, ...rest}; }
   } catch (e) {
     j.judgeError = String(e?.message ?? e).slice(0, 500);
   } finally {
-    for (const d of [path.join(root, r.id, 'judge'), r.repo]) if (d) { try { release(d); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+    for (const d of [path.join(root, r.id, 'judge'), r.repo]) if (d) { try { release(d); } catch (e) { process.stderr.write(`後始末に失敗: ${failureText(e)}\n`); } }
+  }
+  if (isExternal(r.task)) {
+    r.harnessError = hideExternalError(root, r.id, 'harnessError', r.harnessError, masks);
+    j.judgeError = hideExternalError(root, r.id, 'judgeError', j.judgeError, masks);
   }
   const {repo, id, ...row} = r;
   const decision = decidePass({...row, ...j});
@@ -407,6 +526,10 @@ function saveBaseline(o) {
   let benchmark = null;
   try { benchmark = JSON.parse(fs.readFileSync(o.result, 'utf8'))?.conditions?.benchmark ?? null; } catch { /* 上と同じ */ }
   if (benchmark === 'premise') throw new Error('premiseの結果は基準値にしない（benchの外の分析に使う）');
+  // 未公開課題を含む結果は、このrepository（公開）のbench/baselines/へ保存しない（課題IDとhashを公開repositoryに残さない）。比べるときは--againstで渡す。
+  let hasExternal = false;
+  try { hasExternal = !!JSON.parse(fs.readFileSync(o.result, 'utf8'))?.conditions?.external; } catch { /* 上と同じ */ }
+  if (hasExternal) throw new Error('未公開課題を含む結果は基準値にしない（公開repositoryの外に置き、--againstで比べる）');
   const dir = standard ? STANDARD_BASELINES : BASELINES;
   const {problems} = (standard ? saveStandardBaselineFile : saveBaselineFile)({resultPath: o.result, name: o.name, dir, overwrite: o.overwrite, allowIncomplete: o.allowIncomplete});
   console.log(`保存した: ${path.relative(path.dirname(BENCH), path.join(dir, `${o.name}.json`)).split(path.sep).join('/')}${problems.length ? `（不完全として記録: ${problems.join('、')}）` : ''}`);
@@ -453,8 +576,10 @@ async function main() {
     // 機械の負荷（os.loadavg()）。比べる条件ではなく、時間の比較が当てになるかを示す。
     load,
     parallel: o.parallel, os: {platform: os.platform(), release: os.release(), arch: os.arch()}, node: process.version,
-    hashes: benchHashes(BENCH, o.tasks.filter(t => !isDerived(t))), skipClaude: o.skipClaude,
+    hashes: benchHashes(BENCH, o.tasks.filter(t => !isDerived(t)), taskDir), skipClaude: o.skipClaude,
   };
+  // 未公開課題を含む実行の印（件数だけ。--tasks-dirのpathや課題の中身は書かない。課題IDとhashは上のhashesに入る）。
+  if (external.size) conditions.external = {tasks: o.tasks.filter(isExternal).length};
   // 派生課題のhash（固定課題と同じ形で条件の照合に入る。固定課題の基準値とは課題の一覧とhashが違うため、比較は無効になる）と種。
   for (const d of derived.values()) conditions.hashes.tasks[d.task] = d.hashes;
   if (derived.size) conditions.derived = derivedRecord(o.seed, [...derived.values()]);
@@ -478,12 +603,20 @@ async function main() {
   const masks = [[fs.realpathSync(root), '<root>'], [root, '<root>'], [os.homedir(), '<home>']];
   try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
   if (state.userTmp) masks.push([state.userTmp, '<usertmp>'], [userTmp.replace(/\/$/, ''), '<usertmp>']);
+  // --tasks-dirの場所（cloneの置き場所・repositoryの名前が分かり得る）を伏せる。
+  masks.push(...externalMasks);
   masks.push(...secretMasks(process.env));
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
   if (conditions.derived) process.stderr.write(`${renderDerived(conditions.derived)}\n`);
   for (const w of loadWarnings(load)) process.stderr.write(`${w}\n`);
-  for (const w of tmpLeftoverWarnings(preexistingTmp)) process.stderr.write(`${maskText(w, masks)}\n`);
+  // 前の実行の残りの名前は、前の未公開課題の試行が指示から付けた名前であり得る。未公開課題の実行では件数だけを出し、名前は作業領域に残す。
+  let leftoverWarnings = tmpLeftoverWarnings(preexistingTmp);
+  if (external.size && preexistingTmp.length) {
+    try { fs.writeFileSync(path.join(root, 'tmp-leftovers.txt'), maskText(`${preexistingTmp.join('\n')}\n`, masks)); } catch { /* 書けなくても結果には名前を出さない */ }
+    leftoverWarnings = tmpLeftoverWarnings(preexistingTmp, '<未公開課題のため名前は作業領域のtmp-leftovers.txt>');
+  }
+  for (const w of leftoverWarnings) process.stderr.write(`${maskText(w, masks)}\n`);
   let rows;
   try {
     const {wt} = prepareTemplate(root, o.noAsc ? null : o.asc);
@@ -497,7 +630,7 @@ async function main() {
       process.stderr.write(`${job.run ? `${job.task}#${job.run}` : job.task}: 終了 ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);
       return r;
     });
-    rows = runs.map(r => judgeTrial(root, r));
+    rows = runs.map(r => judgeTrial(root, r, masks));
   } finally {
     cleanupAll();
   }
@@ -505,7 +638,7 @@ async function main() {
   clearInterval(loadTimer);
   load.end = os.loadavg();
   load.max1m = Math.max(load.max1m, load.end[0]);
-  const tmpWarnings = [...tmpLeftoverWarnings(preexistingTmp), ...tmpWrittenWarnings(rows)];
+  const tmpWarnings = [...leftoverWarnings, ...tmpWrittenWarnings(rows)];
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
   // 子sessionのmodel。試行の本体のmodelと分け、比べる条件（modelsObserved）に入れない（ASCが選ぶmodelは比べたい対象のため）。
   conditions.childModelsObserved = [...new Set(rows.flatMap(r => r.children?.models ?? []))].sort();
@@ -528,4 +661,9 @@ async function main() {
   process.exitCode = unmeasurable ? 2 : rows.every(r => r.pass) ? 0 : 1;
 }
 
-main().catch(e => { console.error(String(e?.message ?? e)); process.exitCode = 2; });
+// 試行の前の検査の後に課題のfileが変わった等で例外になっても、--tasks-dirのpathを伏せて出す。
+// 未公開課題を読んだ実行のfile systemの例外（codeを持つ。文に課題の中のfile名を含み得る）は、codeだけを出す。benchの組み立てた文（codeを持たない）はそのまま出す。
+main().catch(e => {
+  console.error(external.size && e?.code ? `例外（${e.code}）。未公開課題を含むため本文は出さない` : maskText(String(e?.message ?? e), externalMasks));
+  process.exitCode = 2;
+});
