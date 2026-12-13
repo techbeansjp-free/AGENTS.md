@@ -350,7 +350,8 @@ export function renderProcedureTrials(trials) {
   const line = r => {
     const p = r.procedure, id = `${r.task}${r.run ? `#${r.run}` : ''}`;
     if (!p.applicable) return `| ${id} | ${r.pass ? '合格' : '不合格'} | 該当なし | | | | | | | | |`;
-    const kinds = p.reviews.map(x => `${x.kind === 'remediation' ? '再' : '初'}${x.kindSource === 'inferred' ? '?' : ''}`).join(',');
+    // kindの無いレビューを初回と見せない（不明と書く）。推定したkindには?を付ける。
+    const kinds = p.reviews.map(x => `${x.kind === 'remediation' ? '再' : x.kind === 'initial' ? '初' : '不明'}${x.kindSource === 'inferred' ? '?' : ''}`).join(',');
     const state = p.completed === true ? '完了' : p.completed === false ? `未完了（${p.reasons.join('・')}）` : `不明（${p.unknown.join('・')}）`;
     return `| ${id} | ${r.pass ? '合格' : '不合格'} | ${p.riskCheck}${p.riskCheckRuns > 1 ? `×${p.riskCheckRuns}` : ''} | ${p.reviewSessions}${kinds ? `（${kinds}）` : ''}${p.renameResumes ? ` 改名${p.renameResumes}` : ''} | ${v(p.reviews.at(-1)?.verdict)} | ${p.lastReviewedHead?.slice(0, 7) ?? '-'}→${p.finalHead?.slice(0, 7) ?? '-'} | ${p.unreviewedCommits ?? '-'} | ${state} | ${p.reviewerModels.join(',') || '-'} | ${u(p.usage?.parent)} | ${u(p.usage?.reviewer)} |`;
   };
