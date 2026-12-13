@@ -85,15 +85,22 @@ test('the severity text keeps security, data loss and boundaries at Medium and l
   ['security：権限の昇格','keep','privilege escalation'],
   ['security：信頼できない値','keep','an untrusted value used unchecked'],
   ['データ消失・破壊','keep','destruction or data loss'],
-  ['信頼境界そのもの','keep','a trust boundary the diff touches'],
-  ['境界の下流で差分が変えた関数','keep','a changed function a value from one reaches'],
-  ['環境変数・外部APIの応答・DBの中身','keep','environment variables, external API responses, database contents'],
-  ['共有の状態file（/tmp・共有の設定）','keep','a file another process or user can write (under /tmp, a shared config)'],
-  ['コード自身だけが書く保存fileを手で壊す','excluded','not a file only this code writes, edited by hand'],
-  ['契約の外の入力（内部APIへのnull等）','question','An input you cannot show reached is a Question'],
+  ['信頼境界そのもの','keep','a value from a trust boundary, as its writer can make it, where the diff touches the boundary'],
+  ['境界の下流で差分が変えた関数','keep','or a changed function the value reaches'],
+  ['環境変数・外部APIの応答','keep','environment variables, external API responses'],
+  ['共有の状態（/tmp・共有の設定・共有のDB）','keep','data another process or user can write, such as under /tmp, a shared config or database'],
+  ['コード自身だけが書く保存dataを手で壊す','excluded','not data only this code writes, edited by hand'],
+  // Downstream of a boundary only the boundary's value is kept: in a CLI every function is downstream of argv, so a
+  // shape only an internal caller could pass (null to an internal API) is an ordinary input, a Question without a reach.
+  ['契約の外の入力（境界の下流の内部APIへのnull等）','question','An input you cannot show reached is a Question'],
   ['同じ種類の別の箇所（上の種類以外）','question','A place of the same kind you cannot show reached is a Question (unless it is of the always-Medium kinds)'],
   ['文言・名前・書式','low','Low: no change of behaviour, contract or permission (wording, naming, style'],
  ];
+ const sentence=kind=>{const text=verdictSection(kind),at=text.indexOf('Always at least Medium');return text.slice(at,text.indexOf(' List questions',at));};
+ // A property: a first review and a re-check apply the same always-Medium kinds (one text, not two copies).
+ assert.equal(sentence('initial'),sentence('remediation'));
+ // The downstream clause keeps the boundary's value, not every input of a downstream function.
+ assert(!/a changed function (?:a|any) (?:value|input)/.test(sentence('initial'))&&!sentence('initial').includes('database contents'));
  for(const kind of ['initial','remediation']){
   const text=verdictSection(kind);
   const start=text.indexOf('Always at least Medium and never a Question');
