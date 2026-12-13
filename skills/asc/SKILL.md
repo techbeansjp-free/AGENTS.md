@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の規則は[独立レビューと提出](references/review.md#独立レビューと提出)）。
+変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の手順は出力のJSONの`review`にあり、起動の前に`review.md`を読まない）。
 
 ## 専門作業の選択
 

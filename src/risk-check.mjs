@@ -275,11 +275,21 @@ export function verdictLine(r,jsonFile){
 // (one passed --prompt, one an empty request); another piped the launch through `tail` and lost an inline
 // `$(mktemp -d)/review`. So route 1 only, as one command that keeps the directory and reads the result; the route 2
 // steps are in the failure.action of the two causes that allow it (host-session.mjs).
+// #2179 (v0.5.417, 36 trials): what the request holds and the rules of the launch, in a few sentences after the command.
+// They used to come twice and late: the stderr paragraph of review.md「独立レビューと提出」 beside this field, and the
+// request block the hook gave with the review's result (no parent of 18 launched again after it). Here they come once,
+// before the launch, also on a Host without hooks. The Reviewer's rules and the diff are added by host-session, so the
+// request names neither. The rule ledger holds each sentence (test_rule_ledger).
+export const REVIEW_REQUEST_BRIEF='依頼（request.md）に書くのは、元要求の原文の所在（Issue・受入条件・適用するproject規約。要約と原文が食い違えば原文に従うと添える）、対象（worktree・base・完全HEAD）、実行した検証のコマンドと結果、特に確かめてほしい不確実な点だけ。'+
+ '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない。'+
+ '独立レビューは現在のHostの新規Contextで行い、実装の会話履歴・自己評価は渡さない。読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）。独立性はContextで確保し、レビュー用のworktree・snapshotは作らない。'+
+ '起動が失敗したら独立レビューは未完了：失敗の出力の対処に従い、自己確認や別Hostへの切替えで代えない。指摘の是正と再確認は、結果の判定行の直前の「ASCの是正」の行に従う。';
 // The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
  return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
+  REVIEW_REQUEST_BRIEF+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }

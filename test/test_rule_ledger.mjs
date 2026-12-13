@@ -17,6 +17,9 @@ import {RESEND_SECTIONS} from '../src/resume-context.mjs';
 import {ACTION_RULES} from '../src/action-rules.mjs';
 import {RULES,MODEL_SELECTION} from '../src/rule-delivery.mjs';
 import {sectionText,blockText} from '../src/guidance-section.mjs';
+import {reviewLaunch} from '../src/risk-check.mjs';
+import {reviewRulesSection} from '../src/host-session.mjs';
+import {fileURLToPath} from 'node:url';
 
 const root=new URL('..',import.meta.url);
 const read=p=>fs.readFileSync(new URL(p,root),'utf8');
@@ -170,6 +173,10 @@ test('a rule outside the entry has a machine check or an injection, not only a r
 // #2179: a delivery names a block that a CLI prints at the action (src/action-rules.mjs): the block must be one of that
 // command's blocks, must be read from the packaged reference (never a silent nothing), and must hold the rule.
 function deliveredText(d){
+ // #2179: a rule held by a field of the command's JSON (risk-check's `review`, src/risk-check.mjs reviewLaunch) or by the
+ // request host-session writes for a first review (reviewRulesSection): the text the command itself produces.
+ if(d.field==='review'){assert.equal(d.cli,'risk-check');return reviewLaunch('/w','main');}
+ if(d.field==='request'){assert.equal(d.cli,'host-session');return reviewRulesSection(fileURLToPath(root));}
  const rule=ACTION_RULES[d.kind];assert(rule,`unknown delivery kind ${d.kind}`);
  const block=rule.blocks.find(b=>b.lead===d.lead);assert(block,`${d.kind}: no block 「${d.lead}」`);
  const g=guidanceOf(block);assert(g,`${block.file}#${block.heading}「${d.lead}」 is not one block within ${GUIDANCE_MAX_BYTES} B`);
@@ -185,7 +192,7 @@ test('a delivered rule is in the block its command prints',()=>{
  // mustStayInEntry means it stays in the entry, delivered or not.
  for(const r of delivered)if(r.mustStayInEntry)assert(r.entry&&skill.includes(r.entry),r.id);
  for(const r of delivered)for(const d of r.delivery){
-  assert(['merge-check','merge-check --after-merge','risk-check'].includes(d.cli),`${r.id}: ${d.cli}`);
+  assert(['merge-check','merge-check --after-merge','risk-check','host-session'].includes(d.cli),`${r.id}: ${d.cli}`);
   assert(deliveredText(d).includes(d.holds??r.entry),`${r.id}: the printed block 「${d.lead}」 does not hold ${d.holds}`);
  }
  // Every block a command prints carries a rule of the ledger.
@@ -205,7 +212,6 @@ const DELIVERED_BLOCKS={
  'afterMerge:mergeが本番への反映を起動した場合は':'8e219d4786a318ab',
  'afterMerge:対象remoteをfetchし':'832725ae6538b6e2',
  'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
- 'review:進行役が現在のHostの新規Contextへ独立レビューを依頼する。':'dc7d2a5e19336b2e',
  'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
  'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
 };
