@@ -401,10 +401,13 @@ test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sud
   assert.equal(mergeCalls(c)[0].head,'live',c);
  }
  assert.equal(decide('/usr/bin/env git log && '+variable),null);
- // the launch guidance of host-session through a path-named wrapper, as without the path
+ // the launch guidance of host-session through a path-named wrapper, as without the path (#2179: only a launch that
+ // names --model gets it, so both sides are checked through the wrapper)
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
- for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w'])
-  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),want,c);
+ for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w']){
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c+' --model opus'),{env:{}})),want,c);
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),[],c);
+ }
  assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{}})),[]);
 });
 
