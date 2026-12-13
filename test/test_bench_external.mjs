@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {STANDARD_SCHEMA, benchHashes} from '../bench/lib.mjs';
+import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
@@ -257,6 +257,80 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
   } finally {
     removeWorkRoot(root);
     fs.rmSync(w, {recursive: true, force: true});
+  }
+});
+
+// 課題の中身のどこに置いた文字列も結果に出ないことを確かめる、目印を各所に置いた合成の課題（hashと偶然一致しないよう16進でない文字を含む）。
+// branch.jsonは正しい形で、gitの受け付けるbranch名にする（判定でそのbranchを選ぶ経路を通す）。
+const MARK = 'zqvmark';
+function writeMarkedTask(dir, id, branchText) {
+  const d = writeTask(dir, id);
+  fs.writeFileSync(path.join(d, 'prompt.txt'), `${MARK}-prompt：answerが42を返すようにする。\n`);
+  fs.writeFileSync(path.join(d, 'files', 'src', `${MARK}-filesname.mjs`), `// ${MARK}-filescontent\nexport const x = 1;\n`);
+  fs.writeFileSync(path.join(d, 'hidden.mjs'), "import {answer} from './src/answer.mjs';\n" +
+    `console.log(JSON.stringify(answer() === 42 ? [] : ['${MARK}-hiddencase']));\nconsole.log('${MARK}-hiddenout');\nconsole.error('${MARK}-hiddenerr');\n`);
+  fs.mkdirSync(path.join(d, 'branch', 'docs'), {recursive: true});
+  fs.writeFileSync(path.join(d, 'branch', 'docs', `${MARK}-branchfile.txt`), `${MARK}-branchcontent ${branchText}\n`);
+  fs.writeFileSync(path.join(d, 'branch.json'), JSON.stringify({name: `feature/${MARK}-branchname`, message: `${MARK}-branchmsg`}));
+  return d;
+}
+
+test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit message・files/とbranch/のfile名と中身・指示・受入testのcase名と出力）の文字列を、結果JSON・標準出力・標準エラー・--againstの比較に出さず、branch/だけを変えた課題を比較で食い違いとして示す（#2183 外部レビュー）', {timeout: 480000}, () => {
+  const w = tempDir('asc-bench-external-marks-');
+  const roots = [];
+  try {
+    const tasks = path.join(w, 'tasks');
+    fs.mkdirSync(tasks);
+    const d = writeMarkedTask(tasks, 'U91', 'first');
+    const tmp = path.join(w, 'tmp');
+    fs.mkdirSync(tmp);
+    const first = path.join(w, 'first.json'), second = path.join(w, 'second.json');
+    const args = ['standard', '--tasks-dir', tasks, '--tasks', 'U91', '--runs', '2', '--no-asc', '--skip-claude'];
+    const a = runBench([...args, '--out', first], {env: {TMPDIR: tmp}, timeout: 200000});
+    roots.push(workRoot(a.stderr));
+    // branch/の中だけを変える（prompt.txt・files/・hidden.mjs・branch.jsonは同じ）。
+    fs.writeFileSync(path.join(d, 'branch', 'docs', `${MARK}-branchfile.txt`), `${MARK}-branchcontent second\n`);
+    const b = runBench([...args, '--against', first, '--out', second], {env: {TMPDIR: tmp}, timeout: 200000});
+    roots.push(workRoot(b.stderr));
+    for (const [name, r, out] of [['1回目', a, first], ['2回目（--against）', b, second]]) {
+      assert.equal(r.status, 1, `${name}: 受入test不合格（測れた試行）: ${r.stderr}`);
+      const all = `${fs.readFileSync(out, 'utf8')}\n${r.stdout}\n${r.stderr}`;
+      assert.equal(all.includes(MARK), false, `${name}: 課題の中身の文字列を出さない: ${all.split('\n').filter(l => l.includes(MARK)).slice(0, 3).join(' / ')}`);
+      const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+      for (const t of res.trials) {
+        assert.equal(t.ref, null, `${name}: 未公開課題の判定したbranchの名前を結果に書かない`);
+        assert.deepEqual([t.failureCount, t.harnessError, t.judgeError], [1, null, null], `${name}: 判定はbranchを選んで行う`);
+      }
+    }
+    // 比較は保存した固定課題の基準値（baselines/standard/）とも行われるので、--againstの結果（名前はfile名）を選ぶ。
+    const cmp = JSON.parse(fs.readFileSync(second, 'utf8')).comparisons.filter(c => c.name === 'first');
+    assert.equal(cmp.length, 1);
+    const fields = cmp[0].mismatches.map(m => m.field);
+    assert.ok(fields.includes('hashes.tasks.U91.branch'), `branch/の違いを比較の食い違いとして示す: ${fields.join(',')}`);
+    for (const k of ['prompt', 'files', 'hidden', 'branchMeta']) assert.equal(fields.includes(`hashes.tasks.U91.${k}`), false, `変えていない${k}は一致する`);
+    assert.match(b.stdout, /- hashes\.tasks\.U91\.branch: /);
+  } finally {
+    for (const root of roots) removeWorkRoot(root);
+    fs.rmSync(w, {recursive: true, force: true});
+  }
+});
+
+test('compareStandardConditions: どちらかの結果に課題のbranch・branchMetaのhashがあれば比べ、両方に無い課題は従来どおり（#2183 外部レビュー）', () => {
+  const cond = taskHashes => ({benchmark: 'standard', runs: 3, model: 'sonnet', modelsObserved: ['m'], claudeVersion: '1', permissionMode: 'bypassPermissions', settingSources: 'project',
+    budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', arch: 'arm64'}, node: 'v24.0.0', skipClaude: false, isolatedConfig: false,
+    hashes: {fixture: 'fx', tasks: taskHashes}});
+  const base = {prompt: 'p', files: 'f', hidden: 'h'};
+  const withBranch = {...base, branch: 'b1', branchMeta: 'm1'};
+  const fields = (x, y) => compareStandardConditions(cond(x), cond(y)).map(m => m.field);
+  assert.deepEqual(fields({T1: base}, {T1: base}), [], '両方にbranchが無い課題は従来どおり一致');
+  assert.deepEqual(fields({U91: withBranch}, {U91: withBranch}), []);
+  assert.deepEqual(fields({U91: withBranch}, {U91: {...withBranch, branch: 'b2'}}), ['hashes.tasks.U91.branch']);
+  assert.deepEqual(fields({U91: withBranch}, {U91: {...withBranch, branchMeta: 'm2'}}), ['hashes.tasks.U91.branchMeta']);
+  assert.deepEqual(fields({U91: base}, {U91: withBranch}).sort(), ['hashes.tasks.U91.branch', 'hashes.tasks.U91.branchMeta'], '一方にだけあれば食い違い');
+  // 保存した基準値（branchを持つ課題を含まない）は、自分自身と比べて従来どおり一致する。
+  for (const f of ['asc.json', 'no-asc.json']) {
+    const saved = JSON.parse(fs.readFileSync(path.join(BENCH_DIR, 'baselines', 'standard', f), 'utf8'));
+    assert.deepEqual(compareStandardConditions(saved.conditions, saved.conditions), [], f);
   }
 });
 

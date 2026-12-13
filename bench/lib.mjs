@@ -559,9 +559,14 @@ export function benchHashes(benchDir, tasks, dirOf = t => path.join(benchDir, 't
 
 // 比較を有効とする条件。ここに無い項目（ASCのcommit・雛形のhash・ASCの有無・OSのrelease）は記録するが比較を無効にしない。
 // ASCの有無と版は、比べたい対象そのものだから。
+// 課題のhashのうち比べる項目。branch・branchMeta（レビュー対象のbranchの中身とbranch.json。#2192）は記録のある課題だけに入れ、
+// どちらかの結果にあれば比べる（一方に無ければ食い違い）。両方に無い課題（branch/を持たない課題）の条件は従来と同じ。
+const TASK_HASH_KEYS = ['prompt', 'files', 'hidden'], TASK_OPTIONAL_HASH_KEYS = ['branch', 'branchMeta'];
 export function conditionKey(c) {
   const tasks = {};
-  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) tasks[t] = {prompt: h.prompt, files: h.files, hidden: h.hidden};
+  for (const [t, h] of Object.entries(c?.hashes?.tasks ?? {})) {
+    tasks[t] = Object.fromEntries([...TASK_HASH_KEYS.map(k => [k, h?.[k]]), ...TASK_OPTIONAL_HASH_KEYS.filter(k => h && k in h).map(k => [k, h[k]])]);
+  }
   return {
     model: c?.model ?? null,
     // 観測したmodel IDが無い・空なら測れていない条件として扱う（空どうしを一致としない）。

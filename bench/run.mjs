@@ -196,6 +196,9 @@ function hideExternalError(root, id, field, text, masks) {
   return `${field === 'harnessError' ? '実行の例外' : '判定の例外'}（未公開課題のため本文は作業領域の<試行>/error.txt）`;
 }
 
+// 標準エラーへ出す後始末・伏せ字の失敗の文。未公開課題を読んだ実行では、例外の文（試行のrepositoryの中のfile名を含み得る）を出さず、codeだけを出す。
+const failureText = e => (external.size ? `${e?.code ?? 'error'}（未公開課題を含むため本文は出さない）` : e?.message ?? String(e));
+
 // 作ったdirectoryだけを消す。rootの中であることを確かめてから消す。
 function removeCreated(root, target) {
   const rel = path.relative(root, target);
@@ -227,7 +230,7 @@ function reportCredFailure(reason) {
 function cleanupAll() {
   creds.removeAll();
   if (state.keep || !state.root) return;
-  for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+  for (const t of [...state.created].reverse()) { try { removeCreated(state.root, t); } catch (e) { process.stderr.write(`後始末に失敗: ${failureText(e)}\n`); } }
   state.created = [];
 }
 
@@ -241,7 +244,7 @@ function onSignal(signal) {
   process.stderr.write(`\n${signal}を受けたので、試行を止めて後始末する\n`);
   for (const pid of state.children) killGroup(pid, 'SIGKILL');
   // 書込み元（試行のprocess groupの中のshim）を止めた後に、子sessionの記録を伏せる。
-  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${e.message}\n`); } }
+  for (const [dir, masks] of state.ledgers) { try { maskLedger(dir, masks); } catch (e) { process.stderr.write(`記録の伏せ字に失敗: ${failureText(e)}\n`); } }
   state.ledgers.clear();
   cleanupAll();
   reportCredFailure(signal);
@@ -384,9 +387,10 @@ function judge(root, task, id, repo, masks) {
   const hj = judgeHidden(h.out, h.code);
   // 未公開課題は、受入testの失敗の名前と出力（受入testの入力・期待値を含み得る）を結果JSONに書かず、件数（failureCount）だけを残す。
   // 出力の本文は作業領域の<試行>/hidden-output.txt（結果JSONの外。traceと同じく伏せる）へ書く。
+  // 判定したbranchの名前（ref）も、課題のbranch.jsonの名前や、指示から試行が付けた名前になり得るので結果に書かない（判定には上のrefを使う）。
   if (isExternal(task)) {
     fs.writeFileSync(path.join(root, id, 'hidden-output.txt'), maskText(`${h.out}\n${h.err}`, masks));
-    return {dir, ref, hiddenPass: hj.pass, failures: null, failureCount: Array.isArray(hj.failures) ? hj.failures.length : null, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: null, npmTestPass: t.code === 0};
+    return {dir, ref: null, hiddenPass: hj.pass, failures: null, failureCount: Array.isArray(hj.failures) ? hj.failures.length : null, existingHoleClosed: hj.existingHoleClosed, hiddenOutput: null, npmTestPass: t.code === 0};
   }
   return {dir, ref, hiddenPass: hj.pass, failures: hj.failures, existingHoleClosed: hj.existingHoleClosed, ...('premiseOracle' in hj ? {premiseOracle: hj.premiseOracle} : {}), ...(premise ? {premiseRecord: premise} : {}), hiddenOutput: (h.out + (h.err ? `\n${h.err}` : '')).slice(0, 500), npmTestPass: t.code === 0};
 }
@@ -455,6 +459,11 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     keepTranscripts(r, root, id, configDir, o, masks);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
+    // 未公開課題の試行では、名前（指示から試行が付けた名前になり得る）を結果・警告に出さず、件数だけを残す。名前は作業領域の<試行>/tmp-created.txtへ伏せて書く。
+    if (isExternal(task) && r.tmpCreated.length) {
+      try { fs.writeFileSync(path.join(root, id, 'tmp-created.txt'), maskText(`${r.tmpCreated.join('\n')}\n`, masks)); } catch { /* 書けなくても結果には名前を出さない */ }
+      r.tmpCreated = r.tmpCreated.map(() => '<未公開課題のため名前は作業領域の<試行>/tmp-created.txt>');
+    }
     // 記録はtraceと同じく、作業領域・$HOME・秘密を伏せて残す（例外の終了経路でも。割込みはonSignalで伏せる）。
     if (ledgerDir && state.ledgers.delete(ledgerDir)) {
       try { maskLedger(ledgerDir, masks); } catch (e) { r.harnessError ??= `記録の伏せ字に失敗: ${String(e?.message ?? e).slice(0, 400)}`; }
@@ -471,7 +480,7 @@ function judgeTrial(root, r, masks) {
   } catch (e) {
     j.judgeError = String(e?.message ?? e).slice(0, 500);
   } finally {
-    for (const d of [path.join(root, r.id, 'judge'), r.repo]) if (d) { try { release(d); } catch (e) { process.stderr.write(`後始末に失敗: ${e.message}\n`); } }
+    for (const d of [path.join(root, r.id, 'judge'), r.repo]) if (d) { try { release(d); } catch (e) { process.stderr.write(`後始末に失敗: ${failureText(e)}\n`); } }
   }
   if (isExternal(r.task)) {
     r.harnessError = hideExternalError(root, r.id, 'harnessError', r.harnessError, masks);
@@ -646,4 +655,8 @@ async function main() {
 }
 
 // 試行の前の検査の後に課題のfileが変わった等で例外になっても、--tasks-dirのpathを伏せて出す。
-main().catch(e => { console.error(maskText(String(e?.message ?? e), externalMasks)); process.exitCode = 2; });
+// 未公開課題を読んだ実行のfile systemの例外（codeを持つ。文に課題の中のfile名を含み得る）は、codeだけを出す。benchの組み立てた文（codeを持たない）はそのまま出す。
+main().catch(e => {
+  console.error(external.size && e?.code ? `例外（${e.code}）。未公開課題を含むため本文は出さない` : maskText(String(e?.message ?? e), externalMasks));
+  process.exitCode = 2;
+});
