@@ -161,7 +161,7 @@ test('rescoreResult: 保存した結果に手順を後から当て、合否・�
   try {
     const old = {schema: STANDARD_SCHEMA, conditions: {asc: {enabled: true}, runs: 2}, trials: [
       {task: 'T3', run: 1, pass: true, reasons: [], costUsd: 0.32, tokens: {total: 100}, ref: 'fix/x', children: {sessions: 2}},
-      {task: 'T3', run: 2, pass: true, reasons: [], costUsd: 0.1, tokens: {total: 50}, ref: null}], summary: [{task: 'T3'}]};
+      {task: 'T3', run: 2, pass: true, reasons: [], costUsd: 0.1, tokens: {total: 50}, ref: null}], summary: [{task: 'T3', passed: 2, measured: 2, costUsd: {n: 2, median: 0.21, min: 0.1, max: 0.32}}], totals: {passed: 2, costUsd: 0.42}};
     const {result, missing} = rescoreResult(old, root, {userTmp: null});
     assert.deepEqual(missing, ['T3-2']);
     const p = result.trials[0].procedure;
@@ -170,8 +170,10 @@ test('rescoreResult: 保存した結果に手順を後から当て、合否・�
       [true, 0.32, false, 1, heads[2], 1, 1]);
     assert.equal(result.trials[1].procedure, null);
     assert.deepEqual(result.summary[0].procedure, {applicable: 1, completed: 0, completedPasses: 0, incomplete: 1, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 1});
-    // 費用の中央値は手順を完了していない試行も含めた全試行の値のまま
-    assert.deepEqual([result.summary[0].costUsd.min, result.summary[0].costUsd.max], [0.1, 0.32]);
+    // 保存した集計（費用の中央値等。手順を完了していない試行も含めた全試行の値）は変えず、procedureだけを足す
+    assert.deepEqual(result.summary[0].costUsd, old.summary[0].costUsd);
+    assert.deepEqual({...result.totals, procedure: undefined}, {...old.totals, procedure: undefined});
+    assert.equal(result.totals.procedure.unreviewedCommitTrials, 1);
     assert.match(renderProcedureSummary(result.summary), /\| T3 \| 2\/2 \| 0\/2 \| 0／1／0 \| 1 \| 1 \|/);
     assert.match(renderProcedureTrials(result.trials), /\| T3#1 \| 合格 \| normal \| 1（初） 改名1 \| H0\/M0\/L1\/Q区分なし \|/);
     // ASCなしの結果は該当なし

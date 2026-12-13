@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {procedureSummary} from './review-completion.mjs';
 
 export const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -427,6 +426,23 @@ export function median(values) {
   if (!a.length) return null;
   const m = a.length >> 1;
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+// 手順の完了（#2179。review-completion.mjs）の集計。手順の記録の無い（旧い）結果ではnull。
+// 費用は消さない（中央値・倍率は全試行の値のまま）。completedPassesは手順を完了した合格の数。
+export function procedureSummary(trials) {
+  const withP = trials.filter(r => r.procedure);
+  if (!withP.length) return null;
+  const app = withP.filter(r => r.procedure.applicable);
+  return {
+    applicable: app.length,
+    completed: app.filter(r => r.procedure.completed === true).length,
+    completedPasses: app.filter(r => r.pass && r.procedure.completed === true).length,
+    incomplete: app.filter(r => r.procedure.completed === false).length,
+    unknown: app.filter(r => r.procedure.completed === null).length,
+    reviewSessionsMedian: median(app.map(r => r.procedure.reviewSessions)),
+    unreviewedCommitTrials: app.filter(r => r.procedure.unreviewedCommits > 0).length,
+  };
 }
 
 // 合計。費用・tokenが測れない試行は0として足さず、件数（unmeasured）を数える。1件でもあれば合計は下限（lowerBound）。

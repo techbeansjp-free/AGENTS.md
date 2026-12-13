@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {aggregateStandard, darwinUserTempDir, maskText, readLedger, totals} from './lib.mjs';
+import {fileURLToPath} from 'node:url';
+import {darwinUserTempDir, maskText, procedureSummary, readLedger, unmeasurableTrial} from './lib.mjs';
 import {renderProcedureSummary, renderProcedureTrials, trialProcedure, unmaskerOf} from './review-completion.mjs';
 
 const USAGE = '使い方: node bench/rescore.mjs <作業root> --result <結果.json> [--out <新しい結果.json>] [--usertmp <dir>]';
@@ -30,8 +31,9 @@ export function rescoreResult(result, root, {userTmp = darwinUserTempDir(), home
       excludeDirs: [path.join(dir, 'config'), path.join(dir, 'tmp')]});
     return {...r, procedure};
   });
-  const out = {...result, trials, totals: totals(trials), rescoredProcedure: {at: new Date().toISOString(), missing}};
-  if (Array.isArray(result.summary)) out.summary = aggregateStandard(trials, result.summary.map(s => s.task));
+  // 保存した合計・課題ごとの集計は変えず、手順の項目（procedure）だけを足す（測れた試行で数える。aggregateStandardと同じ母数）。
+  const out = {...result, trials, totals: {...result.totals, procedure: procedureSummary(trials)}, rescoredProcedure: {at: new Date().toISOString(), missing}};
+  if (Array.isArray(result.summary)) out.summary = result.summary.map(s => ({...s, procedure: procedureSummary(trials.filter(r => r.task === s.task && !unmeasurableTrial(r)))}));
   return {result: out, missing, masks};
 }
 
@@ -58,6 +60,7 @@ async function main(argv) {
   if (o.out) console.log(`\nJSON: ${o.out}`);
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname)) {
+const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (isMain()) {
   main(process.argv.slice(2)).catch(e => { console.error(e?.message ?? String(e)); process.exitCode = 2; });
 }

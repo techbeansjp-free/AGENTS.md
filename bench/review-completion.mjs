@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {parseStream, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
+import {parseStream, procedureSummary, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
 
 export const PROCEDURE_SCHEMA = 'asc-bench-procedure/v1';
 
@@ -262,23 +262,8 @@ export function trialProcedure({asc, trialRoot, traceText, ledger, repo, ref, un
   return decideProcedure({asc: true, ...inputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(repo, finalHead) : null});
 }
 
-// 課題ごとの手順の集計。手順の記録の無い（旧い）結果ではnull。費用は消さない（中央値・倍率は全試行の値のまま）。
-export function procedureSummary(trials) {
-  const withP = trials.filter(r => r.procedure);
-  if (!withP.length) return null;
-  const app = withP.filter(r => r.procedure.applicable);
-  const sorted = app.map(r => r.procedure.reviewSessions).filter(Number.isFinite).sort((a, b) => a - b);
-  const m = sorted.length >> 1;
-  return {
-    applicable: app.length,
-    completed: app.filter(r => r.procedure.completed === true).length,
-    completedPasses: app.filter(r => r.pass && r.procedure.completed === true).length,
-    incomplete: app.filter(r => r.procedure.completed === false).length,
-    unknown: app.filter(r => r.procedure.completed === null).length,
-    reviewSessionsMedian: sorted.length ? (sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2) : null,
-    unreviewedCommitTrials: app.filter(r => r.procedure.unreviewedCommits > 0).length,
-  };
-}
+// 課題ごとの集計（procedureSummary）はlib.mjsにある（集計の関数から使うため。循環importにしない）。
+export {procedureSummary};
 
 // 課題ごとの手順の表（合格数と並べる）。手順の記録が無ければnull。
 export function renderProcedureSummary(summary) {
