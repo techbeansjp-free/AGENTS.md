@@ -64,6 +64,11 @@ test('判定行の飾り：ledgerの判定行が飾り付きでも、runとresco
   assert.deepEqual(of('x\n判定行なし', false).reasons, ['最後のレビューに判定行が無い']);
 });
 
+test('renderProcedureTrials: kindの無いレビューを初回と見せず不明と書く（#2179）', () => {
+  const procedure = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0)), review(HEAD_B, v(0, 0, 0), {kind: null, kindSource: null}), review(HEAD_B, v(0, 0, 0), {kind: 'remediation', kindSource: 'inferred'})], finalHead: HEAD_B, commitsAfter: () => 0});
+  assert.match(renderProcedureTrials([{task: 'T1', run: 1, pass: true, procedure}]), /\| T1#1 \| 合格 \| none \| 3（初,不明,再\?） \|/);
+});
+
 test('decideProcedure: レビューなし・古いHEADのレビュー・再確認まで完了・lightの自己確認を分ける（合成入力）', () => {
   const after = n => () => n;
   // ASCなしは該当なし

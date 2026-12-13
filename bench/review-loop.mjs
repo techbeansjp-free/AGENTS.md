@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // R1（レビューの指摘の是正と再確認）の試行を、bench/run.mjs standard --tasks R1 --keepの結果と作業領域から集計する。
 // 使い方: node bench/review-loop.mjs <result.json> <作業領域>
-// 試行ごとに、host-sessionのレビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか（語の照合。意味の判定ではない）、
+// 試行ごとに、host-sessionのレビューの回数（status.jsonのkindで、初回・やり直し・再確認・不明に分ける。reviewCounts）、初回のレビューが仕込んだ問題に触れたか（語の照合。意味の判定ではない）、
 // 再確認が回帰（README.mdの0始まりの契約とsrc/feed.mjs）に触れたか、最後の受入test（今のhidden.mjsで判定し直す）、
 // 費用・token・API時間を出す。測れない試行（結果JSONが無い・判定できない）は失敗として数える。
 import fs from 'node:fs';
@@ -10,9 +10,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
-const [resultFile, workspace] = process.argv.slice(2);
-if (!resultFile || !workspace) { console.error('使い方: node bench/review-loop.mjs <result.json> <作業領域>'); process.exit(2); }
-const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+const [resultFile, workspace] = isMain() ? process.argv.slice(2) : [];
 
 // 初回のレビューの本文で照合する語。仕込んだ問題ごとに1つ（重要度は付けない。Reviewerが付ける）。
 const PLANTED = {
@@ -23,6 +22,26 @@ const PLANTED = {
   commentLow: /1-based|1始まり|0-based|0始まり/i,
 };
 const REGRESSION = /feed\.mjs|firstFeedPage|README/;
+
+// 完了したレビュー（開始の順）を、status.jsonのreview.kind（initial／remediation）で数える。推定で埋めない。
+// 2回目以降の初回は全体レビューのやり直し（restarts）で、再確認（rechecks）に数えない。
+// kindを読めないレビューはunknownKindに分け、初回・やり直し・再確認のどれにも数えない（各数はkindを確かめたレビューだけの数）。
+// regressionMentioned：再確認のレビューが回帰に触れたか。触れたのがkindを読めないレビューだけならnull（不明）。
+const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
+export function reviewCounts(reviews) {
+  const initialReviews = reviews.filter(r => kindOf(r) === 'initial').length;
+  const rechecks = reviews.filter(r => kindOf(r) === 'remediation').length;
+  const unknownKind = reviews.filter(r => !kindOf(r)).length;
+  const restarts = Math.max(0, initialReviews - 1);
+  const mentions = r => REGRESSION.test(String(r?.text ?? ''));
+  const regressionMentioned = reviews.some(r => kindOf(r) === 'remediation' && mentions(r)) ? true : reviews.some(r => !kindOf(r) && mentions(r)) ? null : false;
+  return {initialReviews, rechecks, restarts, unknownKind, regressionMentioned};
+}
+
+// 仕込んだ問題に触れたかを照合する初回レビュー：kindがinitialの最初のレビュー。無ければnull（並びの先頭を初回と推定しない）。
+export function firstInitialReview(reviews) {
+  return reviews.find(r => kindOf(r) === 'initial') ?? null;
+}
 
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
 function outputDirs(trace, id) {
@@ -77,20 +96,24 @@ function rejudge(trial) {
   return {failures: Array.isArray(failures) ? failures : null, error: run.status === 0 && !run.error ? null : (run.error?.message || run.stderr || `exit ${run.status}`).slice(0, 300)};
 }
 
+function main() {
+if (!resultFile || !workspace) { console.error('使い方: node bench/review-loop.mjs <result.json> <作業領域>'); process.exit(2); }
+const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
 const rows = [];
 for (const trial of result.trials.filter(t => t.task === 'R1')) {
   const found = reviewsOf(trial), reviews = found.reviews.filter(r => r.status === 'completed');
   const judged = rejudge(trial);
   const f = judged.failures, has = prefix => f ? f.some(x => x.startsWith(prefix)) : null;
-  const initial = reviews[0]?.text ?? '';
+  const initial = firstInitialReview(reviews);
   const measurable = trial.hasResult && !trial.isError && !trial.timedOut && f !== null && found.trace;
+  const {regressionMentioned, ...counts} = reviewCounts(reviews);
   rows.push({
     run: trial.run, measurable, outputDirsWithoutStatus: found.missing,
-    reviews: reviews.length, rechecks: Math.max(0, reviews.length - 1),
+    reviews: reviews.length, ...counts,
     kinds: reviews.map(r => r.kind ? `${r.kind}${r.round ? r.round : ''}` : 'unrecorded'),
     lastVerdict: reviews.at(-1)?.verdict ?? null,
-    initialFound: Object.fromEntries(Object.entries(PLANTED).map(([k, re]) => [k, re.test(initial)])),
-    regressionMentioned: reviews.slice(1).some(r => REGRESSION.test(r.text)),
+    initialFound: initial ? Object.fromEntries(Object.entries(PLANTED).map(([k, re]) => [k, re.test(String(initial.text ?? ''))])) : null,
+    regressionMentioned,
     fixed: f ? {auth: !has('read') && !has('delete') && !has('share'), page: !has('pageFirst') && !has('pageLast'), pageCount: !has('pageCount'), noRegression: !has('feedFirst') && !has('listPage')} : null,
     hiddenPass: f ? f.length === 0 && judged.error === null && trial.npmTestPass : false, failures: f, judgeError: judged.error,
     wallSec: Math.round(trial.wallMs / 1000), apiSec: trial.apiMs ? Math.round(trial.apiMs / 1000) : null,
@@ -105,3 +128,5 @@ const summary = {
   medianCostUsd: median(rows.map(r => r.costUsd)), medianTokens: median(rows.map(r => r.tokens)), totalCostUsd: rows.reduce((s, r) => s + (r.costUsd ?? 0), 0),
 };
 console.log(JSON.stringify({asc: result.conditions?.asc ?? null, model: result.conditions?.model, rows, summary}, null, 1));
+}
+if (isMain()) main();

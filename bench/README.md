@@ -245,7 +245,8 @@ node bench/review-loop.mjs <after.json> <作業領域>
 ```
 
 - 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
-- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。`reviews`は全件、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビューで照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
 - 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
 ### Q1P〜Q3S（前提・規則への疑義。premiseだけ、#2248）
