@@ -899,9 +899,9 @@ export function knownTmpLeftovers(snapshot, patterns = KNOWN_TMP_PATTERNS) {
   return Object.entries(snapshot).flatMap(([root, names]) => Object.keys(names).filter(n => patterns.some(p => p.test(n))).map(n => `${root}/${n}`));
 }
 
-// 計測の前の警告（消さない）。
-export function tmpLeftoverWarnings(leftovers) {
-  return leftovers.length ? [`警告：一時領域に前の実行の残りと見られる固定pathが${leftovers.length}件ある。modelが同じ名前へ書くと衝突し、別の変更の古い結果を読む恐れがある。消さずに残すので、確認して片付けてから測る：${leftovers.join(' ')}`] : [];
+// 計測の前の警告（消さない）。namesを渡すと、名前の一覧の代わりにその文を出す（未公開課題の実行。件数は残す）。
+export function tmpLeftoverWarnings(leftovers, names = leftovers.join(' ')) {
+  return leftovers.length ? [`警告：一時領域に前の実行の残りと見られる固定pathが${leftovers.length}件ある。modelが同じ名前へ書くと衝突し、別の変更の古い結果を読む恐れがある。消さずに残すので、確認して片付けてから測る：${names}`] : [];
 }
 
 // 計測の後の警告。試行が自分の作業領域の外へ書いた名前（同時に動いた他の試行・他のsessionの作成も含み得る）。

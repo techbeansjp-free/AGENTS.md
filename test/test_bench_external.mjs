@@ -315,9 +315,9 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
   }
 });
 
-test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域に作ったfileの名前を、並列の固定課題の試行の記録を含めて結果・警告に出さず、作業領域に残す（#2183 外部レビュー）', {timeout: 240000}, () => {
+test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域に作ったfileの名前を、並列の固定課題の試行の記録を含めて結果・警告に出さず、作業領域に残す（#2183 外部レビュー）', {timeout: 420000}, () => {
   const w = tempDir('asc-bench-external-tmpname-');
-  let root = null;
+  let root = null, root2 = null;
   try {
     const tasks = path.join(w, 'tasks'), fakeBin = path.join(w, 'fakebin'), tmp = path.join(w, 'tmp'), out = path.join(w, 'r.json');
     for (const x of [tasks, fakeBin, tmp]) fs.mkdirSync(x);
@@ -349,7 +349,22 @@ console.log('done');
       assert.match(fs.readFileSync(path.join(root, id, 'tmp-created.txt'), 'utf8'), new RegExp(`asc77-${MARK}-prompt`), `${id}: 名前は作業領域に残す`);
     }
     assert.ok(res.tmpWarnings.some(x => x.includes(hidden)), res.tmpWarnings.join('\n'));
+    // 同じ一時領域で続けて測る（READMEの2段の手順）。1回目の試行が残した名前は「前の実行の残り」の警告に入るが、名前は出さず件数だけにする。
+    const out2 = path.join(w, 'r2.json');
+    const r2 = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out2],
+      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}, timeout: 200000});
+    root2 = workRoot(r2.stderr);
+    assert.equal(r2.status, 1, `2回目も測れた試行: ${r2.stderr}`);
+    const all2 = `${fs.readFileSync(out2, 'utf8')}\n${r2.stdout}\n${r2.stderr}`;
+    assert.equal(all2.includes(MARK), false, `前の実行の残りの名前を出さない: ${all2.split('\n').filter(l => l.includes(MARK)).slice(0, 3).join(' / ')}`);
+    const leftHidden = '<未公開課題のため名前は作業領域のtmp-leftovers.txt>';
+    const left = JSON.parse(fs.readFileSync(out2, 'utf8')).tmpWarnings.filter(x => x.includes(leftHidden));
+    assert.equal(left.length, 1, '前の実行の残りの警告は件数と固定の文で残す');
+    assert.match(left[0], /固定pathが\d+件ある/);
+    assert.ok(r2.stderr.includes(leftHidden) && r2.stdout.includes(leftHidden), '標準出力・標準エラーにも固定の文で出す');
+    assert.match(fs.readFileSync(path.join(root2, 'tmp-leftovers.txt'), 'utf8'), new RegExp(`asc77-${MARK}-prompt`), '名前は作業領域に残す');
   } finally {
+    removeWorkRoot(root2);
     removeWorkRoot(root);
     fs.rmSync(w, {recursive: true, force: true});
   }

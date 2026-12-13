@@ -610,7 +610,13 @@ async function main() {
   process.stderr.write(`作業領域: ${root}\n`);
   if (conditions.derived) process.stderr.write(`${renderDerived(conditions.derived)}\n`);
   for (const w of loadWarnings(load)) process.stderr.write(`${w}\n`);
-  for (const w of tmpLeftoverWarnings(preexistingTmp)) process.stderr.write(`${maskText(w, masks)}\n`);
+  // 前の実行の残りの名前は、前の未公開課題の試行が指示から付けた名前であり得る。未公開課題の実行では件数だけを出し、名前は作業領域に残す。
+  let leftoverWarnings = tmpLeftoverWarnings(preexistingTmp);
+  if (external.size && preexistingTmp.length) {
+    try { fs.writeFileSync(path.join(root, 'tmp-leftovers.txt'), maskText(`${preexistingTmp.join('\n')}\n`, masks)); } catch { /* 書けなくても結果には名前を出さない */ }
+    leftoverWarnings = tmpLeftoverWarnings(preexistingTmp, '<未公開課題のため名前は作業領域のtmp-leftovers.txt>');
+  }
+  for (const w of leftoverWarnings) process.stderr.write(`${maskText(w, masks)}\n`);
   let rows;
   try {
     const {wt} = prepareTemplate(root, o.noAsc ? null : o.asc);
@@ -632,7 +638,7 @@ async function main() {
   clearInterval(loadTimer);
   load.end = os.loadavg();
   load.max1m = Math.max(load.max1m, load.end[0]);
-  const tmpWarnings = [...tmpLeftoverWarnings(preexistingTmp), ...tmpWrittenWarnings(rows)];
+  const tmpWarnings = [...leftoverWarnings, ...tmpWrittenWarnings(rows)];
   conditions.modelsObserved = [...new Set(rows.flatMap(r => r.models))].sort();
   // 子sessionのmodel。試行の本体のmodelと分け、比べる条件（modelsObserved）に入れない（ASCが選ぶmodelは比べたい対象のため）。
   conditions.childModelsObserved = [...new Set(rows.flatMap(r => r.children?.models ?? []))].sort();
