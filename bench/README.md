@@ -38,6 +38,31 @@ node bench/run.mjs quick
 
 全課題が合格なら終了値0、不合格があれば1、測れなければ2（初期コードの`npm test`が失敗する、`claude`を起動できない、試行の準備・実行や判定で例外が出た、基準値との比較で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
 
+### 手順の完了（合否とは別。#2179）
+
+合否（`decidePass`）は実装の品質の物差しとして変えない。それとは別に、ASCありの試行ごとに手順を終えたかを`trials[].procedure`に記録する（`review-completion.mjs`。ASCなしは`applicable: false`＝該当なし、`--skip-claude`では記録しない）。合格でも独立レビューを終えていない試行が安く見えるのを防ぐためで、費用・token・中央値・倍率（ASCあり÷なし）は今までどおり全試行の値で出し、手順を完了していない試行の費用を消さない。
+
+- 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
+- `riskCheck`：最後の`ASC risk-check: path=<light|normal>`の行（Bashの結果の行頭だけ。Skillの説明文の`path=light`は数えない）。無ければ`none`。
+- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question）、対象HEAD、Reviewerの実model。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。
+- `lastReviewedHead`・`finalHead`・`unreviewedCommits`：最後のレビューの対象HEAD、判定したbranchのHEAD、その間のcommitの数（最後のレビューのHEADが祖先でなければ`null`）。
+- `remainingHighMedium`：最後のレビューにHigh・Mediumが残るか。`openQuestions`：判定行の`question=<n>`。判定行に`question`が無ければ0件ではなく`null`（`questionClassified: false`、区分なし）。質問が確認済みかはここでは判定しない。
+- `completed`：次のどれにも当たらなければ`true`（完了）。当たれば`false`で、理由は`reasons`。記録から決められなければ`null`（不明。理由は`unknown`。0件や完了とはしない）。
+  - normal（またはrisk-checkなし）なのに独立レビューが無い
+  - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い
+  - 最後のレビューにHigh・Mediumが残る
+  - lightなのに自己確認の記録が無い（benchにはPRが無いので、最終の報告に`ASC path=light`の行があることで代える）、またはlightの判定の後にcommitがある
+- `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
+- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
+
+既存の結果に後から当てるには、`--keep`で残した作業rootとその実行の結果JSONを渡す（課金のかかる起動はしない。試行の`config`と`tmp`は読まない）：
+
+```sh
+node bench/rescore.mjs <作業root> --result <結果.json> [--out <手順を足した結果.json>] [--usertmp <macOSの利用者ごとの一時directory>]
+```
+
+試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
+
 ### 試行へ渡す環境変数
 
 試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。代わりにbenchは検出して警告する（下の「`/tmp`の固定pathの検出」）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。

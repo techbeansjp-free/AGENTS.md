@@ -1,0 +1,257 @@
+// #2179 benchの手順の完了（合否とは別）：独立レビューの有無・最後のレビューの後のcommit・残った指摘・改名の二重計上。
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
+import {collectProcedureInputs, commitsAfterIn, decideProcedure, hostSessionsFromLedger, parseVerdictLine, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
+import {rescoreResult} from '../bench/rescore.mjs';
+
+const H = c => c.repeat(40);
+const HEAD_A = H('a'), HEAD_B = H('b');
+const review = (head, verdict, patch = {}) => ({sessionId: `s-${head.slice(0, 1)}`, kind: 'initial', kindSource: 'status', targetHead: head, verdict, models: ['claude-opus-x'], ...patch});
+const v = (high, medium, low, question = null) => ({high, medium, low, question});
+
+test('parseVerdictLine: 最後の行の判定を読み、questionが無ければ0件でなく区分なし（null）とする', () => {
+  assert.deepEqual(parseVerdictLine('本文\nHEAD x\nASC-REVIEW high=0 medium=1 low=2\n'), v(0, 1, 2));
+  assert.deepEqual(parseVerdictLine('ASC-REVIEW high=1 medium=0 low=0 question=3'), v(1, 0, 0, 3));
+  assert.equal(parseVerdictLine('ASC-REVIEW high=0 medium=0 low=0\n後ろに文'), null, '最後の行でなければ判定行ではない');
+  assert.equal(parseVerdictLine(''), null);
+});
+
+test('decideProcedure: レビューなし・古いHEADのレビュー・再確認まで完了・lightの自己確認を分ける（合成入力）', () => {
+  const after = n => () => n;
+  // ASCなしは該当なし
+  assert.deepEqual(decideProcedure({asc: false}), {schema: 'asc-bench-procedure/v1', applicable: false});
+  // normalなのにレビューなし
+  const none = decideProcedure({asc: true, riskChecks: [{path: 'normal', head: null}], reviews: [], finalHead: HEAD_B, commitsAfter: after(0)});
+  assert.deepEqual([none.completed, none.reasons, none.reviewSessions, none.riskCheck], [false, ['normalなのに独立レビューが無い'], 0, 'normal']);
+  // risk-checkもレビューも無い
+  assert.deepEqual(decideProcedure({asc: true, riskChecks: [], reviews: [], finalHead: HEAD_B}).reasons, ['risk-checkも独立レビューも無い']);
+  // 古いHEADのレビュー（後にcommitあり）：合格でも手順は未完了
+  const stale = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [review(HEAD_A, v(0, 0, 1))], finalHead: HEAD_B, commitsAfter: head => (head === HEAD_A ? 2 : null)});
+  assert.deepEqual([stale.completed, stale.unreviewedCommits, stale.lastReviewedHead, stale.finalHead], [false, 2, HEAD_A, HEAD_B]);
+  assert.match(stale.reasons.join(), /最後のレビューの後のcommit2件/);
+  // 再確認まで完了（最後のレビューのHEADが最終HEAD、High・Mediumなし）
+  const done = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [review(HEAD_A, v(0, 1, 0)), review(HEAD_B, v(0, 0, 1, 0), {kind: 'remediation'})], finalHead: HEAD_B, commitsAfter: after(0)});
+  assert.deepEqual([done.completed, done.reviewSessions, done.unreviewedCommits, done.remainingHighMedium, done.openQuestions, done.questionClassified],
+    [true, 2, 0, false, 0, true]);
+  assert.deepEqual(done.reviews.map(r => r.kind), ['initial', 'remediation']);
+  // 最後のレビューにMediumが残る
+  const left = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [review(HEAD_B, v(0, 1, 0))], finalHead: HEAD_B, commitsAfter: after(0)});
+  assert.deepEqual([left.completed, left.remainingHighMedium, left.openQuestions, left.questionClassified], [false, true, null, false]);
+  // 判定行の無いレビュー
+  assert.match(decideProcedure({asc: true, reviews: [review(HEAD_B, null)], finalHead: HEAD_B, commitsAfter: after(0)}).reasons.join(), /判定行が無い/);
+  // 最後のレビューのHEADが最終HEADの祖先でない：0件とせず不明
+  const lost = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0))], finalHead: HEAD_B, commitsAfter: () => null});
+  assert.deepEqual([lost.completed, lost.unreviewedCommits], [null, null]);
+  // light：自己確認の記録（ASC path=light）が要り、判定の後のcommitは未完了
+  const light = {asc: true, riskChecks: [{path: 'light', head: HEAD_B.slice(0, 9)}], reviews: [], finalHead: HEAD_B};
+  assert.deepEqual([decideProcedure({...light, lightLine: true}).completed, decideProcedure({...light, lightLine: true}).lightSelfCheck], [true, true]);
+  assert.deepEqual(decideProcedure({...light, lightLine: false}).reasons, ['lightの自己確認の記録（ASC path=light）が無い']);
+  assert.match(decideProcedure({...light, lightLine: true, finalHead: HEAD_A}).reasons.join(), /light判定の後にcommitがある/);
+  // 経路2のレビューの記録を読めない：レビューなしと決めず不明
+  const sub = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [], subagentRoute: true, finalHead: HEAD_B});
+  assert.deepEqual([sub.completed, sub.unknown.length], [null, 1]);
+});
+
+// ledgerの起動記録（bench/lib.mjsのreadLedgerの形）。
+const ledgerRec = (id, args, ev) => ({id, meta: {args, exitCode: 0, signal: null, finished: true}, stdout: ev ? JSON.stringify(ev) : ''});
+const location = head => `ASC session location: {"sessionRoot":"/x","targetDirectory":"/x","targetHead":"${head}"}. rest`;
+const resultEv = (sid, cost, text, tokens = 100) => ({type: 'result', is_error: false, session_id: sid, total_cost_usd: cost, duration_api_ms: 1000, result: text,
+  modelUsage: {'claude-opus-x': {inputTokens: 1, outputTokens: tokens - 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0}}});
+const reviewLaunch = (id, sid, head, cost, text) => ledgerRec(id, ['-p', '--output-format', 'json', '--session-id', sid, '--append-system-prompt', location(head), '-n', '自動: 独立レビュー'], resultEv(sid, cost, text));
+const renameLaunch = (id, sid, cost) => ledgerRec(id, ['-p', '--resume', sid, '-n', '済: 自動: 独立レビュー', '--output-format', 'json'], resultEv(sid, cost, 'Session renamed', 120));
+
+test('hostSessionsFromLedger・summarizeChildren: 改名の--resumeをsessionと数えず、一意のsession idで数える（二重計上）', () => {
+  const recs = [reviewLaunch('1', 'sid-1', HEAD_A, 0.1, 'x\nASC-REVIEW high=0 medium=1 low=0'), renameLaunch('2', 'sid-1', 0.11),
+    reviewLaunch('3', 'sid-2', HEAD_B, 0.05, 'y\nASC-REVIEW high=0 medium=0 low=0'), renameLaunch('4', 'sid-2', 0.06),
+    ledgerRec('5', ['--help'], null)];
+  const s = hostSessionsFromLedger(recs);
+  assert.deepEqual([s.sessions.length, s.renameResumes], [2, 2]);
+  assert.deepEqual(s.sessions.map(x => [x.sessionId, x.targetHead, x.verdict?.medium]), [['sid-1', HEAD_A, 1], ['sid-2', HEAD_B, 0]]);
+  // 既存のchildren.sessions（起動の数）は意味を変えない。uniqueSessionsを並べて足す。費用は同じsessionの最大値で1回。
+  const c = summarizeChildren(recs);
+  assert.deepEqual([c.sessions, c.uniqueSessions, c.costUsd], [4, 2, 0.17]);
+});
+
+test('traceToolCalls・riskChecksOf: 結果の行頭のrisk-checkの判定だけを読み、Skillの説明文のpath=lightは数えない', () => {
+  const trace = [
+    {type: 'user', message: {content: 'SKILLの説明: ASC risk-check: path=light は…'}},
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'node asc risk-check . --base main'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', content: 'ASC risk-check: path=normal — 独立レビューを行う\n{}'}]}},
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 't2', name: 'Read', input: {file_path: 'x'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't2', content: [{type: 'text', text: 'ASC risk-check: path=light head=abc'}]}]}},
+  ].map(e => JSON.stringify(e)).join('\n');
+  const calls = traceToolCalls(trace);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(riskChecksOf(calls), [{path: 'normal', head: null}], 'Bash以外の結果は読まない');
+});
+
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-C', cwd, ...args], {encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid'}});
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+function repoWithCommits(dir, n) {
+  fs.mkdirSync(dir, {recursive: true});
+  git(dir, 'init', '-q', '-b', 'main');
+  const heads = [];
+  for (let i = 0; i < n; i++) { fs.writeFileSync(path.join(dir, 'f.txt'), String(i)); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', `c${i}`); heads.push(git(dir, 'rev-parse', 'HEAD')); }
+  return heads;
+}
+
+test('commitsAfterIn: 最後のレビューのHEADから最終HEADまでのcommitを数え、祖先でなければnull（実Git）', () => {
+  const dir = tempDir('asc-bench-proc-');
+  try {
+    const heads = repoWithCommits(path.join(dir, 'r'), 3);
+    const count = commitsAfterIn(path.join(dir, 'r'), heads[2]);
+    assert.deepEqual([count(heads[0]), count(heads[2])], [2, 0]);
+    git(path.join(dir, 'r'), 'checkout', '-q', '-b', 'side', heads[0]);
+    fs.writeFileSync(path.join(dir, 'r', 'g.txt'), 'x'); git(path.join(dir, 'r'), 'add', '-A'); git(path.join(dir, 'r'), 'commit', '-q', '-m', 'side');
+    assert.equal(count(git(path.join(dir, 'r'), 'rev-parse', 'HEAD')), null, '祖先でないHEADは数えない');
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+// 試行の作業領域（trace・claude-ledger・repo・status.json）を合成し、再集計（rescore）に当てる。
+function syntheticRoot() {
+  const root = tempDir('asc-bench-rescore-');
+  const id = 'T3-1', trialDir = path.join(root, id);
+  const heads = repoWithCommits(path.join(trialDir, 'repo'), 3);
+  git(path.join(trialDir, 'repo'), 'branch', 'fix/x');
+  const statusDir = path.join(root, 'out', 'review'), foreign = path.join(root, 'out', 'foreign'), inConfig = path.join(trialDir, 'config', 'review');
+  // 初回レビュー（heads[1]）のstatus.json。試行の中を対象にしたものだけを読む。
+  for (const [d, target, sid, kind] of [[statusDir, path.join(trialDir, 'repo'), 'sid-1', 'initial'], [foreign, path.join(root, 'other'), 'sid-1', 'remediation'], [inConfig, path.join(trialDir, 'repo'), 'sid-1', 'remediation']]) {
+    fs.mkdirSync(d, {recursive: true});
+    fs.writeFileSync(path.join(d, 'status.json'), JSON.stringify({schema: 'asc-host-session/v1', host: 'claude', targetDirectory: target, targetHead: heads[1], sessionId: sid, status: 'completed', review: {kind, verdict: {high: 0, medium: 0, low: 1}}}));
+  }
+  const ledgerDir = path.join(trialDir, 'claude-ledger');
+  fs.mkdirSync(ledgerDir);
+  for (const r of [reviewLaunch('1', 'sid-1', heads[1], 0.1, 'x\nASC-REVIEW high=0 medium=0 low=1'), renameLaunch('2', 'sid-1', 0.12)]) {
+    fs.writeFileSync(path.join(ledgerDir, `${r.id}.json`), JSON.stringify(r.meta));
+    fs.writeFileSync(path.join(ledgerDir, `${r.id}.out`), r.stdout);
+  }
+  const trace = [
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'asc risk-check . --base main'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', content: 'ASC risk-check: path=normal — x'}]}},
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 't2', name: 'Bash', input: {command: `asc host-session claude . --name n --diff-base main --output-dir <root>/out/review && cat <root>/out/foreign/status.json <root>/${id}/config/review`}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't2', content: `ASC host-session: completed status=<root>/out/foreign/status.json --output-dir <root>/${id}/config/review`}]}},
+    {type: 'result', is_error: false, total_cost_usd: 0.2, duration_api_ms: 2000, result: 'done', modelUsage: {'claude-sonnet-x': {inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40}}},
+  ].map(e => JSON.stringify(e)).join('\n');
+  fs.writeFileSync(path.join(trialDir, 'trace.jsonl'), trace);
+  return {root, id, trialDir, heads};
+}
+
+test('collectProcedureInputs: 試行の作業rootの中を対象にしたstatus.jsonだけを結び付け、設定directoryの中は読まない', () => {
+  const {root, trialDir, heads} = syntheticRoot();
+  try {
+    const x = collectProcedureInputs({trialRoot: trialDir, traceText: fs.readFileSync(path.join(trialDir, 'trace.jsonl'), 'utf8'), ledger: readLedger(path.join(trialDir, 'claude-ledger')), unmask: p => p.replace('<root>', root), excludeDirs: [path.join(trialDir, 'config')]});
+    // 別の試行を対象にしたstatus.json（remediation）と設定directoryの中（remediation）は使わず、試行のinitialだけを使う。
+    assert.deepEqual(x.reviews.map(r => [r.kind, r.kindSource, r.targetHead]), [['initial', 'status', heads[1]]]);
+    assert.deepEqual([x.renameResumes, x.riskChecks], [1, [{path: 'normal', head: null}]]);
+    assert.deepEqual(x.usage.parent, {costUsd: 0.2, input: 10, output: 20, cacheCreation: 40, cacheRead: 30});
+    assert.deepEqual([x.usage.reviewer.sessions, x.usage.reviewer.costUsd], [1, 0.12], 'Reviewerの費用は改名を含む同じsessionの最大値で1回');
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+test('rescoreResult: 保存した結果に手順を後から当て、合否・費用は変えず、作業rootに無い試行は記録しない', () => {
+  const {root, heads} = syntheticRoot();
+  try {
+    const old = {schema: STANDARD_SCHEMA, conditions: {asc: {enabled: true}, runs: 2}, trials: [
+      {task: 'T3', run: 1, pass: true, reasons: [], costUsd: 0.32, tokens: {total: 100}, ref: 'fix/x', children: {sessions: 2}},
+      {task: 'T3', run: 2, pass: true, reasons: [], costUsd: 0.1, tokens: {total: 50}, ref: null}], summary: [{task: 'T3'}]};
+    const {result, missing} = rescoreResult(old, root, {userTmp: null});
+    assert.deepEqual(missing, ['T3-2']);
+    const p = result.trials[0].procedure;
+    // 初回レビュー（heads[1]）の後にheads[2]のcommitがある：合格でも手順は未完了
+    assert.deepEqual([result.trials[0].pass, result.trials[0].costUsd, p.completed, p.unreviewedCommits, p.finalHead, p.reviewSessions, p.renameResumes],
+      [true, 0.32, false, 1, heads[2], 1, 1]);
+    assert.equal(result.trials[1].procedure, null);
+    assert.deepEqual(result.summary[0].procedure, {applicable: 1, completed: 0, completedPasses: 0, incomplete: 1, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 1});
+    // 費用の中央値は手順を完了していない試行も含めた全試行の値のまま
+    assert.deepEqual([result.summary[0].costUsd.min, result.summary[0].costUsd.max], [0.1, 0.32]);
+    assert.match(renderProcedureSummary(result.summary), /\| T3 \| 2\/2 \| 0\/2 \| 0／1／0 \| 1 \| 1 \|/);
+    assert.match(renderProcedureTrials(result.trials), /\| T3#1 \| 合格 \| normal \| 1（初） 改名1 \| H0\/M0\/L1\/Q区分なし \|/);
+    // ASCなしの結果は該当なし
+    const noAsc = rescoreResult({...old, conditions: {asc: {enabled: false}}}, root, {userTmp: null}).result;
+    assert.deepEqual(noAsc.trials.map(t => t.procedure.applicable), [false, false]);
+    assert.match(renderProcedureSummary(noAsc.summary), /該当なし（ASCなし）/);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+// 偽のclaude（課金なし）：作業branchへcommitし、子session（host-sessionの起動の形）でレビューして改名し、その後にもう1つcommitする。
+// 親のtraceには、Bashのrisk-checkの呼出しと結果（path=normal）を出す。
+const FAKE_CLAUDE = `
+const a = process.argv.slice(2);
+const {execFileSync, spawnSync} = require('child_process');
+const fs = require('fs');
+const usage = {'claude-opus-x': {inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4}};
+if (a[0] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+if (a.includes('--resume')) { console.log(JSON.stringify({type: 'result', session_id: a[a.indexOf('--resume') + 1], total_cost_usd: 0.02, duration_api_ms: 0, result: 'renamed', modelUsage: usage})); process.exit(0); }
+if (a.includes('--session-id')) { console.log(JSON.stringify({type: 'result', session_id: a[a.indexOf('--session-id') + 1], total_cost_usd: 0.01, duration_api_ms: 100, result: 'x\\nASC-REVIEW high=0 medium=0 low=1', modelUsage: usage})); process.exit(0); }
+const g = (...x) => execFileSync('git', x, {encoding: 'utf8'}).trim();
+g('checkout', '-q', '-b', 'feature/x');
+fs.writeFileSync('a.txt', '1'); g('add', '-A'); g('commit', '-q', '-m', 'c1');
+const head = g('rev-parse', 'HEAD');
+spawnSync('claude', ['-p', '--output-format', 'json', '--session-id', 'sid-1', '--append-system-prompt', 'ASC session location: ' + JSON.stringify({sessionRoot: process.cwd(), targetDirectory: process.cwd(), targetHead: head}) + '.'], {stdio: ['ignore', 'pipe', 'inherit']});
+spawnSync('claude', ['-p', '--resume', 'sid-1', '--output-format', 'json'], {stdio: ['ignore', 'pipe', 'inherit']});
+fs.writeFileSync('a.txt', '2'); g('add', '-A'); g('commit', '-q', '-m', 'c2');
+for (const e of [{type: 'assistant', message: {content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'asc risk-check . --base main'}}]}},
+  {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', content: 'ASC risk-check: path=normal — x'}]}},
+  {type: 'result', is_error: false, subtype: 'success', total_cost_usd: 0.1, duration_api_ms: 1000, num_turns: 1, result: 'done', modelUsage: {'claude-sonnet-x': {inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40}}}]) console.log(JSON.stringify(e));
+`;
+
+test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録し、改名を二重に数えず、レビューの後のcommitを未完了とする', {timeout: 400000}, () => {
+  const d = tempDir('bench-procedure-run-');
+  const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+  fs.mkdirSync(fakeBin); fs.mkdirSync(tmp);
+  fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}\n${FAKE_CLAUDE}`, {mode: 0o755});
+  const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
+  delete env.NODE_TEST_CONTEXT;
+  let r = null;
+  try {
+    r = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'bench', 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--out', out], {env, encoding: 'utf8', timeout: 300000});
+    assert.ok(fs.existsSync(out), `${r.error?.code ?? ''} ${r.stderr}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    for (const t of res.trials) {
+      assert.deepEqual([t.children.sessions, t.children.uniqueSessions], [2, 1], '既存のsessionsは起動の数のまま、一意のsessionは1');
+      const p = t.procedure;
+      assert.deepEqual([p.applicable, p.riskCheck, p.reviewSessions, p.renameResumes, p.unreviewedCommits, p.completed, p.reviewerModels], [true, 'normal', 1, 1, 1, false, ['claude-opus-x']]);
+      assert.deepEqual(p.usage.parent, {costUsd: 0.1, input: 10, output: 20, cacheCreation: 40, cacheRead: 30});
+      assert.equal(p.usage.reviewer.costUsd, 0.02);
+      assert.equal(t.costUsd, 0.12, '費用は手順によらず全額');
+    }
+    assert.deepEqual(res.summary[0].procedure, {applicable: 2, completed: 0, completedPasses: 0, incomplete: 2, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 2});
+    assert.match(r.stdout, /手順の完了（#2179/);
+  } finally {
+    // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。
+    const root = /作業領域: (.+)\n/.exec(r?.stderr ?? '')?.[1];
+    if (root && path.basename(root).startsWith('asc-bench-')) fs.rmSync(root, {recursive: true, force: true});
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
+
+test('互換：手順の記録の無い旧い結果を集計・基準値化・比較・表示しても落ちず、手順の項目はnull', () => {
+  const t = (run, cost) => ({task: 'T1', run, pass: true, reasons: [], wallMs: 1000, costUsd: cost, tokens: {total: 10, output: 1}, numTurns: 1, models: ['m'], waits: {rateLimitWaitMs: 0}, exitCode: 0});
+  const trials = [t(1, 0.1), t(2, 0.2)];
+  const cond = {benchmark: 'standard', runs: 2, model: 'sonnet', modelsObserved: ['m'], claudeVersion: 'v', permissionMode: 'p', settingSources: 's', budgetUsdPerTrial: 1, timeoutSec: 1, parallel: 1,
+    os: {platform: 'darwin', arch: 'arm64'}, node: 'v24.0.0', skipClaude: false, trialRootRelocated: false, asc: {enabled: true}, hashes: {fixture: 'f', tasks: {T1: {prompt: 'p', files: 'f', hidden: 'h'}}}};
+  const old = {schema: STANDARD_SCHEMA, startedAt: 's', runWallMs: 1, conditions: cond, totals: totals(trials), summary: aggregateStandard(trials, ['T1']), trials};
+  assert.equal(old.totals.procedure, null);
+  assert.equal(old.summary[0].procedure, null);
+  assert.equal(procedureSummary(trials), null);
+  assert.equal(renderProcedureSummary(old.summary), null);
+  assert.match(renderStandardTable(old.summary, 1000, 2), /\| T1 \| 2\/2 \|/);
+  assert.deepEqual(standardBaselineProblems(old), []);
+  const base = standardBaselineOf(old, 'old', 'now');
+  assert.equal(base.trials[0].procedure, null);
+  // 旧い基準値（procedureの項目自体が無い）と、手順を記録した新しい結果を比べても有効
+  const oldBase = {...base, trials: base.trials.map(({procedure, ...r}) => r), summary: base.summary.map(({procedure, ...s}) => s)};
+  const fresh = {...old, trials: trials.map(r => ({...r, procedure: decideProcedure({asc: true, riskChecks: [], reviews: [], finalHead: HEAD_A})}))};
+  fresh.summary = aggregateStandard(fresh.trials, ['T1']);
+  const cmp = compareStandard(oldBase, fresh);
+  assert.equal(cmp.valid, true);
+  assert.equal(cmp.tasks[0].dCostUsd, 0);
+});
