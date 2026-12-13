@@ -395,6 +395,23 @@ function analyse(cmd,depth){
  }
  return {writes,starts,texts,reads,cd:null};
 }
+// #2179 (v0.5.408 bench): 6 of 20 parents on macOS ran `sed -i 's/…/…/' file`. BSD sed reads the word after a bare `-i`
+// as the backup suffix, so the script was taken as a file name and nothing changed. True when a `sed` command (not gsed)
+// has a bare `-i` whose next word looks like a script (a `/`, `;`, `|`, brace or blank, or `s`/`y` and a delimiter): not
+// `-i ''`, not `-i.bak`, not `-i -e …` (BSD runs that one, with a `-e` backup file), not a suffix word, and not a command
+// that gives its script with -e/-f. Nested shells are not read: a miss gives no note, and nothing is refused.
+const SED_SCRIPT_WORD=v=>/[/;|{}\s]/.test(v)||/^[sy][^\w\s]/.test(v);
+export function bareSedInPlaceScript(command){
+ for(const cmd of simpleCommands(lex(String(command)))){
+  const cw=commandWords(cmd.words);
+  if(!cw.length||base(cw[0])!=='sed')continue;
+  const args=cw.slice(1).map(a=>a.v),end=args.indexOf('--'),opts=end<0?args:args.slice(0,end);
+  if(opts.some(a=>/^(?:-[nErsuz]*[ef].*|--(?:expression|file)(?:=.*)?)$/.test(a)))continue;
+  const at=opts.indexOf('-i'),next=args[at+1];
+  if(at>=0&&typeof next==='string'&&next!==''&&!next.startsWith('-')&&!next.startsWith('.')&&SED_SCRIPT_WORD(next))return true;
+ }
+ return false;
+}
 // {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 export function readCommand(command,depth=0){

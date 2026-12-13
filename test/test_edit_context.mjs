@@ -11,7 +11,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {alreadyRead,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision} from '../src/edit-context.mjs';
+import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -582,7 +582,7 @@ test('a code-only session gets no writing rules; its first commit gets the brief
  const commit=run('Bash',{command:'git add -A && git commit -m "feat: a"'});
  assert.deepEqual(commit.sections,['writing-brief'],'only the brief: a commit is not a change of files');
  const text=ctx(commit.output).additionalContext;
- assert.match(text,/^ASCの案内（commit messageを書く操作に当てはまる節。各節はこのsessionで1回だけ示す）\n次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。[^\n]*`git commit --amend`[^\n]*`gh pr edit`/,'the note before the rules: the text of this call is written already');
+ assert.match(text,/^ASCの案内（commit messageを書く操作に当てはまる節。各節はこのsessionで1回だけ示す）\n次は以後に書く文章（報告・PR本文・commit message・文書）すべての規則。[^\n]*`git commit --amend`。ただし独立レビューか`probe pre`を受けたcommitは書き換えず、新しいcommitで直す。PRは`gh pr edit`/,'the note before the rules: the text of this call is written already; a reviewed commit is not amended (#2179)');
  assert(!text.includes('ASCの手順（作業場所の決定'),'no ASC entry line for a commit');
  assert.match(text,/\n【skills\/work-coordination\/SKILL\.md#人に読ませる文章を書く から3節の要点。PR本文・Issue・文書を書く操作では3節の全文が届く】\n/);
  const skill=fs.readFileSync(path.join(root,'skills/work-coordination/SKILL.md'),'utf8');
@@ -901,4 +901,25 @@ test('(C5) unknown is not none: unexplored directories, oversized package.json o
  const logs=(sid,content)=>(editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content}},{stateDir,probe}).sections??[]).includes('impl-logs');
  assert(logs('l1','console.log(1)'));assert(logs('l2','console . log(1)'));assert(logs('l3','console\n  .log(1)'));assert(logs('l4','log . info(1)'));
  assert.equal(logs('l5','export const a=1;'),false);
+});
+// #2179 (v0.5.408 bench): 6 of 20 parents on macOS ran `sed -i 's/…/…/' file`, which BSD sed fails. A note only (never a
+// decision: GNU sed on the PATH takes that form), once per session, and only on darwin.
+test('bsdSedGuidance: a bare sed -i with a script on darwin gets one note; the right forms, gsed and linux get none',t=>{
+ const stateDir=tempDir('asc-bsd-sed-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
+ const call=(command,sid='s')=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
+ const note=(command,platform='darwin')=>bsdSedGuidance(call(command),{platform});
+ for(const c of ["sed -i 's/a/b/' src/a.mjs","sed -i s/a/b/g src/a.mjs","/usr/bin/sed -i 's|a|b|' x.txt","sed -E -i 's/a+/b/' x","git add -A && sed -i '/^x/d' a.txt","sed -i'' 's/a/b/' a.txt","sed -i 's,a,b,' a.txt"])
+  assert.match(note(c),/^ASCの案内：macOS標準のsedは`sed -i '' …`の形（裸の`-i`は次の引数を拡張子として読み、失敗する）。Editツールで直すか、実行後に差分を確かめる。$/,c);
+ // The right forms on BSD: an empty suffix, a joined suffix, a suffix word, and -i -e (BSD runs it, with a `-e` backup file).
+ for(const c of ["sed -i '' 's/a/b/' x","sed -i \"\" 's/a/b/' x",'sed -i.bak s/a/b/ x',"sed -i bak 's/a/b/' x","sed -i -e 's/a/b/' x","sed -i -e's/a/b/' x","sed -n 's/a/b/p' x","sed 's/a/b/' x","sed -i -f script.sed x","sed -i .orig 's/a/b/' x","sed -i -- 's/a/b/' x","gsed -i 's/a/b/' x","echo sed -i s/a/b/ x","grep -n 'sed -i' x"])
+  assert.equal(note(c),'',c);
+ for(const platform of ['linux','win32'])assert.equal(note("sed -i 's/a/b/' x",platform),'',platform);
+ assert.equal(bsdSedGuidance({tool_name:'Edit',tool_input:{command:"sed -i 's/a/b/' x"}},{platform:'darwin'}),'');
+ // Through the hook: no permission decision, once per session.
+ const o={stateDir,platform:'darwin',decision:{env:{}}};
+ const out=c=>{const r=preToolUse(call(c,'p1'),o);return r?JSON.parse(r).hookSpecificOutput:{};};
+ const first=out("sed -i 's/a/b/' /tmp/x.txt");
+ assert.equal(first.permissionDecision,undefined);assert.match(first.additionalContext??'',/macOS標準のsed/);
+ assert.doesNotMatch(out("sed -i 's/c/d/' /tmp/x.txt").additionalContext??'',/macOS標準のsed/,'once per session');
+ assert.doesNotMatch(JSON.parse(preToolUse(call("sed -i 's/a/b/' /tmp/x.txt",'p2'),{...o,platform:'linux'})||'{"hookSpecificOutput":{}}').hookSpecificOutput.additionalContext??'',/macOS標準のsed/,'not on linux');
 });
