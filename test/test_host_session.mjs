@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -38,7 +38,8 @@ function fixture(t,host,mode='success'){
  const root=tempDir('asc-session-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const executable=path.join(root,'host');
  const mutation=`async function mutate(){if(fs.existsSync(${JSON.stringify(path.join(root,'mutate.json'))})){const change=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'mutate.json'))}));const {spawnSync}=await import('node:child_process');spawnSync('git',['-C',change.target,'update-ref','HEAD',change.head],{encoding:'utf8'});}
-if(fs.existsSync(${JSON.stringify(path.join(root,'touch.json'))})){const touch=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'touch.json'))}));fs.writeFileSync(touch.file,touch.text);}}
+if(fs.existsSync(${JSON.stringify(path.join(root,'touch.json'))})){const touch=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root,'touch.json'))}));fs.writeFileSync(touch.file,touch.text);}
+if(fs.existsSync(${JSON.stringify(path.join(root,'status-dir'))})){const status=fs.readFileSync(${JSON.stringify(path.join(root,'status-dir'))},'utf8');if(!fs.statSync(status).isDirectory()){fs.rmSync(status);fs.mkdirSync(status);}}}
 if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  const body=host==='claude'?`
  const args=process.argv.slice(2);const value=k=>args[args.indexOf(k)+1];
@@ -167,6 +168,25 @@ test('CLI validates input before launching and handles missing executable',async
  const invalid=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','codex','.','--unknown'],{encoding:'utf8'});
  assert.equal(invalid.status,1);assert.match(invalid.stderr,/Invalid/);
  const help=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','--help'],{encoding:'utf8'});assert.equal(help.status,0);assert.match(help.stdout,/ephemeral/);
+});
+// #2179 (CodeRabbit on #2299): the "stopped before launch" note only for an error before status.json; after it (the
+// Host ran and the last save failed) the note asserts neither launch nor record and names the output directory.
+test('CLI: an error before the launch keeps the stopped note; a save failing after the Host ran does not claim no launch',async t=>{
+ const {root,options}=fixture(t,'claude');
+ const cli=extra=>spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',root,'--name','n','--prompt-file',options.promptFile,'--output-dir',options.outputDir,'--executable',options.executable,...extra],{encoding:'utf8'});
+ fs.writeFileSync(options.promptFile,' \n');
+ const before=cli([]);
+ assert.equal(before.status,1);assert(before.stderr.startsWith(`${STOPPED_LAUNCH_NOTE}\nEmpty session prompt`),before.stderr);
+ assert(!fs.existsSync(path.join(root,'calls')),'nothing was launched');
+ fs.writeFileSync(options.promptFile,'review\n');
+ // The fake Host replaces status.json with a directory: every later save fails with EISDIR, the last one in the finally.
+ fs.writeFileSync(path.join(root,'status-dir'),path.join(options.outputDir,'status.json'));
+ const after=cli([]);
+ assert.equal(after.status,1,after.stderr);assert(fs.existsSync(path.join(root,'calls')),'the Host ran');
+ assert(!after.stderr.includes('起動せずに止まった'),after.stderr);
+ const lines=after.stderr.trim().split('\n');
+ assert.equal(lines.at(-2),stoppedAfterStartNote(fs.realpathSync(options.outputDir)));assert.match(lines.at(-1),/EISDIR/);
+ assert.match(stoppedAfterStartNote('/x'),/"\/x" のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。.*completedでなければ.*未完了.*止めてmergeせず.*自己確認・別Hostへの切替え/);
 });
 // #2179: parents passed the request as --prompt, an empty file (/dev/null), and lost an inline $(mktemp -d)/review behind `| tail`.
 test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
