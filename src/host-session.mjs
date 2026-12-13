@@ -686,7 +686,7 @@ export function hostSessionSummary(state){
 export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
 // The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
 // re-check loop): there is no status.json, and the error after it is the whole diagnosis.
-export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは--diff-pathで範囲を分ける）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
+export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えは、初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
 export const failureLines=state=>state.failure?`host-session failed (${state.failure.cause}): ${state.failure.action}\n${FAILED_LAUNCH_NOTE}`:'';
 /** The line ASC added to result.txt before the verdict line (withRemediationNote), or null: the one whose hash status.json records. */
 export function addedRemediationNote(state){
@@ -869,14 +869,25 @@ const REVIEW_MD='skills/asc/references/review.md',REVIEWER_HEADING='Reviewerが�
 // 根拠: the rules of review-method.md (which review.md's lead used to send the Reviewer to, through two files) that a
 // Reviewer needs without following the links: derive the expected behaviour independently, check defences outside the diff
 // as counter-evidence, tell reproduced from static from unconfirmed, follow a validated value to its use, lowered criteria.
-const RULE_LEADS=['**実体**：','**観点**：','**根拠**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],RECHECK_LEADS=RULE_LEADS.slice(0,4);
-const REVIEWER_RULES=recheck=>({file:REVIEW_MD,heading:REVIEWER_HEADING,leads:recheck?RECHECK_LEADS:RULE_LEADS,label:`${REVIEW_MD}#${REVIEWER_HEADING}`});
+// Independent review of #2179 (M1, 2026-12-14): the Reviewer no longer follows review.md's lead to
+// review-and-remediation/SKILL.md and review-method.md, so every rule of those two that a Reviewer's detection uses is
+// held in the items in short words (観点: the behaviours to choose from; 設計: the design viewpoints; 根拠 and 指摘と報告:
+// evidence, past findings, what a finding and the report hold). A test holds the words in both requests.
+const RECHECK_ITEMS=6;
+const RULE_LEADS=['**実体**：','**観点**：','**設計**：','**根拠**：','**指摘と報告**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],RECHECK_LEADS=RULE_LEADS.slice(0,RECHECK_ITEMS);
+const REVIEWER_LABEL=`${REVIEW_MD}#${REVIEWER_HEADING}`;
+// Each item is read as its own block (guidanceOf gives a block whole or null, and bounds each one, GUIDANCE_MAX_BYTES):
+// an item that is missing or over the bound gives null for the whole, never a request with part of the rules.
+function reviewerRules(recheck,packageRoot){
+ const parts=(recheck?RECHECK_LEADS:RULE_LEADS).map(lead=>guidanceOf({file:REVIEW_MD,heading:REVIEWER_HEADING,leads:[lead],label:REVIEWER_LABEL},packageRoot));
+ return parts.some(part=>!part)?null:{source:REVIEWER_LABEL,text:parts.map(part=>part.text).join('\n')};
+}
 const TEST_QUESTIONS={heading:'テストを足すとき',lead:'テストを足す・変える前と'};
 const RULES_INLINE={
  section:` The ASC review rules for the Reviewer are in the request under "## ASC review rules": do not read ${REVIEW_MD} for them, also when the request names that file (the rest of it is the parent's procedure).`,
 };
 export function reviewRulesSection(targetDirectory,packageRoot=defaultPackageRoot(),recheck=false){
- const rules=guidanceOf(REVIEWER_RULES(recheck),packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
+ const rules=reviewerRules(recheck,packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
  if(!rules||!tests)return '';
  // The links are written relative to review.md: its place in the target when the Reviewer can read it there.
  const at=reviewRulesFile(targetDirectory,packageRoot);

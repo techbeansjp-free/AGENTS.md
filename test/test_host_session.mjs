@@ -181,7 +181,8 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  // #2179: a launch that stops before it starts says, after its error, that no review ran and what must not stand in for it.
  const stopped=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude','.','--name','n','--prompt','x'],{encoding:'utf8'});
  assert.equal(stopped.status,1);assert(stopped.stderr.startsWith(`${STOPPED_LAUNCH_NOTE}\nInvalid host-session option "--prompt"`),stopped.stderr);
- assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*--diff-pathで範囲を分ける.*止めてmergeせず.*自己確認・別Hostへの切替え/);
+ // Review L1 on #2179: a re-check's diff over the limit is not split (the diagnosis of runHostSession says the same).
+ assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す.*止めてmergeせず.*自己確認・別Hostへの切替え/);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
  await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
  fs.writeFileSync(options.promptFile,'review\n');
@@ -1764,7 +1765,38 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
  const section=reviewRulesSection(pkg);
  const reviewMd=fs.readFileSync(path.join(pkg,'skills/asc/references/review.md'),'utf8'),own=reviewMd.split('\n## Reviewerが確かめること\n')[1].split('\n## ')[0];
  const items=own.split('\n').filter(line=>line.startsWith('- '));
- assert.deepEqual(items.map(line=>/^- \*\*(.+?)\*\*：/.exec(line)?.[1]),['実体','観点','根拠','テスト','完了の基準','repositoryの外での観測'],'every item of the section is one the request carries');
+ assert.deepEqual(items.map(line=>/^- \*\*(.+?)\*\*：/.exec(line)?.[1]),['実体','観点','設計','根拠','指摘と報告','テスト','完了の基準','repositoryの外での観測'],'every item of the section is one the request carries');
+ // Independent review M1 (2026-12-14): the Reviewer does not read review-and-remediation/SKILL.md or review-method.md, so
+ // the rules of the two that its detection uses are words of the section. Each is held here by its own words (not read
+ // back from review.md): a word that leaves the section fails, in the first request and in the re-check's.
+ const RECHECK_ITEMS=6,viewpoints=[
+  // review-method.md: the behaviours to choose from
+  '代替の操作','権限・テナント境界','状態遷移','再試行・中断','同時実行','互換性','必要なシナリオが抜けていないか','画面間の操作','更新後の再表示','入力エラーからの回復','UIを迂回した要求','仕様・文書を更新しない判断も、変更内容との整合を確かめる','無関係な観点を全部埋めない',
+  // review-method.md: the design viewpoints
+  '依頼に個別の列挙がなくても','既存の共通処理を迂回した重複や規則の分岐','共通のgolden・契約test','計算量','依存方向','循環依存','相互再帰','再試行の上限と中断','相互参照だけで手順へ届かない','終了の証明としない','隠れた結合','信頼境界','秘密情報と実行権限','新しい設計思想を作らない',
+  // review-method.md and SKILL.md: evidence, past findings, a finding and the report
+  '未実行のtestを再現済みとせず','確信度の数字だけで重要な懸念を消さない','元要求が曖昧なら未決事項','過去の指摘','現在の対象でも成立するか','現在の根拠を示す','対象commit・コマンドと対応付けて','未検証と報告','並行更新で値を差し替えられる','再試行のkeyを消費しないか','別のIssueの要求・結果を混ぜない','未解決のリスクがあれば調査を広げる','path名や変更行数だけで低リスクとみなさない',
+  '発生する条件と反例の入力','期待する動作','既存の対策による反証','必要な是正と検証','確認した重要なシナリオ','それ以前の判定をそのまま使わない','網羅性や完成を宣言せず'];
+ for(const word of viewpoints)assert(section.includes(word),`the first request lacks the viewpoint: ${word}`);
+ // The words come from the packaged review.md only: a copy without one gives a request without it (so the assertion
+ // above fails when the word is deleted from the section), and a copy without an item gives no section at all.
+ const mutated=edit=>{
+  const copy=tempDir('asc-rules-mutated-');t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(copy,'skills','asc','references'),{recursive:true});
+  fs.writeFileSync(path.join(copy,'skills','asc','references','review.md'),edit(reviewMd));
+  fs.copyFileSync(path.join(pkg,'skills/asc/references/implementation.md'),path.join(copy,'skills','asc','references','implementation.md'));
+  return copy;
+ };
+ const same=mutated(text=>text);assert.equal(reviewRulesSection(same,same),reviewRulesSection(pkg,pkg));
+ for(const word of ['互換性','同時実行','状態遷移','再試行・中断','権限・テナント境界','変更内容との整合','過去の指摘']){
+  assert(reviewMd.includes(word),word);
+  const copy=mutated(text=>text.replaceAll(word,''));
+  for(const recheck of [false,true]){const without=reviewRulesSection(copy,copy,recheck);assert(without.startsWith('\n\n## ASC review rules\n')&&!without.includes(word),`${word} is not from review.md (recheck ${recheck})`);}
+ }
+ const noDesign=mutated(text=>text.replace('- **設計**：','- **設計の旧名**：'));
+ assert.equal(reviewRulesSection(noDesign,noDesign),'');assert.equal(reviewRulesSection(noDesign,noDesign,true),'');
+ // review.md's lead no longer sends the Reviewer to the procedure it does not read.
+ assert(!reviewMd.includes('Reviewerはその手順を読んで')&&reviewMd.includes('Reviewerはその手順を読まない'));
  // 根拠: the rules of review-method.md the Reviewer needs without following review.md's links (independent check, 2026-12-14).
  for(const words of ['期待する利用者・呼出し元の振る舞いを独立に導き','差分の外にある防御も反証として確かめる','再現済みの失敗、静的な根拠、未確認の懸念を区別','検証した値と実際に使う値が一致するか','基準を下げる差分'])assert(section.includes(words),words);
  for(const item of items)assert(section.includes(item),`the request lacks: ${item.slice(0,30)}`);
@@ -1772,8 +1804,9 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
  const questions=fs.readFileSync(path.join(pkg,'skills/asc/references/implementation.md'),'utf8').split('\n## テストを足すとき\n')[1].split('\n## ')[0].split('\n').filter(line=>line.startsWith('- '));
  assert.equal(questions.length,5);for(const q of questions)assert(section.includes(q),q);
  assert(section.startsWith('\n\n## ASC review rules\n')&&section.includes('skills/asc/references/review.md#Reviewerが確かめること'));
- // About 1/7 of the file the Reviewer used to read (18.7 KB): growth past this bound is a decision, not a drift.
- assert(Buffer.byteLength(section)<5000,`${Buffer.byteLength(section)} B`);
+ // Well under the three files the Reviewer used to read (review.md 18.7 KB, SKILL.md and review-method.md about 21 KB
+ // more). 5000 B before review M1 restored the viewpoints of the other two; growth past this bound is a decision, not a drift.
+ assert(Buffer.byteLength(section)<8000,`${Buffer.byteLength(section)} B`);
  // The severity criteria, the verdict format and the authorization rules stay where they were (not restated here).
  assert(!/ASC-REVIEW|High|Medium/.test(section));
  // A package without the section gives nothing, and the caller lists the file as before.
@@ -1794,8 +1827,9 @@ test('#2179: a review carries the Reviewer rules of the packaged review.md in th
  // The re-check's own session gets the items it uses, each whole, with the questions on tests; not the completion criteria.
  const recheckSection=reviewRulesSection(pkg,undefined,true);
  assert(second.sent.startsWith('\n\n## ASC review rules\nWhat the Reviewer checks in a re-check (')&&second.sent.indexOf('## ASC review rules')<second.sent.indexOf('## ASC re-check after remediation'));
- for(const item of [...items.slice(0,4),...questions]){assert(recheckSection.includes(item),item.slice(0,30));assert(second.sent.includes(item),item.slice(0,30));}
- for(const item of items.slice(4))assert(!second.sent.includes(item)&&!recheckSection.includes(item),item.slice(0,30));
+ for(const item of [...items.slice(0,RECHECK_ITEMS),...questions]){assert(recheckSection.includes(item),item.slice(0,30));assert(second.sent.includes(item),item.slice(0,30));}
+ for(const word of viewpoints){assert(first.sent.includes(word),`first request: ${word}`);assert(recheckSection.includes(word)&&second.sent.includes(word),`re-check request: ${word}`);}
+ for(const item of items.slice(RECHECK_ITEMS))assert(!second.sent.includes(item)&&!recheckSection.includes(item),item.slice(0,30));
  assert(Buffer.byteLength(recheckSection)<Buffer.byteLength(section));
  // What a re-check keeps: the previous findings, the scope, the fix diff and the result format.
  assert(second.sent.includes('## ASC re-check after remediation')&&second.sent.includes('H1 marker is wrong')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('+FIXED')&&second.sent.includes('## ASC review result format'));

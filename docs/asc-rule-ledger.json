@@ -104,7 +104,7 @@
           "delivery": [{"cli": "risk-check", "field": "review", "holds": "対象（worktree・base・完全HEAD）、実行した検証のコマンドと結果"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-independent", "summary": "依頼文の独立確認：実体・関連経路・不足シナリオとreview-methodの設計観点",
-          "delivery": [{"cli": "host-session", "field": "request", "holds": "**観点**：振る舞い（正常・拒否・失敗・境界の入力、不足シナリオ）、設計（共通化、層・責務、循環と終了条件、保守性・再利用性・拡張性）"}],
+          "delivery": [{"cli": "host-session", "field": "request", "holds": "権限・テナント境界、状態遷移、再試行・中断、同時実行、影響先（呼出し元、出力を読む側、保存済みのデータ）の互換性"}, {"cli": "host-session", "field": "request", "holds": "**設計**：依頼に個別の列挙がなくても、次の適用を変更内容から判断して確かめる。共通化"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-no-dedicated-worktree", "summary": "独立性はContextで確保し、レビュー用worktreeを作らない", "delivery": [{"cli": "risk-check", "field": "review", "holds": "独立性はContextで確保し、レビュー用のworktree・snapshotは作らない"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
