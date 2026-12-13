@@ -164,6 +164,8 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 
 baseのrulesetsとbranch保護に必須checkが1つもなければ、`requiredChecks` は `missing` になる。GitHubのcheck runやcommit statusを求める場合は `--require-check <name>` を必要な数だけ付ける。ローカルで検証する場合は次の手順を使う。設定済みの必須checkがある場合は、ローカルの証拠を渡してもGitHubでの全成功が必要になる。
 
+GitHubの無料プランのprivate repository等で、rulesetsのAPIが `Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)` を返す場合も、rulesetsは無いとみなして同じ手順になる。`requiredChecks` のdetailにその扱いを書く。branchの情報に表れるbranch保護の必須checkは引き続き求め、別の403やその他の読取り失敗は従来どおり `unreadable` になる。
+
 1. マージ先のcommitにある `.agent-skill-chain/light-path.json` の `testCommand` を確認する。例えば `{"enabled":false,"testCommand":["npm","test"]}` と書く。`enabled` は独立レビューを省けるかだけを決める。既存の設定は維持する。宣言がなければ先にbaseで整える。PR側で足しても使えない。
 2. GitHubで確認したPRのHEADとマージ先の先端を手元に用意する。両方とも完全SHAを使う。マージ先の先端は `missing` の案内にも出る。検証は現在の権限でPRのコードを実行するため、信頼できる環境で行う。新しいcheckoutに手元の依存は引き継がれない。必要なら依存の準備を含む命令を宣言する。
 3. 次の1行目がexit 0なら、出力JSONの `evidence` の値を2行目に渡す。2行目の `--base` はbranch名を指定する。レビューや許可の照合に必要な引数も従来どおり付ける。
