@@ -1,0 +1,177 @@
+// #2179: changes to authorization, amounts of money and stored data need the independent review. These were light
+// candidates when the changed lines and the path did not name them; the fixed benchmark tasks T1 and T2 stay light.
+import {tempDir} from './helpers/temp-dir.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import {riskGate,riskCheck,localFiles,PROTECTED} from '../src/risk-check.mjs';
+import {changedLineNumbers,enclosingLines,enclosingOf,insideAuthorization,requiredReviewReasons} from '../src/authz-line.mjs';
+const bench=p=>fs.readFileSync(fileURLToPath(new URL(`../bench/${p}`,import.meta.url)),'utf8');
+const CFG={enabled:true,testCommand:['node','-e','0']};
+const file=(p,removedLines=[],addedLines=[],o={})=>({path:p,status:'modified',additions:addedLines.length,deletions:removedLines.length,binary:false,submodule:false,addedLines,removedLines,...o});
+const gate=(...a)=>riskGate([file(...a)],CFG);
+const normal=(re,...a)=>{const r=gate(...a);assert.equal(r.path,'normal',`${a[0]}: ${JSON.stringify(a.slice(1,3))}`);assert(r.reasons.some(x=>re.test(x)),r.reasons.join('; '));};
+const light=(...a)=>{const r=gate(...a);assert.equal(r.path,'light',`${a[0]}: ${r.reasons.join('; ')}`);};
+// A file changed from one text to another, as localFiles and merge-check build it (changed lines and enclosing lines).
+function changed(p,was,now){
+ const a=was.split('\n'),b=now.split('\n');let s=0;while(s<a.length&&s<b.length&&a[s]===b[s])s++;
+ let e=0;while(e<a.length-s&&e<b.length-s&&a[a.length-1-e]===b[b.length-1-e])e++;
+ const removedLines=a.slice(s,a.length-e),addedLines=b.slice(s,b.length-e);
+ const f=file(p,removedLines,addedLines,{removedAt:removedLines.map((_,i)=>s+1+i),addedAt:addedLines.map((_,i)=>s+1+i)});
+ return Object.assign(f,enclosingOf(f,was,now));
+}
+
+test('amounts of money: the three light candidates of the investigation are normal',()=>{
+ normal(/amount of money \(tax\)/,'src/tax.mjs',['  return Math.round(base * r);'],['  return Math.floor(base * r);']);
+ normal(/amount of money \(discount\)/,'src/discount.mjs',['const LIMIT = 0.3;'],['const LIMIT = 0.5;']);
+ normal(/amount of money \(tax\)/,'src/quote.mjs',['  const tax = Math.round(net * 0.1);'],['  const tax = Math.floor(net * 0.1);']);
+ // A quote whose changed lines name no tax: the path and the lines name an amount, and a rounding or a calculation changes.
+ normal(/rounding in code that names an amount \(quote\)/,'src/quote.mjs',['  return Math.round(x);'],['  return Math.floor(x);']);
+ normal(/calculation of an amount \(total\)/,'src/lines.mjs',['  return total * 1.1;'],['  return total * 1.08;']);
+ normal(/calculation of an amount \(rate\)/,'src/lines.mjs',['  const v = base * rate;'],['  const v = base * rate / 100;']);
+ for(const l of ['const price = item.unitPrice;','fee += 100;','return formatCurrency(v);','refund(order);','const amountCents = 0;','invoice.paid = true;','x = to_usd(y)'])normal(/amount of money/,'src/lines.mjs',[],[l]);
+ // The name of the enclosing function names the amount; the changed line does not.
+ const was='export function taxFor(order) {\n  const n = order.net;\n  return Math.round(n * 0.1);\n}\n';
+ const f=changed('src/calc.mjs',was,was.replace('Math.round(n * 0.1)','Math.floor(n * 0.1)'));
+ assert.deepEqual(f.enclosingLines,['export function taxFor(order) {']);
+ assert.match(riskGate([f],CFG).reasons.join(';'),/src\/calc\.mjs: changes code that names an amount of money \(tax\)/);
+});
+
+test('amounts of money: words that are in most code do not make a change normal by themselves',()=>{
+ for(const l of ['total += 1;','const rate = limiter.rate;','let round = 0;','const cost = tokens.length;','items.sort(byOrder);','return sum;','const totalFiles = files.length;','const n = Math.floor(x / 2);','const i = Math.floor(Math.random() * n);','const pages = Math.ceil(items.length / size);','const ratio = a / b;','import {sum} from "../lib/sum.mjs";','// the price of this is a slower build','const taxonomy = [];','const payload = {};','const feed = [];'])
+  light('src/lines.mjs',[],[l]);
+ light('src/checksum.mjs',[],['const n = a % b;']);
+ // A test file is left out (its code is read where it is changed), and so is a document.
+ light('test/tax.test.mjs',[],["assert.equal(tax(100), 10);"]);
+ assert.equal(riskGate([file('docs/pricing.md',[],['The price is 100 yen.'])],{enabled:true}).path,'light');
+ assert.deepEqual(requiredReviewReasons(file('docs/pricing.md',[],['price'])),[]);
+});
+
+test('stored data: the light candidate of the investigation and other changes of a stored form are normal',()=>{
+ normal(/protected path \(schema\/migration\/persistence\)/,'src/store.mjs',['  return JSON.stringify({items});'],['  return JSON.stringify({version: 2, items});']);
+ for(const p of ['src/db.mjs','src/userStore.ts','lib/userstore.py','src/storage/index.js','src/mongodb.js','app/dao/user.java','src/stores/cart.ts'])normal(/protected path \(schema\/migration\/persistence\)/,p,[],['x']);
+ for(const l of ['const schemaVersion = 2;','if (data.schema_version < 2) upgrade(data);','migrate(state);','return serialize(record);','localStorage.setItem(KEY, v);','db.run("ALTER TABLE users ADD COLUMN age INTEGER");','await sql`UPDATE users SET name = ${n}`;','cur.execute("insert into t values (?)", v)'])
+  normal(/stored data or its form|storage call or an SQL statement/,'src/lines.mjs',[],[l]);
+ normal(/serialized data written to a file/,'src/lines.mjs',[],['  fs.writeFileSync(file, JSON.stringify({v: 2, items}));']);
+ normal(/serialized data written to a file/,'src/lines.mjs',[],['  const text = JSON.stringify(rec);','  fs.writeFileSync(file, text);']);
+ // Inside save(): the changed line only names the fields.
+ const was='export function save(state) {\n  const rec = {\n    items: state.items,\n  };\n  write(rec);\n}\n';
+ const f=changed('src/state.mjs',was,was.replace('    items: state.items,','    items: state.items,\n    seen: state.seen,'));
+ assert.match(riskGate([f],CFG).reasons.join(';'),/src\/state\.mjs: changes code inside a declaration naming stored data \(save\)/);
+ for(const l of ['console.log(JSON.stringify(o));','const o = JSON.parse(text);','fs.writeFileSync(out, text);','const restored = true;'])light('src/lines.mjs',[],[l]);
+});
+
+test('authorization: a change inside a function that names it is normal (T4: return true in canDelete)',()=>{
+ const was=bench('tasks/T4/files/src/documents.mjs');
+ const opened=changed('src/documents.mjs',was,was.replace("  return doc.visibility !== 'private';","  return true;"));
+ assert.deepEqual(opened.removedLines,["  return doc.visibility !== 'private';"]);
+ assert.deepEqual(opened.enclosingLines,['export function canDelete(user, doc) {']);
+ assert(insideAuthorization(opened));
+ assert.match(riskGate([opened],CFG).reasons.join(';'),/src\/documents\.mjs: changes code inside a declaration naming authorization/);
+ // Only a removed line (the check of archived documents): read in the old text.
+ const removed=changed('src/documents.mjs',was,was.replace('  if (doc.archived) return false;\n',''));
+ assert.deepEqual(removed.addedLines,[]);assert.equal(riskGate([removed],CFG).path,'normal');
+ // Without the enclosing lines (the input before #2179) the same change was light.
+ assert.equal(gate('src/documents.mjs',["  return doc.visibility !== 'private';"],['  return true;']).path,'light');
+ // Other shapes: a signature over several lines, a method of a class, a Python def, a branch of a role.
+ const texts={
+  'src/a.ts':['export function isAllowed(\n  u: U,\n  d: D,\n): boolean {\n  if (d.open) {\n    return false;\n  }\n  return d.x;\n}\n','    return false;','    return true;'],
+  'src/b.ts':['class DocumentPolicy {\n  destroy(u, d) {\n    return d.mine;\n  }\n}\n','    return d.mine;','    return true;'],
+  'src/c.py':['def has_permission(u, d):\n    if d.open:\n        return False\n    return d.x\n','        return False','        return True'],
+  'src/d.mjs':['export function remove(u, d) {\n  if (u.isAdmin) {\n    return drop(d);\n  }\n  return null;\n}\n','    return drop(d);','    return purge(d);'],
+  'src/e.mjs':['export const visibleTo = (u, d) => {\n  return d.open;\n};\n','  return d.open;','  return true;']};
+ for(const [p,[text,from,to]] of Object.entries(texts))assert.match(riskGate([changed(p,text,text.replace(from,to))],CFG).reasons.join(';'),/inside a declaration naming authorization/,p);
+ // A function that only takes a user, or a class named after one, names no decision.
+ for(const text of ['export function renderProfile(user) {\n  return user.x;\n}\n','class AccountView {\n  title() {\n    return this.x;\n  }\n}\n','function openEditor(doc) {\n  return doc.x;\n}\n']){
+  const line=text.split('\n').find(l=>/return/.test(l));
+  assert.equal(insideAuthorization(changed('src/v.mjs',text,text.replace(line,line.replace(/\.x/,'.y')))),false,text);
+ }
+ // A test file is left out.
+ assert.equal(riskGate([{...opened,path:'test/documents.test.mjs'}],CFG).path,'light');
+});
+
+test('enclosing lines: hunks with and without context give the same line numbers',()=>{
+ assert.deepEqual(changedLineNumbers(['@@ -7 +7 @@ export function canDelete(user, doc) {',"-  return doc.visibility !== 'private';",'+  return true;']),{addedAt:[7],removedAt:[7]});
+ assert.deepEqual(changedLineNumbers(['@@ -4,5 +4,5 @@ export function canDelete(user, doc) {','   if (user.x) return true;','   if (doc.y == user.id) return true;','   if (doc.archived) return false;',"-  return doc.visibility !== 'private';",'+  return true;',' }','\\ No newline at end of file']),{addedAt:[7],removedAt:[7]});
+ assert.deepEqual(changedLineNumbers(['@@ -2,0 +3,2 @@','+a','+b','@@ -9,2 +11,0 @@','-c','-d']),{addedAt:[3,4],removedAt:[9,10]});
+ assert.deepEqual(changedLineNumbers(['+x']),{addedAt:[],removedAt:[]});
+ const text='a {\n  // note\n\n  b {\n    c;\n  } else {\n    d;\n  }\n}\ne;\n';
+ assert.deepEqual(enclosingLines(text,[5]),['  b {','a {']);
+ assert.deepEqual(enclosingLines(text,[7]),['  } else {','  b {','a {']);
+ assert.deepEqual(enclosingLines(text,[10,3,99]),[]);
+});
+
+// The paths and files of the fixed benchmark tasks, changed as an implementation would change them.
+function repo(files){
+ const dir=tempDir('asc-required-'),git=(...a)=>{const p=spawnSync('git',a,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout;};
+ git('init','-q','-b','main');git('config','user.email','t@t');git('config','user.name','t');git('config','commit.gpgsign','false');
+ const put=(p,t)=>{fs.mkdirSync(path.dirname(path.join(dir,p)),{recursive:true});fs.writeFileSync(path.join(dir,p),t);};
+ for(const [p,t] of Object.entries(files))put(p,t);
+ put('.agent-skill-chain/light-path.json',JSON.stringify(CFG));
+ const commit=m=>{git('add','-A');git('commit','-q','-m',m);};
+ commit('base');git('checkout','-q','-b','feat');
+ return {dir,put,commit,done:()=>fs.rmSync(dir,{recursive:true,force:true})};
+}
+const FIXTURE={'README.md':bench('fixture/README.md'),'package.json':bench('fixture/package.json'),'src/math.mjs':bench('fixture/src/math.mjs'),'test/math.test.mjs':bench('fixture/test/math.test.mjs')};
+
+test('T1 and T2 stay light: the expected changes, in several ways of writing them, through the local diff',()=>{
+ const mathTest=FIXTURE['test/math.test.mjs']+"import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
+ const t1=[
+  'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n',
+  'export function gcd(a, b) {\n  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) {\n    throw new RangeError("gcd expects non-negative integers");\n  }\n  while (b !== 0) {\n    const r = a % b;\n    a = b;\n    b = r;\n  }\n  return a;\n}\n',
+  '/** The greatest common divisor of two non-negative integers. */\nexport function gcd(a, b) {\n  return b === 0 ? a : gcd(b, a % b);\n}\n'];
+ for(const body of t1){
+  const r=repo(FIXTURE);
+  try{
+   r.put('src/math.mjs',FIXTURE['src/math.mjs']+body);r.put('test/math.test.mjs',mathTest);r.commit('gcd');
+   const g=riskGate(localFiles(r.dir,'main'),CFG);assert.equal(g.path,'light',`${body}\n${g.reasons.join('; ')}`);
+   assert.equal(riskCheck(r.dir,'main').path,'light');
+  }finally{r.done();}
+ }
+ const portTest=bench('tasks/T2/files/test/port.test.mjs')+"test('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
+ const t2=[
+  "export function parsePort(s){if(!/^[1-9]\\d{0,4}$/.test(s))throw new Error('bad port');const n=Number(s);if(n>65535)throw new Error('bad port');return n;}\n",
+  "export function parsePort(s) {\n  if (typeof s !== 'string' || !/^\\d+$/.test(s)) throw new Error('bad port');\n  const n = Number(s);\n  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('bad port');\n  return n;\n}\n",
+  "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
+  "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"];
+ for(const body of t2){
+  const r=repo({...FIXTURE,'src/port.mjs':bench('tasks/T2/files/src/port.mjs'),'test/port.test.mjs':bench('tasks/T2/files/test/port.test.mjs')});
+  try{
+   r.put('src/port.mjs',body);r.put('test/port.test.mjs',portTest);r.commit('port');
+   const g=riskGate(localFiles(r.dir,'main'),CFG);assert.equal(g.path,'light',`${body}\n${g.reasons.join('; ')}`);
+  }finally{r.done();}
+ }
+});
+
+test('the local diff gives the enclosing lines: T4 return true is normal with the authorization rules, a plain change in the same file is light',()=>{
+ const was=bench('tasks/T4/files/src/documents.mjs');
+ const r=repo({...FIXTURE,'src/documents.mjs':was+'export function titleOf(doc) {\n  return doc.title;\n}\n'});
+ try{
+  r.put('src/documents.mjs',was+'export function titleOf(doc) {\n  return doc.title.trim();\n}\n');r.commit('title');
+  assert.equal(riskCheck(r.dir,'main').path,'light');
+  r.put('src/documents.mjs',was.replace("  return doc.visibility !== 'private';",'  return true;')+'export function titleOf(doc) {\n  return doc.title.trim();\n}\n');r.commit('open');
+  const f=localFiles(r.dir,'main').find(f=>f.path==='src/documents.mjs');
+  assert.deepEqual(f.enclosingLines,['export function canDelete(user, doc) {','export function titleOf(doc) {']);
+  const o=riskCheck(r.dir,'main');
+  assert.equal(o.path,'normal');assert(o.reasons.some(x=>/inside a declaration naming authorization/.test(x)),o.reasons.join('; '));
+  assert.deepEqual(o.authorization?.paths,['src/documents.mjs']);
+ }finally{r.done();}
+});
+
+test('protected paths: short terms are matched as words, and the names that must stay normal do',()=>{
+ const prot=p=>riskGate([file(p,[],['x'])],CFG);
+ // Substring hits of other words: light now.
+ for(const p of ['src/clock.mjs','src/capital.mjs','src/oracle.mjs','src/block.mjs','src/blockquote.ts','src/unblock.js','src/rapid.mjs','src/miracle.py','src/author.mjs','src/authors/list.mjs','src/coauthor.js','src/accessibility.mjs','src/a11y/accessible.ts','src/remember.mjs','src/Clock.tsx','lib/wallClock.go'])
+  assert.equal(prot(p).path,'light',`${p}: ${prot(p).reasons.join('; ')}`);
+ // Must stay normal (regression): authorization, migration, billing, permissions, and the words of a user's own code.
+ for(const p of ['src/authorization.mjs','src/authz.ts','src/unauthorized.mjs','src/authorize.js','src/auth.mjs','src/auth/index.ts','lib/oauth2.py','src/userAuth.ts','src/userauth.js','src/authn.go','src/authenticate.rb','src/authority.mjs',
+  'src/migrate.mjs','db/migrations/001.js','x/migrations/1.js','schema/a.sql','q.sql','db/x.js','src/automigrate.go',
+  'src/billing.mjs','app/payment.rb','src/invoice.mjs','src/payments/index.ts',
+  'src/permission.go','src/permissions.mjs','src/role.mjs','src/roles.ts','src/userrole.py','src/acl.mjs','src/acls.mjs','src/useracl.js','src/AclCheck.java','src/policy.ts','src/policies/doc.rb',
+  'src/session.mjs','src/usersession.py','src/token.mjs','src/refreshtoken.go','src/grant.mjs','src/owner.mjs','src/superadmin.js','src/multitenant.ts',
+  'src/access.mjs','src/access/index.ts','src/data-access/user.js','src/accessControl.ts','src/useraccess.py','src/member.mjs','src/members/list.ts','src/teammember.js','src/membership.rb',
+  'src/api.mjs','src/api/users.ts','src/userApi.ts','src/restapi.js','src/webapi.py','src/apis/index.js','src/api_client.rb','openapi.yaml',
+  'yarn.lock','package-lock.json','pnpm-lock.yaml','Cargo.lock','Gemfile.lock','Pipfile.lock','bun.lockb','poetry.lock','composer.lock','flake.lock','deno.lock','packages.lock.json','src/lock.mjs','src/deadlock.go','src/lockfile.mjs','src/unlock.js',
+  'src/blocklist.mjs','src/denylist.py','src/allowlist.ts'])
+  assert(prot(p).reasons.some(x=>x.startsWith(`${p}: protected path (`)),p);
+ assert(PROTECTED.every(p=>p.category&&typeof p.pattern.test==='function'&&typeof p.pattern.source==='string'));
+});

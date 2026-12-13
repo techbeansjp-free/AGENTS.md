@@ -6,11 +6,99 @@ export const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
-const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
-const authzLine=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code))return false;
- return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
+export const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
+// The code of a line ('' for a comment line), and whether it names authorization by the given set of words.
+const codeOf=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)?'':code;};
+const namesAuthz=(l,set)=>{const code=codeOf(l);if(!code)return false;
+ return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>set.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
+const authzLine=l=>namesAuthz(l,AUTHZ_WORDS);
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine);
+
+/* #2179: changes that need the independent review (authorization, amounts, stored data) and were light because the
+ * changed lines and the path did not name them: `return doc.visibility !== 'private'` -> `return true` inside canDelete,
+ * a rounding changed in src/quote.mjs, a record's fields changed inside save(). The lines that enclose a changed line
+ * (the declarations and blocks it is nested in) are read as well. Detection is by words, over-inclusive, and never
+ * decides that a change is safe. Not read: comment lines, and identifiers that are not ASCII (a Japanese name). */
+/** The 1-based line numbers a unified diff changes (any context size): added lines on the new side, removed on the old. */
+export function changedLineNumbers(patchLines){
+ const addedAt=[],removedAt=[];let o=0,n=0,inHunk=false;
+ for(const l of patchLines){
+  const m=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+  if(m){o=Number(m[1]);n=Number(m[2]);inHunk=true;continue;}
+  if(!inHunk||l.startsWith('\\'))continue;
+  if(l.startsWith('+'))addedAt.push(n++);else if(l.startsWith('-'))removedAt.push(o++);else{o++;n++;}
+ }
+ return {addedAt,removedAt};
+}
+const indentOf=l=>/^\s*/.exec(l)[0].length;
+/** The lines that enclose the given lines of a text, by indentation: each nearest line above with a smaller indent, up to
+ * the top level (function canDelete(user, doc) {, class X, an if). A line that starts with a closing bracket (`) {`,
+ * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
+ * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
+export function enclosingLines(text,lineNumbers){
+ const lines=String(text).split('\n'),out=new Set();
+ for(const no of lineNumbers){
+  const at=lines[no-1];if(at===undefined||!at.trim())continue;
+  let cur=indentOf(at);
+  for(let j=no-2;j>=0&&cur>0;j--){
+   const l=lines[j];if(!l.trim()||!codeOf(l))continue;
+   const k=indentOf(l);if(k>=cur)continue;
+   out.add(l);cur=/^\s*[)\]}]/.test(l)?k+1:k;
+  }
+ }
+ return [...out];
+}
+/** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text. */
+export const enclosingOf=(f,oldText,newText)=>({enclosingLines:[...new Set([...enclosingLines(newText,f.addedAt??[]),...enclosingLines(oldText,f.removedAt??[])])]});
+// A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
+// than a decision (function renderProfile(user), class AccountView, openEditor), and with visibility.
+const NOT_A_DECISION=new Set(['user','users','account','actor','principal','editor','editors','viewer','viewers','collaborator','collaborators','staff']);
+const INSIDE_WORDS=new Set([...[...AUTHZ_WORDS].filter(w=>!NOT_A_DECISION.has(w)),'visible','visibility']);
+/** Whether a changed line of the file (not a document) is inside a declaration or block naming authorization. */
+export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).some(l=>namesAuthz(l,INSIDE_WORDS));
+
+/** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
+export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
+const idWords=l=>(l.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).flatMap(words);
+// Words that name an amount of money wherever they are, and words that do so only with a calculation (total, rate, cost
+// and round are in most code: a total of files, a rate limit, a review round).
+const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings']);
+const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross']);
+const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
+// A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
+const noStrings=l=>l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
+const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
+function moneyReason(path,changed,around){
+ const all=[...pathWords(path),...changed.flatMap(idWords),...around.flatMap(idWords)];
+ const word=all.find(w=>MONEY_WORDS.has(w));
+ if(word)return `changes code that names an amount of money (${word})`;
+ const amount=all.find(w=>AMOUNT_WORDS.has(w));
+ if(amount&&changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
+ const line=changed.find(l=>ARITHMETIC.test(noStrings(l))&&idWords(l).some(w=>AMOUNT_WORDS.has(w)));
+ return line?`changes a calculation of an amount (${idWords(line).find(w=>AMOUNT_WORDS.has(w))})`:null;
+}
+// Stored data: words of a stored form and its conversion, storage APIs and SQL statements on a changed line, a file
+// write together with a serialization among the changed lines, and a change inside a declaration that names saving.
+const STORED_WORD=/^(?:schemas?|migrat\w*|persist\w*|(?:de)?seriali[sz]\w*)$/,SAVING_WORD=/^(?:sav(?:e|es|ed|ing)|persist\w*|(?:de)?seriali[sz]\w*|migrat\w*|stor(?:e|es|ed|ing|age)|schemas?)$/;
+const STORAGE_API=/\b(?:localStorage|sessionStorage|indexedDB|AsyncStorage)\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i;
+const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes)\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
+const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
+function storedReason(changed,around){
+ const word=changed.flatMap(idWords).find(w=>STORED_WORD.test(w));
+ if(word)return `changes code that names stored data or its form (${word})`;
+ if(changed.some(l=>STORAGE_API.test(l)))return 'changes a storage call or an SQL statement';
+ if(changed.some(l=>FILE_WRITE.test(l))&&changed.some(l=>SERIALIZATION.test(l)))return 'changes serialized data written to a file';
+ const saving=around.flatMap(idWords).find(w=>SAVING_WORD.test(w));
+ return saving?`changes code inside a declaration naming stored data (${saving})`:null;
+}
+/** The reasons a changed file (not a document) needs the independent review for amounts of money or stored data, read
+ * from its path, its changed lines and the lines that enclose them. The caller leaves test files out. */
+export function requiredReviewReasons(f){
+ if(DOCS.test(f.path))return [];
+ const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=(f.enclosingLines??[]).map(codeOf).filter(Boolean);
+ return [moneyReason(f.path,changed,around),storedReason(changed,around)].filter(Boolean);
+}
 
 /* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context
  * hook while authorization is being written, and for paths that name it. Not authzLine's set: user, account, access,

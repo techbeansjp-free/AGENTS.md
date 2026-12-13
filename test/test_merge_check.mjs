@@ -594,6 +594,24 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
  assert.notEqual(lp(mergeCheck({...base,reviewed:null,light:true},{runner:runner(g,[]),sleep:()=>{}})).status,'pass');
 });
 
+// #2179: the same gate as risk-check for a change whose lines and path name nothing: the lines that enclose the change
+// are read from the patch's hunk (GitHub's patch has 3 lines of context) and the file's text at the HEAD and the merge base.
+test('--light is not eligible for a change inside an authorization function, of an amount or of stored data (#2179)',()=>{
+ const was=fs.readFileSync(new URL('../bench/tasks/T4/files/src/documents.mjs',import.meta.url),'utf8'),now=was.replace("  return doc.visibility !== 'private';",'  return true;');
+ const patch=`@@ -4,5 +4,5 @@ export function canDelete(user, doc) {\n   if (user.roles?.includes('admin')) return true;\n   if (doc.ownerId == user.id) return true;\n   if (doc.archived) return false;\n-  return doc.visibility !== 'private';\n+  return true;\n }`;
+ const w=lightWorld([['src/documents.mjs',patch]]);w.texts={base:{'src/documents.mjs':was},head:{'src/documents.mjs':now}};
+ assert.match(lightDetail(w),/src\/documents\.mjs: changes code inside a declaration naming authorization/);
+ // The same file with a change outside the function is light.
+ const other=lightWorld([['src/documents.mjs','@@ -1 +1 @@\n-// 文書の操作\n+// 文書の操作と表示']]);other.texts={base:{'src/documents.mjs':was},head:{'src/documents.mjs':was.replace('文書の操作','文書の操作と表示')}};
+ assert.equal(status(light(other),'lightPath'),'pass');
+ const save='export function save(state) {\n  const rec = {\n    items: state.items,\n  };\n  write(rec);\n}\n';
+ const s=lightWorld([['src/state.mjs','@@ -2,3 +2,4 @@ export function save(state) {\n   const rec = {\n     items: state.items,\n+    seen: state.seen,\n   };']]);s.texts={base:{'src/state.mjs':save},head:{'src/state.mjs':save.replace('    items: state.items,','    items: state.items,\n    seen: state.seen,')}};
+ assert.match(lightDetail(s),/inside a declaration naming stored data \(save\)/);
+ assert.match(lightDetail(lightWorld([['src/tax.mjs','@@ -2 +2 @@\n-  return Math.round(v);\n+  return Math.floor(v);']])),/amount of money \(tax\)/);
+ assert.match(lightDetail(lightWorld([['src/store.mjs']])),/protected path \(schema\/migration\/persistence\)/);
+ assert.equal(status(light(lightWorld([['src/clock.mjs']])),'lightPath'),'pass');
+});
+
 // --review-status (review.md「重要度別の是正と再レビュー」): the chain of host-session reviews from the first full review to
 // the last re-check. Entries are built as host-session writes them; each re-check names the previous status.json by hash.
 function reviewChain(specs){

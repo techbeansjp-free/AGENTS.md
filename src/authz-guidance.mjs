@@ -6,14 +6,16 @@
  * is over-inclusive on purpose and never decides that a change is safe. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {changesAuthorization} from './authz-line.mjs';
+import {changesAuthorization,insideAuthorization} from './authz-line.mjs';
 import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
 
 export const AUTHZ_REVIEW_SECTION={heading:'認可を変える差分',file:'skills/asc/references/review.md'};
 export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',file:'skills/asc/references/implementation.md'};
 
-/** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them). */
-export const authorizationPaths=files=>files.filter(changesAuthorization).map(f=>f.path);
+/** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them),
+ * or are inside a declaration that names it (#2179: only localFiles gives the enclosing lines, so risk-check's rules
+ * reach `return true` inside canDelete; a diff text has no such lines, and the review request is as before). */
+export const authorizationPaths=files=>files.filter(f=>changesAuthorization(f)||insideAuthorization(f)).map(f=>f.path);
 
 // A path as git prints it in a diff header (core.quotePath): a name with a byte that needs it is in double quotes, with C
 // escapes (\" \\ \t \n ...) and every other byte (non-ASCII UTF-8 included) as a 3-digit octal escape. The escapes are

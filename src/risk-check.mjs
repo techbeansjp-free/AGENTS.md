@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization} from './authz-line.mjs';
+import {DOCS,changesAuthorization,insideAuthorization,requiredReviewReasons,pathWords,changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
@@ -14,11 +14,26 @@ import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
  * The output is not a review and not a merge permission.
  */
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
+// #2179: a term matched against the words of the path (pathWords: segments split at separators, camelCase and digits),
+// for the short terms whose substring match hit other words: lock in clock and block, api in capital, acl in oracle,
+// auth in author, access in accessibility, member in remember. `pattern` keeps `test` and `source`, like a RegExp.
+// Each test still takes the term at the start or the end of a word written without separators (restapi, useracl,
+// oauth, deadlock), and only leaves out the words named here.
+const wx=(category,source,word)=>({category,pattern:{source,test:p=>pathWords(p).some(word)}});
 export const PROTECTED=[
- ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
+ ...rx('auth/permission/secret/billing/personal data','login','session','permission','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','visib','entitle','admin','sharing','allowlist','denylist','blocklist'),
+ wx('auth/permission/secret/billing/personal data','auth (word)',w=>w.includes('auth')&&!/^(?:co)?author(?:s|ed|ing|ship)?$/.test(w)),
+ wx('auth/permission/secret/billing/personal data','acl (word)',w=>/^acls?|acls?$/.test(w)),
+ wx('auth/permission/secret/billing/personal data','access (word)',w=>w.includes('access')&&!/^(?:in)?accessib/.test(w)),
+ wx('auth/permission/secret/billing/personal data','member (word)',w=>w.includes('member')&&!/^(?:re|dis)member/.test(w)),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
- ...rx('public API/wire format','api','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
- ...rx('dependencies/lockfiles','(^|/)package\\.json$','lock','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
+ // #2179: src/store.mjs and src/db.mjs changed the stored form on the light path.
+ wx('schema/migration/persistence','store (word)',w=>/^stor(?:e|es|ed|age)|stor(?:e|es|age)$/.test(w)),
+ wx('schema/migration/persistence','db (word)',w=>/^dbs?$|db$|^dao$/.test(w)),
+ ...rx('public API/wire format','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
+ wx('public API/wire format','api (word)',w=>/^apis?|apis?$/.test(w)),
+ wx('dependencies/lockfiles','lock (word)',w=>w.includes('lock')&&!/[bcf]lock/.test(w)),
+ ...rx('dependencies/lockfiles','(^|/)package\\.json$','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
  ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc','(^|/)vercel\\.json$','(^|/)netlify\\.toml$','(^|/)fly\\.toml$','(^|/)Procfile','(^|/)wrangler\\.toml$','(^|/)serverless\\.ya?ml$','(^|/)app\\.ya?ml$','\\.platform\\.app'),
  ...rx('hooks/permissions','^\\.claude/','^\\.codex/','^\\.husky/','\\.githooks','settings\\.json$','\\.env','(^|/)CODEOWNERS$','(^|/)\\.gitattributes$'),
  ...rx('agent instruction files','(^|/)AGENTS\\.md$','(^|/)CLAUDE\\.md$','(^|/)GEMINI\\.md$','(^|/)skills/','^\\.agents/','^\\.agent-skill-chain/','^\\.cursor/','\\.mdc$','\\.windsurfrules','\\.clinerules','\\.github/copilot-instructions','(^|/)\\.gemini/')
@@ -75,6 +90,13 @@ export function riskGate(files,config){
   if(f.symlink)reasons.push(`${f.path}: symlink`);
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
   if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  // #2179: authorization, amounts of money and stored data that the changed lines and the path do not name (the lines
+  // that enclose the change are read: enclosingLines, set by localFiles and merge-check). Test files are left out, as
+  // for the size limit: a changed test of a price is checked by the testCommand, and the code it tests is read here.
+  if(!isTest(f.path)){
+   if(insideAuthorization(f))reasons.push(`${f.path}: changes code inside a declaration naming authorization`);
+   for(const r of requiredReviewReasons(f))reasons.push(`${f.path}: ${r}`);
+  }
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
@@ -137,7 +159,10 @@ export function localFiles(worktree,base){
   const plain=f.status==='added'||f.status==='modified';
   const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`HEAD:${f.path}`])));
+  if(plain){
+   const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`HEAD:${f.path}`]);
+   Object.assign(f,textDeltas(was,now),enclosingOf(changedLineNumbers(body),was,now));
+  }
  }
  return [...files.values()];
 }

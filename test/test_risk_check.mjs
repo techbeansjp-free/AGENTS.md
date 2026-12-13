@@ -105,7 +105,7 @@ test('wider protected paths and deploy triggers',()=>{
 test('protected paths name the file and category',()=>{
  for(const p of ['src/auth/login.mjs','db/schema.sql','package.json','yarn.lock','.github/workflows/ci.yml','.claude/settings.json','AGENTS.md','skills/asc/SKILL.md','src/routes.mjs','Dockerfile','.env.local','x/migrations/1.js'])
   {const r=riskGate([file(p)],CFG);assert.equal(r.path,'normal',p);assert(has(r,new RegExp(p.replace(/[.*+?^${}()|[\]\\/]/g,'\\$&')+': protected path \\(')),p);}
- assert(PROTECTED.every(p=>p.category&&p.pattern instanceof RegExp));
+ assert(PROTECTED.every(p=>p.category&&typeof p.pattern.test==='function'));
 });
 
 test('deployWorkflows needs a push trigger and a deploy word',()=>{
