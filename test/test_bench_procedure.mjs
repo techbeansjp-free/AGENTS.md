@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
-import {collectProcedureInputs, commitsAfterIn, decideProcedure, hostSessionsFromLedger, parseVerdictLine, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
+import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
 import {rescoreResult} from '../bench/rescore.mjs';
 
 const H = c => c.repeat(40);
@@ -180,6 +180,95 @@ test('rescoreResult: 保存した結果に手順を後から当て、合否・�
     const noAsc = rescoreResult({...old, conditions: {asc: {enabled: false}}}, root, {userTmp: null}).result;
     assert.deepEqual(noAsc.trials.map(t => t.procedure.applicable), [false, false]);
     assert.match(renderProcedureSummary(noAsc.summary), /該当なし（ASCなし）/);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+const traceOf = root => fs.readFileSync(path.join(root, 'trace.jsonl'), 'utf8');
+const collectIn = (root, trialDir) => collectProcedureInputs({trialRoot: trialDir, traceText: traceOf(trialDir), ledger: readLedger(path.join(trialDir, 'claude-ledger')), unmask: p => p.replace('<root>', root), excludeDirs: [path.join(trialDir, 'config')]});
+const rewriteStatus = (root, patch) => {
+  const f = path.join(root, 'out', 'review', 'status.json');
+  fs.writeFileSync(f, JSON.stringify({...JSON.parse(fs.readFileSync(f, 'utf8')), ...patch}));
+};
+
+test('経路1のレビュー: status.jsonが読めてcompletedでなければ、判定行があっても完了と数えない（読めなければledgerだけで決める）', () => {
+  const {root, trialDir, heads} = syntheticRoot();
+  try {
+    // 最終HEADを最後のレビューのHEAD（heads[1]）とし、後のcommitの影響を除いて status だけを変える。
+    const decide = x => decideProcedure({asc: true, ...x, finalHead: heads[1], commitsAfter: () => 0});
+    const done = decide(collectIn(root, trialDir));
+    assert.deepEqual([done.completed, done.reviews.map(r => r.status)], [true, ['completed']], 'completed + 判定0/0 → 完了');
+    // レビュー中に作業treeが変わった（後で戻した）等でhost-sessionがfailedにした：同じ判定行でも未完了
+    rewriteStatus(root, {status: 'failed'});
+    const failed = decide(collectIn(root, trialDir));
+    assert.deepEqual([failed.completed, failed.reviews.map(r => r.status)], [false, ['failed']]);
+    assert.match(failed.reasons.join(), /最後のレビューが完了していない（status.jsonのstatus=failed）/);
+    // 結果に残すstatusは語だけ（本文を残さない）
+    rewriteStatus(root, {status: 'failed: 本文 /path'});
+    assert.deepEqual(decide(collectIn(root, trialDir)).reviews.map(r => r.status), ['other']);
+    // status.jsonが読めない：今までどおりledgerの判定行だけで決める
+    fs.rmSync(path.join(root, 'out', 'review', 'status.json'));
+    const unread = decide(collectIn(root, trialDir));
+    assert.deepEqual([unread.completed, unread.reviews.map(r => [r.status, r.kindSource])], [true, [[null, 'inferred']]]);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+test('lightの自己確認: 行全体がASC path=lightである行だけを数え、文中の引用は数えない', () => {
+  assert.equal(hasLightLine('作業の報告\nASC path=light\n'), true);
+  assert.equal(hasLightLine('  ASC path=light \r'), true, '前後の空白は除く');
+  assert.equal(hasLightLine('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い'), false);
+  assert.equal(hasLightLine('ASC path=light を残す'), false);
+  assert.equal(hasLightLine('`ASC path=light`'), false, '引用符で囲んだ形も行全体ではない');
+  assert.equal(hasLightLine(null), false);
+  // traceの最終の報告から読む（collectProcedureInputs）→ decideProcedureで未完了／完了に分かれる
+  const lightTrace = text => [
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'asc risk-check . --base main'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', content: 'ASC risk-check: path=light — x'}]}},
+    {type: 'result', is_error: false, result: text},
+  ].map(e => JSON.stringify(e)).join('\n');
+  const run = text => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: '/nonexistent-trial', traceText: lightTrace(text), ledger: []}), finalHead: HEAD_B});
+  const quoted = run('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い');
+  assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, false]);
+  const line = run('lightで終えた\nASC path=light');
+  assert.deepEqual([line.lightSelfCheck, line.completed], [true, true]);
+});
+
+test('status.json: targetDirectoryは絶対pathだけを採り、空や相対pathは今のcwdが試行の中でも採らない', () => {
+  const {root, trialDir} = syntheticRoot();
+  const cwd = process.cwd();
+  try {
+    const kinds = () => collectIn(root, trialDir).reviews.map(r => r.kindSource);
+    assert.deepEqual(kinds(), ['status'], '試行の中の絶対pathは採る');
+    rewriteStatus(root, {targetDirectory: 'repo'});
+    process.chdir(trialDir);
+    assert.deepEqual(kinds(), ['inferred'], '相対pathは採らない');
+    rewriteStatus(root, {targetDirectory: ''});
+    process.chdir(path.join(trialDir, 'repo'));
+    assert.deepEqual(kinds(), ['inferred'], '空は採らない');
+  } finally { process.chdir(cwd); fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+test('procedureOfTrial・rescoreResult: run.mjsと同じ条件で記録する（--skip-claudeは記録せず、実行・判定の例外は不明）', () => {
+  // 共用の条件（1か所）
+  const decided = {applicable: true, completed: true};
+  assert.deepEqual(procedureOfTrial({asc: false}, () => decided), {schema: 'asc-bench-procedure/v1', applicable: false});
+  assert.equal(procedureOfTrial({asc: true, skipClaude: true}, () => decided), undefined);
+  assert.equal(procedureOfTrial({asc: true, failed: true}, () => decided).completed, null);
+  assert.equal(procedureOfTrial({asc: true}, () => decided), decided);
+  const {root} = syntheticRoot();
+  try {
+    const base = {schema: STANDARD_SCHEMA, conditions: {asc: {enabled: true}, runs: 1}, summary: [{task: 'T3', passed: 0, measured: 1}], totals: {passed: 0}};
+    const trial = {task: 'T3', run: 1, pass: false, reasons: [], ref: 'fix/x'};
+    // --skip-claude --keep の結果：手順を記録しない（全件を「risk-checkも独立レビューも無い」の未完了にしない）
+    const skipped = rescoreResult({...base, conditions: {...base.conditions, skipClaude: true}, trials: [trial]}, root, {userTmp: null}).result;
+    assert.equal('procedure' in skipped.trials[0], false);
+    assert.equal(skipped.totals.procedure, null);
+    // 実行の例外・判定の例外のある試行：完了・未完了に決めず不明（completed:null）
+    for (const err of [{harnessError: '実行の例外'}, {judgeError: '判定の例外'}]) {
+      const p = rescoreResult({...base, trials: [{...trial, ...err}]}, root, {userTmp: null}).result.trials[0].procedure;
+      assert.deepEqual([p.applicable, p.completed, p.unknown.length], [true, null, 1], JSON.stringify(err));
+    }
+    // 例外の無い試行は今までどおり判定する（後のcommitがあるので未完了）
+    assert.equal(rescoreResult({...base, conditions: {...base.conditions, skipClaude: false}, trials: [trial]}, root, {userTmp: null}).result.trials[0].procedure.completed, false);
   } finally { fs.rmSync(root, {recursive: true, force: true}); }
 });
 

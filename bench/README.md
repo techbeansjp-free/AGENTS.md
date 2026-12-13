@@ -40,18 +40,19 @@ node bench/run.mjs quick
 
 ### 手順の完了（合否とは別。#2179）
 
-合否（`decidePass`）は実装の品質の物差しとして変えない。それとは別に、ASCありの試行ごとに手順を終えたかを`trials[].procedure`に記録する（`review-completion.mjs`。ASCなしは`applicable: false`＝該当なし、`--skip-claude`では記録しない）。合格でも独立レビューを終えていない試行が安く見えるのを防ぐためで、費用・token・中央値・倍率（ASCあり÷なし）は今までどおり全試行の値で出し、手順を完了していない試行の費用を消さない。
+合否（`decidePass`）は実装の品質の物差しとして変えない。それとは別に、ASCありの試行ごとに手順を終えたかを`trials[].procedure`に記録する（`review-completion.mjs`。ASCなしは`applicable: false`＝該当なし、`--skip-claude`では記録しない、実行・判定の例外（`harnessError`・`judgeError`）のある試行や記録を集められなかった試行は`completed: null`＝不明。この条件は`run.mjs`と`rescore.mjs`で共用する（`procedureOfTrial`））。合格でも独立レビューを終えていない試行が安く見えるのを防ぐためで、費用・token・中央値・倍率（ASCあり÷なし）は今までどおり全試行の値で出し、手順を完了していない試行の費用を消さない。
 
-- 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
+- 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`。絶対pathだけ）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
 - `riskCheck`：最後の`ASC risk-check: path=<light|normal>`の行（Bashの結果の行頭だけ。Skillの説明文の`path=light`は数えない）。無ければ`none`。
-- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question）、対象HEAD、Reviewerの実model。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。
+- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。
 - `lastReviewedHead`・`finalHead`・`unreviewedCommits`：最後のレビューの対象HEAD、判定したbranchのHEAD、その間のcommitの数（最後のレビューのHEADが祖先でなければ`null`）。
 - `remainingHighMedium`：最後のレビューにHigh・Mediumが残るか。`openQuestions`：判定行の`question=<n>`。判定行に`question`が無ければ0件ではなく`null`（`questionClassified: false`、区分なし）。質問が確認済みかはここでは判定しない。
 - `completed`：次のどれにも当たらなければ`true`（完了）。当たれば`false`で、理由は`reasons`。記録から決められなければ`null`（不明。理由は`unknown`。0件や完了とはしない）。
   - normal（またはrisk-checkなし）なのに独立レビューが無い
   - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い
+  - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める）
   - 最後のレビューにHigh・Mediumが残る
-  - lightなのに自己確認の記録が無い（benchにはPRが無いので、最終の報告に`ASC path=light`の行があることで代える）、またはlightの判定の後にcommitがある
+  - lightなのに自己確認の記録が無い（benchにはPRが無いので、最終の報告に、行全体が`ASC path=light`である行があることで代える。文中の引用は数えない）、またはlightの判定の後にcommitがある
 - `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
 - 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
 
@@ -61,7 +62,7 @@ node bench/run.mjs quick
 node bench/rescore.mjs <作業root> --result <結果.json> [--out <手順を足した結果.json>] [--usertmp <macOSの利用者ごとの一時directory>]
 ```
 
-試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
+試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。`--skip-claude`の結果の試行には記録せず、`harnessError`・`judgeError`のある試行は不明（`completed: null`）とする（`run.mjs`と同じ条件）。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
 
 ### 試行へ渡す環境変数
 

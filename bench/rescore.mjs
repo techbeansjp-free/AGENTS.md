@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {darwinUserTempDir, maskText, procedureSummary, readLedger, unmeasurableTrial} from './lib.mjs';
-import {renderProcedureSummary, renderProcedureTrials, trialProcedure, unmaskerOf} from './review-completion.mjs';
+import {procedureOfTrial, renderProcedureSummary, renderProcedureTrials, trialProcedure, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
 const USAGE = '使い方: node bench/rescore.mjs <作業root> --result <結果.json> [--out <新しい結果.json>] [--usertmp <dir>]';
 
@@ -21,15 +21,21 @@ export function rescoreResult(result, root, {userTmp = darwinUserTempDir(), home
   if (userTmp) masks.push([userTmp.replace(/\/$/, ''), '<usertmp>']);
   const unmask = unmaskerOf(masks);
   const missing = [];
+  // 記録するかの条件はrun.mjsと共用（procedureOfTrial）：--skip-claudeの試行は記録せず、実行・判定の例外のある試行は不明（completed:null）。
+  const skipClaude = result?.conditions?.skipClaude === true;
   const trials = result.trials.map(r => {
-    const dir = path.join(realRoot, trialIdOf(r));
-    if (!asc) return {...r, procedure: trialProcedure({asc: false})};
-    if (!fs.existsSync(dir)) { missing.push(trialIdOf(r)); return {...r, procedure: null}; }
-    let traceText = '';
-    try { traceText = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8'); } catch { /* 無ければ空 */ }
-    const procedure = trialProcedure({asc: true, trialRoot: dir, traceText, ledger: readLedger(path.join(dir, 'claude-ledger')), repo: path.join(dir, 'repo'), ref: r.ref ?? null, unmask,
-      excludeDirs: [path.join(dir, 'config'), path.join(dir, 'tmp')]});
-    return {...r, procedure};
+    const {procedure: _saved, ...row} = r;
+    const procedure = procedureOfTrial({asc, skipClaude, failed: !!(r.harnessError || r.judgeError)}, () => {
+      const dir = path.join(realRoot, trialIdOf(r));
+      if (!fs.existsSync(dir)) { missing.push(trialIdOf(r)); return null; }
+      let traceText = '';
+      try { traceText = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8'); } catch { /* 無ければ空 */ }
+      try {
+        return trialProcedure({asc: true, trialRoot: dir, traceText, ledger: readLedger(path.join(dir, 'claude-ledger')), repo: path.join(dir, 'repo'), ref: r.ref ?? null, unmask,
+          excludeDirs: [path.join(dir, 'config'), path.join(dir, 'tmp')]});
+      } catch { return unknownProcedure(); }
+    });
+    return procedure === undefined ? row : {...row, procedure};
   });
   // 保存した合計・課題ごとの集計は変えず、手順の項目（procedure）だけを足す（測れた試行で数える。aggregateStandardと同じ母数）。
   const out = {...result, trials, totals: {...result.totals, procedure: procedureSummary(trials)}, rescoredProcedure: {at: new Date().toISOString(), missing}};

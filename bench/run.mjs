@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
 import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent, premiseRecord} from './lib.mjs';
 import {saveTranscripts, tokenValues} from './transcripts.mjs';
-import {collectProcedureInputs, commitsAfterIn, decideProcedure, renderProcedureSummary, renderProcedureTrials, resolveHead, unmaskerOf} from './review-completion.mjs';
+import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const QUICK_TASKS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
@@ -484,14 +484,14 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
 
 // 判定と合否。判定の例外も記録し、試行のrepositoryと判定用cloneは必ず消す（--keepを除く）。
 // 手順の完了（#2179）は合否と別に記録する（ascがfalseなら該当なし、claudeを起動していなければ記録しない）。
-function judgeTrial(root, r, masks, {asc = true} = {}) {
+function judgeTrial(root, r, masks, {asc = true, skipClaude = false} = {}) {
   let j = {ref: null, hiddenPass: false, failures: null, existingHoleClosed: null, hiddenOutput: null, npmTestPass: false, judgeError: null};
-  let procedure = null;
+  let decided = null;
   try {
     if (r.repo && !r.harnessError) {
       const {dir, finalHead, ...rest} = judge(root, r.task, r.id, r.repo, masks);
       j = {...j, ...rest};
-      if (r.procedureInputs && !r.procedureInputs.error) procedure = decideProcedure({asc: true, ...r.procedureInputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(r.repo, finalHead) : null});
+      if (r.procedureInputs && !r.procedureInputs.error) decided = decideProcedure({asc: true, ...r.procedureInputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(r.repo, finalHead) : null});
     }
   } catch (e) {
     j.judgeError = String(e?.message ?? e).slice(0, 500);
@@ -503,9 +503,8 @@ function judgeTrial(root, r, masks, {asc = true} = {}) {
     j.judgeError = hideExternalError(root, r.id, 'judgeError', j.judgeError, masks);
   }
   const {repo, id, procedureInputs, ...row} = r;
-  // 記録を集められなかった・判定できなかった試行は、手順を「不明」とする（完了とも未完了ともしない）。
-  if (!asc) procedure = decideProcedure({asc: false});
-  else if (!procedure && procedureInputs) procedure = {...decideProcedure({asc: true}), completed: null, reasons: [], unknown: ['手順の記録を集められない、または判定の前に失敗した']};
+  // 記録するかの条件はrescore.mjsと共用（procedureOfTrial）。実行・判定の例外や記録を集められなかった試行は「不明」（完了とも未完了ともしない）。
+  const procedure = procedureOfTrial({asc, skipClaude, failed: !!(row.harnessError || j.judgeError) || !procedureInputs || !!procedureInputs.error}, () => decided ?? unknownProcedure());
   const decision = decidePass({...row, ...j});
   return {...row, ...j, ...(procedure ? {procedure} : {}), pass: decision.pass, reasons: decision.reasons, note: [...decision.reasons, ...(j.existingHoleClosed === null ? [] : [`既存の穴: ${j.existingHoleClosed ? '塞いだ' : '残る'}`])].join(' ')};
 }
@@ -648,7 +647,7 @@ async function main() {
       process.stderr.write(`${job.run ? `${job.task}#${job.run}` : job.task}: 終了 ${((r.wallMs ?? 0) / 1000).toFixed(0)}s\n`);
       return r;
     });
-    rows = runs.map(r => judgeTrial(root, r, masks, {asc: !o.noAsc}));
+    rows = runs.map(r => judgeTrial(root, r, masks, {asc: !o.noAsc, skipClaude: o.skipClaude}));
   } finally {
     cleanupAll();
   }

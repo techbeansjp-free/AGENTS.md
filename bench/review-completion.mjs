@@ -112,7 +112,7 @@ export function hostSessionsFromLedger(records) {
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
 // 集めた記録から試行の手順の完了を決める（副作用なし。testの合成入力はここへ渡す）。
-// x: {asc, riskChecks, reviews: [{sessionId, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
+// x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
 //     finalHead, commitsAfter: (head) => number|null, lightLine: bool, usage}
 // completed：true=完了、false=未完了（reasonsに理由）、null=記録から決められない（unknownに理由）。
 export function decideProcedure(x) {
@@ -132,6 +132,8 @@ export function decideProcedure(x) {
       if (unreviewedCommits === null) unknown.push('最後のレビューのHEADが最終HEADの祖先でない、または読めない');
       else if (unreviewedCommits > 0) reasons.push(`最後のレビューの後のcommit${unreviewedCommits}件（未レビュー）`);
     }
+    // status.jsonが読めて完了でない（failed等）レビューは、判定行があっても完了したレビューと数えない。読めなければ（null）判定行だけで決める。
+    if (lastReview.status && lastReview.status !== 'completed') reasons.push(`最後のレビューが完了していない（status.jsonのstatus=${lastReview.status}）`);
     if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
   } else if (last?.path === 'light') {
@@ -148,7 +150,7 @@ export function decideProcedure(x) {
     schema: PROCEDURE_SCHEMA, applicable: true,
     riskCheck: last ? last.path : 'none', riskCheckRuns: riskChecks.length,
     reviewSessions: reviews.length, renameResumes: x.renameResumes ?? 0,
-    reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),
+    reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, status: r.status ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),
     reviewerModels: [...new Set(reviews.flatMap(r => r.models ?? []))].sort(),
     lastReviewedHead: isSha(lastReview?.targetHead) ? lastReview.targetHead : null, finalHead, unreviewedCommits,
     remainingHighMedium: verdict ? verdict.high + verdict.medium > 0 : null,
@@ -179,7 +181,8 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     if (excluded.some(e => real === e || inside(e, real))) continue;
     let st;
     try { st = JSON.parse(fs.readFileSync(path.join(real, 'status.json'), 'utf8')); } catch { continue; }
-    if (st?.schema !== 'asc-host-session/v1' || typeof st.targetDirectory !== 'string') continue;
+    // 対象は絶対pathだけを採る（空や相対pathは今のcwdを基準に解決され、cwdが試行の中なら別のレビューを採り得る）。
+    if (st?.schema !== 'asc-host-session/v1' || typeof st.targetDirectory !== 'string' || !path.isAbsolute(st.targetDirectory)) continue;
     let target;
     try { target = fs.realpathSync(st.targetDirectory); } catch { target = st.targetDirectory; }
     if (!(target === realRoot || inside(realRoot, target))) continue;
@@ -189,14 +192,16 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
   const reviews = [];
   for (const s of sessions) {
     const st = bySid.get(s.sessionId);
-    reviews.push({sessionId: s.sessionId, targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
+    // status.jsonが読めれば、その状態（completed以外は、判定行があっても完了したレビューと数えない。HEADや作業treeがレビュー中に変わった等）。
+    // 読めなければnull（ledgerの判定行だけで決める）。
+    reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : null, targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
       models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records});
   }
   // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
   const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
   for (const {status: st} of statuses) {
     if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
-    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
+    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
       models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0});
   }
   // status.jsonの無いsessionの初回・再確認は推定する：前のレビューと違うHEADなら再確認、同じHEAD（または最初）なら初回。
@@ -214,7 +219,30 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     reviewer: {sessions: sessions.length, costUsd: reviewerChildren.costUsd, ...tokenSplit(reviewerChildren.tokens), unmeasured: reviewerChildren.unmeasured},
   };
   return {riskChecks: riskChecksOf(calls), reviews: reviews.map(({records, at, ...r}) => r), renameResumes, subagentRoute,
-    lightLine: typeof top?.result === 'string' && /ASC path=light/.test(top.result), usage};
+    lightLine: hasLightLine(top?.result), usage};
+}
+
+// lightの自己確認の行：行全体が`ASC path=light`である行（前後の空白は除く）。文中の引用（risk-checkの案内の「`ASC path=light`の1行を残す」等）は数えない。
+export function hasLightLine(text) {
+  return typeof text === 'string' && text.split('\n').some(l => l.trim() === 'ASC path=light');
+}
+
+// status.jsonの状態の語（結果に残すので、英小文字と-だけの語に限り、それ以外は'other'）。
+const statusWord = s => (typeof s === 'string' && /^[a-z-]{1,32}$/.test(s) ? s : 'other');
+
+// 記録を集められない・判定の前に失敗した試行の手順（不明。完了とも未完了ともしない）。
+export function unknownProcedure() {
+  return {...decideProcedure({asc: true}), completed: null, reasons: [], unknown: ['手順の記録を集められない、または判定の前に失敗した']};
+}
+
+// 試行に手順をどう記録するか（run.mjsとrescore.mjsで共用する1か所の条件）。
+// ASCなし→該当なし。--skip-claude（claudeを起動していない）→記録しない（undefinedを返す）。
+// 実行・判定の例外（harnessError・judgeError）や記録を集められなかった試行（failed）→不明（completed:null）。それ以外はdecide()の結果。
+export function procedureOfTrial({asc, skipClaude = false, failed = false}, decide) {
+  if (!asc) return decideProcedure({asc: false});
+  if (skipClaude) return undefined;
+  if (failed) return unknownProcedure();
+  return decide();
 }
 
 // Gitの読取り（利用者の設定を読まない）。
