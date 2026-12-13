@@ -29,7 +29,8 @@ const unquoted=s=>QUOTED.test(s)?s.replace(/\\\n|['"\\]/g,''):s;
 const hinted=s=>HINT.test(s)||QUOTED.test(s)&&HINT.test(unquoted(s));
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
+const KEYWORDS=new Set(['!','{','}','then','else','elif','if','while','until']);
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx',...KEYWORDS]);
 // Options of the wrappers that take the next word (sudo -u root, env -u V, nice -n 10, xargs -I {}, npx -p pkg).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
 // aws options before the service that take the next word.
@@ -314,11 +315,14 @@ export function commandWords(words,calls,runs){
  const done=out=>{if(env.length&&(npx||out.length&&base(out[0])==='npm'&&execIndexes(out.slice(1),NPM_FLAG).length))calls.push(...env);return out;};
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))assign(words[k++]);
-  const w=words[k];if(w===undefined)return done([]);
+  const v=words[k];if(v===undefined)return done([]);
+  // #2186 (CodeRabbit, same kind): a wrapper named by its path (/usr/bin/npx, /usr/bin/env) is that wrapper; a shell
+  // keyword is not looked up by path.
+  const w=v.includes('/')&&!KEYWORDS.has(base(v))?base(v):v;
   if(!WRAPPERS.has(w))return done(words.slice(k));
   if(w==='npx')npx=true;
   const arg=OPTION_ARG[w],runner=calls&&['npx','bunx','pnpx'].includes(w);k++;
-  if(runs&&Object.hasOwn(RUNS_AS,w)&&!ran){ran=true;runs.push([...RUNS_AS[w],...words.slice(k)]);}
+  if(runs&&Object.hasOwn(RUNS_AS,w)&&!ran){ran=true;runs.push(RUNS_AS[w].concat(words.slice(k)));}
   while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){
    if(words[k]==='--'){k++;break;}
    if(w==='env')assign(words[k]);
@@ -576,7 +580,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
  // npm or npx runs in a command that was read (bound.npm) or is a word in the text with quotes removed (code that is not
  // read: below the depth bound, or without a listed word, as sh -c "n'p'x").
- if(depth===0&&bound.env?.length&&(bound.npm||/\bnp[mx]\b/.test(unquoted(command))))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
+ if(depth===0&&bound.env?.length&&(bound.npm||/\bnp[mx]\b/.test(command)||/\bnp[mx]\b/.test(unquoted(command))))for(const v of bound.env??[]){const d=checkExternal(v,{cwd:ctx.cwd},1,bound);if(d)return d;}
  return null;
 }
 

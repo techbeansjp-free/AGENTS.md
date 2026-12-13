@@ -495,10 +495,13 @@ test('#2186 (CodeRabbit 3): npm and npx are found in the words after quote remov
  const E="export npm_config_call='terraform apply'; ";
  for(const c of [E+"n'p'x",E+'"npx"',E+'\\npx',E+'np\\x',E+"$'npx'",E+'/usr/bin/npx',E+"n'p'm run build",E+"sudo n'p'x",
   E+"sh -c \"n'p'x\"",E+nest(4,WRAPS.sh,"n'p'x"),"n'p'x; "+E,
-  "n'p'm config set call 'terraform apply'","n\"p\"m set call='terraform apply'","/usr/bin/np\\m config set call 'terraform apply'"])
+  "n'p'm config set call 'terraform apply'","n\"p\"m set call='terraform apply'","/usr/bin/np\\m config set call 'terraform apply'",
+  // a wrapper named by its path is that wrapper
+  '/usr/bin/npx terraform apply',"/usr/bin/npx -c 'terraform apply'","npm_config_call='terraform apply' /usr/bin/npx",'/usr/bin/env terraform apply',
+  '/usr/bin/sudo -u root kubectl delete ns prod'])
   assert.equal(decide(c)?.decision,'ask',c);
  // ordinary forms pass; pnpm and yarn do not read npm's call (as before)
- for(const c of ['npx vitest','npm run build',"npm config set call 'echo ok'","n'p'x vitest","n'p'm config set call 'echo ok'",
+ for(const c of ['npx vitest','npm run build',"npm config set call 'echo ok'","n'p'x vitest","n'p'm config set call 'echo ok'",'/usr/bin/npx vitest','/usr/bin/env terraform plan',
   E+'ls',E+'pnpm exec x',E+"p'n'pm exec x",E+'yarn x',"export npm_config_call='echo ok'; n'p'x"])
   assert.equal(decide(c),null,c);
 });
