@@ -223,11 +223,15 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     lightLine: hasLightLine(top?.result), usage};
 }
 
-// lightの自己確認の行：行頭（前後の空白は除く）が`ASC path=light`で、その後が行末か` /`で続く行。
+// lightの自己確認の行：行頭が`ASC path=light`で、その後が行末か` /`で続く行。
 // 規約の形は`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`（light-path.md）。
-// 文中の引用（risk-checkの案内の「`ASC path=light`の1行を残す」等）や`ASC path=lighter`のような別の語は数えない。
+// 最終の報告はMarkdownなので、1行を書くときに付き得る飾りを許す：前後の空白、引用（`>`、重ねても可）、箇条書き（`-`・`*`・`+`の後に空白、または`・`）、
+// 番号付き（`1.`・`1)`）、checkbox（`[ ]`・`[x]`）、見出し（`#`〜`######`）、行頭からの強調（`**`・`__`・`*`・`_`）とbacktick（1〜3個）。
+// 強調・backtickの閉じは`light`の直後（` /`の前）でも行末でもよい。
+// 文中の引用（「`ASC path=light`の1行を残す」のように`light`の直後がbacktickと文字で続く形）や`ASC path=lighter`のような別の語は数えない。
+const LIGHT_LINE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+|・\s*)?(?:\[[ xX]\]\s+)?(?:#{1,6}\s+)?(\*\*|__|\*|_)?(`{1,3})?ASC path=light\2?\1?(?:\s*$|\s+\/)/;
 export function hasLightLine(text) {
-  return typeof text === 'string' && text.split('\n').some(l => /^ASC path=light(?:$|\s+\/)/.test(l.trim()));
+  return typeof text === 'string' && text.split('\n').some(l => LIGHT_LINE.test(l));
 }
 
 // status.jsonの状態の語（結果に残すので、英小文字と-だけの語に限り、それ以外は'other'）。

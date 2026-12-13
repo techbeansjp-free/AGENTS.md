@@ -223,6 +223,18 @@ test('経路1のレビュー: status.jsonが読めてcompletedでなければ、
 test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行（規約の形・行だけ）を数え、文中の引用や別の語は数えない', () => {
   // 規約（light-path.md）の形：ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認
   assert.equal(hasLightLine('報告\nASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み\n'), true);
+  // Markdownの1行の飾り（数える側）。反例1（箇条書き）・反例2（backtickで囲む）を含む
+  const contract = 'ASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み';
+  for (const decorated of [`- ${contract}`, `\`${contract}\``, `* ${contract}`, `+ ${contract}`, `・${contract}`, `・ ${contract}`,`> ${contract}`, `> > - ${contract}`,
+    `1. ${contract}`, `2) ${contract}`, `- [x] ${contract}`, `## ${contract}`, `**${contract}**`, `__${contract}__`, `- **ASC path=light** / gate: x`, `- \`ASC path=light\` / gate: x`,
+    `\`\`\`${contract}\`\`\``, '- `ASC path=light`', '**ASC path=light**', '*ASC path=light*', '> ASC path=light', '1. ASC path=light', `  - ${contract}  \r`]) {
+    assert.equal(hasLightLine(`報告\n${decorated}\n`), true, decorated);
+  }
+  // 数えない側：文中の引用（lightの直後がbacktickと文字）、別の語、行の途中
+  for (const quoted of ['- PRに`ASC path=light`の1行を残す', '`ASC path=light`の1行を残す', '- `ASC path=light`を残すべきだがPRが無い', '> PR を出す場合は `ASC path=light` の1行を残す',
+    '- ASC path=lighter / gate: x', '**ASC path=lighter**', '- ASC path=light を残す', '1. ASC path=lightで終えた', '-ASC path=light', '| ASC path=light / gate: x |', 'gate: ASC path=light / x']) {
+    assert.equal(hasLightLine(quoted), false, quoted);
+  }
   assert.equal(hasLightLine('ASC path=light/gate: x'), false, '/の前に空白が無い形は規約の形ではない');
   assert.equal(hasLightLine('ASC path=lighter'), false, '別の語');
   assert.equal(hasLightLine('ASC path=lighter / gate: x'), false, '別の語に/が続いても数えない');
@@ -230,7 +242,7 @@ test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行�
   assert.equal(hasLightLine('  ASC path=light \r'), true, '前後の空白は除く');
   assert.equal(hasLightLine('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い'), false);
   assert.equal(hasLightLine('ASC path=light を残す'), false);
-  assert.equal(hasLightLine('`ASC path=light`'), false, '引用符で囲んだ形も行全体ではない');
+  assert.equal(hasLightLine('`ASC path=light`'), true, 'backtickで囲んだ行だけの形は数える（M5）');
   assert.equal(hasLightLine(null), false);
   // traceの最終の報告から読む（collectProcedureInputs）→ decideProcedureで未完了／完了に分かれる
   const lightTrace = text => [
@@ -243,8 +255,10 @@ test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行�
   assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, false]);
   const line = run('lightで終えた\nASC path=light');
   assert.deepEqual([line.lightSelfCheck, line.completed], [true, true]);
-  const contract = run('lightで終えた\nASC path=light / gate: path=light head=abc1234 digest=d1 / tests ok / CI - / digest d1 / 自己確認済み');
-  assert.deepEqual([contract.lightSelfCheck, contract.completed], [true, true]);
+  const contractRun = run(`lightで終えた\n${contract}`);
+  assert.deepEqual([contractRun.lightSelfCheck, contractRun.completed], [true, true]);
+  const listed = run(`lightで終えた\n- \`${contract}\``);
+  assert.deepEqual([listed.lightSelfCheck, listed.completed], [true, true], '箇条書き・backtickの飾り付きの行も完了');
 });
 
 test('status.json: targetDirectoryは絶対pathだけを採り、空や相対pathは今のcwdが試行の中でも採らない', () => {

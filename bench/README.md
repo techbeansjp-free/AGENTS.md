@@ -53,7 +53,7 @@ node bench/run.mjs quick
   - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める）
   - 最後のレビューにHigh・Mediumが残る
   - lightなのに自己確認の行が無い、またはlightの判定の後にcommitがある
-- `lightSelfCheck`：lightで終えた試行の最終の報告に、自己確認の行があるか（lightでなければ`null`）。ASCの規約（`skills/asc/references/light-path.md`）は「PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`」なので、PRの無いbenchの試行では最終の報告で確かめる。数えるのは、行頭（前後の空白は除く）が`ASC path=light`で、その後が行末か` /`で続く行だけ（規約の形の行と、`ASC path=light`だけの行）。文中の引用（「`ASC path=light`の1行を残す」等）や`ASC path=lighter`のような別の語は数えない。
+- `lightSelfCheck`：lightで終えた試行の最終の報告に、自己確認の行があるか（lightでなければ`null`）。ASCの規約（`skills/asc/references/light-path.md`）は「PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`」なので、PRの無いbenchの試行では最終の報告で確かめる。数えるのは、行頭が`ASC path=light`で、その後が行末か` /`で続く行だけ（規約の形の行と、`ASC path=light`だけの行）。最終の報告はMarkdownなので、1行を書くときの飾りは許す：前後の空白、引用の`>`（重ねても可）、箇条書き（`-`・`*`・`+`の後に空白、または`・`）、番号付き（`1.`・`1)`）、checkbox（`[ ]`・`[x]`）、見出し（`#`）、行頭からの強調（`**`・`__`・`*`・`_`）とbacktick（1〜3個。閉じは`light`の直後でも行末でもよい）。文中の引用（「`ASC path=light`の1行を残す」のように`light`の直後がbacktickと文字で続く形）、`ASC path=lighter`のような別の語、行の途中や表のセルの中の`ASC path=light`は数えない。
 - `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
 - 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数、lightで終えた試行の数（`lightTrials`）とそのうち自己確認の行があった数（`lightSelfCheckLines`）を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
 
