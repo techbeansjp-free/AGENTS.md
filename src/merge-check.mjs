@@ -7,7 +7,9 @@ import {verifyEvidenceChain} from './review-evidence.mjs';
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
  * It reads GitHub through `gh api` GET routes and read-only GraphQL queries only, never merges, updates a branch or
  * reruns CI, and is not a merge permission: the grant in the conversation stays the Agent's judgement (SKILL.md).
- * Every item that cannot be read, is pending or is missing fails; nothing unreadable is reported as absent.
+ * Every item that cannot be read, is pending or is missing fails; nothing unreadable is reported as absent. The one
+ * exception is the rulesets API answering GitHub's exact "not on this plan" 403 (#2273): such a base can have no
+ * ruleset, so it is read as none (requiredChecks then still needs a check or local evidence) and the detail says so.
  */
 export const REVOKED='asc-merge-grant-revoked';
 const PASSING_MERGE_STATES=new Set(['CLEAN','UNSTABLE','HAS_HOOKS']);
@@ -103,9 +105,24 @@ function readPr(gh,repo,number){
  return {...first,threads};
 }
 
+/**
+ * GitHub's answer when the plan has no branch protection or rulesets for a private repository (#2273). Only this exact
+ * text (gh's stderr, with or without its "gh: " prefix) counts; any other 403, 404 or failure stays unreadable.
+ */
+const PLAN_UNAVAILABLE=/^(?:gh: )?Upgrade to GitHub Pro or make this repository public to enable this feature\. \(HTTP 403\)$/;
+function planUnavailable(error){
+ const at=error.message.indexOf(' failed: ');
+ return at>=0&&PLAN_UNAVAILABLE.test(error.message.slice(at+' failed: '.length));
+}
+const PLAN_NOTE='the rulesets API is not available on this repository\'s GitHub plan (HTTP 403 "Upgrade to GitHub Pro or make this repository public"), so the base is taken to have no ruleset; required checks and the up-to-date requirement come only from the branch summary';
+
 /** Required checks and the strict (up to date) setting of the base, from rulesets and branch protection. */
 function baseRules(gh,repo,base,extra){
- const allRules=pages(gh,`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d);
+ // A plan that cannot have rulesets has none: read as an empty list, only when the first page already answers so
+ // (a failure after rules were read is not a plan limit). The branch summary is still read and still required below.
+ let allRules,planLimited=false,read=0;
+ try{allRules=pages(args=>{const d=gh(args);read++;return d;},`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d);}
+ catch(error){if(read||!planUnavailable(error))throw error;allRules=[];planLimited=true;}
  const rules=allRules.filter(r=>r.type==='required_status_checks');
  const fromRules=rules.flatMap(r=>r.parameters?.required_status_checks??[]).map(c=>({context:c.context,integrationId:c.integration_id??null,source:'ruleset'}));
  const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
@@ -124,7 +141,9 @@ function baseRules(gh,repo,base,extra){
  // An incomplete response must not enable the local fallback, even if the extracted context list is empty.
  const settingsKnown=allRules.every(r=>typeof r.type==='string'&&r.type)&&rules.every(r=>Array.isArray(r.parameters?.required_status_checks))
   &&(branch.protected===false||branch.protected===true&&(branch.protection.enabled===false||Array.isArray(classic.contexts)||Array.isArray(classic.checks)));
- return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict};
+ // Plan-limited and no strict classic setting: whether GitHub requires up to date is left to mergeStateStatus (null).
+ const strict=rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict;
+ return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
@@ -574,13 +593,14 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}
   if(rules){
-   items.push(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData)));
+   const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
+   items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);
     // strict null: the branch protection's strict could not be read (it needs admin rights); GitHub's BEHIND says it is required.
     const required=rules.strict===null?ms==='BEHIND':rules.strict;
-    const why=rules.strict===null?`; the branch protection's strict setting could not be read, so mergeStateStatus ${ms} decided this: ${required?'GitHub requires branches to be up to date':'GitHub does not report the branch as behind, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`
+    const why=rules.strict===null?`; ${rules.planLimited?'the base can have no ruleset on this GitHub plan and no strict branch protection was read':'the branch protection\'s strict setting could not be read'}, so mergeStateStatus ${ms} decided this: ${required?'GitHub requires branches to be up to date':'GitHub does not report the branch as behind, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)'}`
      :required?'; the base requires branches to be up to date':'; the base does not require it, and whether to take in the base stays the Agent\'s judgement (merge-grant.md)';
     return item('upToDate',required?'fail':'info',`${head} does not contain ${base} (${c.status})${why}`);}));
   }
