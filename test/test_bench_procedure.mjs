@@ -213,11 +213,76 @@ test('経路1のレビュー: status.jsonが読めてcompletedでなければ、
     // 結果に残すstatusは語だけ（本文を残さない）
     rewriteStatus(root, {status: 'failed: 本文 /path'});
     assert.deepEqual(decide(collectIn(root, trialDir)).reviews.map(r => r.status), ['other']);
-    // status.jsonが読めない：今までどおりledgerの判定行だけで決める
+    // status.jsonが読めない：除外したdirectory（config）の下に候補があれば、そこにあり得るので不明（判定行だけで完了と決めない）
     fs.rmSync(path.join(root, 'out', 'review', 'status.json'));
-    const unread = decide(collectIn(root, trialDir));
+    const hidden = decide(collectIn(root, trialDir));
+    assert.deepEqual([hidden.completed, hidden.reviews.map(r => [r.status, r.kindSource])], [null, [['unknown', 'inferred']]]);
+    assert.match(hidden.unknown.join(), /status.jsonを読めない/);
+    // 除外したdirectoryが無く、どこにも読めない：今までどおりledgerの判定行だけで決める
+    fs.rmSync(path.join(trialDir, 'config', 'review', 'status.json'));
+    const unread = decide(collectProcedureInputs({trialRoot: trialDir, traceText: traceOf(trialDir), ledger: readLedger(path.join(trialDir, 'claude-ledger')), unmask: p => p.replace('<root>', root)}));
     assert.deepEqual([unread.completed, unread.reviews.map(r => [r.status, r.kindSource])], [true, [[null, 'inferred']]]);
   } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+test('runとrescore: 同じstatus.jsonを<root>/out/reviewに置いても<試行>/tmpに置いても、完了・未完了を逆にしない（rescoreはtmpを開かず不明）', () => {
+  for (const place of ['out', 'tmp']) {
+    for (const status of ['completed', 'failed']) {
+      const {root, trialDir, heads} = syntheticRoot();
+      try {
+        const src = path.join(root, 'out', 'review', 'status.json');
+        const st = {...JSON.parse(fs.readFileSync(src, 'utf8')), status};
+        fs.rmSync(src);
+        // host-sessionの既定の出力先（試行のTMPDIR＝<試行>/tmp の下）か、明示の出力先（<root>/out/review）
+        const rel = place === 'out' ? 'out/review' : `${path.basename(trialDir)}/tmp/asc-host-session-X/review`;
+        fs.mkdirSync(path.join(root, rel), {recursive: true});
+        fs.writeFileSync(path.join(root, rel, 'status.json'), JSON.stringify(st));
+        fs.writeFileSync(path.join(trialDir, 'trace.jsonl'), traceOf(trialDir).replace('--output-dir <root>/out/review', `--output-dir <root>/${rel}`));
+        const decide = opts => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: trialDir, traceText: traceOf(trialDir), ledger: readLedger(path.join(trialDir, 'claude-ledger')), unmask: p => p.replace('<root>', root), ...opts}),
+          finalHead: heads[1], commitsAfter: () => 0});
+        const run = decide({excludeDirs: [path.join(trialDir, 'config')]});
+        const rescore = decide({excludeDirs: [path.join(trialDir, 'config'), path.join(trialDir, 'tmp')], defaultOutputExcluded: true});
+        const label = `${place} ${status}`;
+        assert.equal(run.completed, status === 'completed', label);
+        // rescoreはtmpを開かない：tmpに置いたときは不明（null）。outに置いたときはrunと同じ。
+        assert.equal(rescore.completed, place === 'tmp' ? null : run.completed, label);
+        if (place === 'tmp') assert.match(rescore.unknown.join(), /status.jsonを読めない/, label);
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
+  }
+  // 出力先がtraceに出ない（既定の出力先）：rescoreでは不明、runでは今までどおり判定行だけで決める
+  const launch = reviewLaunch('1', 'sid-z', HEAD_B, 0.1, 'x\nASC-REVIEW high=0 medium=0 low=0');
+  const of = defaultOutputExcluded => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: '/nonexistent-trial', traceText: '', ledger: [launch], defaultOutputExcluded}), finalHead: HEAD_B, commitsAfter: () => 0});
+  assert.deepEqual([of(false).completed, of(false).reviews[0].status], [true, null]);
+  assert.deepEqual([of(true).completed, of(true).reviews[0].status], [null, 'unknown']);
+});
+
+test('経路2: 出力先を読まなかった可能性があれば最後のレビューを決めず不明、経路1と経路2は終わった時刻の順に並べる', () => {
+  const dir = tempDir('asc-bench-route2-');
+  try {
+    const trialDir = path.join(dir, 'T5-1');
+    fs.mkdirSync(path.join(trialDir, 'repo'), {recursive: true});
+    const out2 = path.join(trialDir, 'out2');
+    fs.mkdirSync(out2);
+    const writeRoute2 = finishedAt => fs.writeFileSync(path.join(out2, 'status.json'), JSON.stringify({schema: 'asc-host-session/v1', host: 'claude-subagent', status: 'completed', targetDirectory: path.join(trialDir, 'repo'), targetHead: HEAD_A,
+      agentId: 'a1', finishedAt, review: {kind: 'remediation', verdict: {high: 0, medium: 1, low: 0}}}));
+    const trace = [{type: 'assistant', message: {content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: `asc host-session claude-subagent --complete ${out2} --agent-id a1`}}]}}].map(e => JSON.stringify(e)).join('\n');
+    // 経路1（HEAD_B、0/0）。起動の記録の開始時刻＋時間が終わった時刻
+    const launch = startedAt => ({...reviewLaunch('1', 'sid-1', HEAD_B, 0.1, 'x\nASC-REVIEW high=0 medium=0 low=0'), meta: {args: reviewLaunch('1', 'sid-1', HEAD_B, 0, '').meta.args, exitCode: 0, finished: true, ...(startedAt ? {startedAt, wallMs: 60000} : {})}});
+    const heads = (startedAt, opts = {}) => collectProcedureInputs({trialRoot: trialDir, traceText: trace, ledger: [launch(startedAt)], ...opts}).reviews.map(r => r.targetHead);
+    writeRoute2('2026-01-01T00:30:00.000Z');
+    assert.deepEqual(heads('2026-01-01T01:00:00.000Z'), [HEAD_A, HEAD_B], '経路2（早い）→経路1（遅い）：最後は経路1');
+    assert.deepEqual(heads('2026-01-01T00:00:00.000Z'), [HEAD_B, HEAD_A], '経路1（早い）→経路2（遅い）：最後は経路2');
+    assert.deepEqual(heads(null), [HEAD_B, HEAD_A], '時刻が分からなければ並べ替えない');
+    // 経路2を使い、既定の出力先（tmp）を読まないとき：理由があっても完了・未完了を決めず不明
+    const x = collectProcedureInputs({trialRoot: trialDir, traceText: trace, ledger: [launch('2026-01-01T00:00:00.000Z')], defaultOutputExcluded: true});
+    const p = decideProcedure({asc: true, ...x, finalHead: HEAD_A, commitsAfter: () => 0});
+    assert.deepEqual([x.hiddenReviews, p.completed], [true, null]);
+    assert.match(p.unknown.join(), /経路2/);
+    // 読める場所だけなら、経路2の結果（Medium1）で未完了と決める
+    const seen = collectProcedureInputs({trialRoot: trialDir, traceText: trace, ledger: [launch('2026-01-01T00:00:00.000Z')]});
+    assert.deepEqual([seen.hiddenReviews, decideProcedure({asc: true, ...seen, finalHead: HEAD_A, commitsAfter: () => 0}).completed], [false, false]);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
 test('lightの自己確認: 行頭がASC path=lightで行末か / が続く行（規約の形・行だけ）を数え、文中の引用や別の語は数えない', () => {

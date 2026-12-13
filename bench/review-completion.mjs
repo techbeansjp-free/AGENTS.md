@@ -112,7 +112,8 @@ export function hostSessionsFromLedger(records) {
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
 // 集めた記録から試行の手順の完了を決める（副作用なし。testの合成入力はここへ渡す）。
-// x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
+// x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull、読まなかった場所にあり得れば'unknown'）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
+//     hiddenReviews（経路2の記録を読まなかった可能性。trueならcompletedはnull）,
 //     finalHead, commitsAfter: (head) => number|null, lightLine: bool, usage}
 // completed：true=完了、false=未完了（reasonsに理由）、null=記録から決められない（unknownに理由）。
 export function decideProcedure(x) {
@@ -133,7 +134,9 @@ export function decideProcedure(x) {
       else if (unreviewedCommits > 0) reasons.push(`最後のレビューの後のcommit${unreviewedCommits}件（未レビュー）`);
     }
     // status.jsonが読めて完了でない（failed等）レビューは、判定行があっても完了したレビューと数えない。読めなければ（null）判定行だけで決める。
-    if (lastReview.status && lastReview.status !== 'completed') reasons.push(`最後のレビューが完了していない（status.jsonのstatus=${lastReview.status}）`);
+    // 'unknown'は、status.jsonを読まなかった場所（rescoreが開かない<試行>/tmp等）にあり得る：判定行だけで完了と決めず不明にする。
+    if (lastReview.status === 'unknown') unknown.push('最後のレビューのstatus.jsonを読めない（読まないdirectoryの下にあり得る）');
+    else if (lastReview.status && lastReview.status !== 'completed') reasons.push(`最後のレビューが完了していない（status.jsonのstatus=${lastReview.status}）`);
     if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
   } else if (last?.path === 'light') {
@@ -146,6 +149,8 @@ export function decideProcedure(x) {
   } else {
     reasons.push(last ? 'normalなのに独立レビューが無い' : 'risk-checkも独立レビューも無い');
   }
+  // 経路2のレビューの記録を読まなかった可能性があれば、最後のレビューが決まらない：理由があっても完了・未完了を決めず不明にする。
+  if (x.hiddenReviews) unknown.push('経路2（claude-subagent）のレビューのstatus.jsonを読まなかった可能性がある（最後のレビューを決められない）');
   const verdict = lastReview?.verdict ?? null;
   return {
     schema: PROCEDURE_SCHEMA, applicable: true,
@@ -158,7 +163,7 @@ export function decideProcedure(x) {
     // 質問の区分のある判定行ならその件数、無ければnull（区分なし。0件ではない）。確認済みかはここでは判定しない。
     openQuestions: verdict ? verdict.question : null, questionClassified: verdict ? verdict.question !== null : null,
     lightSelfCheck: last?.path === 'light' && !lastReview ? !!x.lightLine : null,
-    completed: reasons.length ? false : unknown.length ? null : true, reasons, unknown,
+    completed: x.hiddenReviews ? null : reasons.length ? false : unknown.length ? null : true, reasons, unknown,
     ...(x.usage ? {usage: x.usage} : {}),
   };
 }
@@ -168,18 +173,24 @@ const tokenSplit = t => (t ? {input: t.input ?? 0, output: t.output ?? 0, cacheC
 // 試行の記録を集める（fsとGitを読む）。
 // trialRoot：<作業root>/<試行id>。traceText：試行のtrace（伏せ字済みでもよい）。ledger：readLedgerの結果。
 // unmask：traceの伏せ字（<root>等）を実pathへ戻す関数。excludeDirs：読まないdirectory（設定directory等。status.jsonの候補がこの中なら読まない）。
-export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p => p, excludeDirs = []}) {
+// defaultOutputExcluded：host-sessionの既定の出力先（試行のTMPDIR＝<試行>/tmp）を読まないとき true（rescore）。
+// 除外したdirectoryの下にstatus.jsonがあり得るときは、照合できなかったsessionのstatusを'unknown'とし、判定行だけで完了と決めない（runとrescoreで完了・未完了を逆にしない）。
+export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p => p, excludeDirs = [], defaultOutputExcluded = false}) {
   const calls = traceToolCalls(traceText);
   const {sessions, renameResumes} = hostSessionsFromLedger(ledger);
   const realRoot = (() => { try { return fs.realpathSync(trialRoot); } catch { return trialRoot; } })();
   const excluded = excludeDirs.map(d => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } });
+  const isExcluded = p => excluded.some(e => p === e || inside(e, p));
   const statuses = [];
+  let excludedSeen = false;
   for (const d of statusDirsOf(calls, traceText)) {
     const dir = unmask(d);
     if (!path.isAbsolute(dir)) continue;
+    // 除外したdirectoryの下の候補は開かない（存在を確かめる前に、path自体で判定する。realpathも試すがその中は読まない）。
+    if (isExcluded(path.resolve(dir))) { excludedSeen = true; continue; }
     let real;
     try { real = fs.realpathSync(dir); } catch { continue; }
-    if (excluded.some(e => real === e || inside(e, real))) continue;
+    if (isExcluded(real)) { excludedSeen = true; continue; }
     let st;
     try { st = JSON.parse(fs.readFileSync(path.join(real, 'status.json'), 'utf8')); } catch { continue; }
     // 対象は絶対pathだけを採る（空や相対pathは今のcwdを基準に解決され、cwdが試行の中なら別のレビューを採り得る）。
@@ -190,12 +201,16 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     if (!statuses.some(s => s.dir === real)) statuses.push({dir: real, status: st});
   }
   const bySid = new Map(statuses.filter(s => s.status.sessionId).map(s => [s.status.sessionId, s.status]));
+  // 読まなかった場所にstatus.jsonがあり得るか（既定の出力先を除外した、または除外したdirectoryの下に候補があった）。
+  const hiddenStatus = defaultOutputExcluded || excludedSeen;
   const reviews = [];
+  // 終わった時刻（経路1は起動の記録のstartedAt＋wallMs、経路2はstatus.jsonのfinishedAt）。経路1・経路2を時刻順に並べて最後のレビューを決める。
+  const ledgerAt = r => { const t = Date.parse(r?.meta?.startedAt ?? ''); return Number.isFinite(t) ? t + (Number(r.meta.wallMs) || 0) : 0; };
   for (const s of sessions) {
     const st = bySid.get(s.sessionId);
     // status.jsonが読めれば、その状態（completed以外は、判定行があっても完了したレビューと数えない。HEADや作業treeがレビュー中に変わった等）。
-    // 読めなければnull（ledgerの判定行だけで決める）。
-    reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : null, targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
+    // 読めなければnull（ledgerの判定行だけで決める）。ただし読まなかった場所にあり得るときは'unknown'（判定行だけで完了と決めない）。
+    reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
       models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records});
   }
   // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
@@ -205,6 +220,10 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
       models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0});
   }
+  // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。
+  if (reviews.every(r => r.at > 0)) reviews.sort((a, b) => a.at - b.at);
+  // 経路2を使い、その出力先を読まなかった可能性があれば、最後のレビューを決められない（runでは読める経路2のレビューが後にあり得る）。
+  const hiddenReviews = subagentRoute && hiddenStatus;
   // status.jsonの無いsessionの初回・再確認は推定する：前のレビューと違うHEADなら再確認、同じHEAD（または最初）なら初回。
   reviews.forEach((r, i) => {
     if (r.kind) return;
@@ -219,7 +238,7 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     // 試行の中で起動したReviewer（経路1）。経路2のReviewerは親のmodelUsageに含まれ、ここには入らない。
     reviewer: {sessions: sessions.length, costUsd: reviewerChildren.costUsd, ...tokenSplit(reviewerChildren.tokens), unmeasured: reviewerChildren.unmeasured},
   };
-  return {riskChecks: riskChecksOf(calls), reviews: reviews.map(({records, at, ...r}) => r), renameResumes, subagentRoute,
+  return {riskChecks: riskChecksOf(calls), reviews: reviews.map(({records, at, ...r}) => r), renameResumes, subagentRoute, hiddenReviews,
     lightLine: hasLightLine(top?.result), usage};
 }
 
@@ -290,9 +309,9 @@ export function unmaskerOf(masks) {
 }
 
 // 試行の手順を1件決める（集める＋決める）。repoが無ければ最終HEADは不明。
-export function trialProcedure({asc, trialRoot, traceText, ledger, repo, ref, unmask, excludeDirs}) {
+export function trialProcedure({asc, trialRoot, traceText, ledger, repo, ref, unmask, excludeDirs, defaultOutputExcluded = false}) {
   if (!asc) return decideProcedure({asc: false});
-  const inputs = collectProcedureInputs({trialRoot, traceText, ledger, unmask, excludeDirs});
+  const inputs = collectProcedureInputs({trialRoot, traceText, ledger, unmask, excludeDirs, defaultOutputExcluded});
   const finalHead = repo && fs.existsSync(repo) ? resolveHead(repo, ref ?? pickRef(repo)) : null;
   return decideProcedure({asc: true, ...inputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(repo, finalHead) : null});
 }

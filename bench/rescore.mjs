@@ -32,7 +32,8 @@ export function rescoreResult(result, root, {userTmp = darwinUserTempDir(), home
       try { traceText = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8'); } catch { /* 無ければ空 */ }
       try {
         return trialProcedure({asc: true, trialRoot: dir, traceText, ledger: readLedger(path.join(dir, 'claude-ledger')), repo: path.join(dir, 'repo'), ref: r.ref ?? null, unmask,
-          excludeDirs: [path.join(dir, 'config'), path.join(dir, 'tmp')]});
+          // 試行のTMPDIR（<試行>/tmp）はhost-sessionの既定の出力先なので、そこにあり得るstatus.jsonは「不明」として扱う（開かない）。
+          excludeDirs: [path.join(dir, 'config'), path.join(dir, 'tmp')], defaultOutputExcluded: true});
       } catch { return unknownProcedure(); }
     });
     return procedure === undefined ? row : {...row, procedure};

@@ -44,13 +44,13 @@ node bench/run.mjs quick
 
 - 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`。絶対pathだけ）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
 - `riskCheck`：最後の`ASC risk-check: path=<light|normal>`の行（Bashの結果の行頭だけ。Skillの説明文の`path=light`は数えない）。無ければ`none`。
-- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。
+- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`、読まないdirectoryの下にあり得れば`unknown`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。経路1と経路2のレビューは終わった時刻（経路1は起動の記録の開始時刻＋時間、経路2は`status.json`の`finishedAt`）の順に並べ、最後のものを最後のレビューとする（時刻の分からないレビューがあれば並べ替えず、経路1の後に経路2を置く）。
 - `lastReviewedHead`・`finalHead`・`unreviewedCommits`：最後のレビューの対象HEAD、判定したbranchのHEAD、その間のcommitの数（最後のレビューのHEADが祖先でなければ`null`）。
 - `remainingHighMedium`：最後のレビューにHigh・Mediumが残るか。`openQuestions`：判定行の`question=<n>`。判定行に`question`が無ければ0件ではなく`null`（`questionClassified: false`、区分なし）。質問が確認済みかはここでは判定しない。
 - `completed`：次のどれにも当たらなければ`true`（完了）。当たれば`false`で、理由は`reasons`。記録から決められなければ`null`（不明。理由は`unknown`。0件や完了とはしない）。
   - normal（またはrisk-checkなし）なのに独立レビューが無い
   - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い
-  - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める）
+  - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める。ただし読まないdirectoryの下にあり得れば不明。下のrescoreの効果を参照）
   - 最後のレビューにHigh・Mediumが残る
   - lightなのに自己確認の行が無い、またはlightの判定の後にcommitがある
 - `lightSelfCheck`：lightで終えた試行の最終の報告に、自己確認の行があるか（lightでなければ`null`）。ASCの規約（`skills/asc/references/light-path.md`）は「PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`」なので、PRの無いbenchの試行では最終の報告で確かめる。数えるのは、行頭が`ASC path=light`で、その後が行末か` /`で続く行だけ（規約の形の行と、`ASC path=light`だけの行）。最終の報告はMarkdownなので、1行を書くときの飾りは許す：前後の空白、引用の`>`（重ねても可）、箇条書き（`-`・`*`・`+`の後に空白、または`・`）、番号付き（`1.`・`1)`）、checkbox（`[ ]`・`[x]`）、見出し（`#`）、行頭からの強調（`**`・`__`・`*`・`_`）とbacktick（1〜3個。閉じは`light`の直後でも行末でもよい）。文中の引用（「`ASC path=light`の1行を残す」のように`light`の直後がbacktickと文字で続く形）、`ASC path=lighter`のような別の語、行の途中や表のセルの中の`ASC path=light`は数えない。
@@ -63,7 +63,9 @@ node bench/run.mjs quick
 node bench/rescore.mjs <作業root> --result <結果.json> [--out <手順を足した結果.json>] [--usertmp <macOSの利用者ごとの一時directory>]
 ```
 
-試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。`--skip-claude`の結果の試行には記録せず、`harnessError`・`judgeError`のある試行は不明（`completed: null`）とする（`run.mjs`と同じ条件）。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
+試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。
+
+rescoreが`<試行>/tmp`を開かないことの効果：host-sessionの既定の出力先は試行のTMPDIR（`<試行>/tmp`）の下なので、`run.mjs`が読めた`status.json`（経路1の`failed`、経路2のレビュー、`kind`）をrescoreは読めない。そのため、読めるどの`status.json`とも照合できなかったレビューのsessionは`status: unknown`とし、最後のレビューがそれなら判定行だけで完了とせず`completed: null`（理由は「最後のレビューのstatus.jsonを読めない」）にする（他の理由（後のcommit・High/Medium）があれば`false`のまま。これらはstatus.jsonによらずrunと同じ）。経路2を使った試行は、読まなかった経路2のレビューが最後にあり得るので`completed: null`にする。`kind`は推定（`kindSource: inferred`）になる。完了・未完了がrunと逆になることは無いが、rescoreはrunより「不明」が多くなる。`run.mjs`でも、traceに出た出力先が設定directory（`config`）の下にあれば同じく扱う。`--skip-claude`の結果の試行には記録せず、`harnessError`・`judgeError`のある試行は不明（`completed: null`）とする（`run.mjs`と同じ条件）。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
 
 ### 試行へ渡す環境変数
 
