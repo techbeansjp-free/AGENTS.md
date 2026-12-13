@@ -96,7 +96,7 @@
           "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["依頼文には次を含める"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-procedure", "summary": "依頼文の手順：references/review.mdの所在と、読んでレビューする指示",
-          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**手順**：このSkill基準の`references/review.md`の所在"]}],
+          "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**手順**：`host-session`で起動する初回のレビューでは、ASCがReviewer向けの規則"]}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文の所在。食い違えば原文に従う",
           "injection": [{"hook": "host-session-launch", "section": "skills/asc/references/review-request.md#依頼文と提出", "lead": "依頼文には次を含める。", "holds": ["**要求**：元要求・受入条件・変更範囲"]}],

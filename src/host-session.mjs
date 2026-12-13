@@ -11,7 +11,7 @@ import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
-import {ascCli,shellArg,skillFile,defaultPackageRoot} from './guidance-section.mjs';
+import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -813,18 +813,42 @@ const RULES_FALLBACK='Read the target\'s applicable AGENTS.md/CLAUDE.md and nest
  * only when it is a file inside targetDirectory (the Reviewer reads nothing outside it). Without changed paths nested
  * rules are not scanned, and an unreadable context (a symlink, a bad manifest) gives the old sentence, never a failure.
  */
-export function reviewRulesNote(targetDirectory,paths=[],packageRoot){
- if(paths===null)return RULES_FALLBACK;
- let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK;}
+export function reviewRulesNote(targetDirectory,paths=[],packageRoot,inline){
+ const told=RULES_INLINE[inline]??'';
+ if(paths===null)return RULES_FALLBACK+told;
+ let context;try{context=projectContext(targetDirectory,paths);}catch{return RULES_FALLBACK+told;}
  const rules=context.references.map(item=>item.path),index=context.notices.some(notice=>notice.startsWith('Project rules directory exists without context.json'));
- const review=reviewRulesFile(targetDirectory,packageRoot);
+ // #2179: with the Reviewer's part in the request (or a re-check, which carries none) review.md is not listed.
+ const review=told?null:reviewRulesFile(targetDirectory,packageRoot);
  const list=[...rules,...(review&&!rules.includes(review)?[review]:[])];
- if(!list.length&&!index)return RULES_FALLBACK;
+ if(!list.length&&!index)return RULES_FALLBACK+told;
  // #2224: most of review.md is the parent's procedure (routes, launch, remediation order); the request carries the rest.
  const named=item=>`${JSON.stringify(item)}${item===review?REVIEW_PART:''}`;
- return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}`;
+ return `${list.length?`Before work, read these rules in targetDirectory, which ASC selected for the reviewed paths (the project context${review?' and the ASC review rules':''}): ${list.map(named).join(', ')}. `:''}${index?'.agent-skill-chain/project has no context.json: read its index and the rules in it that apply. ':''}${paths.length?'You need not search the worktree for other rule files; read another one when a listed rule or the change names it.':'Nested AGENTS.md/CLAUDE.md under the changed paths are not listed: read those that apply.'}${told}`;
 }
-const REVIEW_MD='skills/asc/references/review.md',REVIEW_PART=' (the Reviewer\'s part: its opening list and 「完了の基準の照合」)';
+const REVIEW_MD='skills/asc/references/review.md',REVIEWER_HEADING='Reviewerが確かめること',REVIEW_PART=` (the Reviewer's part: 「${REVIEWER_HEADING}」)`;
+/**
+ * #2179 (v0.5.417, 36 trials): reading review.md whole was 22% of a Reviewer's cost (about 7k tokens, most of it the
+ * parent's procedure), in first reviews and re-checks alike. A first review's request now carries the Reviewer's part
+ * itself: the items of review.md「Reviewerが確かめること」 and the questions of implementation.md「テストを足すとき」 that
+ * one of them names, read from the package (one source; so they also reach a target that holds no copy of the file,
+ * which #2224 could not list). A re-check carries none: its scope is the previous findings and the remediation diff.
+ * A package without one of the blocks gives '' and the caller lists the file as before (never a silent nothing).
+ */
+const REVIEWER_RULES={file:REVIEW_MD,heading:REVIEWER_HEADING,leads:['**実体**：','**観点**：','**テスト**：','**完了の基準**：','**repositoryの外での観測**：'],label:`${REVIEW_MD}#${REVIEWER_HEADING}`};
+const TEST_QUESTIONS={heading:'テストを足すとき',lead:'テストを足す・変える前と'};
+const RULES_INLINE={
+ section:` The ASC review rules for the Reviewer are in the request under "## ASC review rules": do not read ${REVIEW_MD} for them, also when the request names that file (the rest of it is the parent's procedure).`,
+ recheck:` This is a re-check: its scope and the previous findings are in the request, and you need not read ${REVIEW_MD}.`,
+};
+export function reviewRulesSection(targetDirectory,packageRoot=defaultPackageRoot()){
+ const rules=guidanceOf(REVIEWER_RULES,packageRoot),tests=guidanceOf(TEST_QUESTIONS,packageRoot);
+ if(!rules||!tests)return '';
+ // The links are written relative to review.md: its place in the target when the Reviewer can read it there.
+ const at=reviewRulesFile(targetDirectory,packageRoot);
+ const links=at?`Its links are relative to ${JSON.stringify(at)} in targetDirectory; read a linked file only when a judgment needs it.`:'The files its links name may not be in targetDirectory; read one only when it is there and a judgment needs it.';
+ return `\n\n## ASC review rules\nWhat the Reviewer checks (${rules.source}, given whole here). ${links}\n\n${rules.text}\n\n${tests.source}\n${tests.text}\n`;
+}
 /**
  * review.md as a path relative to targetDirectory that the Reviewer can read, or null. The Claude Reviewer reads only
  * targetDirectory (--restricted, no --add-dir), so a file outside it is never listed. #2224: in all 43 Reviewer sessions of
@@ -971,10 +995,14 @@ export async function runHostSession(options){
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])])))} Do not modify files or use external write tools.`;
+ // #2179: a first review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection),
+ // a re-check none; either way the instruction says not to read the file. A target without Git (no verdict section
+ // either) and a package without the blocks list the file as before.
+ const reviewRules=review&&!previous?reviewRulesSection(targetDirectory):'';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,previous?'recheck':reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const body=prompt+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

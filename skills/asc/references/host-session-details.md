@@ -20,7 +20,7 @@ Codex CLIの任意例（導入済み版の`codex exec --help`で確認する）:
 ```sh
 codex exec --ephemeral -s read-only -C /absolute/worktree \
   --json -o /absolute/evidence/review.txt \
-  'この作業場所のskills/asc/references/review.mdを読み、指定した要求・base・HEAD・検証記録を照合して独立レビューする。'
+  'この作業場所のskills/asc/references/review.mdの「Reviewerが確かめること」の節を読み、指定した要求・base・HEAD・検証記録を照合して独立レビューする。'
 ```
 
 これは起動形式の例であり、実際の依頼には未記入の要求・base・HEAD・検証記録を補う。`read-only`はそのHostのローカル実行制限であり、MCP等の外部ツールの書込み可否まで証明しない。読取り範囲もworkspaceに限定しない。読取りを対象worktreeに限る必要があれば、名前付きpermissions profileを与える`host-session codex`（[命名と結果保存](host-session.md)）を使う。書込みを要するbuild・テストはその場で成功したとせず、実装担当の同一対象のログを照合するか、許可された実行担当へ依頼する。レビューのためにsandboxを解除しない。

@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,targetRelativePaths} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -635,6 +635,9 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));
  assert(request.includes('Review the specified worktree.')&&request.includes(patch)&&request.includes(result.diff.sha256));
  assert(request.includes('do not run git')&&!/git -C|Verify the target HEAD/.test(request),'The subagent is not asked to run git, which it does not have (#2193)');
+ // #2179: the subagent's request carries the Reviewer rules too, after the parent's request and before the diff.
+ const rulesAt=request.indexOf('\n\n## ASC review rules\n');
+ assert(rulesAt>request.indexOf('Review the specified worktree.')&&rulesAt<request.indexOf(patch)&&request.includes('- **完了の基準**：')&&request.includes('do not read skills/asc/references/review.md'),'the Reviewer rules are in request.md');
  assert.equal(fs.existsSync(path.join(f.root,'calls')),false);
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'prepared');assert.equal(JSON.parse(cli.stdout).parentCwd,f.primary,'The CLI takes the parent location from its own cwd');
@@ -1716,9 +1719,55 @@ test('#2224: review.md of a package in the primary checkout is listed as the sam
  const linked=path.join(root,'linked');fs.mkdirSync(path.join(linked,'.agent-skill-chain','skills','asc','references'),{recursive:true});
  write(path.join(linked,'AGENTS.md'),'rules');fs.symlinkSync(path.join(repo,REVIEW),path.join(linked,SHARED));
  assert.equal(listed(reviewRulesNote(linked,['a.mjs'],path.join(root,'tracked','.agent-skill-chain','managed-runtime'))),null);
- // The note names the parts that are the Reviewer's; that heading is in the distributed review.md.
- assert.match(reviewRulesNote(worktree,['src/a.mjs'],repo),/\(the Reviewer's part: its opening list and 「完了の基準の照合」\)/);
- assert.match(fs.readFileSync(fileURLToPath(new URL(`../${REVIEW}`,import.meta.url)),'utf8'),/^## 完了の基準の照合$/m);
+ // The note names the part that is the Reviewer's; that heading is in the distributed review.md.
+ assert.match(reviewRulesNote(worktree,['src/a.mjs'],repo),/\(the Reviewer's part: 「Reviewerが確かめること」\)/);
+ assert.match(fs.readFileSync(fileURLToPath(new URL(`../${REVIEW}`,import.meta.url)),'utf8'),/^## Reviewerが確かめること$/m);
+ // #2179: with the Reviewer's part in the request (or in a re-check) the file is not listed, and the note says not to read it.
+ for(const [inline,told] of [['section','are in the request under "## ASC review rules": do not read skills/asc/references/review.md'],['recheck','This is a re-check: its scope and the previous findings are in the request, and you need not read skills/asc/references/review.md']]){
+  const note=reviewRulesNote(worktree,['src/a.mjs'],repo,inline);
+  assert.equal(listed(note),null,note);assert(note.includes('"AGENTS.md"')&&note.includes('You need not search')&&note.includes(told),note);
+  // The old sentence (nothing to list, paths unknown) says so too.
+  assert(reviewRulesNote(worktree,null,repo,inline).startsWith("Read the target's applicable AGENTS.md/CLAUDE.md")&&reviewRulesNote(worktree,null,repo,inline).includes(told));
+ }
+});
+// #2179 (v0.5.417, 36 trials): reading review.md whole was 22% of a Reviewer's cost, about 7k tokens, most of it the
+// parent's procedure. The Reviewer's part goes into a first review's request from the packaged files (one source), and
+// the instruction says not to read the file; a re-check carries none of it. The blocks are held here on the real package:
+// a rule that moves out of review.md's Reviewer section without reaching the request fails.
+test('#2179: a first review carries the Reviewer rules of the packaged review.md in the request; a re-check carries none',async t=>{
+ const pkg=fileURLToPath(new URL('..',import.meta.url));
+ const section=reviewRulesSection(pkg);
+ const reviewMd=fs.readFileSync(path.join(pkg,'skills/asc/references/review.md'),'utf8'),own=reviewMd.split('\n## Reviewerが確かめること\n')[1].split('\n## ')[0];
+ const items=own.split('\n').filter(line=>line.startsWith('- '));
+ assert.deepEqual(items.map(line=>/^- \*\*(.+?)\*\*：/.exec(line)?.[1]),['実体','観点','テスト','完了の基準','repositoryの外での観測'],'every item of the section is one the request carries');
+ for(const item of items)assert(section.includes(item),`the request lacks: ${item.slice(0,30)}`);
+ // The questions the テスト item names come with it (implementation.md), each one.
+ const questions=fs.readFileSync(path.join(pkg,'skills/asc/references/implementation.md'),'utf8').split('\n## テストを足すとき\n')[1].split('\n## ')[0].split('\n').filter(line=>line.startsWith('- '));
+ assert.equal(questions.length,5);for(const q of questions)assert(section.includes(q),q);
+ assert(section.startsWith('\n\n## ASC review rules\n')&&section.includes('skills/asc/references/review.md#Reviewerが確かめること'));
+ // About 1/7 of the file the Reviewer used to read (18.7 KB): growth past this bound is a decision, not a drift.
+ assert(Buffer.byteLength(section)<4500,`${Buffer.byteLength(section)} B`);
+ // The severity criteria, the verdict format and the authorization rules stay where they were (not restated here).
+ assert(!/ASC-REVIEW|High|Medium/.test(section));
+ // A package without the section gives nothing, and the caller lists the file as before.
+ const bare=tempDir('asc-rules-bare-');t.after(()=>fs.rmSync(bare,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(bare,'skills','asc','references'),{recursive:true});fs.writeFileSync(path.join(bare,'skills','asc','references','review.md'),'# old\n\n## 完了の基準の照合\n\nx\n');
+ assert.equal(reviewRulesSection(bare,bare),'');
+ // A run: the section follows the parent's request, before the diff and the result format; review.md is not listed.
+ const f=recheckFixture(t);
+ const instruction=()=>{const call=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(args=>args.includes('--append-system-prompt')&&!args.includes('--resume')).at(-1);return call[call.indexOf('--append-system-prompt')+1];};
+ const first=await f.review('H1 marker is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ assert(first.sent.startsWith('\n\n## ASC review rules\n')&&first.sent.indexOf('## ASC review rules')<first.sent.indexOf('## ASC review diff')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ for(const item of [...items,...questions])assert(first.sent.includes(item),item.slice(0,30));
+ assert(instruction().includes('do not read skills/asc/references/review.md')&&!instruction().includes("the Reviewer's part"),instruction());
+ f.commit('marker.txt','FIXED\n');
+ const second=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ assert(!second.sent.includes('## ASC review rules')&&!second.sent.includes('**完了の基準**')&&!second.sent.includes(questions[0]),'a re-check does not repeat the rules');
+ // What a re-check keeps: the previous findings, the scope, the fix diff and the result format.
+ assert(second.sent.includes('## ASC re-check after remediation')&&second.sent.includes('H1 marker is wrong')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('+FIXED')&&second.sent.includes('## ASC review result format'));
+ assert(instruction().includes('This is a re-check')&&instruction().includes('need not read skills/asc/references/review.md')&&!instruction().includes('review.md"'),instruction());
 });
 // #2179 (owner, 2026-12-11): the re-check is not narrowed. A plain Medium first review written by host-session is not
 // merge evidence on its own: merge-check's chain asks for the re-check.
