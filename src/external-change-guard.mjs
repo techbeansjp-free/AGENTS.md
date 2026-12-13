@@ -53,6 +53,10 @@ function positionals(ws,valueOption){
 // both readings are kept: the word is a candidate and the search goes on. The first word that cannot be a value ends it.
 // flag: the options known to take no value (pnpm -r run publish runs a script, not npm publish).
 const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--'&&!v.includes('=')&&!flag?.test(v);
+// #2186 (review H1): npm also takes the next word as a value after a known flag when it is null (yes and workspaces are
+// [null, Boolean]: npm --yes null publish) and after --no-<name> when <name> takes a string (npm --no-workspace x
+// publish), as nopt in npm 10.9.2 and 11.19.1 reads them; so both readings are kept there for npm.
+const npmValue=(prev,v,flag)=>flag===NPM_FLAG&&prev!==undefined&&(/^--no-./.test(prev)||v==='null'&&flag.test(prev));
 function leadingPositionals(ws,flag){
  const out=[];
  for(let i=0;i<ws.length;i++){
@@ -68,7 +72,7 @@ function leadingPositionals(ws,flag){
   // A lone - may be an operand (stdin) or the value of the option before it; main skipped it, so read on.
   if(ws[i]==='-')continue;
   // A Boolean option of npm and pnpm also takes a following true or false (npm --yes true publish).
-  if(!bareOption(ws[i-1],flag)&&!(flag?.test(ws[i-1]??'')&&/^(?:true|false)$/.test(ws[i])))break;
+  if(!bareOption(ws[i-1],flag)&&!(flag?.test(ws[i-1]??'')&&/^(?:true|false)$/.test(ws[i]))&&!npmValue(ws[i-1],ws[i],flag))break;
  }
  return out;
 }
@@ -78,7 +82,11 @@ const FLAG_NAMES='recursive|silent|global|quiet|yes|if-present|ignore-scripts|dr
 const RUNNER_FLAG=new RegExp(`^(?:-[rsgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`);
 // bun -r is --preload, which takes a module (bun -r ./setup.ts publish).
 const BUN_FLAG=new RegExp(`^(?:-[sgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`);
-const runnerFlag=n=>n==='bun'?BUN_FLAG:RUNNER_FLAG;
+// npm reads some values after its flags that pnpm and yarn do not (npmValue), so it has its own object.
+const NPM_FLAG=new RegExp(RUNNER_FLAG.source);
+const runnerFlag=n=>n==='bun'?BUN_FLAG:n==='npm'?NPM_FLAG:RUNNER_FLAG;
+// The flags in a memo key: readings under different flags do not share a result.
+const flagId=f=>f===BUN_FLAG?'b':f===NPM_FLAG?'n':'r';
 const RUNNER=['npm','pnpm','yarn','bun'];
 // npx, pnpx and bunx are npm exec, pnpm dlx and bun x (#2253, review 2 M1).
 const RUNS_AS={npx:['npm','exec'],pnpx:['pnpm','dlx'],bunx:['bun','x']};
@@ -92,9 +100,12 @@ function execCommand(args,j,calls,runs){while(args[j]==='--')j++;return commandW
 // steps; past the bound the command is asked (CUT), not passed.
 const READ_LIMIT=1e6;
 const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ子、長いoptionの並び）';
+// #2186: the code below the depth bound (INNER_DEPTH) is not read; if it holds a listed word, the command is asked.
+const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)・npm exec 等の4段以上の入れ子）';
 // b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
-// command let many commands near it take seconds); the memos are per command.
-const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map()});
+// command let many commands near it take seconds); the memos are per command. deep: code was left unread at the depth
+// bound (#2186).
+const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false});
 const spend=(r,n)=>(r.b.left-=n)>=0;
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
 // the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
@@ -105,21 +116,57 @@ function nextWords(ws,i,flag,r){
 }
 const VERB=/^(?:publish|unpublish|deprecate)$/;
 const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
+// #2186 (review M1): the options that set npm's call, as nopt reads them in npm 10.9.2 and 11.19.1: c, call and a run of
+// one-letter options that ends in c (yc), after any number of dashes (-c, --c, ---call, -yc), with the value after = or
+// in the next word. An abbreviation (--cal) does not set it: nopt reads it as the run c, a, l, and --ca is npm's ca. The
+// other runners: -c, --call and --call=.
+const NPM_CALL=/^-+(?:call|[A-Za-z]*c)(?==|$)/,CALL=/^(?:-c$|--call(?==|$))/;
+// The value of the call option at ws[k] and the number of words it takes, or null.
+function callAt(ws,k,npm){
+ const v=ws[k],m=(npm?NPM_CALL:CALL).exec(v);
+ if(!m)return null;
+ if(v.length>m[0].length)return [v.slice(m[0].length+1),1];
+ return ws[k+1]===undefined?null:[ws[k+1],2];
+}
+// The values of the call options in ws before end (an option at end-1 takes no word from end).
+function readCalls(ws,end,npm,out){
+ const opts=ws.slice(0,end);
+ for(let k=0;k<opts.length;k++){const c=callAt(opts,k,npm);if(c){out.add(c[0]);k+=c[1]-1;}}
+}
+// #2186 (review M1): an assignment before npm exec or npx that sets npm's call (npm reads npm_config_* in any case).
+const NPM_CALL_ENV=/^npm_config_call=/i;
+// #2186 (review H1): a word that is surely a command name: not an option and not a word that may expand ($, backtick,
+// glob, brace) into nothing or into other words. Only after npm exec (npm x) or npx with no option before it, it is
+// surely the command (npx puts -- before it; npm exec stops with a usage error when a command and a call are both given,
+// lib/commands/exec.js `if (call && args.length) throw this.usageError()`, npm 7.21.1-11.19.1): no option of npm can
+// take it as a value. After an option the word may be its value (npm exec --no-package grep -c …), so the -c after it
+// is still read.
+const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
+// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, a shell, eval)
+// with a listed word.
+const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
- * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above). */
+ * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
+ * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
+ * read only when its first word is a command name (PLAIN; npx runs as npm exec). Past the depth bound, code that may be
+ * listed is marked in r.deep. */
 export function execCalls(cw,depth=0,r=reading()){
- if(!cw.length||depth>=INNER_DEPTH||!RUNNER.includes(base(cw[0]))||!spend(r,cw.length))return [];
+ if(!cw.length||!RUNNER.includes(base(cw[0])))return [];
+ if(depth>=INNER_DEPTH){if(unreadCode(cw))r.deep=true;return [];}
+ if(!spend(r,cw.length))return [];
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
  for(const i of execIndexes(rest,flag)){
-  const key=`${depth}:${flag===BUN_FLAG}:${rest.length-i-1}`;
+  const npmExec=n==='npm'&&rest[i]!=='dlx';
+  // The options before exec are not a suffix of the words, so they are read outside the memo.
+  if(npmExec&&i>0){if(!spend(r,i))break;readCalls(rest,i,true,code);}
+  // The reading of -c differs for npm exec (npm x) and the others, and for a first word that is a command name.
+  const narrow=npmExec&&i===0&&PLAIN(rest[1]),key=`${depth}:${flagId(flag)}:${npmExec}:${narrow}:${rest.length-i-1}`;
   if(!r.calls.has(key)){
    if(!spend(r,rest.length-i))break;
-   const args=rest.slice(i+1),end=args.indexOf('--'),opts=end<0?args:args.slice(0,end),found=new Set();
-   for(let k=0;k<opts.length;k++){
-    if((opts[k]==='-c'||opts[k]==='--call')&&opts[k+1]!==undefined)found.add(opts[++k]);
-    else if(/^--call=/.test(opts[k]))found.add(opts[k].slice(7));
-   }
+   const args=rest.slice(i+1),found=new Set();
+   const end=narrow?0:args.indexOf('--');
+   readCalls(args,end<0?args.length:end,npmExec,found);
    for(const j of leadingPositionals(args,flag)){
     if(!spend(r,args.length))break;
     const calls=[],runs=[],c=execCommand(args,j,calls,runs);
@@ -171,19 +218,24 @@ function attachStdin(opts){
 // The command words after assignments, wrappers and keywords. calls (optional): collects the strings of -c/--call of
 // npx, bunx and pnpx (#2253), which run as shell code. runs (optional): collects the first npx, pnpx or bunx with the
 // words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like theirs (an option may take the
-// next word). The words returned do not change.
+// next word). #2186 (review M1): an npm_config_call assignment before npm exec or npx is collected in calls too. The
+// words returned do not change.
 export function commandWords(words,calls,runs){
- let k=0,ran=false;
+ let k=0,ran=false,npx=false;const env=[];
+ const assign=v=>{if(calls&&NPM_CALL_ENV.test(v))env.push(v.slice(v.indexOf('=')+1));};
+ const done=out=>{if(env.length&&(npx||out.length&&base(out[0])==='npm'&&execIndexes(out.slice(1),NPM_FLAG).length))calls.push(...env);return out;};
  for(;;){
-  while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))k++;
-  const w=words[k];if(w===undefined)return [];
-  if(!WRAPPERS.has(w))return words.slice(k);
+  while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))assign(words[k++]);
+  const w=words[k];if(w===undefined)return done([]);
+  if(!WRAPPERS.has(w))return done(words.slice(k));
+  if(w==='npx')npx=true;
   const arg=OPTION_ARG[w],runner=calls&&['npx','bunx','pnpx'].includes(w);k++;
   if(runs&&Object.hasOwn(RUNS_AS,w)&&!ran){ran=true;runs.push([...RUNS_AS[w],...words.slice(k)]);}
   while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){
    if(words[k]==='--'){k++;break;}
-   if(runner&&(words[k]==='-c'||words[k]==='--call')&&words[k+1]!==undefined)calls.push(words[k+1]);
-   else if(runner&&/^--call=/.test(words[k]))calls.push(words[k].slice(7));
+   if(w==='env')assign(words[k]);
+   const c=runner&&callAt(words,k,w==='npx');
+   if(c)calls.push(c[0]);
    if(arg?.test(words[k]))k++;k++;
   }
   if(w==='timeout')k++;
@@ -201,7 +253,7 @@ export function externalOperation(cw,r=reading(),nested=false){
  // of exec may take the next word, so each possible start is read; one listed operation asks.
  if(flag)for(const i of lead){
   if(!['exec','dlx','x'].includes(rest[i]))continue;
-  const key=`${flag===BUN_FLAG}:${rest.length-i-1}`;
+  const key=`${flagId(flag)}:${rest.length-i-1}`;
   if(!r.runs.has(key)){
    if(!spend(r,rest.length-i))return CUT;
    const args=rest.slice(i+1);let op=null;
@@ -388,9 +440,16 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?[...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]:[])]);
+  // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
+  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
   if(bound.left<0)return CUT;
-  for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
+  if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
+  else if([...codes].some(code=>HINT.test(code)))r.deep=true;
+  if(r.deep){
+   let op=externalOperation(cw,r);
+   for(const s of runs)op||=externalOperation(s,r,true);
+   return op||DEEP;
+  }
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);

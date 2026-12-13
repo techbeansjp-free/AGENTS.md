@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
@@ -289,5 +289,109 @@ test('#2253 (review L1, L2): options known to take no value differ by runner; a 
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['pnpm -r run publish','npm --verbose run publish','npm --foreground-scripts run publish','npm --legacy-peer-deps run publish',
   'npm --legacy-peer-deps false run publish'])
+  assert.equal(decide(c),null,c);
+});
+
+// A shell word of s (single quotes), and s wrapped n times by wrap.
+const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+const nest=(n,wrap,s)=>{for(let i=0;i<n;i++)s=wrap(s);return s;};
+const WRAPS={sh:s=>`sh -c ${sq(s)}`,eval:s=>`eval ${sq(s)}`,sub:s=>`echo $(${s})`,npm:s=>`npm exec -- ${s}`};
+test('#2186: code below the depth bound with a listed word asks; without one it passes; 3 deep is unchanged',()=>{
+ const deep=["npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'terraform apply'",nest(4,WRAPS.sh,'terraform apply'),
+  'echo $(echo $(echo $(echo $(terraform apply))))',nest(4,WRAPS.eval,'terraform apply'),nest(5,WRAPS.sh,'kubectl delete ns x'),
+  nest(3,WRAPS.sh,"npm exec -c 'terraform apply'"),nest(3,WRAPS.sh,'cd $(terraform apply)')];
+ for(const c of deep){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/^ASCの外部変更の確認：入れ子が深く読み切れないcommand/,c);
+ }
+ // a listed operation itself at the bound keeps its own reason
+ assert.match(decide(nest(3,WRAPS.sh,'kubectl delete pod $(terraform apply)')).reason,/：kubectl delete は/);
+ // 4 deep without a listed word in the unread code, with one in the deepest code that is read
+ for(const w of ['sh','eval','sub']){
+  const c=nest(3,WRAPS[w],'echo push; '+WRAPS[w]('echo ok'));
+  assert.equal(decide(c),null,c);
+  assert.equal(decide(c.replace('echo ok','terraform apply'))?.decision,'ask',c);
+ }
+ assert.equal(decide("npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'echo ok'; echo push"),null);
+ // 3 deep: read as before
+ for(const w of ['sh','eval','sub']){
+  assert.equal(decide(nest(3,WRAPS[w],'terraform apply'))?.decision,'ask',w);
+  assert.doesNotMatch(decide(nest(3,WRAPS[w],'terraform apply')).reason,/入れ子が深く/,w);
+  assert.equal(decide(nest(3,WRAPS[w],'terraform plan')),null,w);
+ }
+ assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
+ // the refusal of an unnamed session reads innerCode as before: 3 deep is read, 4 deep is not
+ const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
+ assert.equal(session(nest(3,WRAPS.eval,'claude -p x')),'deny');
+ assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),null);
+ assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
+});
+
+test('#2186 (review r2 M1): an npm_config_call assignment below the depth bound with a listed word asks',()=>{
+ const n4=s=>nest(4,WRAPS.npm,s);
+ for(const c of [n4("npm_config_call='terraform apply' npm exec"),n4("env npm_config_CALL='terraform apply' npx"),
+  n4("NPM_CONFIG_CALL='terraform apply' npm exec")]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/^ASCの外部変更の確認：入れ子が深く読み切れないcommand/,c);
+ }
+ // without a listed word it passes; 3 deep is read as before
+ assert.equal(decide(n4("npm_config_call='echo ok' npm exec")),null);
+ const d3=decide(nest(3,WRAPS.npm,"npm_config_call='terraform apply' npm exec"));
+ assert.equal(d3?.decision,'ask');
+ assert.doesNotMatch(d3.reason,/入れ子が深く/);
+});
+
+test('#2186: the -c after a command name right after npx or npm exec is not read (npm 7.21.1-11.19.1)',()=>{
+ // npx puts -- before the command name; npm exec stops with a usage error when it is given a command and a call
+ for(const c of ["npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npx grep --call='terraform apply' x","npx grep -yc 'terraform apply'",
+  "npm exec grep -c 'terraform apply' README.md","npm x grep -c 'terraform apply'","npm exec grep --call 'terraform apply'",
+  "npm exec -- npx eslint -c 'terraform apply'","sudo npx grep -c 'terraform apply' x"])
+  assert.equal(decide(c),null,c);
+ // still asked (review H1): an option right after npx or npm exec, whose value the next word may be (npm exec -y null -c
+ // and --no-package grep -c run the -c), also when npm would stop or npx would put -- before the word (kept on the safe side)
+ for(const c of ["npm exec -y null -c 'terraform apply'","npm x -y null -c 'terraform apply'","npm exec --yes null -c 'terraform apply'",
+  "npm exec --workspaces null -c 'terraform apply'","npm exec --no-package grep -c 'terraform apply'","npx --no-package grep -c 'terraform apply'",
+  "npm exec -y grep -c 'terraform apply'","npx -y null -c 'terraform apply'","npx -y grep --call='terraform apply' x","npx --registry http://x grep -c 'terraform apply'",
+  "npm exec --yes -c 'terraform apply' -- grep x","npm exec -c 'terraform apply' grep","npm exec --registry http://x grep --call 'terraform apply'",
+  "npm --no-package exec x -c 'terraform apply'","npm exec {--no-package,grep} -c 'terraform apply'","npx {--no-package,grep} -c 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // still asked: no positional, a word that may be an option value or may expand, the code of a shell, and other runners
+ for(const c of ["npm exec -c 'terraform apply'","npm exec --call 'terraform apply'","npm exec --call='terraform apply'","npm exec -y -c 'terraform apply'",
+  "npm exec --package foo -c 'terraform apply'","npm exec --foo bar -c 'terraform apply'","npm exec --registry http://x -c 'terraform apply'",
+  "npx -c 'terraform apply' grep","npx --foo -c 'terraform apply' grep","npx --registry http://x -c 'terraform apply'","npx --foo grep -c 'terraform apply' x",
+  "npx $EMPTY -c 'terraform apply'","npm exec $EMPTY -c 'terraform apply'","npm exec -c 'terraform apply' -- \"$CMD\"",
+  "npm exec -- npx -c 'terraform apply'","npx sh -c 'terraform apply'","npm exec -y sh -c 'terraform apply'",
+  "pnpm exec -c 'terraform apply'","pnpm dlx -c 'terraform apply'","pnpm exec grep -c 'terraform apply' README.md","pnpx grep -c 'terraform apply'",
+  "bunx grep -c 'terraform apply'","yarn dlx grep -c 'terraform apply'",
+  // a reading of npm exec and one of pnpm exec over the same words do not share their result
+  "npx --registry npm --audit pnpm exec grep -c 'terraform apply'","npm exec --foo npm --bar pnpm exec grep -c 'terraform apply'"])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
+
+test('#2186 (review M1): the other ways npm sets call are read (nopt of npm 10.9.2 and 11.19.1)',()=>{
+ for(const c of ["npm exec -yc 'terraform apply'","npm exec -yc 'terraform apply' grep","npm exec --yc 'terraform apply'","npm exec -yc='terraform apply'",
+  "npm exec -c='terraform apply'","npm exec --c 'terraform apply'","npm exec --c='terraform apply'","npm exec -call 'terraform apply'","npm exec -call='terraform apply'",
+  "npm -c 'terraform apply' exec","npm --call 'terraform apply' x","npm -c 'terraform apply' exec grep","npm --yes null --call='terraform apply' exec",
+  "npx -yc 'terraform apply'","npx --c 'terraform apply'","npx -c='terraform apply'",
+  "npm exec ---call 'terraform apply'","npm exec ---c 'terraform apply'","npm exec ----yc 'terraform apply'","npx ---c 'terraform apply'","npm ---c 'terraform apply' exec",
+  "npm_config_call='terraform apply' npm exec","NPM_CONFIG_CALL='terraform apply' npm x","env npm_config_CALL='terraform apply' npm exec",
+  "npm_config_call='terraform apply' npx","npm_config_call='terraform apply' npx grep","npm_config_call='terraform apply' npm exec grep",
+  "npm exec -- npm_config_call='terraform apply' npm exec"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ // not a call in npm: --cal (read as -c -a -l), --ca (npm's ca), npx --shell (npx makes it --script-shell), a run where c is
+ // not last, npm_config_c, and npm_config_call before a command that is not npm exec; other runners read -c=… as before
+ for(const c of ["npm exec --cal 'terraform apply' x","npx --shell 'terraform apply'","npm exec -cy 'terraform apply' x",
+  "npm_config_c='terraform apply' npm exec","npm_config_call='terraform apply' npm run build","npm_config_call='terraform apply' pnpm exec",
+  "pnpm exec -c='terraform apply'","pnpm exec -yc 'terraform apply'"])
+  assert.equal(decide(c),null,c);
+});
+
+test('#2186 (review H1): npm takes null after yes and workspaces, and the word after --no-<name>, as a value; pnpm and yarn as before',()=>{
+ for(const c of ['npm --yes null publish','npm -y null publish','npm --workspaces null publish','npm --no-workspace x publish','npm --no-script-shell x publish',
+  'npm exec -y null terraform apply','npm --yes null exec terraform apply'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['pnpm --no-bail x publish','pnpm --yes null publish','yarn --no-default-rc x publish','npm --yes nul publish'])
   assert.equal(decide(c),null,c);
 });
