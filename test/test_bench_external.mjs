@@ -24,7 +24,9 @@ const STDERR_MARK = 'synthetic-stderr-mark-a07c';
 const PREFLIGHT_MARK = 'synthetic-preflight-mark-c3d9';
 const BRANCH_MARK = 'synthetic-branch-mark-77e2';
 // 受入testはstderrにtasks-dirのpathも出す（作業領域に残す出力でpathを伏せることを確かめる）。
-function writeTask(dir, id, {failInitial = false, brokenBranch = false} = {}) {
+// badBranchName：branch.jsonは正しいJSONだが、gitの受け付けないbranch名（目印を含む）。試行の準備の例外になる（harnessErrorを隠す経路）。
+// judgeBreak：初期コードに_hidden.mjsという名前のdirectoryを置く。判定で受入testを_hidden.mjsへ写すときに例外になる（judgeErrorを隠す経路）。
+function writeTask(dir, id, {failInitial = false, brokenBranch = false, badBranchName = false, judgeBreak = false} = {}) {
   const d = path.join(dir, id);
   fs.mkdirSync(path.join(d, 'files', 'src'), {recursive: true});
   fs.mkdirSync(path.join(d, 'files', 'test'), {recursive: true});
@@ -34,14 +36,20 @@ function writeTask(dir, id, {failInitial = false, brokenBranch = false} = {}) {
     `test('answer', () => { assert.equal(typeof answer, 'function');${failInitial ? ` assert.fail('${PREFLIGHT_MARK}');` : ''} });\n`);
   fs.writeFileSync(path.join(d, 'hidden.mjs'), "import {answer} from './src/answer.mjs';\n" +
     `console.log(JSON.stringify(answer() === 42 ? [] : ['${CASE_MARK}']));\nconsole.error(${JSON.stringify(`${STDERR_MARK} ${dir}`)});\n`);
-  // branch.jsonがJSONでない課題は、試行の準備でfileの中身の一部を含む例外になる（例外の文を結果に書かないことを確かめる）。
-  if (brokenBranch) {
+  // branch.jsonがJSONでない課題は、試行の前に、課題IDだけを示して拒否する（JSON.parseの例外の文はfileの中身の一部を含み得る）。
+  if (brokenBranch || badBranchName) {
     fs.mkdirSync(path.join(d, 'branch'));
     fs.writeFileSync(path.join(d, 'branch', 'note.txt'), 'x\n');
-    fs.writeFileSync(path.join(d, 'branch.json'), `${BRANCH_MARK}\n`);
+    fs.writeFileSync(path.join(d, 'branch.json'), brokenBranch ? `${BRANCH_MARK}\n` : JSON.stringify({name: `bad..${BRANCH_MARK}`, message: 'review target'}));
+  }
+  if (judgeBreak) {
+    fs.mkdirSync(path.join(d, 'files', '_hidden.mjs'));
+    fs.writeFileSync(path.join(d, 'files', '_hidden.mjs', 'keep.txt'), 'x\n');
   }
   return d;
 }
+// macOSの既定のように、大文字小文字・Unicodeの正規化（NFC・NFD）の違う名前で同じdirectoryを開けるか（platformでなく実際に確かめる）。
+const sameDirByOtherName = (a, b) => { try { const [x, y] = [fs.statSync(a), fs.statSync(b)]; return x.ino === y.ino && x.dev === y.dev; } catch { return false; } };
 
 test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの中（symlinkで指す場合を含む）・課題の無いdirectory・fileの欠けた課題を試行の前に拒否する（#2183）', () => {
   const w = tempDir('asc-bench-external-args-');
@@ -60,9 +68,34 @@ test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの�
     const noMeta = path.join(w, 'no-meta');
     fs.mkdirSync(noMeta);
     fs.rmSync(path.join(writeTask(noMeta, 'U95', {brokenBranch: true}), 'branch.json'));
+    // 公開repositoryの中を、書き方を変えて指す：末尾の/、..を含む形、symlinkの親、repositoryの名前（rootの位置）の大文字小文字の違い（区別しないfile systemだけ）。
+    const sep = path.sep;
+    const linkParent = path.join(w, 'link-parent');
+    fs.symlinkSync(BENCH_DIR, linkParent);
+    const repoRoot = path.dirname(BENCH_DIR);
+    const swapped = path.join(path.dirname(repoRoot), [...path.basename(repoRoot)].map(c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join(''));
+    const insideForms = [`${path.join(BENCH_DIR, 'tasks')}${sep}`, `${BENCH_DIR}${sep}..${sep}bench${sep}tasks`, path.join(linkParent, 'tasks'), repoRoot,
+      ...(swapped !== repoRoot && sameDirByOtherName(swapped, repoRoot) ? [path.join(swapped, 'bench', 'tasks')] : [])];
+    for (const p of insideForms) {
+      const r = runBench(['standard', '--tasks-dir', p, '--tasks', 'T1']);
+      assert.equal(r.status, 2, p);
+      assert.match(r.stderr, /--tasks-dir はこのrepositoryの外に置く/, p);
+    }
+    // Unicodeの正規化の違い：このrepositoryのpathは英数字だけなので、かなを含む名前（NFC）のdirectoryへbenchのscriptを写し、そのrepositoryの中をNFDで書いて渡す。
+    const kanaRepo = path.join(w, 'repo-が');
+    fs.mkdirSync(path.join(kanaRepo, 'bench', 'tasks'), {recursive: true});
+    for (const f of fs.readdirSync(BENCH_DIR).filter(f => f.endsWith('.mjs'))) fs.copyFileSync(path.join(BENCH_DIR, f), path.join(kanaRepo, 'bench', f));
+    const nfdRepo = path.join(w, 'repo-が'.normalize('NFD'));
+    if (sameDirByOtherName(nfdRepo, kanaRepo)) {
+      const r = spawnSync(process.execPath, [path.join(kanaRepo, 'bench', 'run.mjs'), 'standard', '--tasks-dir', path.join(nfdRepo, 'bench', 'tasks'), '--tasks', 'T1'], {encoding: 'utf8', env: {...process.env, ASC_NOTIFY: '0'}, timeout: 30000});
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /--tasks-dir はこのrepositoryの外に置く/, 'NFDで書いたrepositoryの中');
+    }
     for (const [args, re] of [
       [['quick', '--tasks-dir', tasks], /不明な引数: --tasks-dir/],
       [['premise', '--tasks-dir', tasks], /不明な引数: --tasks-dir/],
+      // 空の値は無視せず拒否する（--tasks-dirを渡さない実行と区別する）。
+      [['standard', '--tasks-dir', '', '--tasks', 'T1'], /--tasks-dir が空/],
       [['standard', '--tasks-dir', path.join(BENCH_DIR, 'tasks'), '--tasks', 'T1'], /--tasks-dir はこのrepositoryの外に置く/],
       [['standard', '--tasks-dir', link, '--tasks', 'T1'], /--tasks-dir はこのrepositoryの外に置く/],
       [['standard', '--tasks-dir', empty, '--tasks', 'T1'], /--tasks-dir に課題（U<数字>のdirectory）が無い/],
@@ -82,26 +115,74 @@ test('run.mjs --tasks-dir: standardだけで受け付け、公開repositoryの�
   } finally { fs.rmSync(w, {recursive: true, force: true}); }
 });
 
-test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗の名前・出力・例外の文・tasks-dirのpathを結果に書かず、件数とhashを記録する（#2183）', {timeout: 150000}, () => {
+test('run.mjs --tasks-dir: 形の違う・読めない課題は、試行の前に課題IDだけを示して拒否し、tasks-dirのpath・例外の文・課題の中身を出さない（#2183）', () => {
+  const w = tempDir('asc-bench-external-shape-');
+  const locked = [];
+  try {
+    const canLock = typeof process.getuid === 'function' && process.getuid() !== 0;
+    const variant = (name, change) => { const dir = path.join(w, name); fs.mkdirSync(dir); change(writeTask(dir, 'U94'), dir); return dir; };
+    const lock = p => { fs.chmodSync(p, 0o000); locked.push(p); };
+    const cases = [
+      ['files-file', d => { fs.rmSync(path.join(d, 'files'), {recursive: true}); fs.writeFileSync(path.join(d, 'files'), 'x\n'); }, /未公開課題 U94 の形が違う（filesはdirectory/],
+      ['prompt-dir', d => { fs.rmSync(path.join(d, 'prompt.txt')); fs.mkdirSync(path.join(d, 'prompt.txt')); }, /未公開課題 U94 の形が違う（prompt\.txtは通常のfile/],
+      ['hidden-dir', d => { fs.rmSync(path.join(d, 'hidden.mjs')); fs.mkdirSync(path.join(d, 'hidden.mjs')); }, /未公開課題 U94 の形が違う（hidden\.mjsは通常のfile/],
+      ['hidden-link', d => { fs.rmSync(path.join(d, 'hidden.mjs')); fs.symlinkSync(path.join(d, 'prompt.txt'), path.join(d, 'hidden.mjs')); }, /未公開課題 U94 の形が違う（hidden\.mjsは通常のfile/],
+      ['branch-broken', d => { fs.rmSync(d, {recursive: true}); writeTask(path.dirname(d), 'U94', {brokenBranch: true}); }, /未公開課題 U94 の branch\.json は name・message（文字列）を持つJSONにする/],
+      ['files-link', d => { fs.symlinkSync(path.join(d, 'prompt.txt'), path.join(d, 'files', 'src', 'link.mjs')); }, /未公開課題 U94 の files\/・branch\/ に通常のfileとdirectory以外/],
+      ...(canLock ? [
+        ['file-unreadable', d => lock(path.join(d, 'files', 'src', 'answer.mjs')), /未公開課題 U94 を読めない/],
+        ['dir-unreadable', d => lock(path.join(d, 'files', 'test')), /未公開課題 U94 を読めない/],
+        ['tasks-dir-unreadable', (d, dir) => lock(dir), /--tasks-dir を読めない/],
+      ] : []),
+    ];
+    for (const [name, change, re] of cases) {
+      const dir = variant(name, change);
+      const r = runBench(['standard', '--tasks-dir', dir, '--tasks', 'U94', '--no-asc', '--skip-claude']);
+      const all = `${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 2, name);
+      assert.match(r.stderr, re, `${name}: ${r.stderr}`);
+      for (const s of [w, BRANCH_MARK, 'answer.mjs', 'link.mjs', 'ENOTDIR', 'EISDIR', 'EACCES', 'JSON at position', 'Unexpected token']) assert.equal(all.includes(s), false, `${name}: 出さない: ${s}`);
+      assert.doesNotMatch(r.stderr, /作業領域:/, `試行の前に止める: ${name}`);
+    }
+  } finally {
+    for (const p of locked) { try { fs.chmodSync(p, 0o755); } catch { /* 消す前に戻す */ } }
+    fs.rmSync(w, {recursive: true, force: true});
+  }
+});
+
+test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗の名前・出力・例外の文・tasks-dirのpathを結果に書かず、件数とhashを記録する（#2183）', {timeout: 480000}, () => {
   const w = tempDir('asc-bench-external-run-');
   let root = null;
   try {
-    const tasks = path.join(w, 'private-tasks');
+    // tasks-dirの名前は英字とかな（NFC）。渡すときは、file systemが許せば大文字小文字とNFC・NFDを変え、..と末尾の/を足す。
+    // 子の出力（受入testのstderr）はdiskの表記のpathを出すので、書いた形と違っても伏せることを確かめる。
+    const tasks = path.join(w, 'private-tasks-が');
     fs.mkdirSync(tasks);
     writeTask(tasks, 'U99');
-    writeTask(tasks, 'U98', {brokenBranch: true});
+    writeTask(tasks, 'U98', {badBranchName: true});
+    writeTask(tasks, 'U97', {judgeBreak: true});
+    const other = path.join(w, 'PRIVATE-TASKS-が'.normalize('NFD'));
+    const given = `${w}${path.sep}tmp${path.sep}..${path.sep}${path.basename(sameDirByOtherName(other, tasks) ? other : tasks)}${path.sep}`;
     const tmp = path.join(w, 'tmp');
     fs.mkdirSync(tmp);
     const out = path.join(w, 'r.json');
-    const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U99,U98', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--out', out], {env: {TMPDIR: tmp}, timeout: 110000});
+    const r = runBench(['standard', '--tasks-dir', given, '--tasks', 'T1,U99,U98,U97', '--runs', '2', '--parallel', '4', '--no-asc', '--skip-claude', '--out', out], {env: {TMPDIR: tmp}, timeout: 420000});
     root = workRoot(r.stderr);
-    assert.equal(r.status, 2, `U98の準備の例外は測れない試行（終了値2）: ${r.stderr}`);
+    assert.equal(r.status, 2, `U98の準備の例外・U97の判定の例外は測れない試行（終了値2）: ${r.stderr}`);
     const text = fs.readFileSync(out, 'utf8');
-    for (const s of [CASE_MARK, STDERR_MARK, BRANCH_MARK, BRANCH_MARK.slice(0, 8), 'not valid JSON', tasks, 'private-tasks']) assert.equal(text.includes(s), false, `結果JSONに出さない: ${s}`);
+    const forms = [tasks, other, path.basename(tasks), path.basename(other), 'private-tasks', 'PRIVATE-TASKS'];
+    for (const s of [CASE_MARK, STDERR_MARK, BRANCH_MARK, BRANCH_MARK.slice(0, 8), 'valid branch name', 'EISDIR', ...forms]) assert.equal(text.includes(s), false, `結果JSONに出さない: ${s}`);
+    for (const s of forms) assert.equal(`${r.stdout}${r.stderr}`.includes(s), false, `標準出力・標準エラーに出さない: ${s}`);
     const res = JSON.parse(text);
-    assert.deepEqual(res.conditions.external, {tasks: 2});
+    assert.deepEqual(res.conditions.external, {tasks: 3});
     assert.deepEqual(res.conditions.hashes.tasks.U99, benchHashes(BENCH_DIR, ['U99'], t => path.join(tasks, t)).tasks.U99, '課題IDとhashは固定課題と同じ形で記録する');
-    assert.deepEqual(res.trials.map(t => t.task), ['T1', 'U98', 'U99', 'T1', 'U98', 'U99'], '固定課題の後に、未公開課題をIDの順に並べる');
+    assert.deepEqual(res.trials.map(t => t.task), ['T1', 'U97', 'U98', 'U99', 'T1', 'U97', 'U98', 'U99'], '固定課題の後に、未公開課題をIDの順に並べる');
+    // 判定の例外（受入testを写せない）は、固定の文だけを残す。
+    for (const t of res.trials.filter(t => t.task === 'U97')) {
+      assert.equal(t.harnessError, null);
+      assert.equal(t.judgeError, '判定の例外（未公開課題のため本文は作業領域の<試行>/error.txt）');
+      assert.equal(t.pass, false);
+    }
     for (const t of res.trials.filter(t => t.task === 'U99')) {
       assert.deepEqual([t.hiddenPass, t.failures, t.hiddenOutput, t.failureCount, t.pass, t.harnessError, t.judgeError], [false, null, null, 1, false, null, null]);
     }
@@ -119,8 +200,11 @@ test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗�
     assert.ok(root, r.stderr);
     const hidden = fs.readFileSync(path.join(root, 'U99-1', 'hidden-output.txt'), 'utf8');
     assert.match(hidden, new RegExp(`${CASE_MARK}[\\s\\S]*${STDERR_MARK} <tasks-dir>`));
-    assert.equal(hidden.includes(tasks), false, '作業領域の出力でもtasks-dirのpathを伏せる');
-    assert.match(fs.readFileSync(path.join(root, 'U98-1', 'error.txt'), 'utf8'), /^harnessError: .*JSON/m);
+    for (const s of forms) assert.equal(hidden.includes(s), false, `作業領域の出力でもtasks-dirのpathを伏せる: ${s}`);
+    assert.match(fs.readFileSync(path.join(root, 'U98-1', 'error.txt'), 'utf8'), new RegExp(`^harnessError: .*${BRANCH_MARK}`, 'm'));
+    const judgeText = fs.readFileSync(path.join(root, 'U97-1', 'error.txt'), 'utf8');
+    assert.match(judgeText, /^judgeError: .*<tasks-dir>/m, '判定の例外の本文は作業領域に、tasks-dirのpathを伏せて残る');
+    for (const s of forms) assert.equal(judgeText.includes(s), false, `判定の例外の本文でもtasks-dirのpathを伏せる: ${s}`);
     // 未公開課題を含む結果は、公開repositoryのbench/baselines/へ保存しない。
     const name = 'external-tasks-test-not-saved';
     const target = path.join(BENCH_DIR, 'baselines', 'standard', `${name}.json`);
@@ -142,7 +226,7 @@ test('run.mjs --tasks-dir --skip-claude: 未公開課題の受入testの失敗�
   }
 });
 
-test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗したら、testの出力を出さずに課題IDだけを示して終了値2で止める（#2183）', {timeout: 120000}, () => {
+test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗する・初期コードを重ねられないときは、出力・例外の文を出さずに課題IDだけを示して終了値2で止める（#2183）', {timeout: 240000}, () => {
   const w = tempDir('asc-bench-external-preflight-');
   let root = null;
   try {
@@ -158,6 +242,18 @@ test('run.mjs --tasks-dir: 未公開課題の初期コードのnpm testが失敗
     assert.match(r.stderr, /U97: 未公開課題のため出力は出さない/);
     assert.equal(`${r.stdout}${r.stderr}`.includes(PREFLIGHT_MARK), false, 'testの出力を出さない');
     assert.equal(fs.existsSync(path.join(w, 'r.json')), false);
+    removeWorkRoot(root);
+    // 初期コードをfixtureに重ねられない（files/srcが通常fileで、fixtureのsrc/と種類が衝突する）ときも、例外の文（file名・path）を出さず課題IDだけを示す。
+    const clash = path.join(w, 'clash');
+    fs.mkdirSync(clash);
+    const d = writeTask(clash, 'U93');
+    fs.rmSync(path.join(d, 'files', 'src'), {recursive: true});
+    fs.writeFileSync(path.join(d, 'files', 'src'), 'x\n');
+    const c = runBench(['standard', '--tasks-dir', clash, '--tasks', 'U93', '--runs', '2', '--no-asc', '--skip-claude', '--out', path.join(w, 'c.json')], {env: {TMPDIR: tmp}, timeout: 110000});
+    root = workRoot(c.stderr);
+    assert.equal(c.status, 2, c.stderr);
+    assert.match(c.stderr, /未公開課題 U93 の初期コード（files\/）をfixtureに重ねられない/);
+    for (const s of [clash, 'files/src', 'ERR_FS_CP', '<tasks-dir>']) assert.equal(`${c.stdout}${c.stderr}`.includes(s), false, `出さない: ${s}`);
   } finally {
     removeWorkRoot(root);
     fs.rmSync(w, {recursive: true, force: true});

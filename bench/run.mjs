@@ -69,7 +69,8 @@ function parseArgs(argv) {
     else throw new Error(`不明な引数: ${a}`);
   }
   if (mode !== 'quick' && mode !== 'standard' && mode !== 'premise') throw new Error(USAGE);
-  if (o.tasksDir) for (const [id, dir] of loadExternalTasks(o.tasksDir)) external.set(id, dir);
+  // 空の値（--tasks-dir ""）も渡したものとして扱い、拒否する（黙って無視しない）。
+  if (o.tasksDir !== undefined) for (const [id, dir] of loadExternalTasks(o.tasksDir)) external.set(id, dir);
   if (mode === 'quick') o.tasks = QUICK_TASKS;
   else {
     const all = mode === 'premise' ? PREMISE_TASKS : [...STANDARD_TASKS, ...external.keys()];
@@ -79,7 +80,7 @@ function parseArgs(argv) {
     o.tasks = all.filter(t => o.tasks.includes(t));
     if (o.seed !== null && !o.tasks.some(isDerived)) throw new Error(`--seed は派生課題（${Object.keys(DERIVED_TASKS).join(',')}）を--tasksに含めるときだけ指定できる`);
     // 未公開課題を選ばない実行に--tasks-dirの印（conditions.external）を付けない（固定課題だけの結果の形と保存を変えない）。
-    if (o.tasksDir && !o.tasks.some(isExternal)) throw new Error('--tasks-dir は未公開課題（U<数字>）を--tasksに含めるときだけ指定できる');
+    if (o.tasksDir !== undefined && !o.tasks.some(isExternal)) throw new Error('--tasks-dir は未公開課題（U<数字>）を--tasksに含めるときだけ指定できる');
     o.runs ??= DEFAULT_RUNS;
     if (!Number.isInteger(o.runs) || o.runs < MIN_RUNS || o.runs > MAX_RUNS) throw new Error(`--runs は${MIN_RUNS}〜${MAX_RUNS}`);
   }
@@ -112,21 +113,75 @@ const EXTERNAL_ID = /^U\d{2,3}$/;
 const isExternal = task => external.has(task);
 // 課題のdirectory。未公開課題は--tasks-dirの中、それ以外はbench/tasks/。
 const taskDir = task => external.get(task) ?? path.join(BENCH, 'tasks', task);
-const insideDir = (root, p) => { const rel = path.relative(root, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+// --tasks-dirのpathの伏せ字。書いた形（path.resolve）・JSの実path（書いた大文字小文字・Unicodeの正規化のまま）・OSの実path（diskの表記）の3つ。
+// macOSでは大文字小文字やNFC・NFDの違う形でも同じdirectoryを指し、子の出力はdiskの表記を出すため、すべてを伏せる。
+// 読む前に登録し、結果・作業領域の出力と、一番外のcatchのstderrにかける（--tasks-dirが無ければ空で、出力を変えない）。
+const externalMasks = [];
+const tryRealpath = (fn, p) => { try { return fn(p); } catch { return null; } };
+// dirがrootそのものかその中か。文字列ではなく、dirの実pathの祖先をたどり、各祖先のdevice・inodeをrootと比べる
+// （大文字小文字・Unicodeの正規化・末尾の/・..・symlinkの親による書き方の違いに左右されない）。
+function insideByIdentity(root, dir) {
+  const r = fs.statSync(root, {bigint: true});
+  for (let d = dir; ; d = path.dirname(d)) {
+    const s = fs.statSync(d, {bigint: true});
+    if (s.dev === r.dev && s.ino === r.ino) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
 
-// --tasks-dirを読む。このrepository（公開）の中は、symlinkで指す場合も含めて実pathで拒否する（未公開課題をrepositoryに置かせない）。
-// 課題はprompt.txt・hidden.mjs・files/を揃える（固定課題と同じ形。branch/を持つならbranch.jsonも）。1つでも欠けた課題があれば、または課題が無ければ拒否する。
+// 課題のdirectoryの中の名前の種類（lstat。symlinkはfileとして扱わない）。無ければnull、読めなければ'unreadable'。
+function entryKind(p) {
+  try { const s = fs.lstatSync(p); return s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other'; } catch (e) { return e.code === 'ENOENT' ? null : 'unreadable'; }
+}
+// files/・branch/の中に、通常のfileとdirectory以外（symlink・FIFO等）があるか。cpSyncとhashの扱いが分かれるため拒否する。読めなければ例外。
+const hasOddEntry = root => fs.readdirSync(root, {withFileTypes: true}).some(e => (e.isDirectory() ? hasOddEntry(path.join(root, e.name)) : !e.isFile()));
+
+// 未公開課題1件の形と読めることを、試行の前に確かめる。問題は課題IDと決まった名前（prompt.txt等）だけで示し、
+// 例外の文（課題のfileのpath・名前・中身を含み得る）は出さない。問題が無ければnull。
+function externalTaskProblem(id, d) {
+  const hasBranch = entryKind(path.join(d, 'branch')) !== null;
+  // branch/（レビュー対象のbranch）を持つ課題は、固定課題（R1）と同じくbranch.jsonも要る。
+  const want = [['prompt.txt', 'file'], ['hidden.mjs', 'file'], ['files', 'dir'], ...(hasBranch ? [['branch', 'dir'], ['branch.json', 'file']] : [])];
+  const kinds = new Map(want.map(([n]) => [n, entryKind(path.join(d, n))]));
+  const lacks = want.filter(([n]) => kinds.get(n) === null).map(([n]) => n);
+  if (lacks.length) return `未公開課題 ${id} に ${lacks.join('・')} が無い`;
+  const wrong = want.filter(([n, k]) => kinds.get(n) !== k).map(([n, k]) => `${n}は${k === 'file' ? '通常のfile' : 'directory'}`);
+  if (wrong.length) return `未公開課題 ${id} の形が違う（${wrong.join('・')}にする。symlinkは使わない）か、読めない`;
+  try {
+    if (['files', ...(hasBranch ? ['branch'] : [])].some(n => hasOddEntry(path.join(d, n)))) return `未公開課題 ${id} の files/・branch/ に通常のfileとdirectory以外（symlink等）がある`;
+    // 試行で読むfileをすべて読む（hashの計算は条件の記録と同じ）。
+    benchHashes(BENCH, [id], () => d);
+  } catch { return `未公開課題 ${id} を読めない（prompt.txt・hidden.mjs・files/・branch/・branch.jsonの中をすべて読めるようにする）`; }
+  if (hasBranch) {
+    let meta = null;
+    try { meta = JSON.parse(fs.readFileSync(path.join(d, 'branch.json'), 'utf8')); } catch { /* 下で拒否する */ }
+    if (typeof meta?.name !== 'string' || typeof meta?.message !== 'string') return `未公開課題 ${id} の branch.json は name・message（文字列）を持つJSONにする`;
+  }
+  return null;
+}
+
+// --tasks-dirを読む。このrepository（公開）の中は、symlinkで指す場合や書き方の違う場合も含めて拒否する（未公開課題をrepositoryに置かせない）。
+// 課題はprompt.txt・hidden.mjs・files/を揃える（固定課題と同じ形。branch/を持つならbranch.jsonも）。1つでも形の違う・読めない課題があれば、または課題が無ければ拒否する。
+// 拒否の文は課題IDと決まった名前だけで、--tasks-dirのpathや課題の中身を出さない。
 function loadExternalTasks(given) {
-  let dir;
-  try { dir = fs.realpathSync(path.resolve(given)); } catch { throw new Error('--tasks-dir を読めない'); }
-  if (!fs.statSync(dir).isDirectory()) throw new Error('--tasks-dir はdirectoryを渡す');
-  if (insideDir(fs.realpathSync(path.resolve(BENCH, '..')), dir)) throw new Error('--tasks-dir はこのrepositoryの外に置く（未公開課題を公開repositoryに置かない）');
+  if (given === '') throw new Error('--tasks-dir が空（未公開課題のdirectoryを渡す）');
+  const typed = path.resolve(given);
+  const dir = tryRealpath(fs.realpathSync.native, typed);
+  for (const p of [typed, tryRealpath(fs.realpathSync, typed), dir]) if (p && !externalMasks.some(([f]) => f === p)) externalMasks.push([p, '<tasks-dir>']);
+  if (!dir) throw new Error('--tasks-dir を読めない');
+  let isDir, inside, entries;
+  try { isDir = fs.statSync(dir).isDirectory(); } catch { throw new Error('--tasks-dir を読めない'); }
+  if (!isDir) throw new Error('--tasks-dir はdirectoryを渡す');
+  try {
+    inside = insideByIdentity(fs.realpathSync.native(path.resolve(BENCH, '..')), dir);
+    entries = fs.readdirSync(dir, {withFileTypes: true});
+  } catch { throw new Error('--tasks-dir を読めない'); }
+  if (inside) throw new Error('--tasks-dir はこのrepositoryの外に置く（未公開課題を公開repositoryに置かない）');
   const out = new Map();
-  for (const e of fs.readdirSync(dir, {withFileTypes: true}).filter(e => e.isDirectory() && EXTERNAL_ID.test(e.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const e of entries.filter(e => e.isDirectory() && EXTERNAL_ID.test(e.name)).sort((a, b) => a.name.localeCompare(b.name))) {
     const d = path.join(dir, e.name);
-    // branch/（レビュー対象のbranch）を持つ課題は、固定課題（R1）と同じくbranch.jsonも要る。
-    const lacks = ['prompt.txt', 'hidden.mjs', 'files', ...(fs.existsSync(path.join(d, 'branch')) ? ['branch.json'] : [])].filter(f => !fs.existsSync(path.join(d, f)));
-    if (lacks.length) throw new Error(`未公開課題 ${e.name} に ${lacks.join('・')} が無い`);
+    const problem = externalTaskProblem(e.name, d);
+    if (problem) throw new Error(problem);
     out.set(e.name, d);
   }
   if (!out.size) throw new Error('--tasks-dir に課題（U<数字>のdirectory）が無い');
@@ -254,7 +309,11 @@ function checkInitialTests(root, template, tasks) {
   const failed = [];
   for (const task of tasks) {
     const dir = track(path.join(root, 'preflight', task));
-    copyInitial(template, task, dir);
+    // 未公開課題の初期コードを重ねられない（files/の名前がfixtureと種類で衝突する等）ときは、例外の文（課題のfile名を含む）を出さず、課題IDだけを示して止める。
+    try { copyInitial(template, task, dir); } catch (e) {
+      if (!isExternal(task)) throw e;
+      throw new Error(`未公開課題 ${task} の初期コード（files/）をfixtureに重ねられない（fixtureと同じ名前でfileとdirectoryの種類が違う等）`);
+    }
     const t = run('npm', ['test'], {cwd: dir, timeout: 120000, env: TEST_ENV});
     // 未公開課題は、testの出力（課題の中身を含み得る）を出さず、課題IDだけを示す。
     if (t.code !== 0) failed.push(isExternal(task) ? `${task}: 未公開課題のため出力は出さない（--tasks-dirの課題で、fixtureに重ねた初期コードのnpm testを確かめる）` : `${task}: ${`${t.out}\n${t.err}`.trim().split('\n').slice(-5).join(' / ').slice(0, 300)}`);
@@ -535,7 +594,7 @@ async function main() {
   try { masks.push([fs.realpathSync(os.homedir()), '<home>']); } catch { /* 無ければ不要 */ }
   if (state.userTmp) masks.push([state.userTmp, '<usertmp>'], [userTmp.replace(/\/$/, ''), '<usertmp>']);
   // --tasks-dirの場所（cloneの置き場所・repositoryの名前が分かり得る）を伏せる。
-  if (o.tasksDir) masks.push([fs.realpathSync(path.resolve(o.tasksDir)), '<tasks-dir>'], [path.resolve(o.tasksDir), '<tasks-dir>']);
+  masks.push(...externalMasks);
   masks.push(...secretMasks(process.env));
   const started = Date.now();
   process.stderr.write(`作業領域: ${root}\n`);
@@ -586,4 +645,5 @@ async function main() {
   process.exitCode = unmeasurable ? 2 : rows.every(r => r.pass) ? 0 : 1;
 }
 
-main().catch(e => { console.error(String(e?.message ?? e)); process.exitCode = 2; });
+// 試行の前の検査の後に課題のfileが変わった等で例外になっても、--tasks-dirのpathを伏せて出す。
+main().catch(e => { console.error(maskText(String(e?.message ?? e), externalMasks)); process.exitCode = 2; });
