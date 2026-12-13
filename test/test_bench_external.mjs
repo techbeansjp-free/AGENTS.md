@@ -315,6 +315,45 @@ test('run.mjs --tasks-dir --skip-claude: 課題の各所（branch名・commit me
   }
 });
 
+test('run.mjs --tasks-dir: 試行が指示から付けた名前で一時領域に作ったfileの名前を、並列の固定課題の試行の記録を含めて結果・警告に出さず、作業領域に残す（#2183 外部レビュー）', {timeout: 240000}, () => {
+  const w = tempDir('asc-bench-external-tmpname-');
+  let root = null;
+  try {
+    const tasks = path.join(w, 'tasks'), fakeBin = path.join(w, 'fakebin'), tmp = path.join(w, 'tmp'), out = path.join(w, 'r.json');
+    for (const x of [tasks, fakeBin, tmp]) fs.mkdirSync(x);
+    writeMarkedTask(tasks, 'U91', 'first');
+    // 偽のclaude：未公開課題の指示（目印を含む）を受けたら、指示から取った名前のfileを一時領域へすぐ作る。
+    // 固定課題（T1）の試行は少し待って終わる（並列で動くU91の作った名前が、T1の試行の監視の窓にも入る）。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv[2] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+const prompt = process.argv[process.argv.indexOf('-p') + 1] ?? '';
+const m = /(${MARK}-[a-z]+)/.exec(prompt);
+if (m) fs.writeFileSync(path.join(${JSON.stringify(fs.realpathSync(tmp))}, 'asc77-' + m[1]), 'x');
+else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
+console.log('done');
+`, {mode: 0o755});
+    const r = runBench(['standard', '--tasks-dir', tasks, '--tasks', 'T1,U91', '--runs', '2', '--parallel', '2', '--no-asc', '--out', out],
+      {env: {PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp}, timeout: 200000});
+    root = workRoot(r.stderr);
+    assert.equal(r.status, 1, `受入test不合格（測れた試行）: ${r.stderr}`);
+    assert.ok(fs.existsSync(path.join(tmp, `asc77-${MARK}-prompt`)), '偽のclaudeが指示から取った名前のfileを作った');
+    const all = `${fs.readFileSync(out, 'utf8')}\n${r.stdout}\n${r.stderr}`;
+    assert.equal(all.includes(MARK), false, `指示から付けた名前を出さない: ${all.split('\n').filter(l => l.includes(MARK)).slice(0, 3).join(' / ')}`);
+    const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+    const hidden = '<未公開課題のため名前は作業領域の<試行>/tmp-created.txt>';
+    for (const id of ['U91-1', 'T1-1']) {
+      const t = res.trials.find(x => `${x.task}-${x.run}` === id);
+      assert.ok(t.tmpCreated.length > 0 && t.tmpCreated.every(x => x === hidden), `${id}: 件数だけを残す: ${JSON.stringify(t.tmpCreated)}`);
+      assert.match(fs.readFileSync(path.join(root, id, 'tmp-created.txt'), 'utf8'), new RegExp(`asc77-${MARK}-prompt`), `${id}: 名前は作業領域に残す`);
+    }
+    assert.ok(res.tmpWarnings.some(x => x.includes(hidden)), res.tmpWarnings.join('\n'));
+  } finally {
+    removeWorkRoot(root);
+    fs.rmSync(w, {recursive: true, force: true});
+  }
+});
+
 test('compareStandardConditions: どちらかの結果に課題のbranch・branchMetaのhashがあれば比べ、両方に無い課題は従来どおり（#2183 外部レビュー）', () => {
   const cond = taskHashes => ({benchmark: 'standard', runs: 3, model: 'sonnet', modelsObserved: ['m'], claudeVersion: '1', permissionMode: 'bypassPermissions', settingSources: 'project',
     budgetUsdPerTrial: 1, timeoutSec: 600, parallel: 4, os: {platform: 'darwin', arch: 'arm64'}, node: 'v24.0.0', skipClaude: false, isolatedConfig: false,

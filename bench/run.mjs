@@ -459,8 +459,9 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
     keepTranscripts(r, root, id, configDir, o, masks);
     // 試行が一時領域の直下に作った新しい名前と更新した名前（名前だけ。消さない。並列の試行・他のsessionの作成も含み得る）。例外の終了経路でも記録する。
     r.tmpCreated = newTmpEntries(tmpBefore, snapshotTmp(state.tmpRoots), (n, root) => n.startsWith('asc-bench-') || (isUserTmp(root) && !userTempKeep(n)));
-    // 未公開課題の試行では、名前（指示から試行が付けた名前になり得る）を結果・警告に出さず、件数だけを残す。名前は作業領域の<試行>/tmp-created.txtへ伏せて書く。
-    if (isExternal(task) && r.tmpCreated.length) {
+    // 未公開課題を読んだ実行では、名前（指示から試行が付けた名前になり得る）を結果・警告に出さず、件数だけを残す。名前は作業領域の<試行>/tmp-created.txtへ伏せて書く。
+    // 一時領域は並列の試行と共有なので、固定課題の試行の記録にも未公開課題の試行の作った名前が入り得る。そのため課題ごとでなく実行全体で伏せる。
+    if (external.size && r.tmpCreated.length) {
       try { fs.writeFileSync(path.join(root, id, 'tmp-created.txt'), maskText(`${r.tmpCreated.join('\n')}\n`, masks)); } catch { /* 書けなくても結果には名前を出さない */ }
       r.tmpCreated = r.tmpCreated.map(() => '<未公開課題のため名前は作業領域の<試行>/tmp-created.txt>');
     }
