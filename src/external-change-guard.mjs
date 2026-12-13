@@ -51,28 +51,32 @@ function positionals(ws,valueOption){
 // #2253: the indexes where the first positional (a subcommand, or the command npm exec runs) may be, for a tool whose
 // value-taking options are not listed. A word right after an option without '=' may be its value or the positional, so
 // both readings are kept: the word is a candidate and the search goes on. The first word that cannot be a value ends it.
-const bareOption=v=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--'&&!v.includes('=');
-function leadingPositionals(ws){
+// flag: the options known to take no value (pnpm -r run publish runs a script, not npm publish).
+const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--'&&!v.includes('=')&&!flag?.test(v);
+function leadingPositionals(ws,flag){
  const out=[];
  for(let i=0;i<ws.length;i++){
   if(ws[i]==='--'){if(i+1<ws.length)out.push(i+1);break;}
   if(ws[i].length>1&&ws[i].startsWith('-'))continue;
   out.push(i);
-  if(!bareOption(ws[i-1]))break;
+  if(!bareOption(ws[i-1],flag))break;
  }
  return out;
 }
+// Options of npm, pnpm, yarn and bun (and of their exec) that take no value. npm -w takes one, so -w is not here.
+const RUNNER_FLAG=/^(?:-[rsgqyDSEOP]|--(?:recursive|silent|global|quiet|yes|if-present|ignore-scripts|dry-run|force|offline|prefer-offline|stream|parallel|json|workspaces|include-workspace-root|workspace-root)|--no-[\w-]+)$/;
 // The two leading positionals (a subcommand and its own subcommand) of each reading: [[a1, a2], …].
-const leadingPairs=ws=>leadingPositionals(ws).flatMap(i=>{const r=ws.slice(i+1),js=leadingPositionals(r);return js.length?js.map(j=>[ws[i],r[j]]):[[ws[i],'']];});
+const leadingPairs=(ws,flag)=>leadingPositionals(ws,flag).flatMap(i=>{const r=ws.slice(i+1),js=leadingPositionals(r,flag);return js.length?js.map(j=>[ws[i],r[j]]):[[ws[i],'']];});
 const RUNNER=['npm','pnpm','yarn','bun'];
 // The words after exec/dlx/x of npm, pnpm, yarn and bun in each reading of the subcommand ([] when it is none of them).
-const execArgs=(n,rest)=>RUNNER.includes(n)?leadingPositionals(rest).filter(i=>['exec','dlx','x'].includes(rest[i])).map(i=>rest.slice(i+1)):[];
+const execArgs=(n,rest)=>RUNNER.includes(n)?leadingPositionals(rest,RUNNER_FLAG).filter(i=>['exec','dlx','x'].includes(rest[i])).map(i=>rest.slice(i+1)):[];
 // The command words that npm exec and the like may run: from each candidate start (leading -- skipped). The -- that ends
 // the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it.
 function execCommands(args){
- return leadingPositionals(args).map(j=>{while(args[j]==='--')j++;return commandWords(args.slice(j));}).filter(cw=>cw.length);
+ return leadingPositionals(args,RUNNER_FLAG).map(j=>{while(args[j]==='--')j++;return commandWords(args.slice(j));}).filter(cw=>cw.length);
 }
-/** #2253: the shell code of npm exec -c/--call (also through an outer npm exec and the like). cw: the command words. */
+/** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
+ * they start (also through an outer npm exec and the like). cw: the command words. */
 export function execCalls(cw,depth=0){
  if(!cw.length||depth>=INNER_DEPTH)return [];
  return execArgs(base(cw[0]),cw.slice(1)).flatMap(args=>{
@@ -81,7 +85,13 @@ export function execCalls(cw,depth=0){
    if((opts[i]==='-c'||opts[i]==='--call')&&opts[i+1]!==undefined)code.push(opts[++i]);
    else if(/^--call=/.test(opts[i]))code.push(opts[i].slice(7));
   }
-  return [...code,...execCommands(args).flatMap(c=>execCalls(c,depth+1))];
+  for(const c of execCommands(args)){
+   const n=base(c[0]);
+   if(SHELL.test(n))code.push(...shellCode(c));
+   if(n==='eval')code.push(c.slice(1).join(' '));
+   code.push(...execCalls(c,depth+1));
+  }
+  return code;
  });
 }
 // Only a known enabled mode before -- exempts a change. A conflicting flag makes it uncertain.
@@ -200,7 +210,7 @@ export function externalOperation(cw){
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
  // #2253: an outer option may take the next word (npm --tag next publish, docker --config /x push, gh -R o/r release
  // create), so the verb is read in each reading of the leading options; one listed verb asks.
- const pairs=leadingPairs(rest);
+ const pairs=leadingPairs(rest,RUNNER.includes(n)?RUNNER_FLAG:undefined);
  if(RUNNER.includes(n)){
   if(dryRun(rest))return null;
   for(const [v1,v2] of pairs){const v=n==='yarn'&&v1==='npm'?v2:v1;if(/^(?:publish|unpublish|deprecate)$/.test(v))return `${n} ${v}`;}

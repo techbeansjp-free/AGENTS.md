@@ -190,7 +190,7 @@ test('#2253: read the command of npm exec and pnpm dlx, and the verb, after opti
   'npm exec wrangler deploy -- --env production','npm exec aws s3 rm s3://prod/k -- --recursive','pnpm dlx wrangler deploy -- --env prod',
   // the shell code of -c and --call
   "npm exec -c 'aws s3 rm s3://prod/k'","npm exec --call 'terraform apply'","npm exec --call='terraform apply'",
-  "npm exec -- npm exec -c 'terraform apply'",
+  "npm exec -- npm exec -c 'terraform apply'","npm exec -- sh -c 'terraform apply'","pnpm dlx --package p bash -c 'kubectl delete ns x'",
   // publish after outer options and their values
   'pnpm --filter @o/pkg publish','npm --tag next publish','npm --registry https://registry.npmjs.org publish',
   // a value-taking global option before the verb (addendum 1)
@@ -203,6 +203,8 @@ test('#2253: read the command of npm exec and pnpm dlx, and the verb, after opti
  for(const c of ['npm exec --registry http://localhost:4873 -- eslint .','pnpm dlx create-vite app','npm --registry http://localhost:4873 install',
   'npm exec --registry http://localhost:4873 -- terraform plan','npm exec -p @aws/cli -- aws s3 ls s3://prod','npm exec -c eslint',
   'npm run publish','npm install publish','npm --tag next publish --dry-run','pnpm --filter @o/pkg run build',
+  // an option known to take no value does not take the next word
+  'pnpm -r run publish','npm --silent run publish','npm exec --yes echo terraform apply',"npm exec -- sh -c 'terraform plan'",
   'docker --config /x pull i','docker --log-level debug build -t push .','gh -R o/r release view v1','gh --repo o/r release list'])
   assert.equal(decide(c),null,c);
 });
