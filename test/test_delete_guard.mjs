@@ -119,25 +119,40 @@ test('#2277: partial globs at the repository root can select .git or its content
  for(const c of ['rm -rf .gi?','rm -rf .g*','rm -rf *git','rm -rf ".g"*','find .g?t -delete',
   'rm -rf .G*','rm -rf .g[[:alpha:]]t',
   'rm -rf .gi*/*','rm -rf **/.gi?','cd src && rm -rf ../.g*'])assert.equal(decide(c)?.decision,'deny',c);
- for(const c of ['rm -rf .g*/objects','rm -rf .[g]it/index','rm -rf .g[x]*/objects','find .gi?/objects -delete'])
+ for(const c of ['rm -rf .g*/objects','rm -rf .[g]it/index','find .gi?/objects -delete'])
   assert.equal(decide(c)?.decision,'ask',c);
  for(const c of ['rm -rf ./build','rm -rf ./build*','rm -rf .gitignore*','rm -rf packages/*/node_modules',
   'rm -rf packages/.gi?','rm -rf .gi??','rm -rf .g*log'])assert.equal(decide(c),null,c);
 });
 
-test('#2277: an unescaped [ keeps every candidate with the literal prefix of the glob',()=>{
- // .[[:digit:]it のような括弧式も読み解かず安全側に倒す。
- for(const pattern of ['.[g]it','.[[:g]it','.[[:digit:]it','.g[','.[h]it','.g*other[','.g?other[',
+test('#2277: the span from the first [ to the last ] matches any string, with * and ? matched exactly on either side',()=>{
+ // 括弧式は読み解かず、最初の [ から最後の ] までを空文字列も含む任意の文字列とみなす。
+ for(const pattern of ['.[g]it','.[[:g]it','.[[:digit:]it','.g[','.[h]it','[.]git',
+  '*.g[i]t','?g[i]t','.[g]*it','.[g]?t',
   '.[![:digit:]]it','.[^[:digit:]]it','.[[:alpha:][:digit:]]it','.[]g]it','.[![:upper:]]it',
   '.[[:unknown:]]it','.[![:alpha:]]it','.[^[:alpha:][:digit:]]it','.[]h]it','.g[[:digit:]]t']){
   for(const c of ['rm -rf '+pattern,`find . -name '${pattern}' -delete`])
    assert.equal(decide(c)?.decision,'deny',c);
  }
- for(const c of ['rm -rf x[','rm -rf foo[','rm -rf a[b]c','rm -rf build*','rm -rf build*[',
+ // 引用・エスケープした ] は閉じ括弧にならず、[ から末尾までが任意の文字列になる。
+ for(const c of ["rm -rf .[g']'it",'rm -rf .[g\\]it',"find . -name '.[g\\]it' -delete"])
+  assert.equal(decide(c)?.decision,'deny',c);
+ // 残る誤検出：2つの括弧式の間の ache も含めて名前全体が任意の文字列になり、.git にも一致する。
+ assert.equal(decide('rm -rf [Cc]ache[0-9]')?.decision,'deny');
+ assert.equal(decide('rm -rf .g[x]*/objects')?.decision,'ask');
+ // 前後を合わせて名前全体と照合するので、.g[i]git の .g と git は同じ g を共有できない。
+ for(const pattern of ['.g*other[','.g?other[','*.py[co]','*.sw[po]','*~[0-9]','.g[i]git',
+  '[Bb]uild','[Bb]uild*','[Tt]mp-*','[Dd]ist-*','[Mm]akefile']){
+  for(const c of ['rm -rf '+pattern,`find src -name '${pattern}' -delete`,`find . -name '${pattern}' -delete`])
+   assert.equal(decide(c),null,c);
+ }
+ for(const c of ['rm -rf x[','rm -rf foo[','rm -rf a[b]c','rm -rf build*','rm -rf build*[','rm -rf [Dd]ebug*/obj',
+  'rm -rf .g[x].',"find . -name 'o[x]efs' -delete","find src -name '[.]GIT' -delete",
+  "find . -name '.[g]it\\*' -delete","find . -name '.[g]it\\?' -delete",
   "find . -name 'x[' -delete","find . -name 'foo[' -delete","find . -name '.G[' -delete",
   "rm -rf '.[![:digit:]]it'","rm -rf '.g['*",'rm -rf .g*\\[',"find . -name '.g\\[*' -delete"])
   assert.equal(decide(c),null,c);
- for(const c of ["find . -iname '.G[' -delete","find . -name 'o[[:alpha:][:digit:]]jects' -delete",
+ for(const c of ["find . -iname '.G[' -delete","find src -iname '[.]GIT' -delete","find . -name 'o[[:alpha:][:digit:]]jects' -delete",
   "find . -name 'obj[' -delete","find . -name 'x[.]idx' -delete","find . -name 'x*' -delete"])
   assert.equal(decide(c)?.decision,'deny',c);
 });
@@ -253,7 +268,8 @@ test('#2271: a root glob that reaches a dot entry is denied regardless of shell 
   assert.equal(result?.decision,'deny',c);
   assert.match(result.reason,/中身全部/,c);
  }
- for(const c of ['rm -rf packages/*/node_modules','rm -rf */node_modules','shopt -s nullglob; rm -rf */node_modules',
+ for(const c of ['rm -rf **/*.py[co]','rm -rf **/*.sw[po]','rm -rf **/*~[0-9]',
+  'rm -rf packages/*/node_modules','rm -rf */node_modules','shopt -s nullglob; rm -rf */node_modules',
   'shopt -s dotglob; rm -rf */node_modules','rm -rf */objects/tmp*',
   'shopt -u dotglob; rm -rf */node_modules','setopt extendedglob; rm -rf */node_modules',
   'echo "shopt -s dotglob" GLOBIGNORE=x; rm -rf */node_modules','shopt -s dotglob; rm -rf packages/*/node_modules'])

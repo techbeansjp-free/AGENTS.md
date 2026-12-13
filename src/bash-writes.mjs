@@ -48,7 +48,7 @@ export function substitutionsIn(raw,quotes=false){
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
-  let v='',expand=false,any=false;const subs=[],globs=[];
+  let v='',expand=false,any=false,bracket=false;const subs=[],globs=[];
   while(i<s.length){
    const c=s[i];
    if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
@@ -61,8 +61,9 @@ export function lex(s){
     if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}
     v+=inner.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x);i=e+1;continue;
    }
-   // Only an unquoted wildcard or expansion can start a pathname pattern.
-   if('*?[$`'.includes(c))globs.push(v.length);
+   // Keep unquoted ] too: it can end the nonliteral part of a bracket glob.
+   if(c==='[')bracket=true;
+   if('*?[$`'.includes(c)||(bracket&&c===']'))globs.push(v.length);
    if(c==='$'){
     expand=true;
     if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}

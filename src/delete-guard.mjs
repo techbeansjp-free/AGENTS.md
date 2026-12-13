@@ -201,9 +201,14 @@ function pathPatterns(w){
  const names=[],patterns=[];
  let offset=0;
  for(const name of w.v.split('/')){
-  let wildcard=false;
-  const pattern=name.replace(/[*?[]/g,(c,i)=>{
-   if(active.has(offset+i)){wildcard=true;return c;}
+  let wildcard=false,bracket=false;
+  const pattern=name.replace(/[*?[\]]/g,(c,i)=>{
+   if(c===']'&&!bracket)return c;
+   if(active.has(offset+i)){
+    wildcard=true;
+    if(c==='[')bracket=true;
+    return c;
+   }
    return '\\'+c;
   });
   offset+=name.length+1;
@@ -426,25 +431,27 @@ function commands(tokens,links){
  return out;
 }
 
-// A backslash quotes the next character. At any unquoted [, keep only the literal
-// prefix before the first wildcard. Shells and find can disagree on bracket syntax.
+// Shells and find can disagree on bracket syntax, so bracket expressions are not parsed. Everything from the first
+// unquoted [ to the last ] (to the end when no ] follows) stands for any string; the parts before and after it are
+// matched exactly (* and ?). This can only widen the match: a [ after the last ] is unclosed, so it is a literal.
 function globMatches(test,pattern,names){
- const matches=source=>{
-  try{const r=new RegExp(source,test==='-iname'?'i':'');return names.some(n=>r.test(n));}catch{return true;}
- };
- let re='^',prefix;
- for(let i=0;i<pattern.length;i++){
-  const c=pattern[i];
-  if(c==='[')return matches(prefix??re);
-  if(c==='*'||c==='?'){
-   prefix??=re;
-   re+=c==='*'?'.*':'.';
-  }else{
-   const literal=c==='\\'?pattern[++i]??'':c;
-   re+=literal.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&');
+ const exact=s=>{
+  let re="";
+  for(let i=0;i<s.length;i++){
+   const c=s[i];
+   if(c==="*")re+=".*";
+   else if(c==="?")re+=".";
+   else re+=(c==="\\"?s[++i]??"":c).replace(/[.*+?^{}$()|[\]\\]/g,"\\$&");
   }
- }
- return matches(re+'$');
+  return re;
+ };
+ let open=-1;
+ for(let i=0;i<pattern.length;i++){if(pattern[i]==="\\"){i++;continue;}if(pattern[i]==="["){open=i;break;}}
+ let close=-1;
+ if(open>=0)for(let i=open+1;i<pattern.length;i++){if(pattern[i]==="\\"){i++;continue;}if(pattern[i]==="]")close=i;}
+ const re=open<0?exact(pattern):exact(pattern.slice(0,open))+".*"+(close<0?"":exact(pattern.slice(close+1)));
+ try{const r=new RegExp("^(?:"+re+")$",test==="-iname"?"is":"s");return names.some(n=>r.test(n));}
+ catch{return true;}
 }
 // Names inside a .git directory that a -name test from the main checkout's root would also select.
 const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
