@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {parseStream, procedureSummary, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
+import {parseVerdict, verdictLineIndex} from '../src/review-evidence.mjs';
 
 export const PROCEDURE_SCHEMA = 'asc-bench-procedure/v1';
 
@@ -18,15 +19,20 @@ const optionValue = (args, name) => {
 };
 const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
-// 判定行（結果の最後の空でない行）。`ASC-REVIEW high=<n> medium=<n> low=<n>`、あれば` question=<n>`。
+// 判定行。読み方はASCの`parseVerdict`（src/review-evidence.mjs。host-sessionとmerge-checkが使う）をそのまま使う：
+// 最後の空でない行（後ろのcode fenceの閉じ、対象情報の行（`sha256: <hex>`等）2行までを除く）で、強調・backtickの飾りを許す。
+// 加えて、判定行の`low=<n>`の直後の` question=<n>`を読む（ASCのparseVerdictは読まないので、その行から外してから渡す）。
 // questionの無い判定行は、0件ではなく「区分なし」（question: null）とする。判定行が無ければnull。
 export function parseVerdictLine(text) {
-  const last = String(text ?? '').trimEnd().split('\n').pop()?.trim() ?? '';
-  const m = /^ASC-REVIEW((?:\s+[a-z]+=\d+)+)$/.exec(last);
-  if (!m) return null;
-  const kv = Object.fromEntries([...m[1].matchAll(/([a-z]+)=(\d+)/g)].map(([, k, v]) => [k, Number(v)]));
-  if (![kv.high, kv.medium, kv.low].every(Number.isInteger)) return null;
-  return {high: kv.high, medium: kv.medium, low: kv.low, question: Number.isInteger(kv.question) ? kv.question : null};
+  const lines = String(text ?? '').split(/\r?\n/);
+  const at = verdictLineIndex(lines);
+  let question = null;
+  if (at >= 0) {
+    const m = /^[`*_\s]*ASC-REVIEW high=\d{1,4} medium=\d{1,4} low=\d{1,4}( question=(\d{1,4}))[`*_\s]*$/.exec(lines[at]);
+    if (m) { question = Number(m[2]); lines[at] = lines[at].replace(m[1], ''); }
+  }
+  const verdict = parseVerdict(lines.join('\n'));
+  return verdict ? {...verdict, question} : null;
 }
 
 // traceのtool呼出しと、その結果の本文を組にする（呼出しの順）。
@@ -137,7 +143,9 @@ export function decideProcedure(x) {
     // 'unknown'は、status.jsonを読まなかった場所（rescoreが開かない<試行>/tmp等）にあり得る：判定行だけで完了と決めず不明にする。
     if (lastReview.status === 'unknown') unknown.push('最後のレビューのstatus.jsonを読めない（読まないdirectoryの下にあり得る）');
     else if (lastReview.status && lastReview.status !== 'completed') reasons.push(`最後のレビューが完了していない（status.jsonのstatus=${lastReview.status}）`);
-    if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
+    // ledgerで判定行を読めず、status.jsonも読まなかった場所にあり得る（unknown）：status.jsonの判定で完了し得るので、未完了と決めず不明にする。
+    if (!lastReview.verdict && lastReview.status === 'unknown') unknown.push('最後のレビューの判定行を読めない（status.jsonも読めない）');
+    else if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
   } else if (last?.path === 'light') {
     // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。

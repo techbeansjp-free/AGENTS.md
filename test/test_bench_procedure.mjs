@@ -8,6 +8,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderStandardTable, standardBaselineOf, standardBaselineProblems, summarizeChildren, totals} from '../bench/lib.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
 import {rescoreResult} from '../bench/rescore.mjs';
+import {parseVerdict} from '../src/review-evidence.mjs';
 
 const H = c => c.repeat(40);
 const HEAD_A = H('a'), HEAD_B = H('b');
@@ -19,6 +20,48 @@ test('parseVerdictLine: 最後の行の判定を読み、questionが無ければ
   assert.deepEqual(parseVerdictLine('ASC-REVIEW high=1 medium=0 low=0 question=3'), v(1, 0, 0, 3));
   assert.equal(parseVerdictLine('ASC-REVIEW high=0 medium=0 low=0\n後ろに文'), null, '最後の行でなければ判定行ではない');
   assert.equal(parseVerdictLine(''), null);
+});
+
+test('parseVerdictLine: ASCのparseVerdictと同じ規則で判定行を読む（飾り・fence・対象情報の行）、questionは今までどおり', () => {
+  const ok = 'ASC-REVIEW high=0 medium=0 low=0';
+  const table = [
+    // [入力, 判定行と数えるか]
+    [ok, true],
+    [`\`${ok}\``, true],
+    [`**${ok}**`, true],
+    [`本文\n\`\`\`\n${ok}\n\`\`\``, true],
+    [`本文\n${ok}\nHEAD: ${HEAD_A}`, true],
+    [`本文\n${ok}\nsha256: ${'c'.repeat(64)}\nHEAD: ${HEAD_B}`, true],
+    [`${ok}\n後ろに本文`, false],
+    ['ASC-REVIEW high=0', false],
+    ['', false],
+  ];
+  for (const [input, counted] of table) {
+    const ours = parseVerdictLine(input), asc = parseVerdict(input);
+    assert.equal(ours !== null, counted, input);
+    // ASCのparseVerdictと同じ結果（questionを除く）
+    assert.deepEqual(ours ? {high: ours.high, medium: ours.medium, low: ours.low} : null, asc, input);
+  }
+  // questionは判定行のlow=の直後だけを読み、飾り・後ろの対象情報の行があっても読む。無ければ区分なし（null）
+  assert.deepEqual(parseVerdictLine('ASC-REVIEW high=1 medium=0 low=0 question=3'), v(1, 0, 0, 3));
+  assert.deepEqual(parseVerdictLine(`**ASC-REVIEW high=0 medium=2 low=0 question=0**\nHEAD: ${HEAD_A}`), v(0, 2, 0, 0));
+  assert.deepEqual(parseVerdictLine('本文\nASC-REVIEW high=0 medium=1 low=2\n'), v(0, 1, 2));
+});
+
+test('判定行の飾り：ledgerの判定行が飾り付きでも、runとrescoreで完了・未完了を逆にしない（反例2件）', () => {
+  const decorated = 'x\n**ASC-REVIEW high=0 medium=0 low=0**\nsha256: ' + 'd'.repeat(64);
+  const launch = text => reviewLaunch('1', 'sid-d', HEAD_B, 0.1, text);
+  const of = (text, defaultOutputExcluded) => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: '/nonexistent-trial', traceText: '', ledger: [launch(text)], defaultOutputExcluded}), finalHead: HEAD_B, commitsAfter: () => 0});
+  // 反例1（rescore：status.jsonは<試行>/tmpで開かない）：未完了（判定行が無い）にせず、statusを読めないので不明
+  const rescore = of(decorated, true);
+  assert.deepEqual([rescore.completed, rescore.reasons, rescore.reviews[0].verdict], [null, [], v(0, 0, 0)]);
+  // 反例2（run：出力先がtraceに出ずstatus.jsonを読めない、除外もしない）：飾り付きの判定行を読み、完了
+  assert.equal(of(decorated, false).completed, true);
+  // ledgerで判定行を読めず、statusがunknown：「判定行が無い」を理由にせず不明。statusが読めない（null）だけなら今までどおり未完了
+  const noVerdict = of('x\n判定行なし', true);
+  assert.deepEqual([noVerdict.completed, noVerdict.reasons], [null, []]);
+  assert.match(noVerdict.unknown.join(), /判定行を読めない/);
+  assert.deepEqual(of('x\n判定行なし', false).reasons, ['最後のレビューに判定行が無い']);
 });
 
 test('decideProcedure: レビューなし・古いHEADのレビュー・再確認まで完了・lightの自己確認を分ける（合成入力）', () => {
