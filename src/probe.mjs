@@ -209,8 +209,9 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  return fileFailed?'error':'not-found';
 }
 
-/** One run in its own process group, killed as a group at the bound. */
-function runOnce(worktree,argv,{binPath,timeoutMs}){
+/** One run in its own process group, killed as a group at the bound. tail: keep the end of the output (the last 8192
+ * characters) instead of its start (#2179: host-session's re-check gate names the end of a failed test run). */
+export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false}){
  return new Promise(resolve=>{
   const env={...process.env,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
   // A run started from inside node --test would otherwise report to that parent, not to the requested reporter.
@@ -219,7 +220,7 @@ function runOnce(worktree,argv,{binPath,timeoutMs}){
   let child,timedOut=false,out='';
   try{child=spawn(argv[0],argv.slice(1),{cwd:worktree,env,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32'});}
   catch(error){resolve({error:error.message});return;}
-  const keep=b=>{if(out.length<8192)out+=b.toString('utf8');};
+  const keep=b=>{if(keepEnd)out=(out+b.toString('utf8')).slice(-8192);else if(out.length<8192)out+=b.toString('utf8');};
   child.stdout.on('data',keep);child.stderr.on('data',keep);
   // The whole tree: the process group on POSIX, taskkill /T on Windows (the runner's workers are grandchildren).
   const kill=()=>{
