@@ -137,8 +137,8 @@ const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ�
 const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)・npm exec 等の4段以上の入れ子）';
 // b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
 // command let many commands near it take seconds); the memos are per command. deep: code was left unread at the depth
-// bound (#2186). call: the command text may hold the call key of npm config set (review M2; checked once per command,
-// so a long command is not scanned once per reading).
+// bound (#2186). call: the words of the command (after quote removal) may hold the call key of npm config set (review
+// M2; checked once per command, so a long command is not scanned once per reading).
 const reading=(b={left:READ_LIMIT},call=true)=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false,call});
 const spend=(r,n)=>(r.b.left-=n)>=0;
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
@@ -516,7 +516,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
-  const r=reading(bound,/call/i.test(command)),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
+  const r=reading(bound,words.some(v=>/call/i.test(v))),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
   // Review M2: a call kept by npm config set is read like one set in its own statement (below).
   if(r.call)for(const v of configCalls(cw,r))(bound.env??=[]).push(v);
   if(bound.left<0)return CUT;

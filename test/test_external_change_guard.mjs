@@ -458,7 +458,9 @@ test('#2186 (review M2): a call kept by npm config set (c, con…config, npm set
   "sh -c \"npm config set call 'terraform apply'\"","npm --location=user set ' call'='terraform apply'",
   // run by npm exec, npx or pnpm exec
   "npm exec -- npm config set call 'terraform apply'","npm x npm set call='terraform apply'","pnpm exec npm config set call 'terraform apply'",
-  "npx npm config set call 'terraform apply'"])
+  "npx npm config set call 'terraform apply'",
+  // a key split by quotes is the same word after quote removal
+  "npm config set c'al'l 'terraform apply'","npm exec -- npm config set c\"all\" 'terraform apply'","npm set c''all='terraform apply'"])
   assert.equal(decide(c)?.decision,'ask',c);
  const d=decide(nest(4,WRAPS.npm,"npm config set call 'terraform apply'"));
  assert.equal(d?.decision,'ask');
