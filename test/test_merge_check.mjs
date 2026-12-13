@@ -50,7 +50,8 @@ function runner(w,log=[]){
   const [route,query='']=args[1].split('?'),page=Number(/(?:^|&)page=(\d+)/.exec(query)?.[1]??1);
   const slice=list=>list.slice((page-1)*100,page*100);
   let m;
-  if(route===`repos/${REPO}/rules/branches/main`)return ok(slice(w.rules));
+  // w.rulesError answers the rulesets route from page w.rulesErrorPage (default 1) on, as gh's stderr.
+  if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
   if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protection:w.protection});
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
@@ -896,4 +897,69 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
  for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
   assert.equal(exec(...args).status,1);
+});
+
+// #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or
+// without its "gh: " prefix). Such a base can have no required check, so it is read as one without any.
+const PLAN_403='Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+const checksItem=r=>r.items.find(i=>i.name==='requiredChecks');
+test('a plan-limited rulesets API counts as no required check: local evidence is still required and matched',t=>{
+ const {w,check,head}=localFixture(t);
+ for(const error of [PLAN_403,`gh: ${PLAN_403}`]){
+  w.rulesError=error;
+  const none=check({localCheck:null});
+  assert.equal(checksItem(none).status,'missing',checksItem(none).detail);assert.equal(none.passed,false);
+  assert.match(checksItem(none).detail,/plan/);assert.equal(status(none,'upToDate'),'pass');
+  const ok=check();
+  assert.equal(ok.passed,true,JSON.stringify(ok.items));assert.equal(checksItem(ok).status,'pass');assert.match(checksItem(ok).detail,/plan/);
+  // Evidence of another HEAD fails.
+  w.pr.headRefOid=HEAD;const other=check({head:HEAD,reviewed:HEAD});
+  assert.equal(other.passed,false);assert.equal(checksItem(other).status,'fail');assert.match(checksItem(other).detail,/HEAD/);
+  w.pr.headRefOid=head;
+  // Not up to date: strict cannot be configured, so mergeStateStatus decides and the detail names the plan limit.
+  w.compare[`main...${head}`]='diverged';
+  const behind=check(),up=behind.items.find(i=>i.name==='upToDate');
+  assert.equal(up.status,'info');assert.match(up.detail,/plan/);assert.equal(behind.passed,true);
+  w.pr.mergeStateStatus='BEHIND';assert.equal(check().items.find(i=>i.name==='upToDate').status,'fail');
+  w.pr.mergeStateStatus='CLEAN';w.compare[`main...${head}`]='ahead';
+ }
+});
+
+test('a plan-limited rulesets API still requires what the branch summary shows, and other failures stay unreadable',t=>{
+ const {w,check,baseSha}=localFixture(t);
+ w.rulesError=PLAN_403;
+ // Classic protection readable in the branch summary: its required checks still count.
+ w.branch={protected:true,commit:{sha:baseSha},protection:{enabled:true,required_status_checks:{contexts:['ci'],checks:[]}}};
+ assert.equal(checksItem(check()).status,'fail');
+ w.statuses=[{context:'ci',state:'success'}];assert.equal(checksItem(check({localCheck:null})).status,'pass');
+ w.statuses=[];
+ w.branch={protected:true,commit:{sha:baseSha}};assert.equal(checksItem(check()).status,'unreadable');
+ w.branch={protected:false,commit:{sha:baseSha}};
+ w.fail=a=>a[1]==='repos/o/r/branches/main';assert.equal(checksItem(check()).status,'unreadable');delete w.fail;
+ // Any other error of the rulesets API is unreadable, with or without evidence.
+ for(const error of ['Resource not accessible by integration (HTTP 403)','Must have admin rights to Repository. (HTTP 403)','HTTP 404','HTTP 502',
+  `${PLAN_403}\nextra`,`other: ${PLAN_403}`,'Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 404)']){
+  w.rulesError=error;
+  for(const opts of [{},{localCheck:null}]){
+   const r=check(opts);
+   assert.equal(checksItem(r).status,'unreadable',error);assert.equal(status(r,'upToDate'),'unreadable',error);assert.equal(r.passed,false);
+  }
+ }
+ // The plan answer on a later page, after rules were read, is not a plan-limited API.
+ w.rules=Array.from({length:100},()=>({type:'pull_request'}));w.rulesError=PLAN_403;w.rulesErrorPage=2;
+ assert.equal(checksItem(check()).status,'unreadable');
+});
+
+test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head}=localFixture(t);
+ w.rulesError=`gh: ${PLAN_403}`;
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const ok=exec('--local-check',result.evidence);
+ assert.equal(ok.status,0,ok.stderr+ok.stdout);
+ const none=exec();assert.equal(none.status,2,none.stderr);
+ assert.equal(JSON.parse(none.stdout).items.find(i=>i.name==='requiredChecks').status,'missing');
 });
