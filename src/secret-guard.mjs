@@ -29,7 +29,7 @@ const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[\w-]+\.)+(?:example|tes
 // of the host (localhostｃｏｒｐ, localhosté, localhost。corp, localhostに繋ぐ are other hosts): not local. After a port the
 // host has ended, so Japanese text there (…:6379に繋ぐ。) is local; '\' (the client reads the host after it) and a name
 // with '.' are not.
-const localTail=(t,host)=>!t||/:\d+$/.test(host)&&!t.startsWith('\\')&&!t.includes('.');
+const localTail=(t,host)=>!t||/:\d+$/.test(host)&&!/^[\\({|]/.test(t)&&!t.includes('.');
 // The hosts of a URL's authority (a multi-host string lists several, host:port,host:port): local only when every one is.
 const localHosts=a=>{const hs=a.replace(/,+$/,'').split(',');return hs.every(h=>LOCAL_HOST.test(h.replace(/:\d*$/,'')));};
 const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|secrets\.|true$|false$|null$|none$|undefined$|string$|required$|optional$|your[_-]?)/i;
@@ -45,15 +45,15 @@ const PLACEHOLDER=/^(?:\$|%|<|\{|\*+$|x+$|\.\.\.|process\.env|os\.environ|env\.|
 // (ASC_SECRET_GUARD=0 turns the guard off for that session). Known slips: a lowercase argument (love(kitty)) and a name-like word (top.secret).
 const NAME='(?:[a-z0-9_]*_)?(?:token|passw(?:or)?d|pwd|secret|key)|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z][a-z0-9]*)*(?:Token|Passw(?:or)?d|Pwd|Secret|Key)|(?:[A-Z0-9]+_)*(?:TOKEN|PASSW(?:OR)?D|PWD|SECRET|KEY)';
 const CODE_VALUE=new RegExp(`^(?!eyJ)(?:[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.(?:${NAME})|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][A-Za-z_]*\\(\\)|[a-z][A-Za-z_]*\\(\\)|[a-z][\\w]*(?:\\.[a-z_][\\w]*)*\\.[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\)|[a-z][\\w]*\\([a-z_][\\w]*(?:\\.[a-z_][\\w]*)*\\))$`);
-const ASSIGNMENT='パスワード等の代入';
+const ASSIGNMENT='パスワード等の代入',AUTHORIZATION='Authorizationの値';
 const PATTERNS=[
  ['秘密鍵',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/],
  ['AWSのアクセスキー',/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
  ['GitHubのtoken',/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/],
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
- ['Authorizationの値',/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
- ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#"'`<>]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\\u0080-\uffff][^\s/?#]*)?)/gi],
+ [AUTHORIZATION,/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
+ ['URL内の認証情報',/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#"'`<>]+|[^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\({|\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -64,9 +64,10 @@ export function detectSecrets(text){
  for(const [kind,pattern] of PATTERNS){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
-   // A URL password is read up to the last '@' of the authority (it ends at / ? # or a quote), as URL does.
+   // A URL password is read up to the last '@' of the authority (it ends at / ? # or a quote), as URL does; one that has
+   // such a character itself (Xk9q?Lm2Rw7@host) is read up to its first '@', as before.
    const value=match[1];
-   if(value.length>=MIN_VALUE&&!PLACEHOLDER.test(value)&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
+   if(value.length>=MIN_VALUE&&!(kind!==AUTHORIZATION&&PLACEHOLDER.test(value))&&!testValue(value)&&!(kind===ASSIGNMENT&&CODE_VALUE.test(value))&&!(match[2]!==undefined&&localTail(match[3],match[2])&&localHosts(match[2]))){kinds.push(kind);break;}
   }
  }
  return kinds;
