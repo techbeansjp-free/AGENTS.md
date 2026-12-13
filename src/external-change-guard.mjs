@@ -180,7 +180,7 @@ function configCalls(cw,r){
  const rest=cw.slice(1),out=[];
  const take=args=>{for(let k=0;k<args.length;k++){
   const m=CALL_KEY.exec(args[k]);if(!m)continue;
-  if(args[k].length>m[0].length)out.push(args[k].slice(m[0].length+1));else out.push(...args.slice(k+1).filter(v=>!v.startsWith('-')));
+  if(args[k].length>m[0].length)out.push(args[k].slice(m[0].length+1));else out.push(...args.slice(k+1)); // a word that starts with - is kept: after -- npm takes it as the value
  }};
  for(const i of leadingPositionals(rest,NPM_FLAG)){
   if(!spend(r,rest.length))break;

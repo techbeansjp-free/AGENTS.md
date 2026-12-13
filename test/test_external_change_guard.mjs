@@ -460,12 +460,14 @@ test('#2186 (review M2): a call kept by npm config set (c, con…config, npm set
   "npm exec -- npm config set call 'terraform apply'","npm x npm set call='terraform apply'","pnpm exec npm config set call 'terraform apply'",
   "npx npm config set call 'terraform apply'",
   // a key split by quotes is the same word after quote removal
-  "npm config set c'al'l 'terraform apply'","npm exec -- npm config set c\"all\" 'terraform apply'","npm set c''all='terraform apply'"])
+  "npm config set c'al'l 'terraform apply'","npm exec -- npm config set c\"all\" 'terraform apply'","npm set c''all='terraform apply'",
+  // (re-check N1) after -- npm takes a word that starts with - as the value
+  "npm config set call -- '-x& terraform apply'","npm set call -- '-x; kubectl delete ns prod'"])
   assert.equal(decide(c)?.decision,'ask',c);
  const d=decide(nest(4,WRAPS.npm,"npm config set call 'terraform apply'"));
  assert.equal(d?.decision,'ask');
  assert.match(d.reason,/入れ子が深く読み切れない/);
- for(const c of ['npm config set registry https://release.example',"npm config set call 'echo ok'","npm config set call 'echo release'",
+ for(const c of ['npm config set registry https://release.example',"npm config set call 'echo ok'","npm config set call 'echo release'","npm config set call 'echo ok' --location user",
   'npm config get call; echo terraform apply',"npm config set tag 'terraform apply'","npm co set call 'terraform apply'",
   "npm config delete call 'terraform apply'","pnpm config set call 'terraform apply'","npm run set call 'terraform apply'"])
   assert.equal(decide(c),null,c);
