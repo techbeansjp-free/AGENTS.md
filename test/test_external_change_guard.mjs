@@ -179,3 +179,30 @@ test('#2277: observe commands and attach stdin in option groups',()=>{
   'kubectl attach -csidecar pod','kubectl attach -c sidecar pod','kubectl attach pod -- -iq'])
   assert.equal(decide(c),null,c);
 });
+
+test('#2253: read the command of npm exec and pnpm dlx, and the verb, after options and their values',()=>{
+ const ask=[
+  // an option value joined by '=' or separated by a space, before exec/dlx or after it
+  'npm exec --registry=http://localhost:4873 -- aws s3 rm s3://prod/k','pnpm dlx --registry=http://localhost:4873 wrangler deploy',
+  'npm exec --registry http://localhost:4873 -- aws s3 rm s3://prod/k','npm exec -p @aws/cli -- aws s3 rm s3://prod/k',
+  'pnpm dlx --package wrangler wrangler deploy','npm --registry http://localhost:4873 exec -- terraform apply',
+  // -- after the operation (npm passes the words on both sides of -- to the command; the previous PR missed this form)
+  'npm exec wrangler deploy -- --env production','npm exec aws s3 rm s3://prod/k -- --recursive','pnpm dlx wrangler deploy -- --env prod',
+  // the shell code of -c and --call
+  "npm exec -c 'aws s3 rm s3://prod/k'","npm exec --call 'terraform apply'","npm exec --call='terraform apply'",
+  "npm exec -- npm exec -c 'terraform apply'",
+  // publish after outer options and their values
+  'pnpm --filter @o/pkg publish','npm --tag next publish','npm --registry https://registry.npmjs.org publish',
+  // a value-taking global option before the verb (addendum 1)
+  'docker --config /x push ghcr.io/o/a','docker --log-level debug push ghcr.io/o/a','docker -H tcp://h:2375 image push i',
+  'gh -R o/r release create v1','gh release -R o/r create v1',
+  // the words after -- are not a dry run (addendum 2)
+  'kubectl run p --image=x -- app --dry-run=client',
+ ];
+ for(const c of ask){const d=decide(c);assert.equal(d?.decision,'ask',c);assert.notEqual(d?.decision,'deny',c);}
+ for(const c of ['npm exec --registry http://localhost:4873 -- eslint .','pnpm dlx create-vite app','npm --registry http://localhost:4873 install',
+  'npm exec --registry http://localhost:4873 -- terraform plan','npm exec -p @aws/cli -- aws s3 ls s3://prod','npm exec -c eslint',
+  'npm run publish','npm install publish','npm --tag next publish --dry-run','pnpm --filter @o/pkg run build',
+  'docker --config /x pull i','docker --log-level debug build -t push .','gh -R o/r release view v1','gh --repo o/r release list'])
+  assert.equal(decide(c),null,c);
+});

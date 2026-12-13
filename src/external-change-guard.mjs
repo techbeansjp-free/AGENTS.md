@@ -5,7 +5,7 @@
  * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
- * such as env, sudo, time, xargs, npx are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
+ * such as env, sudo, time, xargs, npx, npm exec -c are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
  * network. A command without a listed word gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,6 +47,42 @@ function positionals(ws,valueOption){
   if(!ws[i].startsWith('-'))args.push(ws[i]);
  }
  return args;
+}
+// #2253: the indexes where the first positional (a subcommand, or the command npm exec runs) may be, for a tool whose
+// value-taking options are not listed. A word right after an option without '=' may be its value or the positional, so
+// both readings are kept: the word is a candidate and the search goes on. The first word that cannot be a value ends it.
+const bareOption=v=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--'&&!v.includes('=');
+function leadingPositionals(ws){
+ const out=[];
+ for(let i=0;i<ws.length;i++){
+  if(ws[i]==='--'){if(i+1<ws.length)out.push(i+1);break;}
+  if(ws[i].length>1&&ws[i].startsWith('-'))continue;
+  out.push(i);
+  if(!bareOption(ws[i-1]))break;
+ }
+ return out;
+}
+// The two leading positionals (a subcommand and its own subcommand) of each reading: [[a1, a2], …].
+const leadingPairs=ws=>leadingPositionals(ws).flatMap(i=>{const r=ws.slice(i+1),js=leadingPositionals(r);return js.length?js.map(j=>[ws[i],r[j]]):[[ws[i],'']];});
+const RUNNER=['npm','pnpm','yarn','bun'];
+// The words after exec/dlx/x of npm, pnpm, yarn and bun in each reading of the subcommand ([] when it is none of them).
+const execArgs=(n,rest)=>RUNNER.includes(n)?leadingPositionals(rest).filter(i=>['exec','dlx','x'].includes(rest[i])).map(i=>rest.slice(i+1)):[];
+// The command words that npm exec and the like may run: from each candidate start (leading -- skipped). The -- that ends
+// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it.
+function execCommands(args){
+ return leadingPositionals(args).map(j=>{while(args[j]==='--')j++;return commandWords(args.slice(j));}).filter(cw=>cw.length);
+}
+/** #2253: the shell code of npm exec -c/--call (also through an outer npm exec and the like). cw: the command words. */
+export function execCalls(cw,depth=0){
+ if(!cw.length||depth>=INNER_DEPTH)return [];
+ return execArgs(base(cw[0]),cw.slice(1)).flatMap(args=>{
+  const end=args.indexOf('--'),opts=end<0?args:args.slice(0,end),code=[];
+  for(let i=0;i<opts.length;i++){
+   if((opts[i]==='-c'||opts[i]==='--call')&&opts[i+1]!==undefined)code.push(opts[++i]);
+   else if(/^--call=/.test(opts[i]))code.push(opts[i].slice(7));
+  }
+  return [...code,...execCommands(args).flatMap(c=>execCalls(c,depth+1))];
+ });
 }
 // Only a known enabled mode before -- exempts a change. A conflicting flag makes it uncertain.
 function dryRun(ws,valueOption){
@@ -96,12 +132,9 @@ export function commandWords(words){
 export function externalOperation(cw){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
- // npm exec / pnpm dlx / yarn dlx run the next command.
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest)[0])){
-  let i=rest.indexOf(positionals(rest)[0])+1;
-  while(rest[i]==='--')i++;
-  return externalOperation(commandWords(rest.slice(i)));
- }
+ // npm exec / pnpm dlx / yarn dlx run a command. #2253: npm passes the words on both sides of -- to it, and an option
+ // of exec may take the next word, so each possible start is read; one listed operation asks.
+ for(const args of execArgs(n,rest)){for(const c of execCommands(args)){const op=externalOperation(c);if(op)return op;}}
  const pos=positionals(rest,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
@@ -165,20 +198,26 @@ export function externalOperation(cw){
   return null;
  }
  if(n==='ansible-playbook')return rest.some(v=>v==='--check'||v==='-C'||v==='--syntax-check'||v==='--list-tasks'||v==='--list-hosts')?null:'ansible-playbook';
- if(['npm','pnpm','yarn','bun'].includes(n)){
-  const p=n==='yarn'&&a1==='npm'?pos.slice(1):pos;
-  return /^(?:publish|unpublish|deprecate)$/.test(p[0]??'')&&!dryRun(rest)?`${n} ${p[0]}`:null;
+ // #2253: an outer option may take the next word (npm --tag next publish, docker --config /x push, gh -R o/r release
+ // create), so the verb is read in each reading of the leading options; one listed verb asks.
+ const pairs=leadingPairs(rest);
+ if(RUNNER.includes(n)){
+  if(dryRun(rest))return null;
+  for(const [v1,v2] of pairs){const v=n==='yarn'&&v1==='npm'?v2:v1;if(/^(?:publish|unpublish|deprecate)$/.test(v))return `${n} ${v}`;}
+  return null;
  }
  if(n==='docker'||n==='podman'){
-  if(a1==='push'||a1==='image'&&a2==='push')return `${n} push`;
+  if(pairs.some(([v1,v2])=>v1==='push'||v1==='image'&&v2==='push'))return `${n} push`;
   if(rest.includes('--push')||rest.some(v=>/^--output=.*push=true/.test(v)))return `${n} ${a1} --push`;
   return null;
  }
  if(n==='gh'){
-  if(a1==='release'&&/^(?:create|delete|upload|edit)$/.test(a2))return `gh release ${a2}`;
-  if(a1==='workflow'&&a2==='run')return 'gh workflow run';
-  if(a1==='run'&&a2==='rerun')return 'gh run rerun';
-  if(a1==='repo'&&a2==='delete')return 'gh repo delete';
+  for(const [v1,v2] of pairs){
+   if(v1==='release'&&/^(?:create|delete|upload|edit)$/.test(v2))return `gh release ${v2}`;
+   if(v1==='workflow'&&v2==='run')return 'gh workflow run';
+   if(v1==='run'&&v2==='rerun')return 'gh run rerun';
+   if(v1==='repo'&&v2==='delete')return 'gh repo delete';
+  }
   return null;
  }
  if(n==='firebase')return a1==='deploy'?'firebase deploy':null;
@@ -255,7 +294,7 @@ export function checkExternal(command,ctx,depth=0){
   const n=cw.length?base(cw[0]):'';
   // The token of cw[i] (for its expand flag).
   const tok=i=>cmd.words[words.length-cw.length+i];
-  for(const code of innerCode(cmd,cw,depth)){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
+  for(const code of [...innerCode(cmd,cw,depth),...(depth<INNER_DEPTH?execCalls(cw):[])]){const d=checkExternal(code,{cwd:dir},depth+1);if(d)return d;}
   if(n==='cd'||n==='pushd'){
    const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
    dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
