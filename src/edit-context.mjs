@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord} from './guidance-section.mjs';
+import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
@@ -325,18 +325,19 @@ function editText(input){
  }catch{return null;}
 }
 const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
-// #2179: the sections also chosen by what an edit writes (a migration of stored data, a calculation of money;
-// storedDataWord and moneyWord of src/guidance-section.mjs), and that text: the edit tool's strings without its path, or the Bash command that statically
+// #2179: the sections also chosen by what an edit writes (a migration of stored data, a calculation of money, a decision,
+// match or parse of input; storedDataWord, moneyWord and decisionWord of src/guidance-section.mjs), and that text: the edit tool's strings without its path, or the Bash command that statically
 // writes the file without the words that are paths by their position (commandBody of src/bash-writes.mjs: the target of a
 // redirection, the directory of cd, the files of sed, cat, cp...; a directory named tax-service or …-migration-fix is not
 // what is written, however it is spelled). The text is never searched for something that looks like a path (review M1: only
 // absolute paths were removed, so a relative or ~ path counted, and a sed address such as '/x/d' was removed as one).
 // null when it cannot be read or is over the cap: then only the path decides (nothing more is given).
-const BY_BODY=['storage','money'];
+const BY_BODY=['storage','money','decision'];
 // Review L1: what the header of a section chosen by the text says (its word, and what to do now that the edit is made).
 const BODY_HEADER={
  storage:{word:storedDataWord,names:'保存済みデータの移し替えの語',then:'移し替えの処理を書いた・変えたなら、続く変更の前に下の入力をテストにする'},
  money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、境界の値をテストにする'},
+ decision:{word:decisionWord,names:'判定・照合・解析の記述',then:'判定・照合・解析を書いた・変えたなら、続く変更の前に下の入力の区分と性質をテストにする'},
 };
 function editBody(input){
  try{
