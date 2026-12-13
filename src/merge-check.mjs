@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {verifyEvidenceChain} from './review-evidence.mjs';
+import {verifyEvidenceChain,unfencedLines,MAX_RECHECKS} from './review-evidence.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -39,14 +39,7 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
 
 /** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
 export function revocationLines(text){
- const hits=[];let fence=null;
- for(const line of String(text??'').split(/\r?\n/)){
-  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
-  if(open){fence=open[1];continue;}
-  if(/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line))hits.push(line.trim().slice(0,300));
- }
- return hits;
+ return unfencedLines(text).filter(line=>/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line)).map(line=>line.trim().slice(0,300));
 }
 
 /** Closing keywords GitHub reads in a PR body or commit message (close/fix/resolve and their forms). */
@@ -267,7 +260,7 @@ function checkEvidence(gh,repo,head,base,entries){
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed,questions:chain.questions,lastReview:chain.lastReview,paths:chain.paths};
 }
 
 /**
@@ -288,18 +281,15 @@ export const stopArea=file=>STOP_AREA.test(String(file).replace(/([a-z0-9])([A-Z
 
 /** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
 export function markedLines(text,marker){
- const hits=[];let fence=null;
- for(const line of String(text??'').split(/\r?\n/)){
-  const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
-  if(open){fence=open[1];continue;}
+ const hits=[];
+ for(const line of unfencedLines(text)){
   const match=/^[\s>*_#+\-\d.)[\]]*(asc-question(?:-decision)?)(?![\w-])(.*)$/.exec(line);
   if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
  }
  return hits;
 }
 
-function checkQuestions(gh,repo,pr,base,prData,questions,paths){
+function checkQuestions(gh,repo,pr,base,prData,questions,paths,lastReview){
  const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
  const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>" (review.md「質問の処置」)`;
  for(const rest of markedLines(prData.body,QUESTION_LINE)){
@@ -332,16 +322,23 @@ function checkQuestions(gh,repo,pr,base,prData,questions,paths){
   }
  }
  const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
- // 対象内 is a Medium: it needs a review after the one that raised it; a decision owner's 対象内, one that ended after it.
+ // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
+ // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
+ // 対象内, one that ended after the decision. A later review that was not asked about it confirms nothing.
+ const confirmed=(id,after)=>byId.get(id).askedBy.some(a=>a.clean&&(after===undefined||Date.parse(a.endedAt)>after));
  const unfixed=expected.filter(id=>{
-  const later=byId.get(id).laterReviewAt,decision=of(id);
-  if(records.get(id).disposition==='対象内')return later===null;
-  return decision?.decision==='対象内'&&(later===null||!(Date.parse(later)>decision.time));
+  const decision=of(id);
+  if(records.get(id).disposition==='対象内')return !confirmed(id);
+  return decision?.decision==='対象内'&&!confirmed(id,decision.time);
  });
  const undecided=unconfirmed.filter(id=>!of(id)),deferred=unconfirmed.filter(id=>of(id)?.decision==='保留');
  Object.assign(extra,{decisions:decided,undecided,deferred,...(ignored.length?{ignored}:{})});
  const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
- if(unfixed.length)return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no review ${unfixed.some(id=>byId.get(id).laterReviewAt!==null)?'ended after that decision':'follows the one that raised it'}: fix it with its test, commit, and run the re-check (host-session --previous-review <that review's output-dir>); when host-session runs no further re-check, report to the decision owner and start again with a new first review (review.md「質問の処置」)`,extra);
+ if(unfixed.length){
+  const dirs=lastReview?.dirs??[],ids=unfixed.map(id=>`--in-scope-question ${id}`).join(' ');
+  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${ghq(dir)}`).join(' ')} ${ids}`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
+  return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
+ }
  const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length} 対象内 and re-checked, ${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
  if(!undecided.length)return item('questions','pass',summary,extra);
  const ask=`the decision owner records, for each, one line in a PR comment: "${QUESTION_DECISION_LINE} <id> 対象内" (fix it as a Medium), "${QUESTION_DECISION_LINE} <id> 対象外" or "${QUESTION_DECISION_LINE} <id> 保留" (merge, the decision stays open). An Agent writes that line only for a decision the owner stated in this conversation. A merge grant, also a standing one, is not consent to merging with unconfirmed questions; report the count at the head of every report until it is decided (review.md「質問の処置」)`;
@@ -672,9 +669,9 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
-   let evidence=null,questions=[],paths=[];
+   let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],paths=[]}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -690,7 +687,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
-   if(questions.length)items.push(attempt('questions',()=>checkQuestions(gh,repo,pr,base,prData,questions,paths)));
+   if(questions.length)items.push(attempt('questions',()=>checkQuestions(gh,repo,pr,base,prData,questions,paths,chainEnd)));
   }
   let rules=null;
   try{rules=baseRules(gh,repo,base,requireChecks);}catch(error){items.push(item('requiredChecks','unreadable',error.message),item('upToDate','unreadable',error.message));}

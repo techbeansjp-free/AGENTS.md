@@ -16,15 +16,15 @@ import {projectContext} from './project-context.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,questionIds} from './review-evidence.mjs';
+import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,questionIds,partialDiff,QUESTION_ID} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--json] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>]...) --prompt-file <request file> [--output-dir <new directory>] [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
@@ -37,15 +37,17 @@ export function sessionOptions(args){
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
- const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
+ const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[],inScopeQuestions:[]},seen=new Set();
  const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
   if(args[i]==='--ephemeral'){if(options.ephemeral)throw Error(`host-session option --ephemeral is a duplicate: give it once. ${usage(options.host)}`);options.ephemeral=true;continue;}
   if(args[i]==='--json'){if(options.json)throw Error(`host-session option --json is a duplicate: give it once. ${usage(options.host)}`);options.json=true;continue;}
-  if((args[i]==='--diff-path'||args[i]==='--previous-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
+  if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--in-scope-question')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
+  // #2179 independent review M1: a previous question found reached (対象内), which this re-check confirms like a finding.
+  if(args[i]==='--in-scope-question'){options.inScopeQuestions.push(args[++i]);continue;}
   // A re-check names the review it continues (several output directories when that review was split with --diff-path).
   if(args[i]==='--previous-review'){options.previousReviews.push(args[++i]);continue;}
   const key=names[args[i]];
@@ -73,6 +75,9 @@ export function sessionOptions(args){
  if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
+ if(options.inScopeQuestions.length&&!options.previousReviews.length)throw Error('--in-scope-question names a question of a previous review: give it with --previous-review <that review\'s output-dir>');
+ for(const id of options.inScopeQuestions)if(!QUESTION_ID.test(id))throw Error(`Invalid in-scope-question ${JSON.stringify(id.slice(0,40))}: an id is r<round>-Q<n> (r0.<part>-Q<n> for a part of a split first review)`);
+ if(new Set(options.inScopeQuestions).size!==options.inScopeQuestions.length)throw Error('--in-scope-question gives the same id more than once');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
  // #2179: 2 of 8 bench re-checks first failed on --diff-base, and one redid the whole review with it instead. A --diff-base
  // alone is left out with a note (the run is the same); --diff-path would split the re-check, so it is still refused.
@@ -517,7 +522,7 @@ export function claudeMissingOptions(helpText,ephemeral){
  * known messages rather than any word such as "timeout".
  */
 // #2179: the route 2 steps, given only with the two causes that allow it (risk-check names route 1 alone).
-const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
+const ROUTE2='経路2（host-session claude-subagent <同じtarget> --name <名前> [Git targetなら--diff-base <base>。経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review <前回の出力先>（と--in-scope-question）を付け、初回として用意し直さない] --prompt-file <依頼file>。--modelは付けない。親セッションのAgentツールで動き、親の認証を使う。この用意の後にだけAgentツールでasc-independent-reviewerを起動し（run_in_backgroundがあればfalse、modelは経路1のstatus.jsonのmodelをAgentツールが受ける名前で）、promptには出力のrequestのpathを一字も変えずに書き、終わったら是正の編集より前に--complete <output-dir> --agent-id <agentId>で記録する）';
 // #2254: a parent Codex in its workspace-write sandbox (measured on macOS, codex-cli 0.171.0) runs this command with
 // CODEX_SANDBOX set. The child Host cannot write its own home (Codex) or reach the keychain (Claude Code), the network is
 // off, and a Codex child cannot start its own sandbox inside it, so no launch setting of this command can fix it.
@@ -749,9 +754,10 @@ export function probeWorktree({review,targetDirectory,targetHead},verdict){
  try{
   const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
   if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
-  return gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
+  return worktreeTop(targetDirectory);
  }catch{return null;} // Missing or unreadable configuration must not suppress the re-check command.
 }
+const worktreeTop=targetDirectory=>gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));
 // #2179 (v0.5.390): in 12/12 trials the parent fixed some findings after a review with High/Medium and never ran the
 // re-check; 4 discarded the CLI output (redirected to the null device) and all read the result through `cat result.txt`, whose verdict line
 // is the last thing they see. So ASC adds one line just before that verdict line: the rule of review.md
@@ -767,17 +773,17 @@ export function remediationNote(state,cli=ascCli()){
  const asked=verdict?.question??0,found=(verdict?.high??0)+(verdict?.medium??0);
  if(!review||!verdict||(found===0&&!lowOnly&&!asked))return null;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
- const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ const split=!review.round&&partialDiff(state.diff);
  // #2179 C3 items 3 and 4: with questions the line gives their ids, the one check of the reach and the two records
  // merge-check matches (review.md「質問の処置」); questions alone get the line too, since merge-check stops on them.
- // Without questions the line is as before.
- const ids=asked?questionIds(review.round,asked,split?'<merge-checkへ渡す順>':null):[];
- const question=asked?`質問${asked}件（${ids[0]}${asked>1?`〜Q${asked}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。`:'';
+ // Without questions the line is as before. #2179 independent review M1: a reached one goes to the re-check by its id.
+ const ids=asked?questionIds(review.round,asked,split?'<再確認に渡す順>':null):[];
+ const question=asked?`質問${asked}件（${ids[0]}${asked>1?`〜Q${asked}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。未確認は判断者の記録までmerge-checkが止め、その件数とidを判断者が決めるまで毎回の報告の先頭に書く。review.md「質問の処置」）。`:'';
  const head=`${REMEDIATION_NOTE_MARK}${question}`;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
- // Questions of a re-check that left no High or Medium: host-session runs no further re-check (previousReviews).
- if(!found&&review.round)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
+ // Questions of the second re-check: no re-check can follow (previousReviews); after re-check 1 one reached gets the last.
+ if(!found&&review.round>=MAX_RECHECKS)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
  const stem=review.round?state.outputDir.replace(/-recheck\d+$/,''):state.outputDir;
@@ -792,8 +798,11 @@ export function remediationNote(state,cli=ascCli()){
  while(base.join('').length+suffix.length>200)base.pop();
  const name=base.join('').trimEnd()+suffix;
  const splitNote=option=>split?`（--diff-pathで分けた他の範囲の出力先も${option}で続けて渡す）`:'';
+ // #2179 independent review M1: a question this re-check was asked about is confirmed only by a re-check without High or
+ // Medium, so after one with High or Medium the next re-check is asked again (merge-check matches the last one asked).
+ const reached=found?(review.inScopeQuestions??[]).map(x=>` --in-scope-question ${q(x.id)}`).join(''):'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
- const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)}${reached} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
@@ -801,6 +810,11 @@ export function remediationNote(state,cli=ascCli()){
  const places=review.round?'':'（目録のsameKindの各箇所にも足して--where <箇所>を続け、要求外・到達を確かめられない箇所は--not-applicable "$id:<箇所>" --reason <理由>）';
  const pre=root?`是正前に、再現できるHigh・Mediumごとに反例のtestだけを足し${places}、commitせずに、idに指摘ID、selectorに相対path::test名を設定して「node ${q(cli)} probe pre ${args} --finding "$id" --test "$selector"」。`:'';
  const post=root?`「node ${q(cli)} probe post ${args}」${splitNote('--review')}。結果によらず`:'';
+ // #2179 independent review M2: without a testCommand there are no probe steps, yet the reason for a place of the same
+ // kind left unfixed must reach the re-check (recheckSection), or it is judged unresolved. probe pre records reasons alone
+ // without running a test, so the line names that call.
+ let top=null;if(!root&&!review.round&&found){try{top=worktreeTop(state.targetDirectory);}catch{top='<worktreeのroot>';}}
+ const reasons=top?`直さない同じ種類の箇所は、理由を「node ${q(cli)} probe pre ${q(top)} --review ${q(state.outputDir)} --not-applicable "$id:<箇所>" --reason <理由>」で記録する（再確認の依頼に入る）。`:'';
  // The note is one line: its hash and its place before the verdict line are what the next re-check leaves out.
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
@@ -813,10 +827,10 @@ export function remediationNote(state,cli=ascCli()){
  // because it was listed; an out-of-requirement or unconfirmed place goes to probe as --not-applicable with its reason.
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
- if(!found&&!lowOnly)return `${head}届いた質問を直したら、同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
+ if(!found&&!lowOnly)return `${head}届いた質問を直したら、同じ検証を通してcommitしてから${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
  if(lowOnly)return `${head}Lowだけ。${authz?`${caveat}。それ以外は`:''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ return `${head}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
 export function withRemediationNote(text,state,cli=ascCli()){
@@ -851,13 +865,13 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   // From here the response is the subagent's own; later checks keep it but fail the run.
   const resultFile=path.join(outputDir,'result.txt'),response=run.response+'\n';
   fs.writeFileSync(resultFile,response,{flag:'wx',mode:0o600});
-  completeReviewRecord(state.review,response);
+  completeReviewRecord(state.review,response,state.diff);
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
   assertTreeUnchanged({targetDirectory:state.targetDirectory,targetHead:state.targetHead,diff:state.diff,review:state.review});
   // ASC's re-check line only on a completed run: a failed one cannot be continued with --previous-review.
   const resultText=withRemediationNote(response,state);
-  if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText);}
+  if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText,state.diff);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
@@ -1048,7 +1062,7 @@ export async function runHostSession(options){
  // These checks, like diff errors, stop before any output.
  const previousDirs=options.previousReviews??[];
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
- const previous=previousDirs.length?previousReviews(previousDirs):null;
+ const previous=previousDirs.length?previousReviews(previousDirs,options.inScopeQuestions??[]):null;
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
@@ -1078,7 +1092,7 @@ export async function runHostSession(options){
   if(found)throw outputDirExists(options.outputDir);
  }
  if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,inScope:previous?.inScope}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1088,7 +1102,7 @@ export async function runHostSession(options){
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1205,12 +1219,12 @@ export async function runHostSession(options){
   if(!subagent){
    const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(response,state);
    if(resultText!==response)fs.writeFileSync(resultFile,resultText,{mode:0o600});
-   completeReviewRecord(state.review,resultText);
+   completeReviewRecord(state.review,resultText,state.diff);
   }
   state.status=subagent?'prepared':'completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
-  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
+  if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}${previous.inScope?.length?` ${previous.inScope.map(q=>`--in-scope-question ${q.id}`).join(' ')}`:''}を付ける。`;}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
  }catch(error){throw startedError(error,outputDir);}
  return state;

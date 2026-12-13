@@ -36,7 +36,7 @@ GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHub�
 
 ## レビューの質問が残る場合
 
-`merge-check --review-status`は、レビューに質問（判定行の`question=<n>`）があるときだけ項目`questions`を出し、PR本文の記録と判断者の記録を照合する。判断者の記録が無い未確認の質問が残ると失敗する。mergeの許可（「常に許可」を含む）は、未確認を残したmergeへの同意ではない。失敗の理由が、判断者が書く行を示す。処置と記録の形は[質問の処置](review.md#質問の処置)に従う。
+`merge-check --review-status`は、レビューに質問（判定行の`question=<n>`）があるときだけ項目`questions`を出し、PR本文の記録と判断者の記録を照合する。判断者の記録が無い未確認の質問が残ると失敗し、「対象内」の質問は、そのidを`--in-scope-question`で渡された再確認がHigh・Mediumなしで終わっていなければ失敗する。mergeの許可（「常に許可」を含む）は、未確認を残したmergeへの同意ではない。失敗の理由が、判断者が書く行を示す。処置と記録の形は[質問の処置](review.md#質問の処置)に従う。
 
 ## 許可されたmergeの実行
 

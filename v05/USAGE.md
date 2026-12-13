@@ -183,8 +183,8 @@ asc-v05 merge-check <owner/repo> <PR> --head <PRの完全HEAD> --base <branch> -
 
 **レビューの質問**：Reviewerは、到達の根拠を示せない入力（認可・security・データ消失・信頼境界を除く）を重要度の無い「質問」として挙げ、判定行に`question=<n>`で数える。`--review-status`の鎖に質問が1件以上あるときだけ、`merge-check`は項目`questions`を足す（0件のPRでは項目も読取りも増えない。`--reviewed`はレビューの記録を持たず照合できないため、PR本文に`asc-question`の行があれば失敗し、`--review-status`を求める。`--light`は独立レビューが無いので照合しない）。`status.json`の`review.questions`にも、質問の数・idと、PRへの記録が要ることが残る。照合するのは次の2つで、どちらも行頭に書き、code blockに入れない。
 
-- 進行役がPR本文に書く行：`asc-question <id> 対象内`（到達が見つかった。Mediumとして直し、再確認を受ける）か、`asc-question <id> 未確認 探した場所: <探した場所>`。idは`r<回>-Q<n>`（初回は`r0`、再確認は`r1`・`r2`）で、`host-session`が`result.txt`の「ASCの是正」の行に示す。idの過不足・重複、ほかの処置の値、探した場所の無い未確認は失敗する。
-- 判断者がPRのcommentに書く行：`asc-question-decision <id> 対象内`・`対象外`・`保留`。未確認の質問は、この行が無ければ失敗する（mergeの許可は、未確認を残したmergeへの同意ではない）。「対象内」は、その記録より後に終わった再確認が鎖に無ければ失敗する。「対象外」と「保留」は通る（「保留」は判断を開いたまま残す）。`author_association`がOWNER・MEMBER・COLLABORATORのcommentだけを読み、同じidには新しいcommentを採る。GitHubは判断者本人と、その認証を使うAgentを区別しない。
+- 進行役がPR本文に書く行：`asc-question <id> 対象内`（到達が見つかった。Mediumとして直し、次の再確認に`host-session … --in-scope-question <id>`を付ける）か、`asc-question <id> 未確認 探した場所: <探した場所>`。idは`r<回>-Q<n>`（初回は`r0`、再確認は`r1`・`r2`）で、`host-session`が`result.txt`の「ASCの是正」の行に示す。idの過不足・重複、ほかの処置の値、探した場所の無い未確認は失敗する。「対象内」は、そのidを渡された再確認（`status.json`の`review.inScopeQuestions`）がHigh・Mediumなしで終わっていなければ失敗する（後に再確認があるだけでは通らない）。
+- 判断者がPRのcommentに書く行：`asc-question-decision <id> 対象内`・`対象外`・`保留`。未確認の質問は、この行が無ければ失敗する（mergeの許可は、未確認を残したmergeへの同意ではない）。「対象内」は、そのidを渡され、その記録より後に終わった再確認が鎖に無ければ失敗する。「対象外」と「保留」は通る（「保留」は判断を開いたまま残す）。`author_association`がOWNER・MEMBER・COLLABORATORのcommentだけを読み、同じidには新しいcommentを採る。GitHubは判断者本人と、その認証を使うAgentを区別しない。
 
 未確認を残したmergeをprojectとして認めるには、マージ先branchの`.agent-skill-chain/review-evidence.json`に`"allowUnconfirmedQuestions": true`を足す（例：`{"required": false, "allowUnconfirmedQuestions": true}`。baseから読む）。その場合も、レビューが見たpathに金額・移行の語（billing・payment・invoice・checkout・refund・price・tax・fee・migration・schema・`.sql`・prisma・`db/`・database等）があるとき、pathの一覧がレビューの記録に無いときは失敗し、判断者の行が要る。pathの語で判定するため、名前に語の無いfileの金額の処理は検出しない。手順は`skills/asc/references/review.md`の「質問の処置」にある。
 
