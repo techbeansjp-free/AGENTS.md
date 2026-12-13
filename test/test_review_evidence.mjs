@@ -36,7 +36,16 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
  assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
- for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium.'),kind);
+ // #2179 (v0.5.417 T5/T6): the floor holds for inputs inside the requirement, a published contract or a real caller or stored
+ // data; a guard against another input is a record-only Low, except permission, security, data loss and untrusted input.
+ for(const kind of ['initial','remediation']){
+  const text=verdictSection(kind);
+  for(const part of ['A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium if the requirement, a published contract, or a caller or stored data in the repository gives that input;',
+   'otherwise Low (record only; so is a missing test for it), naming the contract or caller checked.',
+   'Findings on permission, security, data loss or untrusted input (HTTP, CLI arguments, user-authored files) stay at least Medium even outside the contract.',
+   'or a missing test of a changed requirement.'])assert(text.includes(part),`${kind}: ${part}`);
+  assert(!text.includes('wrong exit code is at least Medium.'),kind);
+ }
  assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
  assert(!verdictSection('remediation').includes('asc-findings'));
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});

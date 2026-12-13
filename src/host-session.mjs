@@ -718,7 +718,6 @@ export function remediationNote(state,cli=ascCli()){
  const head=REMEDIATION_NOTE_MARK;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
- const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
@@ -748,8 +747,12 @@ export function remediationNote(state,cli=ascCli()){
  if(/[\r\n]/.test(command))throw Error('a path in the re-check command contains a line break');
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
  // Without a readable diff (codex without --diff-base) ASC cannot tell, so the line says so too (fail closed, #2179 review M2).
- let authz=true;if(lowOnly&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
- if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
+ let authz=true;if(!review.round&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
+ const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す';
+ // #2179 (v0.5.417 T4/T5): fixing a first review's out-of-requirement Lows bred the next findings, so Lows are recorded;
+ // the over-permission rule stays in this line for an authorization diff (#2217).
+ const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':`High・Mediumを記録で残さず、挙げられた同じ種類の箇所も含めてすべて直し${authz?`（${caveat}）`:''}、Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）`;
+ if(lowOnly)return `${head}Lowだけ。${authz?`${caveat}。それ以外は`:''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }

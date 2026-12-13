@@ -1625,7 +1625,16 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   const plain=lowWith(plainDiff,'plain.diff');assert(plain.includes('Lowだけ。既定は直さず記録する。')&&!plain.includes(caveat),plain);
   const authz=lowWith(authzDiff,'authz.diff');assert(authz.includes(`Lowだけ。${caveat}それ以外は`),authz);
   const unread=lowWith(null,'missing.diff');assert(unread.includes(caveat),unread);
+  // #2179 (v0.5.417): with High/Medium a first review's Lows are recorded, not fixed; an authorization diff (or one ASC
+  // cannot read) keeps the over-permission rule in that line too (#2217), since its Lows are no longer fixed wholesale.
+  const mixedWith=(diffText,file)=>{if(diffText!==null)fs.writeFileSync(path.join(dir,file),diffText);return remediationNote({...state(0,'ASC-REVIEW high=0 medium=1 low=2'),outputDir:dir,diff:{file,coveredPathList:['x'],changedPaths:1}},'/cli.mjs');};
+  const lows='Lowは直さず記録し（動作を変えない誤記は同じcommitで直してよい）、同じ検証を通してcommitしてから';
+  const mixedPlain=mixedWith(plainDiff,'mixed-plain.diff');assert(mixedPlain.includes(`High・Mediumを記録で残さず、挙げられた同じ種類の箇所も含めてすべて直し、${lows}`)&&!mixedPlain.includes(caveat),mixedPlain);
+  const mixedAuthz=mixedWith(authzDiff,'mixed-authz.diff');assert(mixedAuthz.includes(`すべて直し（${caveat.replace(/。$/,'')}）、${lows}`),mixedAuthz);
+  const mixedUnread=mixedWith(null,'mixed-missing.diff');assert(mixedUnread.includes(caveat)&&!mixedUnread.includes('Lowと挙げられた'),mixedUnread);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+ // A re-check keeps its rule: only the remaining High and Medium.
+ assert(remediationNote(state(1,'ASC-REVIEW high=0 medium=1 low=1'),'/cli.mjs').includes('残ったHigh・Mediumを記録で残さず直し、'));
  for(const [round,verdict] of [[1,'ASC-REVIEW high=0 medium=0 low=2'],[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
  // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
  const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');
