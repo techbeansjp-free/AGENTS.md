@@ -20,9 +20,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath} from './guidance-section.mjs';
+import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
-import {readCommand,bareSedInPlaceScript} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -34,9 +34,28 @@ const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)
 const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
 // A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
 const BASH_HINT=/>|\b(?:cat|head|tail|less|more|nl|bat|wc|diff|e?f?grep|rg|awk|tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|worktree-create|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
-// A target that names the temp directory or the home directory is outside the project.
-const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
+// A target that is not static and names the temp directory is outside the project.
+const OUTSIDE_VAR=/^\$\{?(?:TMPDIR|TMP|TEMP)\b/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
+// #2179 (review M1): the home directory is not outside the project by its name: a project is usually below it
+// (`cd ~/projects/app` with cwd /Users/u/projects/app writes inside the project). A path or directory written from it
+// (`~`, `~/x`; readCommand gives `$HOME/x` so too) is resolved with the real home directory and then read like the same
+// absolute path. What cannot be resolved (`~user`, `~+`, `~-`, an unknown home directory) is not known: null, and the
+// caller gives the default sections (never "outside").
+const homeOf=()=>{try{return os.homedir();}catch{return null;}};
+const homeDir=home=>typeof home==='string'&&P.isAbsolute(slash(home))?P.normalize(slash(home)):null;
+const atHome=(p,home)=>typeof p!=='string'||!p.startsWith('~')?p:/^~(?:\/|$)/.test(p)&&homeDir(home)?P.join(homeDir(home),p.slice(1)):null;
+// A target that is not static and starts at the home directory (`~/x/$f`, `$HOME/.cache/$name`): outside the project
+// only when its static directory is neither cwd, nor above it, nor below it; else it is not known.
+const HOME_START=/^(?:~|\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
+function homeOutside(word,cwd,home){
+ const m=HOME_START.exec(word),h=homeDir(home);
+ if(!m||!h||typeof cwd!=='string'||!P.isAbsolute(slash(cwd)))return false;
+ const rest=word.slice(m[0].length),cut=rest.search(/[$`*?[]/);
+ const trim=d=>d.replace(/(?<=.)\/+$/,''),dir=trim(P.join(h,cut<0?rest:rest.slice(0,rest.lastIndexOf('/',cut)+1))),root=trim(P.normalize(slash(cwd)));
+ const under=(a,b)=>a===b||b==='/'||a.startsWith(b+'/');
+ return !under(root,dir)&&!under(dir,root);
+}
 // A file shown to the model: relative to cwd when inside it (shorter), else absolute.
 const realDir=d=>{try{return fs.realpathSync(d);}catch{return d;}};
 const shown=(cwd,file)=>{const r=typeof cwd==='string'&&path.isAbsolute(cwd)?path.relative(realDir(cwd),realDir(path.dirname(file))+path.sep+path.basename(file)):null;return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r:file;};
@@ -82,7 +101,8 @@ export function globbedPath(cwd,base,p){
 // worktree (trigger 'read'): a read path or cwd is inside an ASC worktree (.worktrees/),
 // texts (only when the command writes the text of a commit or a PR): ['commit'|'pr'|'issue']}. 'text': such a command that
 // neither starts ASC nor writes a file.
-export function hookTargets(input){
+// home: the home directory that `~` and `$HOME` in a Bash command name (the real one; given by tests).
+export function hookTargets(input,{home=homeOf()}={}){
  const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
  const none={trigger:null,paths:[],unknown:false};
  if(EDIT_TOOLS.has(tool)){
@@ -105,8 +125,11 @@ export function hookTargets(input){
  if(starts.length)return withCreate(startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:startUnknown}):textOnly);
  const paths=[];let unknown=false;
  for(const w of writes){
-  if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
-  const r=projectPath(cwd,w.base,w.path)??globbedPath(cwd,w.base,w.path);
+  if(w.path===null||w.base===null){if(!(w.expand&&(OUTSIDE_VAR.test(w.expand)||homeOutside(w.expand,cwd,home))))unknown=true;continue;}
+  // From the home directory: the same as the absolute path it names; not resolvable is not known.
+  const p=atHome(w.path,home),b=p!==null&&P.isAbsolute(slash(p))?'.':atHome(w.base,home);
+  if(p===null||b===null){unknown=true;continue;}
+  const r=projectPath(cwd,b,p)??globbedPath(cwd,b,p);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
  if(paths.length||unknown)return withCreate(withTexts({trigger:'write',paths:[...new Set(paths)],unknown}));
@@ -114,7 +137,10 @@ export function hookTargets(input){
  // comes with its result, before the first change (editContext gives it only inside ASC work: readGuidance).
  const read=[];
  for(const r of reads){
-  const p=projectPath(cwd,r.base,r.path)??globbedPath(cwd,r.base,r.path);
+  // A read from the home directory that cannot be resolved gives nothing (a read only gives sections early).
+  const rp=atHome(r.path,home),rb=rp!==null&&P.isAbsolute(slash(rp))?'.':atHome(r.base,home);
+  if(rp===null||rb===null)continue;
+  const p=projectPath(cwd,rb,rp)??globbedPath(cwd,rb,rp);
   if(p!==null&&!UNMATCHED.test(p)&&isCodePath(p))read.push(p);
  }
  if(read.length){
@@ -299,6 +325,29 @@ function editText(input){
  }catch{return null;}
 }
 const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
+// #2179: the sections also chosen by what an edit writes (a migration of stored data, a calculation of money, a decision,
+// match or parse of input; storedDataWord, moneyWord and decisionWord of src/guidance-section.mjs), and that text: the edit tool's strings without its path, or the Bash command that statically
+// writes the file without the words that are paths by their position (commandBody of src/bash-writes.mjs: the target of a
+// redirection, the directory of cd, the files of sed, cat, cp...; a directory named tax-service or …-migration-fix is not
+// what is written, however it is spelled). The text is never searched for something that looks like a path (review M1: only
+// absolute paths were removed, so a relative or ~ path counted, and a sed address such as '/x/d' was removed as one).
+// null when it cannot be read or is over the cap: then only the path decides (nothing more is given).
+const BY_BODY=['storage','money','decision'];
+// Review L1: what the header of a section chosen by the text says (its word, and what to do now that the edit is made).
+const BODY_HEADER={
+ storage:{word:storedDataWord,names:'保存済みデータの移し替えの語',then:'移し替えの処理を書いた・変えたなら、続く変更の前に下の入力をテストにする'},
+ money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、境界の値をテストにする'},
+ decision:{word:decisionWord,names:'判定・照合・解析の記述',then:'判定・照合・解析を書いた・変えたなら、続く変更の前に下の入力の区分と性質をテストにする'},
+};
+function editBody(input){
+ try{
+  const t=input?.tool_input??{},bash=input?.tool_name==='Bash',texts=bash?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
+  if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
+  const strings=texts.filter(x=>typeof x==='string');
+  if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
+  return bash?strings.map(x=>commandBody(x)).join('\n'):strings.join('\n');
+ }catch{return null;}
+}
 // The project facts of this session (or subagent): the marker file 'facts' holds them as JSON; unreadable, wrong or absent: probe again (null stays null = given).
 function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
  const file=markerOf(sid,stateDir,'facts',aid);
@@ -313,13 +362,13 @@ function projectFactsOf(sid,stateDir,aid,cwd,probe,touch={}){
  return {docker:touch.docker?true:f.docker,workspace:touch.workspace?true:f.workspace};
 }
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
-export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts}={}){
+export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=projectFacts,...rest}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
  // Every section given already: nothing to read or lex.
  const aid=input?.agent_id;
  if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
- let target=hookTargets(input);
+ let target=hookTargets(input,'home' in rest?{home:rest.home}:{});
  // #2179: a main-thread worktree-create names the Skill (its output holds the start): the entry line is not added later.
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
@@ -351,10 +400,18 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // edit's text. Not read for the text of a commit or a PR, nor while every conditional paragraph is given.
  const wantFacts=target.trigger!=='text'&&target.trigger!=='read'&&CONDITIONAL.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid)));
  let facts;try{facts=wantFacts?{...projectFactsOf(sid,stateDir,aid,input.cwd,probe,CONFIG_TOUCH(target.paths,editText(input))),text:editText(input)}:{docker:false,workspace:false,text:''};}catch{facts={docker:null,workspace:null,text:null};}
+ // #2179: what the edit writes, read only at an edit or a static write and while a section chosen by it is not given
+ // (so also after every conditional paragraph was given).
+ if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid))))facts={...facts,body:editBody(input)};
  // A read: the two sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
  // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
+ // Review L1: the word of a section that only the written text chose (the path alone would not give it), else null.
+ // An error here leaves the plain header; it never drops a section.
+ let byPath=matched;
+ if(typeof facts.body==='string'&&matched.some(s=>BY_BODY.includes(s.id))){try{byPath=sectionsFor(target.paths,target.texts??[],target.unknown,{...facts,body:null});}catch{byPath=matched;}}
+ const bodyWord=s=>{try{return BODY_HEADER[s.id]&&!byPath.includes(s)?String(BODY_HEADER[s.id].word(facts.body)??'').replace(/[`\s]+/g,' ').slice(0,60)||null:null;}catch{return null;}};
  const given0=id=>fs.existsSync(markerOf(sid,stateDir,id,aid));
  // #2179: the brief of a commit is not given when the whole writing sections are given already or come in this call.
  const whole=WRITING_FULL.every(id=>given0(id)||matched.some(s=>s.id===id));
@@ -393,9 +450,16 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const note=mine.findIndex(({s})=>s.writing);
  // #2179: the operation (where) and the once-per-session note are said once, in a line before the sections; each section
  // then names only its source (with what of it comes elsewhere). The authorization section by the edit's text keeps its
- // own header (it says why it comes and that it comes after the edit).
- const top=mine.some(({s})=>!byText(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
- const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${byText(s)?`ASCの案内（${g.source}。書き込む内容に認可の語（\`${authzWord}\`）があるので示す節。この案内はその編集の後に届く。認可の関数を変えたなら、続く変更の前に下の反例をtestにする。このsessionでは1回だけ示す）`:`【${g.source}${s.common?'。変更の前に1回':''}】`}\n${g.text}`).join('\n\n');
+ // own header (it says why it comes and that it comes after the edit), and so do the stored-data and money sections
+ // chosen by the edit's text alone (review L1: their rules say "before writing it", and they arrive after it).
+ const late=(source,names,word,then)=>`ASCの案内（${source}。書き込む内容に${names}（\`${word}\`）があるので示す節。この案内はその編集の後に届く。${then}。このsessionでは1回だけ示す）`;
+ const header=(s,g)=>{
+  if(byText(s))return late(g.source,'認可の語',authzWord,'認可の関数を変えたなら、続く変更の前に下の反例をtestにする');
+  const w=bodyWord(s);
+  return w?late(g.source,BODY_HEADER[s.id].names,w,BODY_HEADER[s.id].then):`【${g.source}${s.common?'。変更の前に1回':''}】`;
+ };
+ const top=mine.some(({s})=>!byText(s)&&!bodyWord(s))?`ASCの案内（${where}節。各節はこのsessionで1回だけ示す）\n`:'';
+ const text=entry+top+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}${header(s,g)}\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
@@ -495,10 +559,23 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
+// #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
+// what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
+// A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
+const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const optional=(v,type)=>v===undefined||typeof v===type;
+function malformedInput(input){
+ if(!plainObject(input)||typeof input.tool_name!=='string'||!input.tool_name||!optional(input.cwd,'string'))return true;
+ const tool=input.tool_name,t=input.tool_input;
+ if(tool==='Bash')return !plainObject(t)||typeof t.command!=='string'||!t.command.trim()||!optional(t.run_in_background,'boolean');
+ if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
+ return false;
+}
 export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
+ try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
  const asks=[];
  for(const decide of DECISIONS){
   try{

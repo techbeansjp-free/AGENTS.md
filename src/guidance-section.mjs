@@ -1,6 +1,7 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
  * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model; the project's files
- * are never read. The edit-context hook also reads the edit tool's own input for the authorization section, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
+ * are never read. The edit-context hook also reads the edit tool's own input for the authorization section and for the
+ * stored-data, money and decision sections, #2179). The common section (変更前の確認) and the general one (実装と検証の実行) apply to every change except one
  * of documents only (#2076: build, tests and Docker say nothing to a change of documents); tests, stored-data shapes
  * and UI/API/persistence boundaries add theirs. The
  * writing sections (#2076, of skills/work-coordination/SKILL.md) apply to documents and to the text of a commit or a PR
@@ -10,6 +11,151 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {authzPathName} from './authz-line.mjs';
+
+/* #2179: whether a path or the text of an edit names a migration of stored data, or a calculation of money, so the
+ * edit-context hook gives the rules for it (保存済みデータの形を変えるとき, 金額を計算するとき) with the first such edit,
+ * before the independent review finds what they ask for. Like the narrow authorization words of src/authz-line.mjs:
+ * fixed words as whole parts of an identifier (split at _ - and camelCase), comment lines not read, long lines not read,
+ * the project's files never read. It only selects guidance: no decision depends on it. The words are of the two domains
+ * in general (any business, file name, language or storage), never of one task. */
+export const KIND_LINE_MAX=4000;
+const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
+const COMMENT_LINE=/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*|<!--|--\s)/;
+const IDENTIFIER=/[A-Za-z][A-Za-z0-9_]*/g;
+// The code lines of a text (comment lines and inline /* */ dropped, lines over the cap not read).
+const codeLines=text=>String(text).split('\n').filter(l=>l.length<=KIND_LINE_MAX).map(l=>l.replace(/\/\*.*?\*\//g,' ')).filter(l=>!COMMENT_LINE.test(l));
+// A leading ASC worktree directory is not part of the file's own name (.worktrees/20260101-12-billing-fix/src/a.mjs).
+const ownPath=p=>String(p).replace(/^(?:.*\/)?\.worktrees\/[^/]+\//,'');
+const segments=p=>ownPath(p).split('/').map(s=>s.replace(/\.[^.]*$/,'').split(/[-._ ]+/).flatMap(words));
+// Stored data: a migration (migrate, migration, migrator, backfill), a version of the stored shape (schemaVersion,
+// schema_version, dataVersion, formatVersion, storageVersion, dbVersion; SQLite user_version; IndexedDB
+// onupgradeneeded) and SQL that changes a table. Not: version alone, schema alone (validation schemas), upgrade alone.
+const MIGRATION=new Set(['migrate','migrates','migrated','migrating','migration','migrations','migrator','migrators','backfill','backfills','backfilled','onupgradeneeded']);
+const VERSIONED=new Set(['schema','data','format','storage','db','database','store','user']);
+const storedPart=(parts,i)=>MIGRATION.has(parts[i])||parts[i]==='version'&&i>0&&VERSIONED.has(parts[i-1]);
+const DDL=/\b(?:alter|create|drop)\s+table\b|\b(?:add|drop|rename)\s+column\b/i;
+/** The first identifier (or SQL statement) of the text that names a migration or a version of stored data, or null. */
+export function storedDataWord(text){
+ for(const line of codeLines(text)){
+  for(const id of line.match(IDENTIFIER)??[]){const parts=words(id);if(parts.some((w,i)=>storedPart(parts,i)))return id;}
+  const sql=DDL.exec(line);if(sql)return sql[0];
+ }
+ return null;
+}
+// A file named for the stored data itself (src/db.ts, src/userRepository.ts, lib/local_storage.py): the change that
+// forgets the migration never writes the word. Directories of these names are STORAGE_PATH already. Not store (a state
+// store holds nothing saved), model or schema (validation, API).
+const STORED_NAME=new Set(['db','database','databases','storage','persistence','persist','repository','repositories','dao']);
+/** Whether a path names a migration or stored data: every path the risk-check gate protects as a migration (`migrat`
+ * anywhere in it; the same loose match, so the implementer gets the rules for what the reviewer will be asked about),
+ * and backfill, a versioned-shape name or a name of the stored data as a part of a segment. The caller limits it to code. */
+export const storedDataPathName=p=>/migrat/i.test(ownPath(p))||segments(p).some(parts=>parts.some((w,i)=>storedPart(parts,i)||STORED_NAME.has(w)));
+// Money. CALC: words of a calculation of money, enough alone. NAMES: words of money that are also in code which
+// calculates nothing (a payment webhook, a price label), so they count only in a text and next to arithmetic or
+// rounding; a path is read for CALC only (src/payments/webhook.ts and components/PriceTag.tsx give nothing by their
+// names). Not: amount, total, rate, cost, charge, quote, balance, percent, round (in most code).
+const CALC=new Set(['tax','taxes','taxed','taxable','vat','discount','discounts','discounted','subtotal','subtotals','surcharge','surcharges','payroll','salary','salaries','wage','wages','rebate','rebates','tariff','tariffs','proration','prorate','prorated']);
+const NAMES=new Set(['price','prices','priced','pricing','fee','fees','invoice','invoices','invoicing','billing','payment','payments','refund','refunds','refunded','coupon','coupons','commission','commissions','currency','currencies','money','monetary','royalty','royalties','payout','payouts','cents','yen']);
+const ARITHMETIC=/\b(?:round|floor|ceil|trunc|truncate|toFixed|quantize|setScale|BigDecimal|Decimal|divmod)\b|[\w)\]]\s*\*\s*[\w(]|[\w)\]]\s*\/\s*[\d(]|[\w)\]] \/ \w|%\s*\d/;
+/** The first identifier of the text that names a calculation of money, or null. */
+export function moneyWord(text){
+ let name=null,arithmetic=false;
+ for(const raw of codeLines(text)){
+  const line=raw.replace(/\b(?:import|export)\s*\*/g,' ');
+  for(const id of line.match(IDENTIFIER)??[]){
+   const parts=words(id);
+   if(parts.some(w=>CALC.has(w)))return id;
+   if(!name&&parts.some(w=>NAMES.has(w)))name=id;
+  }
+  arithmetic||=ARITHMETIC.test(line);
+ }
+ return name&&arithmetic?name:null;
+}
+/** Whether a path names a calculation of money (src/tax.mjs, app/services/payroll/overtime.rb, web/discount_rules.ts). The caller limits it to code. */
+export const moneyPathName=p=>segments(p).some(parts=>parts.some(w=>CALC.has(w)));
+/* #2179: whether a path or the text of an edit writes a decision, a match or a parse of input (判定・照合・解析を変えるとき):
+ * the changes the independent review kept finding counterexamples for, where a table of inputs and a property test
+ * before the change find most of them. Read like the words above (code lines only, long lines not read, fixed patterns
+ * that read each line once). It only selects guidance. In doubt it is not given (the reader pays for a section that does
+ * not apply): one use of a pattern alone, a call of a parser, a file of tests.
+ * A text is one when (a) it declares a function named for the work (DECIDE as a whole part of the name: parseLine,
+ * tokenize, classify_row, matchesRoute, validateEmail; a call, an import, a string or a comment of the name is not a
+ * declaration), (b) it writes two or more different patterns that decide (PATTERN_USE: a regular expression literal or
+ * an upper-case constant with .test( or .exec(, .match(/…/), new RegExp(, and the same of Python, Go, Java, Rust and PHP;
+ * not .replace(/…/), .split(/…/), db.exec(, an upper-case handle's .exec('sql') or a lower-case name), or (c) it holds a
+ * set of words written out and looks a word up in a set (new Set(['a',…]) and .has().
+ * Review M1 on #2179: (b) counts the patterns written, not the lines or the places that use them. An Edit gives the
+ * replaced and the new text, so whatever is counted per line or per use counts twice when a line is rewritten: a changed
+ * message beside one pattern was two uses by Edit and one by Write. Counted as the pattern itself (the literal, or the
+ * constant, with its method; a call with its first argument), the unchanged pattern of a rewritten line is one pattern
+ * in any tool: tools that carry the same lines of the same final file (Edit, MultiEdit, Write, Bash) give the same
+ * answer. One pattern used in two places (/^a/.test(x) twice, RE.test(a)||RE.test(b)) is therefore one, and not given
+ * (the cheaper side; counted per place, the unchanged pattern of a rewritten line would again be two by Edit).
+ * Two things still depend on the tool, and both are what the tool's input holds, never the file (it is not read):
+ * (1) an Edit or MultiEdit whose replaced text holds a pattern or a declaration that the new text does not (a pattern
+ * changed or removed, a function renamed) counts it — /^a/ made /^b/ is two patterns and given, while a Write of the
+ * result shows one and is not given, as every single pattern: only the tool that carries the replaced text can show
+ * that a pattern changed; (2) a pattern on a line the Edit does not carry is not seen.
+ * Not taken: reading only the new text (an Edit of one pattern's own change would never be given), and dropping
+ * repeated lines after removing their strings (`return 1` to `return 2` beside a pattern still differs).
+ * Known and left as they fall (a line is not parsed): pattern uses written in a string or after a comment mark count;
+ * a line of a string that runs over lines is read as code. */
+const DECIDE=new Set(['parse','parses','parser','tokenize','tokenise','tokenizer','lex','lexer','classify','classifier','normalize','normalise','normalizer','match','matches','matcher','validate','validator']);
+// Review L1: match and matches are also nouns (startMatch, create_match, JoinMatch, listMatches: a game, a result). They
+// count where they stand as the verb: first in the name (matchRoute, matchesRoute, Match) or after an auxiliary
+// (isMatch, does_match). The other words are verbs or name the code itself wherever they stand (tryParse, createParser).
+// Not told apart by the position, and left as they fall: a noun first (matchCount: given), a subject before the verb
+// (pathMatches: not given, as getMatches).
+const VERB_FIRST=new Set(['match','matches']),AUXILIARY=new Set(['is','does','can','should','try']);
+const namesDecision=id=>{const parts=words(id);return parts.some((w,i)=>DECIDE.has(w)&&(!VERB_FIRST.has(w)||i===0||AUXILIARY.has(parts[i-1])));};
+// The name may follow a receiver (Go `func (r *T) Name`, Ruby `def self.name`, Kotlin `fun String.name`).
+const DECLARED=/\b(?:function\*?|def|func|fn|fun)\s+(?:\([^)]{0,200}\)\s*)?(?:[A-Za-z_$][\w$]{0,80}\.)?([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|(?:<[^>]{0,80}>\s*)?\([^)]{0,200}\)\s*(?::[^=]{0,80})?=>|[A-Za-z_$][\w$]*\s*=>)/g;
+// Review L1: a declaration is not read inside a string closed on its line, nor after a comment mark on its line
+// (`const help = "use function parseArgs first";`, `x = 1 // function parseArgs`, `x = 1  # def parse_row`). For the
+// declarations only: a pattern is written inside strings and slashes (new RegExp('x'), /["']/, /\/\//).
+const QUOTED=/(?<!\\)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/g,TRAILING_COMMENT=/\/\/.*$|(?:^|\s)#\s.*$/;
+const withoutText=line=>line.replace(QUOTED,'""').replace(TRAILING_COMMENT,'');
+// Each match is one pattern as written: `/^a/i.test(`, `.match(/^a/`, `RE.test(`, `new RegExp("^a"`, `re.match(r"^a"`,
+// `regexp.MustCompile(\`^a\``. Never more of the line than the pattern (the value it is applied to and the words around
+// it are not part of it; a call's argument that is not a string is read to the first , or )). A handle's .exec( of a
+// string written out is a statement run, not a pattern (DB.exec("delete from t")).
+// The body of a literal: a character class whole (a / in it does not end the literal: /^a[^/]+$/), an escaped
+// character, or any other character but /. The first argument of a call: strings whole and what joins them
+// (new RegExp("^(" + a + ")$", "g") is `new RegExp("^(" + a + ")$"`), to the first , or ) outside a string.
+// Each character is read one way only (a [ is a class when one closes within 100 characters, else itself), so a line
+// that never ends its literal is given up in one pass; a literal does not begin at an escaped / (nor a string at an
+// escaped quote, QUOTED), so a line of them is not read again from each.
+const CLASS=String.raw`\[(?:[^\]\\]|\\.){0,100}\]`,BODY=String.raw`(?:${CLASS}|\[(?!(?:[^\]\\]|\\.){0,100}\])|[^\/\\\[]|\\.)`,STRING=String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|${'`[^`]*`'}`;
+const PATTERN_USE=new RegExp([
+ String.raw`(?<!\\)\/${BODY}+\/[a-z]*\.(?:test|exec)\(`,
+ String.raw`\.(?:match\??|matchAll|search)\(\s*\/(?:${BODY}*\/[a-z]*)?`,
+ String.raw`\b[A-Z][A-Z0-9_]*\.(?:test\(|exec\((?!\s*['"${'`'}]))`,
+ String.raw`\b(?:new RegExp|re\.(?:match|search|fullmatch|compile|findall|finditer)|regexp\.(?:MustCompile|Compile|MatchString)|Pattern\.compile|Regex::new|preg_match(?:_all)?)\((?:${STRING}|[^,)'"${'`'}])*`,
+].join('|'),'g');
+// One pattern as the count holds it: as written (a space inside a literal or a string is part of the pattern), without
+// the spaces after the opening ( and at the end.
+const patternKey=m=>m.startsWith('/')?m:m.replace(/\(\s+/,'(').trimEnd();
+const WORD_SET=/\bnew Set\(\[\s*['"`]/,SET_LOOKUP=/\.has\(/;
+// What the header shows of a pattern use: `.test`, `.match`, `TEST_PATH.test`, `new RegExp`, `re.match`.
+const useName=m=>/^[/.]/.test(m)?(m.startsWith('/')?m.slice(m.lastIndexOf('.'),-1):m.slice(0,m.indexOf('('))):m.slice(0,m.indexOf('('));
+/** What in the text writes a decision, a match or a parse (the declared function's name, the first of two different
+ * patterns, or `new Set`), or null. */
+export function decisionWord(text){
+ const patterns=new Set();let first=null,set=false,lookup=false;
+ for(const line of codeLines(text)){
+  for(const m of withoutText(line).matchAll(DECLARED)){const id=m[1]??m[2];if(namesDecision(id))return id;}
+  for(const [m] of line.matchAll(PATTERN_USE)){patterns.add(patternKey(m));first??=useName(m);}
+  set||=WORD_SET.test(line);lookup||=SET_LOOKUP.test(line);
+ }
+ return patterns.size>=2?first:set&&lookup?'new Set':null;
+}
+// A file named for such code (src/parser.mjs, lib/lexer.py, app/validators/user.rb): nouns only, as a whole part of a
+// segment. Not the verbs (src/parse.mjs, src/match.ts: the text decides) nor words that hold them (matchmaking). Not
+// guard: of the last 60 merged changes of this repository, 5 touched a *-guard file without writing a decision in the
+// text, and 4 of those changed a message or a setting only; a guard that changes a decision is found by its text.
+const DECISION_NAME=new Set(['parser','parsers','lexer','lexers','tokenizer','tokenizers','matcher','matchers','validator','validators','classifier','classifiers']);
+/** Whether a path names code that decides, matches or parses. The caller limits it to code that is not a test. */
+export const decisionPathName=p=>segments(p).some(parts=>parts.some(w=>DECISION_NAME.has(w)));
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
@@ -67,6 +213,22 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 export const isCodePath=p=>/\.ipynb$/i.test(p)||!isDocument(p)&&CODE_EXT.test(p);
 export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
+// #2179: a migration of stored data and a calculation of money, by the path's name or by the edit's own text (ctx.body
+// of src/edit-context.mjs: the text an edit writes or replaces, without its path). The risk-check gate knew
+// src/migrate.mjs as a migration while only the two general sections were chosen for it here, so the rules came to no one
+// before the independent review. These give their own section only, never the boundary section (2.5 KB, about screens
+// and APIs). Without ctx (the start listing), or with a text that could not be read (null), only the path decides: an
+// unreadable text gives nothing more (unlike the logs paragraph, these are not part of every change).
+// Tests count, as for authorization: the rules ask for tests, and a test may be written first.
+export const isMigrationPath=p=>isCodePath(p)&&storedDataPathName(p);
+export const isMoneyPath=p=>isCodePath(p)&&moneyPathName(p);
+const bodyNames=(paths,ctx,word)=>typeof ctx?.body==='string'&&paths.some(isCodePath)&&!!word(ctx.body);
+// #2179: a decision, a match or a parse, by the path's name or by the edit's own text, like the two above. Tests do not
+// count here, by the path or by the text (a test is full of patterns, and an edit of tests only is not the change the
+// rules are for); the text of a write to code and tests in one command counts.
+const isDecisionCode=p=>isCodePath(p)&&!isTest(p);
+export const isDecisionPath=p=>isDecisionCode(p)&&decisionPathName(p);
+const decides=(paths,ctx)=>paths.some(isDecisionPath)||typeof ctx?.body==='string'&&paths.some(isDecisionCode)&&!!decisionWord(ctx.body);
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
 // implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
@@ -92,9 +254,11 @@ export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
  {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令で届く',match:paths=>paths.some(isTest)},
- {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
+ {id:'storage',heading:'保存済みデータの形を変えるとき',match:(paths,texts,unknown,ctx)=>paths.some(p=>isStorage(p)||isMigrationPath(p))||bodyNames(paths,ctx,storedDataWord)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'authz',heading:'認可を変えるとき',match:paths=>paths.some(isAuthzPath)},
+ {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
+ {id:'decision',heading:'判定・照合・解析を変えるとき',match:(paths,texts,unknown,ctx)=>decides(paths,ctx)},
  // worktree-verify comes with its own command (the paragraph is about its result).
  {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},

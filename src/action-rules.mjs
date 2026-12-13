@@ -27,10 +27,10 @@ export const ACTION_RULES={
   {file:POST_MERGE,heading:'マージ後の同期と整理',lead:'対象remoteをfetchし'},
   {file:POST_MERGE,heading:'マージ後の同期と整理',lead:'PRに関係するIssueの状態も確かめる'},
  ]},
- // risk-check path=normal: how to launch the independent review and submit (the section's risk-check sentence is left
- // out: the reader is running it).
+ // risk-check path=normal: the submission record and the closing keyword (a Host without hooks gets them only here).
+ // #2179: the paragraph on the review launch is no longer printed beside the JSON's `review`, which holds its rules
+ // (REVIEW_REQUEST_BRIEF of src/risk-check.mjs): the same content came twice (about 0.6k tokens per review).
  review:{when:'risk-check が normal のときに示す',blocks:[
-  {file:REVIEW,heading:'独立レビューと提出',lead:'進行役が現在のHostの新規Contextへ独立レビューを依頼する。'},
   {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
  ]},
  // risk-check path=light: no independent review, but the submission record and the closing keyword still apply.

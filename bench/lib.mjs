@@ -330,6 +330,8 @@ export function summarizeChildren(records) {
       sessionId: sid, costUsd: u.costUsd, tokens: u.tokens?.total ?? null, durationApiMs: api, models: m, measured: u.costUsd !== null && !!u.tokens});
   }
   for (const v of bySession.values()) { out.costUsd += v.costUsd; out.apiMs += v.apiMs; for (const k of Object.keys(out.tokens)) out.tokens[k] += v.tokens[k]; }
+  // sessionsは起動の数（改名の--resumeも1回と数える。既存の結果・基準値と同じ意味のまま）。uniqueSessionsは一意のsession idの数（idの無い起動は1件ずつ）。
+  out.uniqueSessions = bySession.size + out.items.filter(i => !i.sessionId).length;
   out.costUsd = +out.costUsd.toFixed(6);
   out.models = [...models].sort();
   return out;
@@ -346,7 +348,8 @@ export function withChildren(top, children) {
     apiMs: numOrNull(top.durationApiMs) === null ? null : top.durationApiMs + c.apiMs,
     costLowerBound: c.unmeasured.cost > 0, tokensLowerBound: c.unmeasured.tokens > 0, apiLowerBound: c.unmeasured.apiMs > 0,
     top: {costUsd: numOrNull(top.costUsd), tokens: top.tokens?.total ?? null, durationApiMs: numOrNull(top.durationApiMs)},
-    children: {sessions: c.sessions, otherInvocations: c.otherInvocations, costUsd: c.costUsd, tokens: c.tokens.total, apiMs: c.apiMs, unmeasured: c.unmeasured, models: c.models, items: c.items},
+    // uniqueSessions（#2179）：一意のsession idの数。sessionsは従来どおり起動の数（改名の--resumeを含む）。
+    children: {sessions: c.sessions, uniqueSessions: c.uniqueSessions ?? c.sessions, otherInvocations: c.otherInvocations, costUsd: c.costUsd, tokens: c.tokens.total, apiMs: c.apiMs, unmeasured: c.unmeasured, models: c.models, items: c.items},
   };
 }
 
@@ -425,6 +428,26 @@ export function median(values) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
+// 手順の完了（#2179。review-completion.mjs）の集計。手順の記録の無い（旧い）結果ではnull。
+// 費用は消さない（中央値・倍率は全試行の値のまま）。completedPassesは手順を完了した合格の数。
+export function procedureSummary(trials) {
+  const withP = trials.filter(r => r.procedure);
+  if (!withP.length) return null;
+  const app = withP.filter(r => r.procedure.applicable);
+  return {
+    applicable: app.length,
+    completed: app.filter(r => r.procedure.completed === true).length,
+    completedPasses: app.filter(r => r.pass && r.procedure.completed === true).length,
+    incomplete: app.filter(r => r.procedure.completed === false).length,
+    unknown: app.filter(r => r.procedure.completed === null).length,
+    reviewSessionsMedian: median(app.map(r => r.procedure.reviewSessions)),
+    unreviewedCommitTrials: app.filter(r => r.procedure.unreviewedCommits > 0).length,
+    // lightで終えた試行の数と、そのうち最終の報告に自己確認の行（ASC path=light）があった数（行が無いlightの試行は未完了にも数えるが、行の有無を別の数としても出す）。
+    lightTrials: app.filter(r => r.procedure.lightSelfCheck === true || r.procedure.lightSelfCheck === false).length,
+    lightSelfCheckLines: app.filter(r => r.procedure.lightSelfCheck === true).length,
+  };
+}
+
 // 合計。費用・tokenが測れない試行は0として足さず、件数（unmeasured）を数える。1件でもあれば合計は下限（lowerBound）。
 export function totals(rows) {
   const sum = k => rows.reduce((s, r) => s + num(k(r)), 0);
@@ -446,6 +469,8 @@ export function totals(rows) {
     // 試行の中で起動したclaude（子session）。費用・tokenは上の合計に含まれる。
     children: {sessions: sum(r => r.children?.sessions), costUsd: +sum(r => r.children?.costUsd).toFixed(4), tokens: sum(r => r.children?.tokens),
       unmeasured: {cost: sum(r => r.children?.unmeasured?.cost), tokens: sum(r => r.children?.unmeasured?.tokens), apiMs: sum(r => r.children?.unmeasured?.apiMs)}},
+    // 手順の完了（#2179。合否とは別）。手順の記録の無い（旧い）結果ではnull。費用・tokenの合計は上のまま全試行の値。
+    procedure: procedureSummary(rows),
   };
 }
 
@@ -503,7 +528,9 @@ export function baselineOf(result, name, savedAt, problems = []) {
       // 子sessionの計測（#2174）より前の基準値には無い項目（その基準値の試行には子sessionが無かった）。
       durationApiMs: r.durationApiMs ?? null, apiMs: r.apiMs ?? null, costLowerBound: !!r.costLowerBound, tokensLowerBound: !!r.tokensLowerBound,
       children: r.children ? {sessions: r.children.sessions, costUsd: r.children.costUsd, tokens: r.children.tokens, apiMs: r.children.apiMs, unmeasured: r.children.unmeasured, models: r.children.models} : null,
-      unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null})),
+      unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null,
+      // 手順の完了（#2179）。記録の無い結果ではnull。
+      procedure: r.procedure ?? null})),
   };
 }
 
@@ -700,6 +727,8 @@ export function aggregateStandard(trials, tasks) {
       children: !all.some(r => r.children) ? null : {sessions: all.reduce((a, r) => a + num(r.children?.sessions), 0), costUsd: +all.reduce((a, r) => a + num(r.children?.costUsd), 0).toFixed(4),
         tokens: all.reduce((a, r) => a + num(r.children?.tokens), 0), trialsWith: all.filter(r => r.children?.sessions > 0).length,
         unmeasured: Object.fromEntries(['cost', 'tokens', 'apiMs'].map(k => [k, all.reduce((a, r) => a + num(r.children?.unmeasured?.[k]), 0)]))},
+      // 手順の完了（#2179）。測れた試行だけで数える（合格数と同じ母数）。費用・tokenの中央値は手順を完了していない試行も含めたまま。
+      procedure: procedureSummary(measured),
     };
   });
 }

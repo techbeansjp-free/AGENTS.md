@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の規則は[独立レビューと提出](references/review.md#独立レビューと提出)）。
+変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の手順は出力の`review`にあり、起動前に`review.md`を読まない）。
 
 ## 専門作業の選択
 
@@ -53,4 +53,4 @@ mergeは利用者が明示した許可の範囲でだけ行い（許可が無け
 
 ## サブエージェントのモデル選択
 
-委譲する場合は[モデル選択のSkill](../subagent-model-selection/SKILL.md)と[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude CodeではAgent・`host-session`の起動と委譲の話題の入力に、hookが後者の全文を添える）。ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する（親セッションでの選択・一般的な自走許可・作業の難しさを利用許可とみなさず、禁止モデルへ自動でfallbackしない）。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。
+委譲する場合は[モデル選択のSkill](../subagent-model-selection/SKILL.md)と[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude CodeではAgentと`--model`付き`host-session`の起動、委譲の話題の入力に、hookが後者の全文を添える）。ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する（親セッションでの選択・一般的な自走許可・作業の難しさを利用許可とみなさず、禁止モデルへ自動でfallbackしない）。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。

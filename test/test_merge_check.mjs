@@ -52,7 +52,7 @@ function runner(w,log=[]){
   let m;
   // w.rulesError answers the rulesets route from page w.rulesErrorPage (default 1) on, as gh's stderr.
   if(route===`repos/${REPO}/rules/branches/main`)return w.rulesError&&page>=(w.rulesErrorPage??1)?{status:1,stdout:'',stderr:w.rulesError}:ok(slice(w.rules));
-  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protection:w.protection});
+  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protected:true,protection:w.protection});
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
@@ -228,6 +228,34 @@ test('under a strict base the PR HEAD must contain the base; otherwise it is rep
  behind.pr.mergeStateStatus='CLEAN';behind.rules[1].parameters.strict_required_status_checks_policy=true;
  assert.equal(status(run(behind),'upToDate'),'fail');
  const hidden=world();hidden.branch={protected:true};assert.equal(status(run(hidden),'requiredChecks'),'unreadable');
+});
+
+test('#2281: base settings of the wrong type fail on the GitHub check path too, not only on the local-check path',()=>{
+ // The issue's reproduction: a ruleset of the wrong type, an unprotected branch and a successful --require-check.
+ const make=change=>{const w=world();w.rules=[];w.branch={protected:false};w.statuses=[{context:'ci',state:'success'}];change(w);return w;};
+ assert.equal(run(make(()=>{}),{requireChecks:['ci']}).passed,true,'the well-formed base passes');
+ for(const [why,change] of [
+  ['a ruleset type that is not a string',w=>{w.rules=[{type:7}];}],
+  ['a ruleset that is not an object',w=>{w.rules=[null];}],
+  ['required checks that are not a list',w=>{w.rules=[{type:'required_status_checks',parameters:{strict_required_status_checks_policy:false,required_status_checks:'ci'}}];}],
+  ['a strict policy that is not a boolean',w=>{w.rules=[{type:'required_status_checks',parameters:{strict_required_status_checks_policy:'true',required_status_checks:[{context:'ci'}]}}];}],
+  ['a protected flag that is not a boolean',w=>{w.branch={protected:'false'};}],
+  ['a missing protected flag',w=>{w.branch={};}]
+ ]){
+  const r=run(make(change),{requireChecks:['ci']});
+  assert.equal(r.passed,false,why);assert.equal(status(r,'requiredChecks'),'unreadable',why);
+  assert.match(r.items.find(i=>i.name==='requiredChecks').detail,/cannot confirm/,why);
+ }
+ // A required check of the ruleset (or the default branch rules) is not dropped either: the default world still checks it.
+ const behind=world();behind.compare[`main...${HEAD}`]='diverged';behind.rules[1].parameters.strict_required_status_checks_policy='false';
+ assert.equal(run(behind).passed,false,'a strict policy of the wrong type never reads as "not required"');
+ // A classic protection whose enabled flag is not false is read for its strict setting (unknown: mergeStateStatus decides).
+ const classic=world();classic.compare[`main...${HEAD}`]='diverged';classic.rules=[{type:'pull_request'}];classic.pr.mergeStateStatus='BEHIND';
+ classic.branch={protected:true,protection:{enabled:'true',required_status_checks:{contexts:['ci'],checks:[]}}};classic.statuses=[{context:'ci',state:'success'}];
+ assert.equal(status(run(classic),'upToDate'),'fail');
+ // Check runs whose ids are not integers cannot be ordered, so the latest run is unknown.
+ const ids=world();ids.runs=[{id:'x',name:'linux',status:'completed',conclusion:'failure',app:{id:15368}},{id:1,name:'linux',status:'completed',conclusion:'success',app:{id:15368}},ids.runs[1]];
+ assert.equal(status(run(ids),'requiredChecks'),'unreadable');
 });
 
 test('revocation lines count only at line start outside fenced code',()=>{
@@ -1037,12 +1065,20 @@ test('a plan-limited rulesets API counts as no required check: local evidence is
 });
 
 test('a plan-limited rulesets API still requires what the branch summary shows, and other failures stay unreadable',t=>{
- const {w,check,baseSha}=localFixture(t);
+ const {w,check,baseSha,head}=localFixture(t);
  w.rulesError=PLAN_403;
  // Classic protection readable in the branch summary: its required checks still count.
  w.branch={protected:true,commit:{sha:baseSha},protection:{enabled:true,required_status_checks:{contexts:['ci'],checks:[]}}};
  assert.equal(checksItem(check()).status,'fail');
  w.statuses=[{context:'ci',state:'success'}];assert.equal(checksItem(check({localCheck:null})).status,'pass');
+ // A strict classic setting stays required under the plan limit, even when mergeStateStatus does not say BEHIND;
+ // without one, mergeStateStatus decides.
+ w.compare[`main...${head}`]='diverged';w.pr.mergeStateStatus='CLEAN';
+ w.classicStrict=true;assert.equal(status(check({localCheck:null}),'upToDate'),'fail');
+ w.classicStrict=false;assert.equal(status(check({localCheck:null}),'upToDate'),'info');
+ // A strict setting read as false does not decide either: BEHIND still fails.
+ w.pr.mergeStateStatus='BEHIND';assert.equal(status(check({localCheck:null}),'upToDate'),'fail');w.pr.mergeStateStatus='CLEAN';
+ delete w.classicStrict;w.compare[`main...${head}`]='ahead';
  w.statuses=[];
  w.branch={protected:true,commit:{sha:baseSha}};assert.equal(checksItem(check()).status,'unreadable');
  w.branch={protected:false,commit:{sha:baseSha}};

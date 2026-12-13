@@ -38,6 +38,35 @@ node bench/run.mjs quick
 
 全課題が合格なら終了値0、不合格があれば1、測れなければ2（初期コードの`npm test`が失敗する、`claude`を起動できない、試行の準備・実行や判定で例外が出た、基準値との比較で例外が出た）。1課題の例外はその課題の失敗として記録し、他の課題は続ける。Ctrl-C・SIGTERMでは試行のprocess groupを止め、作ったrepositoryと雛形を消して終わる（traceは残る）。`--skip-claude`は初期コードのまま判定する（全件が不合格になることで、準備と判定の経路を無料で確かめる）。
 
+### 手順の完了（合否とは別。#2179）
+
+合否（`decidePass`）は実装の品質の物差しとして変えない。それとは別に、ASCありの試行ごとに手順を終えたかを`trials[].procedure`に記録する（`review-completion.mjs`。ASCなしは`applicable: false`＝該当なし、`--skip-claude`では記録しない、実行・判定の例外（`harnessError`・`judgeError`）のある試行や記録を集められなかった試行は`completed: null`＝不明。この条件は`run.mjs`と`rescore.mjs`で共用する（`procedureOfTrial`））。合格でも独立レビューを終えていない試行が安く見えるのを防ぐためで、費用・token・中央値・倍率（ASCあり÷なし）は今までどおり全試行の値で出し、手順を完了していない試行の費用を消さない。
+
+- 読むのは、試行のtrace（Bashの呼出しとその結果）・`claude-ledger`（試行の中で起動したclaude）・試行のrepositoryのGitと、traceに出たhost-sessionの出力先の`status.json`だけ。`status.json`は、対象（`targetDirectory`。絶対pathだけ）がその試行の作業rootの中のものだけを使う（並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため）。設定directory（`<試行>/config`）の中は読まない。結果には件数・判定・SHA・model名だけを残し、レビューの本文・branch名・session名・risk-checkの理由は残さない。
+- `riskCheck`：最後の`ASC risk-check: path=<light|normal>`の行（Bashの結果の行頭だけ。Skillの説明文の`path=light`は数えない）。無ければ`none`。
+- `reviewSessions`：host-sessionが起動したレビューのsession数（一意のsession idで数える。改名の`--resume`は`renameResumes`に数え、sessionに入れない）。`reviews[]`に初回／再確認（`kind`。`status.json`が読めなければ前のレビューとHEADが違うかで推定し、`kindSource: inferred`）、判定行（high・medium・low・question。ledgerの結果から、ASCの`parseVerdict`（`src/review-evidence.mjs`。host-session・merge-checkと同じ）で読む：最後の空でない行で、強調・backtickの飾り、code fenceの囲い、後ろの対象情報の行（`HEAD: <sha>`・`sha256: <hex>`等2行まで）を許す。`question=<n>`は判定行の`low=<n>`の直後だけを読む。ledgerで読めなければ`status.json`の判定を使う）、対象HEAD、Reviewerの実model、`status`（`status.json`の`status`。読めなければ`null`、読まないdirectoryの下にあり得れば`unknown`）。経路2（`claude-subagent`）のレビューはledgerを通らないので、完了した`status.json`から加える。経路1と経路2のレビューは終わった時刻（経路1は起動の記録の開始時刻＋時間、経路2は`status.json`の`finishedAt`）の順に並べ、最後のものを最後のレビューとする（時刻の分からないレビューがあれば並べ替えず、経路1の後に経路2を置く）。
+- `lastReviewedHead`・`finalHead`・`unreviewedCommits`：最後のレビューの対象HEAD、判定したbranchのHEAD、その間のcommitの数（最後のレビューのHEADが祖先でなければ`null`）。
+- `remainingHighMedium`：最後のレビューにHigh・Mediumが残るか。`openQuestions`：判定行の`question=<n>`。判定行に`question`が無ければ0件ではなく`null`（`questionClassified: false`、区分なし）。質問が確認済みかはここでは判定しない。
+- `completed`：次のどれにも当たらなければ`true`（完了）。当たれば`false`で、理由は`reasons`。記録から決められなければ`null`（不明。理由は`unknown`。0件や完了とはしない）。
+  - normal（またはrisk-checkなし）なのに独立レビューが無い
+  - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い（ledgerでもstatus.jsonでも読めない。status.jsonが読まないdirectoryの下にあり得る（`status: unknown`）なら、そこに判定があり得るので不明）
+  - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める。ただし読まないdirectoryの下にあり得れば不明。下のrescoreの効果を参照）
+  - 最後のレビューにHigh・Mediumが残る
+  - lightなのに自己確認の行が無い、またはlightの判定の後にcommitがある
+- `lightSelfCheck`：lightで終えた試行の最終の報告に、自己確認の行があるか（lightでなければ`null`）。ASCの規約（`skills/asc/references/light-path.md`）は「PR（無ければ完了報告）に1行を残す：`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`」なので、PRの無いbenchの試行では最終の報告で確かめる。数えるのは、行頭が`ASC path=light`で、その後が行末か` /`で続く行だけ（規約の形の行と、`ASC path=light`だけの行）。最終の報告はMarkdownなので、1行を書くときの飾りは許す：前後の空白、引用の`>`（重ねても可）、箇条書き（`-`・`*`・`+`の後に空白、または`・`）、番号付き（`1.`・`1)`）、checkbox（`[ ]`・`[x]`）、見出し（`#`）、行頭からの強調（`**`・`__`・`*`・`_`）とbacktick（1〜3個。閉じは`light`の直後でも行末でもよい）。文中の引用（「`ASC path=light`の1行を残す」のように`light`の直後がbacktickと文字で続く形）、`ASC path=lighter`のような別の語、行の途中や表のセルの中の`ASC path=light`は数えない。
+- `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
+- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数、lightで終えた試行の数（`lightTrials`）とそのうち自己確認の行があった数（`lightSelfCheckLines`）を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
+
+既存の結果に後から当てるには、`--keep`で残した作業rootとその実行の結果JSONを渡す（課金のかかる起動はしない。試行の`config`と`tmp`は読まない）：
+
+```sh
+node bench/rescore.mjs <作業root> --result <結果.json> [--out <手順を足した結果.json>] [--usertmp <macOSの利用者ごとの一時directory>]
+```
+
+試行のdirectoryは`<課題>-<回>`（Quickは`<課題>`）。作業rootに無い試行は記録せず（`procedure: null`）、名前を出す。
+
+rescoreが`<試行>/tmp`を開かないことの効果：host-sessionの既定の出力先は試行のTMPDIR（`<試行>/tmp`）の下なので、`run.mjs`が読めた`status.json`（経路1の`failed`、経路2のレビュー、`kind`）をrescoreは読めない。そのため、読めるどの`status.json`とも照合できなかったレビューのsessionは`status: unknown`とし、最後のレビューがそれなら判定行だけで完了とせず`completed: null`（理由は「最後のレビューのstatus.jsonを読めない」）にする（他の理由（後のcommit・High/Medium）があれば`false`のまま。これらはstatus.jsonによらずrunと同じ）。経路2を使った試行は、読まなかった経路2のレビューが最後にあり得るので`completed: null`にする。`kind`は推定（`kindSource: inferred`）になる。完了・未完了がrunと逆になることは無いが、rescoreはrunより「不明」が多くなる。`run.mjs`でも、traceに出た出力先が設定directory（`config`）の下にあれば同じく扱う。`--skip-claude`の結果の試行には記録せず、`harnessError`・`judgeError`のある試行は不明（`completed: null`）とする（`run.mjs`と同じ条件）。traceの`<usertmp>`は既定で今の`getconf DARWIN_USER_TEMP_DIR`へ戻す。
+
 ### 試行へ渡す環境変数
 
 試行には許可リストの環境変数だけを渡す（`lib.mjs`の`trialEnv`）：`PATH`（先頭に試行ごとのshimのdirectoryを足す）・`HOME`・`USER`・`LOGNAME`・`SHELL`・`LANG`・`LC_*`・`TERM`、認証とmodelの指定に使う`ANTHROPIC_*`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_OAUTH_TOKEN`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`、それと`ASC_NOTIFY=0`。`TMPDIR`・`TMP`・`TEMP`は、親の値でなく試行ごとのdirectory（作業領域の`<試行>/tmp`、試行の後に消す。`--keep`では残す）にする。`mktemp`等で一時pathを作る試行は互いに分かれるが、modelが`/tmp/asc10`のような固定のpathを直接書くことは防げない（#2179の計測では、前の実行の残りと衝突して`EEXIST`になった試行があった）。代わりにbenchは検出して警告する（下の「`/tmp`の固定pathの検出」）。親のClaude Codeのsession固有の変数（`CLAUDE_CODE_SESSION_ID`等）や、他のサービスのtokenは渡さない。Bedrock・Vertexの認証（`AWS_*`等）は渡さないので、それらで使う場合はリストを足す。
@@ -216,7 +245,8 @@ node bench/review-loop.mjs <after.json> <作業領域>
 ```
 
 - 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
-- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数（初回と再確認）、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。1回のレビューを`--diff-path`で分けたpart（`kind`・`round`・`targetHead`が同じ記録が続き、どれも`diff.paths`を持ち、`diff.changedPathsSha256`が同じもの）は、`merge-check`と同じく1回に数える。同じHEADで全体のレビューをもう一度行った記録（`diff.paths`が空）は、まとめずにやり直しと数える。`reviews`は全件（partごと）、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビュー（分けたpartはすべての本文）で照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
 - 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
 ### Q1P〜Q3S（前提・規則への疑義。premiseだけ、#2248）

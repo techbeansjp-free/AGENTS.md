@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
@@ -316,6 +316,20 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert.doesNotMatch(o.review,/--complete|Agentツール/,'the route 2 steps come with the failure that allows it');
  assert.match(o.review,/references\/review\.md#独立レビューの経路を選ぶ/);
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
+ // #2179: what the request holds and the rules of the launch come here, before the launch (the hook gave the request
+ // block with the review's result, and no parent of 18 trials launched again; the stderr paragraph said the same twice).
+ for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文の所在','要約と原文が食い違えば原文に従う','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
+  '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない','現在のHostの新規Contextで行い（既定は1系統）、実装の会話履歴・自己評価は渡さない（Codexで`fork_turns`を選べる場合は`none`）',
+  // Independent check (2026-12-14): every rule of the stderr paragraph that is no longer printed (review.md「独立レビューと提出」,
+  // its first paragraph: new Context, one Reviewer, naming, the tool restriction by launch settings, no history or
+  // self-assessment, fork_turns, the request's contents, no review worktree, remediation) and the hook's note on a
+  // request with a gap must be here, before the launch. The naming is in the command (--name).
+  '依頼の欠けに後で気づいたら、その結果を使わず、依頼を直して起動し直す',"--name '<Issue> 独立レビュー'",
+  '読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）','独立性はContextで確保し、レビュー用のworktree・snapshotは作らない',
+  '起動が失敗したら独立レビューは未完了','自己確認や別Hostへの切替えで代えない','結果の判定行の直前の「ASCの是正」の行に従う'])assert(o.review.includes(words),words);
+ // The command stays first and whole; the request points follow it.
+ assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
+ assert([...o.review].length<1600,`${[...o.review].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
@@ -434,14 +448,28 @@ test('risk-check: a failing testCommand names its log, and a multi-line reason s
  const line=verdictLine({path:'normal',reasons:['a\nb\n  c','x','y']});assert.equal(line.includes('\n'),false);assert.match(line,/ほか2件/);
 });
 
-// #2179: on normal, the CLI prints the review and submission rules of the packaged review.md to stderr (stdout stays
-// line 1 and the JSON, which names where they went); light prints the submission rules only (the test above).
-test('risk-check CLI: normal prints the review rules to stderr and names them in the JSON (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
+// #2179: on normal, the CLI prints the submission rules of the packaged review.md to stderr (stdout stays line 1 and the
+// JSON, which names where they went), as on light (the test above). The paragraph on the review launch is no longer
+// printed: the JSON's `review` holds its rules (the test of riskCheck above), and it was the same content twice.
+test('risk-check CLI: normal prints the submission rules to stderr, the review launch is in the JSON only (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  assert.equal(p.status,2);assert.match(p.stdout.split('\n')[0],/^ASC risk-check: path=normal/);
  const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
  assert.deepEqual(o.rules,{stream:'stderr',sources:['skills/asc/references/review.md#独立レビューと提出']});
- assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。/);
- assert.match(p.stderr,/進行役が現在のHostの新規Contextへ独立レビューを依頼する。[\s\S]*許可されたDraft PR提出とCI確認を行い/);
- assert.doesNotMatch(p.stderr,/読めなかった/);
+ assert.match(p.stderr,/^ASCの規則（skills\/asc\/references\/review\.md#独立レビューと提出。risk-check が normal/);
+ assert.match(p.stderr,/許可されたDraft PR提出とCI確認を行い[\s\S]*Issueを閉じるkeyword/);
+ assert.doesNotMatch(p.stderr,/進行役が現在のHostの新規Contextへ独立レビューを依頼する。|読めなかった/);
+ assert(o.review.includes(REVIEW_REQUEST_BRIEF)&&Object.keys(o).indexOf('review')<Object.keys(o).indexOf('reasons'));
+}));
+// #2161/#2179: the authorization rules risk-check gives the parent before the review are not part of what was cut: both
+// sections whole, in the JSON, with the note first (in the v0.5.417 trials this is what closed the holes before the review).
+test('risk-check CLI: an authorization diff still carries both authorization sections whole (#2179)',()=>withRepo(enable({enabled:false}),r=>{r.put('src/doc.mjs','export const f=()=>1;\n');r.commit('c');},r=>{
+ r.put('src/doc.mjs','export const canEdit=(user,doc)=>doc.ownerId===user.id;\n');r.commit('authz');
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);
+ const o=JSON.parse(p.stdout.slice(p.stdout.indexOf('\n')));
+ assert.deepEqual(o.authorization.paths,['src/doc.mjs']);assert.equal(o.authorization.guidance.length,2);
+ const section=(file,heading)=>fs.readFileSync(path.join(path.dirname(cli),'..',file),'utf8').split(`\n## ${heading}\n`)[1].split('\n## ')[0].trim();
+ assert.equal(o.authorization.guidance[0],`skills/asc/references/implementation.md#認可を変えるとき\n${section('skills/asc/references/implementation.md','認可を変えるとき')}`);
+ assert.equal(o.authorization.guidance[1],`skills/asc/references/review.md#認可を変える差分\n${section('skills/asc/references/review.md','認可を変える差分')}`);
+ assert.match(o.authorization.note,/before the independent review, follow these rules/);
 }));

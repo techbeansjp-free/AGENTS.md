@@ -529,6 +529,20 @@ test('sameKind: a malformed sameKind is no catalogue error, and a record written
  const post=await probePost(dir,{outputs:[out]});
  assert.deepEqual([post.findings[0].closed,post.findings[0].status],[true,'closed'],JSON.stringify(post));
 });
+test('sameKind: malformed places beside well-formed ones are dropped, and the well-formed places are kept',async t=>{
+ const review=tempDir('asc-probe-mixed-');t.after(()=>fs.rmSync(review,{recursive:true,force:true}));
+ write(review,'result.txt','```asc-findings\n[{"id":"M1","sameKind":[{"where":"lib.mjs:2","counterexample":"g() -> 1"},{"counterexample":"no where"},"lib.mjs:4",null,{"where":7},{"where":"  "},{"where":"lib.mjs:3"}]}]\n```\nASC-REVIEW high=0 medium=1 low=0\n');
+ const catalog=reviewCatalog(review);
+ assert.equal(catalog.catalog,'ok');
+ assert.deepEqual(catalog.sameKind.M1,[{where:'lib.mjs:2',counterexample:'g() -> 1'},{where:'lib.mjs:3',counterexample:null}]);
+ // The kept places still hold the finding open until each has a test or a reason.
+ const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);
+ write(dir,'test/f.test.mjs',SAME_HEAD+nodeTest('f is 1','assert.equal(f(),1);'));
+ await probePre(dir,[{finding:'M1',test:'test/f.test.mjs::f is 1'}],{review});
+ write(dir,'lib.mjs','export const f=()=>1;export const g=()=>0;export const h=()=>0;\n');git(dir,'add','-A');git(dir,'commit','-qm','fix f only');
+ const post=await probePost(dir,{reviews:[review]});
+ assert.deepEqual(post.summary,['M1: partial。同じ種類の箇所 lib.mjs:2, lib.mjs:3 にtestも要求外の理由も無い'],JSON.stringify(post));
+});
 test('CLI: --where follows a --test, --not-applicable needs --reason, and pre takes reasons alone',t=>{
  const bin=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
  const {dir}=project(t,{'lib.mjs':LIB0},[process.execPath,'--test','test/']);

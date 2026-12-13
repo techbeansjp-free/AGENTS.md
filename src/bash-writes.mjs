@@ -316,6 +316,22 @@ function readerFiles(name,args){
  }
  return o?.first&&!given?files.slice(1):files;
 }
+// sed's arguments: {inPlace, files: the words it reads or rewrites}. The script (the first operand unless -e/-f gives
+// it) and the values of its options are not files.
+function sedFiles(args){
+ let inPlace=false,script=false;const files=[];
+ for(let j=0;j<args.length;j++){
+  const a=args[j].v;
+  if(a==='-i'||a==='--in-place'){inPlace=true;if(args[j+1]?.v==='')j++;continue;}
+  if(/^--in-place=/.test(a)||/^-[nErsuz]*i/.test(a)){inPlace=true;continue;}
+  if(a==='-e'||a==='-f'||a==='--expression'||a==='--file'){script=true;j++;continue;}
+  // A script joined to its option (-e'1,20p', -ne1p, --expression=p) or in a cluster ending with it (-ne '1p'; review: CodeRabbit).
+  if(/^--(?:expression|file)=/.test(a)||/^-[nErsuz]*[ef]/.test(a)){script=true;if(/^-[nErsuz]*[ef]$/.test(a))j++;continue;}
+  if(a.startsWith('-'))continue;
+  files.push(args[j]);
+ }
+ return {inPlace,files:script?files:files.slice(1)};
+}
 // {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
 function analyse(cmd,depth){
  const writes=[],starts=[],texts=[],reads=[];
@@ -338,24 +354,15 @@ function analyse(cmd,depth){
   let k=0;while(args[k]&&/^-[LPe@]+$/.test(args[k].v))k++;
   if(args[k]?.v==='--')k++;
   const d=args[k];
-  return {writes,starts,texts,reads,cd:!d?{v:'~',expand:true}:d.v==='-'?{v:'-',expand:true}:lit(d)};
+  // A bare `cd` is the home directory, written `~` (readCommand keeps a directory from `~` as written; the caller resolves it).
+  return {writes,starts,texts,reads,cd:!d?'~':d.v==='-'?{v:'-',expand:true}:lit(d)};
  }
  if(READERS.has(name)){for(const a of readerFiles(name,args))if(!a.expand)reads.push(a.v);}
  else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
  else if(name==='sed'||name==='gsed'){
-  let inPlace=false,script=false;const files=[];
-  for(let j=0;j<args.length;j++){
-   const a=args[j].v;
-   if(a==='-i'||a==='--in-place'){inPlace=true;if(args[j+1]?.v==='')j++;continue;}
-   if(/^--in-place=/.test(a)||/^-[nErsuz]*i/.test(a)){inPlace=true;continue;}
-   if(a==='-e'||a==='-f'||a==='--expression'||a==='--file'){script=true;j++;continue;}
-   // A script joined to its option (-e'1,20p', -ne1p, --expression=p) or in a cluster ending with it (-ne '1p'; review: CodeRabbit).
-   if(/^--(?:expression|file)=/.test(a)||/^-[nErsuz]*[ef]/.test(a)){script=true;if(/^-[nErsuz]*[ef]$/.test(a))j++;continue;}
-   if(a.startsWith('-'))continue;
-   files.push(args[j]);
-  }
-  if(inPlace)for(const f of script?files:files.slice(1))writes.push(lit(f));
-  else for(const f of script?files:files.slice(1))if(!f.expand)reads.push(f.v);
+  const {inPlace,files}=sedFiles(args);
+  if(inPlace)for(const f of files)writes.push(lit(f));
+  else for(const f of files)if(!f.expand)reads.push(f.v);
  }
  else if(name==='perl'&&args.some(a=>perlInPlace(a.v))){
   const files=[];for(let j=0;j<args.length;j++){const a=args[j].v;if(/^-[a-zA-Z]*[eE]$/.test(a)){j++;continue;}if(a.startsWith('-'))continue;files.push(args[j]);}
@@ -374,9 +381,9 @@ function analyse(cmd,depth){
   const c=args.findIndex(a=>/^-[a-z]*c$/.test(a.v));
   if(c>=0&&args[c+1]?.expand&&/^\$(?:\{[^}]*\}|\w+|\([^)]*\))$/.test(args[c+1].v.trim()))writes.push({v:args[c+1].v,expand:true});
   else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
-   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
+   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:/^[/~]/.test(w.path)||w.base==='.'?w.path:`${w.base}/${w.path}`);
    // The reads too, from the inner cwd (review: CodeRabbit; `bash -c 'cat src/a.mjs'`).
-   for(const r of inner.reads)reads.push(r.path.startsWith('/')||r.base==='.'?r.path:`${r.base}/${r.path}`);
+   for(const r of inner.reads)reads.push(/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path}`);
    starts.push(...inner.starts);texts.push(...inner.texts);}
  }
  else{
@@ -413,22 +420,114 @@ export function bareSedInPlaceScript(command){
  }
  return false;
 }
+// #2179: the text of a command without the words that are paths by their position: what it writes (here-documents,
+// here-strings, the arguments of echo/printf, the scripts of sed, grep, awk and inline interpreters, a commit message...),
+// for the sections chosen by what an edit writes (src/edit-context.mjs editBody). A path is told by where the word
+// stands, never by how it is spelled (absolute, relative, ~, a variable, quoted): a redirection's target, the directory
+// of cd/pushd, the operands of the commands that take only files (PATH_OPERANDS), the files of sed, perl -e, grep, rg
+// and awk, the directory options of git, and the literal path of an inline interpreter's write. So a sed address
+// ('/x/d') or a regular expression or a division in a here-document is never taken for a path. Of any other command, a
+// word that holds a slash and only characters of a path (no blank or quote) is left out as a path; its other words stay
+// (a bare word may be a directory there: an accepted extra hit). sh -c, a script on a shell's stdin, xargs and find -exec
+// are read as the commands they run. Pieces are joined by line; a here-document keeps its lines. Nothing is run.
+const PATH_OPERANDS=new Set(['mkdir','rmdir','ls','stat','chmod','chown','touch','truncate','rm','unlink','shred','cp','mv','install','ln','tee','cat','head','tail','less','more','nl','bat','wc','diff','source','.']);
+// One pass each (a word of slashes and one other character must not backtrack).
+const PATH_CHARS=/^[\w.@~+\-/*?[\]{}$:%=,]+$/,isPathWord=v=>v.startsWith('~')||(v.includes('/')&&PATH_CHARS.test(v));
+const GIT_DIR_OPTION=new Set(['-C','--git-dir','--work-tree']);
+const XARGS_VALUE=new Set(['-n','-P','-I','-L','-s','-d','-E','-a']);
+const CODE_OPTION=(lang,a)=>['-c','-e','-E','--eval'].includes(a)||(lang==='node'&&(a==='-p'||a==='--print'))||(lang==='perl'&&/^-[a-zA-Z]*[eE]$/.test(a));
+// Inline code without the literal paths of its writes (codeWrites): each is cut where the write names it, and the same
+// characters elsewhere in the code stay (`open('x','w').write(x_table)`).
+function withoutWrittenPaths(lang,code){
+ const cuts=new Map();
+ for(const re of CODE_WRITES[lang]??[]){
+  for(const m of code.matchAll(new RegExp(re.source,'g'))){
+   const q=m[1],lit=m[2];if(!q||!lit||/[${}]/.test(lit))continue;
+   const at=m[0].indexOf(q+lit+q);if(at>=0)cuts.set(m.index+at+1,lit.length);
+  }
+ }
+ for(const [at,len] of [...cuts].sort((a,b)=>b[0]-a[0]))code=code.slice(0,at)+code.slice(at+len);
+ return code;
+}
+export function commandBody(command,depth=0){
+ const out=[];
+ for(const cmd of simpleCommands(lex(String(command)))){
+  const keep=[],nested=[];
+  const other=w=>{if(!isPathWord(w.v))keep.push(w.v);};
+  const read=(cw)=>{
+   if(!cw.length)return null;
+   const name=base(cw[0]),args=cw.slice(1);
+   other(cw[0]);
+   if(name==='cd'||name==='pushd'||name==='dd')return null;
+   if(name==='echo'||name==='printf'){for(const a of args)keep.push(a.v);return null;}
+   if(name==='sed'||name==='gsed'){const files=new Set(sedFiles(args).files);for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
+   if(READER_OPTIONS[name]?.first){const files=new Set(readerFiles(name,args));for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
+   if(PATH_OPERANDS.has(name)){for(const a of args)if(a.v.startsWith('-'))other(a);return null;}
+   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k));}
+   if(name==='find'){
+    for(let j=0;j<args.length;j++){
+     if(!/^-(?:exec|execdir|ok|okdir)$/.test(args[j].v)){other(args[j]);continue;}
+     let e=j+1;while(e<args.length&&args[e].v!==';'&&args[e].v!=='+')e++;
+     read(args.slice(j+1,e).filter(a=>a.v!=='{}'));j=e;
+    }
+    return null;
+   }
+   if(name==='git'){for(let j=0;j<args.length;j++){if(GIT_DIR_OPTION.has(args[j].v)){j++;continue;}other(args[j]);}return null;}
+   if(/^(?:ba|z|da|k)?sh$/.test(name)){
+    const codes=depth<3?shellCode(cw.map(w=>w.v),cmd.redirs):[];
+    for(const a of args){if(codes.includes(a.v))nested.push(commandBody(a.v,depth+1));else other(a);}
+    return {shell:codes};
+   }
+   const lang=langOf(name);
+   if(lang){
+    const inline=args.some(a=>CODE_OPTION(lang,a.v));
+    for(let j=0;j<args.length;j++){
+     const a=args[j].v;
+     if(CODE_OPTION(lang,a)){if(args[j+1])keep.push(withoutWrittenPaths(lang,args[++j].v));continue;}
+     // perl -e …: its operands are the files it reads or rewrites.
+     if(lang==='perl'&&inline&&!a.startsWith('-'))continue;
+     other(args[j]);
+    }
+    return {lang};
+   }
+   for(const a of args)other(a);
+   return null;
+  };
+  const cw=commandWords(cmd.words);
+  for(const w of cmd.words.slice(0,cmd.words.length-cw.length))other(w);
+  const kind=read(cw);
+  out.push(keep.join(' '),...nested);
+  for(const r of cmd.redirs){
+   const text=r.heredoc!==undefined?r.heredoc:r.op==='<<<'&&r.target?r.target.v:null;
+   if(text===null)continue;
+   out.push(kind?.shell?.includes(text)?commandBody(text,depth+1):kind?.lang?withoutWrittenPaths(kind.lang,text):text);
+  }
+ }
+ return out.filter(Boolean).join('\n');
+}
 // {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
+// #2179 (review M1): a path or a directory from the home directory is kept as written, starting with `~` (`~`, `~/x`,
+// also `~user`, `~+`, `~-`), and `$HOME/x`, `${HOME}/x` with a static rest are given as `~/x`: static, but only the
+// caller knows the home directory, so it resolves them (a project is usually below the home directory, so such a
+// path is neither inside nor outside the project by its spelling). A relative path after `cd ~/x` has the base `~/x`.
+const HOME_VAR=/^(?:\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
+const homeForm=v=>{const m=HOME_VAR.exec(v);if(!m)return null;const rest=v.slice(m[0].length);return /[$`]/.test(rest)?null:'~'+rest;};
 export function readCommand(command,depth=0){
  const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth);
   for(const w of r.writes){
-   if(w===null||typeof w==='object'){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
-   writes.push({path:w,base:cdBase});
+   const home=w!==null&&typeof w==='object'?homeForm(w.v):null;
+   if(home===null&&(w===null||typeof w==='object')){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
+   writes.push({path:home??w,base:cdBase});
   }
   for(const s of r.starts)starts.push({...s,base:cdBase});
   if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});
   for(const t of r.texts)texts.add(t);
   if(r.cd!==null){
-   const d=r.cd;
-   cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
+   const d=typeof r.cd==='string'?r.cd:homeForm(r.cd.v);
+   cdBase=typeof d==='string'&&cdBase!==null?(/^[/~]/.test(d)?d:`${cdBase}/${d}`):null;
   }
  }
  return {starts,writes,reads,texts:[...texts]};

@@ -20,7 +20,7 @@ Codex CLIの任意例（導入済み版の`codex exec --help`で確認する）:
 ```sh
 codex exec --ephemeral -s read-only -C /absolute/worktree \
   --json -o /absolute/evidence/review.txt \
-  'この作業場所のskills/asc/references/review.mdを読み、指定した要求・base・HEAD・検証記録を照合して独立レビューする。'
+  'この作業場所のskills/asc/references/review.mdの「Reviewerが確かめること」の節を読み、指定した要求・base・HEAD・検証記録を照合して独立レビューする。'
 ```
 
 これは起動形式の例であり、実際の依頼には未記入の要求・base・HEAD・検証記録を補う。`read-only`はそのHostのローカル実行制限であり、MCP等の外部ツールの書込み可否まで証明しない。読取り範囲もworkspaceに限定しない。読取りを対象worktreeに限る必要があれば、名前付きpermissions profileを与える`host-session codex`（[命名と結果保存](host-session.md)）を使う。書込みを要するbuild・テストはその場で成功したとせず、実装担当の同一対象のログを照合するか、許可された実行担当へ依頼する。レビューのためにsandboxを解除しない。
@@ -77,7 +77,7 @@ Claude Codeが記録に自ら足す次の形だけは、依頼の改変やtool�
 | サブエージェントの`meta.json`だけがあり応答の記録が無い（`subagent-record-not-saved`。多くは親セッションが記録を保存しない起動（`claude -p --no-session-persistence`等）による。CLIはその設定を確かめられず、記録が後から移動・削除された場合も同じに見える） | 書き写した結果で代えない。親が記録を保存しない起動なら、同じセッションでやり直しても失敗するので、やり直さない。経路の1を使っていなければそれを使い、使えなければ未完了のまま止めてmergeせず、記録を保存する設定で親セッションを起動し直す。親が記録を保存する起動なら、新しい出力先で用意からやり直す |
 | 親のCodexのsandbox（`workspace-write`等）の中で`host-session`を起動した（`host-sandbox`）。子のHostが自分の設定・状態（Codexは`CODEX_HOME`、Claude Codeはkeychain）を使えず、networkも無く、入れ子のsandboxも起動できない。親のCodexが子のprocessに付ける環境変数`CODEX_SANDBOX`があるときだけ、原因を特定できない失敗（`unknown`。子のCodexは`could not create PATH aliases: Operation not permitted`等を出して閉じる）と、ログインが無いという`authentication`（`Not logged in`・`Please run /login`）をこの原因にする。拒否された認証情報（`Invalid API key`・401・期限切れ）は`authentication`のまま（macOS・codex-cli 0.171.0で実測） | 親のCodexが承認を求められる場合（対話のCodexで`approval_policy`が`on-request`等）は、同じ`host-session`のコマンドだけをsandboxの外で実行するよう、`exec_command`の`sandbox_permissions: "require_escalated"`と`justification`で利用者に承認を求め、承認されたら実行する（macOS・codex-cli 0.171.0で`host-session codex`・`host-session claude`とも完了を実測）。承認は実行のたびに求め、以後の承認を省く`prefix_rule`を提案しない。承認を求められない場合（`codex exec`はapproval policyが`Never`になり拒否される）や承認されない場合は、利用者が自分のterminal（sandboxの外）で同じコマンドを実行する。どちらもできなければ独立レビューは未完了のまま止め、mergeしない。親のsandboxの起動設定を広げて続けない。Codexの親では経路の2は使えない |
 | managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で経路の1を使う（経路の2も同じ影響を受けるため使わない） |
-| 差分が上限を超える | `--diff-path`で範囲を分けて、範囲ごとにレビューする。すべての範囲のレビューが揃うまで未完了とする |
+| 差分が上限を超える | 初回のレビューは、`--diff-path`で範囲を分けて、範囲ごとにレビューする。すべての範囲のレビューが揃うまで未完了とする。再確認（`--previous-review`）の是正差分は分けられないので、`--previous-review`を付けずに、全体を初回のレビューからやり直す（必要なら`--diff-path`で分ける） |
 | レビューにBash・テストの実行が要る | 実装担当の同じ対象での実行記録を照合する。照合できなければ許可された実行担当へ依頼する |
 
 ## 記録を残さないとき
@@ -90,7 +90,7 @@ Codexの`exec`には命名用フラグを仮定しない。App Serverの命名AP
 
 `status.json`にHost、実際の起動先`cwd`、対象`targetDirectory`・`targetHead`、ID、ASCが決めたモデル（`model`と、決め方・注記の`modelChoice`。経路2では記録しない）、Claude Codeではprompt cacheのTTL（`promptCacheTtl`）、時刻、処理状態と命名状態を保存する。Claude Codeでは、resultの`modelUsage`に現れたmodel ID（`reportedModels`。Claude Codeが内部の処理に使ったmodelも含みうる）と、終わった理由（`stopReason`・`terminalReason`・`resultSubtype`）も保存する。終了コードが0でなくてもresultがあれば保存する。effortは`effort`に`{"environment":…,"applied":"not-reported"}`で残す。resultはeffortを返さず、ASCは`--effort`を渡さない。そのため、実際に効いたeffortは記録できない。`environment`は起動時の環境変数`CLAUDE_CODE_EFFORT_LEVEL`の値（無ければ`null`）で、効いた値とは限らない。Claude Codeのresultは、`is_error`が`false`、`subtype`が`success`、`stop_reason`が`end_turn`で、`terminal_reason`があれば`completed`の場合だけ、完了したレビューとして扱う。拒否（`refusal`）や上限での途中終了（`max_tokens`等）は、本文があっても`failed`とし、`error`にこれらの値を書く。`stop_reason`を返さない版のClaude Codeは、完了と拒否を区別できない。そのため`failed`とし、`failure.cause`を`unsupported-version`とする。Gitの対象では`review`にレビューのEvidence（初回か再確認か、前回の`status.json`のhash、`result.txt`のhash、最後の行の判定、作業treeの清浄さ）を保存する（[再確認](host-session.md#再確認)）。`status`が`completed`でも、判定が`null`か、High・Mediumが1件以上なら、そのレビューは合格ではない。`result.txt`が応答、`events.jsonl`がHostの元出力、`stderr.txt`が診断。Claudeの改名出力は別ファイルで保存する。Claude Codeの`--help`はpipeでは終了時に途中で切れることがあるため、`help.txt`に受けて判定する。これらは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。
 
-応答は改名より先に保存する。改名だけ失敗しても`status: completed`と結果を保持し、`naming: failed`で報告する。終了コードは本体成功0、本体失敗2、引数・出力先・差分等のエラー1。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）・利用者がすること（`action`）・根拠のfileと該当行（秘密らしい文字列を除く）を出し、標準エラーにも1行で示す。Claude Codeは起動前に`--help`で必要なoption（`--restricted`等）の有無を確かめ、無ければモデルを呼ばずに止まる。原因ごとの扱いは[経路の選び方](review.md#独立レビューの経路を選ぶ)と[経路が使えないときに利用者がすること](#経路が使えないときに利用者がすること)に従う。成功コードだけで改名成功やレビュー合格と判定せず、状態と本文を確認する。命名失敗時にレビューを再実行しない。保存したID・cwdを使って公式手段で改名を再試行できる。
+応答は改名より先に保存する。改名だけ失敗しても`status: completed`と結果を保持し、`naming: failed`で報告する。終了コードは本体成功0、本体失敗2、引数・出力先・差分等のエラー1。失敗時は`status.json`の`failure`に原因（`cause`）・利用者がすること（`action`）・根拠のfileと該当行（秘密らしい文字列を除く）を出し、標準出力と標準エラーにも、原因と対処の行と、それに続く「独立レビューなら未完了であること、代えてはならない手段、経路の所在」の行を示す（経路2へ進める原因では、その間に[経路の選び方](review.md#独立レビューの経路を選ぶ)の「経路2を使わない場合」の行が入る）（`--json`を付けると、標準出力は`status.json`と同じJSONになる）。`status.json`を保存する前に止まった場合（引数・対象・差分の上限等）は`failure`が無く、標準エラーに、起動せずに止まったことを示す行と、それに続く診断が出る。Claude Codeは起動前に`--help`で必要なoption（`--restricted`等）の有無を確かめ、無ければモデルを呼ばずに止まる。原因ごとの扱いは[経路の選び方](review.md#独立レビューの経路を選ぶ)と[経路が使えないときに利用者がすること](#経路が使えないときに利用者がすること)に従う。成功コードだけで改名成功やレビュー合格と判定せず、状態と本文を確認する。命名失敗時にレビューを再実行しない。保存したID・cwdを使って公式手段で改名を再試行できる。
 
 `--timeout-ms`は本体の待機上限（既定15分）。Codexの個別RPCとClaudeの改名は最大60秒。強制停止・プロセス障害で`running`が残ることがあり、未完了として元出力とHostの状態を確認する。親の終了から子孫プロセスの終了を推定せず、[復旧手順](../../execution-recovery/SKILL.md)に従う。
 

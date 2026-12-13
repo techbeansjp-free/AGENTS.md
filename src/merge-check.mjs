@@ -114,7 +114,7 @@ function planUnavailable(error){
  const at=error.message.indexOf(' failed: ');
  return at>=0&&PLAN_UNAVAILABLE.test(error.message.slice(at+' failed: '.length));
 }
-const PLAN_NOTE='the rulesets API is not available on this repository\'s GitHub plan (HTTP 403 "Upgrade to GitHub Pro or make this repository public"), so the base is taken to have no ruleset; required checks and the up-to-date requirement come only from the branch summary';
+const PLAN_NOTE='the rulesets API is not available on this repository\'s GitHub plan (HTTP 403 "Upgrade to GitHub Pro or make this repository public"), so the base is taken to have no ruleset; required checks come only from the branch protection in the branch summary and --require-check, and the up-to-date requirement only from that protection\'s strict setting when it is true, otherwise from mergeStateStatus';
 
 /** Required checks and the strict (up to date) setting of the base, from rulesets and branch protection. */
 function baseRules(gh,repo,base,extra){
@@ -123,7 +123,7 @@ function baseRules(gh,repo,base,extra){
  let allRules,planLimited=false,read=0;
  try{allRules=pages(args=>{const d=gh(args);read++;return d;},`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d);}
  catch(error){if(read||!planUnavailable(error))throw error;allRules=[];planLimited=true;}
- const rules=allRules.filter(r=>r.type==='required_status_checks');
+ const rules=allRules.filter(r=>r?.type==='required_status_checks');
  const fromRules=rules.flatMap(r=>r.parameters?.required_status_checks??[]).map(c=>({context:c.context,integrationId:c.integration_id??null,source:'ruleset'}));
  const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
  if(branch.protected===true&&!branch.protection)throw Error(`${base} is protected but its protection could not be read`);
@@ -131,7 +131,8 @@ function baseRules(gh,repo,base,extra){
  // The branch summary has no strict flag; read it from the protection endpoint. That endpoint needs admin rights,
  // so an unreadable one leaves strict unknown (null) and upToDate falls back to the PR's mergeStateStatus.
  let classicStrict=false;
- if(branch.protection?.enabled===true&&((classic.contexts??[]).length||(classic.checks??[]).length)){
+ // #2281: an enabled flag that is not false (a wrong type included) is read as enabled, so strict is never assumed off.
+ if(branch.protection&&branch.protection.enabled!==false&&((classic.contexts??[]).length||(classic.checks??[]).length)){
   try{classicStrict=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]).strict!==false;}catch{classicStrict=null;}
  }
  const fromClassic=[...(classic.checks??[]).map(c=>({context:c.context,integrationId:c.app_id??null})),...(classic.contexts??[]).map(context=>({context,integrationId:null}))].map(c=>({...c,source:'branch-protection'}));
@@ -139,8 +140,11 @@ function baseRules(gh,repo,base,extra){
  const seen=new Set();
  const contexts=[...fromRules,...fromClassic,...fromOption].filter(c=>{const key=`${c.context}\0${c.integrationId}`;if(seen.has(key))return false;seen.add(key);return true;});
  // An incomplete response must not enable the local fallback, even if the extracted context list is empty.
- const settingsKnown=allRules.every(r=>typeof r.type==='string'&&r.type)&&rules.every(r=>Array.isArray(r.parameters?.required_status_checks))
+ const settingsKnown=allRules.every(r=>typeof r?.type==='string'&&r.type)&&rules.every(r=>Array.isArray(r.parameters?.required_status_checks)&&typeof r.parameters.strict_required_status_checks_policy==='boolean')
   &&(branch.protected===false||branch.protected===true&&(branch.protection.enabled===false||Array.isArray(classic.contexts)||Array.isArray(classic.checks)));
+ // #2281: the GitHub check path (--require-check, or checks found here) needs the settings read in full as well, not only
+ // the local fallback: a ruleset of the wrong type may hide a required check or the strict setting.
+ if(!settingsKnown)throw Error(`cannot confirm the required checks and the strict setting of ${base}: its rulesets or branch protection could not be read in full`);
  // Plan-limited and no strict classic setting: whether GitHub requires up to date is left to mergeStateStatus (null).
  const strict=rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict;
  return {contexts,settingsKnown,baseSha:branch.commit?.sha,strict:planLimited&&strict===false?null:strict,planLimited};
@@ -162,7 +166,10 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData){
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
  const statuses=pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count);
  const results=required.map(req=>{
-  const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId)).sort((a,b)=>b.id-a.id);
+  const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId));
+  // #2281: ids that are not integers cannot be ordered, so the latest run would be a guess.
+  if(candidates.some(r=>!Number.isSafeInteger(r.id)))throw Error(`a check run of ${req.context} has no integer id, so its latest run is unknown`);
+  candidates.sort((a,b)=>b.id-a.id);
   const run=candidates[0];
   const status=req.integrationId===null?statuses.find(s=>s.context===req.context):undefined;
   // A check run and a commit status of the same name must both succeed.

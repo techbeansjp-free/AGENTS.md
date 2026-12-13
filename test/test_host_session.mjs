@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,targetRelativePaths,hostSessionSummary} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -178,6 +178,11 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  assert.deepEqual(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p','--diff-base','x','--diff-path','a','--diff-path','b']).diffPaths,['a','b'],'a repeatable option with values still repeats');
  assert.throws(()=>sessionOptions(['claude-subagent','.','--prompt','x']),/Usage: host-session claude-subagent <worktree> .*\(no --model\)/,'the usage of the host given');
  assert.equal(sessionOptions(['claude','.','--name','n','--model','m','--prompt-file','p']).outputDir,undefined);
+ // #2179: a launch that stops before it starts says, after its error, that no review ran and what must not stand in for it.
+ const stopped=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude','.','--name','n','--prompt','x'],{encoding:'utf8'});
+ assert.equal(stopped.status,1);assert(stopped.stderr.startsWith(`${STOPPED_LAUNCH_NOTE}\nInvalid host-session option "--prompt"`),stopped.stderr);
+ // Review L1 on #2179: a re-check's diff over the limit is not split (the diagnosis of runHostSession says the same).
+ assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す.*止めてmergeせず.*自己確認・別Hostへの切替え/);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
  await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
  fs.writeFileSync(options.promptFile,'review\n');
@@ -188,7 +193,9 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  const m=/^ASC host-session: completed result=(\S+) status=(\S+)$/.exec(last);assert(m,last);
  assert.equal(fs.readFileSync(m[1],'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(m[2],'utf8')).status,'completed');
  assert(fs.realpathSync(m[1]).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
- const other=run('2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+ // #2179: stdout alone is that one line too (it was the whole status JSON, which --json still prints).
+ assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=\S+ status=\S+\n$/);
+ const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
  // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
  for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
   const own=tempDir('asc-session-pipe-');t.after(()=>fs.rmSync(own,{recursive:true,force:true}));
@@ -548,10 +555,24 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  assert.match(result.failure.action,/host-session claude-subagent <同じtarget>.*run_in_backgroundがあればfalse.*--complete <output-dir> --agent-id <agentId>/,'#2179: the route 2 steps come with the causes that allow it');
  assert.match(result.failure.action,/経路1の再確認（--previous-review）が失敗した場合は--diff-baseでなく同じ--previous-review/);assert(!result.failure.action.includes('この実行は再確認なので'),'An initial review names no previous review');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
- const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable,'--json'],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
  // #2179 (rv5 L3): a failed run ends with the cause and status.json, and no result path.
  assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=${cause} status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
+ // #2179: the failed launch itself says that the review is not done and where the routes are (the launch hook no longer
+ // gives the route section with every launch); on stderr after the action, and on stdout without --json.
+ // Independent review M1: a cause that moves the parent to route 2 also carries route 2's limits, read from review.md,
+ // between the action and the note (the launch hook that gave the whole route section is gone).
+ const limits=route2Rule(ROUTE2_LIMITS_LEAD);
+ assert.match(limits,/^ASC（review\.md「独立レビューの経路を選ぶ」）: \*\*経路2を使わない場合\*\*：プロジェクト契約が読取り範囲の限定を必須とする.*--no-session-persistence.*managed設定・managed hook・`--agents`.*配布した`asc-independent-reviewer`以外のサブエージェントで代えない。$/);
+ assert(!limits.includes('\n'),limits);
+ const failed=`host-session failed (${cause}): ${result.failure.action}\n${limits}\n${FAILED_LAUNCH_NOTE}\n`;
+ assert(cli.stderr.includes(failed),cli.stderr);
+ assert.match(FAILED_LAUNCH_NOTE,/レビューは未完了.*止めてmergeせず.*自己確認・別Hostへの切替え.*review\.mdの「独立レビューの経路を選ぶ」/);
+ // The route section is named by a path that exists (the project's shared copy in an installation, else the package's file).
+ assert(fs.existsSync(/経路の順序は(.+review\.md)の「/.exec(FAILED_LAUNCH_NOTE)[1]),FAILED_LAUNCH_NOTE);
+ const plain=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-plain','--executable',options.executable],{encoding:'utf8'});
+ assert.equal(plain.status,2);assert.equal(plain.stdout,`${failed}ASC host-session: failed cause=${cause} status=${path.join(options.outputDir+'-plain','status.json')}\n`);
 });
 test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
  const {root,options}=fixture(t,'claude','logged-out');const result=await runHostSession(options);
@@ -609,7 +630,7 @@ test('codex: an app-server that closes in a parent sandbox ends with host-sandbo
 });
 test('claude: no login reported inside a parent Codex sandbox ends with host-sandbox, not route 2 (#2254)',t=>{
  const {root,options}=fixture(t,'claude','logged-out');
- const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir,'--executable',options.executable],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}});
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir,'--executable',options.executable,'--json'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}});
  assert.equal(cli.status,2,cli.stderr);const result=JSON.parse(cli.stdout);assertHostSandbox(result.failure);
  assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=host-sandbox status=${path.join(result.outputDir,'status.json')}`);
  assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
@@ -635,8 +656,11 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));
  assert(request.includes('Review the specified worktree.')&&request.includes(patch)&&request.includes(result.diff.sha256));
  assert(request.includes('do not run git')&&!/git -C|Verify the target HEAD/.test(request),'The subagent is not asked to run git, which it does not have (#2193)');
+ // #2179: the subagent's request carries the Reviewer rules too, after the parent's request and before the diff.
+ const rulesAt=request.indexOf('\n\n## ASC review rules\n');
+ assert(rulesAt>request.indexOf('Review the specified worktree.')&&rulesAt<request.indexOf(patch)&&request.includes('- **完了の基準**：')&&request.includes('do not read skills/asc/references/review.md'),'the Reviewer rules are in request.md');
  assert.equal(fs.existsSync(path.join(f.root,'calls')),false);
- const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
+ const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli','--json'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'prepared');assert.equal(JSON.parse(cli.stdout).parentCwd,f.primary,'The CLI takes the parent location from its own cwd');
  // #2179: the next step names the prepared request verbatim (its real path) and the --complete call.
  const prepared=JSON.parse(cli.stdout);
@@ -682,7 +706,7 @@ for(const mode of ['missing','edited','target-edited','symlink','parent-in-targe
  assert.equal(fs.readFileSync(path.join(f.options.outputDir,'request.md'),'utf8'),'','No request is written for an unverified definition');
  if(mode!=='missing')return;
  // #2179 (rv5 L3): a failed preparation ends with the cause and status.json, and names no request.
- const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
+ const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli','--json'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,2,cli.stderr);
  assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=review-agent-definition status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
 });
@@ -750,13 +774,14 @@ test('claude-subagent --complete: the response comes from the subagent record, w
  assert.equal(fs.readFileSync(path.join(f.options.outputDir,'result.txt'),'utf8'),'SUBAGENT REVIEW\n');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.options.outputDir,'status.json'),'utf8')).status,'completed');
  await assert.rejects(runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory}),/Only a prepared/,'Completed once');
- assert.deepEqual(sessionOptions(['claude-subagent','--complete','/o','--agent-id','a1b2']),{host:'claude-subagent',complete:true,outputDir:'/o',agentId:'a1b2'});
+ assert.deepEqual(sessionOptions(['claude-subagent','--complete','/o','--agent-id','a1b2']),{host:'claude-subagent',complete:true,outputDir:'/o',agentId:'a1b2',json:false});
+ assert.equal(sessionOptions(['claude-subagent','--complete','/o','--agent-id','a1b2','--json']).json,true);assert.throws(()=>sessionOptions(['claude-subagent','--complete','/o','--agent-id','a1b2','--other']),/Usage: .*\[--json\]/);
  for(const bad of [['claude-subagent','--complete','/o'],['claude-subagent','--complete','/o','--agent-id','../x']])assert.throws(()=>sessionOptions(bad),/agent-id|Usage/);
  const cliDir=f.options.outputDir+'-cli';
  const env={...process.env,CLAUDE_CONFIG_DIR:f.configDirectory};
  assert.equal(spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',cliDir],{cwd:f.primary,env}).status,0);
  const cliPrepared=JSON.parse(fs.readFileSync(path.join(cliDir,'status.json'),'utf8')),cliAgent=subagentRecord(f,cliPrepared,{agentId:'a1111111111111111'});
- const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',cliDir,'--agent-id',cliAgent],{encoding:'utf8',env});
+ const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',cliDir,'--agent-id',cliAgent,'--json'],{encoding:'utf8',env});
  assert.equal(cli.status,0,cli.stdout+cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'completed');
 });
 // #2217: recording the initial review of an authorization diff with findings (any severity) ends the result with the
@@ -769,9 +794,19 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  const low=prepare(f.options.outputDir+'-low'),agent=subagentRecord(f,low,{agentId:'a2217000000000001',text:'Low: roles may be a string (type contract, record only)\nASC-REVIEW high=0 medium=0 low=1'});
  const out=spawnSync(process.execPath,[cli,'host-session','claude-subagent','--complete',low.outputDir,'--agent-id',agent],{encoding:'utf8',env});
  assert.equal(out.status,0,out.stdout+out.stderr);
- const done=JSON.parse(out.stdout);assert.equal(done.status,'completed');assert.equal(Object.keys(done).at(-1),'authorizationRemediation');
+ const done=JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8'));assert.equal(done.status,'completed');
  assert.match(done.authorizationRemediation,/重要度の表記（Low、「型の契約」「記録のみ」を含む）によらず/);
- assert.match(out.stdout.trimEnd().split('\n').slice(-3).join('\n'),/"authorizationRemediation": "ASCの案内/,'Seen through tail -3');
+ // #2179: stdout (without --json) is no longer the whole status JSON: the rules, the re-check line ASC added to
+ // result.txt, and the summary line last (the same line as stderr's last), so a parent that throws stderr away
+ // (`2>/dev/null`) still gets all three.
+ const outLines=out.stdout.trimEnd().split('\n'),added=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+ assert.throws(()=>JSON.parse(out.stdout));assert.equal(outLines.at(-1),out.stderr.trimEnd().split('\n').at(-1));
+ assert(added.startsWith('ASCの是正')&&outLines.at(-2)===added,'the re-check line of result.txt comes right before the summary');
+ // Independent review M1: route 2's PR record comes first (a completed --complete), read from review.md with the agentId.
+ assert.equal(outLines[0],route2RecordLine(done));assert(out.stderr.includes(`${outLines[0]}\n`),out.stderr);
+ assert.match(outLines[0],new RegExp(`^ASC（review\\.md「独立レビューの経路を選ぶ」）: \\*\\*経路2のPRの記録\\*\\*：PRには、経路1の\`status\\.json\`の\`failure\\.cause\`、経路2.*読取り範囲が対象worktreeに限られないこと、\`--complete\`の\`agentId\`と\`status\`を記録する。 この記録: agentId=${agent} status=completed`));
+ assert.deepEqual(outLines.slice(1,-2),done.authorizationRemediation.trimEnd().split('\n'));
+ assert(out.stdout.length<JSON.stringify(done,null,2).length/2,'shorter than the status JSON');
  // #2179: the summary is the last line (stderr); the rules come again right before it.
  const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
  const rule=done.authorizationRemediation.trimEnd().split('\n');
@@ -804,6 +839,33 @@ test('claude: a completed initial review of an authorization diff with findings 
 // #2179: the subagent route keeps the model chosen for route 1 (the definition fixes none; the bench subagents ran the parent model).
 test('preparedNextStep names the model ASC decided for the Agent call',()=>{
  assert.match(preparedNextStep({model:'opus',request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs'),/run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ opus）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く/);
+});
+// Independent review of #2179 (M1): route 2's limits and PR record reach the parent only where route 2 is chosen, prepared
+// and recorded; every other output stays as short as before (the cost this branch removed does not come back).
+test('route 2 limits come with the failures that allow route 2 and the prepared step; its record with a completed --complete; nothing else gets them',()=>{
+ const limits=route2Rule(ROUTE2_LIMITS_LEAD),record=route2Rule(ROUTE2_RECORD_LEAD);
+ for(const cause of ['unsupported-version','authentication']){
+  const failure=diagnoseFailure({error:cause==='authentication'?'Not logged in · Please run /login':"error: unknown option '--restricted'",outputDir:'/nonexistent',environment:{}});
+  assert.equal(failure.cause,cause);assert(failureLines({host:'claude',failure}).split('\n').includes(limits),cause);
+ }
+ // Other causes (route 3), the host-sandbox case of a missing login, and a failed --complete: no route 2 rules.
+ const others=[diagnoseFailure({error:'Claude exited 7',outputDir:'/nonexistent',environment:{}}),diagnoseFailure({error:'Target HEAD changed during session',outputDir:'/nonexistent',environment:{}}),
+  diagnoseFailure({error:'Not logged in · Please run /login',outputDir:'/nonexistent',environment:{CODEX_SANDBOX:'seatbelt'}})];
+ assert.deepEqual(others.map(f=>f.cause),['unknown','target-changed','host-sandbox']);
+ for(const failure of others){const lines=failureLines({host:'claude',failure});assert(!lines.includes('経路2を使わない場合')&&!lines.includes('経路2のPRの記録'),lines);}
+ assert(preparedNextStep({request:'/r/request.md',outputDir:'/r'},'/p/bin/asc-v05.mjs').split('\n').includes(limits));
+ const summary=state=>hostSessionOutput(state);
+ // A completed route 1 review, a prepared request and a failed --complete print the summary line only.
+ for(const state of [{host:'claude',status:'completed',outputDir:'/o'},{host:'claude-subagent',status:'prepared',request:'/o/request.md',outputDir:'/o'},{host:'claude-subagent',status:'failed',agentId:'a1',outputDir:'/o',failure:{cause:'unknown',action:'x'}}]){
+  const out=summary(state);assert(!out.includes('経路2を使わない場合')&&!out.includes('経路2のPRの記録'),out);
+  if(!state.failure)assert.equal(out,hostSessionSummary(state));
+ }
+ assert.equal(route2RecordLine({host:'claude',status:'completed',agentId:'a1',outputDir:'/o'}),'');
+ assert(summary({host:'claude-subagent',status:'completed',agentId:'a1',outputDir:'/o'}).startsWith(`${record} この記録: agentId=a1 status=completed`));
+ // A package without the blocks names the section to read, never nothing.
+ const empty=tempDir('asc-route2-');try{
+  for(const lead of [ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD])assert.match(route2Rule(lead,empty),new RegExp(`^ASC: .+review\\.mdの「独立レビューの経路を選ぶ」の2の「${lead.replaceAll('**','').replace(/：$/,'')}」を読む。$`));
+ }finally{fs.rmSync(empty,{recursive:true,force:true});}
 });
 
 // #2193: what Claude Code itself adds is accepted only in its known shapes, and recorded in status.json.
@@ -1749,9 +1811,98 @@ test('#2224: review.md of a package in the primary checkout is listed as the sam
  const linked=path.join(root,'linked');fs.mkdirSync(path.join(linked,'.agent-skill-chain','skills','asc','references'),{recursive:true});
  write(path.join(linked,'AGENTS.md'),'rules');fs.symlinkSync(path.join(repo,REVIEW),path.join(linked,SHARED));
  assert.equal(listed(reviewRulesNote(linked,['a.mjs'],path.join(root,'tracked','.agent-skill-chain','managed-runtime'))),null);
- // The note names the parts that are the Reviewer's; that heading is in the distributed review.md.
- assert.match(reviewRulesNote(worktree,['src/a.mjs'],repo),/\(the Reviewer's part: its opening list and 「完了の基準の照合」\)/);
- assert.match(fs.readFileSync(fileURLToPath(new URL(`../${REVIEW}`,import.meta.url)),'utf8'),/^## 完了の基準の照合$/m);
+ // The note names the part that is the Reviewer's; that heading is in the distributed review.md.
+ assert.match(reviewRulesNote(worktree,['src/a.mjs'],repo),/\(the Reviewer's part: 「Reviewerが確かめること」\)/);
+ assert.match(fs.readFileSync(fileURLToPath(new URL(`../${REVIEW}`,import.meta.url)),'utf8'),/^## Reviewerが確かめること$/m);
+ // #2179: with the Reviewer's part in the request the file is not listed, and the note says not to read it.
+ for(const [inline,told] of [['section','are in the request under "## ASC review rules": do not read skills/asc/references/review.md']]){
+  const note=reviewRulesNote(worktree,['src/a.mjs'],repo,inline);
+  assert.equal(listed(note),null,note);assert(note.includes('"AGENTS.md"')&&note.includes('You need not search')&&note.includes(told),note);
+  // The old sentence (nothing to list, paths unknown) says so too.
+  assert(reviewRulesNote(worktree,null,repo,inline).startsWith("Read the target's applicable AGENTS.md/CLAUDE.md")&&reviewRulesNote(worktree,null,repo,inline).includes(told));
+ }
+});
+// #2179 (v0.5.417, 36 trials): reading review.md whole was 22% of a Reviewer's cost, about 7k tokens, most of it the
+// parent's procedure. The Reviewer's part goes into a first review's request from the packaged files (one source), and
+// the instruction says not to read the file. A re-check is a new session that holds nothing of the first review, so it
+// carries the items it uses (the target's substance, the viewpoints, the tests) and not the two on the Issue's completion
+// criteria. The blocks are held here on the real package: a rule that moves out of review.md's Reviewer section without
+// reaching the request fails.
+test('#2179: a review carries the Reviewer rules of the packaged review.md in the request; a re-check carries the items it uses',async t=>{
+ const pkg=fileURLToPath(new URL('..',import.meta.url));
+ const section=reviewRulesSection(pkg);
+ const reviewMd=fs.readFileSync(path.join(pkg,'skills/asc/references/review.md'),'utf8'),own=reviewMd.split('\n## Reviewerが確かめること\n')[1].split('\n## ')[0];
+ const items=own.split('\n').filter(line=>line.startsWith('- '));
+ assert.deepEqual(items.map(line=>/^- \*\*(.+?)\*\*：/.exec(line)?.[1]),['実体','観点','設計','根拠','指摘と報告','テスト','完了の基準','repositoryの外での観測'],'every item of the section is one the request carries');
+ // Independent review M1 (2026-12-14): the Reviewer does not read review-and-remediation/SKILL.md or review-method.md, so
+ // the rules of the two that its detection uses are words of the section. Each is held here by its own words (not read
+ // back from review.md): a word that leaves the section fails, in the first request and in the re-check's.
+ const RECHECK_ITEMS=6,viewpoints=[
+  // review-method.md: the behaviours to choose from
+  '代替の操作','権限・テナント境界','状態遷移','再試行・中断','同時実行','互換性','必要なシナリオが抜けていないか','画面間の操作','更新後の再表示','入力エラーからの回復','UIを迂回した要求','仕様・文書を更新しない判断も、変更内容との整合を確かめる','無関係な観点を全部埋めない',
+  // review-method.md: the design viewpoints
+  '依頼に個別の列挙がなくても','既存の共通処理を迂回した重複や規則の分岐','共通のgolden・契約test','計算量','依存方向','循環依存','相互再帰','再試行の上限と中断','相互参照だけで手順へ届かない','終了の証明としない','隠れた結合','信頼境界','秘密情報と実行権限','新しい設計思想を作らない',
+  // review-method.md and SKILL.md: evidence, past findings, a finding and the report
+  '未実行のtestを再現済みとせず','確信度の数字だけで重要な懸念を消さない','元要求が曖昧なら未決事項','過去の指摘','現在の対象でも成立するか','現在の根拠を示す','対象commit・コマンドと対応付けて','未検証と報告','並行更新で値を差し替えられる','再試行のkeyを消費しないか','別のIssueの要求・結果を混ぜない','未解決のリスクがあれば調査を広げる','path名や変更行数だけで低リスクとみなさない',
+  '発生する条件と反例の入力','期待する動作','既存の対策による反証','必要な是正と検証','確認した重要なシナリオ','それ以前の判定をそのまま使わない','網羅性や完成を宣言せず','重要な不足・未決事項が残るうちは合格としない','外部製品との同等性',
+  '読取りの成否を確かめ','不適切な責務の結合まで求めない','一律に不適合としない','test自体の構文・環境のエラーと製品の失敗を区別','の成功をtestの成功としない'];
+ for(const word of viewpoints)assert(section.includes(word),`the first request lacks the viewpoint: ${word}`);
+ // The words come from the packaged review.md only: a copy without one gives a request without it (so the assertion
+ // above fails when the word is deleted from the section), and a copy without an item gives no section at all.
+ const mutated=edit=>{
+  const copy=tempDir('asc-rules-mutated-');t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(copy,'skills','asc','references'),{recursive:true});
+  fs.writeFileSync(path.join(copy,'skills','asc','references','review.md'),edit(reviewMd));
+  fs.copyFileSync(path.join(pkg,'skills/asc/references/implementation.md'),path.join(copy,'skills','asc','references','implementation.md'));
+  return copy;
+ };
+ const same=mutated(text=>text);assert.equal(reviewRulesSection(same,same),reviewRulesSection(pkg,pkg));
+ for(const word of ['互換性','同時実行','状態遷移','再試行・中断','権限・テナント境界','変更内容との整合','過去の指摘']){
+  assert(reviewMd.includes(word),word);
+  const copy=mutated(text=>text.replaceAll(word,''));
+  for(const recheck of [false,true]){const without=reviewRulesSection(copy,copy,recheck);assert(without.startsWith('\n\n## ASC review rules\n')&&!without.includes(word),`${word} is not from review.md (recheck ${recheck})`);}
+ }
+ const noDesign=mutated(text=>text.replace('- **設計**：','- **設計の旧名**：'));
+ assert.equal(reviewRulesSection(noDesign,noDesign),'');assert.equal(reviewRulesSection(noDesign,noDesign,true),'');
+ // review.md's lead no longer sends the Reviewer to the procedure it does not read.
+ assert(!reviewMd.includes('Reviewerはその手順を読んで')&&reviewMd.includes('Reviewerはその手順を読まない'));
+ // 根拠: the rules of review-method.md the Reviewer needs without following review.md's links (independent check, 2026-12-14).
+ for(const words of ['期待する利用者・呼出し元の振る舞いを独立に導き','差分の外にある防御も反証として確かめる','再現済みの失敗、静的な根拠、未確認の懸念を区別','検証した値と実際に使う値が一致するか','基準を下げる差分'])assert(section.includes(words),words);
+ for(const item of items)assert(section.includes(item),`the request lacks: ${item.slice(0,30)}`);
+ // The questions the テスト item names come with it (implementation.md), each one.
+ const questions=fs.readFileSync(path.join(pkg,'skills/asc/references/implementation.md'),'utf8').split('\n## テストを足すとき\n')[1].split('\n## ')[0].split('\n').filter(line=>line.startsWith('- '));
+ assert.equal(questions.length,5);for(const q of questions)assert(section.includes(q),q);
+ assert(section.startsWith('\n\n## ASC review rules\n')&&section.includes('skills/asc/references/review.md#Reviewerが確かめること'));
+ // Well under the three files the Reviewer used to read (review.md 18.7 KB, SKILL.md and review-method.md about 21 KB
+ // more). 5000 B before review M1 restored the viewpoints of the other two; growth past this bound is a decision, not a drift.
+ assert(Buffer.byteLength(section)<9000,`${Buffer.byteLength(section)} B`);
+ // The severity criteria, the verdict format and the authorization rules stay where they were (not restated here).
+ assert(!/ASC-REVIEW|High|Medium/.test(section));
+ // A package without the section gives nothing, and the caller lists the file as before.
+ const bare=tempDir('asc-rules-bare-');t.after(()=>fs.rmSync(bare,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(bare,'skills','asc','references'),{recursive:true});fs.writeFileSync(path.join(bare,'skills','asc','references','review.md'),'# old\n\n## 完了の基準の照合\n\nx\n');
+ assert.equal(reviewRulesSection(bare,bare),'');
+ // A run: the section follows the parent's request, before the diff and the result format; review.md is not listed.
+ const f=recheckFixture(t);
+ const instruction=()=>{const call=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(args=>args.includes('--append-system-prompt')&&!args.includes('--resume')).at(-1);return call[call.indexOf('--append-system-prompt')+1];};
+ const first=await f.review('H1 marker is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ assert(first.sent.startsWith('\n\n## ASC review rules\n')&&first.sent.indexOf('## ASC review rules')<first.sent.indexOf('## ASC review diff')&&first.sent.indexOf('## ASC review diff')<first.sent.indexOf('## ASC review result format'));
+ for(const item of [...items,...questions])assert(first.sent.includes(item),item.slice(0,30));
+ assert(instruction().includes('do not read skills/asc/references/review.md')&&!instruction().includes("the Reviewer's part"),instruction());
+ f.commit('marker.txt','FIXED\n');
+ const second=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(second.result.status,'completed',second.result.error);
+ // The re-check's own session gets the items it uses, each whole, with the questions on tests; not the completion criteria.
+ const recheckSection=reviewRulesSection(pkg,undefined,true);
+ assert(second.sent.startsWith('\n\n## ASC review rules\nWhat the Reviewer checks in a re-check (')&&second.sent.indexOf('## ASC review rules')<second.sent.indexOf('## ASC re-check after remediation'));
+ for(const item of [...items.slice(0,RECHECK_ITEMS),...questions]){assert(recheckSection.includes(item),item.slice(0,30));assert(second.sent.includes(item),item.slice(0,30));}
+ for(const word of viewpoints){assert(first.sent.includes(word),`first request: ${word}`);assert(recheckSection.includes(word)&&second.sent.includes(word),`re-check request: ${word}`);}
+ for(const item of items.slice(RECHECK_ITEMS))assert(!second.sent.includes(item)&&!recheckSection.includes(item),item.slice(0,30));
+ assert(Buffer.byteLength(recheckSection)<Buffer.byteLength(section));
+ // What a re-check keeps: the previous findings, the scope, the fix diff and the result format.
+ assert(second.sent.includes('## ASC re-check after remediation')&&second.sent.includes('H1 marker is wrong')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('+FIXED')&&second.sent.includes('## ASC review result format'));
+ assert(instruction().includes('do not read skills/asc/references/review.md')&&!instruction().includes("the Reviewer's part")&&!instruction().includes('review.md"'),instruction());
 });
 // #2179 (owner, 2026-12-11): the re-check is not narrowed. A plain Medium first review written by host-session is not
 // merge evidence on its own: merge-check's chain asks for the re-check.

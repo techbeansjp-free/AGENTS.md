@@ -1,0 +1,359 @@
+// 試行の手順の完了（#2179）。合否（decidePass）は実装の品質の物差しとして変えず、それとは別に、ASCありの試行が
+// risk-checkの判定・独立レビュー・最後のレビューの後のcommit・残った指摘を満たして終わったかを記録する。
+// 合格でも手順を終えていない試行が安く見えるのを防ぐため、費用は消さず、合格数と並べて「手順を完了した合格数」を出す。
+// 入力は試行の作業領域に残る記録だけ：trace（親のtool呼出しと結果）、claude-ledger（試行の中で起動したclaude）、
+// host-sessionのstatus.json（traceに出た出力先。試行の作業rootの中を対象にしたものだけ）、試行のrepositoryのGit。
+// 結果に残すのは件数・判定・SHA・model名だけとし、レビューの本文・branch名・session名・risk-checkの理由は残さない（未公開課題の内容を出さない）。
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {parseStream, procedureSummary, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
+import {parseVerdict, verdictLineIndex} from '../src/review-evidence.mjs';
+
+export const PROCEDURE_SCHEMA = 'asc-bench-procedure/v1';
+
+const optionValue = (args, name) => {
+  let v = null;
+  args.forEach((a, i) => { if (a === name && i + 1 < args.length) v = args[i + 1]; else if (typeof a === 'string' && a.startsWith(`${name}=`)) v = a.slice(name.length + 1); });
+  return v;
+};
+const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
+
+// 判定行。読み方はASCの`parseVerdict`（src/review-evidence.mjs。host-sessionとmerge-checkが使う）をそのまま使う：
+// 最後の空でない行（後ろのcode fenceの閉じ、対象情報の行（`sha256: <hex>`等）2行までを除く）で、強調・backtickの飾りを許す。
+// 加えて、判定行の`low=<n>`の直後の` question=<n>`を読む（ASCのparseVerdictは読まないので、その行から外してから渡す）。
+// questionの無い判定行は、0件ではなく「区分なし」（question: null）とする。判定行が無ければnull。
+export function parseVerdictLine(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const at = verdictLineIndex(lines);
+  let question = null;
+  if (at >= 0) {
+    const m = /^[`*_\s]*ASC-REVIEW high=\d{1,4} medium=\d{1,4} low=\d{1,4}( question=(\d{1,4}))[`*_\s]*$/.exec(lines[at]);
+    if (m) { question = Number(m[2]); lines[at] = lines[at].replace(m[1], ''); }
+  }
+  const verdict = parseVerdict(lines.join('\n'));
+  return verdict ? {...verdict, question} : null;
+}
+
+// traceのtool呼出しと、その結果の本文を組にする（呼出しの順）。
+export function traceToolCalls(traceText) {
+  const {events} = parseStream(String(traceText ?? ''));
+  const calls = [], byId = new Map();
+  const textOf = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => (typeof x === 'string' ? x : x?.type === 'text' ? String(x.text ?? '') : '')).join('\n') : '');
+  for (const e of events) {
+    const content = Array.isArray(e?.message?.content) ? e.message.content : [];
+    for (const c of content) {
+      if (e.type === 'assistant' && c?.type === 'tool_use') {
+        const call = {id: c.id ?? null, name: c.name ?? null, command: typeof c.input?.command === 'string' ? c.input.command : null, result: null};
+        calls.push(call);
+        if (call.id) byId.set(call.id, call);
+      } else if (e.type === 'user' && c?.type === 'tool_result' && byId.has(c.tool_use_id)) {
+        byId.get(c.tool_use_id).result = textOf(c.content);
+      }
+    }
+  }
+  return calls;
+}
+
+// risk-checkの判定。Bashの呼出しの結果にある`ASC risk-check: path=<light|normal>`の行だけを読む
+// （SkillやhookのtextにもSKILLの説明として`path=light`が出るので、結果の行頭の形に限る）。
+const RISK_LINE = /^ASC risk-check: path=(light|normal)(?: head=([0-9a-f]+))?/m;
+export function riskChecksOf(calls) {
+  return calls.filter(c => c.name === 'Bash' && typeof c.result === 'string').map(c => RISK_LINE.exec(c.result)).filter(Boolean).map(m => ({path: m[1], head: m[2] ?? null}));
+}
+
+// host-sessionの出力先（status.jsonのdirectory）の候補。呼出しのcommandの--output-dir・--previous-review・--complete と、結果のstatus=・outputDir。
+// rawText（traceの全文）を渡すと、hookやASCの案内に出た出力先の絶対path（シェル変数で書いたcommandの代わり）も候補にする。
+// 候補は読む前に、試行の作業rootの中を対象にしたstatus.jsonかを確かめる（collectProcedureInputs）。
+const unquote = s => s.replace(/^['"]|['"]$/g, '').replace(/\\$/, '');
+export function statusDirsOf(calls, rawText = '') {
+  const out = [];
+  const add = p => { const v = unquote(String(p)); if (v && !out.includes(v)) out.push(v); };
+  for (const m of String(rawText).matchAll(/(?:--(?:output-dir|previous-review|review|complete)[ =]|status=)((?:<root>|<usertmp>|<home>|\/)[^\s"'\\;|&)<>`]+)/g)) add(m[1].replace(/\/status\.json$/, ''));
+  for (const c of calls) {
+    if (typeof c.command === 'string' && /host-session/.test(c.command)) {
+      for (const m of c.command.matchAll(/--(?:output-dir|previous-review)[ =]("[^"]+"|'[^']+'|\S+)/g)) add(m[1]);
+      for (const m of c.command.matchAll(/--complete\s+("[^"]+"|'[^']+'|\S+)/g)) add(m[1]);
+    }
+    if (typeof c.result === 'string') {
+      for (const m of c.result.matchAll(/status=("[^"]+"|\S+?)\/status\.json/g)) add(m[1]);
+      for (const m of c.result.matchAll(/"outputDir"\s*:\s*"([^"]+)"/g)) add(m[1]);
+    }
+  }
+  return out;
+}
+
+// 試行の中で起動したclaudeのうち、host-sessionが起動した別session（--append-system-promptが`ASC session location:`で始まる）。
+// 改名の`--resume <id>`は同じsessionの続きなので、sessionとして数えず renameResumes に数える。sessionはidで一意にする。
+// usageは同じsessionの起動（改名を含む）の結果のうち最大値（--resumeの結果は会話の累計を返す。summarizeChildrenと同じ）。
+export function hostSessionsFromLedger(records) {
+  const sessions = new Map();
+  let renameResumes = 0;
+  const location = args => { const v = optionValue(args, '--append-system-prompt'); return typeof v === 'string' && v.startsWith('ASC session location:') ? v : null; };
+  const order = [];
+  for (const r of records) {
+    const args = Array.isArray(r?.meta?.args) ? r.meta.args : null;
+    if (!args || !(args.includes('-p') || args.includes('--print'))) continue;
+    const resumed = optionValue(args, '--resume');
+    const format = optionValue(args, '--output-format') ?? 'text';
+    const ev = format === 'json' || format === 'stream-json' ? resultEventOf(r.stdout) : null;
+    if (resumed) {
+      if (sessions.has(resumed)) { renameResumes++; sessions.get(resumed).records.push(r); }
+      continue;
+    }
+    const loc = location(args);
+    if (!loc) continue;
+    const sid = optionValue(args, '--session-id') ?? (typeof ev?.session_id === 'string' ? ev.session_id : null) ?? `ledger:${r.id}`;
+    const head = /"targetHead":"([0-9a-f]{40}|[0-9a-f]{64})"/.exec(loc)?.[1] ?? null;
+    if (sessions.has(sid)) { sessions.get(sid).records.push(r); continue; }
+    const s = {sessionId: sid, targetHead: head, verdict: parseVerdictLine(typeof ev?.result === 'string' ? ev.result : ''), models: ev?.modelUsage && typeof ev.modelUsage === 'object' ? Object.keys(ev.modelUsage).sort() : [],
+      finished: !!r?.meta?.finished, exitCode: r?.meta?.exitCode ?? null, records: [r]};
+    sessions.set(sid, s);
+    order.push(s);
+  }
+  return {sessions: order, renameResumes};
+}
+
+// 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
+const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+
+// 集めた記録から試行の手順の完了を決める（副作用なし。testの合成入力はここへ渡す）。
+// x: {asc, riskChecks, reviews: [{sessionId, status（status.jsonのstatus。読めなければnull、読まなかった場所にあり得れば'unknown'）, kind, kindSource, targetHead, verdict, models}], renameResumes, subagentRoute,
+//     hiddenReviews（経路2の記録を読まなかった可能性。trueならcompletedはnull）,
+//     finalHead, commitsAfter: (head) => number|null, lightLine: bool, usage}
+// completed：true=完了、false=未完了（reasonsに理由）、null=記録から決められない（unknownに理由）。
+export function decideProcedure(x) {
+  if (!x?.asc) return {schema: PROCEDURE_SCHEMA, applicable: false};
+  const reasons = [], unknown = [];
+  const riskChecks = Array.isArray(x.riskChecks) ? x.riskChecks : [];
+  const last = riskChecks.at(-1) ?? null;
+  const reviews = Array.isArray(x.reviews) ? x.reviews : [];
+  const lastReview = reviews.at(-1) ?? null;
+  const finalHead = isSha(x.finalHead) ? x.finalHead : null;
+  let unreviewedCommits = null;
+  if (lastReview) {
+    if (!isSha(lastReview.targetHead)) unknown.push('最後のレビューの対象HEADが不明');
+    else if (!finalHead) unknown.push('試行の最終HEADが不明');
+    else {
+      unreviewedCommits = x.commitsAfter ? x.commitsAfter(lastReview.targetHead) : null;
+      if (unreviewedCommits === null) unknown.push('最後のレビューのHEADが最終HEADの祖先でない、または読めない');
+      else if (unreviewedCommits > 0) reasons.push(`最後のレビューの後のcommit${unreviewedCommits}件（未レビュー）`);
+    }
+    // status.jsonが読めて完了でない（failed等）レビューは、判定行があっても完了したレビューと数えない。読めなければ（null）判定行だけで決める。
+    // 'unknown'は、status.jsonを読まなかった場所（rescoreが開かない<試行>/tmp等）にあり得る：判定行だけで完了と決めず不明にする。
+    if (lastReview.status === 'unknown') unknown.push('最後のレビューのstatus.jsonを読めない（読まないdirectoryの下にあり得る）');
+    else if (lastReview.status && lastReview.status !== 'completed') reasons.push(`最後のレビューが完了していない（status.jsonのstatus=${lastReview.status}）`);
+    // ledgerで判定行を読めず、status.jsonも読まなかった場所にあり得る（unknown）：status.jsonの判定で完了し得るので、未完了と決めず不明にする。
+    if (!lastReview.verdict && lastReview.status === 'unknown') unknown.push('最後のレビューの判定行を読めない（status.jsonも読めない）');
+    else if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
+    else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
+  } else if (last?.path === 'light') {
+    // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。
+    if (!x.lightLine) reasons.push('lightの自己確認の記録（ASC path=light）が無い');
+    if (last.head && finalHead && !finalHead.startsWith(last.head)) reasons.push('light判定の後にcommitがある（risk-checkをやり直していない）');
+    else if (last.head && !finalHead) unknown.push('試行の最終HEADが不明');
+  } else if (x.subagentRoute) {
+    unknown.push('経路2（claude-subagent）のレビューの記録（status.json）を読めない');
+  } else {
+    reasons.push(last ? 'normalなのに独立レビューが無い' : 'risk-checkも独立レビューも無い');
+  }
+  // 経路2のレビューの記録を読まなかった可能性があれば、最後のレビューが決まらない：理由があっても完了・未完了を決めず不明にする。
+  if (x.hiddenReviews) unknown.push('経路2（claude-subagent）のレビューのstatus.jsonを読まなかった可能性がある（最後のレビューを決められない）');
+  const verdict = lastReview?.verdict ?? null;
+  return {
+    schema: PROCEDURE_SCHEMA, applicable: true,
+    riskCheck: last ? last.path : 'none', riskCheckRuns: riskChecks.length,
+    reviewSessions: reviews.length, renameResumes: x.renameResumes ?? 0,
+    reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, status: r.status ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),
+    reviewerModels: [...new Set(reviews.flatMap(r => r.models ?? []))].sort(),
+    lastReviewedHead: isSha(lastReview?.targetHead) ? lastReview.targetHead : null, finalHead, unreviewedCommits,
+    remainingHighMedium: verdict ? verdict.high + verdict.medium > 0 : null,
+    // 質問の区分のある判定行ならその件数、無ければnull（区分なし。0件ではない）。確認済みかはここでは判定しない。
+    openQuestions: verdict ? verdict.question : null, questionClassified: verdict ? verdict.question !== null : null,
+    lightSelfCheck: last?.path === 'light' && !lastReview ? !!x.lightLine : null,
+    completed: x.hiddenReviews ? null : reasons.length ? false : unknown.length ? null : true, reasons, unknown,
+    ...(x.usage ? {usage: x.usage} : {}),
+  };
+}
+
+const tokenSplit = t => (t ? {input: t.input ?? 0, output: t.output ?? 0, cacheCreation: t.cacheCreation ?? 0, cacheRead: t.cacheRead ?? 0} : null);
+
+// 試行の記録を集める（fsとGitを読む）。
+// trialRoot：<作業root>/<試行id>。traceText：試行のtrace（伏せ字済みでもよい）。ledger：readLedgerの結果。
+// unmask：traceの伏せ字（<root>等）を実pathへ戻す関数。excludeDirs：読まないdirectory（設定directory等。status.jsonの候補がこの中なら読まない）。
+// defaultOutputExcluded：host-sessionの既定の出力先（試行のTMPDIR＝<試行>/tmp）を読まないとき true（rescore）。
+// 除外したdirectoryの下にstatus.jsonがあり得るときは、照合できなかったsessionのstatusを'unknown'とし、判定行だけで完了と決めない（runとrescoreで完了・未完了を逆にしない）。
+export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p => p, excludeDirs = [], defaultOutputExcluded = false}) {
+  const calls = traceToolCalls(traceText);
+  const {sessions, renameResumes} = hostSessionsFromLedger(ledger);
+  const realRoot = (() => { try { return fs.realpathSync(trialRoot); } catch { return trialRoot; } })();
+  const excluded = excludeDirs.map(d => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } });
+  const isExcluded = p => excluded.some(e => p === e || inside(e, p));
+  const statuses = [];
+  let excludedSeen = false;
+  for (const d of statusDirsOf(calls, traceText)) {
+    const dir = unmask(d);
+    if (!path.isAbsolute(dir)) continue;
+    // 除外したdirectoryの下の候補は開かない（存在を確かめる前に、path自体で判定する。realpathも試すがその中は読まない）。
+    if (isExcluded(path.resolve(dir))) { excludedSeen = true; continue; }
+    let real;
+    try { real = fs.realpathSync(dir); } catch { continue; }
+    if (isExcluded(real)) { excludedSeen = true; continue; }
+    let st;
+    try { st = JSON.parse(fs.readFileSync(path.join(real, 'status.json'), 'utf8')); } catch { continue; }
+    // 対象は絶対pathだけを採る（空や相対pathは今のcwdを基準に解決され、cwdが試行の中なら別のレビューを採り得る）。
+    if (st?.schema !== 'asc-host-session/v1' || typeof st.targetDirectory !== 'string' || !path.isAbsolute(st.targetDirectory)) continue;
+    let target;
+    try { target = fs.realpathSync(st.targetDirectory); } catch { target = st.targetDirectory; }
+    if (!(target === realRoot || inside(realRoot, target))) continue;
+    if (!statuses.some(s => s.dir === real)) statuses.push({dir: real, status: st});
+  }
+  const bySid = new Map(statuses.filter(s => s.status.sessionId).map(s => [s.status.sessionId, s.status]));
+  // 読まなかった場所にstatus.jsonがあり得るか（既定の出力先を除外した、または除外したdirectoryの下に候補があった）。
+  const hiddenStatus = defaultOutputExcluded || excludedSeen;
+  const reviews = [];
+  // 終わった時刻（経路1は起動の記録のstartedAt＋wallMs、経路2はstatus.jsonのfinishedAt）。経路1・経路2を時刻順に並べて最後のレビューを決める。
+  const ledgerAt = r => { const t = Date.parse(r?.meta?.startedAt ?? ''); return Number.isFinite(t) ? t + (Number(r.meta.wallMs) || 0) : 0; };
+  for (const s of sessions) {
+    const st = bySid.get(s.sessionId);
+    // status.jsonが読めれば、その状態（completed以外は、判定行があっても完了したレビューと数えない。HEADや作業treeがレビュー中に変わった等）。
+    // 読めなければnull（ledgerの判定行だけで決める）。ただし読まなかった場所にあり得るときは'unknown'（判定行だけで完了と決めない）。
+    reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
+      models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records});
+  }
+  // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
+  const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
+  for (const {status: st} of statuses) {
+    if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
+    reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
+      models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0});
+  }
+  // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。
+  if (reviews.every(r => r.at > 0)) reviews.sort((a, b) => a.at - b.at);
+  // 経路2を使い、その出力先を読まなかった可能性があれば、最後のレビューを決められない（runでは読める経路2のレビューが後にあり得る）。
+  const hiddenReviews = subagentRoute && hiddenStatus;
+  // status.jsonの無いsessionの初回・再確認は推定する：前のレビューと違うHEADなら再確認、同じHEAD（または最初）なら初回。
+  reviews.forEach((r, i) => {
+    if (r.kind) return;
+    r.kind = i > 0 && reviews.slice(0, i).some(p => p.targetHead && r.targetHead && p.targetHead !== r.targetHead) ? 'remediation' : 'initial';
+    r.kindSource = 'inferred';
+  });
+  const top = [...parseStream(String(traceText ?? '')).events].reverse().find(e => e?.type === 'result') ?? null;
+  const parentUsage = usageOf(top);
+  const reviewerChildren = summarizeChildren(reviews.flatMap(r => r.records));
+  const usage = {
+    parent: {costUsd: parentUsage.costUsd, ...(tokenSplit(parentUsage.tokens) ?? {input: null, output: null, cacheCreation: null, cacheRead: null})},
+    // 試行の中で起動したReviewer（経路1）。経路2のReviewerは親のmodelUsageに含まれ、ここには入らない。
+    reviewer: {sessions: sessions.length, costUsd: reviewerChildren.costUsd, ...tokenSplit(reviewerChildren.tokens), unmeasured: reviewerChildren.unmeasured},
+  };
+  return {riskChecks: riskChecksOf(calls), reviews: reviews.map(({records, at, ...r}) => r), renameResumes, subagentRoute, hiddenReviews,
+    lightLine: hasLightLine(top?.result), usage};
+}
+
+// lightの自己確認の行：行頭が`ASC path=light`で、その後が行末か` /`で続く行。
+// 規約の形は`ASC path=light / gate: risk-checkの結果 / tests / CI / diff digest / 自己確認`（light-path.md）。
+// 最終の報告はMarkdownなので、1行を書くときに付き得る飾りを許す：前後の空白、引用（`>`、重ねても可）、箇条書き（`-`・`*`・`+`の後に空白、または`・`）、
+// 番号付き（`1.`・`1)`）、checkbox（`[ ]`・`[x]`）、見出し（`#`〜`######`）、行頭からの強調（`**`・`__`・`*`・`_`）とbacktick（1〜3個）。
+// 強調・backtickの閉じは`light`の直後（` /`の前）でも行末でもよい。
+// 文中の引用（「`ASC path=light`の1行を残す」のように`light`の直後がbacktickと文字で続く形）や`ASC path=lighter`のような別の語は数えない。
+const LIGHT_LINE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+|・\s*)?(?:\[[ xX]\]\s+)?(?:#{1,6}\s+)?(\*\*|__|\*|_)?(`{1,3})?ASC path=light\2?\1?(?:\s*$|\s+\/)/;
+export function hasLightLine(text) {
+  return typeof text === 'string' && text.split('\n').some(l => LIGHT_LINE.test(l));
+}
+
+// status.jsonの状態の語（結果に残すので、英小文字と-だけの語に限り、それ以外は'other'）。
+const statusWord = s => (typeof s === 'string' && /^[a-z-]{1,32}$/.test(s) ? s : 'other');
+
+// 記録を集められない・判定の前に失敗した試行の手順（不明。完了とも未完了ともしない）。
+export function unknownProcedure() {
+  return {...decideProcedure({asc: true}), completed: null, reasons: [], unknown: ['手順の記録を集められない、または判定の前に失敗した']};
+}
+
+// 試行に手順をどう記録するか（run.mjsとrescore.mjsで共用する1か所の条件）。
+// ASCなし→該当なし。--skip-claude（claudeを起動していない）→記録しない（undefinedを返す）。
+// 実行・判定の例外（harnessError・judgeError）や記録を集められなかった試行（failed）→不明（completed:null）。それ以外はdecide()の結果。
+export function procedureOfTrial({asc, skipClaude = false, failed = false}, decide) {
+  if (!asc) return decideProcedure({asc: false});
+  if (skipClaude) return undefined;
+  if (failed) return unknownProcedure();
+  return decide();
+}
+
+// Gitの読取り（利用者の設定を読まない）。
+const gitIn = (repo, args) => {
+  const r = spawnSync('git', ['-C', repo, ...args], {encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}});
+  return {code: r.status, out: String(r.stdout ?? '').trim()};
+};
+
+// 判定に使うbranch（commitのある作業branchの新しい順で最初のもの、無ければmain）。run.mjsの判定と同じ。
+export function pickRef(repo) {
+  const branches = gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads']).out.split('\n').filter(Boolean);
+  for (const b of branches) {
+    if (b === 'main') continue;
+    if (Number(gitIn(repo, ['rev-list', '--count', `main..${b}`]).out) > 0) return b;
+  }
+  return 'main';
+}
+
+// headからfinalまでのcommitの数。headがfinalの祖先でない・読めなければnull。
+export function commitsAfterIn(repo, final) {
+  return head => {
+    if (gitIn(repo, ['merge-base', '--is-ancestor', head, final]).code !== 0) return null;
+    const r = gitIn(repo, ['rev-list', '--count', `${head}..${final}`]);
+    return r.code === 0 && /^\d+$/.test(r.out) ? Number(r.out) : null;
+  };
+}
+
+export function resolveHead(repo, ref) {
+  const r = gitIn(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  return r.code === 0 && isSha(r.out) ? r.out : null;
+}
+
+// 伏せ字（<root>等）を実pathへ戻す関数。masksはrun.mjsの[実path, 伏せ字]の組（秘密の伏せ字は戻さない）。
+export function unmaskerOf(masks) {
+  const back = new Map();
+  for (const [from, to] of masks) if (/^<(root|home|usertmp)>$/.test(to) && !back.has(to)) back.set(to, from);
+  return p => { let s = String(p); for (const [to, from] of back) if (s.startsWith(to)) s = from + s.slice(to.length); return s; };
+}
+
+// 試行の手順を1件決める（集める＋決める）。repoが無ければ最終HEADは不明。
+export function trialProcedure({asc, trialRoot, traceText, ledger, repo, ref, unmask, excludeDirs, defaultOutputExcluded = false}) {
+  if (!asc) return decideProcedure({asc: false});
+  const inputs = collectProcedureInputs({trialRoot, traceText, ledger, unmask, excludeDirs, defaultOutputExcluded});
+  const finalHead = repo && fs.existsSync(repo) ? resolveHead(repo, ref ?? pickRef(repo)) : null;
+  return decideProcedure({asc: true, ...inputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(repo, finalHead) : null});
+}
+
+// 課題ごとの集計（procedureSummary）はlib.mjsにある（集計の関数から使うため。循環importにしない）。
+export {procedureSummary};
+
+// 課題ごとの手順の表（合格数と並べる）。手順の記録が無ければnull。
+export function renderProcedureSummary(summary) {
+  const rows = summary.filter(s => s.procedure);
+  if (!rows.length) return null;
+  const head = '| 課題 | 合格 | 手順を完了した合格 | 手順：完了／未完了／不明 | レビューのsession数（中央値） | 未レビューのcommitがある試行 |\n| --- | --- | --- | --- | --- | --- |';
+  const line = s => {
+    const p = s.procedure;
+    if (!p.applicable) return `| ${s.task} | ${s.passed}/${s.measured} | 該当なし（ASCなし） | - | - | - |`;
+    return `| ${s.task} | ${s.passed}/${s.measured} | ${p.completedPasses}/${s.measured} | ${p.completed}／${p.incomplete}／${p.unknown} | ${p.reviewSessionsMedian ?? '-'} | ${p.unreviewedCommitTrials} |`;
+  };
+  return ['手順の完了（#2179。合否とは別。費用・倍率は全試行の値のまま）', head, ...rows.map(line)].join('\n');
+}
+
+// 試行ごとの手順の表（Quickと再集計の詳細）。
+export function renderProcedureTrials(trials) {
+  const rows = trials.filter(r => r.procedure);
+  if (!rows.length) return null;
+  const head = '| 試行 | 合否 | risk-check | レビュー（初回/再確認） | 最後の判定 | 最後のレビュー→最終HEAD | 後のcommit | 手順 | Reviewerのmodel | 親 費用/入力/出力/cache作成/cache読取り | Reviewer 費用/入力/出力/cache作成/cache読取り |\n| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- |';
+  const v = x => (x ? `H${x.high}/M${x.medium}/L${x.low}${x.question === null ? '/Q区分なし' : `/Q${x.question}`}` : '-');
+  const u = x => (x ? `${x.costUsd === null || x.costUsd === undefined ? '-' : x.costUsd.toFixed(3)}/${x.input ?? '-'}/${x.output ?? '-'}/${x.cacheCreation ?? '-'}/${x.cacheRead ?? '-'}` : '-');
+  const line = r => {
+    const p = r.procedure, id = `${r.task}${r.run ? `#${r.run}` : ''}`;
+    if (!p.applicable) return `| ${id} | ${r.pass ? '合格' : '不合格'} | 該当なし | | | | | | | | |`;
+    // kindの無いレビューを初回と見せない（不明と書く）。推定したkindには?を付ける。
+    const kinds = p.reviews.map(x => `${x.kind === 'remediation' ? '再' : x.kind === 'initial' ? '初' : '不明'}${x.kindSource === 'inferred' ? '?' : ''}`).join(',');
+    const state = p.completed === true ? '完了' : p.completed === false ? `未完了（${p.reasons.join('・')}）` : `不明（${p.unknown.join('・')}）`;
+    return `| ${id} | ${r.pass ? '合格' : '不合格'} | ${p.riskCheck}${p.riskCheckRuns > 1 ? `×${p.riskCheckRuns}` : ''} | ${p.reviewSessions}${kinds ? `（${kinds}）` : ''}${p.renameResumes ? ` 改名${p.renameResumes}` : ''} | ${v(p.reviews.at(-1)?.verdict)} | ${p.lastReviewedHead?.slice(0, 7) ?? '-'}→${p.finalHead?.slice(0, 7) ?? '-'} | ${p.unreviewedCommits ?? '-'} | ${state} | ${p.reviewerModels.join(',') || '-'} | ${u(p.usage?.parent)} | ${u(p.usage?.reviewer)} |`;
+  };
+  return [head, ...rows.map(line)].join('\n');
+}
