@@ -52,9 +52,10 @@ node bench/run.mjs quick
   - 最後のレビューの後のcommitがある（未レビュー）／最後のレビューに判定行が無い
   - 最後のレビューの`status.json`が読めて`status`が`completed`でない（判定行を返した後でも、レビュー中に対象HEADや作業treeが変わればhost-sessionは`failed`にする。読めなければ判定行だけで決める）
   - 最後のレビューにHigh・Mediumが残る
-  - lightなのに自己確認の記録が無い（benchにはPRが無いので、最終の報告に、行全体が`ASC path=light`である行があることで代える。文中の引用は数えない）、またはlightの判定の後にcommitがある
+  - lightの判定の後にcommitがある（lightの完了は、最後のrisk-checkの判定がlightであることと、その判定の後にcommitが無いことの2つで決める）
+- `lightSelfCheck`：lightで終えた試行の最終の報告に、行全体が`ASC path=light`である行があるか（文中の引用は数えない。lightでなければ`null`）。ASCの規約は「PRに`ASC path=light`の1行を残す」だが、benchの試行にはPRが無く満たしようがないので、`completed`の条件にはせず、別の項目として記録するだけにする（条件にすると、lightの試行が常に未完了になり計測として意味が無い）。
 - `usage`：親（試行の本体のtrace）とReviewer（試行の中で起動したレビューのsession。改名を含む同じsessionの最大値で1回）別の、費用と入力・出力・cache作成・cache読取りのtoken。経路2のReviewerは親の`modelUsage`に含まれる。`children.sessions`は従来どおり起動の数（改名の`--resume`を含む）のままとし、一意のsession idの数を`children.uniqueSessions`に足した。
-- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
+- 集計：課題ごと（`summary[].procedure`）と全体（`totals.procedure`）に、手順を完了した合格数（`completedPasses`）・完了／未完了／不明の数・レビューのsession数の中央値・未レビューのcommitがある試行の数、lightで終えた試行の数（`lightTrials`）とそのうち自己確認の行があった数（`lightSelfCheckLines`。完了の数とは別）を出し、表を合否の表の後に出す。手順の記録の無い旧い結果では`null`で、旧い結果・基準値を読んでも（`--against`・比較・基準値化）落ちない。
 
 既存の結果に後から当てるには、`--keep`で残した作業rootとその実行の結果JSONを渡す（課金のかかる起動はしない。試行の`config`と`tmp`は読まない）：
 

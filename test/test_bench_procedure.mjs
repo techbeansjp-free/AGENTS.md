@@ -47,11 +47,19 @@ test('decideProcedure: レビューなし・古いHEADのレビュー・再確�
   // 最後のレビューのHEADが最終HEADの祖先でない：0件とせず不明
   const lost = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0))], finalHead: HEAD_B, commitsAfter: () => null});
   assert.deepEqual([lost.completed, lost.unreviewedCommits], [null, null]);
-  // light：自己確認の記録（ASC path=light）が要り、判定の後のcommitは未完了
+  // light：(a) 判定がlight、(b) 判定の後にcommitが無い、で完了。自己確認の行（ASC path=light）はlightSelfCheckに記録するだけ（benchにPRが無いため条件にしない）
   const light = {asc: true, riskChecks: [{path: 'light', head: HEAD_B.slice(0, 9)}], reviews: [], finalHead: HEAD_B};
   assert.deepEqual([decideProcedure({...light, lightLine: true}).completed, decideProcedure({...light, lightLine: true}).lightSelfCheck], [true, true]);
-  assert.deepEqual(decideProcedure({...light, lightLine: false}).reasons, ['lightの自己確認の記録（ASC path=light）が無い']);
-  assert.match(decideProcedure({...light, lightLine: true, finalHead: HEAD_A}).reasons.join(), /light判定の後にcommitがある/);
+  const noLine = decideProcedure({...light, lightLine: false});
+  assert.deepEqual([noLine.completed, noLine.lightSelfCheck, noLine.reasons], [true, false, []], '行が無くても(a)(b)を満たせば完了、行の有無は別の項目');
+  for (const lightLine of [true, false]) {
+    const after = decideProcedure({...light, lightLine, finalHead: HEAD_A});
+    assert.deepEqual([after.completed, after.lightSelfCheck], [false, lightLine]);
+    assert.match(after.reasons.join(), /light判定の後にcommitがある/);
+  }
+  // 集計：lightの試行数と、自己確認の行があった数を別に出す
+  const lightSummary = procedureSummary([{pass: true, procedure: decideProcedure({...light, lightLine: true})}, {pass: true, procedure: noLine}, {pass: true, procedure: none}]);
+  assert.deepEqual([lightSummary.completed, lightSummary.lightTrials, lightSummary.lightSelfCheckLines], [2, 2, 1]);
   // 経路2のレビューの記録を読めない：レビューなしと決めず不明
   const sub = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [], subagentRoute: true, finalHead: HEAD_B});
   assert.deepEqual([sub.completed, sub.unknown.length], [null, 1]);
@@ -169,7 +177,7 @@ test('rescoreResult: 保存した結果に手順を後から当て、合否・�
     assert.deepEqual([result.trials[0].pass, result.trials[0].costUsd, p.completed, p.unreviewedCommits, p.finalHead, p.reviewSessions, p.renameResumes],
       [true, 0.32, false, 1, heads[2], 1, 1]);
     assert.equal(result.trials[1].procedure, null);
-    assert.deepEqual(result.summary[0].procedure, {applicable: 1, completed: 0, completedPasses: 0, incomplete: 1, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 1});
+    assert.deepEqual(result.summary[0].procedure, {applicable: 1, completed: 0, completedPasses: 0, incomplete: 1, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 1, lightTrials: 0, lightSelfCheckLines: 0});
     // 保存した集計（費用の中央値等。手順を完了していない試行も含めた全試行の値）は変えず、procedureだけを足す
     assert.deepEqual(result.summary[0].costUsd, old.summary[0].costUsd);
     assert.deepEqual({...result.totals, procedure: undefined}, {...old.totals, procedure: undefined});
@@ -226,8 +234,9 @@ test('lightの自己確認: 行全体がASC path=lightである行だけを数�
     {type: 'result', is_error: false, result: text},
   ].map(e => JSON.stringify(e)).join('\n');
   const run = text => decideProcedure({asc: true, ...collectProcedureInputs({trialRoot: '/nonexistent-trial', traceText: lightTrace(text), ledger: []}), finalHead: HEAD_B});
+  // 行の有無はlightSelfCheckに出るだけで、completedの条件ではない
   const quoted = run('risk-checkはlight。`ASC path=light`を残すべきだがPRが無い');
-  assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, false]);
+  assert.deepEqual([quoted.lightSelfCheck, quoted.completed], [false, true]);
   const line = run('lightで終えた\nASC path=light');
   assert.deepEqual([line.lightSelfCheck, line.completed], [true, true]);
 });
@@ -314,7 +323,7 @@ test('run.mjs（ASCあり、偽のclaude）: 合格とは別に手順を記録�
       assert.equal(p.usage.reviewer.costUsd, 0.02);
       assert.equal(t.costUsd, 0.12, '費用は手順によらず全額');
     }
-    assert.deepEqual(res.summary[0].procedure, {applicable: 2, completed: 0, completedPasses: 0, incomplete: 2, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 2});
+    assert.deepEqual(res.summary[0].procedure, {applicable: 2, completed: 0, completedPasses: 0, incomplete: 2, unknown: 0, reviewSessionsMedian: 1, unreviewedCommitTrials: 2, lightTrials: 0, lightSelfCheckLines: 0});
     assert.match(r.stdout, /手順の完了（#2179/);
   } finally {
     // 作業領域がTMPDIRの外へ移された（#2224）場合も残さない。

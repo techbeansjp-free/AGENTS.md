@@ -137,7 +137,8 @@ export function decideProcedure(x) {
     if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
   } else if (last?.path === 'light') {
-    if (!x.lightLine) reasons.push('lightの自己確認の記録（ASC path=light）が無い');
+    // lightの完了は (a) 最後のrisk-checkがlight、(b) その判定の後にcommitが無い、の2つで決める。
+    // 自己確認の行（ASC path=light）は、benchの試行にPRが無く「PRに1行を残す」を満たしようがないので、条件に入れずlightSelfCheckに記録するだけにする。
     if (last.head && finalHead && !finalHead.startsWith(last.head)) reasons.push('light判定の後にcommitがある（risk-checkをやり直していない）');
     else if (last.head && !finalHead) unknown.push('試行の最終HEADが不明');
   } else if (x.subagentRoute) {
