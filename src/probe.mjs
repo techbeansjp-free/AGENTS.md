@@ -364,15 +364,19 @@ export function reviewCatalog(dir){
 }
 
 /** #2268: the places of the same kind each finding lists ({id: [{where, counterexample}]}). The field is optional: a
- * finding whose sameKind is missing, empty or not an array of objects with a where string has no entry (as before). */
+ * malformed element (not an object with a non-blank where string) is dropped and the well-formed places are kept, so
+ * they still hold the finding open; a finding whose sameKind is missing, not an array or has no well-formed place has
+ * no entry (as before). */
 function sameKindOf(list){
  const out=Object.create(null); // ids are the Reviewer's text: "__proto__" stays a key
  for(const f of list){
-  if(Object.hasOwn(out,f.id)||!Array.isArray(f.sameKind)||!f.sameKind.length)continue;
-  if(!f.sameKind.every(p=>p&&typeof p==='object'&&typeof p.where==='string'&&p.where.trim()))continue;
+  if(Object.hasOwn(out,f.id)||!Array.isArray(f.sameKind))continue;
   const places=[];
-  for(const p of f.sameKind)if(!places.some(q=>q.where===p.where))places.push({where:p.where,counterexample:typeof p.counterexample==='string'?p.counterexample:null});
-  out[f.id]=places;
+  for(const p of f.sameKind){
+   if(!p||typeof p!=='object'||typeof p.where!=='string'||!p.where.trim()||places.some(q=>q.where===p.where))continue;
+   places.push({where:p.where,counterexample:typeof p.counterexample==='string'?p.counterexample:null});
+  }
+  if(places.length)out[f.id]=places;
  }
  return out;
 }
