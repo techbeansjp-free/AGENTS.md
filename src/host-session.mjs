@@ -669,7 +669,7 @@ const completeCommand=(cli,outputDir)=>`node ${JSON.stringify(cli)} host-session
 export function hostSessionSummary(state){
  const value=text=>/\s/.test(text)?JSON.stringify(text):text,dir=state.outputDir,parts=[`ASC host-session: ${state.status}`];
  const verdict=state.review?.verdict;
- if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
+ if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
  if(state.authorizationRemediation)parts.push('authorization-rules=status.json#authorizationRemediation');
@@ -715,7 +715,9 @@ export function remediationNote(state,cli=ascCli()){
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
  const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly))return null;
- const head=REMEDIATION_NOTE_MARK;
+ // #2179 C3: questions start no re-check and add no line by themselves; a line says in a few words that they are recorded.
+ const question=(verdict.question??0)>0?'質問は直さずPRへ記録する':'';
+ const head=`${REMEDIATION_NOTE_MARK}${question&&`${question}。`}`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.

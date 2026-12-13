@@ -25,6 +25,15 @@ test('parseVerdict tolerates up to two trailing target-metadata lines and nothin
  assert.equal(parseVerdict(`\`\`\`\n${V}\nsha256: ${H}\n\`\`\``),null);
  assert.deepEqual(parseVerdict(`${V}\nsha256: ${H}\nASC-REVIEW high=0 medium=0 low=0`),{high:0,medium:0,low:0});
 });
+// #2179 C3: the new form adds question=<n>; the old form (existing records, an older Reviewer) reads as before, without
+// the key (a reader takes it as 0), so a status.json written from an old line still matches its result.txt.
+test('parseVerdict reads question=<n> when present and the old form unchanged',()=>{
+ assert.deepEqual(parseVerdict('x\nASC-REVIEW high=1 medium=0 low=2 question=3\n'),{high:1,medium:0,low:2,question:3});
+ assert.deepEqual(parseVerdict('x\n```\n**ASC-REVIEW high=0 medium=0 low=0 question=0**\n```\nsha256: '+'a'.repeat(64)),{high:0,medium:0,low:0,question:0});
+ assert.deepEqual(parseVerdict('x\nASC-REVIEW high=1 medium=0 low=2\n'),{high:1,medium:0,low:2});
+ for(const text of ['ASC-REVIEW high=0 medium=0 low=0 question=','ASC-REVIEW high=0 medium=0 low=0 question=1 more','ASC-REVIEW high=0 medium=0 question=1 low=0','ASC-REVIEW high=0 medium=0 low=0 questions=1','ASC-REVIEW high=0 medium=0 low=0  question=1'])assert.equal(parseVerdict(text),null,text);
+ const record={};completeReviewRecord(record,'x\nASC-REVIEW high=0 medium=1 low=0 question=2\n');assert.deepEqual(record.verdict,{high:0,medium:1,low:0,question:2});
+});
 test('a null verdict is marked in the record and warned about',()=>{
  const record={};const write=process.stderr.write;let out='';process.stderr.write=chunk=>{out+=chunk;return true;};
  try{completeReviewRecord(record,'no verdict here\n');}finally{process.stderr.write=write;}
@@ -34,18 +43,24 @@ test('a null verdict is marked in the record and warned about',()=>{
 test('the request sections: the same kind is asked only first, and a re-check fences the previous findings as data',()=>{
  assert.match(verdictSection('initial'),/other places in the change.*same kind/s);
  assert.doesNotMatch(verdictSection('remediation'),/other places in the change/);
- assert(verdictSection('remediation').endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ // #2179 (decision 7673143164, C3): the verdict line counts the questions too.
+ for(const kind of ['initial','remediation'])assert(verdictSection(kind).endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),kind);
  // #2179: the severity floor (stage 0) for both kinds; the findings inventory is asked of a first review only.
- // #2179 (v0.5.417 T5/T6): the floor holds for inputs inside the requirement, a published contract or a real caller or stored
- // data; a guard against another input is a record-only Low, except permission, security, data loss and untrusted input.
+ // #2179 C3 1-2: a severity needs a shown reach (requirement, contract, real caller or stored data, file:line); an input
+ // without one is a Question (no severity, not fixed). Authorization, a real trust boundary the diff touches, and
+ // destruction or data loss stay at least Medium without it; a file the code writes itself and a person edits is no boundary.
  for(const kind of ['initial','remediation']){
   const text=verdictSection(kind);
-  for(const part of ['A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium if the requirement, a published contract, or a caller or stored data in the repository gives that input;',
-   'otherwise Low (record only; so is a missing test for it), naming the contract or caller checked.',
-   'Findings on permission, security, data loss or untrusted input (HTTP, CLI arguments, user-authored files) stay at least Medium even outside the contract.',
+  for(const part of ['Rate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line).',
+   'A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium.',
+   'An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test).','Questions are not fixed.',
+   'Always at least Medium: authorization (over-permission whatever its label; never a Question),',
+   'a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code\'s own file edited by hand), destruction or data loss.',
+   'List questions under ## ASC questions, before ## ASC findings.','counting the findings you report by severity and the questions (0 when none)',
    'or a missing test of a changed requirement.'])assert(text.includes(part),`${kind}: ${part}`);
-  assert(!text.includes('wrong exit code is at least Medium.'),kind);
+  for(const old of ['user-authored files','record only; so is','plausible input'])assert(!text.includes(old),`${kind}: ${old}`);
  }
+ assert(verdictSection('initial').includes('one object per High, Medium or Low finding')&&!verdictSection('initial').includes('one object per finding the verdict line counts'));
  assert(verdictSection('initial').includes('info string asc-findings')&&verdictSection('initial').includes('"partitions"'));
  assert(!verdictSection('remediation').includes('asc-findings'));
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
@@ -74,6 +89,16 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  assert.throws(()=>previousReviews([write('part',part,ok)]),/cover 1 of 2 changed paths/);
  assert.equal(previousReviews([write('whole',status(ok),ok)]).round,1);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
+ // #2179 C3: questions are counted and recorded only. A first review with a question line continues as before; a re-check
+ // with questions but no High or Medium ends the loop like one without them; an old record (no question key) still reads.
+ const asked='M1\nQ1\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
+ assert.equal(previousReviews([write('asked',status(asked),asked)]).round,1);
+ const legacy=status(ok);assert.deepEqual(legacy.review.verdict,{high:0,medium:1,low:0});
+ assert.equal(previousReviews([write('legacy',legacy,ok)]).round,1);
+ const onlyQuestions='Q1\nASC-REVIEW high=0 medium=0 low=0 question=3\n';
+ assert.throws(()=>previousReviews([write('re-asked',status(onlyQuestions,{kind:'remediation',round:1}),onlyQuestions)]),/left no High or Medium finding/);
+ // The question count is part of the verdict that must match result.txt.
+ assert.throws(()=>previousReviews([write('edited-question',status(asked,{verdict:{high:0,medium:1,low:0,question:0}}),asked)]),/does not match the last line/);
 });
 // #2247 (2026-12-11): the re-check gets the whole previous result. Narrowing it to the part from the findings heading
 // dropped findings written before it in markdown variants (review M1, M3, M4), so no line is chosen by its look.

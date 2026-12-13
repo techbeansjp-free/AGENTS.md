@@ -25,7 +25,11 @@ export const FINDINGS_HEADING='## ASC findings';
  * consumer reads result.txt itself (asc probe, #2257). The request promises no check.
  */
 export const FINDINGS_BLOCK='asc-findings';
-const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})$/;
+// #2179 C3: question=<n> (inputs without a shown reach) is optional, so an older Reviewer's line and existing records read
+// as before; the key is kept only when the line has it (a reader takes a missing one as 0). It is counted and recorded
+// only: no rule of the re-check, the remediation or merge-check reads it.
+const VERDICT=/^ASC-REVIEW high=(\d{1,4}) medium=(\d{1,4}) low=(\d{1,4})(?: question=(\d{1,4}))?$/;
+export const VERDICT_FORMAT='ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>';
 // A trailing target-metadata line: a short label and one 40- or 64-hex value (sha256, HEAD, commit), nothing else.
 const TARGET_META=/^[\p{L}\p{N} _./()-]{1,30}[:：]\s*[`*_\s]*(?:[a-f0-9]{40}|[a-f0-9]{64})[`*_\s]*$/iu;
 export const sha256=data=>createHash('sha256').update(data).digest('hex');
@@ -44,7 +48,10 @@ export function parseVerdict(text){
   if(!/^(?:`{3,}|~{3,})[\w-]*$/.test(lines.at(-2)??''))return null;
  }
  const match=VERDICT.exec((lines.at(-1)??'').replace(/^[`*_\s]+|[`*_\s]+$/g,''));
- return match?{high:Number(match[1]),medium:Number(match[2]),low:Number(match[3])}:null;
+ if(!match)return null;
+ const verdict={high:Number(match[1]),medium:Number(match[2]),low:Number(match[3])};
+ if(match[4]!==undefined)verdict.question=Number(match[4]);
+ return verdict;
 }
 
 /** The index of the last line that looks like the verdict line (fence or emphasis marks before it allowed), or -1. */
@@ -82,13 +89,15 @@ function fenced(text,info){
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
 export function verdictSection(kind){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
- const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per finding the verdict line counts, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
+ const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
   :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)", then only the new findings. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings.`;
- // #2179 (v0.5.417 T5/T6): the floor is scoped to inputs the requirement, a contract or a real caller reaches; #2161/#2217:
- // permission, security, data loss and untrusted input keep it, since their holes were labelled "type contract, record only".
+ // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
+ // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
+ // record only"), a real trust boundary the diff touches, and destruction or data loss. A file the code writes itself and
+ // a person breaks by hand is no trust boundary (v0.5.417 T5/T6).
  const sameKind=kind==='initial'?' For each finding, also list the other places in the change, and in the files it touches, where the same kind of problem occurs (or say that there is none), so that one remediation fixes all of them.':'';
- return `\n\n## ASC review result format\nRate each finding High, Medium or Low. High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a plausible input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where a concrete input gives a wrong value, an exception or a wrong exit code is at least Medium if the requirement, a published contract, or a caller or stored data in the repository gives that input; otherwise Low (record only; so is a missing test for it), naming the contract or caller checked. Findings on permission, security, data loss or untrusted input (HTTP, CLI arguments, user-authored files) stay at least Medium even outside the contract.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity (0 when none):\nASC-REVIEW high=<n> medium=<n> low=<n>\n`;
+ return `\n\n## ASC review result format\nRate a finding High, Medium or Low only if you show what reaches it, in one phrase: the requirement, a published contract, or a caller or stored data in the repo (file:line). High: a requirement is not met, or security, authorization, data loss or a broken user path on a reachable input. Medium: wrong behaviour or a missing check on a reachable input or path, or a missing test of a changed requirement. Low: no change of behaviour, contract or permission (wording, naming, style, a comment, a minor clean-up). A finding where such an input gives a wrong value, an exception or a wrong exit code is at least Medium. An input you cannot show reached is a Question: give the input and the contracts and callers checked (and its missing test). Questions are not fixed. Always at least Medium: authorization (over-permission whatever its label; never a Question), a real trust boundary the diff touches (HTTP, CLI arguments, a user-supplied file; not the code's own file edited by hand), destruction or data loss. List questions under ## ASC questions, before ${FINDINGS_HEADING}.${sameKind}${layout} Put any sha256 or HEAD you report BEFORE the verdict line. End your result with exactly this one line as the last line, with nothing after it (no sha256, no HEAD, no note), counting the findings you report by severity and the questions (0 when none):\n${VERDICT_FORMAT}\n`;
 }
 
 /** The re-check section: the previous findings as data, the fix diff that follows, and the limited scope. */
@@ -147,7 +156,7 @@ export function previousReviews(dirs){
   if(sha256(result)!==status.review.resultSha256)throw Error(`The result.txt of ${real} does not match its status.json`);
   // Without a verdict line nobody knows whether High or Medium remain; a review of uncommitted changes did not review its HEAD.
   if(JSON.stringify(parseVerdict(result))!==JSON.stringify(status.review.verdict??null))throw Error(`The verdict in ${path.join(real,'status.json')} does not match the last line of its result.txt; run that review again`);
-  if(!status.review.verdict)throw Error(`The previous review ${real} has no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; run that review again`);
+  if(!status.review.verdict)throw Error(`The previous review ${real} has no verdict line (${VERDICT_FORMAT}) at the end of result.txt; run that review again`);
   if(!Number.isSafeInteger(status.review.worktree?.tracked))throw Error(`The previous review ${real} has no record of its working tree (review.worktree.tracked); run a full review with --diff-base <base>`);
   if(status.review.worktree.tracked>0)throw Error(`The previous review ${real} included uncommitted changes to tracked files, so it did not review its HEAD alone; commit them and run a full review with --diff-base <base>`);
   return {outputDir:real,status,statusSha256,result,targetHead:status.targetHead};
@@ -194,7 +203,7 @@ export function verifyEvidenceChain(entries){
   if(typeof entry.result!=='string')return fail(`${file}: result.txt beside it cannot be read`);
   if(sha256(entry.result)!==review.resultSha256)return fail(`${file}: result.txt does not match the hash in status.json`);
   const verdict=parseVerdict(entry.result);
-  if(!verdict)return fail(`${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`);
+  if(!verdict)return fail(`${file}: no verdict line (${VERDICT_FORMAT}) at the end of result.txt; every review in the chain needs one. Run that review again`);
   if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return fail(`${file}: the verdict in status.json does not match result.txt`);
   // A missing or malformed record is not taken as clean.
   if(!Number.isSafeInteger(review.worktree?.tracked))return fail(`${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`);

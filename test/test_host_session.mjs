@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,targetRelativePaths} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,targetRelativePaths,hostSessionSummary} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -496,7 +496,7 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  // The verdict format follows the diff block, so the request ends with the instruction for the verdict line.
  const format=sent.indexOf('\n\n## ASC review result format\n');
  assert(format>diffAt&&sent.slice(0,format).endsWith(`${fence[1]}diff\n${patch}${patch.endsWith('\n')?'':'\n'}${fence[1]}\n`),'The fence encloses exactly the recorded diff');
- assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The request ends with the verdict line format');
+ assert(sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),'The request ends with the verdict line format');
  assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
 });
 test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
@@ -648,7 +648,7 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  // verdict line; the verdict format stays the last instruction, and a result with both lines still has its verdict.
  const command=`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(result.outputDir)} --agent-id <Agentツールが返したagentId>`;
  const note=request.indexOf('\n\n## ASC record note\n'),noteLine=request.split('\n').find(line=>line.startsWith('ASCの記録：'));
- assert(note>request.indexOf(patch)&&note<request.indexOf('\n\n## ASC review result format\n')&&request.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'),'The note comes after the diff and before the verdict format');
+ assert(note>request.indexOf(patch)&&note<request.indexOf('\n\n## ASC review result format\n')&&request.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'),'The note comes after the diff and before the verdict format');
  assert(noteLine.endsWith(`: ${command}`)&&noteLine.includes('是正の編集より前に')&&noteLine.includes(`--previous-review ${JSON.stringify(result.outputDir)}`),noteLine);
  assert(cli.stderr.includes(`: ${command.replace(result.outputDir,prepared.outputDir)}`)&&cli.stderr.includes('是正の編集より前に'),'The stderr step names the same command');
  assert.deepEqual(parseVerdict(`Findings.\n${noteLine}\nASC-REVIEW high=0 medium=1 low=0`),{high:0,medium:1,low:0});
@@ -1010,7 +1010,7 @@ test('claude: the first review asks for other places of the same kind and record
  assert.equal(first.result.status,'completed');
  const result=fs.readFileSync(path.join(first.outputDir,'result.txt'));
  assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),remediationNoteSha256:sha(result.toString('utf8').trimEnd().split('\n').at(-2))});
- assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>\n'));
  assert(!first.sent.includes('## ASC re-check after remediation'));
  // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
  const plain=await f.review('No verdict here.\nASC-REVIEW high=0 medium=0 low=0 trailing\n',{diffBase:f.branch});
@@ -1590,6 +1590,8 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  fs.writeFileSync(path.join(f.target,file),declared);
  const noteAt=(targetHead,resultText='ASC-REVIEW high=0 medium=1 low=0')=>remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText});
  for(const low of [0,1])assert.equal(probeWorktree(state,{high:0,medium:0,low}),null);
+ // #2179 C3: questions are not fixed, so they never ask for probe steps.
+ assert.equal(probeWorktree(state,{high:0,medium:0,low:0,question:2}),null);assert.equal(probeWorktree(state,{...medium,question:2}),f.target);
  assert.equal(noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=0'),null);
  // #2179: a Low-only first review gets the re-check line for a fix, never the probe steps.
  const lowNote=noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=1');
@@ -1636,6 +1638,20 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // A re-check keeps its rule: only the remaining High and Medium.
  assert(remediationNote(state(1,'ASC-REVIEW high=0 medium=1 low=1'),'/cli.mjs').includes('残ったHigh・Mediumを記録で残さず直し、'));
  for(const [round,verdict] of [[1,'ASC-REVIEW high=0 medium=0 low=2'],[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
+ // #2179 C3: the CLI's last line shows the question count when the verdict has one (the old form shows none).
+ const summary=verdict=>hostSessionSummary({status:'completed',outputDir:'/o',review:{verdict}});
+ assert.equal(summary({high:0,medium:1,low:0,question:2}),'ASC host-session: completed high=0 medium=1 low=0 question=2 result=/o/result.txt status=/o/status.json');
+ assert.equal(summary({high:0,medium:1,low:0}),'ASC host-session: completed high=0 medium=1 low=0 result=/o/result.txt status=/o/status.json');
+ // #2179 C3: questions alone start no re-check and get no line; with a line, it says in a few words that they are recorded
+ // in the PR, not fixed. Without questions (or the old form) the line is as before.
+ for(const [round,verdict] of [[0,'ASC-REVIEW high=0 medium=0 low=0 question=2'],[1,'ASC-REVIEW high=0 medium=0 low=1 question=1']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
+ const questionNote='質問は直さずPRへ記録する';
+ for(const [round,verdict] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2'],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1'],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1'],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1']]){
+  const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
+  assert(with_.includes(questionNote)&&!without.includes('質問')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
+  assert.equal(with_.replace(new RegExp(`${questionNote}[。、]`),''),without,`${round} ${verdict}: only the words are added`);
+  assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
+ }
  // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
  const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');
  assert(own.includes('--previous-review /o/review-recheck1 ')&&own.includes('--output-dir /o/review-recheck1-recheck1 '),own);

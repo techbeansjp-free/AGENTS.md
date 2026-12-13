@@ -625,6 +625,13 @@ test('--review-status: a full review then one re-check with high=0 medium=0 on t
  const evidence=result.items.find(i=>i.name==='reviewEvidence');
  assert.equal(evidence.status,'pass');assert.equal(evidence.reviewed,HEAD);assert.match(evidence.detail,/initial at b{12} -> remediation 1 at a{12}; the last reports high=0 medium=0 low=2 \(record the Low/);
  assert.equal(status(result,'reviewedHead'),'pass');
+ // #2179 C3: questions are counted only: a last review with questions and no High or Medium passes, and a chain mixing
+ // the old verdict form (an older Reviewer) with the new one is read; High or Medium still fails with questions.
+ const asked=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0\n'},{result:'Q1\nASC-REVIEW high=0 medium=0 low=1 question=3\n'}]));
+ assert.equal(asked.passed,true,JSON.stringify(asked.items));
+ const askedFirst=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,result:'M1\nASC-REVIEW high=0 medium=1 low=0 question=2\n'},{result:'ok\nASC-REVIEW high=0 medium=0 low=0\n'}]));
+ assert.equal(askedFirst.passed,true,JSON.stringify(askedFirst.items));
+ assert.match(detail(withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,medium:1},{result:'M2\nASC-REVIEW high=0 medium=1 low=0 question=1\n'}])),'reviewEvidence'),/reports high=0 medium=1/);
  // A first review with no High or Medium is evidence on its own.
  // The first review must start at the merge base of its own HEAD: here GitHub reports another merge base for HEAD.
  const moved=evidenceWorld();moved.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MAIN}};
