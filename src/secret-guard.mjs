@@ -53,7 +53,7 @@ const PATTERNS=[
  ['Slackのtoken',/\bxox[abposr]-[A-Za-z0-9-]{10,}/],
  ['APIキー（sk-）',/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/],
  [AUTHORIZATION,/\bauthorization["']?\s*:\s*["']?(?:basic|bearer)\s+([A-Za-z0-9+/=._~-]{8,})/gi],
- [URL_CREDENTIAL,/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#"'`<>]+|[^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\({|\u0080-\uffff][^\s/?#]*)?)/gi],
+ [URL_CREDENTIAL,/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]+:([^\s/?#\\"'`<>]+|[^\s/@]+)@(?=([^\s/?#;"'`<>(){}|\\\u0080-\uffff]*)([\\({|\u0080-\uffff][^\s/?#]*)?)/gi],
  [ASSIGNMENT,/(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client_secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token)["']?\s*(?:=|:\s*["'])\s*["']?([^\s"'`,;&]+)/gi]
 ];
 
@@ -65,7 +65,8 @@ export function detectSecrets(text){
   if(!pattern.global){if(pattern.test(text))kinds.push(kind);continue;}
   for(const match of text.matchAll(pattern)){
    // A URL password is read up to the last '@' of the authority (it ends at / ? # or a quote), as URL does; one that has
-   // such a character itself (Xk9q?Lm2Rw7@host) is read up to its first '@', as before.
+   // such a character itself (Xk9q?Lm2Rw7@host) is read up to its first '@', as before. A '\' ends the authority of an
+   // http(s) URL too, so the last '@' is not looked for beyond it (u:pw@remote\@localhost names remote).
    // When another '@' follows before '/' or a space, what was read may be a piece of the password (K9@vT#2mQxL7wR): the
    // length and the test-value exclusions then look at everything up to that last '@', so a piece is never short.
    let value=match[1];
