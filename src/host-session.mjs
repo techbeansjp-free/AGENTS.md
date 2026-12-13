@@ -690,8 +690,11 @@ export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに�
 // #2179 (CodeRabbit on #2299): an error after status.json was first written (its last save failing on a full disk, closing
 // the Host connection, printing the output) also reaches the CLI's handler. The Host may have run and a result may be
 // on disk, so this note asserts neither and sends the parent to the files. startedError marks such an error.
+// The next step follows the recorded status: a --complete whose first save failed may leave `prepared` (result.txt is
+// written only after that save), and the same --complete then finishes it; a save that emptied the file leaves it
+// unreadable, which is the last case (prepare anew).
 export const startedError=(error,outputDir)=>Object.assign(error instanceof Error?error:Error(String(error)),{hostSessionOutputDir:outputDir});
-export const stoppedAfterStartNote=outputDir=>`ASC: host-sessionは出力先 ${JSON.stringify(outputDir)} のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。その出力先のstatus.jsonを読み、completedでなければ（読めない・runningのままも）独立レビューは未完了として扱う。次の行の診断（容量不足等）を直してから、新しい--output-dirで起動し直す。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。`;
+export const stoppedAfterStartNote=outputDir=>`ASC: host-sessionは出力先 ${JSON.stringify(outputDir)} のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。次の行の診断（容量不足等）を直してから、そのstatus.jsonのstatusで決める：completedならその結果を使う。preparedなら同じ--completeをやり直す（用意で止まったなら、そのrequestでsubagentを起動してから）。それ以外（running・読めない等）は未完了なので、新しい--output-dirで起動し直す。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。`;
 // Independent review of #2179 (M1): the route section also held route 2's limits and the record a PR needs after it, and
 // nothing replaced them when the launch hook stopped giving it. They come at the moments they are used, read from
 // review.md (one source): the limits with a failure that moves the parent to route 2 (the action holds ROUTE2) and with

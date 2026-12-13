@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
 import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
@@ -186,7 +186,7 @@ test('CLI: an error before the launch keeps the stopped note; a save failing aft
  assert(!after.stderr.includes('起動せずに止まった'),after.stderr);
  const lines=after.stderr.trim().split('\n');
  assert.equal(lines.at(-2),stoppedAfterStartNote(fs.realpathSync(options.outputDir)));assert.match(lines.at(-1),/EISDIR/);
- assert.match(stoppedAfterStartNote('/x'),/"\/x" のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。.*completedでなければ.*未完了.*止めてmergeせず.*自己確認・別Hostへの切替え/);
+ assert.match(stoppedAfterStartNote('/x'),/"\/x" のstatus.jsonを書き始めた後に止まった。sessionを起動したか・結果を記録したかは、この出力からは決められない。.*statusで決める.*未完了.*止めてmergeせず.*自己確認・別Hostへの切替え/);
 });
 // #2179: parents passed the request as --prompt, an empty file (/dev/null), and lost an inline $(mktemp -d)/review behind `| tail`.
 test('CLI: errors name the argument and the working form; without --output-dir a new directory is named on the last line',async t=>{
@@ -803,6 +803,33 @@ test('claude-subagent --complete: the response comes from the subagent record, w
  const cliPrepared=JSON.parse(fs.readFileSync(path.join(cliDir,'status.json'),'utf8')),cliAgent=subagentRecord(f,cliPrepared,{agentId:'a1111111111111111'});
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',cliDir,'--agent-id',cliAgent,'--json'],{encoding:'utf8',env});
  assert.equal(cli.status,0,cli.stdout+cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'completed');
+});
+// #2179 (independent review M1, L1): a --complete whose save of status.json fails gets the note for an error after the
+// start, not "stopped before launch". A preloaded module makes the n-th write of status.json fail (as a full disk would;
+// file modes do not stop root). After the first save fails, status.json still says prepared, and the same --complete
+// finishes it, as the note says; after the last one fails, it says running.
+test('claude-subagent --complete: a failed save of status.json is reported as stopped after the start',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const failSave=path.join(f.root,'fail-save.mjs');
+ fs.writeFileSync(failSave,`import fs from 'node:fs';const n=Number(process.env.ASC_TEST_FAIL_STATUS_SAVE);let count=0;const write=fs.writeFileSync;
+fs.writeFileSync=function(file,...rest){if(String(file).endsWith('/status.json')&&++count===n)throw Object.assign(Error('ENOSPC: no space left on device (test)'),{code:'ENOSPC'});return write.call(this,file,...rest);};\n`);
+ const env={...process.env,CLAUDE_CONFIG_DIR:f.configDirectory};
+ const complete=(dir,agentId,save)=>spawnSync(process.execPath,[...(save?['--import',pathToFileURL(failSave).href]:[]),path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent','--complete',dir,'--agent-id',agentId],{encoding:'utf8',env:save?{...env,ASC_TEST_FAIL_STATUS_SAVE:String(save)}:env});
+ const status=dir=>JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8')).status;
+ for(const [save,left] of [[1,'prepared'],[2,'running']]){
+  const dir=fs.realpathSync(path.dirname(f.options.outputDir))+`/out-${save}`;
+  const prepared=await runHostSession({...f.options,outputDir:dir}),agentId=subagentRecord(f,prepared,{agentId:`a${save}`.padEnd(17,'0')});
+  const failed=complete(dir,agentId,save);
+  assert.equal(failed.status,1,failed.stderr);assert(!failed.stderr.includes('起動せずに止まった'),failed.stderr);
+  const lines=failed.stderr.trim().split('\n');
+  assert.equal(lines.at(-2),stoppedAfterStartNote(dir));assert.match(lines.at(-1),/ENOSPC/);
+  assert.equal(status(dir),left);assert.equal(fs.existsSync(path.join(dir,'result.txt')),save===2,'result.txt only after the first save');
+  if(left!=='prepared')continue;
+  // L1: the note's step for prepared: the same --complete again records the review.
+  const again=complete(dir,agentId,0);
+  assert.equal(again.status,0,again.stderr);assert.equal(status(dir),'completed');
+ }
+ assert.match(stoppedAfterStartNote('/x'),/completedならその結果を使う。preparedなら同じ--completeをやり直す.*それ以外（running・読めない等）は未完了なので、新しい--output-dirで起動し直す/);
 });
 // #2217: recording the initial review of an authorization diff with findings (any severity) ends the result with the
 // remediation rules: the last field, so `2>&1 | tail -3` still shows it. No findings, or no authorization line: nothing.
