@@ -649,7 +649,7 @@ export function reviewNextGuidance(input,options={}){
  if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
  if(!(options.once?.('review-next')??true))return '';
  const q=x=>shellArg(x,options.platform);
- return `ASCの案内：編集が済んだら、次の1回のBashでcommitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する。testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${q(top)} add -A && git -C ${q(top)} commit -m '<msg>' && node ${q(ascCli(options.packageRoot))} review-run ${q(top)}`;
+ return `ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、次の1回のBashでcommitと独立レビューまで行う（testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${q(top)} add -A && git -C ${q(top)} commit -m '<msg>' && node ${q(ascCli(options.packageRoot))} review-run ${q(top)}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.

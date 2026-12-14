@@ -136,7 +136,7 @@ const covers=(matcher,tool)=>{
 const LAUNCH=String.raw`node\s+(?:"[^"]*?(?:^|[/\\])(?:asc|asc-v05)\.mjs"|'[^']*?(?:^|[/\\])(?:asc|asc-v05)\.mjs'|(?:\S*[/\\])?(?:asc|asc-v05)\.mjs)`;
 export function launchesHook(command,name){
  if(typeof command!=='string'||!/^[a-z-]+$/.test(name))return false;
- const launch=new RegExp(`^${LAUNCH}\\s+${name}\\s+--hook(?:\\s+2>\\s*/dev/null)?$`);
+ const launch=new RegExp(`^${LAUNCH}\\s+${name}\\s+--hook(?:\\s+2>/dev/null)?$`);
  const parts=[];let cur='',quote='',after='start';
  const cut=sep=>{parts.push({text:cur.trim(),after});cur='';after=sep;};
  for(let i=0;i<command.length;i++){

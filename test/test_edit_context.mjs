@@ -1030,14 +1030,14 @@ test('the first write in a worktree this session made gets the one next command,
  assert.equal(call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}},'sess-9999'),'');
  // The first write: the one command, with the test inside it.
  const note=call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}});
- assert.equal(note,`ASCの案内：編集が済んだら、次の1回のBashでcommitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する。testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${top} add -A && git -C ${top} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top}`);
+ assert.equal(note,`ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、次の1回のBashでcommitと独立レビューまで行う（testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${top} add -A && git -C ${top} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top}`);
  // Once: the next write, by Bash or by the Edit tool, gets nothing, and Git is not asked again.
  const before=asked;
  assert.equal(call({tool_name:'Edit',tool_input:{file_path:path.join(top,'src','a.mjs')}}),'');assert.equal(call({tool_name:'Bash',tool_input:{command:'echo x >> src/a.mjs'}}),'');assert.equal(asked,before);
  // The Edit tool's first write gets it too; a directory that is not a repository gets nothing.
  const other=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
  const edit={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','b.mjs')}};
- assert.match(reviewNextGuidance(edit,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(edit,other)}),/^ASCの案内：編集が済んだら、次の1回のBashで/);
+ assert.match(reviewNextGuidance(edit,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(edit,other)}),/^ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ/);
  const none={...edit,session_id:'sess-0002'};
  assert.equal(reviewNextGuidance(none,{git:()=>({status:128,stdout:''}),once:onceGiven(none,other)}),'');
 });
