@@ -34,7 +34,7 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
  'no-inferred-permission','approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope',
  'principle-parallel','coordination-read','coordinator-split','implementation-sections','secrets-by-name','writing-rules','asc-update',
  'review-new-context','session-naming','review-tool-restriction','review-request-contents','review-request-procedure','review-request-requirement',
- 'review-request-target','review-request-independent','review-no-dedicated-worktree','review-route2-limits','review-route2-record','remediation','light-path','submission-record','closing-keyword',
+ 'review-request-target','review-request-uncertain','review-request-independent','review-no-dedicated-worktree','review-route2-limits','review-route2-record','remediation','light-path','submission-record','closing-keyword',
  'skill-routing','boundary-sections','spec-writing','ui-dependencies','rounded-parts','start-context','foundation-predecision','rules-to-reviewer',
  'start-refresh','merge-grant-explicit','merge-not-inferred','merge-grant-stages','merge-grant-scope','merge-grant-excludes-release',
  'merge-autodeploy','grant-persistence','grant-revocation','merge-precheck-headbind','merge-check-steps','post-merge','merge-rules-where','model-selection','fable-astra-explicit',
@@ -194,6 +194,8 @@ const DELIVERED=['review-new-context','session-naming','review-tool-restriction'
  // #2179: the items of a request left the launch hook (its context came with the review's result, after the request was
  // written): what the parent writes is in risk-check's `review`, what the Reviewer checks is in the request host-session writes.
  'review-request-procedure','review-request-requirement','review-request-target','review-request-independent',
+ // #2179 first-review convergence: an uncertain point is treated (a test, or a decision with its basis) before the request.
+ 'review-request-uncertain',
  // Independent review of #2179 (M1): the route section left the launch hook; route 2's limits and record come with the
  // host-session outputs where route 2 is chosen, prepared and recorded.
  'review-route2-limits','review-route2-record',

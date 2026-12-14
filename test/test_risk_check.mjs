@@ -318,7 +318,10 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  const k=Object.keys(o);assert.equal(k.indexOf('review'),k.indexOf('path')+1);
  // #2179: what the request holds and the rules of the launch come here, before the launch (the hook gave the request
  // block with the review's result, and no parent of 18 trials launched again; the stderr paragraph said the same twice).
- for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文の所在','要約と原文が食い違えば原文に従う','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
+ for(const words of [REVIEW_REQUEST_BRIEF,'元要求の原文（Issue・依頼の本文を要約せずそのまま貼る。長ければ該当節と所在','要約と原文が食い違えば原文に従う',
+  // #2179 first-review convergence: an uncertain point is treated before the request (a test, or a decision with its
+  // basis) and written with it; one that cannot be checked is still written ("write it treated", never "do not write it").
+  'testにして確かめるか、処置（例：要求が定めないので既存の振る舞いのまま）と根拠を決め、「点・処置・根拠」で書く','確かめられない点はそう書いて残す','対象（worktree・base・完全HEAD）','実行した検証のコマンドと結果','特に確かめてほしい不確実な点',
   '差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない','現在のHostの新規Contextで行い（既定は1系統）、実装の会話履歴・自己評価は渡さない（Codexで`fork_turns`を選べる場合は`none`）',
   // Independent check (2026-12-14): every rule of the stderr paragraph that is no longer printed (review.md「独立レビューと提出」,
   // its first paragraph: new Context, one Reviewer, naming, the tool restriction by launch settings, no history or
