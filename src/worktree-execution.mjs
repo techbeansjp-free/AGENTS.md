@@ -82,7 +82,7 @@ export function guidanceView(g,{where=p=>p,delivery=true}={}){
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
  // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
@@ -97,9 +97,17 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // way back to this same command. The CLI holds the state of the work: the request is already in the record.
  // `captured` is the CLI's own judgement when it prints the line (requestCaptured of src/review-run.mjs, the reading
  // review-run does later): only a Host without a record (Codex, no record file) is shown --request-file and --issue.
- return `編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${q(repo)} add -A && git -C ${q(repo)} commit -m '<msg>' && node ${q(cli)} review-run ${q(repo)} --base ${q(base)}${captured?'':" --request-file '<原文の絶対path>'"}`+
+ // #2179 (astra A-H5, C-H2): review-run starts Claude Code as the Reviewer, so it is the next command only inside
+ // Claude Code (`claude`: CLAUDECODE=1 where the CLI ran). Another Host gets its own route: risk-check, whose output names
+ // the host-session launch of the Host in use.
+ // #2179 (astra A-H3): no --base: review-run takes the base this worktree-create recorded.
+ // #2179 (astra C-H1): the commit is part of a change request; a user who forbade commits is not overridden by this line.
+ const commit=`git -C ${q(repo)} add -A && git -C ${q(repo)} commit -m '<msg>'`,rest='以後の`cd`・`git -C`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
+ if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
+  `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
+ return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで必ず: ${commit} && node ${q(cli)} review-run ${q(repo)}${captured?'':" --request-file '<原文の絶対path>'"}`+
   (captured?'（依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、引数も足さない。':'（このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
-  'risk-check・test・独立レビューはこの中で走るので先に別に走らせず、出力に従い再確認まで省かない。以後の`cd`・`git -C`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
+  `risk-check・test・独立レビューはこの中で走るので先に別に走らせず、出力に従い再確認まで省かない。${rest}`;
 }
 // The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare
 // repository, a common directory not named .git, any failure): then the hook is not taken as registered.

@@ -22,6 +22,8 @@ import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
+import {spawnSync} from 'node:child_process';
+import {ascCli,shellArg} from './guidance-section.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
@@ -562,15 +564,7 @@ export function reviewWaitDecision(input,options={}){
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
-// #2179 (astra H5): review-run refuses --restart while the chain has a High or Medium open; the decision maker's consent
-// is the variable ASC_REVIEW_RESTART_APPROVED naming the chain's HEAD. A Bash call that names it is asked of the user here,
-// so the consent is the user's confirmation and not the Agent's own word (in a headless run nobody confirms: refused).
-const RESTART_APPROVAL=/\bASC_REVIEW_RESTART_APPROVED\b/;
-export function restartApprovalDecision(input){
- if(input?.tool_name!=='Bash'||!RESTART_APPROVAL.test(String(input.tool_input?.command??'')))return null;
- return {decision:'ask',reason:'ASC: この命令は、独立レビューにHigh・Mediumが未解決のまま、レビューの鎖を新しい初回からやり直す承認（ASC_REVIEW_RESTART_APPROVED）を指定している。やり直すと未解決の指摘の再確認が行われない。判断者として認める場合だけ許可する'};
-}
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,restartApprovalDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
@@ -634,10 +628,33 @@ export function bsdSedGuidance(input,options={}){
  if(typeof command!=='string'||!command.includes('sed')||!bareSedInPlaceScript(command))return '';
  return (options.once?.('bsd-sed')??true)?BSD_SED_NOTE:'';
 }
+// #2179 (x2179all, N=5): 2 of 5 parents split the step after the edit (one ran the tests alone first, one committed in a
+// call of its own), each about 31k tokens more: the line of worktree-create that says "one Bash call" is two or three
+// turns back by then. So the hook says it where the choice is made: with the result of the first write in a worktree
+// this session made with worktree-create, when that call does not run review-run itself. Once per session; a note only
+// (no call is refused: a refusal would cost the same turn). Not after the commit: by then the turn is already spent.
+// Only the Git directory's origin record is read (one `git rev-parse`, and none once the note was given).
+const WRITES=/(?:^|[^0-9&>])>{1,2}\s*[^&\s>]|\btee\b|\bsed\s+-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\bgit\s+apply\b|\bpatch\b/;
+export function reviewNextGuidance(input,options={}){
+ const tool=input?.tool_name,command=tool==='Bash'?String(input.tool_input?.command??''):'';
+ if(!(EDIT_TOOLS.has(tool)||(tool==='Bash'&&WRITES.test(command)))||/\breview-run\b/.test(command))return '';
+ const sid=input?.session_id;if(typeof sid!=='string'||!sid||options.once?.given?.('review-next'))return '';
+ const target=EDIT_TOOLS.has(tool)?input.tool_input?.file_path??input.tool_input?.notebook_path:null;
+ const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):input.cwd;
+ if(typeof dir!=='string'||!path.isAbsolute(dir))return '';
+ const r=(options.git??((cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:3000})))(dir,['rev-parse','--absolute-git-dir','--show-toplevel']);
+ if(r.error||r.status!==0)return '';
+ const [gitDir,top]=r.stdout.trim().split('\n');
+ let origin;try{origin=JSON.parse(fs.readFileSync(path.join(gitDir,'asc-review','origin.json'),'utf8'));}catch{return '';}
+ if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
+ if(!(options.once?.('review-next')??true))return '';
+ const q=x=>shellArg(x,options.platform);
+ return `ASCの案内：編集が済んだら、次の1回のBashでcommitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する。testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${q(top)} add -A && git -C ${q(top)} commit -m '<msg>' && node ${q(ascCli(options.packageRoot))} review-run ${q(top)}`;
+}
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
 // #2179: the entry rules of a worktree-create whose output is cut come first (entryGuidance).
-const OPERATION_GUIDANCE=[entryGuidance,grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,bsdSedGuidance,waitLoopGuidance];
+const OPERATION_GUIDANCE=[entryGuidance,grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,bsdSedGuidance,reviewNextGuidance,waitLoopGuidance];
 function operationText(input,options,mark=true){
  const stateDir=options.stateDir??defaultStateDir();let read=null;
  // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).

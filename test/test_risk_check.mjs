@@ -334,7 +334,11 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
  // #2179 (integration): the review-run launch comes first (about 100 characters); a parent on the review-run path never sees
  // this field (review-run runs risk-check itself), so the bound grows by that much.
- assert([...o.review].length<1700,`${[...o.review].length} characters`);
+ // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
+ // so a long temporary directory neither fails the test nor hides a longer text.
+ const body=o.review.replace(/'?\/[^\s'`]*\/bin\/asc-v05\.mjs'?/g,'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
+ assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
+ assert([...body].length<1400,`${[...body].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
@@ -344,7 +348,7 @@ test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
   const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
   fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
   const wt='/p/a b$(id)',ref="x`y`'z";
-  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux',captured:true}).match(/ && node (.+) review-run (.+) --base (.+)（依頼の原文はこの命令が会話の記録から取り込む。/);assert(head);
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux',captured:true,claude:false}).match(/ && node (.+) risk-check (.+) --base (.+)（出力に従う：/);assert(head);
   const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
   assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
   assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");
