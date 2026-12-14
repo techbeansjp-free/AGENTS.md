@@ -63,10 +63,11 @@
         {"id": "implementation-sections", "summary": "実装・検証・テストの前に該当する節を読む", "entry": "実装・検証の前は[変更前の確認]",
           "injection": [
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#変更前の確認"},
+            {"hook": "edit-context", "section": "skills/asc/references/implementation.md#書く前に"},
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#実装と検証の実行"},
             {"hook": "edit-context", "section": "skills/asc/references/implementation.md#テストを足すとき"}
           ],
-          "reference": ["skills/asc/references/implementation.md#変更前の確認", "skills/asc/references/implementation.md#実装と検証の実行", "skills/asc/references/implementation.md#テストを足すとき"]},
+          "reference": ["skills/asc/references/implementation.md#変更前の確認", "skills/asc/references/implementation.md#書く前に", "skills/asc/references/implementation.md#実装と検証の実行", "skills/asc/references/implementation.md#テストを足すとき"]},
         {"id": "secrets-by-name", "summary": "秘密の値は名前で扱う", "entry": "秘密の値に触れる前は[名前で扱う]",
           "reference": ["skills/asc/references/implementation.md#秘密の値の扱い"]},
         {"id": "writing-rules", "summary": "commit message・PR本文は文章の規則で書く", "entry": "commit message・PR本文は、書く前に",

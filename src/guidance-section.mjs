@@ -252,6 +252,10 @@ export const DOCKER_WORD=/docker|compose|container|devcontainer|コンテナ/i;
 export const LOG_WORD=/(?:logger|logging|console\s*\.\s*(?:log|info|warn|error|debug)|\blog\s*\.\s*(?:info|warn|error|debug|trace)|slog|syslog|println|metrics?|alert|telemetry|tracing|prometheus|statsd|opentelemetry|sentry|datadog|grafana|pagerduty)|ログ|メトリクス|アラート/i;
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
+ // #2179: what is decided before writing (the scenarios, the design, the verification technique), one list for every
+ // change of code: a list per kind of change would reach only the changes its words name. Given with the first read of
+ // code or the first change (READ_SECTIONS of src/edit-context.mjs), so before the sections chosen by what an edit writes.
+ {id:'method',heading:'書く前に',common:true,match:changesCode},
  // The paragraph on slow or costly CI comes when CI is checked (gh pr checks, gh run).
  {id:'test',heading:'テストを足すとき',leads:['テストを足す・変える前と'],rest:'CIの遅さ・費用の段落はCIを確かめる命令で届く',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:(paths,texts,unknown,ctx)=>paths.some(p=>isStorage(p)||isMigrationPath(p))||bodyNames(paths,ctx,storedDataWord)},

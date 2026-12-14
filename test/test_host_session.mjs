@@ -2159,3 +2159,21 @@ test('host-session prints the summary once when stdout and stderr are one reader
  assert.match(noted.stdout.trimEnd().split('\n').at(-1),/^ASC host-session: completed /);
  assert.match(noted.stdout,/ASC model: /);
 });
+
+// #2179: a first review of a Git target carries the record of what the implementer decided before writing (the names of
+// the tests added with the change as the scenarios) with where to look; a re-check, whose scope
+// is the previous findings and the remediation, does not.
+test('claude: the first review carries the implementation record after the rules and before the diff; a re-check does not',async t=>{
+ const f=recheckFixture(t);
+ f.commit('a.mjs','export const a=1;\n','feat: a');
+ f.commit('a.test.mjs',"test('given nothing, when read, then a is 1',()=>{});\n",'test: a');
+ const first=await f.review('M1 a is wrong.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed');
+ const at=w=>first.sent.indexOf(w);
+ assert(at('\n\n## ASCの実装の記録\n')>at('\n\n## ASC review rules\n')&&at('\n\n## ASCの実装の記録\n')<at('diff --git'),'after the rules, before the diff');
+ assert(first.sent.includes('- 実装者が挙げたscenario：「given nothing, when read, then a is 1」')&&first.sent.includes('欠けているscenarioを探す'));
+ f.commit('a.mjs','export const a=2;\n','fix: a');
+ const recheck=await f.review('closed.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(recheck.result.status,'completed');
+ assert(recheck.sent.includes('## ASC re-check after remediation')&&!recheck.sent.includes('## ASCの実装の記録'));
+});

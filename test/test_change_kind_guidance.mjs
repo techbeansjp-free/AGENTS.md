@@ -18,14 +18,14 @@ import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const md=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
 const STORAGE='保存済みデータの形を変えるとき',MONEY='金額を計算するとき',DECISION='判定・照合・解析を変えるとき';
-const DECIDED=['precheck','decision','implementation'];
+const DECIDED=['precheck','method','decision','implementation'];
 const state=t=>{const dir=tempDir('asc-kind-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),probe:()=>({docker:false,workspace:false})};};
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
 let n=0;
 const edit=(file,new_string,{sid=`s${n++}`,cwd='/w',old_string='x'}={})=>({session_id:sid,cwd,tool_name:'Edit',tool_input:{file_path:`${cwd}/${file}`,old_string,new_string}});
 const bash=(command,sid=`b${n++}`)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
 const ids=(input,opts)=>editContext(input,opts).sections??[];
-const BASE=['precheck','implementation'];
+const BASE=['precheck','method','implementation'];
 
 test('stored data: migration words, a version of the stored shape and SQL that changes a table hit; version or schema alone, comments and long lines do not',()=>{
  for(const [text,word] of [['export function migrate(data){','migrate'],['runMigrations(db)','runMigrations'],['class ProfileMigrator:','ProfileMigrator'],['def backfill_totals(rows):','backfill_totals'],
@@ -62,20 +62,20 @@ test('money: words of a calculation hit alone; words of money only next to arith
 test('paths: a migration or money name in a code path (tests too) gives its own section and not the boundary section; other names and documents give nothing more',()=>{
  const of=p=>sectionsFor([p]).filter(s=>!s.writing).map(s=>s.id);
  for(const p of ['src/migrate.mjs','lib/data_migration.py','scripts/migrate-users.ts','tools/backfill_orders.go','internal/store/schema_version.go','app/Services/ProfileMigrator.php'])
-  assert.deepEqual(of(p),['precheck','storage','implementation'],p);
- assert.deepEqual(of('test/migrate.test.mjs'),['precheck','test','storage','implementation']);
+  assert.deepEqual(of(p),['precheck','method','storage','implementation'],p);
+ assert.deepEqual(of('test/migrate.test.mjs'),['precheck','method','test','storage','implementation']);
  // A file named for the stored data itself (the change that forgets the migration never writes the word).
  for(const p of ['src/db.ts','src/database.py','src/storage.ts','src/persistence.mjs','src/userRepository.ts','lib/local_storage.py','internal/order_dao.go'])
-  assert.deepEqual(of(p),['precheck','storage','implementation'],p);
+  assert.deepEqual(of(p),['precheck','method','storage','implementation'],p);
  for(const p of ['src/tax.mjs','app/services/payroll/overtime.rb','internal/billing/proration.go','src/VatCalculator.java','web/discount_rules.ts','lib/salary.py'])
-  assert.deepEqual(of(p),['precheck','money','implementation'],p);
+  assert.deepEqual(of(p),['precheck','method','money','implementation'],p);
  // Decided misses by the name alone (pinned): names of money in code that often calculates nothing; the edit's text decides.
  for(const p of ['src/invoice.mjs','src/payments/webhook.ts','lib/currency_format.py','lib/pricing.py','src/ShippingFee.java'])
   assert.deepEqual(of(p),BASE,p);
- assert.deepEqual(of('web/components/PriceTag.tsx'),['precheck','boundary','implementation']);
- assert.deepEqual(of('test/tax.test.mjs'),['precheck','test','money','implementation']);
+ assert.deepEqual(of('web/components/PriceTag.tsx'),['precheck','method','boundary','implementation']);
+ assert.deepEqual(of('test/tax.test.mjs'),['precheck','method','test','money','implementation']);
  // A directory that held stored data before still gives both of its sections, and the new paragraph with them.
- assert.deepEqual(of('db/migrations/0002_rename.sql'),['precheck','storage','boundary','implementation']);
+ assert.deepEqual(of('db/migrations/0002_rename.sql'),['precheck','method','storage','boundary','implementation']);
  // Neither: names that only look alike, generic names, a store that may hold no saved data, documents.
  for(const p of ['src/store.mjs','src/syntax.ts','src/taxonomy/tree.py','src/feedback.ts','src/quote.mjs','src/cart.mjs','src/rate-limit.ts','src/version.ts','src/total.go','src/reader.mjs','scripts/checkout.sh'])
   assert.deepEqual(of(p),BASE,p);
@@ -106,19 +106,19 @@ test('an edit gives the section by its path or by its own text, whole, once per 
  const storage=sectionText(md,STORAGE),money=sectionText(md,MONEY);
  // By the path, with a text that names nothing.
  const m=editContext(edit('src/migrate.mjs','const a = 1;'),opts);
- assert.deepEqual(m.sections,['precheck','storage','implementation']);
+ assert.deepEqual(m.sections,['precheck','method','storage','implementation']);
  assert(ctx(m.output).additionalContext.includes(`【skills/asc/references/implementation.md#${STORAGE}】\n${storage}`),'the whole section');
  assert.equal(ctx(m.output).permissionDecision,undefined);
  const x=editContext(edit('src/tax.mjs','const a = 1;'),opts);
- assert.deepEqual(x.sections,['precheck','money','implementation']);
+ assert.deepEqual(x.sections,['precheck','method','money','implementation']);
  assert(ctx(x.output).additionalContext.includes(`【skills/asc/references/implementation.md#${MONEY}】\n${money}`));
  // By the text, in a path that names nothing: other businesses, languages and storage.
  for(const [file,text] of [['lib/upgrade_profiles.py','if doc.get("schema_version", 0) < 3:\n    doc = to_v3(doc)'],['internal/settings/file.go','_, err := db.Exec("ALTER TABLE settings ADD COLUMN theme TEXT")'],
   ['src/prefs.ts','req.onupgradeneeded = () => upgrade(req.result)'],['app/jobs/nightly.rb','ProfileMigrator.new(rows).run']])
-  assert.deepEqual(ids(edit(file,text),opts),['precheck','storage','implementation'],file);
+  assert.deepEqual(ids(edit(file,text),opts),['precheck','method','storage','implementation'],file);
  for(const [file,text] of [['src/shipping.ts','const shippingFee = Math.ceil(weight * perKg);'],['app/hr/overtime.rb','(hours * wage * 1.25).floor'],['core/order.py','vat = (net * Decimal("0.2")).quantize(CENT)'],
   ['src/quote.mjs','const tax = taxOf(sub);'],['src/invoice.mjs','const due = net - discountFor(net, code);'],['lib/pricing.py','price = round(base * factor, 2)']])
-  assert.deepEqual(ids(edit(file,text),opts),['precheck','money','implementation'],file);
+  assert.deepEqual(ids(edit(file,text),opts),['precheck','method','money','implementation'],file);
  // The text being replaced counts (old_string), and Write, MultiEdit and a Bash here-document are read the same way.
  assert(ids(edit('src/a.mjs','x',{old_string:'return Math.round(amount * TAX_RATE)'}),opts).includes('money'));
  assert(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'export const LATEST = 2;\nexport function migrate(d){return d;}\n'}},opts).includes('storage'));
@@ -128,7 +128,7 @@ test('an edit gives the section by its path or by its own text, whole, once per 
  // A division in a here-document is not taken for an absolute path.
  assert(ids(bash("cat > src/a.mjs <<'E'\nconst fee = total / 3;\nE"),opts).includes('money'));
  // Both in one edit.
- assert.deepEqual(ids(edit('src/a.mjs','if (d.schemaVersion < 2) d.tax = Math.floor(d.net * 0.1);'),opts),['precheck','storage','money','implementation']);
+ assert.deepEqual(ids(edit('src/a.mjs','if (d.schemaVersion < 2) d.tax = Math.floor(d.net * 0.1);'),opts),['precheck','method','storage','money','implementation']);
  // Neither: the same as before this change, byte for byte of the section list.
  for(const [file,text] of [['src/a.mjs','const a = 1;'],['src/reader.mjs','const syntax = taxonomy(feedback); const totalCount = Math.round(x * 2);'],['src/store.mjs','const note = {id, title, labels: [...labels]};'],
   ['src/api-client.ts','await payments.capture(invoiceId)'],['src/release.mjs','const version = pkg.version; const schema = z.object({});'],['src/a.mjs','// migrate and tax are only in this comment']])
@@ -149,10 +149,10 @@ test('once per session, sharing one marker between the path and the text; a late
  assert.equal(editContext(edit('src/b.mjs','if (d.schemaVersion === 1) {}',s),opts).output,'');
  assert.deepEqual(ids(edit('src/b.mjs','const tax = Math.floor(net * rate);',s),opts),['money']);
  assert.equal(editContext(edit('src/tax.mjs','const a = 1;',s),opts).output,'');
- assert.deepEqual(ids({...edit('src/b.mjs','const tax = 1; migrate(d);',s),agent_id:'sub'},opts),['precheck','storage','money','implementation']);
+ assert.deepEqual(ids({...edit('src/b.mjs','const tax = 1; migrate(d);',s),agent_id:'sub'},opts),['precheck','method','storage','money','implementation']);
  // start --path gives them at the start; the edits after it do not repeat them.
  const st=editContext(bash('node .agent-skill-chain/bin/asc.mjs start /w --path src/migrate.mjs --path src/tax.mjs','st'),opts);
- assert.deepEqual(st.sections,['precheck','storage','money','implementation']);
+ assert.deepEqual(st.sections,['precheck','method','storage','money','implementation']);
  assert.equal(editContext(edit('src/migrate.mjs','const tax = migrate(d);',{sid:'st'}),opts).output,'');
  // A read of code inside ASC work gives only the two general sections; the section of the path stays with the write.
  const rd=editContext({session_id:'rd',cwd:'/w/.worktrees/x-1-a',tool_name:'Bash',tool_input:{command:'cat src/migrate.mjs src/tax.mjs'}},opts);
@@ -174,7 +174,7 @@ test('names of directories do not count as what is written: the worktree, the pr
 // the hook does give sections), through a directory whose name holds words of both domains.
 test('a Bash command: a path is told by its position, in any spelling, and is not what is written; the content beside it still is',t=>{
  const opts=state(t);
- const SLUG='20260101_000000-9-tax-migrate-fix',BOTH=['precheck','storage','money','implementation'];
+ const SLUG='20260101_000000-9-tax-migrate-fix',BOTH=['precheck','method','storage','money','implementation'];
  const at=(command,cwd='/w')=>({session_id:`b${n++}`,cwd,tool_name:'Bash',tool_input:{command}});
  const here=(target,body)=>`cat > ${target} <<'E'\n${body}\nE`;
  const spellings={
@@ -205,17 +205,17 @@ test('a Bash command: a path is told by its position, in any spelling, and is no
  // sed and perl: the files are paths, the script is what is written (an address is not an absolute path).
  assert.deepEqual(ids(at(`sed -i '' 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
  assert.deepEqual(ids(at(`perl -pi -e 's/a/b/' .worktrees/${SLUG}/src/a.mjs`),opts),BASE);
- assert.deepEqual(ids(at("sed -i '' '/tax/d' src/a.mjs"),opts),['precheck','money','implementation']);
- assert.deepEqual(ids(at("sed -i '' -e '/schemaVersion/d' src/a.mjs"),opts),['precheck','storage','implementation']);
- assert.deepEqual(ids(at("sed -i.bak '/migrate(/,/^}/d' /w/src/a.mjs"),opts),['precheck','storage','implementation']);
- assert.deepEqual(ids(at("perl -pi -e 's/tax/levy/' src/a.mjs"),opts),['precheck','money','implementation']);
+ assert.deepEqual(ids(at("sed -i '' '/tax/d' src/a.mjs"),opts),['precheck','method','money','implementation']);
+ assert.deepEqual(ids(at("sed -i '' -e '/schemaVersion/d' src/a.mjs"),opts),['precheck','method','storage','implementation']);
+ assert.deepEqual(ids(at("sed -i.bak '/migrate(/,/^}/d' /w/src/a.mjs"),opts),['precheck','method','storage','implementation']);
+ assert.deepEqual(ids(at("perl -pi -e 's/tax/levy/' src/a.mjs"),opts),['precheck','method','money','implementation']);
  // The text itself: the commands run by find -exec and xargs are read the same way, and no path word is left.
  assert.equal(commandBody("find lib/tax-rules -name '*.mjs' -exec sed -i '' 's/tax/levy/' {} +"),"find -name *.mjs sed -i  s/tax/levy/");
  assert.equal(commandBody("ls src/tax | xargs -n1 sed -i.bak -e '/migrate/d'"),"ls\nxargs sed -i.bak -e /migrate/d");
  assert.equal(commandBody(`cd ~/x-tax && FOO=1 node -e "fs.writeFileSync('out/tax.txt', String(1))" > "$D/migrate.log" 2>&1`),"cd\nFOO=1 node fs.writeFileSync('', String(1))");
  // A regular expression, or a string that looks like a path, in what is written is content.
- assert.deepEqual(ids(at(here('src/a.mjs','if (/tax/.test(name)) return;')),opts),['precheck','money','implementation']);
- assert.deepEqual(ids(at(here('src/a.mjs',"const steps = load('/var/lib/app/migrate');")),opts),['precheck','storage','implementation']);
+ assert.deepEqual(ids(at(here('src/a.mjs','if (/tax/.test(name)) return;')),opts),['precheck','method','money','implementation']);
+ assert.deepEqual(ids(at(here('src/a.mjs',"const steps = load('/var/lib/app/migrate');")),opts),['precheck','method','storage','implementation']);
  // The literal path of an inline interpreter's write is cut where the write names it; the same letters in the code stay.
  assert.equal(commandBody(`python3 -c "open('tax','w').write(tax_table)"`),"python3 open('','w').write(tax_table)");
  assert.equal(commandBody("ls | xargs -n 1 sed -i.bak 's/tax/levy/'"),"ls\nxargs sed -i.bak s/tax/levy/");
@@ -234,7 +234,7 @@ test('the home directory in a Bash command: ~ and $HOME are resolved and read li
  const opts={...state(t),home:HOME};
  const at=(command,cwd=APP)=>({session_id:`h${n++}`,cwd,tool_name:'Bash',tool_input:{command}});
  const here=(target,body='const a = 1;')=>`cat > ${target} <<'E'\n${body}\nE`;
- const STORED=['precheck','storage','implementation'];
+ const STORED=['precheck','method','storage','implementation'];
  // rewrite: every spelling of the same directory gives the same sections as the absolute one.
  for(const [file,want] of [['src/migrate.mjs',STORED],['src/a.mjs',BASE]]){
   const absolute=ids(at(`cd ${APP} && ${here(file)}`),opts);
@@ -297,10 +297,10 @@ test('fail-open and limits: a text that cannot be read or is over the cap leaves
  const opts=state(t);
  const bad={get old_string(){throw new Error('boom');}};
  const unread=input=>({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{...input,edits:[bad]}});
- assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','implementation','impl-logs'],'unreadable: nothing more than before');
- assert.deepEqual(ids(unread({file_path:'/w/src/tax.mjs'}),opts),['precheck','money','implementation','impl-logs'],'the path still decides');
+ assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','method','implementation','impl-logs'],'unreadable: nothing more than before');
+ assert.deepEqual(ids(unread({file_path:'/w/src/tax.mjs'}),opts),['precheck','method','money','implementation','impl-logs'],'the path still decides');
  const big=`${'x'.repeat(65536)}\nmigrate(); const tax = 1;`;
- assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','implementation','impl-logs'],'over the cap: not read');
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','method','implementation','impl-logs'],'over the cap: not read');
  // Without ctx (the start listing, other callers) only the path decides.
  assert.deepEqual(sectionsFor(['src/a.mjs']).map(s=>s.id),BASE);
  assert.deepEqual(sectionsFor(['src/a.mjs'],[],false,{docker:false,workspace:false,text:'',body:null}).map(s=>s.id),BASE);
@@ -439,7 +439,7 @@ test('a decision by the path: code named parser, lexer, tokenizer, matcher, vali
   assert.deepEqual(of(p),DECIDED,p);
  // With the sections the path had before.
  assert.deepEqual(of('app/validators/user.rb'),DECIDED);
- assert.deepEqual(of('web/components/FormValidator.tsx'),['precheck','boundary','decision','implementation']);
+ assert.deepEqual(of('web/components/FormValidator.tsx'),['precheck','method','boundary','decision','implementation']);
  // Not given: verbs and other words (the text decides), guard (measured: mostly not a change of a decision), words
  // inside other words, tests, documents, config.
  for(const p of ['src/a.mjs','src/parse.mjs','src/match.ts','src/delete-guard.mjs','src/guards/session.ts','src/guardian.ts','src/sparse.ts','src/matchmaking/queue.ts','src/classification.py','src/format.mjs','src/safeguards.ts'])assert.deepEqual(of(p),BASE,p);
@@ -490,12 +490,12 @@ test('an edit gives the decision section by its path or by its own text, whole, 
  assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/a.mjs',edits:[{old_string:`${CONTEXT}const a = 1;`,new_string:`${CONTEXT}const a = 2;`}]}},opts),BASE);
  assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:`${CONTEXT}const a = 2;`}},opts),BASE);
  // A test only, a document, an ASC or Host file: never, whatever is written.
- assert.deepEqual(ids(edit('test/a.test.mjs','function parseLine(s){} X.test(a)||Y.test(b)'),opts),['precheck','test','implementation']);
- assert.deepEqual(ids(edit('test/parser.test.mjs','const a = 1;'),opts),['precheck','test','implementation']);
+ assert.deepEqual(ids(edit('test/a.test.mjs','function parseLine(s){} X.test(a)||Y.test(b)'),opts),['precheck','method','test','implementation']);
+ assert.deepEqual(ids(edit('test/parser.test.mjs','const a = 1;'),opts),['precheck','method','test','implementation']);
  assert.deepEqual(ids(edit('docs/notes.md','function parseLine(s){}'),opts).filter(id=>!id.startsWith('writing')),[]);
  assert.equal(editContext(edit('.claude/hooks/parser.mjs','function parseLine(s){}'),opts).output,'');
  // With another section of the same edit.
- assert.deepEqual(ids(edit('src/a.mjs','function parseTax(s){ return Math.floor(s * TAX_RATE); }'),opts),['precheck','money','decision','implementation']);
+ assert.deepEqual(ids(edit('src/a.mjs','function parseTax(s){ return Math.floor(s * TAX_RATE); }'),opts),['precheck','method','money','decision','implementation']);
  // A test written with the code in one Bash command: the code counts.
  assert(ids(bash("cat > src/a.mjs <<'E'\nexport function parseLine(s){return s;}\nE\ncat > test/a.test.mjs <<'E'\nimport {parseLine} from '../src/a.mjs';\nE"),opts).includes('decision'));
 });
@@ -586,10 +586,10 @@ test('the decision section is guidance only and fail-open: an unreadable or over
  const opts=state(t);
  const bad={get old_string(){throw new Error('boom');}};
  const unread=input=>({session_id:`s${n++}`,cwd:'/w',tool_name:'MultiEdit',tool_input:{...input,edits:[bad]}});
- assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','implementation','impl-logs']);
- assert.deepEqual(ids(unread({file_path:'/w/src/parser.mjs'}),opts),['precheck','decision','implementation','impl-logs'],'the path still decides');
+ assert.deepEqual(ids(unread({file_path:'/w/src/a.mjs'}),opts),['precheck','method','implementation','impl-logs']);
+ assert.deepEqual(ids(unread({file_path:'/w/src/parser.mjs'}),opts),['precheck','method','decision','implementation','impl-logs'],'the path still decides');
  const big=`${'x'.repeat(65536)}\nfunction parseLine(s){}`;
- assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','implementation','impl-logs'],'over the cap: not read');
+ assert.deepEqual(ids({session_id:`s${n++}`,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:big}},opts),['precheck','method','implementation','impl-logs'],'over the cap: not read');
  assert.deepEqual(sectionsFor([],[],true,{docker:false,workspace:false,text:'',body:'function parseLine(s){}'}).map(s=>s.id),BASE,'an unknown path');
  assert.deepEqual(sectionsFor(['README.md'],[],false,{body:'function parseLine(s){}'}).filter(s=>!s.writing).map(s=>s.id),[],'a document');
  for(const tool_name of ['Edit','Write','MultiEdit']){
@@ -608,7 +608,9 @@ test('the decision section is short and general, and the entry does not grow',()
  const g=guidanceOf(SECTIONS.find(s=>s.id==='decision'));
  assert(g);
  assert(Buffer.byteLength(g.text)<=1300&&Buffer.byteLength(g.text)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(g.text)} B`);
- for(const want of ['成立する入力','成立しない入力','判断できない入力','別の書き方','変更前から守っている結果','性質','再利用','反対側','設計','弱めて'])assert(g.text.includes(want),want);
+ // #2179: the partitions, the properties and the old-new comparison are chosen from「書く前に」(one list for every change);
+ // the section keeps what is particular to a decision.
+ for(const want of ['「書く前に」のscenarioと技法（partition・table・property・old-new）','判断できない入力','別の書き方','再利用','設計','弱めて'])assert(g.text.includes(want),want);
  // General rules: no file name, identifier, tool or task word.
  for(const w of [/\.mjs|\.js|src\//,/[A-Za-z_]{3,}\(/,/guard|hook|risk-check|bench|rescore|verdict|light|worktree|glob|sed\b/i,/Reviewer|Medium|High|Low/])assert(!w.test(g.text),`${w}`);
  const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
@@ -620,14 +622,17 @@ test('the rules are short, general, and add nothing to the entry: sizes, no word
  assert(storage&&money);
  // The whole of what a session can get more than before: the new paragraph of the stored-data section and the money section.
  const added=storage.text.split('\n\n').at(-1);
- assert(added.startsWith('移し替えの処理を書く・変える前に'),added.slice(0,20));
+ assert(added.startsWith('移し替えの処理と、移し替え後のデータへの書込み口'),added.slice(0,20));
  // #2179 (first-review convergence): +80 B over the earlier 600 B / 1400 B for the writer side (3 of 3 trials of a
  // stored-shape task got the same finding: a writer saved the old shape, null or an unnormalized value). Only the
  // migration is kept from saving the old shape (the coexistence period may write both shapes); every writer, the
  // migration and the add/update paths, normalizes or rejects a null the contract forbids and an unnormalized input.
  assert(Buffer.byteLength(added)<=680,`${Buffer.byteLength(added)} B`);
- assert(added.includes('移し替え後と各経路の追加・更新後に新しい形で保存し読み直せること'));
- assert(added.includes('移し替えは旧い形を、どの書込みも契約上無効なnull・正規化前の入力を保存せず、正規化か拒否し、テストにする'));
+ // #2179: the inputs to test are no longer listed here (a list prevented only what it named): the migration and every
+ // writer (the add and update paths) decide their behaviour by the scenarios and the techniques of「書く前に」. What is
+ // particular to stored data stays: both shapes are there, a migration may run again, other readers of the same data.
+ for(const want of ['書込み口（追加・更新）','「書く前に」のscenarioと技法（partition・invariant・property・impact）','旧い形と新しい形が混じり','再び実行されうる','同じデータを読む他の処理'])assert(added.includes(want),want);
+ assert(money.text.includes('「書く前に」のscenarioと技法（repr・partition・property）')&&money.text.includes('要求から読み取る')&&money.text.includes('式を写した箇所'));
  assert(!added.includes('書込みは新しい形だけ'),'not every write: the coexistence period may write both shapes');
  assert(Buffer.byteLength(money.text)<=900,`${Buffer.byteLength(money.text)} B`);
  assert(Buffer.byteLength(storage.text)<=GUIDANCE_MAX_BYTES&&Buffer.byteLength(storage.text)<=1420,`${Buffer.byteLength(storage.text)} B`);
@@ -638,4 +643,90 @@ test('the rules are short, general, and add nothing to the entry: sizes, no word
  const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
  assert(!skill.includes(MONEY));
  assert(skill.includes(`#${STORAGE})`));
+});
+
+// #2179: one list for every change of code, given once and before the first change; the sections of a kind of change keep
+// what is particular to the kind and do not list inputs or techniques again.
+const METHOD='書く前に';
+test('the list before writing comes once with the first read or change of code of every kind, before the sections chosen by what an edit writes, and not with documents',t=>{
+ const opts=state(t),text=sectionText(md,METHOD);
+ const given=r=>r.output?ctx(r.output).additionalContext:'';
+ // Every kind of change (by path or by what the edit writes), and a plain one: the list is in the first guidance.
+ for(const [file,body] of [['src/a.mjs','const a = 1;'],['src/tax.mjs','const a = 1;'],['db/migrate/001_add.rb','x'],['src/parser.mjs','x'],['src/permissions.mjs','x'],['web/A.tsx','x'],['test/a.test.mjs','x'],
+  ['src/a.mjs','if (d.schemaVersion < 2) migrate(d);'],['src/a.mjs','return Math.floor(amount * TAX_RATE);'],['src/a.mjs','function parseLine(s){}']]){
+  const sid=`m${n++}`,first=editContext(edit(file,body,{sid}),opts);
+  assert(first.sections.includes('method'),`${file}: ${first.sections}`);
+  assert.equal(first.sections.indexOf('method'),1,'right after the check before a change');
+  assert.equal(given(first).split(text).length,2,`${file}: the whole section, once`);
+  assert(given(first).includes(`【skills/asc/references/implementation.md#${METHOD}。変更の前に1回】`));
+  const again=editContext(edit(file,body,{sid}),opts);
+  assert(!(again.sections??[]).includes('method')&&!given(again).includes(text),'once per session');
+ }
+ // A read of code inside ASC work gives it with the read, so before the first change; the sections chosen by what the
+ // later edit writes (which arrive after that edit) come without it.
+ const sid=`m${n++}`,read=editContext({session_id:sid,cwd:'/w/.worktrees/20260101_000000-9-x',tool_name:'Bash',tool_input:{command:'cat src/a.mjs'}},opts);
+ assert.deepEqual(read.sections,['precheck','method','implementation']);
+ assert(given(read).includes(text));
+ const later=editContext({session_id:sid,cwd:'/w/.worktrees/20260101_000000-9-x',tool_name:'Edit',tool_input:{file_path:'/w/.worktrees/20260101_000000-9-x/src/a.mjs',old_string:'x',new_string:'function parseLine(s){}'}},opts);
+ assert.deepEqual(later.sections,['decision']);
+ assert(!given(later).includes(text)&&given(later).includes('「書く前に」のscenarioをtestにする'),'the late header names the list already given');
+ // Documents only, and the text of a commit: no list.
+ assert(!(editContext(edit('docs/a.md','x'),opts).sections??[]).includes('method'));
+ assert(!(editContext(bash("git commit -m 'x'"),opts).sections??[]).includes('method'));
+ // A Host without the hook: start names the section for every change of code.
+ for(const paths of [['src/a.mjs'],['src/tax.mjs'],['db/migrate/001_add.rb'],[]])assert.equal(startGuidance(paths,{env:{}}).sections[1],METHOD,paths.join());
+ assert.equal(startGuidance(['docs/a.md'],{env:{}})?.sections,undefined);
+});
+
+test('the sections of a kind of change do not list inputs or techniques again: they name the list and keep what is particular to the kind',()=>{
+ const text=id=>guidanceOf(SECTIONS.find(s=>s.id===id)).text;
+ const kinds=['storage','money','decision'];
+ for(const id of kinds){
+  assert(text(id).includes('「書く前に」のscenarioと技法（'),id);
+  // No list of inputs to test, and no description of a technique (the names alone point to the list).
+  for(const w of [/次の入力をテストにする/,/境界の値をテストにする：/,/入力の区分を1つのテストの表にする/,/性質を1つ以上/,/2度行って|往復で同じ|全書込み口|決定表|状態遷移/,/Given|When|Then/])assert(!w.test(text(id)),`${id}: ${w}`);
+ }
+ // Smaller than before the list (the bounds of the earlier tests still hold; these are the new sizes).
+ assert(Buffer.byteLength(text('storage'))<=1200&&Buffer.byteLength(text('money'))<=720&&Buffer.byteLength(text('decision'))<=680);
+ // The check before a change no longer holds the unverified-premise rule: it is in the list (asked of every change).
+ const pre=text('precheck'),list=sectionText(md,METHOD);
+ assert(!pre.includes('未確認の前提')&&list.includes('結果を左右する前提は許可の範囲で最小の実行で先に確かめる'));
+ // The authorization section and the questions for a test are unchanged by the list (pinned by their text).
+ assert(text('authz').startsWith('認可の関数（利用者に操作を許すかを返す関数）を変える前に、次の反例をテストにし'));
+ assert(text('authz').includes('空の利用者（`{}`）')&&text('authz').includes('fail-closed')&&!text('authz').includes(METHOD));
+ assert(text('test').startsWith('テストを足す・変える前と、機能を消すときに、次を確かめる。'));
+});
+
+// #2179: every way of starting the work, and when the list arrives (the hook's context comes with the result of the call
+// it is attached to, so "before the first change" means with an earlier call than the first change).
+test('the list arrives before the first change whichever way the work starts inside ASC, once; the two ways it cannot are pinned',t=>{
+ const opts=state(t),W='/w/.worktrees/20260101_000000-9-x';
+ const call=(sid,tool_name,tool_input,cwd='/w')=>editContext({session_id:sid,cwd,tool_name,tool_input},opts).sections??[];
+ const create='node .agent-skill-chain/bin/asc.mjs worktree-create . 9 feature x main';
+ const editOf=(dir='/w')=>['Edit',{file_path:`${dir}/src/a.mjs`,old_string:'a',new_string:'b'}];
+ // [name, the calls in order (the Read tool has no hook: it is not a call here), the index of the call that gives the list, the index of the first change]
+ const routes=[
+  ['worktree-create alone, then the Read tool, then an edit',[['Bash',{command:create}],editOf(W)],0,1],
+  ['worktree-create with the first read in one call',[['Bash',{command:`${create} && cd .worktrees/*-9-x && cat src/a.mjs`}],editOf(W)],0,1],
+  ['worktree-create, then a read by Bash, then an edit',[['Bash',{command:create}],['Bash',{command:'cat src/a.mjs'},W],editOf(W)],0,2],
+  ['worktree-create, then a write by Bash straight away',[['Bash',{command:create}],['Bash',{command:"cat >> src/a.mjs <<'E'\nx\nE"},W]],0,1],
+  ['resuming: start of the worktree, then an edit',[['Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs'},W],editOf(W)],0,1],
+  ['resuming without start: a read by Bash in the worktree, then an edit',[['Bash',{command:'cat src/a.mjs'},W],editOf(W)],0,1],
+  // The two that cannot be before: the hook sees no call before the change.
+  ['no start at all: the first call is the edit',[editOf()],0,0],
+  ['resuming without start, only the Read tool, then an edit',[editOf(W)],0,0],
+ ];
+ for(const [name,calls,gives,firstChange] of routes){
+  const sid=`route${n++}`,got=calls.map(([tool,input,cwd])=>call(sid,tool,input,cwd));
+  const at=got.map((s,i)=>s.includes('method')?i:-1).filter(i=>i>=0);
+  assert.deepEqual(at,[gives],`${name}: given once, with call ${gives} (${JSON.stringify(got)})`);
+  assert.equal(gives<firstChange,name.startsWith('no start at all')||name.includes('only the Read tool')?false:true,name);
+ }
+ // worktree-create alone gives the list only (the kind of the work is not known yet); a worktree for documents gives nothing.
+ assert.deepEqual(call(`route${n++}`,'Bash',{command:create}),['method']);
+ assert.deepEqual(call(`route${n++}`,'Bash',{command:'node .agent-skill-chain/bin/asc.mjs worktree-create . 9 docs x main'}),[]);
+ const text=ctx(editContext({session_id:`route${n++}`,cwd:'/w',tool_name:'Bash',tool_input:{command:create}},opts).output).additionalContext;
+ assert.match(text,/^ASCの案内（worktree-createで作った作業場所でコードを書く前に読む節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#書く前に。変更の前に1回】\n/);
+ // A Host without the hook: the output of start (worktree-create runs it) names the section, for every change of code.
+ assert(startGuidance(['src/a.mjs'],{env:{}}).sections.includes(METHOD)&&startGuidance([],{env:{}}).sections.includes(METHOD));
 });
