@@ -144,7 +144,7 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更の結果と一緒に届けるので、先に読まない（Readツールで読んだ場合は最初の変更で届く。届かなかった場合だけ、CLIのpackage（binの親）からguidance.ifNotDeliveredの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届けるので先に読まない（Readツールで読んだ場合は最初の変更で。届かなかった場合だけCLIのpackage（binの親）からguidance.ifNotDeliveredの節を読む）。';
 // A Host without the hook (no guidance.delivery): the sections are read from guidance.path before the change.
 export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前にguidance.pathの節を読む。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
