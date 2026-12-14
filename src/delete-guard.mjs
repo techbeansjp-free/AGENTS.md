@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -18,7 +18,9 @@ const P=path.posix;
 const HINT=/\b(?:rm|find|xargs)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
 // A shell keyword is not looked up by path (/x/if is a command named if).
 const KEYWORDS=new Set(['!','{','}','do','then','else','elif','if','while','until']);
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','!','{','}','do','then','else','elif','if','while','until']);
+// #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
+// (bash has no such command); a cd after one is read as not known (commandWords: it runs cd in zsh, not in bash).
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','noglob','nocorrect','-','!','{','}','do','then','else','elif','if','while','until']);
 // Options of the wrappers that take the next word as their argument (sudo -u root, nice -n 10, env -u V, timeout -s KILL).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/};
 const SHELL=/^(?:ba|z|da|k)?sh$/;
@@ -347,7 +349,8 @@ function assign(cw,words,vars,ctx){
 // seen.program: a skipped word may run the command as a program, not in this shell (#2295 H1). Only a keyword written as
 // is and builtin surely run a cd here. env, sudo, doas, nohup, nice, timeout, exec, a wrapper named by its path and a
 // quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
-// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh).
+// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh), and so do noglob,
+// nocorrect and - (zsh's cd; bash finds no such command).
 function commandWords(words,links,seen={}){
  let k=0;
  for(;;){
@@ -370,7 +373,8 @@ function commandWords(words,links,seen={}){
  }
 }
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
-function deletion(cw){
+// data: the arguments of echo and printf below a shell's code are data (codeDeletes).
+function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
  if(n==='rm'){
   const targets=[];let recursive=false,end=false;
@@ -380,7 +384,7 @@ function deletion(cw){
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
-  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
+  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
@@ -418,7 +422,7 @@ function deletion(cw){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
-  if(sh>=0&&shellDeletes(args.slice(sh)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
+  if(sh>=0&&shellDeletes(args.slice(sh),data))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
  }
  return null;
 }
@@ -489,19 +493,47 @@ function matchesGitName(test,pattern){
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 // #2295: the text is tested as before, and code that may hold rm once lexed (mayHold) is read as commands too: an rm with
 // a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (below depth 3).
-const RM_RECURSIVE=/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/;
-const shellDeletes=cw=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1));
-function codeDeletes(code,depth){
- if(RM_RECURSIVE.test(code))return true;
+// #2295 (carried from PR #2304, 2): the text test is made on the code given to the shell (depth 1) only. Below it, each
+// command is tested in its words, redirections and here-documents (the words after quote removal: what that shell runs),
+// so an rm that the code only prints (sh -c 'sh -c echo\ r\m\ -rf') is data, and an rm that xargs, env or a pipe into a
+// shell runs is still found. The arguments of echo and printf (not printf -v, which sets a variable) are left out only
+// when data is set (deleteDecision: the Bash command has the permitted form of printData and no pipe or redirection, so
+// what they print goes to the Bash tool's output, where nothing runs it).
+const rmRecursive=s=>{
+ // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
+ // tried every rm to the end of its part between ;, & and |. The first rm of a part has the longest tail, so each part is
+ // scanned once from it: to a separator (the next part) or to a recursive option (found).
+ const RM=/\brm\b/g,TAIL=/[;&|]|\s-(?:-recursive|[^-\s]*[rR])/g;
+ for(let at=0;;){
+  RM.lastIndex=at;const m=RM.exec(s);if(!m)return false;
+  TAIL.lastIndex=m.index+2;const t=TAIL.exec(s);if(!t)return false;
+  if(t[0].length>1)return true;
+  at=t.index+1;
+ }
+};
+// The words of each command are tested at the entry too (ls | xargs r"m" -rf passed there): there the arguments of echo
+// and printf stay data as before (their text is tested above).
+const shellDeletes=(cw,data)=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1,data));
+function codeDeletes(code,depth,data){
+ if(depth===1&&rmRecursive(code))return true;
  if(!mayHold(/\brm\b/,code))return false;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
   const cw=commandWords(cmd.words);
-  if(cw.length&&name(cw[0])==='rm'){
+  // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
+  // looks like one: time -o echo rm -rf x)
+  const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
+  // The code a shell or eval receives is read below by its own words (nestedCode), not as one text here; at the last
+  // depth nestedCode gives nothing, so there it stays in the text.
+  const n=cw.length?name(cw[0]):'';
+  const fed=depth<3?(n==='eval'?new Set(cw.slice(1).map(w=>w.v)):SHELL.test(n)?new Set(shellCode(cw.map(w=>w.v),cmd.redirs)):null):null;
+  const runs=[...cmd.words.slice(0,k).filter(w=>!fed?.has(w.v)).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
+  if(rmRecursive(runs.join(' ')))return true;
+  if(n==='rm'){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
-  return nestedCode(cmd,cw,depth).some(c=>codeDeletes(c,depth+1));
+  return nestedCode(cmd,cw,depth).some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
@@ -613,7 +645,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    continue;
   }
   if(n==='popd'){base=null;continue;}
-  const del=deletion(cw);
+  const del=deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
@@ -675,5 +707,8 @@ export function deleteDecision(input,options={}){
  if(typeof command!=='string'||!mayHold(HINT,command))return null;
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
+ // #2295: the arguments of echo and printf below a shell's code (codeDeletes) are data only in a Bash command of the
+ // permitted form whose output nothing reads (printData, src/bash-writes.mjs); any other command is read as before
+ ctx.data=printData(command)?.sealed===true;
  return checkDelete(command,ctx);
 }
