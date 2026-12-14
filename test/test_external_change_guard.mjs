@@ -688,18 +688,20 @@ test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments a
  fs.symlinkSync(src,path.join(other,'lnk'));
  for(const c of [`env -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. git reset --hard`,`git -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. reset --hard`])
   assert.equal(decide(c,wt),null,c);
- const chain=n=>Array.from({length:n},(_,i)=>`-C d${i}`).join(' ');
+ const chain=(n,f=i=>`d${i}`)=>Array.from({length:n},(_,i)=>`-C ${f(i)}`).join(' ');
  // work counts: a chdir below a path that is not there is not looked up again (each looked up every step before it), and
- // git's .git is looked for from the part that is there (not from each part below it)
- let lookups=0;const {realpathSync,lstatSync}=fs;
- fs.realpathSync=(...a)=>{lookups++;return realpathSync(...a);};
- fs.lstatSync=(...a)=>{lookups++;return lstatSync(...a);};
- try{
-  // below another checkout: asked
-  assert.equal(decide(`env -C ${sq(other)} ${chain(3000)} git reset --hard`,wt)?.decision,'ask');
-  assert.equal(decide(`git -C ${sq(other)} ${chain(3000)} reset --hard`,wt)?.decision,'ask');
- }finally{Object.assign(fs,{realpathSync,lstatSync});}
- assert.ok(lookups<300,`${lookups} lookups`);
+ // git's .git is looked for from the part that is there (not from each part below it); also for steps with ., .. and /
+ for(const f of [undefined,i=>`./d${i}`,i=>`d${i}/`,i=>`x/d${i} -C ..`,i=>`../d${i}/e`]){
+  let lookups=0;const {realpathSync,lstatSync}=fs;
+  fs.realpathSync=(...a)=>{lookups++;return realpathSync(...a);};
+  fs.lstatSync=(...a)=>{lookups++;return lstatSync(...a);};
+  try{
+   // below another checkout: asked
+   assert.equal(decide(`env -C ${sq(other)}/a ${chain(3000,f)} git reset --hard`,wt)?.decision,'ask');
+   assert.equal(decide(`git -C ${sq(other)}/a ${chain(3000,f)} reset --hard`,wt)?.decision,'ask');
+  }finally{Object.assign(fs,{realpathSync,lstatSync});}
+  assert.ok(lookups<300,`${f}: ${lookups} lookups`);
+ }
  // a loose bound on the time for about 60000 (each assignment and each chdir copied the list before it)
  const n=60000,dirs=chain(n),started=Date.now();
  assert.equal(decide(Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='terraform apply' npx`,wt)?.decision,'ask');

@@ -860,27 +860,50 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
 // Re-check N1: the directory that a program's chdir(v) reaches from dir (env -C, sudo -D, git -C): a relative v is
 // taken from the physical directory (the program does not know the shell's logical path; .. after a symbolic link
 // goes up from its target).
-// The directory reached from dir by each chdir of a run (env -C a -C b …, git -C a -C b …): to(dir, v) is
-// P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v). #2295 (CodeRabbit, carried from #2186): a directory below
-// a path that is not there (physical's gone) is its own physical path, so a plain relative step (no ., .. or empty part)
-// from the last result below it is joined to it as it is, without looking it up: each step looked up and joined the whole
-// path again (time quadratic in the number of chdirs).
-const PLAIN_STEP=/^(?!\.\.?(?:\/|$))[^/]+(?:\/(?!\.\.?(?:\/|$))[^/]+)*$/;
-function chdirs(){
- const seen={gone:null};let last=null,below=false;
- const under=p=>seen.gone!==null&&(p===seen.gone||p.startsWith(seen.gone+'/'));
- return (dir,v)=>{
-  if(P.isAbsolute(v))last=P.resolve(v);
-  else if(below&&dir===last&&PLAIN_STEP.test(v))return last=`${dir}/${v}`;
-  else last=P.resolve(physical(dir??'/',seen),v);
-  below=under(last);  return last;
+// The directory reached from dir by the chdirs of a run (env -C a -C b …, git -C a -C b …): step(v) moves to
+// P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir),v) (a relative v from a directory not known stays not known),
+// lose() makes it not known, value() gives it (null: not known).
+// #2295 (CodeRabbit, carried from #2186): a directory below a path that is not there (physical's gone) is its own
+// physical path, and so is each path below it (physical(dir) is dir, and the step is P.resolve(dir,v)). So below it the
+// walker keeps the parts after the last looked-up path in a list, and takes a relative step by the step's own text: its
+// leading ..s go up that many parts, and the rest is added (a step that goes up above gone is taken from the whole path,
+// as before). Each step looked up and joined the whole path again (time quadratic in the number of chdirs).
+function chdirs(dir){
+ const seen={gone:null};
+ // dir = base, then the parts; depth: the number of parts of base below gone (below gone: depth>=0; else -1)
+ let base=dir,parts=[],depth=-1;
+ const value=()=>base===null||!parts.length?base:`${base}/${parts.join('/')}`;
+ const set=d=>{
+  base=d;parts=[];
+  const g=seen.gone;
+  depth=g!==null&&(d===g||d.startsWith(g+'/'))?d.slice(g.length).split('/').length-1:-1;
+ };
+ const near=v=>{
+  const n=P.normalize(v).split('/').filter(x=>x&&x!=='.');
+  let up=0;while(up<n.length&&n[up]==='..')up++;
+  // (P.normalize leaves .. only at the start)
+  if(up>parts.length+depth)return false;
+  for(let k=0;k<up;k++){
+   if(parts.length)parts.pop();
+   else{base=base.slice(0,base.lastIndexOf('/'));depth--;}
+  }
+  for(const x of n.slice(up))parts.push(x);
+  return true;
+ };
+ return {
+  step(v){
+   if(P.isAbsolute(v))set(P.resolve(v));
+   else if(base!==null&&!(depth>=0&&near(v)))set(P.resolve(physical(value(),seen),v));
+  },
+  lose(){base=null;parts=[];depth=-1;},
+  value,
  };
 }
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
 function chdirTo(dir,dirs){
- const to=chdirs();
- for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:to(dir,v);
- return dir;
+ const w=chdirs(dir);
+ for(const v of dirs)if(/[$`]/.test(v)||v.startsWith('~'))w.lose();else w.step(v);
+ return w.value();
 }
 // #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
 // --workspaces and their abbreviations): npm exec then runs in each workspace (lib/commands/exec.js execWorkspaces
@@ -1079,13 +1102,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
     return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
    if(n==='git'){
-    let d=at,k=1;const to=chdirs();
+    let k=1;const w=chdirs(at);
     for(;k<cw.length&&cw[k].startsWith('-');k++){
-     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:to(d,cw[k+1]??'.');k++;}
+     if(cw[k]==='-C'){if(tok(k+1)?.expand)w.lose();else w.step(cw[k+1]??'.');k++;}
      else if(cw[k]==='-c')k++;
-     else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
+     else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){w.lose();if(!cw[k].includes('='))k++;}
     }
-    const sub=cw[k],args=cw.slice(k+1);
+    const d=w.value(),sub=cw[k],args=cw.slice(k+1);
     if(sub==='reset'&&args.includes('--hard')){const why=resetWhy(d,ctx.cwd);if(why)return why;}
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
