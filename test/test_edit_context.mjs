@@ -721,8 +721,11 @@ test('after compaction or /clear the once-per-session sections are given again; 
  // The once-only guidance of the other hooks (the model paragraph at a host-session launch that names a model) comes again too.
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
+ // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
+ const refused=()=>JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision==='deny';
+ assert(refused(),'the first launch is refused with the rule');
  assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
- assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');
+ assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');
  // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
  if(process.platform!=='win32'){
   const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);

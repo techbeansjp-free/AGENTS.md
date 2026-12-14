@@ -28,7 +28,7 @@ import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
-import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance} from './merge-guard.mjs';
+import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -703,8 +703,20 @@ function operationText(input,options,mark=true){
 function permissionOutput(d,additionalContext=''){
  return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
 }
+// #2179 (owner decision 2026-12-15): the merge rule and the model-selection rule come before the first such call of a
+// session, as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs). With another refusal of the same
+// call both reasons come at once (one retry); an ask is replaced by the refusal and comes again with the retry.
+function gateOf(input,options){
+ if(EDIT_TOOLS.has(input?.tool_name))return null;
+ try{
+  const stateDir=options.stateDir??defaultStateDir();let read=null;
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text)});
+ }catch{return null;}
+}
 export function preToolUse(input,options={}){
- const d=toolDecision(input,options.decision);
+ const d0=toolDecision(input,options.decision);
+ const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
+ const d=gate?{decision:'deny',reason:d0?.decision==='deny'?`${d0.reason}\n\n${gate.reason}`:gate.reason}:d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{
   const merge=operationText(input,options,!d);

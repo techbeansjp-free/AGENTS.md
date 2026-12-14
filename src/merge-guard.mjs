@@ -410,6 +410,41 @@ export function modelGuidance(input,options={}){
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }
 
+// --- #2179 (owner decision 2026-12-15): the rules before the call ---
+// The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
+// longer prints them). The guidance above reaches the model with the call's result: a `gh pr merge` that is the first
+// `gh pr` command, or a first subagent launch, in a session whose prompt held none of PROMPT_WORDS, ran before any
+// rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
+// whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
+// given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
+// Without a session id, or when the marker cannot be made, nothing is refused (a lost marker would refuse for ever):
+// the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
+const GATE={
+ 'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
+  lead:'ASC: この`gh pr merge`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、`merge-check`をまだ実行していなければ実行する。許可がある場合だけ同じ`gh pr merge`を再実行する（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。'},
+ 'model-selection':{moment:'サブエージェントの起動（Agent・Task・モデルを指定した`host-session`）の前に、このsessionで1回だけ示す',
+  lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
+};
+/** The id of the rule a call needs before it runs ('merge-grant', 'model-selection') or null. */
+export function gatedRule(input,options={}){
+ const command=bash(input);
+ if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)return 'merge-grant';
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task')return 'model-selection';
+ return command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)?'model-selection':null;
+}
+/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or null. options.once:
+ * onceGiven of src/edit-context.mjs (marking); options.read: the block is already in the Context. */
+export function ruleGate(input,options={}){
+ const once=options.once,sid=input?.session_id;
+ if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
+ const id=gatedRule(input,options);
+ if(!id||once.given(id))return null;
+ const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
+ // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
+ if(!once(id)||!once.given(id)||!text)return null;
+ return {decision:'deny',reason:`${GATE[id].lead}\n${text}`};
+}
+
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
 // worktree-create prints the entry rules on stderr after its JSON (entryOutput of src/action-rules.mjs). Real-host runs
 // piped that call (`worktree-create … 2>&1 | tail -20`, `| head -60`): a tail keeps only the end of the rules and a

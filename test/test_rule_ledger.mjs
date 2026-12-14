@@ -42,33 +42,29 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
- // #2179: the stages, the scope and the auto-deploy rule left the entry (owner decision): the hooks give them whole before a
- // grant is asked for or a merge is made (prompt-context, gh-pr) and merge-check prints them before every merge.
- 'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
- 'fable-astra-explicit','snapshot-explicit','controller-explicit'];
+ // #2179 (owner decision 2026-12-15): the merge boundaries (merge-grant-explicit, merge-not-inferred,
+ // merge-grant-excludes-release) and the model boundaries (fable-astra-explicit, snapshot-explicit, controller-explicit)
+ // left the entry. They come right before the call: the edit hook refuses the first `gh pr merge` and the first subagent
+ // launch of a session once with the whole rule (merge-gate, model-gate; test/test_rule_gate.mjs), merge-check prints the
+ // merge rule before every merge, and the Skill keeps a pointer to each reference for a Host without hooks.
+];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
 // here until the change is reviewed and this pin is updated on purpose.
 const MUST_STAY_BLOCKS={
  'principle-quality-speed':'5315b9961df9f5b6',
- 'principle-min-questions':'7c62024b7904f9ba',
- 'change-includes-submission':'9ad38117cf8d7745',
- 'draft-undraft-merge':'9ad38117cf8d7745',
- 'no-inferred-permission':'e61857e6fc675a20',
+ // #2179 (owner decision 2026-12-15): the links to the merge and model-selection sections, which are no longer printed by
+ // worktree-create, name the references instead (the link targets only; the words are unchanged).
+ 'principle-min-questions':'fec4d32096fd8584',
+ 'change-includes-submission':'17777e499ae0a4c3',
+ 'draft-undraft-merge':'17777e499ae0a4c3',
+ 'no-inferred-permission':'cb6b2cadec50718e',
  'approval-only-for':'de22b7dfa1aa7fd8',
  'owner-decisions':'7ac353ecc6a3cc30',
  'no-merge-on-unanswered-provisional':'7ac353ecc6a3cc30',
- 'ask-batched':'f0a15621b1e3cf67',
- 'batch-answer-scope':'f0a15621b1e3cf67',
+ 'ask-batched':'0ef93eacf99c5b05',
+ 'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
- // #2179: the merge section and the model-selection section are one-paragraph pointers holding these boundaries.
- 'merge-grant-explicit':'4dbfc3d0d1594ff2',
- 'merge-not-inferred':'4dbfc3d0d1594ff2',
- 'merge-grant-excludes-release':'4dbfc3d0d1594ff2',
- // #2179: the pointer's note names the launches that get the section (an Agent; a host-session only with --model). The boundaries are unchanged.
- 'fable-astra-explicit':'30edddc334a39d54',
- 'snapshot-explicit':'30edddc334a39d54',
- 'controller-explicit':'30edddc334a39d54',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
@@ -84,6 +80,9 @@ const INJECTED={
  'prompt-context':keys([...RULES['merge-grant'].blocks(),...RULES['model-selection'].blocks()]),
  'gh-pr':keys(RULES['merge-grant'].blocks()),
  'subagent-launch':keys(RULES['model-selection'].blocks()),
+ // #2179 (owner decision 2026-12-15): the refusal before the first such call holds the whole rule (ruleGate of src/merge-guard.mjs).
+ 'merge-gate':keys(RULES['merge-grant'].blocks()),
+ 'model-gate':keys(RULES['model-selection'].blocks()),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
 function skillSections(markdown){
@@ -234,6 +233,7 @@ const DELIVERED_BLOCKS={
 // #2179: the merge section and the model-selection section left the entry and are given whole: the blocks merge-check
 // prints and the hooks give (RULES) are every top-level block of the reference section, in order, so a paragraph added to
 // the section and not to the blocks fails here (it would be given to no one).
+const MODEL_SELECTION_PIN='2a7711c9846f5d18';
 function topBlocks(text){
  const out=[];let fence=false,prev='';
  for(const line of text.split('\n')){
@@ -255,6 +255,10 @@ test('the rules that left the entry are given whole: every block of their sectio
  // The model-selection section is given as one whole section.
  assert.deepEqual(RULES['model-selection'].blocks(),[MODEL_SELECTION]);
  assert(guidanceOf(MODEL_SELECTION),'the model-selection section is missing or over the cap');
+ // #2179 (owner decision 2026-12-15): it holds the model boundaries that left the entry, so it is pinned like the
+ // must-stay blocks: shortening it fails here until the change is reviewed and the pin is updated on purpose.
+ const modelSha=crypto.createHash('sha256').update(guidanceOf(MODEL_SELECTION).text).digest('hex').slice(0,16);
+ assert.equal(modelSha,MODEL_SELECTION_PIN,'the model-selection section changed; review that the rules still hold, then update the pin');
  // The entry keeps a pointer to each and the boundaries (pinned in MUST_STAY_BLOCKS).
  assert(skill.includes('](references/merge-grant.md#許可の段階と範囲)')&&skill.includes('](references/coordination.md#サブエージェントのモデル選択)'));
 });

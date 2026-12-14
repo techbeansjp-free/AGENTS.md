@@ -41,7 +41,8 @@ test('the entry rules hold every must-stay block of the Skill body, byte for byt
  assert.equal(typeof text,'string');
  const blocks=skillBlocks(skill);
  const must=ledger.sections.flatMap(s=>s.rules).filter(r=>r.mustStayInEntry);
- assert(must.length>=17,'the ledger lists the permission boundaries');
+ // #2179 (owner decision 2026-12-15): the six merge and model boundaries left the entry (test/test_rule_gate.mjs).
+ assert(must.length>=11,'the ledger lists the permission boundaries');
  for(const rule of must){
   const block=blocks.find(b=>b.text.includes(rule.entry));
   assert(block,`${rule.id}: its entry text is in a block of SKILL.md`);
@@ -85,7 +86,7 @@ function sectionOf(markdown,heading){const at=markdown.indexOf(`\n## ${heading}\
 test('a missing section gives no partial rules: the Skill is named instead',t=>{
  const pkg=tempDir('asc-entry-pkg-');t.after(()=>fs.rmSync(pkg,{recursive:true,force:true}));
  fs.mkdirSync(path.join(pkg,'skills/asc'),{recursive:true});
- fs.writeFileSync(path.join(pkg,'skills/asc/SKILL.md'),skill.replace('## 許可されたmerge','## 別の見出し'));
+ fs.writeFileSync(path.join(pkg,'skills/asc/SKILL.md'),skill.replace('## 独立レビューと提出','## 別の見出し'));
  assert.equal(entryRules(pkg),null);
  const f=project(t,{});
  assert.equal(entryOutput([f.dir],{...f.options,packageRoot:pkg}),entrySkillNote(pkg));
@@ -149,7 +150,7 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
 });
 
 test('the hooks registered by hand or in settings.local.json count',t=>{
- const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
+ const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash|Agent|Task',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
  assert.equal(hooksRegistered([project(t,{settings:hand,launcher:false}).dir],project(t,{}).options),true);
  const f=project(t,{settings:{},local:HOOKS()});
  assert.equal(hooksRegistered([f.dir],f.options),true);
@@ -161,7 +162,7 @@ test('the hooks registered by hand or in settings.local.json count',t=>{
 // hook that start reads (editHookRegistered).
 test('a command that only mentions the hook, or whose launch cannot be told, is not counted as registered',async t=>{
  const {editHookRegistered}=await import('../src/project-assets.mjs');
- const settingsWith=(edit,prompt)=>({hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}});
+ const settingsWith=(edit,prompt)=>({hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}});
  const PROMPT=promptHookEntry().hooks[0].command,EDIT=editHookEntry().hooks[0].command;
  const rows=[
   // [label, edit command, prompt command, registered]
