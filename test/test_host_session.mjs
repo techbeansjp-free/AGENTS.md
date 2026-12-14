@@ -861,7 +861,7 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
  // #2179: the Low-only line of an authorization diff does not say to leave an over-permission finding as a record (review.md).
  const lowNote=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
- assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。'),lowNote);
+ assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。'),lowNote);
  const clean=prepare(f.options.outputDir+'-clean'),cleanAgent=subagentRecord(f,clean,{agentId:'a2217000000000002',text:'No findings\nASC-REVIEW high=0 medium=0 low=0'});
  const none=await runHostSession({complete:true,outputDir:clean.outputDir,agentId:cleanAgent,configDirectory:f.configDirectory});
  assert.equal(none.status,'completed',none.error);assert.equal('authorizationRemediation' in none,false,'No findings');
@@ -872,7 +872,7 @@ test('claude-subagent --complete: a diff without authorization lines gets no rem
  const done=await runHostSession({complete:true,outputDir:f.options.outputDir,agentId,configDirectory:f.configDirectory});
  assert.equal(done.status,'completed',done.error);assert.equal('authorizationRemediation' in done,false);
  const lowNote=fs.readFileSync(path.join(f.options.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
- assert(lowNote.includes('Lowだけ。既定は直さず記録する。'),lowNote);
+ assert(lowNote.includes('Lowだけ。直さずPRへ記録して終える（再確認は不要）。'),lowNote);
 });
 test('claude: a completed initial review of an authorization diff with findings ends with the remediation rules',async t=>{
  const {root,options}=fixture(t,'claude');const {target,base}=changedTarget(root);
@@ -1201,7 +1201,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  const low=await f.review('L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{diffBase:f.branch});
  const lowLines=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n');
  assert.equal(lowLines.at(-1),'ASC-REVIEW high=0 medium=0 low=1');
- assert(lowLines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：Lowだけ。既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする: node ')&&lowLines.at(-2).includes(`--previous-review ${fs.realpathSync(low.outputDir)} `)&&!lowLines.at(-2).includes('probe '),lowLines.at(-2));
+ assert(lowLines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：Lowだけ。直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node ')&&lowLines.at(-2).includes(`--previous-review ${fs.realpathSync(low.outputDir)} `)&&!lowLines.at(-2).includes('probe '),lowLines.at(-2));
  assert.equal(low.status.review.remediationNoteSha256,sha(lowLines.at(-2)));
  const fenced=await f.review('H1\n```\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
  assert.deepEqual(fenced.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(fenced.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```\nASC-REVIEW/);
@@ -1231,7 +1231,7 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  assert.equal(typeof lowOnly.status.review.remediationNoteSha256,'string');
  f.commit('marker.txt','LOW FIX\n');
  const lowRecheck=await f.review('L1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[lowOnly.outputDir]});
- assert(lowRecheck.sent.includes(own)&&!lowRecheck.sent.includes('Lowだけ。既定は直さず'),'The Reviewer line is sent to the re-check, ASC\'s line is not');
+ assert(lowRecheck.sent.includes(own)&&!lowRecheck.sent.includes('Lowだけ。直さずPRへ記録'),'The Reviewer line is sent to the re-check, ASC\'s line is not');
  const first=await f.review(`${own}\nH1 rounding.\nASC-REVIEW high=1 medium=0 low=0\n`,{diffBase:f.branch});
  f.commit('marker.txt','FIX 1\n');
  const second=await f.review('H1 still.\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[first.outputDir]});
@@ -1703,7 +1703,7 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  // #2179: a Low-only first review gets the re-check line for a fix, never the probe steps.
  const lowNote=noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=1');
  // No diff recorded: whether authorization changed is unknown, so the caveat stays (#2179 review M2).
- assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。')&&lowNote.includes('--previous-review')&&!lowNote.includes('probe '),lowNote);
+ assert(lowNote.includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。')&&lowNote.includes('--previous-review')&&!lowNote.includes('probe '),lowNote);
  for(const targetHead of [missingScript,compoundScript,plainScript]){
   assert.match(noteAt(targetHead),/probe pre .*probe post .*--previous-review/);
  }
@@ -1724,18 +1724,19 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  }
  // #2179: Low only gets the line in the first review; Low only in a re-check and no finding get none.
  // #2179 review M2: without a diff ASC cannot tell whether authorization changed, so the line keeps the caveat (fail closed).
- assert(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs').includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする: node /cli.mjs host-session claude /w '));
+ assert(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs').includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node /cli.mjs host-session claude /w '));
  // A recorded diff: the caveat only when it changes authorization lines; a recorded diff that cannot be read keeps it.
  const dir=tempDir('asc-low-note-'),lowWith=(diffText,file='review.diff')=>{if(diffText!==null)fs.writeFileSync(path.join(dir,file),diffText);return remediationNote({...state(0,'ASC-REVIEW high=0 medium=0 low=1'),outputDir:dir,diff:{file,coveredPathList:['x'],changedPaths:1}},'/cli.mjs');};
  const caveat='認可の過剰な許可の指摘は重要度の表記によらず直す。';
  try{
   const plainDiff='diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+a typo\n';
   const authzDiff='diff --git a/access.mjs b/access.mjs\nnew file mode 100644\n--- /dev/null\n+++ b/access.mjs\n@@ -0,0 +1 @@\n+export const canEdit=(user,doc)=>doc.ownerId==user.id;\n';
-  const plain=lowWith(plainDiff,'plain.diff');assert(plain.includes('Lowだけ。既定は直さず記録する。')&&!plain.includes(caveat),plain);
+  const plain=lowWith(plainDiff,'plain.diff');assert(plain.includes('Lowだけ。直さずPRへ記録して終える（再確認は不要）。')&&!plain.includes(caveat),plain);
   const authz=lowWith(authzDiff,'authz.diff');assert(authz.includes(`Lowだけ。${caveat}それ以外は`),authz);
   const unread=lowWith(null,'missing.diff');assert(unread.includes(caveat),unread);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
- for(const [round,verdict] of [[1,'ASC-REVIEW high=0 medium=0 low=2'],[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
+ // #2179 (path B): a re-check with Low only gets a line now (the table test below); no finding still gets none.
+ for(const [round,verdict] of [[0,'ASC-REVIEW high=0 medium=0 low=0'],[1,'ASC-REVIEW high=0 medium=0 low=0'],[2,'ASC-REVIEW high=0 medium=0 low=0']])assert.equal(remediationNote(state(round,verdict),'/cli.mjs'),null,`${round} ${verdict}`);
  // #2247 CodeRabbit: an initial --output-dir that already ends in -recheck1 gets a different next path, not itself.
  const own=remediationNote({...state(0,M),outputDir:'/o/review-recheck1'},'/cli.mjs');
  assert(own.includes('--previous-review /o/review-recheck1 ')&&own.includes('--output-dir /o/review-recheck1-recheck1 '),own);
@@ -2028,6 +2029,90 @@ test('route 1 stdout points to the re-check line of result.txt instead of repeat
  assert(!hostSessionOutput(failed).includes(REMEDIATION_POINTER));
  const subagent={...first.result,host:'claude-subagent'};
  assert(hostSessionOutput(subagent).split('\n').includes(line));
+});
+// #2179 (first-review convergence, 4 of 10 trials): a Low fixed and committed after the last review, never re-checked.
+// Path A: the Low-only first review's line read 「直したら…再確認をする」 as optional. Path B: a re-check ending with Low
+// only had no line at all. The partition, one row per (round × verdict × authorization diff × route):
+//   round   verdict          line  key points                                                   stdout (route 1 | route 2 --complete)
+//   0       H+M>0            yes   fix all, 1回だけ再確認 + command                              pointer | the line
+//   0       H+M=0, Low>0     yes   直さずPRへ記録して終える; 直すなら再確認は必須 + command;      pointer | the line
+//                                  authz caveat iff the diff changes authorization or is unknown
+//   0       all 0            no    -                                                            summary only
+//   1       H+M>0            yes   最後の再確認 + command                                        pointer | the line
+//   1, 2    H+M=0, Low>0     yes   直さずPRへ記録; commitを足さない; 再確認はもう起動できない;   pointer | the line
+//                                  no command; authz caveat always (a re-check's diff is the remediation diff only)
+//   2       H+M>0            yes   判断者へ報告 (limit)                                          pointer | the line
+//   1, 2    all 0            no    -                                                            summary only
+import {withRemediationNote} from '../src/host-session.mjs';
+import {withoutRemediationNote} from '../src/review-evidence.mjs';
+test('remediationNote partition: round × verdict × authorization diff × route, with the line, its points and stdout',()=>{
+ const dir=tempDir('asc-note-table-');
+ try{
+  const plainDiff='diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+a typo\n';
+  const authzDiff='diff --git a/access.mjs b/access.mjs\nnew file mode 100644\n--- /dev/null\n+++ b/access.mjs\n@@ -0,0 +1 @@\n+export const canEdit=(user,doc)=>doc.ownerId==user.id;\n';
+  fs.writeFileSync(path.join(dir,'plain.diff'),plainDiff);fs.writeFileSync(path.join(dir,'authz.diff'),authzDiff);
+  const caveatA='認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は';
+  const caveatB='認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。';
+  const verdicts={hm:'ASC-REVIEW high=0 medium=1 low=1',low:'ASC-REVIEW high=0 medium=0 low=2',none:'ASC-REVIEW high=0 medium=0 low=0'};
+  let n=0;
+  for(const round of [0,1,2])for(const [kind,verdictLine] of Object.entries(verdicts))for(const diff of ['plain.diff','authz.diff',null])for(const host of ['claude','claude-subagent']){
+   const cell=`round ${round} ${kind} ${diff} ${host}`;
+   const outputDir=path.join(dir,`out-${++n}`);fs.mkdirSync(outputDir);if(diff)fs.copyFileSync(path.join(dir,diff),path.join(outputDir,diff));
+   const state={host,model:'opus',name:'7 独立レビュー',targetDirectory:'/w',outputDir,promptFile:'/p.md',status:'completed',review:{kind:round?'remediation':'initial',round,verdict:parseVerdict(verdictLine)},...(diff?{diff:{file:diff,coveredPathList:['x'],changedPaths:1}}:{})};
+   const text=`F1 finding.\n${verdictLine}\n`,added=withRemediationNote(text,state,'/cli.mjs');
+   fs.writeFileSync(path.join(outputDir,'result.txt'),added);
+   const lines=added.trimEnd().split('\n'),note=lines.at(-2),out=hostSessionOutput(state).split('\n');
+   // The verdict line stays last and parses the same; the line, when there is one, is the one status.json's hash names.
+   assert.equal(lines.at(-1),verdictLine,cell);assert.deepEqual(parseVerdict(added),parseVerdict(text),cell);
+   if(kind==='none'){
+    assert.equal(added,text,cell);assert.equal(state.review.remediationNoteSha256,undefined,cell);
+    assert.deepEqual(out,[hostSessionSummary(state)],cell);continue;
+   }
+   assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：'),cell);
+   assert.equal(state.review.remediationNoteSha256,sha(note),cell);
+   // The next request leaves out this line only.
+   assert.equal(withoutRemediationNote(added,state.review.remediationNoteSha256),text,cell);
+   // Route 1 prints where the line is; route 2's --complete the line itself, right before the summary.
+   assert.deepEqual(out,[host==='claude-subagent'?note:REMEDIATION_POINTER,hostSessionSummary(state)],cell);
+   const command=note.includes(' host-session ')&&note.includes('--previous-review ');
+   if(kind==='hm'){
+    if(round===2)assert(note.includes('判断者へ報告')&&!command,cell);
+    else assert(command&&note.includes(round?'最後の再確認をする':'1回だけ再確認をする'),cell);
+    continue;
+   }
+   if(round===0){
+    // Path A: recording ends it; a fix makes the re-check a duty; the command ends the line.
+    assert(note.includes('直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node /cli.mjs host-session '),cell);
+    assert(command&&!note.includes('既定は')&&!note.includes('1回だけ'),cell);
+    assert.equal(note.includes(caveatA),diff!=='plain.diff',cell);
+    continue;
+   }
+   // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。'),cell);
+   assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
+   assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
+  }
+  assert.equal(n,3*3*3*2);
+  // The pointer does not tell a parent to fix or re-check: it defers to the line (which may say neither).
+  assert(!/是正・再確認/.test(REMEDIATION_POINTER)&&REMEDIATION_POINTER.includes('直すか・再確認するか'),REMEDIATION_POINTER);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+// Path B end to end: a real re-check ending with Low only gets the line before the verdict, route 1 stdout points to it,
+// and the re-check after it is refused, as the line says.
+test('claude: a re-check ending with Low only carries the record-only line; no further re-check runs',async t=>{
+ const f=recheckFixture(t);
+ f.commit('a.txt','A\n');
+ const first=await f.review('M1 rounding\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ f.commit('b.txt','B\n');
+ const last=await f.review('M1 resolved.\nL1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[first.outputDir]});
+ assert.equal(last.result.status,'completed',last.result.error);assert.equal(last.status.review.round,1);
+ const text=fs.readFileSync(path.join(last.outputDir,'result.txt'),'utf8'),lines=text.trimEnd().split('\n');
+ assert.equal(lines.at(-1),'ASC-REVIEW high=0 medium=0 low=1');assert.equal(last.status.review.resultSha256,sha(text));
+ assert(lines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：再確認でHigh・Mediumは0。')&&lines.at(-2).includes('commitを足すと'),lines.at(-2));
+ assert.equal(last.status.review.remediationNoteSha256,sha(lines.at(-2)));
+ assert.deepEqual(hostSessionOutput(last.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(last.result)]);
+ f.commit('c.txt','C\n');
+ await assert.rejects(f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[last.outputDir]}),/no further re-check is run/);
 });
 test('host-session prints the summary once when stdout and stderr are one reader, and on both when they are apart',t=>{
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,'review\n');
