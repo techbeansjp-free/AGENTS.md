@@ -15,6 +15,9 @@ import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 
 const CWD='/r/repo';
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
+// A shell word of s (single quotes). #2295 (CodeRabbit, carried from #2186): a temporary path in a command is quoted with
+// it, so a TMPDIR with a space in it gives the same words.
+const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
 
 const ASK=[
  'terraform apply','terraform -chdir=infra apply -auto-approve','tofu destroy','terraform state rm aws_s3_bucket.x','terragrunt run-all apply',
@@ -130,10 +133,10 @@ test('git reset --hard: the own worktree passes; the main checkout with worktree
  fs.writeFileSync(path.join(wt,'.git'),`gitdir: ${main}/.git/worktrees/w\n`);
  assert.equal(decide('git reset --hard HEAD',wt),null);
  assert.equal(decide('git reset --hard origin/main',main)?.decision,'ask');
- assert.equal(decide(`git -C ${main} reset --hard`,wt)?.decision,'ask');
- assert.equal(decide(`cd ${other} && git reset --hard`,wt)?.decision,'ask');
+ assert.equal(decide(`git -C ${sq(main)} reset --hard`,wt)?.decision,'ask');
+ assert.equal(decide(`cd ${sq(other)} && git reset --hard`,wt)?.decision,'ask');
  assert.equal(decide('cd "$X" && git reset --hard',wt)?.decision,'ask');
- assert.equal(decide(`cd ${other} && git reset --hard`,other),null,'a checkout without worktrees is the session\'s own');
+ assert.equal(decide(`cd ${sq(other)} && git reset --hard`,other),null,'a checkout without worktrees is the session\'s own');
 });
 test('hook: an asked call gives only the decision; other calls give exactly the guidance as before',t=>{
  const dir=tempDir('asc-external-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -292,8 +295,7 @@ test('#2253 (review L1, L2): options known to take no value differ by runner; a 
   assert.equal(decide(c),null,c);
 });
 
-// A shell word of s (single quotes), and s wrapped n times by wrap.
-const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+// s wrapped n times by wrap (sq: above).
 const nest=(n,wrap,s)=>{for(let i=0;i<n;i++)s=wrap(s);return s;};
 const WRAPS={sh:s=>`sh -c ${sq(s)}`,eval:s=>`eval ${sq(s)}`,sub:s=>`echo $(${s})`,npm:s=>`npm exec -- ${s}`};
 test('#2186: code below the depth bound with a listed word asks; without one it passes; 3 deep is unchanged',()=>{
@@ -645,24 +647,25 @@ test('#2186 (B, CodeRabbit): a kept npm call is read in the directory where npm 
  const E="export npm_config_call='git -C ../victim reset --hard'; ",R="export npm_config_call='git reset --hard'; ";
  // asked: the call runs in another checkout (after cd, pushd, in a subshell, through env -C or sh -c), or where npm runs
  // it is not known (a cd to a variable, a workspace, a script of npm run, code below the depth bound)
- for(const c of [`${E}cd ${work}; npm exec`,`${E}cd ${work}; npx`,`${E}cd ${work} && npm x`,`${E}pushd ${work}; npx`,`${E}(cd ${work}; npx)`,
-  `${E}env -C ${work} npx`,`${E}env --chdir ${work} npm exec`,`${E}env --chdir=${work} npx`,`${E}sh -c 'cd ${work}; npx'`,
-  `npm config set call 'git -C ../victim reset --hard'; cd ${work}; npx`,`cd ${work}; ${E}npx`,
-  `${R}cd "$D"; npx`,`${R}cd ${work}; npx`,`${R}npm exec -w pkg`,`${R}npx --workspace=pkg`,`${R}npm exec --workspaces`,`${R}npm run build`,
-  `export npm_config_workspace=pkg; ${R}npx`,`${R}npm_config_workspaces=true npx`,`${R}`+nest(4,WRAPS.sh,`cd ${work}; npx`)])
+ const W=sq(work),S=sq(path.join(wt,'src'));
+ for(const c of [`${E}cd ${W}; npm exec`,`${E}cd ${W}; npx`,`${E}cd ${W} && npm x`,`${E}pushd ${W}; npx`,`${E}(cd ${W}; npx)`,
+  `${E}env -C ${W} npx`,`${E}env --chdir ${W} npm exec`,`${E}env --chdir=${W} npx`,`${E}sh -c ${sq(`cd ${W}; npx`)}`,
+  `npm config set call 'git -C ../victim reset --hard'; cd ${W}; npx`,`cd ${W}; ${E}npx`,
+  `${R}cd "$D"; npx`,`${R}cd ${W}; npx`,`${R}npm exec -w pkg`,`${R}npx --workspace=pkg`,`${R}npm exec --workspaces`,`${R}npm run build`,
+  `export npm_config_workspace=pkg; ${R}npx`,`${R}npm_config_workspaces=true npx`,`${R}`+nest(4,WRAPS.sh,`cd ${W}; npx`)])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // passed: the call runs in the session's own checkout (its directory, a subdirectory, after a subshell that went
  // elsewhere, a relative path inside it)
- for(const c of [`${R}npx`,`${R}cd ${wt}/src; npm exec`,`${R}env -C ${wt}/src npx`,`(cd ${work}; ls); ${R}npx`,
-  "export npm_config_call='git -C sub reset --hard'; npx",`${R}sh -c 'cd ${wt}/src; npx'`,`${R}npm --prefix ${work} exec`])
+ for(const c of [`${R}npx`,`${R}cd ${S}; npm exec`,`${R}env -C ${S} npx`,`(cd ${W}; ls); ${R}npx`,
+  "export npm_config_call='git -C sub reset --hard'; npx",`${R}sh -c ${sq(`cd ${S}; npx`)}`,`${R}npm --prefix ${W} exec`])
   assert.equal(decide(c,wt),null,c);
  // the same kind without a call: the directory of env -C and of the code that a command runs
- for(const c of [`env -C ${work} git reset --hard`,`env --chdir ${work} git reset --hard`,`env --chdir=${work} git reset --hard`,
-  `cd ${work}; sh -c 'git reset --hard'`,`cd ${work}; bash -c "git reset --hard"`,`env -C ${work} sh -c 'git reset --hard'`,
-  `cd ${work}; git -C ../victim reset --hard`])
+ for(const c of [`env -C ${W} git reset --hard`,`env --chdir ${W} git reset --hard`,`env --chdir=${W} git reset --hard`,
+  `cd ${W}; sh -c 'git reset --hard'`,`cd ${W}; bash -c "git reset --hard"`,`env -C ${W} sh -c 'git reset --hard'`,
+  `cd ${W}; git -C ../victim reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
- for(const c of [`env -C ${wt}/src git reset --hard`,`sh -c 'git reset --hard'`,`(cd ${work}; ls); sh -c 'git reset --hard'`,
-  `env -C ${work} echo $(git reset --hard)`])
+ for(const c of [`env -C ${S} git reset --hard`,`sh -c 'git reset --hard'`,`(cd ${W}; ls); sh -c 'git reset --hard'`,
+  `env -C ${W} echo $(git reset --hard)`])
   assert.equal(decide(c,wt),null,c);
  // a workspace moves the code that npm exec runs, however it is given (call option, assignment, kept call); without one,
  // all of them run in the session's checkout
@@ -671,6 +674,39 @@ test('#2186 (B, CodeRabbit): a kept npm call is read in the directory where npm 
  for(const c of ws)assert.equal(decide(c,wt)?.decision,'ask',c);
  for(const c of [`npm exec -c 'git reset --hard'`,`npm_config_call='git reset --hard' npm exec`,`${R}npm exec`,`npx -c 'git reset --hard'`,`pnpm exec -c 'git reset --hard'`])
   assert.equal(decide(c,wt),null,c);
+});
+
+test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments and chdirs are read in linear time, with the same decisions',t=>{
+ const {wt,other,src}=checkouts(t);
+ // the same directories as before: a relative chdir below a path that is not there, and back up with ..
+ assert.equal(decide(`env -C ${sq(src)} -C a -C b/c -C ../.. -C .. -C src git reset --hard`,wt),null);
+ assert.equal(decide(`env -C ${sq(other)} -C x -C y -C ../.. git reset --hard`,wt)?.decision,'ask');
+ assert.equal(decide(`git -C ${sq(src)} -C a -C b -C ../.. reset --hard`,wt),null);
+ assert.equal(decide(`git -C ${sq(other)} -C a -C .. reset --hard`,wt)?.decision,'ask');
+ // a step with .. is not joined as it is: from below a path that is not there, through a link from another checkout
+ // back into this one (.. goes up from the link's target)
+ fs.symlinkSync(src,path.join(other,'lnk'));
+ for(const c of [`env -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. git reset --hard`,`git -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. reset --hard`])
+  assert.equal(decide(c,wt),null,c);
+ const chain=(n,f=i=>`d${i}`)=>Array.from({length:n},(_,i)=>`-C ${f(i)}`).join(' ');
+ // work counts: a chdir below a path that is not there is not looked up again (each looked up every step before it), and
+ // git's .git is looked for from the part that is there (not from each part below it); also for steps with ., .. and /
+ for(const f of [undefined,i=>`./d${i}`,i=>`d${i}/`,i=>`x/d${i} -C ..`,i=>`../d${i}/e`]){
+  let lookups=0;const {realpathSync,lstatSync}=fs;
+  fs.realpathSync=(...a)=>{lookups++;return realpathSync(...a);};
+  fs.lstatSync=(...a)=>{lookups++;return lstatSync(...a);};
+  try{
+   // below another checkout: asked
+   assert.equal(decide(`env -C ${sq(other)}/a ${chain(3000,f)} git reset --hard`,wt)?.decision,'ask');
+   assert.equal(decide(`git -C ${sq(other)}/a ${chain(3000,f)} reset --hard`,wt)?.decision,'ask');
+  }finally{Object.assign(fs,{realpathSync,lstatSync});}
+  assert.ok(lookups<300,`${f}: ${lookups} lookups`);
+ }
+ // a loose bound on the time for about 60000 (each assignment and each chdir copied the list before it)
+ const n=60000,dirs=chain(n),started=Date.now();
+ assert.equal(decide(Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='terraform apply' npx`,wt)?.decision,'ask');
+ assert.equal(decide(`export npm_config_call='git reset --hard'; env -C ${sq(other)} ${dirs} npx x`,wt)?.decision,'ask');
+ assert.ok(Date.now()-started<20000,`${Date.now()-started} ms`);
 });
 
 test('#2186 (B, review): an npm or npx that is not read as a command still runs a kept call (where, not known)',()=>{
@@ -691,7 +727,7 @@ test('#2186 (B, review): a here-document that a shell reads as code is read in i
  for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
  const R="export npm_config_call='git reset --hard'; ";
  assert.equal(decide(`${R}sh <<EOF\nnpx\nEOF`,wt),null);
- assert.equal(decide(`${R}sh <<EOF\ncd ${work}; npx\nEOF`,wt)?.decision,'ask');
+ assert.equal(decide(`${R}sh <<EOF\ncd ${sq(work)}; npx\nEOF`,wt)?.decision,'ask');
  assert.equal(decide(`${R}cat <<EOF | sh\nnpx\nEOF`,wt)?.decision,'ask');
 });
 
@@ -718,7 +754,7 @@ function checkouts(t){
 const familyRuns=(families,check)=>{let n=0;for(const [forms,cases] of families)for(const f of forms)for(const [cmd,values] of cases)for(const [x,want] of values){check(f.replaceAll('X',x),cmd,want);n++;}return n;};
 test('#2186 (review M1, property): other spellings of a wrapper option (combined, abbreviated, long, glued) give the same decision',t=>{
  const {wt,other,src}=checkouts(t);
- const reset=['git reset --hard',[[other,'ask'],[src,null]]],status=['git status',[[other,null],[src,null]]];
+ const reset=['git reset --hard',[[sq(other),'ask'],[sq(src),null]]],status=['git status',[[sq(other),null],[sq(src),null]]];
  const users=[['terraform apply',[['deploy','ask']]],['kubectl delete ns prod',[['deploy','ask']]],['ls',[['deploy',null]]],['kubectl get pods',[['deploy',null]]]];
  const families=[
   [['env -C X','env -i -C X','env -iC X','env -CX','env -iCX','env --chdir X','env --chdir=X','env --chd X','env --chd=X','env -i --chdir X','env -u V -C X','env -iuV -C X'],[reset,status]],
@@ -734,7 +770,7 @@ test('#2186 (review M1, property): other spellings of a wrapper option (combined
  assert.equal(n,4*(12*4+9*4+11*4+7*4+8*4));
  // sudo -i and --login run the command in the user's home (not known); without one the session's checkout passes
  for(const c of ['sudo -i git reset --hard','sudo --login git reset --hard','sudo -iu root git reset --hard'])assert.equal(decide(c,wt)?.decision,'ask',c);
- for(const c of ['sudo git reset --hard','sudo -u root git reset --hard','sudo -iu deploy ls','env FOO=1 npm test',`env -iC ${src} git status`])assert.equal(decide(c,wt),null,c);
+ for(const c of ['sudo git reset --hard','sudo -u root git reset --hard','sudo -iu deploy ls','env FOO=1 npm test',`env -iC ${sq(src)} git status`])assert.equal(decide(c,wt),null,c);
  // a builtin stops at an option it does not have (nothing runs), so only its own options are read
  for(const c of ['exec -a name terraform apply','command -p terraform apply','nohup terraform apply'])assert.equal(decide(c)?.decision,'ask',c);
 });
@@ -745,7 +781,7 @@ test('#2186 (review M2, property): an npx after other runners and wrappers runs 
  const K=v=>`export npm_config_call='${v}'; `;
  let n=0;
  for(const ch of chains){
-  for(const [c,want] of [[`${K('terraform apply')}${ch}npx`,'ask'],[`npm_config_call='terraform apply' ${ch}npx`,'ask'],[`${K('git reset --hard')}cd ${other}; ${ch}npx`,'ask'],
+  for(const [c,want] of [[`${K('terraform apply')}${ch}npx`,'ask'],[`npm_config_call='terraform apply' ${ch}npx`,'ask'],[`${K('git reset --hard')}cd ${sq(other)}; ${ch}npx`,'ask'],
    [`${K('echo ok')}${ch}npx`,null],[`${ch}npx vitest`,null],[`${ch}npx terraform apply`,'ask'],[`${ch}npx -c 'terraform apply'`,'ask']]){
    assert.equal(decide(c,wt)?.decision??null,want,c);n++;
   }
@@ -757,28 +793,31 @@ test('#2186 (review M2, property): an npx after other runners and wrappers runs 
 
 test('#2186 (review M3, property): other spellings of a cd give the same decision; a move that is not tracked asks',t=>{
  const {wt,other,src}=checkouts(t);
- const forms=['cd X','cd -- X','cd -P X','builtin cd X','pushd X','eval cd X',"eval 'cd X'",'eval "cd X"',`eval 'eval "cd X"'`,"eval 'true; cd X'"];
+ // X: the path, quoted for the shell that reads it last (eval joins its words and reads them again)
+ const forms=[x=>`cd ${sq(x)}`,x=>`cd -- ${sq(x)}`,x=>`cd -P ${sq(x)}`,x=>`builtin cd ${sq(x)}`,x=>`pushd ${sq(x)}`,x=>`eval cd ${sq(sq(x))}`,
+  x=>`eval ${sq(`cd ${sq(x)}`)}`,x=>`eval "cd ${sq(x)}"`,x=>`eval ${sq(`eval "cd ${sq(x)}"`)}`,x=>`eval ${sq(`true; cd ${sq(x)}`)}`];
  const K="export npm_config_call='git reset --hard'; ";
  let n=0;
  for(const f of forms)for(const [x,want] of [[other,'ask'],[src,null]])for(const tail of ['git reset --hard','git -C . reset --hard',`${K}npx`]){
-  const c=`${f.replaceAll('X',x)}; ${tail}`;
+  const c=`${f(x)}; ${tail}`;
   assert.equal(decide(c,wt)?.decision??null,want,c);n++;
  }
  assert.equal(n,10*2*3);
  // re-check N1: a move in a compound command is not followed (the table below); command cd runs a cd program in zsh
- for(const c of [`{ cd ${src}; }; git reset --hard`,`command cd ${src}; git reset --hard`])assert.equal(decide(c,wt)?.decision,'ask',c);
+ const [O,W,S]=[other,wt,src].map(sq);
+ for(const c of [`{ cd ${S}; }; git reset --hard`,`command cd ${S}; git reset --hard`])assert.equal(decide(c,wt)?.decision,'ask',c);
  // moves that are not tracked: the directory is not known
- for(const c of [`pushd ${other}; pushd ${wt}; pushd +1; git reset --hard`,`pushd ${other}; pushd ${wt}; pushd -1; git reset --hard`,`cd ${other}; pushd -n ${wt}; git reset --hard`,
+ for(const c of [`pushd ${O}; pushd ${W}; pushd +1; git reset --hard`,`pushd ${O}; pushd ${W}; pushd -1; git reset --hard`,`cd ${O}; pushd -n ${W}; git reset --hard`,
   'eval "$C"; git reset --hard','eval $(cat f); git reset --hard','source ./env.sh; git reset --hard','. ./env.sh; git reset --hard','for i in 1 2; do cd ..; done; git reset --hard',
-  `sudo -D ${other} git reset --hard`,`sudo --chdir=${other} git reset --hard`,`${K}eval cd ${other}; npx`,`${K}eval "$C"; npx`,
+  `sudo -D ${O} git reset --hard`,`sudo --chdir=${O} git reset --hard`,`${K}eval cd ${sq(O)}; npx`,`${K}eval "$C"; npx`,
   // a move in a pipeline or in the background (a subshell; the last of a pipeline runs in the shell in zsh)
-  `cat | cd ${other}; git reset --hard`,`cd ${other}; cd ${wt} | cat; git reset --hard`,`cd ${other} | cat; git reset --hard`,
-  `eval cd ${other} | git reset --hard`,`cd ${other} & git reset --hard`,`cd ${other}; (cd ${wt}; ls) | git reset --hard`])
+  `cat | cd ${O}; git reset --hard`,`cd ${O}; cd ${W} | cat; git reset --hard`,`cd ${O} | cat; git reset --hard`,
+  `eval cd ${sq(O)} | git reset --hard`,`cd ${O} & git reset --hard`,`cd ${O}; (cd ${W}; ls) | git reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // a move in parentheses or in code run by another shell does not move this one; eval code that does not cd keeps it;
  // a pipeline without a move keeps it
- for(const c of [`(eval cd ${other}); git reset --hard`,`sh -c 'cd ${other}'; git reset --hard`,"eval 'echo ok'; git reset --hard",`eval cd ${src}; ${K}npx`,
-  `cd ${src} && git reset --hard | tee log`,`ls | cat; git reset --hard`])
+ for(const c of [`(eval cd ${sq(O)}); git reset --hard`,`sh -c ${sq(`cd ${O}`)}; git reset --hard`,"eval 'echo ok'; git reset --hard",`eval cd ${sq(S)}; ${K}npx`,
+  `cd ${S} && git reset --hard | tee log`,`ls | cat; git reset --hard`])
   assert.equal(decide(c,wt),null,c);
 });
 
@@ -791,8 +830,8 @@ test('#2186 (review M3, property): other spellings of a cd give the same decisio
 // passes runs in the session's checkout (checked with bash and zsh outside the tests, the expected values only).
 function moveTable(t){
  const {wt,other,src}=checkouts(t);
- const script=d=>{const f=path.join(wt,'..',`to-${path.basename(d)}.sh`);fs.writeFileSync(f,`cd ${d}\n`);return f;};
- const words={cd:d=>['',`cd ${d}`],pushd:d=>['',`pushd ${d}`],popd:(d,s)=>[`pushd ${d}; pushd ${s}; `,'popd'],evalCd:d=>['',`eval cd ${d}`],source:d=>['',`source ${script(d)}`]};
+ const script=d=>{const f=path.join(wt,'..',`to-${path.basename(d)}.sh`);fs.writeFileSync(f,`cd ${sq(d)}\n`);return f;};
+ const words={cd:d=>['',`cd ${sq(d)}`],pushd:d=>['',`pushd ${sq(d)}`],popd:(d,s)=>[`pushd ${sq(d)}; pushd ${sq(s)}; `,'popd'],evalCd:d=>['',`eval cd ${sq(sq(d))}`],source:d=>['',`source ${sq(script(d))}`]};
  const contexts={top:w=>w,brace:w=>`{ ${w}; }`,if:w=>`if true; then ${w}; fi`,for:w=>`for i in 1; do ${w}; done`,while:w=>`while true; do ${w}; break; done`,
   case:w=>`case x in x) ${w};; esac`,paren:w=>`( ${w} )`,func:w=>`f() { ${w}; }; f`,orRight:w=>`false || ${w}`,andRight:w=>`true && ${w}`,
   ifFalse:w=>`if false; then ${w}; fi`,forNone:w=>`for i in; do ${w}; done`,whileFalse:w=>`while false; do ${w}; done`,andSkip:w=>`false && ${w}`,
@@ -807,7 +846,7 @@ function moveTable(t){
    const known=cn==='top'&&an==='seq'&&['cd','pushd','evalCd'].includes(wn);
    // pass: a known move into the session's checkout, or parentheses that come back to the session's checkout
    const want=known&&dn==='toSession'||cn==='paren'&&dn==='toOther'?null:'ask';
-   rows.push({c:`${k}cd ${start}; ${pre}${a(c(move),tail)}`,want,key:[wn,cn,an,dn,tn].join(' ')});
+   rows.push({c:`${k}cd ${sq(start)}; ${pre}${a(c(move),tail)}`,want,key:[wn,cn,an,dn,tn].join(' ')});
   }
  return {rows,wt};
 }
@@ -823,29 +862,30 @@ test('#2186 (re-check N1): forms around the known moves (reviewed counterexample
  const K="export npm_config_call='git reset --hard'; ";
  const link=path.join(wt,'..','link');fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),link);
  // ask: the review's counterexamples, a move that does not run or fails, a move by a command that is not the shell's cd
- for(const c of [`cd ${other}; { cd ${wt}; make; } 2>&1 | tee log; git reset --hard`,`cd ${other}; if cd ${wt}; then :; fi | cat; git reset --hard`,
-  `cd ${other}; for i in 1; do cd ${wt}; done | cat; git reset --hard`,`cd ${other}; { cd ${wt}; } & git reset --hard`,
-  `${K}cd ${other}; { cd ${wt}; } | cat; npx`,`eval -- 'cd ${other}'; git reset --hard`,`eval -x 'cd ${other}'; git reset --hard`,
-  `cd ${other}; env cd ${src}; git reset --hard`,`cd ${other}; nohup cd ${src}; git reset --hard`,`cd ${other}; ! cd ${src}; git reset --hard`,
-  `cd ${other}; cd ${src}/missing; git reset --hard`,`cd ${other}; cd ${src} extra; git reset --hard`,`cd ${other}; cd ${src}/s*; git reset --hard`,
-  `cd ${src}; ( cd ${other}; case x in a) :;; esac; git reset --hard )`,`cd ${other}; false && cd ${src}; git reset --hard`,
-  `cd ${other}; true || cd ${src}; git reset --hard`,`true && cd ${src} || cd ${other}; git reset --hard`,`cd ${src} && ls & git reset --hard`,
-  `f() { cd ${other}; }; cd ${src}; f; git reset --hard`,`function f { cd ${other}; }; cd ${src}; f; git reset --hard`,
-  `eval 'f() { cd ${other}; }'; cd ${src}; f; git reset --hard`,`c=cd; cd ${src}; $c ${other}; git reset --hard`,
-  `trap 'cd ${other}' DEBUG; cd ${src}; git reset --hard`,`cd ${src}; FOO=1 cd ${other}; git reset --hard`,
-  `cd ${link}; git reset --hard`,`git -C ${link} reset --hard`,`cd ${src}; cd -; git reset --hard`,`cd ${src}; fi; git reset --hard`,
+ const [O,W,S,L]=[other,wt,src,link].map(sq);
+ for(const c of [`cd ${O}; { cd ${W}; make; } 2>&1 | tee log; git reset --hard`,`cd ${O}; if cd ${W}; then :; fi | cat; git reset --hard`,
+  `cd ${O}; for i in 1; do cd ${W}; done | cat; git reset --hard`,`cd ${O}; { cd ${W}; } & git reset --hard`,
+  `${K}cd ${O}; { cd ${W}; } | cat; npx`,`eval -- ${sq(`cd ${O}`)}; git reset --hard`,`eval -x ${sq(`cd ${O}`)}; git reset --hard`,
+  `cd ${O}; env cd ${S}; git reset --hard`,`cd ${O}; nohup cd ${S}; git reset --hard`,`cd ${O}; ! cd ${S}; git reset --hard`,
+  `cd ${O}; cd ${S}/missing; git reset --hard`,`cd ${O}; cd ${S} extra; git reset --hard`,`cd ${O}; cd ${S}/s*; git reset --hard`,
+  `cd ${S}; ( cd ${O}; case x in a) :;; esac; git reset --hard )`,`cd ${O}; false && cd ${S}; git reset --hard`,
+  `cd ${O}; true || cd ${S}; git reset --hard`,`true && cd ${S} || cd ${O}; git reset --hard`,`cd ${S} && ls & git reset --hard`,
+  `f() { cd ${O}; }; cd ${S}; f; git reset --hard`,`function f { cd ${O}; }; cd ${S}; f; git reset --hard`,
+  `eval ${sq(`f() { cd ${O}; }`)}; cd ${S}; f; git reset --hard`,`c=cd; cd ${S}; $c ${O}; git reset --hard`,
+  `trap ${sq(`cd ${O}`)} DEBUG; cd ${S}; git reset --hard`,`cd ${S}; FOO=1 cd ${O}; git reset --hard`,
+  `cd ${L}; git reset --hard`,`git -C ${L} reset --hard`,`cd ${S}; cd -; git reset --hard`,`cd ${S}; fi; git reset --hard`,
   // a physical move after a symbolic link (cd -P, a program's chdir), zsh's chdir, code not read that may define a function
-  `cd -P ${link}; cd ..; git reset --hard`,`cd ${link}; git -C .. reset --hard`,`cd ${link}; env -C .. git reset --hard`,`chdir ${other}; git reset --hard`,
-  `source ./lib.sh; cd ${src}; f; git reset --hard`,`. ./lib.sh; cd ${src}; f; git reset --hard`,`eval "$X"; cd ${src}; f; git reset --hard`,
-  `$c ./lib.sh; cd ${src}; f; git reset --hard`])
+  `cd -P ${L}; cd ..; git reset --hard`,`cd ${L}; git -C .. reset --hard`,`cd ${L}; env -C .. git reset --hard`,`chdir ${O}; git reset --hard`,
+  `source ./lib.sh; cd ${S}; f; git reset --hard`,`. ./lib.sh; cd ${S}; f; git reset --hard`,`eval "$X"; cd ${S}; f; git reset --hard`,
+  `$c ./lib.sh; cd ${S}; f; git reset --hard`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // pass: a known move into the session's checkout, and compounds, pipelines and the background without a move
- for(const c of [`cd ${src}; git reset --hard`,`cd ${src} && git reset --hard`,`cd ${src}; { make; } | cat; git reset --hard`,`eval cd ${src}; git reset --hard`,
-  `cd ${src}; if true; then make; fi; git reset --hard`,`cd ${src}; for i in 1 2; do make; done | cat; git reset --hard`,`cd ${src}; make | tee log & git reset --hard`,
-  `cd ${other} && make; cd ${src}; git reset --hard`,`cd ${src} || exit 1; git reset --hard`,`git fetch && cd ${src} && git reset --hard`,
-  `builtin cd ${src}; git reset --hard`,`cd -P ${src}; git reset --hard`,`cd ${other}; (cd ${src}); cd ${src}; git reset --hard`,
-  `{ cd ${other}; }; cd ${src}; git reset --hard`,`cd ${src}; ${K}npx`,`cd ${other}; cd ..; cd ${src}; git reset --hard`,
-  'f() { make; }; f; git reset --hard',`cd ${src} # go to src\ngit reset --hard`,`cd ${link}; cd ..; cd wt/src; git reset --hard`])
+ for(const c of [`cd ${S}; git reset --hard`,`cd ${S} && git reset --hard`,`cd ${S}; { make; } | cat; git reset --hard`,`eval cd ${sq(S)}; git reset --hard`,
+  `cd ${S}; if true; then make; fi; git reset --hard`,`cd ${S}; for i in 1 2; do make; done | cat; git reset --hard`,`cd ${S}; make | tee log & git reset --hard`,
+  `cd ${O} && make; cd ${S}; git reset --hard`,`cd ${S} || exit 1; git reset --hard`,`git fetch && cd ${S} && git reset --hard`,
+  `builtin cd ${S}; git reset --hard`,`cd -P ${S}; git reset --hard`,`cd ${O}; (cd ${S}); cd ${S}; git reset --hard`,
+  `{ cd ${O}; }; cd ${S}; git reset --hard`,`cd ${S}; ${K}npx`,`cd ${O}; cd ..; cd ${S}; git reset --hard`,
+  'f() { make; }; f; git reset --hard',`cd ${S} # go to src\ngit reset --hard`,`cd ${L}; cd ..; cd wt/src; git reset --hard`])
   assert.equal(decide(c,wt),null,c);
 });
 
@@ -878,8 +918,9 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
  const {wt,other,src}=checkouts(t);
  const K="export npm_config_call='git reset --hard'; ";
  const link=path.join(wt,'..','link');fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),link);
- const env=path.join(wt,'..','env.sh');fs.writeFileSync(env,`cd ${other}\n`);
- const O=other,S=src,L=link,R='git reset --hard';
+ const envFile=path.join(wt,'..','env.sh');fs.writeFileSync(envFile,`cd ${sq(other)}\n`);
+ // #2295: the paths in double quotes, which also keep them one word inside the single-quoted code below
+ const dq=s=>`"${s}"`,[O,S,L,env,WT]=[other,src,link,envFile,wt].map(dq),R='git reset --hard';
  const ask=[
   // H1: an operator then a line break (bash runs the reset in other)
   `cd ${O}; false &&\n cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`,`cd ${O}; cd ${S} && make &\n${R}`,`cd ${O}; true ||\n cd ${S}; ${R}`,
@@ -896,8 +937,8 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
   `cd ${O}; cd ${S} < missing-file; ${R}`,`cd ${O}; cd ${S} > /nonexistent/f; ${R}`,`cd ${O}; cd ${S} 2>log/x; ${R}`,`cd ${O}; pushd ${S} >/nonexistent/f; ${R}`,
   `cd ${O}; eval cd ${S} < missing-file; ${R}`,`cd ${O}; cd ${S} <<< x; ${R}`,`cd ${O}; cd ${S} > "$F"; ${R}`,
   // code that a shell reads before its -c code (BASH_ENV; zsh: $ZDOTDIR/.zshenv) may move it
-  `BASH_ENV=${env} bash -c '${R}'`,`export BASH_ENV=${env}; cd ${S}; bash -c '${R}'`,`ZDOTDIR=${wt}/.. zsh -c '${R}'`,`${K}export BASH_ENV=${env}; bash -c npx`,
-  `HOME=${wt}/.. zsh -c '${R}'`,`HOME=${wt}/.. bash -l -c '${R}'`,`bash --rcfile ${env} -i -c '${R}'`,`ENV=${env} sh -i -c '${R}'`,
+  `BASH_ENV=${env} bash -c '${R}'`,`export BASH_ENV=${env}; cd ${S}; bash -c '${R}'`,`ZDOTDIR=${WT}/.. zsh -c '${R}'`,`${K}export BASH_ENV=${env}; bash -c npx`,
+  `HOME=${WT}/.. zsh -c '${R}'`,`HOME=${WT}/.. bash -l -c '${R}'`,`bash --rcfile ${env} -i -c '${R}'`,`ENV=${env} sh -i -c '${R}'`,
   // a shell started with a setting that changes its cd (an option, SHELLOPTS): no directory in its code is known
   `bash -P -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -o physical -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`zsh -w -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,
   `zsh -o chaselinks -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`env SHELLOPTS=physical bash -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -O cdable_vars -c 'cd ${S}; ${R}'`,

@@ -21,8 +21,8 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt} from './bash-writes.mjs';
-import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff} from './external-change-guard.mjs';
+import {lex,ascCommandAt,QUOTED} from './bash-writes.mjs';
+import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,8 +36,15 @@ export const MERGE_SECTIONS=[
  {id:'merge-precheck',heading:'許可されたmergeの直前',file:GRANT},
  {id:'merge-run',heading:'許可されたmergeの実行',file:GRANT},
 ];
-// A Bash command without both words cannot hold `gh pr merge` (checked before lexing).
-const HINT=/\bgh\b[\s\S]*\bmerge\b/;
+// #2295: whether a text holds a word of first and, after its first one, a word of then (as /first[\s\S]*then/ finds, in time
+// linear in the text: that form tries every start of first and took 17 s on 120 KB of `gh `). then needs the g flag.
+const after=(first,then)=>s=>{const m=first.exec(s);if(!m)return false;then.lastIndex=m.index+m[0].length;return then.test(s);};
+// A Bash command without both words cannot hold `gh pr merge` (checked before lexing). #2295: the lexed words decide; a
+// quote or a backslash may join one (g'h', me\rge, "gh", $'gh', a line continuation), so such a text is lexed (mayHold, the
+// same test as src/external-change-guard.mjs).
+const GH_MERGE=after(/\bgh\b/,/\bmerge\b/g);
+const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)};
+const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands.
@@ -114,6 +121,11 @@ export function mergeCalls(command,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return [];
  const merges=[];
  let live=false;
+ // #2295: a command whose readings are cut is refused where the Bash command may merge: its text holds both words as
+ // written (as before #2295), or holds finds both in its lexed words, here-documents and the code nested in them (b: the
+ // bound of that lexing, a few times the command; past it holds is true). Decided once, at the first cut.
+ let cutMerges;
+ const mayMerge=()=>{if(cutMerges===undefined){const b={left:1,text:4*command.length+1e5};cutMerges=GH_MERGE(command)||holds(GH,command,b)&&holds(MERGE,command,b);}return cutMerges;};
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
@@ -121,7 +133,7 @@ export function mergeCalls(command,depth=0){
    // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
    // the next word or not); too many readings are refused as code not read.
    const rds=commandReadings(words[0]==='do'?words.slice(1):words);
-   if(rds.cut)merges.push({cut:true});
+   if(rds.cut&&mayMerge())merges.push({cut:true});
    // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
    const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
    for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
@@ -187,7 +199,8 @@ export const SUBMIT_SECTIONS=[
 export const REVIEW_LAUNCH_SECTIONS=[
  {id:'review-model',heading:'一括実行',lead:'独立レビューのモデルは',file:'skills/asc/references/host-session.md',once:true},
 ];
-const SUBMIT_HINT=/\bgh\b[\s\S]*\b(?:create|new)\b/,LAUNCH_HINT=/\bhost-session\b/;
+// #2295: the same words in the same order as /\bgh\b[\s\S]*\b(?:create|new)\b/, in linear time (after).
+const SUBMIT_HINT={test:after(/\bgh\b/,/\b(?:create|new)\b/g)},LAUNCH_HINT=/\bhost-session\b/;
 const HELP=v=>v==='-h'||v==='--help';
 // gh pr create options that take the next word.
 const CREATE_VALUE=/^(?:-B|--base|-H|--head|-T|--template|-a|--assignee|-l|--label|-m|--milestone|-p|--project|-r|--reviewer|-t|--title|--recover)$/;
@@ -307,9 +320,11 @@ function ciCall(cw){
  const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
  return pos[0]==='pr'&&(pos[1]==='checks'||pos[1]==='view'&&cw.some(a=>/statusCheckRollup/.test(a)))||pos[0]==='run'&&['watch','view','list','ls','rerun'].includes(pos[1]);
 }
+const GH_CI=after(/\bgh\b/,/\b(?:checks|run|statusCheckRollup)\b/g);
 export const STEP_SECTIONS=[
  {id:'step-verify',heading:'実装と検証の実行',lead:'任意の `worktree-verify',file:IMPLEMENTATION,once:true,call:ascCall('worktree-verify'),hint:/\bworktree-verify\b/,moment:'`worktree-verify`'},
- {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:/\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/,moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
+ // #2295: /\bgh\b[\s\S]*\b(?:checks|run|statusCheckRollup)\b|\bmerge-check\b/ in linear time (after)
+ {id:'step-ci',heading:'テストを足すとき',lead:'CIの遅さや費用が',file:IMPLEMENTATION,once:true,call:ciCall,hint:{test:s=>/\bmerge-check\b/.test(s)||GH_CI(s)},moment:'CIの確認（`gh pr checks`・`gh run`・`merge-check`等）'},
 ];
 /** The step blocks for a Bash command holding their command, or ''. A block already given in this session (options.once)
  * is not given again; checked only after the cheap text hint. */
@@ -336,7 +351,8 @@ function ghPrCall(cw){
  const pos=[];for(let i=1;i<cw.length;i++){if(VALUE_OPTION.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
  return pos[0]==='pr'&&pos.length>1;
 }
-const GH_PR_HINT=/\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/;
+// #2295: /\bgh\b[\s\S]*\bpr\b|\bmerge-check\b/ in linear time (after)
+const GH_PR=after(/\bgh\b/,/\bpr\b/g),GH_PR_HINT={test:s=>/\bmerge-check\b/.test(s)||GH_PR(s)};
 // Any redirection (>, >>, 2>, &>, >&, 2>&1...), a pipe of stderr (|&) or a command substitution anywhere in the command.
 const STDERR_MAYBE_LOST=/>|\|&|\$\(|`/;
 // A merge-check that may not run (review r4 M1): after && or || or ;, in a list or a compound command

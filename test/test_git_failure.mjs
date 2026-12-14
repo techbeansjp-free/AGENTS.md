@@ -119,14 +119,23 @@ test('local Git children take the null device from one place (#1711)',async()=>{
  // reads the text of an agent's Bash command, where /dev/null is a file the shell names (#2246), not a Git path: only
  // its comments, advice text and the one comparison of shell words are let through, so a Git call there is still caught.
  // external-change-guard reads a Bash command the same way: only its one test of a redirection's target (#2186 rev2186f).
+ // #2295 (CodeRabbit, carried from #2186): that comparison alone is taken out of its line, once, and the rest of the line
+ // is still checked (another /dev/null or 'NUL' added there is caught).
  const allowed=new Set(['source-limits.mjs','host-masked-paths.mjs']);
- const shellText=(name,line)=>name==='wait-loop.mjs'&&(/^\s*(?:\/\/|\*)/.test(line)||/\.includes\('\/dev\/null'\)\|\|c\.redirs\.some\(r=>r\.op==='<'&&r\.target==='\/dev\/null'\)/.test(line)||/^const FIX=|`\/dev\/null`を読む/.test(line))||
-  name==='external-change-guard.mjs'&&/^const SURE_REDIR=\(r,closed\)=>r\.target&&!r\.target\.expand&&\(r\.target\.v==='\/dev\/null'&&/.test(line);
- const src=new URL('../src/',import.meta.url),spelled=[];
+ const shellText=(name,line)=>name==='wait-loop.mjs'&&(/^\s*(?:\/\/|\*)/.test(line)||/\.includes\('\/dev\/null'\)\|\|c\.redirs\.some\(r=>r\.op==='<'&&r\.target==='\/dev\/null'\)/.test(line)||/^const FIX=|`\/dev\/null`を読む/.test(line));
+ const ALLOWED_COMPARISON={'external-change-guard.mjs':"r.target.v==='/dev/null'"};
+ const src=new URL('../src/',import.meta.url),spelled=[],taken=new Set();
+ const checked=(name,line)=>{
+  const allowedText=ALLOWED_COMPARISON[name];
+  if(allowedText===undefined||taken.has(name)||!line.includes(allowedText))return line;
+  taken.add(name);return line.replace(allowedText,'');
+ };
  for(const name of fs.readdirSync(src).filter(n=>n.endsWith('.mjs')&&!allowed.has(n)))
   // A POSIX shell redirect in a Claude Code hook command (`2>/dev/null`) is not a Git path.
-  for(const [i,line] of fs.readFileSync(new URL(name,src),'utf8').split('\n').entries())if(!shellText(name,line)&&/\/dev\/null|['"`]NUL['"`]|=NUL\b/.test(line.replaceAll('2>/dev/null','')))spelled.push(`${name}:${i+1}`);
+  for(const [i,line] of fs.readFileSync(new URL(name,src),'utf8').split('\n').entries())if(!shellText(name,line)&&/\/dev\/null|['"`]NUL['"`]|=NUL\b/.test(checked(name,line).replaceAll('2>/dev/null','')))spelled.push(`${name}:${i+1}`);
  assert.deepEqual(spelled,[]);
+ // the comparison is found where it is allowed (else the check above would let a renamed one through unnoticed)
+ assert.deepEqual([...taken],Object.keys(ALLOWED_COMPARISON));
 });
 
 test('a Git path keeps trailing spaces and loses only its line ending (#1731)',()=>{

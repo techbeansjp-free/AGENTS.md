@@ -1,0 +1,145 @@
+/**
+ * #2295: the delete guard (src/delete-guard.mjs) and the merge guard (src/merge-guard.mjs) decide from the lexed words, so
+ * a command word split by quotes or backslashes (r'm', r\m, "rm", $'rm', a line continuation, a path, a wrapper named by
+ * its path) gets the decision of the plain spelling; words that are only data (an echo or grep string, a here-document, a
+ * comment, a file name) still pass. bash and zsh run each spelling as the same command (checked with a harmless command;
+ * recorded in the PR). The text tests before lexing are linear in the length of the command.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {deleteDecision} from '../src/delete-guard.mjs';
+import {mergeDecision,submitGuidance,grantGuidance,stepGuidance} from '../src/merge-guard.mjs';
+import {preToolUse} from '../src/edit-context.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const REPO='/r/repo',H='0123456789abcdef0123456789abcdef01234567';
+const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
+const call=command=>({cwd:REPO,tool_name:'Bash',tool_input:{command}});
+const del=c=>deleteDecision(call(c),options)?.decision??'pass';
+const merge=c=>mergeDecision(call(c),{env:{}})?.decision??'pass';
+const GUARDS={delete:del,merge};
+
+// The spellings of one command word w that bash and zsh run as w (the top level of a Bash command).
+const SPELLINGS={
+ plain:w=>w,
+ single:w=>`${w[0]}'${w.slice(1)}'`,
+ backslash:w=>`${w[0]}\\${w.slice(1)}`,
+ double:w=>`"${w}"`,
+ partDouble:w=>`${w[0]}"${w.slice(1)}"`,
+ dollarSingle:w=>`$'${w}'`,
+ emptyQuotes:w=>`${w}''`,
+ continuation:w=>`${w[0]}\\\n${w.slice(1)}`,
+};
+// [guard, template of the spelled word s, the decision of the plain spelling]
+const TEMPLATES=[
+ ['delete',s=>`${s('rm')} -rf ~`,'deny'],
+ ['delete',s=>`${s('rm')} -rf /etc/x`,'ask'],
+ ['delete',s=>`${s('rm')} -rf ${REPO}/build`,'pass'],
+ ['delete',s=>`${s('rm')} -f ~/x`,'pass'],
+ ['delete',s=>`/bin/${s('rm')} -rf ~`,'deny'],
+ ['delete',s=>`sudo ${s('rm')} -rf ~`,'deny'],
+ ['delete',s=>`${s('find')} ~ -delete`,'deny'],
+ ['delete',s=>`${s('find')} . -name x -print`,'pass'],
+ ['delete',s=>`find . -exec ${s('rm')} -rf {} +`,'deny'],
+ ['delete',s=>`ls | ${s('xargs')} rm -rf`,'deny'],
+ ['delete',s=>`ls | xargs ${s('rm')} -rf`,'deny'],
+ ['delete',s=>`ls | ${s('xargs')} echo`,'pass'],
+ ['delete',s=>`cd /tmp/w && ${s('rm')} -rf x; ${s('echo')} done`,'pass'],
+ ['merge',s=>`${s('gh')} pr merge 1`,'deny'],
+ ['merge',s=>`gh pr ${s('merge')} 1`,'deny'],
+ ['merge',s=>`${s('gh')} pr ${s('merge')} 1 --merge`,'deny'],
+ ['merge',s=>`/usr/bin/${s('gh')} pr merge 1`,'deny'],
+ ['merge',s=>`${s('gh')} pr merge 1 --admin --match-head-commit ${H}`,'ask'],
+ ['merge',s=>`${s('gh')} pr merge 1 --match-head-commit ${H}`,'pass'],
+ ['merge',s=>`${s('gh')} pr view 1`,'pass'],
+ ['merge',s=>`gh pr ${s('view')} 1 --json mergeable`,'pass'],
+ ['merge',s=>`env -C /w ${s('gh')} pr merge 1`,'deny'],
+];
+
+test('#2295 (property): each spelling of the command word gets the decision of the plain spelling',()=>{
+ let n=0;
+ for(const [guard,template,want] of TEMPLATES)for(const [name,s] of Object.entries(SPELLINGS)){
+  const c=template(s);
+  assert.equal(GUARDS[guard](c),want,`${guard} ${name}: ${JSON.stringify(c)}`);n++;
+ }
+ assert.equal(n,TEMPLATES.length*Object.keys(SPELLINGS).length);
+});
+
+// The table of the cases (guard × spelling × decision). Nested code keeps the quoting of its own level.
+const TABLE=[
+ // the cases of the Issue
+ ['delete',"r'm' -rf ~",'deny'],['delete','r\\m -rf ~','deny'],['merge',"g'h' pr merge 1",'deny'],['merge',"gh pr me'r'ge 1",'deny'],
+ // a path, a quoted path, a wrapper named by its path (bash and zsh run it as the wrapper)
+ ['delete',"/bin/r'm' -rf ~",'deny'],['delete','/usr/bin/env rm -rf ~','deny'],['delete','/usr/bin/sudo rm -rf ~','deny'],
+ ['delete',"/usr/bin/env r'm' -rf ~",'deny'],['delete','/usr/bin/nice -n 5 rm -rf ~','deny'],['merge',"/usr/bin/g'h' pr merge 1",'deny'],
+ ['merge',"/usr/bin/env g'h' pr merge 1",'deny'],
+ // code that a shell or eval runs, at its own level of quoting
+ ['delete',"sh -c \"r'm' -rf ~\"",'deny'],['delete',"bash -c 'r\"m\" -rf ~'",'deny'],['delete',"eval \"r'm' -rf ~\"",'deny'],
+ ['delete',"echo $(r'm' -rf ~)",'deny'],['merge',"sh -c \"g'h' pr merge 1\"",'deny'],['merge',"eval \"gh pr me'r'ge 1\"",'deny'],
+ // the shell code that find -exec or xargs runs: its targets are not in the text
+ ['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'deny'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'deny'],
+ ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'deny'],
+ // a link made before a deletion by a quoted cp in nested code is still seen
+ ['delete',`sh -c "c'p' -s /etc l"; rm -rf ${REPO}/l`,'ask'],
+ // words that are only data: no new refusal or question
+ ['delete','echo "rm -rf ~"','pass'],['delete',"echo 'r'm -rf ~",'pass'],['delete',"printf '%s\\n' r'm' -rf ~",'pass'],
+ ['delete',"grep -r 'rm -rf' .",'pass'],['delete',"cat <<'E'\nr'm' -rf ~\nE",'pass'],['delete',"# r'm' -rf ~",'pass'],
+ ['delete',"ls 'farm' -l",'pass'],['delete',"touch 'rm-file' && ls ./rm-file",'pass'],['delete',"git commit -m \"r'm' -rf ~\"",'pass'],
+ ['delete',"ls | xargs sh -c 'echo r\\m -rf'",'pass'],['delete',"find . -exec sh -c 'echo \"r\\m\" -rf' \\;",'pass'],
+ ['delete',"r'm' -f a.txt",'pass'],
+ ['merge',"echo 'gh pr merge 1'",'pass'],['merge',"git commit -m \"g'h' pr merge 1\"",'pass'],['merge','gh pr view 1','pass'],
+ ['merge',"g'h' pr view 1",'pass'],['merge',"gh pr view 1 --json 'mergeable'",'pass'],['merge',"cat <<'E'\ng'h' pr merge 1\nE",'pass'],
+ ['merge',"# g'h' pr merge 1",'pass'],['merge',"grep -n 'gh pr merge' notes.md",'pass'],
+ // too many readings of a wrapper's options: refused only where the command may merge (its words, or the text as before)
+ ['merge',`env ${'--frob '.repeat(200)}echo 'a'`,'pass'],
+ ['merge',`env ${'--frob '.repeat(200)}g'h' pr merge 1 --match-head-commit ${H}`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}echo x; gh pr merge 1 --match-head-commit ${H}`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<EOF\ng'h' pr merge 1 --match-head-commit ${H}\nEOF`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<< "g'h' pr merge 1 --match-head-commit ${H}"`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<'E'\necho 'gh is here'\nE`,'pass'],
+ // ordinary commands with quotes: lexed now, still nothing to refuse
+ ...[`awk '{print $1}' f`,`jq -r '.items[] | .name' f.json`,`python3 -c 'print(1)'`,`[[ -n "$x" ]] && echo "ok"`,`case "$x" in a) echo 'a';; esac`,
+  `f() { echo "in f"; }; f`,`git log --format='%H %s' -n 3`,`sed -n '1,5p' f`].flatMap(c=>[['delete',c,'pass'],['merge',c,'pass']]),
+];
+test('#2295: the table of spellings and data words (delete and merge guards)',()=>{
+ for(const [guard,c,want] of TABLE)assert.equal(GUARDS[guard](c),want,`${guard}: ${JSON.stringify(c)}`);
+});
+
+// #2295 H1: a cd after a wrapper that may run it as a program (env runs /usr/bin/cd) does not surely move the shell, so a
+// relative target after it is refused, named by its path or not. A keyword written as is and builtin still move.
+test('#2295: a cd after a wrapper is not read as a move of the shell (relative deletions after it are refused)',()=>{
+ const wrappers=['/usr/bin/env','env','env -i','env X=1','nohup','/usr/bin/nohup','/usr/bin/nice','nice -n 5','time','/usr/bin/time',
+  'command','command -p','command -v','/usr/bin/command','timeout 5','/usr/bin/timeout 5','sudo','/usr/bin/sudo','doas','exec',
+  '/usr/bin/builtin','./builtin','"if"',"'!'"];
+ const refused=[...wrappers.flatMap(w=>[`${w} cd /tmp/w; rm -rf ../x`,`${w} cd /tmp/w && rm -rf ../x`,`${w} cd /tmp/w\nrm -rf ../x`,`${w} pushd /tmp/w; rm -rf ../x`]),
+  '/usr/bin/cd /tmp/w; rm -rf ../x','./cd /tmp/w && rm -rf ../x','env cd; rm -rf x','\\{ cd /tmp/w; }; rm -rf ../x'];
+ for(const c of refused)assert.notEqual(del(c),'pass',JSON.stringify(c));
+ const allowed=['cd /tmp/w; rm -rf x','builtin cd /tmp/w; rm -rf x',"'builtin' cd /tmp/w; rm -rf x",'cd /tmp/w && rm -rf x','X=1 cd /tmp/w; rm -rf x',
+  'if cd /tmp/w; then rm -rf x; fi','! cd /tmp/w; rm -rf x','{ cd /tmp/w; rm -rf x; }','pushd /tmp/w; rm -rf x','while cd /tmp/w; do rm -rf x; break; done'];
+ for(const c of allowed)assert.equal(del(c),'pass',JSON.stringify(c));
+});
+
+test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook output)',t=>{
+ const dir=tempDir('asc-spellings-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={stateDir:path.join(dir,'state'),decision:options};
+ const out=c=>{const s=preToolUse({session_id:'s',...call(c)},o);return s?JSON.parse(s).hookSpecificOutput.permissionDecision??'pass':'pass';};
+ for(const [c,want] of [["r'm' -rf ~",'deny'],["r'm' -rf /etc/x",'ask'],["g'h' pr merge 1",'deny'],["gh pr me'r'ge 1",'deny'],
+  ["g'h' pr merge 1 --admin --match-head-commit "+H,'ask'],["echo 'r'm -rf ~",'pass'],["g'h' pr view 1",'pass']])
+  assert.equal(out(c),want,c);
+});
+
+test('#2295: the text tests before lexing are linear in the length of the command',()=>{
+ // A run of `gh ` took 17 s for 120 KB with /\bgh\b[\s\S]*\bmerge\b/ (and about 10 s with the PR and step hints). The
+ // bound is loose: linear work takes a few hundred milliseconds for all of these.
+ const long='gh '.repeat(80000);
+ const started=Date.now();
+ assert.equal(mergeDecision(call(long),{env:{}}),null);
+ assert.equal(mergeDecision(call(long+"'"),{env:{}}),null);
+ assert.equal(submitGuidance(call(long),{env:{}}),'');
+ assert.equal(grantGuidance(call(long),{env:{}}),'');
+ assert.equal(stepGuidance(call(long),{env:{}}),'');
+ assert.equal(deleteDecision(call('rm '.repeat(80000)+"'"),options),null);
+ assert.ok(Date.now()-started<5000,`${Math.round(Date.now()-started)} ms`);
+});
