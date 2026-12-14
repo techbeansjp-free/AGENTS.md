@@ -307,9 +307,20 @@ test('duplicate timeout option is rejected',()=>{
  assert.throws(()=>sessionOptions(['codex','.','--timeout-ms','100','--timeout-ms','200']),/duplicate/);
 });
 
+// The test identity and config for every git call, also one expected to fail (a conflicting merge): without them a runner
+// with no global identity (Linux CI: no email to detect) stops the merge before it starts, and the conflict never happens.
+function gitRun(cwd,...args){
+ return spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
+}
 function git(cwd,...args){
- const result=spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
+ const result=gitRun(cwd,...args);
  assert.equal(result.status,0,result.stderr);return result.stdout.trim();
+}
+// A merge that must stop on a conflict, not on anything else: MERGE_HEAD is there afterwards.
+function conflictingMerge(cwd,branch,message){
+ const result=gitRun(cwd,'merge','--no-edit',branch);
+ assert.notEqual(result.status,0,message);
+ assert.equal(gitRun(cwd,'rev-parse','-q','--verify','MERGE_HEAD').status,0,`${message}: the merge is in progress\n${result.stdout}${result.stderr}`);
 }
 function linkedTarget(root){
  const primary=path.join(root,'primary 日本語'),target=path.join(root,'outside worktree');fs.mkdirSync(primary);
@@ -2135,6 +2146,203 @@ test('claude: a re-check ending with Low only carries the record-only line; no f
  assert.deepEqual(hostSessionOutput(last.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(last.result)]);
  f.commit('c.txt','C\n');
  await assert.rejects(f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[last.outputDir]}),/no further re-check is run/);
+});
+// #2306 scenarios (astra §5) and the tests that hold them:
+// | Scenario | Test |
+// | 再確認後にbaseの競合を1箇所解消する: 両側の落ちた変更を確認し、是正の回数は増えない | "the check of base merge resolutions runs after a closed chain and after two re-checks"; first review: "after a first review without findings"; merge-check: test_merge_check "#2306: --review-status accepts" |
+// | 拒否: 認可条件の削除（baseの認可行を解消で落とす） | "an authorization line that only the base-side diff shows" (rules attached; the dropped line is in the base-side diff) |
+// | 拒否: 未確認の呼出し元の追加 | "a hand resolution that adds its own file" (in the check); a plain commit after the merge: "another commit ... keep the refusal"; merge-check: "is not a merge of main" |
+// | 拒否: 証拠の欠落 | "after a first review without findings" (the chain without the check is broken); merge-check: "must start with the first full review", "records other merges" |
+// | 拒否: 別Issueの混入（base以外のbranchのmerge） | "another commit, another branch ... keep the refusal"; merge-check: "which is not on main" |
+// | 解消の確認でHigh・Medium → 是正と再確認（上限2回） | "a High or Medium from the check of base merge resolutions"; the table: test_review_evidence "reviewTransitions" |
+// | 両側が同じ変更（clean） | "a base merge where both sides made the same change"; test_base_merge rows |
+// #2306: a base merge resolved by hand after a review that left no High or Medium is not remediation. It gets a check of
+// its resolutions only (kind merge-resolution): the same --previous-review command, the diff limited to the resolved
+// and dropped paths, also after a closed chain and after two re-checks. Any other commit keeps the refusal.
+const CLEAN='ok\nASC-REVIEW high=0 medium=0 low=0\n';
+// The base changes shared.txt (which the PR changed too: a conflict) and base.txt (a clean base change); the PR resolves by hand.
+function conflictMerge(f,baseText='BASE VERSION\n',resolved='PR AND BASE\n'){
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),baseText);fs.writeFileSync(path.join(f.primary,'base.txt'),`BASE ONLY ${baseText}`);
+ git(f.primary,'add','shared.txt','base.txt');git(f.primary,'commit','-m','base');
+ conflictingMerge(f.target,f.branch,'The merge conflicts on shared.txt');
+ fs.writeFileSync(path.join(f.target,'shared.txt'),resolved);git(f.target,'add','shared.txt','base.txt');git(f.target,'commit','--no-edit');
+ return git(f.target,'rev-parse','HEAD');
+}
+const noteOfResult=dir=>fs.readFileSync(path.join(dir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
+test('#2306: after a first review without findings, a hand-resolved base merge gets a check of its resolution only, and no re-check round is used',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ const merge=conflictMerge(f);
+ const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
+ assert.equal(check.result.status,'completed',check.result.error);
+ assert.deepEqual([check.status.review.kind,check.status.review.round,check.status.review.base],['merge-resolution',0,f.branch]);
+ assert.deepEqual(check.status.review.resolution,{baseCommit:git(f.primary,'rev-parse','HEAD'),merges:[merge]});
+ assert.deepEqual(check.status.review.previous.map(link=>[link.statusSha256,link.targetHead]),[[sha(fs.readFileSync(path.join(first.outputDir,'status.json'))),first.status.targetHead]]);
+ // The diff starts at the reviewed HEAD and holds the resolved path only: base.txt, a clean base change, stays out (as a clean merge).
+ assert.equal(check.status.diff.mergeBase,first.status.targetHead);
+ assert.deepEqual(check.status.diff.coveredPathList,['shared.txt']);
+ assert(check.sent.includes('## ASC check of base merge resolutions')&&!check.sent.includes('## ASC re-check after remediation'),check.sent.slice(0,400));
+ assert(check.sent.includes('+PR AND BASE')&&!check.sent.includes('BASE ONLY'),'Only the resolution is sent');
+ assert(check.sent.includes(`1 merge(s) of ${f.branch}`)&&check.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ // The base side against the resolution is shown, so a base line the resolution does not keep is seen.
+ const section=check.sent.slice(check.sent.indexOf('resolve these paths differently from the base'),check.sent.indexOf('## ASC review diff'));
+ assert(section.includes('-- shared.txt')&&section.includes('-BASE VERSION')&&section.includes('+PR AND BASE'),section.slice(0,400));
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,merge);
+ // The base moves again: the next resolution is checked the same way, after a check that left nothing.
+ const merge2=conflictMerge(f,'BASE V2\n','PR AND BASE V2\n');
+ const again=await f.review(CLEAN,{previousReviews:[check.outputDir]});
+ assert.deepEqual([again.status.review.kind,again.status.review.round,again.status.review.resolution.merges],['merge-resolution',0,[merge2]]);
+ const longer=verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir,again.outputDir]));
+ assert.equal(longer.ok,true,longer.reason);assert.equal(longer.reviewed,merge2);
+ // The evidence does not stand for another review: without the check before it, the chain is broken.
+ assert.match(verifyEvidenceChain(loadReviewStatus([first.outputDir,again.outputDir])).reason,/does not name the review given before it/);
+});
+test('#2306: the check of base merge resolutions runs after a closed chain and after two re-checks; another commit, another branch or open findings keep the refusal',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review('M1\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ f.commit('marker.txt','FIX\n');
+ const closed=await f.review('M1 resolved\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[first.outputDir]});
+ // Only a clean merge of the base: nothing to check, as merge-check accepts it (not "no further re-check").
+ fs.writeFileSync(path.join(f.primary,'clean.txt'),'CLEAN BASE\n');git(f.primary,'add','clean.txt');git(f.primary,'commit','-m','base clean');
+ git(f.target,'merge','--no-edit',f.branch);const cleanMerge=git(f.target,'rev-parse','HEAD');
+ await assert.rejects(f.review('x',{previousReviews:[closed.outputDir]}),/there is nothing to re-check \(merge-check accepts clean merges of the base[,)]/);
+ // Two more base merges, each resolved by hand: one check covers every merge since the reviewed HEAD.
+ const m1=conflictMerge(f),m2=conflictMerge(f,'BASE V2\n','PR AND BASE V2\n');
+ // A commit that is not a base merge after them (a Low fix): refused as before, and the message says what is allowed.
+ f.commit('marker.txt','LOW FIX\n');
+ await assert.rejects(f.review('x',{previousReviews:[closed.outputDir]}),/left no High or Medium finding\..*no further re-check is run \(review\.md\)\. Only merges of the base may follow.*is not a merge.*this same command/s);
+ git(f.target,'reset','--hard',m2);
+ const check=await f.review(CLEAN,{previousReviews:[closed.outputDir]});
+ assert.equal(check.result.status,'completed',check.result.error);
+ assert.deepEqual([check.status.review.kind,check.status.review.round,check.status.review.resolution.merges],['merge-resolution',0,[m2,m1,cleanMerge]]);
+ assert.deepEqual(check.status.diff.coveredPathList,['shared.txt'],'clean.txt and base.txt, clean base changes, stay out');
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,closed.outputDir,check.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,m2);
+ // After the check left nothing, a fix commit is still not re-checked (the closed chain stays closed) ...
+ f.commit('marker.txt','LOW FIX\n');
+ await assert.rejects(f.review('x',{previousReviews:[check.outputDir]}),/left no High or Medium finding\..*no further re-check is run/s);
+ git(f.target,'reset','--hard',m2);
+ // ... and a merge of another branch is not a base merge.
+ git(f.primary,'branch','other',first.status.targetHead);
+ const other=path.join(f.root,'other wt');git(f.primary,'worktree','add',other,'other');fs.writeFileSync(path.join(other,'other.txt'),'OTHER BRANCH\n');git(other,'add','other.txt');git(other,'commit','-m','other');
+ git(f.target,'merge','--no-edit','other');
+ await assert.rejects(f.review('x',{previousReviews:[check.outputDir]}),/no further re-check is run.*merges a commit that is not on/s);
+ // After two re-checks, the second without High or Medium.
+ const g=recheckFixture(t);
+ g.commit('shared.txt','PR VERSION\n','pr change');
+ let previous=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ g.commit('marker.txt','FIX 1\n');previous=await g.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});
+ g.commit('marker.txt','FIX 2\n');previous=await g.review('H1 resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[previous.outputDir]});
+ assert.equal(previous.status.review.round,2);
+ const merged=conflictMerge(g);
+ const late=await g.review(CLEAN,{previousReviews:[previous.outputDir]});
+ assert.deepEqual([late.status.review.kind,late.status.review.round,late.status.targetHead],['merge-resolution',0,merged]);
+ // Open findings are not passed over by a base merge: after two re-checks with a High left the loop still stops,
+ // and after a first review with a High a merge alone is still re-check 1 of that review.
+ const h=recheckFixture(t);
+ h.commit('shared.txt','PR VERSION\n','pr change');
+ const open=await h.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:h.branch});
+ conflictMerge(h);
+ const mixed=await h.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[open.outputDir]});
+ assert.deepEqual([mixed.status.review.kind,mixed.status.review.round],['remediation',1]);
+ h.commit('marker.txt','FIX 2\n');const second=await h.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[mixed.outputDir]});
+ conflictMerge(h,'BASE V2\n','PR AND BASE V2\n');
+ await assert.rejects(h.review('x',{previousReviews:[second.outputDir]}),/2 re-checks have been run\. Stop and report/);
+});
+test('#2306: a High or Medium from the check of base merge resolutions is fixed and re-checked like a first review, at most twice; Low only is recorded',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ conflictMerge(f);
+ const check=await f.review('M1 the resolution drops the base line\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[first.outputDir]});
+ assert.deepEqual([check.status.review.kind,check.status.review.round],['merge-resolution',0]);
+ // The line before the verdict gives the re-check command, as after a first review; the limited paths are not a split review.
+ const note=noteOfResult(check.outputDir);
+ assert(note.startsWith('ASCの是正')&&note.includes('1回だけ再確認をする: node ')&&note.includes(`--previous-review ${fs.realpathSync(check.outputDir)} `)&&!note.includes('--diff-pathで分けた'),note);
+ assert.match(verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir])).reason,/reports high=0 medium=1; fix all findings together, then run one re-check/);
+ f.commit('shared.txt','PR AND BASE FIXED\n');
+ const one=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[check.outputDir]});
+ assert.deepEqual([one.status.review.kind,one.status.review.round],['remediation',1]);
+ assert(one.sent.includes('## ASC re-check after remediation')&&one.sent.includes('M1 the resolution drops the base line'),'The re-check gets the findings of the check');
+ f.commit('shared.txt','PR AND BASE FIXED AGAIN\n');
+ const two=await f.review('M1 resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[one.outputDir]});
+ assert.deepEqual([two.status.review.kind,two.status.review.round],['remediation',2]);
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir,one.outputDir,two.outputDir]));
+ assert.equal(chain.ok,true,chain.reason);assert.equal(chain.reviewed,two.status.targetHead);
+ f.commit('marker.txt','MORE\n');
+ await assert.rejects(f.review('x',{previousReviews:[two.outputDir]}),/left no High or Medium/);
+ // Two re-checks with a finding left: the loop stops, also in this part of the chain.
+ const g=recheckFixture(t);
+ g.commit('shared.txt','PR VERSION\n','pr change');
+ let previous=await g.review(CLEAN,{diffBase:g.branch});
+ conflictMerge(g);
+ previous=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});
+ for(const round of [1,2]){g.commit('marker.txt',`FIX ${round}\n`);previous=await g.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});assert.equal(previous.status.review.round,round);}
+ assert(noteOfResult(previous.outputDir).includes('判断者へ報告'),noteOfResult(previous.outputDir));
+ g.commit('marker.txt','FIX 3\n');
+ await assert.rejects(g.review('x',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
+ // Low only: recorded, no command (a fix after it would be refused).
+ const l=recheckFixture(t);
+ l.commit('shared.txt','PR VERSION\n','pr change');
+ const lFirst=await l.review(CLEAN,{diffBase:l.branch});
+ conflictMerge(l);
+ const low=await l.review('L1 wording\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[lFirst.outputDir]});
+ const lowNote=noteOfResult(low.outputDir);
+ assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('--previous-review'),lowNote);
+});
+// #2306 (astra M1): both sides made the same change to a path. The launch and merge-check share one judgement
+// (base-merge.mjs): such a merge is clean on both sides, so the launch has nothing to check and merge-check accepts it
+// (test_merge_check: "the reviewed HEAD accepts only a chain of clean merges"). The same content under another mode is
+// not clean, and the launch then has the path to show.
+test('#2306: a base merge where both sides made the same change is clean for the launch as for merge-check; a mode the merge changed is checked',async t=>{
+ const f=recheckFixture(t);
+ f.commit('same.txt','SAME\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'same.txt'),'SAME\n');git(f.primary,'add','same.txt');git(f.primary,'commit','-m','base makes the same change');
+ git(f.target,'merge','--no-edit',f.branch);
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/there is nothing to re-check \(merge-check accepts clean merges of the base, also where both sides made the same change to a path\)\. If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently .*update the base and run this command again/);
+ // The base moves again, both sides change same.txt alike, and the merge makes it executable: not clean, so it is checked.
+ const g=recheckFixture(t);
+ g.commit('same.txt','SAME\n','pr change');
+ const gFirst=await g.review(CLEAN,{diffBase:g.branch});
+ fs.writeFileSync(path.join(g.primary,'same.txt'),'SAME\n');git(g.primary,'add','same.txt');git(g.primary,'commit','-m','base makes the same change');
+ git(g.target,'merge','--no-commit','--no-ff',g.branch);fs.chmodSync(path.join(g.target,'same.txt'),0o755);git(g.target,'add','same.txt');git(g.target,'commit','--no-edit');
+ const check=await g.review(CLEAN,{previousReviews:[gFirst.outputDir]});
+ assert.deepEqual([check.status.review.kind,check.status.diff.coveredPathList],['merge-resolution',['same.txt']]);
+});
+// #2306 (astra M3): the base added an authorization condition and the resolution kept the PR side, so the line is gone
+// only on the base side: the diff from the reviewed HEAD shows nothing on that path, the base-side diff shows the removal.
+// The authorization rules still come with the check.
+test('#2306: an authorization line that only the base-side diff shows still brings the authorization review rules',async t=>{
+ const f=recheckFixture(t);
+ f.commit('guard.mjs','export function canEdit(doc){\n return true;\n}\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'guard.mjs'),'export function canEdit(doc){\n if(!doc.owner)return false;\n return false;\n}\n');git(f.primary,'add','guard.mjs');git(f.primary,'commit','-m','base adds an owner check');
+ conflictingMerge(f.target,f.branch,'The merge conflicts on guard.mjs');
+ git(f.target,'checkout','--ours','guard.mjs');git(f.target,'add','guard.mjs');git(f.target,'commit','--no-edit');
+ const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
+ assert.equal(check.status.review.kind,'merge-resolution');
+ const diffText=check.sent.slice(check.sent.indexOf('## ASC review diff'));
+ assert(!diffText.includes('doc.owner'),'The diff from the reviewed HEAD does not show the dropped line');
+ assert(check.sent.includes('-  if(!doc.owner)return false;')||check.sent.includes('- if(!doc.owner)return false;'),'The base-side diff shows it');
+ assert(check.sent.includes('## ASC authorization review')&&check.sent.includes('guard.mjs'),'The authorization rules come with the check');
+});
+// #2306 (astra §5, rejection "an unreviewed caller is added"): a resolution that also adds a file of its own (a new
+// caller of the changed code) is not a clean merge: the new file is in the check, not left out as a base change.
+test('#2306: a hand resolution that adds its own file puts that file in the check of the resolution',async t=>{
+ const f=recheckFixture(t);
+ f.commit('shared.txt','PR VERSION\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');git(f.primary,'add','shared.txt');git(f.primary,'commit','-m','base');
+ conflictingMerge(f.target,f.branch,'The merge conflicts on shared.txt');
+ fs.writeFileSync(path.join(f.target,'shared.txt'),'PR AND BASE\n');fs.writeFileSync(path.join(f.target,'caller.mjs'),'import "./shared.mjs";\n');
+ git(f.target,'add','shared.txt','caller.mjs');git(f.target,'commit','--no-edit');
+ const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
+ assert.deepEqual([check.status.review.kind,check.status.diff.coveredPathList],['merge-resolution',['caller.mjs','shared.txt']]);
+ assert(check.sent.includes('+import "./shared.mjs";'),'The added caller is sent');
 });
 test('host-session prints the summary once when stdout and stderr are one reader, and on both when they are apart',t=>{
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,'review\n');

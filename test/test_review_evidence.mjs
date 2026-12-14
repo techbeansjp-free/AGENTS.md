@@ -3,7 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK} from '../src/review-evidence.mjs';
+import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
+
+// #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
+// (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
+test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions follows any review that left none',()=>{
+ const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0};
+ const rows=[
+  // kind, round, open -> recheck, mergeResolution
+  ['initial',0,0,R('initial',0),M],                       // a fixed Low gets one re-check; a base merge gets its check
+  ['initial',0,1,R('initial',0),{refused:'open'}],         // open findings are not passed over by a base merge
+  ['remediation',1,0,{refused:'closed'},M],                // a closed chain: no re-check, the check of a base merge only
+  ['remediation',1,1,R('remediation',1),{refused:'open'}],
+  ['remediation',2,0,{refused:'closed'},M],                // after two re-checks too
+  ['remediation',2,1,{refused:'limit'},{refused:'open'}],  // the loop stops at MAX_RECHECKS
+  [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M],        // a check that left none: the next base merge only
+  [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),{refused:'open'}], // its findings are fixed like a first review's
+ ];
+ for(const [kind,round,open,recheck,mergeResolution] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution},`${kind} ${round} open=${open}`);
+});
 
 // The verdict is the last non-blank line only, so the format quoted in the text, a diff or earlier findings never count.
 test('parseVerdict reads only the last line, allowing Markdown marks and a closing fence',()=>{
