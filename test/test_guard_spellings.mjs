@@ -114,12 +114,12 @@ test('#2295: the text tests before lexing are linear in the length of the comman
  // A run of `gh ` took 17 s for 120 KB with /\bgh\b[\s\S]*\bmerge\b/ (and about 10 s with the PR and step hints). The
  // bound is loose: linear work takes a few hundred milliseconds for all of these.
  const long='gh '.repeat(80000);
- const started=performance.now();
+ const started=Date.now();
  assert.equal(mergeDecision(call(long),{env:{}}),null);
  assert.equal(mergeDecision(call(long+"'"),{env:{}}),null);
  assert.equal(submitGuidance(call(long),{env:{}}),'');
  assert.equal(grantGuidance(call(long),{env:{}}),'');
  assert.equal(stepGuidance(call(long),{env:{}}),'');
  assert.equal(deleteDecision(call('rm '.repeat(80000)+"'"),options),null);
- assert.ok(performance.now()-started<5000,`${Math.round(performance.now()-started)} ms`);
+ assert.ok(Date.now()-started<5000,`${Math.round(Date.now()-started)} ms`);
 });
