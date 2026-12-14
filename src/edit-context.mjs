@@ -632,13 +632,24 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  const tool=typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'';
  return Object.assign(id=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{if(tool)fs.writeSync(fd,tool);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source});
 }
-const RESPONSE_TAIL=1<<20;
+const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
 /** #2179: whether the tool_use `current` is in the same assistant response as the tool_use `earlier`, read from the end
- * (RESPONSE_TAIL bytes) of the transcript: the message id of earlier's record equals current's, or, when current's record
- * is not written yet, the last assistant record's. Anything not found or not readable: false. */
-export function sameResponse(transcript,earlier,current){
+ * (RESPONSE_TAIL bytes) of the transcript: the message id of earlier's record equals current's. The Host writes the
+ * transcript a little after the call (x2179j: a call of the next response, its record not yet written, was taken for one
+ * of the same response), so current's record is waited for (RESPONSE_WAITS, 0.5 s at most; only for a gated call after
+ * the rule was shown); still absent, the last assistant record's id decides. Anything not found or not readable: false. */
+export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS}={}){
  try{
   if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return false;
+  for(let k=0;;k++){
+   const r=responseIds(transcript,earlier,current);
+   if(!r.first)return false;
+   if(r.now||k>=waits.length)return (r.now??r.last)===r.first;
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,waits[k]);
+  }
+ }catch{return false;}
+}
+function responseIds(transcript,earlier,current){
   const fd=fs.openSync(transcript,'r');let raw;
   try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
   let first,now,last;
@@ -652,8 +663,7 @@ export function sameResponse(transcript,earlier,current){
     if(b.id===earlier)first=last;else if(b.id===current)now=last;
    }
   }
-  return !!first&&(now??last)===first;
- }catch{return false;}
+  return {first,now,last};
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
