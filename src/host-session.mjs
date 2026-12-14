@@ -20,7 +20,7 @@ import {localConfig} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict} from './base-merge.mjs';
-import {previousReviews,recheckSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
+import {previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1183,7 +1183,11 @@ export async function runHostSession(options){
  }
  // (CodeRabbit 3rd on 970122229) The gate's result goes to an in-process caller (review-run: onRecheckTest), which records it.
  if(previous&&options.recheckTestDone!==targetHead){const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform});options.onRecheckTest?.(gate);if(gate.ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}}
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution}):null;
+ // (astra・Fable on 970122229) A new first review of a worktree whose review-run record holds a chain with High or Medium
+ // open takes those findings over (in the request and in review.carried), so a fresh review cannot drop them in silence;
+ // merge-check refuses a first review that does not carry them. Not the parts of the run it belongs to (a split review).
+ const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{except:options.outputDir===undefined?undefined:path.dirname(path.resolve(options.outputDir))}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1203,7 +1207,7 @@ export async function runHostSession(options){
  // test names) and where to look (src/method-check.mjs; '' when there is nothing to read).
  const methodNote=review&&!previous&&options.diffBase!==undefined?methodReviewSection(targetDirectory,options.diffBase):'';
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(carried?carriedSection(carried):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

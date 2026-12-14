@@ -182,7 +182,7 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
 // --- #2179 (astra H2): a session that ends with a commit of a worktree it made and no review of it is stopped once ---
 import {reviewStopDecision,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
-import {REVIEW_EVIDENCE_SCHEMA,sha256} from '../src/review-evidence.mjs';
+import {REVIEW_EVIDENCE_SCHEMA,sha256,verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
 import {recordOrigin,reviewStateDir,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 
@@ -303,6 +303,15 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  evidence(path.join(f.state,'005','part-2-recheck1'),old,{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0},previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','two re-checks of one round, one with a Medium');
  fs.rmSync(r1,{recursive:true});fs.rmSync(path.join(f.state,'005','part-2-recheck1'),{recursive:true});
+ // (astra・Fable on 970122229, M2) A re-check whose links are malformed ({} or an object with a length) is no record: the
+ // hook still stops for the parts' Medium (no TypeError that would let the stop pass), and merge-check refuses it.
+ for(const previous of [{},{length:2}]){
+  evidence(r1,old,{kind:'remediation',round:1,previous});
+  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',JSON.stringify(previous));
+  const chain=verifyEvidenceChain(loadReviewStatus([1,2].map(n=>path.join(f.state,'005',`part-${n}`)).concat(r1)));
+  assert.equal(chain.ok,false);assert.match(chain.reason,/review\.previous\) are malformed/);
+ }
+ fs.rmSync(r1,{recursive:true});
  oldPart(1,{high:0,medium:0,low:1});oldPart(2,{high:0,medium:0,low:0});
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'no part of the newest review left a High or Medium');
  fs.rmSync(path.join(f.state,'005'),{recursive:true});

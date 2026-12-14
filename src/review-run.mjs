@@ -24,7 +24,7 @@ import {riskCheck as defaultRiskCheck,verdictLine,saveResult,localConfig,riskTes
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,coverage,splitChain} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,coverage,splitChain,reviewTransitions} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg} from './guidance-section.mjs';
@@ -132,7 +132,13 @@ const splitState=run=>run.state==='split'||run.state==='partial';
 // the remaining parts cannot run, and review-run has no route that keeps the open findings over the whole change at the
 // new HEAD. Provisional (仮置き): the stop says so and sends the case to the decision maker.
 const partsMoved=(run,worktree)=>Boolean(run.status?.targetHead)&&git(worktree,['rev-parse','HEAD'])!==run.status.targetHead;
-const MOVED_PARTS=run=>`組のHEAD ${String(run.status.targetHead).slice(0,12)}の後にcommitがあり、残りの組はこのHEADでは実行できない（分けた組は1つのHEADで揃える）。使える組のHigh・Mediumを残したまま変更の全体を今のHEADで見直す経路はreview-runに無い。未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md）。`;
+const MOVED_PARTS=run=>`組のHEAD ${String(run.status.targetHead).slice(0,12)}の後にcommitがあり、残りの組はこのHEADでは実行できない（分けた組は1つのHEADで揃える）。使える組のHigh・Mediumを残したまま変更の全体を今のHEADで見直す経路はreview-runに無い。未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。`;
+// (astra・Fable on 970122229, M1) The way on that a stop names is one the next call takes: what follows a review is read
+// from the same table as the launch and merge-check (reviewTransitions), so a stop never names a refused re-check or --restart.
+const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.status.review.kind,round:run.status.review.round??0,open:openOf(run)}).recheck.refused==='limit'&&openOf(run)>0;
+const LIMIT_REPORT=`${MAX_RECHECKS}回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）。判断者が認めた場合だけ、host-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。`;
+const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。'
+ :atLimit(run)?LIMIT_REPORT:'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
  * older chain (independent review L1). A split first review (complete or not) ends the search too: {last:null, split}. */
@@ -158,6 +164,21 @@ export function owedRun(runs){
  return null;
 }
 const RESTART_MARK='restart';
+/**
+ * (astra・Fable on 970122229: the way round the chain) The review in force of the newest chain in the worktree's record
+ * (owedRun) when it left a High or Medium open: {dir, files, statusSha256, high, medium, results}, else null. A new first
+ * review that host-session starts there carries these findings (its request and review.carried), and merge-check takes a
+ * first review that does not carry them only with that chain. `except` is a run directory left out (the run a part of a
+ * split first review belongs to). A record that cannot be read throws (reviewRuns): it is not "nothing open".
+ */
+export function openChain(worktree,{except}={}){
+ const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
+ const owed=owedRun(reviewRuns(stateDir).filter(run=>!except||path.resolve(run.dir)!==path.resolve(except)));
+ if(!owed||openOf(owed)===0)return null;
+ const files=owed.parts?(owed.rechecks?[owed.partFiles.at(-1)]:owed.partFiles):[path.join(owed.outputDir,'status.json')],v=owed.status.review.verdict;
+ return {dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
+  results:files.map(file=>{try{return fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8');}catch{return '';}})};
+}
 
 /** The status.json files of the chain that ends at `run` (first review first), for merge-check --review-status: every
  * link back to the first review (a check of base merge resolutions adds links past the re-check limit), each once. */
@@ -704,7 +725,8 @@ export async function runReviewRun(args,deps={}){
  // #2179 (astra A-H1, B-H2): --restart drops the chain, and with it the re-check a High or Medium still owes. With one
  // open it is refused, always: nothing this command can read shows the decision maker's consent (an environment variable
  // is set by the Agent itself). A restart the decision maker allowed is a new first review started with host-session
- // (review.md), whose evidence merge-check judges.
+ // (review.md), whose evidence merge-check judges. (astra・Fable on 970122229) That review takes the open findings over
+ // (openChain; review.carried), and merge-check refuses a first review that does not. Provisional (仮置き).
  // (independent review M1) The run judged is the newest usable one, also behind a broken newer record.
  // (CodeRabbit 2nd on #2313) Two re-checks that follow the same step of a split review: neither verdict is taken. (CodeRabbit
  // 3rd on 970122229) --restart is judged on the chosen verdict too, so it stops here before its own check.
@@ -717,10 +739,10 @@ export async function runReviewRun(args,deps={}){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
    stdout.push(owed.parts
-    ?`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}：--diff-pathで分けた組）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${owed.state==='partial'?(partsMoved(owed,worktree)?`${MOVED_PARTS(owed)}`:`組が揃っていない（${oneLine(owed.problem,200)}）ので残りの組を実行し、`):''}指摘を直し、各組のresult.txtの「ASCの是正」の行に従って、全部の組を--previous-reviewに渡してhost-sessionで再確認する。`
+    ?`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}：--diff-pathで分けた組）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${owed.state==='partial'&&partsMoved(owed,worktree)?MOVED_PARTS(owed):atLimit(owed)?LIMIT_REPORT:`${owed.state==='partial'?`組が揃っていない（${oneLine(owed.problem,200)}）ので残りの組を実行し、`:''}指摘を直し、各組のresult.txtの「ASCの是正」の行に従って、全部の組を--previous-reviewに渡してhost-sessionで再確認する。`}`
     :chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
-    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。指摘を直し、--restartなしで再確認する: ${commitPrefix(worktree)} && ${cmd('next')}`,
+    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?LIMIT_REPORT:`指摘を直し、--restartなしで再確認する: ${commitPrefix(worktree)} && ${cmd('next')}`}`,
     `ASC review-run: 再確認の上限に達した等で直せない場合は、残った指摘を判断者へ報告する。この命令は、未解決の指摘を残したやり直しを判断者の承認の有無によらず行わない（承認をこの命令から確かめられないため）。`);
    return done(2);
   }
@@ -731,7 +753,7 @@ export async function runReviewRun(args,deps={}){
  if(chain.split&&!o.restart){
   const s=chain.split,v=s.status?.review.verdict,counts=v?`High ${v.high}件・Medium ${v.medium}件・Low ${v.low}件`:'使える組なし';
   if(s.state==='partial'){
-   if(partsMoved(s,worktree)&&v&&v.high+v.medium>0){stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた組が揃っていない（${oneLine(s.problem,300)}。使える組: ${counts}）。Reviewerを起動していない。${MOVED_PARTS(s)}`);return done(2);}
+   if(partsMoved(s,worktree)){stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた組が揃っていない（${oneLine(s.problem,300)}。使える組: ${counts}）。Reviewerを起動していない。${v&&v.high+v.medium>0?MOVED_PARTS(s):`組のHEAD ${String(s.status.targetHead).slice(0,12)}の後にcommitがあり、残りの組はこのHEADでは実行できない（分けた組は1つのHEADで揃える）。使える組にHigh・Mediumは無いので、--restartで変更の全体を新しい初回からレビューする: ${cmd('restart')}`}`);return done(2);}
    stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた組が揃っていない（${oneLine(s.problem,300)}。使える組: ${counts}）。「レビューなし」とも合格とも扱わない。Reviewerを起動していない。残りの組を同じ依頼（${path.join(s.dir,'request.md')}）でhost-sessionに実行して全範囲を揃えてから、同じ命令を実行する。揃えられず、使える組にHigh・Mediumが無い場合だけ、--restartで変更の全体を新しい初回からレビューする。`);
    return done(2);
   }
@@ -749,7 +771,7 @@ export async function runReviewRun(args,deps={}){
  const stopped=()=>{if(o.restart)stdout.push(retryLine(cmd));return done(2);};
  const lastBase=last?.status.review.base;
  if(o.base!==undefined&&last&&lastBase!==o.base){
-  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。`);
+  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。${restartAdvice(last)}`);
   return done(2);
  }
  const recheck=Boolean(last);
@@ -844,7 +866,7 @@ export async function runReviewRun(args,deps={}){
  let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity;
  if(recheck){
   promptFile=last.status.promptFile;
-  if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。`);return done(2);}
+  if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。${openOf(last)>0?'依頼fileを元に戻して同じ命令を実行する。戻せなければ、未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる。未解決の指摘がある間は--restartを受け付けない）。':'新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。'}`);return done(2);}
   // What the user said after the first review is part of the request the re-check judges against (never dropped in
   // silence), whatever the first request came from (the record, a file, an Issue: astra A-H6).
   const found=identify();identified=found.request;
@@ -904,8 +926,10 @@ export async function runReviewRun(args,deps={}){
   }
   // (CodeRabbit 3rd on 970122229) A body the parent wrote into the file under the heading BODY_HEADING is the Issue's, given
   // as such: it stands in for the unread Issue whatever its length (a short body is a request too). Provisional (仮置き).
-  const bodyAt=pointed!==null&&o.requestFile!==undefined?original.indexOf(BODY_HEADING(pointed)):-1;
-  const givenBody=bodyAt>=0&&original.slice(bodyAt+BODY_HEADING(pointed).length).trim().length>0;
+  // (astra・Fable on 970122229, M3) The heading is a line of its own (LF or CRLF), and the body is the text on the lines below it:
+  // 「## Issue #42 の本文（未取得）」 is not the heading, and a heading with nothing under it is no body.
+  const lines=pointed!==null&&o.requestFile!==undefined?original.split(/\r?\n/):[],bodyAt=lines.findIndex(line=>line.trimEnd()===BODY_HEADING(pointed));
+  const givenBody=bodyAt>=0&&lines.slice(bodyAt+1).join('\n').trim().length>0;
   // (CodeRabbit 2nd on #2313) What stands in for the body is only text the Reviewer gets that is this work's: the file
   // beside the start, this work's own prompts after it (both in the request), and a prompt before the start that names
   // the same Issue (one that does not may be another matter). Such a prompt is put in the request when a file is given.
@@ -1028,9 +1052,10 @@ export async function runReviewRun(args,deps={}){
  // the same call again judges the new HEAD. Checked here and again by host-session where it reads HEAD (--expect-head).
  // (CodeRabbit 3rd on 970122229) The tree too: a file made since the test (tracked or not) would be in the diff unverified.
  const launchHead=git(worktree,['rev-parse','HEAD']),launchStatus=git(worktree,['status','--porcelain']);
+ // The tree was clean when this call began (risk-check refuses any change, an untracked file too), so anything now is new.
  if(launchHead===r.head&&launchStatus!==''){
   try{fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
-  stdout.push(`ASC review-run: testの後、起動の直前にworktreeに未commitの変更か未追跡のfileがある（${oneLine(launchStatus??'git statusを読めない',200)}）。検証していない内容をレビューしない。Reviewerを起動していない。`,retryLine(cmd));
+  stdout.push(`ASC review-run: testの後、起動の直前までにworktreeに未commitの変更か未追跡のfileができた（${oneLine(launchStatus??'git statusを読めない',200)}）。検証していない内容をレビューしない。Reviewerを起動していない。`,retryLine(cmd));
   return done(2);
  }
  if(launchHead!==r.head){
@@ -1065,7 +1090,7 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`次: 差分が1回のレビューの上限を超えた。review-runは分割できないので、同じ命令を繰り返さず、上の診断が挙げたpathを組に分け、組ごとにhost-sessionで起動する（依頼はこの呼出しが作ったfile。出力先はこの形のままにする：終了時のhookがここを読む。全部の組の結果をmerge-checkの--review-statusへ渡す。是正の後の再確認は各result.txtの「ASCの是正」の行に従う）: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${name} <組>`)} --prompt-file ${shellArg(promptFile)} --diff-base ${shellArg(base)} --expect-head ${r.head} --diff-path '<path>'... --output-dir ${shellArg(path.join(runDir,'part-'))}'<組の番号>'`);
    return done(1);
   }
-  stdout.push(limit?`次: ${MAX_RECHECKS}回の再確認を終えている。残った指摘を判断者へ報告する。新しい初回のレビューから鎖をやり直すのは判断者が認めた場合だけ（--restartと元要求を付ける）。`
+  stdout.push(limit?`次: ${LIMIT_REPORT}`
    :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
   if(!limit&&!lowLast)stdout.push(retryLine(cmd));

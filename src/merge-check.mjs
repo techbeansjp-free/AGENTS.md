@@ -1,7 +1,9 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {verifyEvidenceChain,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
+import fs from 'node:fs';
+import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
+import {openChain} from './review-run.mjs';
 import {baseMergeVerdict} from './base-merge.mjs';
 
 /**
@@ -261,6 +263,15 @@ function baseMergesOnly(gh,repo,group,before,base){
 function checkEvidence(gh,repo,head,base,entries){
  const chain=verifyEvidenceChain(entries);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
+ // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
+ // pass over a chain review-run left with High or Medium open. The worktree's record is read; one that cannot be read
+ // fails, and a worktree that is not there is said in the result (not checked).
+ const target=chain.initial.items[0].status.targetDirectory;let open,unchecked=null;
+ if(typeof target==='string'&&fs.existsSync(target)){
+  try{open=openChain(target);}catch(error){return {evidence:item('reviewEvidence','fail',`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`),reviewed:null};}
+  const why=carriedProblem(chain.initial.items,entries,open);
+  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
+ }else unchecked=`the worktree ${target} is not there, so its record of earlier reviews was not checked`;
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
@@ -279,7 +290,7 @@ function checkEvidence(gh,repo,head,base,entries){
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${unchecked?`; ${unchecked}`:''}`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
 }
 
 /**
