@@ -257,8 +257,8 @@ export function ascArgs(v){
 export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 // The ASC start command (ascArgs): {dir, paths of --path}, or null.
 // #2179: worktree-create runs the start of the worktree it makes ({create: true}). It names the Skill as start does, so the
-// edit-context hook marks the ASC entry line given; it gives no section (a document-only task would pay for the code
-// sections). The check before a change comes with the first read of code (reads below) or the first change.
+// edit-context hook marks the ASC entry line given; alone it gives only the list before writing, and nothing when its type
+// is docs (a document-only task would pay for the code sections). The check before a change comes with the first read of code (reads below) or the first change.
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;
