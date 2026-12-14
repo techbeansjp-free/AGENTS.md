@@ -1945,3 +1945,80 @@ test('claude: a plain Medium first review still needs the re-check in the eviden
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir]));
  assert.equal(chain.ok,false);assert.match(chain.reason,/medium=1; fix all findings together, then run one re-check/);
 });
+
+// #2179 (first-review convergence): the Reviewer does not list the ASC install unless the diff changes it or its hooks.
+import {ascInstallNote,REMEDIATION_POINTER,addedRemediationNote} from '../src/host-session.mjs';
+import {ASC_INSTALL_PATHS} from '../src/project-assets.mjs';
+test('the Reviewer is told not to list the ASC install only when the reviewed paths are known and none is in it or in the hook settings',async t=>{
+ assert.deepEqual(ASC_INSTALL_PATHS,['.agent-skill-chain/','.agents/skills/','.claude/skills/','.claude/agents/asc-independent-reviewer.md'],'the directories project-assets installs');
+ const note=ascInstallNote(['src/a.mjs','test/a.test.mjs']);
+ assert.equal(note,' Do not list or search the ASC install (.agent-skill-chain/, .agents/skills/, .claude/skills/, .claude/agents/asc-independent-reviewer.md) except .agent-skill-chain/project: this diff does not change it. Read a file there only when the request or a rule names it.');
+ // The project rules stay readable: the same instruction may ask to read the index of that directory (reviewRulesNote).
+ assert(note.includes('except .agent-skill-chain/project'));
+ assert.match(fs.readFileSync(new URL('../src/host-session.mjs',import.meta.url),'utf8'),/'\.agent-skill-chain\/project has no context\.json: read its index/);
+ // A diff that changes ASC, its Skill entries, the review subagent or the hooks (also in a subdirectory target) gets nothing.
+ for(const touched of ['.agent-skill-chain/bin/asc.mjs','.agent-skill-chain/project/rules.md','.agents/skills/asc/SKILL.md','.claude/skills/asc/SKILL.md','.claude/agents/asc-independent-reviewer.md','.claude/settings.json','.claude/settings.local.json','app/.agent-skill-chain/light-path.json','app\\.claude\\skills\\x\\SKILL.md'])
+  assert.equal(ascInstallNote(['src/a.mjs',touched]),'',touched);
+ // Unknown paths (no diff) give nothing; a name that only resembles one does not count as touching it.
+ assert.equal(ascInstallNote([]),'');assert.equal(ascInstallNote(undefined),'');
+ assert.equal(ascInstallNote(['docs/agent-skill-chain/x.md','my.claude/skills/x']),note);
+ // In the request: an initial review of src/ gets it, one that changes the hook settings does not.
+ const f=recheckFixture(t);
+ const instruction=()=>{const call=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(args=>args.includes('--append-system-prompt')&&!args.includes('--resume')).at(-1);return call[call.indexOf('--append-system-prompt')+1];};
+ f.commit('a.txt','A\n');
+ const plain=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch});assert.equal(plain.result.status,'completed',plain.result.error);
+ assert(instruction().includes(note.trim()),instruction());
+ fs.mkdirSync(path.join(f.target,'.claude'),{recursive:true});f.commit('.claude/settings.json','{}\n','hooks');
+ const hooks=await f.review('M1\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});assert.equal(hooks.result.status,'completed',hooks.result.error);
+ assert(!instruction().includes('Do not list or search the ASC install'),instruction());
+ // A re-check sees only the remediation diff (here src only) and cannot tell that the PR changed the hooks: no sentence.
+ f.commit('b.txt','B\n');
+ const recheck=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[hooks.outputDir]});assert.equal(recheck.result.status,'completed',recheck.result.error);
+ assert(!instruction().includes('Do not list or search the ASC install'),instruction());
+});
+
+// #2179 (first-review convergence): route 1 prints where the re-check line is, not the line again (the parent reads it in
+// `cat result.txt`); the cases that must reach the parent keep what they had.
+test('route 1 stdout points to the re-check line of result.txt instead of repeating it; failures and route 2 keep theirs',async t=>{
+ const f=recheckFixture(t);
+ f.commit('a.txt','A\n');
+ // No findings: the summary only (no line was added).
+ const clean=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(hostSessionOutput(clean.result),hostSessionSummary(clean.result));
+ // High/Medium: the pointer, and the whole line is in result.txt right before the verdict line.
+ const first=await f.review('M1 rounding\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ const line=addedRemediationNote(first.result),out=hostSessionOutput(first.result).split('\n');
+ assert(line?.startsWith('ASCの是正')&&line.length>200,line);
+ assert.deepEqual(out,[REMEDIATION_POINTER,hostSessionSummary(first.result)]);
+ assert.equal(fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2),line);
+ // The limit: the second re-check with Medium left says to report to the owner, in result.txt; stdout points to it.
+ f.commit('b.txt','B\n');const second=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[first.outputDir]});
+ f.commit('c.txt','C\n');const third=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[second.outputDir]});
+ assert.equal(third.result.status,'completed',third.result.error);
+ assert.match(addedRemediationNote(third.result),/判断者へ報告/);
+ assert.deepEqual(hostSessionOutput(third.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(third.result)]);
+ assert.match(REMEDIATION_POINTER,/上限なら判断者への報告/);
+ // A failure keeps its cause, action and the not-done note; route 2's --complete keeps the whole line (stdout only).
+ const failed={host:'claude',status:'failed',outputDir:'/o',failure:{cause:'unknown',action:'do x'}};
+ assert.equal(hostSessionOutput(failed),`${failureLines(failed)}\n${hostSessionSummary(failed)}`);
+ assert(!hostSessionOutput(failed).includes(REMEDIATION_POINTER));
+ const subagent={...first.result,host:'claude-subagent'};
+ assert(hostSessionOutput(subagent).split('\n').includes(line));
+});
+test('host-session prints the summary once when stdout and stderr are one reader, and on both when they are apart',t=>{
+ const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,'review\n');
+ const tmp=tempDir('asc-session-once-');t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const q=s=>`'${s.replace(/'/g,`'\\''`)}'`,cmd=`${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)}`;
+ const merged=spawnSync('/bin/sh',['-c',`${cmd} 2>&1`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
+ assert.equal(merged.status,0,merged.stdout);
+ const lines=merged.stdout.trimEnd().split('\n');
+ assert.equal(lines.filter(l=>l.startsWith('ASC host-session: completed')).length,1,merged.stdout);
+ assert.match(lines.at(-1),/^ASC host-session: completed result=\S+ status=\S+$/);
+ const apart=spawnSync('/bin/sh',['-c',cmd],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
+ assert.match(apart.stdout,/ASC host-session: completed result=\S+ status=\S+\n$/);
+ assert.match(apart.stderr,/ASC host-session: completed result=\S+ status=\S+\n$/);
+ // A note on stderr (a raised --model) keeps the summary last there too, also merged.
+ const noted=spawnSync('/bin/sh',['-c',`${cmd} --model m 2>&1`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
+ assert.match(noted.stdout.trimEnd().split('\n').at(-1),/^ASC host-session: completed /);
+ assert.match(noted.stdout,/ASC model: /);
+});

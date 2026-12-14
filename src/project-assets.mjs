@@ -20,6 +20,8 @@ const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL
  * reviewAgentPreimages), and it is not listed in hostEntries so releases that know only Skill entries still read records.
  */
 export const REVIEW_AGENT_NAME='asc-independent-reviewer',REVIEW_AGENT_PATH=`.claude/agents/${REVIEW_AGENT_NAME}.md`;
+/** Where project-assets installs ASC in a project: the shared copy, the Host Skill entries and the review subagent. */
+export const ASC_INSTALL_PATHS=[prefix,...hostNames.map(name=>`${name}/skills/`),REVIEW_AGENT_PATH];
 export function reviewAgentBytes(){
  return Buffer.from(`---
 name: ${REVIEW_AGENT_NAME}

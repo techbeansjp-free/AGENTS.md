@@ -13,6 +13,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
+import {ASC_INSTALL_PATHS,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
@@ -724,7 +725,19 @@ export function addedRemediationNote(state){
  * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
  */
 export function hostSessionOutput(state){
- return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+ return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,remediationPointer(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+}
+/**
+ * #2179 (first-review convergence): the re-check line (about 950 characters) came twice to a route 1 parent: on stdout
+ * and in `cat result.txt`, which the launch risk-check gives runs right after (the findings it acts on are only there).
+ * Route 1 (claude, codex) prints where the line is instead; nothing is lost, as the parent reads result.txt for the
+ * findings. Route 2's --complete keeps the line whole: that parent read the Reviewer's answer from the Agent tool,
+ * which has no such line, and may never open result.txt.
+ */
+export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。是正・再確認（上限なら判断者への報告）はその行に従う（result.txtを読む）。';
+function remediationPointer(state){
+ const note=addedRemediationNote(state);
+ return note&&state.host!=='claude-subagent'?REMEDIATION_POINTER:note;
 }
 export function preparedNextStep(state,cli=CLI){
  return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
@@ -945,6 +958,22 @@ function reviewRulesFile(targetDirectory,packageRoot=defaultPackageRoot()){
 }
 
 /**
+ * #2179 (first-review convergence): in 5 of 6 initial reviews, 13.2k of the Reviewer's 13.4k characters of Glob results
+ * were the paths of the ASC install in the target (.agent-skill-chain/, the Skill entries), about 0.04 USD a review.
+ * A sentence not to list or search it, only when the reviewed paths are known and none is in the install or in the
+ * hook settings (.claude/settings*.json, whose hooks run the install): a diff that changes ASC or its hooks keeps the
+ * Reviewer free to follow them. A file there that the request or the rules name is still read, and the project rules
+ * under .agent-skill-chain/project are not part of it (reviewRulesNote may ask to read that index). Initial reviews
+ * only: a re-check sees the remediation diff, not the PR's whole change, so it cannot tell whether the PR changes them.
+ */
+const ASC_INSTALL_TOUCHED=[...ASC_INSTALL_PATHS,EDIT_HOOK_PATH.replace(/\.json$/,'')];
+export function ascInstallNote(paths){
+ if(!Array.isArray(paths)||!paths.length)return '';
+ const touched=paths.some(p=>{const at='/'+String(p).replaceAll('\\','/');return ASC_INSTALL_TOUCHED.some(name=>at.includes('/'+name));});
+ return touched?'':` Do not list or search the ASC install (${ASC_INSTALL_PATHS.join(', ')}) except .agent-skill-chain/project: this diff does not change it. Read a file there only when the request or a rule names it.`;
+}
+
+/**
  * The reviewed paths (relative to the repository top level, as reviewDiff records them) relative to targetDirectory,
  * for reviewRulesNote: a subdirectory target keeps only the paths under it (#2247 review M2). null when Git cannot
  * name the target's prefix, so the old sentence is used.
@@ -1070,7 +1099,8 @@ export async function runHostSession(options){
  // re-check the items it uses), and the instruction says not to read the file. A target without Git (no verdict
  // section either) and a package without the blocks list the file as before.
  const reviewRules=review?reviewRulesSection(targetDirectory,undefined,Boolean(previous)):'';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
+ const reviewedPaths=[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])];
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,reviewedPaths),undefined,reviewRules?'section':undefined))}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

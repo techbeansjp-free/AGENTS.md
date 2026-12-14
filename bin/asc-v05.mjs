@@ -108,6 +108,9 @@ import path from 'node:path';
 import {verifyApproval} from '../src/approval.mjs';
 // The output directory of a host-session that returned its status (an error after it is not "stopped before launch").
 let hostSessionOutputDir=null;
+// Whether stdout and stderr go to one file, pipe or terminal (`2>&1`; Claude Code's Bash tool gives both one file);
+// unknown counts as not. Windows (and any ino 0) cannot tell two pipes apart, so it is never "one".
+const sameOutput=()=>{if(process.platform==='win32')return false;try{const out=fs.fstatSync(1),err=fs.fstatSync(2);return out.ino!==0&&out.dev===err.dev&&out.ino===err.ino&&out.rdev===err.rdev;}catch{return false;}};
 try {
   const [command,...rawArgs]=process.argv.slice(2);
   const snapshotCommands=['run','review','run-adaptive','run-goal','run-issues','restart-goal','goal-propose'];
@@ -237,7 +240,10 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(result.authorizationRemediation)console.error(result.authorizationRemediation);
     // #2260: a --model that ASC raised or replaced, before the summary line.
     if(result.modelChoice?.notice)console.error(`ASC model: ${result.modelChoice.notice}`);
-    console.error(hostSessionSummary(result));
+    // #2179 (first-review convergence): with `2>&1` (one reader for both) and nothing printed on stderr above, stdout's
+    // last line is already this summary: the parent read it twice. It stays the last line of the merged output.
+    const stderrNotes=Boolean(result.failure||(result.status==='prepared'&&result.request)||record||result.authorizationRemediation||result.modelChoice?.notice);
+    if(options.json||stderrNotes||!sameOutput())console.error(hostSessionSummary(result));
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='start'&&args.length>=1){
     const paths=[];for(let i=1;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}
