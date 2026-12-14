@@ -13,7 +13,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
-import {ASC_INSTALL_PATHS,EDIT_HOOK_PATH} from './project-assets.mjs';
+import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
@@ -721,8 +721,9 @@ export function addedRemediationNote(state){
 /**
  * #2179: what the CLI prints on stdout (without --json): only what the parent acts on, the summary line last. Before, it
  * was the whole status JSON (about 2.5k characters; the diff record, the session ids and the settings stay in
- * status.json, whose path the summary names). A failure's cause and action, the authorization remediation rules and
- * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
+ * status.json, whose path the summary names). A failure's cause and action and the authorization remediation rules are
+ * kept, so a parent that throws stderr away still gets them. For the re-check line of result.txt, route 1 prints one line
+ * saying where it is (remediationPointer, below), and route 2's --complete the line itself.
  */
 export function hostSessionOutput(state){
  return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,remediationPointer(state),hostSessionSummary(state)].filter(Boolean).join('\n');
@@ -962,15 +963,24 @@ function reviewRulesFile(targetDirectory,packageRoot=defaultPackageRoot()){
  * were the paths of the ASC install in the target (.agent-skill-chain/, the Skill entries), about 0.04 USD a review.
  * A sentence not to list or search it, only when the reviewed paths are known and none is in the install or in the
  * hook settings (.claude/settings*.json, whose hooks run the install): a diff that changes ASC or its hooks keeps the
- * Reviewer free to follow them. A file there that the request or the rules name is still read, and the project rules
- * under .agent-skill-chain/project are not part of it (reviewRulesNote may ask to read that index). Initial reviews
- * only: a re-check sees the remediation diff, not the PR's whole change, so it cannot tell whether the PR changes them.
+ * Reviewer free to follow them. Initial reviews only: a re-check sees the remediation diff, not the PR's whole change,
+ * so it cannot tell whether the PR changes them.
+ * Independent review M1: the install is only what project-assets writes (ascInstallScope, from its catalog), which both
+ * the sentence and the check of the reviewed paths use. What the project owns under .agent-skill-chain/ (project/,
+ * project-policy.json, light-path.json, …) and the user's own Skills stay readable, and so does a file of the install that
+ * the request, a rule or the change names (as in reviewRulesNote). No catalog: no sentence.
  */
-const ASC_INSTALL_TOUCHED=[...ASC_INSTALL_PATHS,EDIT_HOOK_PATH.replace(/\.json$/,'')];
-export function ascInstallNote(paths){
+export function ascInstallNote(paths,packageRoot=defaultPackageRoot()){
  if(!Array.isArray(paths)||!paths.length)return '';
- const touched=paths.some(p=>{const at='/'+String(p).replaceAll('\\','/');return ASC_INSTALL_TOUCHED.some(name=>at.includes('/'+name));});
- return touched?'':` Do not list or search the ASC install (${ASC_INSTALL_PATHS.join(', ')}) except .agent-skill-chain/project: this diff does not change it. Read a file there only when the request or a rule names it.`;
+ const scope=ascInstallScope(packageRoot);
+ if(!scope)return '';
+ // Directories (ending in /) and the hook settings are prefixes, the other names whole files. '/' before each: a
+ // subdirectory target (app/.claude/…) is matched, a look-alike (my.claude/…) is not.
+ const names=[...scope.copy,...scope.hosts.flatMap(host=>scope.skills.map(name=>`${host}/skills/${name}/`)),scope.agent];
+ const prefixes=[...names.filter(name=>name.endsWith('/')),EDIT_HOOK_PATH.replace(/\.json$/,'')],files=names.filter(name=>!name.endsWith('/'));
+ const touched=paths.some(p=>{const at='/'+String(p).replaceAll('\\','/');return prefixes.some(name=>at.includes('/'+name))||files.some(name=>at.endsWith('/'+name));});
+ const copy=scope.copy.map(name=>name.slice('.agent-skill-chain/'.length));
+ return touched?'':` Do not list or search the ASC install, which this diff does not change: its copy .agent-skill-chain/{${copy.join(',')}}, its Skill entries {${scope.hosts.join(',')}}/skills/{${scope.skills.join(',')}}/ and ${scope.agent}. The other files there are the project's. Read a file of it only when the request, a rule or the change names it.`;
 }
 
 /**

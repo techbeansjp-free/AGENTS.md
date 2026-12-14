@@ -20,8 +20,6 @@ const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL
  * reviewAgentPreimages), and it is not listed in hostEntries so releases that know only Skill entries still read records.
  */
 export const REVIEW_AGENT_NAME='asc-independent-reviewer',REVIEW_AGENT_PATH=`.claude/agents/${REVIEW_AGENT_NAME}.md`;
-/** Where project-assets installs ASC in a project: the shared copy, the Host Skill entries and the review subagent. */
-export const ASC_INSTALL_PATHS=[prefix,...hostNames.map(name=>`${name}/skills/`),REVIEW_AGENT_PATH];
 export function reviewAgentBytes(){
  return Buffer.from(`---
 name: ${REVIEW_AGENT_NAME}
@@ -283,6 +281,26 @@ function catalog(packageRoot,hosts){
  for(const host of hosts)for(const name of skillNames)assets.set(`${host}/skills/${name}/SKILL.md`,name==='asc'&&ascEntry?ascEntry:entryBytes(name,metadata.get(name)));
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
+}
+/**
+ * What project-assets installs in a project, read from the catalog itself and the record's name (one source; #2179
+ * independent review M1): `copy`, the entries of the shared copy directly under .agent-skill-chain/ (a directory ends
+ * in /), and `skills`, the names of the Host Skill entries ({.agents,.claude}/skills/<name>/), with `agent`, the review
+ * subagent. What the project owns there (project/, project-policy.json, light-path.json, …) and the user's own Skills
+ * are not in it. null when the package cannot build its catalog.
+ */
+const installScopes=new Map();
+export function ascInstallScope(packageRoot=defaultPackage){
+ const root=path.resolve(packageRoot);
+ if(!installScopes.has(root)){
+  let names=null;try{names=[...catalog(root,hostNames).keys()];}catch{}
+  installScopes.set(root,names&&{
+   copy:[...new Set([record,...names.filter(name=>name.startsWith(prefix)).map(name=>prefix+name.slice(prefix.length).replace(/\/.*$/s,'/'))])].sort(),
+   skills:[...new Set(names.map(name=>hostEntry.exec(name)?.[2]).filter(Boolean))].sort(),
+   hosts:[...hostNames],agent:REVIEW_AGENT_PATH,
+  });
+ }
+ return installScopes.get(root);
 }
 // Read trigger (#1814): the owner adopted the CLAUDE.md pointer as the standard. It is shown as a diff in the plan;
 // `--apply` appends it unless --no-read-trigger declines it (recorded, never proposed again) (#2056: delivered by the

@@ -1947,21 +1947,41 @@ test('claude: a plain Medium first review still needs the re-check in the eviden
 });
 
 // #2179 (first-review convergence): the Reviewer does not list the ASC install unless the diff changes it or its hooks.
+// Independent review M1: the install is only what project-assets writes (one source, its catalog and record), never the
+// whole of .agent-skill-chain/ or of the Skill directories. The partition (each row is asserted below):
+//   not searched: the shared copy (.agent-skill-chain/ managed-runtime/, skills/, templates/, v05/, bin/, runtime.json,
+//     00_利用案内.md, distribution.json), the ASC Skill entries {.agents,.claude}/skills/<an ASC Skill>/ and the review
+//     subagent; a diff that changes one of them, or the hook settings (.claude/settings*), gets no sentence.
+//   readable: what the project owns there (.agent-skill-chain/project/, project-policy.json, light-path.json,
+//     review-evidence.json, docs/, policy/, schemas/), the user's own Skills (.claude/skills/api-conventions/), and any
+//     file of the install the request, a rule or the change names; a diff that changes only these keeps the sentence.
 import {ascInstallNote,REMEDIATION_POINTER,addedRemediationNote} from '../src/host-session.mjs';
-import {ASC_INSTALL_PATHS} from '../src/project-assets.mjs';
+import {projectAssets} from '../src/project-assets.mjs';
+const ASC_NOT_SEARCHED=['.agent-skill-chain/managed-runtime/src/host-session.mjs','.agent-skill-chain/skills/asc/SKILL.md','.agent-skill-chain/templates/specs/00_利用案内.md','.agent-skill-chain/v05/USAGE.md','.agent-skill-chain/bin/asc.mjs','.agent-skill-chain/runtime.json','.agent-skill-chain/00_利用案内.md','.agent-skill-chain/distribution.json','.agents/skills/asc/SKILL.md','.claude/skills/asc/SKILL.md','.claude/skills/work-coordination/SKILL.md','.claude/agents/asc-independent-reviewer.md','app/.agent-skill-chain/skills/asc/SKILL.md','app\\.claude\\skills\\asc\\SKILL.md'];
+const ASC_READABLE=['.agent-skill-chain/project/rules.md','.agent-skill-chain/project-policy.json','.agent-skill-chain/light-path.json','.agent-skill-chain/review-evidence.json','.agent-skill-chain/docs/a.md','.agent-skill-chain/policy/a.json','.agent-skill-chain/schemas/a.json','.claude/skills/api-conventions/SKILL.md','.agents/skills/api-conventions/SKILL.md','.claude/skills/ascx/SKILL.md','app/.agent-skill-chain/light-path.json','app\\.claude\\skills\\x\\SKILL.md','docs/agent-skill-chain/x.md','my.claude/skills/asc/SKILL.md'];
 test('the Reviewer is told not to list the ASC install only when the reviewed paths are known and none is in it or in the hook settings',async t=>{
- assert.deepEqual(ASC_INSTALL_PATHS,['.agent-skill-chain/','.agents/skills/','.claude/skills/','.claude/agents/asc-independent-reviewer.md'],'the directories project-assets installs');
  const note=ascInstallNote(['src/a.mjs','test/a.test.mjs']);
- assert.equal(note,' Do not list or search the ASC install (.agent-skill-chain/, .agents/skills/, .claude/skills/, .claude/agents/asc-independent-reviewer.md) except .agent-skill-chain/project: this diff does not change it. Read a file there only when the request or a rule names it.');
- // The project rules stay readable: the same instruction may ask to read the index of that directory (reviewRulesNote).
- assert(note.includes('except .agent-skill-chain/project'));
- assert.match(fs.readFileSync(new URL('../src/host-session.mjs',import.meta.url),'utf8'),/'\.agent-skill-chain\/project has no context\.json: read its index/);
- // A diff that changes ASC, its Skill entries, the review subagent or the hooks (also in a subdirectory target) gets nothing.
- for(const touched of ['.agent-skill-chain/bin/asc.mjs','.agent-skill-chain/project/rules.md','.agents/skills/asc/SKILL.md','.claude/skills/asc/SKILL.md','.claude/agents/asc-independent-reviewer.md','.claude/settings.json','.claude/settings.local.json','app/.agent-skill-chain/light-path.json','app\\.claude\\skills\\x\\SKILL.md'])
-  assert.equal(ascInstallNote(['src/a.mjs',touched]),'',touched);
- // Unknown paths (no diff) give nothing; a name that only resembles one does not count as touching it.
+ assert(note.startsWith(' Do not list or search the ASC install'),note);
+ // A file the change names stays readable, as in reviewRulesNote ("a listed rule or the change names it").
+ assert.match(note,/Read a file of it only when the request, a rule or the change names it\.$/);
+ // The sentence names the ASC Skill entries one by one, never the whole Skill directories, and says the rest is the project's.
+ assert(note.includes('{.agents,.claude}/skills/{asc,')&&note.includes('work-coordination'),note);
+ assert(!/\.claude\/skills\/[,)]|\.agents\/skills\/[,)]|api-conventions/.test(note),note);
+ assert(note.includes('.agent-skill-chain/{')&&!note.includes('project/')&&!note.includes('light-path'),note);
+ // Every file a fresh install with both Hosts writes, and its record, is in the install: the sentence is dropped.
+ const repo=tempDir('asc-install-scope-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>assert.equal(spawnSync('git',['-C',repo,'-c','user.name=F','-c','user.email=f@example.invalid',...args]).status,0,args.join(' '));
+ git('init','-q');git('commit','-q','--allow-empty','-m','base');git('worktree','add','-qb','task','work');
+ const installed=projectAssets(path.join(repo,'work'),{registerSkill:true,registerClaudeSkill:true}).changes.map(change=>change.path);
+ assert(installed.length>300&&installed.includes(REVIEW_AGENT_PATH),installed.length);
+ for(const name of [...installed,'.agent-skill-chain/distribution.json'])assert.equal(ascInstallNote(['src/a.mjs',name]),'',name);
+ // The partition: a diff that changes ASC, its Skill entries, the review subagent or the hooks (also in a subdirectory
+ // target) gets nothing; one that changes only what the project owns there, or a look-alike name, keeps the sentence.
+ for(const touched of [...ASC_NOT_SEARCHED,'.claude/settings.json','.claude/settings.local.json'])assert.equal(ascInstallNote(['src/a.mjs',touched]),'',touched);
+ for(const own of ASC_READABLE)assert.equal(ascInstallNote(['src/a.mjs',own]),note,own);
+ // Unknown paths (no diff) give nothing, and so does a package whose catalog cannot be built (never a guess).
  assert.equal(ascInstallNote([]),'');assert.equal(ascInstallNote(undefined),'');
- assert.equal(ascInstallNote(['docs/agent-skill-chain/x.md','my.claude/skills/x']),note);
+ assert.equal(ascInstallNote(['src/a.mjs'],repo),'');
  // In the request: an initial review of src/ gets it, one that changes the hook settings does not.
  const f=recheckFixture(t);
  const instruction=()=>{const call=fs.readFileSync(path.join(f.root,'calls'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(args=>args.includes('--append-system-prompt')&&!args.includes('--resume')).at(-1);return call[call.indexOf('--append-system-prompt')+1];};

@@ -227,8 +227,9 @@ snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に
 v0.5の実行入口です。使用版は--versionで確認してください。明示Host経路はOS名で拒否しません。標準経路は現在のHost権限を使います。snapshot経路は実行時の隔離検査が必須です。公開・merge・releaseの承認は別途必要です。`);
   } else if(command==='host-session'){
     // #2179: stdout is written out before the notes, so the summary stays the last line of `2>&1 | tail` too. Without
-    // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, the
-    // re-check line, the summary line last); the whole status is in status.json, and --json prints it as before.
+    // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, for
+    // the re-check line one line saying where it is in result.txt on route 1 and the line itself on route 2's
+    // --complete, the summary line last); the whole status is in status.json, and --json prints it as before.
     // A closed reader (EPIPE, also on stderr with `2>&1 | head`) does not stop the notes or the exit code: the status is already saved.
     const options=sessionOptions(args),result=await runHostSession(options);hostSessionOutputDir=result.outputDir;process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});await new Promise(done=>process.stdout.write((options.json?JSON.stringify(result,null,2):hostSessionOutput(result))+'\n',()=>done()));
     if(result.failure)console.error(failureLines(result));
