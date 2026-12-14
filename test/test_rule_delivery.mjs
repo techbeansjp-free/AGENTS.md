@@ -73,7 +73,7 @@ test('the prompt hook gives the merge rule on merge as a word, not on merge insi
  const gives=(prompt,k)=>context(promptContext({session_id:`mw-${k}`,prompt},{stateDir,env:{}})).includes(blocks('merge-grant')[0]);
  const words=['mergeして','PRをmergeまで進めて','merge the PR','Merged?','MERGEして','マージして','auto-mergeを有効にして','merge-checkを実行して',
   'git merge main','`gh pr merge 3`を実行して','`merge`して','commit/push/mergeまで','src/mergeを直して','/merge','mergedの状態を見る','automergeを使う',
-  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して'];
+  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して','MERGED?','MERGESの扱い','#12mergeして','PR#2179mergeまで'];
  const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
   'merge(a, b)の戻り値を直して','lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
   '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで','merge2を足して'];

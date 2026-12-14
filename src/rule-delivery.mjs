@@ -40,7 +40,9 @@ function nameAround(text,from,to){
 export function mergeInName(text,from,to){
  const before=text[from-1]??'',after=text[to]??'',word=text.slice(from,to);
  // An identifier: merge_x, x_merge, merge2, $merge, mergeTags, xMerge (camelCase), merge(...) (a call).
- if(/[_$0-9]/.test(before)||/[A-Z0-9_$(]/.test(after))return true;
+ // An upper-case letter after it is a name only after a lower-case `merge` (mergeTags; MERGED is a word), and a digit
+ // before it is not (#12mergeして).
+ if(/[_$]/.test(before)||/[0-9_$(]/.test(after)||/[A-Z]/.test(after)&&/e$/.test(word))return true;
  if(/[a-z]/.test(before)&&/^M/.test(word))return true;
  const name=nameAround(text,from,to).replace(/[.-]+$/,'');
  // A file (merge-utils.js, lodash.merge, src/merge/index.ts) or a path that says so by its start (./merge, /x/merge,
