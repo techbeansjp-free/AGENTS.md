@@ -730,6 +730,8 @@ function setSafe(args,tok){
   const v=args[i];
   if(tok(i)?.expand)return false;
   if(v==='--'||v==='-'||!/^[-+]/.test(v))return true;
+  // #2295 (carried from #2186): set -o or set +o as the last word lists the options (changes nothing)
+  if(SET_LONG.test(v)&&i===args.length-1)return true;
   if(SET_LONG.test(v)){if(!SET_SAFE.has(args[++i]??'')||tok(i)?.expand)return false;continue;}
   if(!SET_OPTION.test(v)||v.length<2)return false;
  }
@@ -766,6 +768,36 @@ function shellOptsSafe(cw){
 const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/,STARTUP_WORD=/^(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/;
 // A stream closed in the Bash command (>&-, 2>& -, <&"-")
 const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
+// #2295 (carried from #2186): echo and printf (without -v, which sets a variable) print their arguments and run nothing, so
+// those words are data. dataFrom: the index in words of the first argument when every reading of the command is one of
+// them (its words from there are data), else words.length.
+const DATA=new Set(['echo','printf']);
+function dataFrom(words,rds){
+ if(rds.cut||!rds.length)return words.length;
+ let k=0;
+ for(const {cw} of rds){
+  if(!cw.length||!DATA.has(base(cw[0]))||cw.some(v=>v.startsWith('-v')))return words.length;
+  k=Math.max(k,words.length-cw.length+1);
+ }
+ return k;
+}
+// #2295: whether re finds a text of code outside data: as written (as before) and, once found there, in the words (after
+// quote removal) that are not the arguments of echo or printf, the code of their substitutions, here-documents and
+// redirection targets (a comment is dropped by lex). closes: a redirection that closes a stream (>&-, <& -) counts too.
+// Tested on the whole code before its commands are read, as the text was (a later setting in a loop still counts).
+function liveHolds(re,code,closes=false){
+ if(!re.test(code))return false;
+ for(const cmd of commands(lex(code))){
+  if(cmd.scope)continue;
+  const words=cmd.words.map(word),from=dataFrom(words,commandReadings(words[0]==='do'?words.slice(1):words));
+  if(words.some((v,i)=>i<from&&re.test(v))||cmd.words.some(w=>w.subs?.some(s=>re.test(s))))return true;
+  for(const r of cmd.redirs){
+   if(r.heredoc!==undefined&&re.test(r.heredoc)||r.target&&(re.test(r.target.v)||r.target.subs?.some(s=>re.test(s))))return true;
+   if(closes&&(r.op==='>&'||r.op==='<&')&&r.target?.v.startsWith('-'))return true;
+  }
+ }
+ return false;
+}
 // The start of code that such a shell runs: no directory in it is known (it is read with bound.lost)
 const LOST=Symbol('lost');
 const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
@@ -841,7 +873,11 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v));
  if(views.some(v=>changesCd(v.cw,v.tok))||words[j]==='exec'&&j===words.length-1)return hidden();
  if(n==='cd'||n==='pushd'){
-  if(words.some((v,i)=>i!==k&&MOVERS.has(v)))return null;
+  // #2295 (carried from #2186): the one operand of cd is a directory (cd cd), not a mover; one in another place is
+  let i=k+1;
+  for(;i<words.length&&words[i].startsWith('-')&&words[i]!=='-';i++)if(words[i]==='--'){i++;break;}
+  const operand=i===words.length-1?i:-1;
+  if(words.some((v,x)=>x!==k&&x!==operand&&MOVERS.has(v)))return null;
   return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
  }
  if(n==='eval'&&words.length>k+1){
@@ -856,7 +892,11 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  // a trap or alias with code that may move runs it later: nothing after it is known
  if(views.some(v=>v.n==='trap'&&trapMoves(v.cw.slice(1),bound)||v.n==='alias'&&holds(MOVES,v.cw.slice(1).join(' '),bound)))return hidden();
  if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
- if(words.some(v=>MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
+ // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data. What they print
+ // reaches the shell only through code that is not read (eval of an expansion, source, a command name that expands),
+ // which makes the directory not known by itself.
+ const from=views.length&&views.every(v=>DATA.has(v.n)&&!v.cw.some(x=>x.startsWith('-v')))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
+ if(words.some((v,i)=>i<from&&MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
  const m=words[j]==='builtin'||words[j]==='command'?j+1:j;
  for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return hidden();
@@ -945,9 +985,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  else if(!spendText(bound,command.length))return CUT;
  const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
  if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.closed=CLOSES.test(command);bound.top=command;}
+ // #2295 (carried from #2186): a closed stream or a startup variable named only in the arguments of echo or printf is data
+ // (liveHolds). A startup variable is data there only when nothing in the Bash command may read what they print (noRoute:
+ // no pipe, redirection, substitution or parenthesis; zsh's last part of a pipeline may read it into a variable to
+ // export); a stream is closed only by a redirection, which a printed text is not.
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.closed=liveHolds(CLOSES,command,true);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);}
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
- if(STARTUP_ENV.test(command))bound.startup=true;
+ if(bound.noRoute?liveHolds(STARTUP_ENV,command):STARTUP_ENV.test(command))bound.startup=true;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
@@ -989,7 +1033,6 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    continue;
   }
   const words=cmd.words.map(word);
-  if(words.some(v=>STARTUP_WORD.test(v)))bound.startup=true;
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
@@ -1018,6 +1061,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
   const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
   if(rds.cut){bound.left=-1;return CUT;}
+  // rev2186f: a startup variable among the words after quote removal (#2295: not in the arguments of echo or printf when
+  // nothing may read what they print)
+  const live=bound.noRoute?dataFrom(words,rds):words.length;
+  if(words.some((v,i)=>i<live&&STARTUP_WORD.test(v)))bound.startup=true;
   const {calls,runs}=rds;
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
   const r=reading(bound,words.some(v=>/call/i.test(v)));

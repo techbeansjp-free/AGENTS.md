@@ -975,3 +975,46 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
   [`cd ${S} && ${R}`,`cd ${S} &&\n ${R}`],[`cd ${S}; ${R}`,`cd ${S} >/dev/null; ${R}`],[`cd ${O}; cd ${S} && make & ${R}`,`cd ${O}; cd ${S} && make &\n${R}`]])
   assert.equal(decide(a,wt)?.decision??null,decide(b,wt)?.decision??null,`${a} / ${b}`);
 });
+
+// #2295 (carried from #2186, the five over-asks): words that the shell does not run no longer make the directory of
+// git reset --hard (or a kept npm call) not known: the one operand of cd (a directory named cd), the arguments of echo
+// and printf (without -v: they print, run nothing and set nothing), and set -o or set +o without a value (they list the
+// options). A startup variable (HOME=, BASH_ENV=) in the arguments of echo and printf is data only when their output goes
+// nowhere that may read it (no pipe, redirection, substitution or parenthesis in the Bash command). The same words where
+// they run, or may run, still ask.
+test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the directory known; the forms that run them ask',t=>{
+ const {wt,other,src}=checkouts(t);
+ fs.mkdirSync(path.join(wt,'cd'));
+ const [O,S]=[other,src].map(sq),R='git reset --hard',K="export npm_config_call='git reset --hard'; ";
+ const pass=[
+  // a: a directory named cd (or pushd)
+  `cd cd && ${R}`,`cd cd; ${R}`,`cd -- cd; ${R}`,`cd -L cd; ${R}`,`pushd cd; ${R}`,`cd cd; ${K}npx`,
+  // b: a mover named in the arguments of echo or printf
+  `printf '%s\\n' cd; ${R}`,`echo pushd popd source eval chdir; ${R}`,`echo cd && ${R}`,`/bin/echo cd; ${R}`,`printf cd; cd ${S}; ${R}`,
+  // c: set -o and set +o list the options
+  `set -o; ${R}`,`set +o; ${R}`,`set -o; cd ${S}; ${R}`,
+  // d: a closed stream named in data
+  `echo '>&-'; cd ${S} 2>&1; ${R}`,`printf '%s\\n' 'exec >&-'; cd ${S} >&2; ${R}`,`echo '2>&-' && cd ${S} 2>&1 && ${R}`,
+  // e: a startup variable named in data
+  `echo HOME=/x; bash -c '${R}'`,`printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c '${R}'`,`echo HOME=/x; cd ${S}; bash -c '${R}'`,
+ ];
+ for(const c of pass)assert.equal(decide(c,wt),null,c);
+ const ask=[
+  // a: a mover in another place of the cd, or two operands
+  `cd ${O}; cd cd extra; ${R}`,`cd ${O}; cd ${S}; eval cd ${sq(O)}; ${R}`,
+  // b: the same words where the shell may run them: a precommand modifier or a reserved word of zsh, a callback
+  `printf '%s\\n' cd; cd ${O}; ${R}`,`noglob cd ${S}; ${R}`,`nocorrect cd ${S}; ${R}`,`- cd ${S}; ${R}`,`repeat 1 cd ${O}; ${R}`,
+  `mapfile -C cd -c 1 < f; ${R}`,`command cd ${S}; ${R}`,`git log; cd ${O}; ${R}`,
+  // c: set -o with a value that changes cd, or one that expands
+  `set -o physical; cd ${O}; ${R}`,`set -o "$X"; ${R}`,`set -o; set -P; ${R}`,
+  // d: a stream closed by a redirection (also of echo, or in code), then a copy of it
+  `cd ${O}; exec 1>&-; cd ${S} 2>&1; ${R}`,`cd ${O}; echo x >&-; cd ${S} 2>&1; ${R}`,`cd ${O}; eval 'exec 1>&-'; cd ${S} 2>&1; ${R}`,
+  `cd ${O}; sh -c 'exec >&-'; cd ${S} 2>&1; ${R}`,`cd ${O}; echo '>&-' >&-; cd ${S} 2>&1; ${R}`,
+  // e: a startup variable set, or data that may reach a reading (a pipe, a file, a substitution) or printf -v
+  `HOME=/x bash -c '${R}'`,`export HOME=/x; bash -c '${R}'`,`echo HOME=/x | read l; export "$l"; bash -c '${R}'`,
+  `echo BASH_ENV=f > e; export $(cat e); bash -c '${R}'`,`printf -v l BASH_ENV=f; export "$l"; bash -c '${R}'`,
+  `export $(echo BASH_ENV=f); bash -c '${R}'`,`git commit -m HOME=/x; bash -c '${R}'`,
+  `for i in 1 2; do zsh -c '${R}'; export HOME=/x; done`,
+ ];
+ for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
+});
