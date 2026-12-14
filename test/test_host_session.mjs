@@ -82,7 +82,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
  // 60s matches the cap that host-session puts on each Codex RPC and on the Claude rename.
- return {root,options:{host,cwd:root,model:host==='claude'?'opus':'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
+ return {root,options:{host,cwd:root,model:host==='claude'?'opus':'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,reviewContextLimits:{timeMs:120000},timeout:mode==='timeout'?2000:60000}};
 }
 
 test('session display name never repeats the 自動: / 済: prefix',()=>{

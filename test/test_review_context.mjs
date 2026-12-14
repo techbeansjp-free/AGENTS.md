@@ -29,7 +29,8 @@ function repo(t,{files={}}={}){
  const change=edits=>{for(const [rel,text] of Object.entries(edits))write(rel,text);git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');return {head,diff:reviewDiff({targetDirectory:root,targetHead:head,base})};};
  return {root,base,write,change};
 }
-const build=(r,{head,diff},extra={})=>reviewContextSection({targetDirectory:r.root,targetHead:head,diff,rulePaths:contextRulePaths(r.root,diff.record.coveredPathList),...extra});
+// A wide time bound unless a test sets one, so a loaded machine does not turn a section into none.
+const build=(r,{head,diff},extra={})=>reviewContextSection({targetDirectory:r.root,targetHead:head,diff,rulePaths:contextRulePaths(r.root,diff.record.coveredPathList),...extra,limits:{timeMs:120000,...extra.limits}});
 
 test('a small first-review diff carries the rule, the changed file whole, a caller and the file list, and says how to treat them',t=>{
  const r=repo(t);
@@ -61,6 +62,16 @@ test('a long changed file gives only its changed lines with line numbers; past t
  assert(!small.record.given.some(item=>item.kind==='list'||item.kind.startsWith('mentions')),'a diff that does not fit gets no callers or file list');
 });
 
+test('changed lines within their own bound but past the section bound are named, and no callers or file list follow',t=>{
+ const r=repo(t);
+ const long=lines(800,'// filler').split('\n');long[199]='// CHANGED';
+ const c=r.change({'src/long.mjs':long.join('\n')});
+ const {text,record}=build(r,c,{limits:{max:400}});
+ assert.deepEqual(record.omitted,[{path:'src/long.mjs',kind:'changed part',reason:'section limit'}]);
+ assert(text.endsWith('\nNot included (read them yourself if you need them): "src/long.mjs"\n'),text);
+ assert(!record.given.some(item=>item.kind==='list'||item.kind.startsWith('mentions')),JSON.stringify(record.given));
+});
+
 test('over the section bound the rest is named; a long rule file is left to the instruction',t=>{
  const r=repo(t,{files:{'CLAUDE.md':lines(800,'rule')}});
  const c=r.change({'src/small.mjs':'export function computeTotal(items){\n return 0;\n}\n','src/other.mjs':'export const unrelated=2;\n'});
@@ -82,7 +93,7 @@ test('no section: no diff, nothing short enough, a subdirectory target, the time
  const sub=reviewContextSection({targetDirectory:path.join(r.root,'src'),targetHead:c.head,diff:c.diff});
  assert.equal(sub.text,'');assert.equal(sub.record.reason,'subdirectory target');
  // A clock that passes the bound after the first Git call: no section, and the reason is recorded.
- let tick=0;const late=build(r,c,{now:()=>(tick++)*REVIEW_CONTEXT_LIMITS.timeMs});
+ let tick=0;const late=reviewContextSection({targetDirectory:r.root,targetHead:c.head,diff:c.diff,rulePaths:['AGENTS.md'],now:()=>(tick++)*REVIEW_CONTEXT_LIMITS.timeMs});
  assert.equal(late.text,'');assert.equal(late.record.attached,false);assert.equal(late.record.reason,'time limit');
  const zero=build(r,c,{limits:{timeMs:0}});assert.equal(zero.record.reason,'time limit');
  const broken=reviewContextSection({targetDirectory:r.root,targetHead:c.head,diff:{...c.diff,record:{...c.diff.record,mergeBase:'0'.repeat(40)}},rulePaths:[]});

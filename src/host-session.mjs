@@ -1125,7 +1125,7 @@ export async function runHostSession(options){
  // #2179 (x2179shape arm P): a first review by the Claude Host carries the files the Reviewer reads on every path
  // (review-context.mjs). Not a re-check (it sees only the remediation diff, as before), not the subagent or Codex (not
  // measured). Without a diff, past its time bound or on an error there is no section and the review runs as before.
- const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,rulePaths:contextRulePaths(targetDirectory,rulePaths)});
+ const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,rulePaths:contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
  const contextNote=context?.text?' The files given whole under "## ASC review context" in the request count as read, rule files included.':'';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,rulePaths,undefined,reviewRules?'section':undefined))}${contextNote}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
