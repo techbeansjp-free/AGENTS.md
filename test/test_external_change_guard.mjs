@@ -1018,3 +1018,16 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
  ];
  for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
 });
+
+// #2295 (carried from PR #2304, 5): a program's chdir (git -C, env -C) goes through a symbolic link before the .. after it,
+// so .. goes up from the link's target, not from the link's own directory.
+test('#2295: git -C and env -C with .. after a symbolic link go up from its target',t=>{
+ const {wt,other}=checkouts(t);
+ fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
+ const R='reset --hard';
+ for(const c of [`git -C lnk/.. ${R}`,`env -C lnk/.. git ${R}`,`git -C ${sq(path.join(wt,'lnk'))}/.. ${R}`,`git -C lnk/./.. ${R}`,`git -C src -C ../lnk/.. ${R}`,
+  `env -C lnk -C .. git ${R}`,`git -C lnk/../../other ${R}`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ for(const c of [`git -C lnk/../../wt ${R}`,`git -C src/.. ${R}`,`git -C lnk/../../wt/src/.. ${R}`,`env -C src/.. git ${R}`,`git -C ${sq(path.join(wt,'src'))}/.. ${R}`])
+  assert.equal(decide(c,wt),null,c);
+});

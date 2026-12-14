@@ -913,6 +913,21 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
 // walker keeps the parts after the last looked-up path in a list, and takes a relative step by the step's own text: its
 // leading ..s go up that many parts, and the rest is added (a step that goes up above gone is taken from the whole path,
 // as before). Each step looked up and joined the whole path again (time quadratic in the number of chdirs).
+// #2295 (carried from PR #2304, 5): whether a path has a .. after a name (lnk/.., a/./../b), and the directory that chdir
+// reaches from dir (a physical path) by v, resolving each name that is there before the next part (a part that is not
+// there ends the walk: below it nothing is there, so the rest is taken by its text).
+const dotsAfterName=v=>{let named=false;for(const p of v.split('/')){if(p==='..'){if(named)return true;}else if(p&&p!=='.')named=true;}return false;};
+function through(dir,v){
+ const parts=v.split('/');let at=dir;
+ for(let i=0;i<parts.length;i++){
+  const p=parts[i];
+  if(!p||p==='.')continue;
+  if(p==='..'){at=P.dirname(at);continue;}
+  const next=P.join(at,p);
+  try{at=fs.realpathSync(next);}catch{return P.resolve(next,parts.slice(i+1).join('/'));}
+ }
+ return at;
+}
 function chdirs(dir){
  const seen={gone:null};
  // dir = base, then the parts; depth: the number of parts of base below gone (below gone: depth>=0; else -1)
@@ -937,8 +952,12 @@ function chdirs(dir){
  };
  return {
   step(v){
-   if(P.isAbsolute(v))set(P.resolve(v));
-   else if(base!==null&&!(depth>=0&&near(v)))set(P.resolve(physical(value(),seen),v));
+   // #2295 (carried from PR #2304, 5): chdir resolves each name before the .. after it (lnk/.. is the parent of the link's
+   // target), so such a value is walked part by part (through); other values are resolved by their text as before. Below
+   // gone nothing is there (no link), so near keeps reading by the text there.
+   const walk=dotsAfterName(v);
+   if(P.isAbsolute(v))set(walk?through('/',v):P.resolve(v));
+   else if(base!==null&&!(depth>=0&&near(v)))set((walk?through:P.resolve)(physical(value(),seen),v));
   },
   lose(){base=null;parts=[];depth=-1;},
   value,
