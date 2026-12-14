@@ -625,8 +625,35 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  if(typeof sid!=='string'||!sid)return Object.assign(()=>true,{given:()=>false});
  const at=id=>markerOf(sid,stateDir,`once-${id}`,input?.agent_id);
  const given=id=>fs.existsSync(at(id));
- if(!mark)return Object.assign(id=>!given(id),{given});
- return Object.assign(id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(at(id),'wx',0o600));return true;}catch(e){return e?.code!=='EEXIST';}},{given});
+ // #2179: the marker holds the tool_use_id of the call that gave the section (empty for a prompt): a call of the same
+ // response may run before the model reads that call's result (sameResponse).
+ const source=id=>{try{const v=fs.readFileSync(at(id),'utf8');return /^[\w-]{1,200}$/.test(v)?v:'';}catch{return '';}};
+ if(!mark)return Object.assign(id=>!given(id),{given,source});
+ const tool=typeof input?.tool_use_id==='string'&&/^[\w-]{1,200}$/.test(input.tool_use_id)?input.tool_use_id:'';
+ return Object.assign(id=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{if(tool)fs.writeSync(fd,tool);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source});
+}
+const RESPONSE_TAIL=1<<20;
+/** #2179: whether the tool_use `current` is in the same assistant response as the tool_use `earlier`, read from the end
+ * (RESPONSE_TAIL bytes) of the transcript: the message id of earlier's record equals current's, or, when current's record
+ * is not written yet, the last assistant record's. Anything not found or not readable: false. */
+export function sameResponse(transcript,earlier,current){
+ try{
+  if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return false;
+  const fd=fs.openSync(transcript,'r');let raw;
+  try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
+  let first,now,last;
+  for(const line of raw.split('\n')){
+   if(!line.includes('"assistant"'))continue;
+   let r;try{r=JSON.parse(line);}catch{continue;}
+   if(r?.type!=='assistant'||r.isSidechain||typeof r.message?.id!=='string')continue;
+   last=r.message.id;
+   for(const b of Array.isArray(r.message.content)?r.message.content:[]){
+    if(b?.type!=='tool_use')continue;
+    if(b.id===earlier)first=last;else if(b.id===current)now=last;
+   }
+  }
+  return !!first&&(now??last)===first;
+ }catch{return false;}
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
@@ -710,7 +737,7 @@ function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{
   const stateDir=options.stateDir??defaultStateDir();let read=null;
-  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text)});
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>sameResponse(input?.transcript_path,earlier,input?.tool_use_id)});
  }catch{return null;}
 }
 export function preToolUse(input,options={}){

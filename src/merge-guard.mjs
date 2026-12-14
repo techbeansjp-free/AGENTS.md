@@ -432,13 +432,26 @@ export function gatedRule(input,options={}){
  if(input?.tool_name==='Agent'||input?.tool_name==='Task')return 'model-selection';
  return command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)?'model-selection':null;
 }
-/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or null. options.once:
- * onceGiven of src/edit-context.mjs (marking); options.read: the block is already in the Context. */
+// A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
+// runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
+// fable). It is refused too, with this short reason; the call of a later response runs.
+const SIBLING={
+ 'merge-grant':'ASC: この`gh pr merge`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、許可がある場合だけ次の応答で同じ`gh pr merge`を再実行する（再実行は止めない）。',
+ 'model-selection':'ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則に沿うように見直して、次の応答で起動し直す（再実行は止めない）。',
+};
+/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same
+ * response as that one, or null. options.once: onceGiven of src/edit-context.mjs (marking; source(id) is the tool_use_id
+ * that set the marker); options.read: the block is already in the Context; options.sameResponse(toolUseId): whether
+ * that call is in the same response as this one. */
 export function ruleGate(input,options={}){
  const once=options.once,sid=input?.session_id;
  if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
  const id=gatedRule(input,options);
- if(!id||once.given(id))return null;
+ if(!id)return null;
+ if(once.given(id)){
+  const earlier=once.source?.(id);
+  return earlier&&options.sameResponse?.(earlier)===true?{decision:'deny',reason:SIBLING[id]}:null;
+ }
  const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
  // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
  if(!once(id)||!once.given(id)||!text)return null;

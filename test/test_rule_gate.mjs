@@ -117,3 +117,39 @@ test('the entry rules are printed only where the gate can run: Agent and Task co
  assert.equal(hooksRegistered([make('legacy',legacyEditHookEntry())],opts({})),false,'an edit hook without Agent|Task cannot refuse a launch');
  assert.equal(hooksRegistered([make('off',editHookEntry())],opts({ASC_MERGE_GUARD:'0'})),false,'the merge gate is off');
 });
+
+// Review of the gate (x2179j real Host): Claude Code runs the calls of one response one after another, and the second
+// call's hook ran after the first had set the marker, before the model read the first's result (two Agent launches with
+// model=fable in one response: the first refused, the second launched with fable). A call of the same response as the
+// call that set the marker (the transcript's assistant record of that tool_use_id, or the last assistant record when this
+// call's own is not written yet) is refused too, with a short reason; a call of a later response runs. Without a
+// transcript, or when the marker's call cannot be found, it runs (the guidance with the result stays).
+test('a call in the same response as the call that showed the rule is refused too; a later response runs',t=>{
+ const o=state(t),dir=path.dirname(o.stateDir),file=path.join(dir,'transcript.jsonl');
+ const use=(msg,id,name='Agent')=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name,input:{}}]}});
+ const result=id=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:'x'}]}});
+ const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
+ const launch=(sid,id)=>({...agent(sid),tool_use_id:id,transcript_path:file});
+ write([use('M1','t1')]);
+ assert.equal(out(launch('p1','t1'),o).permissionDecision,'deny');
+ // The second call of the same response: its own record not written yet, then written.
+ write([use('M1','t1'),result('t1')]);
+ const sibling=out(launch('p1','t2'),o);
+ assert.equal(sibling.permissionDecision,'deny');assert.match(sibling.permissionDecisionReason,/同じ応答/);
+ write([use('M1','t1'),result('t1'),use('M1','t2')]);
+ assert.equal(out(launch('p1','t2'),o).permissionDecision,'deny');
+ // The next response (the model read the results): it runs.
+ write([use('M1','t1'),result('t1'),use('M1','t2'),result('t2'),use('M2','t3')]);
+ assert.equal(out(launch('p1','t3'),o).permissionDecision,undefined);
+ // A gh pr view and a gh pr merge in one response: the view gives the rule with its result, the merge is refused.
+ const g=(id,command)=>({...bash(command,'p2'),tool_use_id:id,transcript_path:file});
+ write([use('N1','v1','Bash')]);
+ assert.equal(out(g('v1','gh pr view 12'),o).permissionDecision,undefined);
+ write([use('N1','v1','Bash'),result('v1'),use('N1','v2','Bash')]);
+ assert.equal(out(g('v2',`gh pr merge 12 --merge --match-head-commit ${H}`),o).permissionDecision,'deny');
+ // No transcript, or the marker's call not in it: runs.
+ assert.equal(out({...agent('p3'),tool_use_id:'u1'},o).permissionDecision,'deny');
+ assert.equal(out({...agent('p3'),tool_use_id:'u2'},o).permissionDecision,undefined);
+ write([use('Z1','other')]);
+ assert.equal(out(launch('p1','t9'),o).permissionDecision,undefined);
+});
