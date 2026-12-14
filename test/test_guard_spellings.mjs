@@ -223,15 +223,21 @@ test('#2295: the merge test of a cut command leaves out echo and printf argument
 test('#2295: printData gives the data reading to the permitted form only',()=>{
  const sealed=["printf '%s\\n' cd; git reset --hard",'echo pushd popd chdir; git reset --hard','echo cd && git reset --hard',"echo HOME=/x; bash -c 'git reset --hard'",
   "printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c 'git reset --hard'","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find src -name x -exec /bin/sh -c 'echo x' {} +",
-  'echo 完了 cd; git -C /r/repo status','if true; then echo cd; fi','echo a=b c==d; true',"printf '%s: %s %%\\n' cd done",'cd /r/repo && echo "cd"\nexit 0'];
+  'echo 完了 cd; git -C /r/repo status','if true; then echo cd; fi','echo a=b c==d; true','cd src && find . -name x','find . -type f < f','echo 完了　cd','fish -c x; zsh-5.9 -c x',"printf '%s: %s %%\\n' cd done",'cd /r/repo && echo "cd"\nexit 0'];
  for(const c of sealed)assert.deepEqual(printData(c),{sealed:true},c);
- for(const c of ["echo '>&-'; cd src 2>&1; git reset --hard",'echo cd | cat','echo cd > /dev/null'])assert.deepEqual(printData(c),{sealed:false},c);
+ for(const c of ["echo '>&-'; cd src 2>&1; git reset --hard",'echo cd | cat','echo cd > /dev/null','find . -name x 2>/dev/null | cat',"sh -c 'echo x' 2>&1; true < f",
+  'printf x > f'])assert.deepEqual(printData(c),{sealed:false},c);
  for(const b of BREAKS_DATA)assert.equal(printData(`${b}\necho cd`),null,b);
  const refused=['echo "$X"','echo `x`','echo $(x)',"echo $'a'",'echo {a,b}','echo *','echo ?','echo [a]','echo ~','echo "(x)"','echo x # c','echo "a!"','echo a^b',
   // a builtin or a reserved word that is not known to be harmless, wherever it stands (also as data, and in nested code)
   'echo source eval','echo set','git commit -m "export it"',"sh -c 'eval x'",'echo x; time ls','. f','echo x; .','git add .','find x .',
   // a shell that is not given its code by -c, or with an option after it
   'bash f','bash -lc "echo x"','sh -c -i "echo x"','/bin/zsh --rcs -c x','sh',
+  // the same behind a redirection, which the shell takes out before it reads the option
+  'bash -c 2>/dev/null --rcfile f -i "echo x"','bash -c </dev/null -i "echo x"','sh -c >&2 -i "echo x"','bash -c &>f -i "echo x"','printf 2>&1 -v x cd',
+  'echo x >find . f','sh -c "<find . f"','cat < f; find . -type f','ls 2>&1 | find . -name x',
+  // other shells, a shell with a version
+  'rbash --rcfile f -ic x','zsh-5.9 -i','fish f','mksh -c -i x','ksh93 f',
   // printf with an option or a numeric format; a word with = outside the arguments of echo and printf
   'printf -v x cd','printf -- x','printf %d 1','printf "%5s" x',"printf '%s' x; date +%Y",'A=1 echo x','A=1; echo x','env A=1 true','git log --format=x; echo cd',
   "sh -c 'echo A=1'",'> f A=1 echo x','echo x; >f A=1 true',
@@ -243,7 +249,7 @@ test('#2295: printData gives the data reading to the permitted form only',()=>{
 // Every builtin and reserved word of the shells installed here is one of the words known to be harmless, or it refuses the
 // data reading wherever it stands (so a builtin that was never looked at is refused, not read as a program).
 test('#2295: each builtin and reserved word of the installed shells is known as harmless or refuses the data reading',t=>{
- const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit wait kill sleep type which where whence if then else elif fi while until do done in : -'.split(' '));
+ const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit kill sleep type which where whence if then else elif fi while until do done in : -'.split(' '));
  const lists=[['/bin/bash',['-c','compgen -b; compgen -k']],['/bin/zsh',['-fc','print -l ${(k)builtins} ${(k)dis_builtins} ${(k)reswords} ${(k)dis_reswords}']],['/bin/ksh',['-c','builtin']],
   ['/usr/bin/bash',['-c','compgen -b; compgen -k']],['/usr/bin/zsh',['-fc','print -l ${(k)builtins} ${(k)dis_builtins} ${(k)reswords} ${(k)dis_reswords}']]];
  let n=0;

@@ -65,17 +65,21 @@ export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // assignment), so the test is the other way round: printData gives the data reading only to a Bash command made of the
 // permitted simple form, and every other command is read as before #2295 (all its words may run). The form is tested on
 // the whole text with its quotes and backslashes removed, in no order and at no depth: a word is what the text holds
-// between blanks and the operators ; & | < >, wherever it stands (the command of a nested sh -c is made of the same
-// characters; whether a character is quoted, and at which depth, is not asked). The permitted form:
+// between blanks (space, tab, newline) and the operators ; & | < >, wherever it stands (the command of a nested sh -c is
+// made of the same characters; whether a character is quoted, and at which depth, is not asked, so a quoted blank or
+// operator ends a word here too, and no rule below relies on an operator to end a command). The permitted form:
 // - no $, backquote, <<, backslash before a newline (it joins two lines in one shell and not in the one that reads \\
 //   before it) or control character (but newline and tab) anywhere in the text as written;
 // - every word is {} or made only of letters, digits, _ . / : = @ % + , - and characters above ASCII (so no brace, glob,
 //   bracket, tilde, parenthesis, #, ! or ^: nothing expands into another word, defines a function or is a comment);
 // - no word holds "alias" or "function" (any case), and no word is a builtin or a reserved word of bash, zsh, ksh or dash
 //   (SHELL_WORDS) other than the ones that change no name and set no variable wherever they stand (HARMLESS; also : and
-//   zsh's -, which runs the word after it). A lone . is permitted right after the word find (its starting point) only;
-// - the word after a shell (sh, bash, zsh, dash, ksh, also by a path) is -c, and the one after that is no option;
-// - the word after printf does not start with -, and with a printf anywhere every % is %s or %%;
+//   zsh's -, which runs the word after it; not wait, whose -p sets a variable in bash 5.1). A lone . is permitted right
+//   after the word find (its starting point) only, with no < or > anywhere before it in the text (after a redirection
+//   whose target ends in find, the . is the command);
+// - the word after a shell (sh, bash, zsh, dash, ksh and the like: SHELL_NAME, also by a path or with a version) is -c,
+//   and the one after that is no option and starts no redirection (an option may follow the redirection);
+// - the word after printf does not start with - and starts no redirection, and with a printf anywhere every % is %s or %%;
 // - a word with = stands only among the arguments of a bare echo or printf of the Bash command itself (so no assignment,
 //   no env NAME=value).
 // sealed: the text also has no | or > (what is printed goes to the Bash tool's output only).
@@ -90,26 +94,34 @@ const SHELL_WORDS=new Set(('alias autoload bg bind bindkey break builtin bye cal
  +'sysread sysseek syswrite test then time times trap true ttyctl type typeset ulimit umask unalias unfunction unhash unlimit unset unsetopt until vared '
  +'vmap vpath wait whence where which while zcompile zcurses zformat zftp zgdbmpath zle zmodload zparseopts zprof zpty zregexparse zselect zsocket zstat '
  +'zstyle zsystem ztcp ztie zuntie alarm pcre_compile pcre_match pcre_study').split(' '));
-const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit wait kill sleep type which where whence if then else elif fi while until do done in'.split(' '));
-const DATA_WORD=/^[\w./:=@%+,\-\u0080-\u{10FFFF}]+$/u,NAME_FAMILY=/alias|function/,SHELL_NAME=/^(?:ba|z|da|k)?sh$/;
+const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit kill sleep type which where whence if then else elif fi while until do done in'.split(' '));
+const DATA_WORD=/^[\w./:=@%+,\-\u0080-\u{10FFFF}]+$/u,NAME_FAMILY=/alias|function/,SHELL_NAME=/^(?:r?ba|r?z|da|a|m?k|pdk|c|tc|fi|ya)?sh[\d.-]*$/;
 const WORD_END=new Set(';&|<>\n');
 const flat=s=>s.replace(/['"\\]/g,'');
-const flatWords=s=>flat(s).match(/[;&|<>\n]|[^\s;&|<>]+/g)??[];
+// the blanks of the shell only: another space (a no-break space) is a character of its word
+const flatWords=s=>flat(s).match(/[;&|<>\n]|[^ \t\n;&|<>]+/g)??[];
+// The shell takes a redirection and its target out before it reads the words of a command, so a word "after" another may
+// stand behind one (printf 2>f -v HOME x; <find . f and >'a b find' . f, where . is the command). optionAt: whether the
+// word at j may be an option: it starts with -, or a redirection starts there (<, >, a number or & before one), whatever
+// follows it.
+const REDIRECTS=new Set('<>');
+const optionAt=(words,j)=>{const t=words[j];return t!==undefined&&(t.startsWith('-')||REDIRECTS.has(t)||(t==='&'||/^\d+$/.test(t))&&REDIRECTS.has(words[j+1]));};
 /** null, or {sealed} when the Bash command has the permitted form (above): then the arguments of each bare echo and
  * printf in it (printsOnly), at any depth, are data. Time linear in the command. */
 export function printData(command){
  if(/[$`\x00-\x08\x0b-\x1f\x7f]|<<|\\\n/.test(command))return null;
- const words=flatWords(command);let printf=false;
+ const words=flatWords(command);let printf=false,redirected=false;
  for(let i=0;i<words.length;i++){
   const t=words[i];
+  if(REDIRECTS.has(t))redirected=true;
   if(WORD_END.has(t)||t==='{}')continue;
   if(!DATA_WORD.test(t))return null;
   const w=t.toLowerCase();
   if(NAME_FAMILY.test(w))return null;
-  if(w==='.'){if(words[i-1]!=='find')return null;continue;}
+  if(w==='.'){if(words[i-1]!=='find'||redirected)return null;continue;}
   if(SHELL_WORDS.has(w)&&!HARMLESS.has(w))return null;
-  if(SHELL_NAME.test(w.slice(w.lastIndexOf('/')+1))&&(words[i+1]!=='-c'||words[i+2]?.startsWith('-')))return null;
-  if(w==='printf'){printf=true;if(words[i+1]?.startsWith('-'))return null;}
+  if(SHELL_NAME.test(w.slice(w.lastIndexOf('/')+1))&&(words[i+1]!=='-c'||optionAt(words,i+2)))return null;
+  if(w==='printf'){printf=true;if(optionAt(words,i+1))return null;}
  }
  if(printf&&/%(?![s%])/.test(flat(command).replace(/%%/g,'')))return null;
  // The text without the arguments of its own bare echo and printf commands: a word with = may stand only among them.

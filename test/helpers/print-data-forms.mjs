@@ -20,4 +20,12 @@ export const BREAKS_DATA=[
  'BASH_ENV=f','ZDOTDIR=/x','env BASH_ENV=f true',
  // not the simple form: a here-document, a comment, a control character
  'echo x <<E\nE','x #c','x\rb',
+ // a redirection before a word moves the words after it: the . after its target is the command, the -v after it is the
+ // option of printf
+ '<find . ./f','>find . ./f','2>find . ./f','>&find . ./f','>|find . ./f','&>find . ./f','<>find . ./f',
+ // the same with a target of several words here (a quoted blank or operator, a no-break space, do not end the target)
+ ">'a b find' . ./f",">'a & find' . ./f",'>"a;b find" . ./f',">'a\nfind' . ./f",'>a b find . ./f','true >a; >b\\ find . ./f',
+ // bash 5.1: wait -p sets a variable
+ 'sleep 0 & wait -p HOME -n',
+ 'printf </dev/null -v HOME /x','printf 2>/dev/null -v HOME /x','printf &>/dev/null -v HOME /x','printf >&2 -v HOME /x',
 ];
