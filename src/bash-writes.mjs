@@ -90,9 +90,10 @@ export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // - an || as written (not after a backslash; \|| and '|'| are a pipe after an argument | and are refused);
 // - a copy of a stream or a closed one: < or >, then &, then a word of digits only or - (2>&1, >&2, >&-). A target that
 //   is a file (> f, >> f, >& f, &> f, >| f, < f, <> f, also the null device) is refused.
-// INERT_READERS: cat, head, tail, grep, wc. None has an option or an operand that runs a command or writes a file (GNU
-// and BSD manuals; macOS 15 and GNU coreutils 9, grep 3). Left out on purpose: tee and uniq (an output file), sort (-o,
-// --compress-program), sed (w, e), awk, less and more (a shell escape), xargs, env and every other name.
+// INERT_READERS: cat, head, tail, grep, wc. None has an option or an operand that runs a command or writes a file
+// (checked: the manual pages of macOS 26 for the five, the GNU coreutils manual for cat, head, tail and wc, and the
+// options of GNU grep 3.11). Left out on purpose: tee and uniq (an output file), sort (-o, --compress-program), sed (w,
+// e), awk, less and more (a shell escape), xargs, env and every other name.
 // Not tested (the environment the command starts in is the user's own): an alias or a function for these names made
 // before the command, the startup files of the user's shells, and the files that a program of the command reads.
 export const PRINTS=new Set(['echo','printf']);
