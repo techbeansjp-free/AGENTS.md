@@ -145,7 +145,11 @@ test('#2295: the code nested below find -exec and xargs shells is read by the wo
   "find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\; | sh","find . -exec sh -c 'sh -c printf\\ -v\\ c\\ r\\m\\ -rf' \\;",
   "find . -exec sh -c 'sh -c env\\ r\\m\\ -rf\\ x' \\;","find . -exec sh -c 'sh -c r\\m\\ -rf\\ x' \\;","find . -exec sh -c 'sh -c \\{\\ echo\\ r\\m\\ -rf\\ x\\;\\ \\}\\|sh' \\;",
   "find . -exec sh -c 'sh -c \"\\$(echo r\\m -rf x)\"' \\;","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x\\>f' \\;","find . -exec sh -c 'echo rm -rf' \\;",
-  "ls | xargs sh -c 'sh -c echo\\ r\\m\\ -rf'"];
+  "ls | xargs sh -c 'sh -c echo\\ r\\m\\ -rf'",
+  // the entry's words (xargs runs r"m"), only a bare echo prints (a wrapper's value, a path), and a redefined echo runs
+  "find . -exec sh -c 'ls | xargs r\"m\" -rf' \\;","find . -exec sh -c 'time -o echo r\\m -rf x' \\;","find . -exec sh -c './echo r\\m -rf x' \\;",
+  "alias echo=eval; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","function echo { eval \"$@\"; }; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "find . -exec sh -c 'sh -c eval\\ r\\m\\ -rf\\ x' \\;","e'cho' () { eval \"$@\"; }; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;"];
  for(const c of refused)assert.equal(del(c),'deny',c);
  for(const c of ["find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c printf\\ %s\\ r\\m\\ -rf' \\;",
   "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;"])
@@ -153,14 +157,15 @@ test('#2295: the code nested below find -exec and xargs shells is read by the wo
 });
 
 // #2295 (carried from PR #2304, 1): the text test of the rm in shell code (RM_RECURSIVE) scans each part between separators
-// once; it tried every rm to the end of its part (16,000 words about 1.4 s, 32,000 about 5.2 s before).
+// once; it tried every rm to the end of its part (16,000 words about 2.7 to 5.7 s, 32,000 about 13 to 18 s before). The
+// bound is wide for a loaded machine (about 0.1 to 0.7 s measured); the quadratic form passes it at neither length.
 test('#2295: the rm in the code of find -exec and xargs shells is found in time linear in the code',()=>{
  for(const n of [16000,32000]){
   for(const c of [`find . -exec sh -c '${'rm '.repeat(n)}' \\;`,`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}' \\;`,
    `ls | xargs sh -c '${'rm x '.repeat(n)}'`,`find . -exec sh -c 'sh -c ${'r\\m\\ x\\;\\ '.repeat(n)}' \\;`]){
    const started=Date.now();
    assert.equal(del(c),'pass',`${n}: ${c.slice(0,40)}`);
-   assert.ok(Date.now()-started<1000,`${n} words: ${Date.now()-started} ms`);
+   assert.ok(Date.now()-started<2500,`${n} words: ${Date.now()-started} ms`);
   }
   assert.equal(del(`find . -exec sh -c '${'rm '.repeat(n)}-rf' \\;`),'deny');
   assert.equal(del(`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}-rf' \\;`),'deny');

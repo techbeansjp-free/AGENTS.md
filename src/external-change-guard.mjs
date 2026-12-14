@@ -11,7 +11,7 @@
  * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,PRINTS,REDEFINES} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -769,14 +769,15 @@ const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=
 // A stream closed in the Bash command (>&-, 2>& -, <&"-")
 const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
 // #2295 (carried from #2186): echo and printf (without -v, which sets a variable) print their arguments and run nothing, so
-// those words are data. dataFrom: the index in words of the first argument when every reading of the command is one of
-// them (its words from there are data), else words.length.
-const DATA=new Set(['echo','printf']);
-function dataFrom(words,rds){
- if(rds.cut||!rds.length)return words.length;
+// those words are data (PRINTS, REDEFINES: src/bash-writes.mjs). dataFrom: the index in words of the first argument when
+// every reading of the command is a bare echo or printf (not a path, which may name another program) and nothing in the
+// Bash command may redefine them (bound.plain), else words.length.
+const printed=cw=>cw.length>0&&PRINTS.has(cw[0])&&!cw.some(v=>v.startsWith('-v'));
+function dataFrom(words,rds,bound){
+ if(!bound.plain||rds.cut||!rds.length)return words.length;
  let k=0;
  for(const {cw} of rds){
-  if(!cw.length||!DATA.has(base(cw[0]))||cw.some(v=>v.startsWith('-v')))return words.length;
+  if(!printed(cw))return words.length;
   k=Math.max(k,words.length-cw.length+1);
  }
  return k;
@@ -785,11 +786,11 @@ function dataFrom(words,rds){
 // quote removal) that are not the arguments of echo or printf, the code of their substitutions, here-documents and
 // redirection targets (a comment is dropped by lex). closes: a redirection that closes a stream (>&-, <& -) counts too.
 // Tested on the whole code before its commands are read, as the text was (a later setting in a loop still counts).
-function liveHolds(re,code,closes=false){
+function liveHolds(re,code,bound,closes=false){
  if(!re.test(code))return false;
  for(const cmd of commands(lex(code))){
   if(cmd.scope)continue;
-  const words=cmd.words.map(word),from=dataFrom(words,commandReadings(words[0]==='do'?words.slice(1):words));
+  const words=cmd.words.map(word),from=dataFrom(words,commandReadings(words[0]==='do'?words.slice(1):words),bound);
   if(words.some((v,i)=>i<from&&re.test(v))||cmd.words.some(w=>w.subs?.some(s=>re.test(s))))return true;
   for(const r of cmd.redirs){
    if(r.heredoc!==undefined&&re.test(r.heredoc)||r.target&&(re.test(r.target.v)||r.target.subs?.some(s=>re.test(s))))return true;
@@ -895,7 +896,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data. What they print
  // reaches the shell only through code that is not read (eval of an expansion, source, a command name that expands),
  // which makes the directory not known by itself.
- const from=views.length&&views.every(v=>DATA.has(v.n)&&!v.cw.some(x=>x.startsWith('-v')))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
+ const from=bound.plain&&views.length&&views.every(v=>printed(v.cw))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
  if(words.some((v,i)=>i<from&&MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
  const m=words[j]==='builtin'||words[j]==='command'?j+1:j;
@@ -916,6 +917,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
 // #2295 (carried from PR #2304, 5): whether a path has a .. after a name (lnk/.., a/./../b), and the directory that chdir
 // reaches from dir (a physical path) by v, resolving each name that is there before the next part (a part that is not
 // there ends the walk: below it nothing is there, so the rest is taken by its text).
+const WALKS=256;
 const dotsAfterName=v=>{let named=false;for(const p of v.split('/')){if(p==='..'){if(named)return true;}else if(p&&p!=='.')named=true;}return false;};
 function through(dir,v){
  const parts=v.split('/');let at=dir;
@@ -931,7 +933,7 @@ function through(dir,v){
 function chdirs(dir){
  const seen={gone:null};
  // dir = base, then the parts; depth: the number of parts of base below gone (below gone: depth>=0; else -1)
- let base=dir,parts=[],depth=-1;
+ let base=dir,parts=[],depth=-1,walks=0;
  const value=()=>base===null||!parts.length?base:`${base}/${parts.join('/')}`;
  const set=d=>{
   base=d;parts=[];
@@ -954,8 +956,10 @@ function chdirs(dir){
   step(v){
    // #2295 (carried from PR #2304, 5): chdir resolves each name before the .. after it (lnk/.. is the parent of the link's
    // target), so such a value is walked part by part (through); other values are resolved by their text as before. Below
-   // gone nothing is there (no link), so near keeps reading by the text there.
+   // gone nothing is there (no link), so near keeps reading by the text there. Past WALKS such values in one run the
+   // directory is not known (each walk looks up its parts: a long run of them took twice the time of the same run without).
    const walk=dotsAfterName(v);
+   if(walk&&++walks>WALKS){base=null;parts=[];depth=-1;return;}
    if(P.isAbsolute(v))set(walk?through('/',v):P.resolve(v));
    else if(base!==null&&!(depth>=0&&near(v)))set((walk?through:P.resolve)(physical(value(),seen),v));
   },
@@ -1008,9 +1012,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // (liveHolds). A startup variable is data there only when nothing in the Bash command may read what they print (noRoute:
  // no pipe, redirection, substitution or parenthesis; zsh's last part of a pipeline may read it into a variable to
  // export); a stream is closed only by a redirection, which a printed text is not.
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.closed=liveHolds(CLOSES,command,true);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);bound.plain=!REDEFINES.test(command);bound.closed=liveHolds(CLOSES,command,bound,true);}
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
- if(bound.noRoute?liveHolds(STARTUP_ENV,command):STARTUP_ENV.test(command))bound.startup=true;
+ if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
@@ -1082,7 +1086,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(rds.cut){bound.left=-1;return CUT;}
   // rev2186f: a startup variable among the words after quote removal (#2295: not in the arguments of echo or printf when
   // nothing may read what they print)
-  const live=bound.noRoute?dataFrom(words,rds):words.length;
+  const live=bound.noRoute?dataFrom(words,rds,bound):words.length;
   if(words.some((v,i)=>i<live&&STARTUP_WORD.test(v)))bound.startup=true;
   const {calls,runs}=rds;
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).

@@ -990,7 +990,7 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   // a: a directory named cd (or pushd)
   `cd cd && ${R}`,`cd cd; ${R}`,`cd -- cd; ${R}`,`cd -L cd; ${R}`,`pushd cd; ${R}`,`cd cd; ${K}npx`,
   // b: a mover named in the arguments of echo or printf
-  `printf '%s\\n' cd; ${R}`,`echo pushd popd source eval chdir; ${R}`,`echo cd && ${R}`,`/bin/echo cd; ${R}`,`printf cd; cd ${S}; ${R}`,
+  `printf '%s\\n' cd; ${R}`,`echo pushd popd source eval chdir; ${R}`,`echo cd && ${R}`,`printf cd; cd ${S}; ${R}`,
   // c: set -o and set +o list the options
   `set -o; ${R}`,`set +o; ${R}`,`set -o; cd ${S}; ${R}`,
   // d: a closed stream named in data
@@ -1005,6 +1005,11 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   // b: the same words where the shell may run them: a precommand modifier or a reserved word of zsh, a callback
   `printf '%s\\n' cd; cd ${O}; ${R}`,`noglob cd ${S}; ${R}`,`nocorrect cd ${S}; ${R}`,`- cd ${S}; ${R}`,`repeat 1 cd ${O}; ${R}`,
   `mapfile -C cd -c 1 < f; ${R}`,`command cd ${S}; ${R}`,`git log; cd ${O}; ${R}`,
+  // only a bare echo or printf as the first word prints (a path or a wrapper's value may be another program), and only while
+  // nothing may redefine them
+  `/bin/echo cd; ${R}`,`./echo cd; ${R}`,`time -o echo cd ${O}; ${R}`,`alias echo=cd; echo ${S}; ${R}`,`echo() { cd "$@"; }; echo ${O}; ${R}`,
+  `function echo { cd "$@"; }; echo ${O}; ${R}`,`e'cho' () { "$@"; }; echo cd ${O}; ${R}`,
+  `alias echo=cd; echo '>&-'; cd ${S} 2>&1; ${R}`,`alias echo=export; echo HOME=/x; bash -c '${R}'`,
   // c: set -o with a value that changes cd, or one that expands
   `set -o physical; cd ${O}; ${R}`,`set -o "$X"; ${R}`,`set -o; set -P; ${R}`,
   // d: a stream closed by a redirection (also of echo, or in code), then a copy of it
@@ -1030,4 +1035,22 @@ test('#2295: git -C and env -C with .. after a symbolic link go up from its targ
   assert.equal(decide(c,wt)?.decision,'ask',c);
  for(const c of [`git -C lnk/../../wt ${R}`,`git -C src/.. ${R}`,`git -C lnk/../../wt/src/.. ${R}`,`env -C src/.. git ${R}`,`git -C ${sq(path.join(wt,'src'))}/.. ${R}`])
   assert.equal(decide(c,wt),null,c);
+});
+
+// #2295: the data words and the walk through links are read in time linear in the command (16,000 and 32,000 words). The
+// walk part by part stops after 256 chdirs with .. after a name (the directory is then not known: ask).
+test('#2295: long data words and long chdir chains through links are decided in linear time',t=>{
+ const {wt,other,src}=checkouts(t);
+ fs.mkdirSync(path.join(wt,'cd'));fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
+ const S=sq(src),R='git reset --hard';
+ for(const n of [16000,32000]){
+  for(const [c,want] of [[`echo ${'cd '.repeat(n)}; ${R}`,null],[`printf '%s\\n' ${'pushd '.repeat(n)}; ${R}`,null],
+   [`${'set -o; '.repeat(n/2)}${R}`,null],[`echo ${"'>&-' ".repeat(n)}; cd ${S} 2>&1; ${R}`,null],[`echo ${'HOME=/x '.repeat(n)}; bash -c '${R}'`,null],
+   [`cd cd; ${R} ${'x '.repeat(n)}`,null],[`git ${'-C src/.. '.repeat(n/2)}reset --hard`,'ask'],[`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,'ask'],
+   [`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,'ask'],[`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,'ask']]){
+   const started=Date.now();
+   assert.equal(decide(c,wt)?.decision??null,want,`${n}: ${c.slice(0,40)}`);
+   assert.ok(Date.now()-started<2500,`${n} words: ${Date.now()-started} ms (${c.slice(0,40)})`);
+  }
+ }
 });

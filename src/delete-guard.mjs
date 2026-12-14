@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,REDEFINES} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -511,7 +511,8 @@ const rmRecursive=s=>{
   at=t.index+1;
  }
 };
-const DATA=new Set(['echo','printf']);
+// The words of each command are tested at the entry too (ls | xargs r"m" -rf passed there): there the arguments of echo
+// and printf stay data as before (their text is tested above).
 const shellDeletes=(cw,data)=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1,data));
 function codeDeletes(code,depth,data){
  if(depth===1&&rmRecursive(code))return true;
@@ -519,13 +520,16 @@ function codeDeletes(code,depth,data){
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
   const cw=commandWords(cmd.words);
-  if(depth>1){
-   const printed=data&&cw.length&&DATA.has(name(cw[0]))&&!cw.some(w=>w.v.startsWith('-v'));
-   const k=printed?cmd.words.length-cw.length+1:cmd.words.length;
-   const runs=[...cmd.words.slice(0,k).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
-   if(rmRecursive(runs.join(' ')))return true;
-  }
-  if(cw.length&&name(cw[0])==='rm'){
+  // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
+  // looks like one: time -o echo rm -rf x)
+  const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
+  // The code a shell or eval receives is read below by its own words (nestedCode), not as one text here; at the last
+  // depth nestedCode gives nothing, so there it stays in the text.
+  const n=cw.length?name(cw[0]):'';
+  const fed=depth<3?(n==='eval'?new Set(cw.slice(1).map(w=>w.v)):SHELL.test(n)?new Set(shellCode(cw.map(w=>w.v),cmd.redirs)):null):null;
+  const runs=[...cmd.words.slice(0,k).filter(w=>!fed?.has(w.v)).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
+  if(rmRecursive(runs.join(' ')))return true;
+  if(n==='rm'){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
@@ -704,7 +708,8 @@ export function deleteDecision(input,options={}){
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
  // #2295: what echo and printf print can reach a shell only through a pipe, a redirection, a substitution or a process
- // substitution (zsh =(…) too) somewhere in the Bash command (codeDeletes)
- ctx.data=!/[|>`(]/.test(command);
+ // substitution (zsh =(…) too) somewhere in the Bash command, and they print only while nothing redefines them
+ // (codeDeletes)
+ ctx.data=!/[|>`(]/.test(command)&&!REDEFINES.test(command);
  return checkDelete(command,ctx);
 }

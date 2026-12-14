@@ -55,6 +55,15 @@ export function substitutionsIn(raw,quotes=false){
 // src/merge-guard.mjs). Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.
 export const QUOTED=/['"\\]/;
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+// #2295 (carried from #2186 and PR #2304): the guards read the arguments of echo and printf (written as these bare words;
+// not printf -v, which sets a variable) as data: they print and run nothing. A Bash command that may make these names run
+// something else (an alias, a function: also zsh's aliases[…] and functions[…], any name() however quoted, hash, enable or
+// disable) is read as before.
+export const PRINTS=new Set(['echo','printf']);
+export const REDEFINES=/\b(?:alias|aliases|function|functions|hash|enable|disable)\b|\(\s*\)/;
+/** Whether the first word of a lexed command is a bare echo or printf (not a path, not after a wrapper or an assignment)
+ * whose arguments are data (no -v among them). */
+export const printsOnly=words=>words.length>0&&!words[0].expand&&PRINTS.has(words[0].v)&&!words.some(w=>w.v.startsWith('-v'));
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
 // process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
