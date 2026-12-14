@@ -163,7 +163,7 @@ test('merge-check prints the merge rules also when its arguments are wrong',()=>
 test('the first subagent launch is refused once with the model rule; a refused merge gives the merge rule in its reason',()=>{
  const stateDir=tmp(),model=blocks('model-selection')[0];
  const hook=input=>JSON.parse(preToolUse(input,{stateDir})||'{"hookSpecificOutput":{}}').hookSpecificOutput;
- const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'},cwd:'/w'});
+ const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},cwd:'/w'});
  // #2179 (owner decision 2026-12-15): before the launch, in the reason of a refusal; the same launch then runs, with no rule.
  const first=hook(agent('m1'));
  assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(model));

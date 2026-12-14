@@ -23,7 +23,7 @@ const CLI=JSON.stringify(path.resolve(root,'bin/asc-v05.mjs'));
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const out=(input,o)=>{const s=preToolUse(input,o);return s?JSON.parse(s).hookSpecificOutput:{};};
 const bash=(command,sid)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
-const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'}});
+const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
 const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{}}};};
 
 test('the first bound gh pr merge of a session is refused once with the whole merge rule; the same call then runs',t=>{
@@ -70,6 +70,9 @@ test('the first subagent launch of a session is refused once with the model rule
  const h=out(bash(launch,'m2'),o);
  assert.equal(h.permissionDecision,'deny');assert(h.permissionDecisionReason.includes(model));
  assert.equal(out(bash(launch,'m2'),o).permissionDecision,undefined);
+ // #2186: a launch that names no model is never refused (the rule comes with its result).
+ const plain={...agent('m4'),tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'}};
+ const p=out(plain,o);assert.equal(p.permissionDecision,undefined);assert(p.additionalContext?.includes(model));
  // A host-session that names no model chooses none: not refused.
  assert.equal(out(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m3'),o).permissionDecision,undefined);
 });

@@ -53,4 +53,4 @@ mergeの許可を求める前とmergeの前は[許可の段階と範囲](referen
 
 ## サブエージェントのモデル選択
 
-サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookが最初の起動を止めて示す）。
+サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookがモデルを指定した最初の起動を止めて示す）。

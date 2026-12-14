@@ -214,7 +214,7 @@ test('a host-session launch that names a model gets the model paragraph once; a 
  try{
   const full=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput:{};};
   const hook=(input,sid)=>full(input,sid).additionalContext??'';
-  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x'}};
+  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x',model:'opus'}};
   assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
   // #2179 (owner decision 2026-12-15): the rule comes before the launch, in the reason of a refusal of the first one.
   const first=full(agent,'m1');

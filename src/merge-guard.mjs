@@ -422,14 +422,16 @@ export function modelGuidance(input,options={}){
 const GATE={
  'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
   lead:'ASC: この`gh pr merge`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、`merge-check`をまだ実行していなければ実行する。許可がある場合だけ同じ`gh pr merge`を再実行する（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。'},
- 'model-selection':{moment:'サブエージェントの起動（Agent・Task・モデルを指定した`host-session`）の前に、このsessionで1回だけ示す',
+ 'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
   lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
 };
 /** The id of the rule a call needs before it runs ('merge-grant', 'model-selection') or null. */
 export function gatedRule(input,options={}){
  const command=bash(input);
  if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)return 'merge-grant';
- if(input?.tool_name==='Agent'||input?.tool_name==='Task')return 'model-selection';
+ // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
+ // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task')return typeof input.tool_input?.model==='string'&&input.tool_input.model.trim()?'model-selection':null;
  return command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)?'model-selection':null;
 }
 // A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
