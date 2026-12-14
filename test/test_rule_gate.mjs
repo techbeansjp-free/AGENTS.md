@@ -153,3 +153,24 @@ test('a call in the same response as the call that showed the rule is refused to
  write([use('Z1','other')]);
  assert.equal(out(launch('p1','t9'),o).permissionDecision,undefined);
 });
+
+// x2179j (second real-Host run): the records of a response are written after its calls' hooks, so the first call of the
+// next response was taken for one of the same (one more refusal). Where the Host records its API requests (type
+// api-request, written when the next request is sent, after every result of a response), a request after the marker's
+// call means the model read its result: the call runs; without one it is the same response and is refused.
+test('with the Host\'s request records, a request after the marker\'s call tells a later response from the same one',t=>{
+ const o=state(t),file=path.join(path.dirname(o.stateDir),'transcript.jsonl');
+ const use=(msg,id)=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
+ const result=id=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:'x'}]}});
+ const request=JSON.stringify({type:'api-request',id:'r'});
+ const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
+ const launch=id=>({...agent('q1'),tool_use_id:id,transcript_path:file});
+ write([request,use('M1','t1')]);
+ assert.equal(out(launch('t1'),o).permissionDecision,'deny');
+ // Same response: the earlier call's result is in, no request since, and this call's record not written.
+ write([request,use('M1','t1'),result('t1')]);
+ assert.equal(out(launch('t2'),o).permissionDecision,'deny');
+ // Next response: the request that carried the results was sent; the response's own records are not written yet.
+ write([request,use('M1','t1'),result('t1'),use('M1','t2'),result('t2'),request]);
+ assert.equal(out(launch('t3'),o).permissionDecision,undefined);
+});

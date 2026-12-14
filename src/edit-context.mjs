@@ -633,37 +633,45 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  return Object.assign(id=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{if(tool)fs.writeSync(fd,tool);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source});
 }
 const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
-/** #2179: whether the tool_use `current` is in the same assistant response as the tool_use `earlier`, read from the end
- * (RESPONSE_TAIL bytes) of the transcript: the message id of earlier's record equals current's. The Host writes the
- * transcript a little after the call (x2179j: a call of the next response, its record not yet written, was taken for one
- * of the same response), so current's record is waited for (RESPONSE_WAITS, 0.5 s at most; only for a gated call after
- * the rule was shown); still absent, the last assistant record's id decides. Anything not found or not readable: false. */
+/** #2179: whether the tool_use `current` may be in the same assistant response as the tool_use `earlier` (so the model has
+ * not read earlier's result yet), read from the end (RESPONSE_TAIL bytes) of the transcript.
+ * - Where the Host records its API requests (Claude Code 2.1.339 writes a record of type `api-request` when it sends one,
+ *   after every result of a response is in): the same response unless such a record follows earlier's tool_use. The
+ *   records of a response are written after its calls' hooks (x2179j), so the message ids of the current response cannot
+ *   tell it from the last one.
+ * - Else: earlier's message id equals current's, or, while current's record is not written (waited for, RESPONSE_WAITS,
+ *   0.5 s at most), the last assistant record's (this may take the first call of the next response for one of the same:
+ *   one more refusal, never a missed one).
+ * Anything not found or not readable: false. */
 export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS}={}){
  try{
   if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return false;
   for(let k=0;;k++){
    const r=responseIds(transcript,earlier,current);
    if(!r.first)return false;
+   if(r.requests)return !r.requestAfter;
    if(r.now||k>=waits.length)return (r.now??r.last)===r.first;
    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,waits[k]);
   }
  }catch{return false;}
 }
 function responseIds(transcript,earlier,current){
-  const fd=fs.openSync(transcript,'r');let raw;
-  try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
-  let first,now,last;
-  for(const line of raw.split('\n')){
-   if(!line.includes('"assistant"'))continue;
-   let r;try{r=JSON.parse(line);}catch{continue;}
-   if(r?.type!=='assistant'||r.isSidechain||typeof r.message?.id!=='string')continue;
-   last=r.message.id;
-   for(const b of Array.isArray(r.message.content)?r.message.content:[]){
-    if(b?.type!=='tool_use')continue;
-    if(b.id===earlier)first=last;else if(b.id===current)now=last;
-   }
+ const fd=fs.openSync(transcript,'r');let raw;
+ try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
+ let first,now,last,requests=false,requestAfter=false;
+ for(const line of raw.split('\n')){
+  const request=line.includes('"api-request"');
+  if(!request&&!line.includes('"assistant"'))continue;
+  let r;try{r=JSON.parse(line);}catch{continue;}
+  if(r?.type==='api-request'){requests=true;if(first)requestAfter=true;continue;}
+  if(r?.type!=='assistant'||r.isSidechain||typeof r.message?.id!=='string')continue;
+  last=r.message.id;
+  for(const b of Array.isArray(r.message.content)?r.message.content:[]){
+   if(b?.type!=='tool_use')continue;
+   if(b.id===earlier){first=last;requestAfter=false;}else if(b.id===current)now=last;
   }
-  return {first,now,last};
+ }
+ return {first,now,last,requests,requestAfter};
 }
 // The sections of the operation in a Bash command (src/merge-guard.mjs): `gh pr merge`, a PR creation (`gh pr create`)
 // and a `host-session` launch, joined, or '' (fail-open: an error in one gives none of it).
