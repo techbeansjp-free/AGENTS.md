@@ -15,6 +15,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
 import {editHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
+import {entryGuidance} from '../src/merge-guard.mjs';
+import {onceGiven,preToolUse} from '../src/edit-context.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
@@ -160,4 +162,35 @@ test('worktree-create prints the rules on stderr after its one JSON line, and no
  assert.equal(other.status,0,other.stderr);assert.equal(other.stderr,entrySkillNote(root));
  const v1=run(make('v1',V1),{CLAUDECODE:'1'});
  assert.equal(v1.status,0,v1.stderr);assert.equal(v1.stderr,'');
+});
+
+// A real-host run piped the call (`… worktree-create … 2>&1 | tail -20`): only the end of the rules reached the model.
+test('a worktree-create whose output is cut gets the whole text from the hook, once per session',t=>{
+ const f=project(t,{});
+ const stateDir=path.join(path.dirname(f.dir),'state');
+ const asc='node .agent-skill-chain/bin/asc.mjs worktree-create . 7 feature x main';
+ const input=(command,session_id='s1')=>({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command},cwd:f.dir,session_id});
+ const give=(command,session)=>entryGuidance(input(command,session),{env:{},packageRoot:root,once:onceGiven(input(command,session),stateDir)});
+ // The whole output is shown: the CLI's own stderr carries the rules, the hook adds nothing.
+ for(const whole of [asc,`${asc} 2>&1`,`cat CLAUDE.md | head -5; ${asc}`,`${asc} && cat src/a.js | head -40`,`ls > /dev/null\n${asc}`,'echo worktree-create | cat','node .agent-skill-chain/bin/asc.mjs worktree-create --help | cat'])
+  assert.equal(give(whole,'whole'),'',whole);
+ const body=[entryRules(root),entrySkillNote(root)];
+ const cut=[`${asc} 2>&1 | tail -20`,`${asc} | head -60`,`${asc} 2>/dev/null`,`${asc} > /tmp/out.txt 2>&1`,`W=$(${asc})`,`cat CLAUDE.md; ${asc} 2>&1 | tail -5 && ls`];
+ cut.forEach((command,i)=>{
+  const text=give(command,`cut-${i}`);
+  assert.match(text,/^ASCの案内（この`worktree-create`の出力は絞られている/,command);
+  // Managed settings of the machine that turn hooks off give the note instead: both are a complete answer.
+  assert(body.some(b=>text.endsWith(b.trimEnd())),command);
+  // Once per session: a second cut call in the same session repeats nothing.
+  assert.equal(give(command,`cut-${i}`),'',command);
+ });
+ // A project whose trigger does not start with worktree-create gets nothing.
+ const v1=project(t,{claude:V1});
+ assert.equal(entryGuidance({...input(cut[0],'v1'),cwd:v1.dir},{env:{},packageRoot:root,once:onceGiven(input(cut[0],'v1'),stateDir)}),'');
+ // The hook's whole output for the call carries it (src/edit-context.mjs OPERATION_GUIDANCE).
+ const out=preToolUse(input(cut[0],'hook'),{stateDir,packageRoot:root});
+ const shown=out?JSON.parse(out).hookSpecificOutput:{};
+ assert.match(shown.additionalContext??'',/この`worktree-create`の出力は絞られている/);
+ // Guidance only: the call is never refused or asked about by this.
+ assert.equal(shown.permissionDecision,undefined);
 });

@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 import {ruleText} from './rule-delivery.mjs';
+import {entryOutput} from './action-rules.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -382,4 +383,36 @@ export function modelGuidance(input,options={}){
  // and leaves it for the first launch that does choose: an Agent or Task, or a host-session that names a model.
  if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)))return '';
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
+}
+
+// --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
+// worktree-create prints the entry rules on stderr after its JSON (entryOutput of src/action-rules.mjs). Real-host runs
+// piped that call (`worktree-create … 2>&1 | tail -20`, `| head -60`): a tail keeps only the end of the rules and a
+// `2>/dev/null` none. A Bash command whose worktree-create call is piped, redirected or captured gets what the CLI
+// prints (the rules, or the note naming the Skill) whole from the hook, with the call's result. A call that shows its
+// whole output gets nothing here, and neither does a project whose read trigger does not start with worktree-create.
+// The part of the command that holds the call: from the list operator before it to the one after it (; && || newline).
+const ENTRY_DELIVERED='entry-rules';
+function createSegment(command){
+ const at=command.search(/\bworktree-create\b/);
+ if(at<0)return null;
+ const before=command.slice(0,at),rest=command.slice(at);
+ const start=Math.max(before.lastIndexOf(';'),before.lastIndexOf('&&')+1,before.lastIndexOf('||')+1,before.lastIndexOf('\n'))+1;
+ const end=rest.search(/;|&&|\|\||\n/);
+ return command.slice(start,end<0?command.length:at+end);
+}
+// `2>&1` alone sends stderr to the same place as stdout: the model still gets both.
+const CUT=/[|>]|\$\(|`/;
+export function entryGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!/\bworktree-create\b/.test(command))return '';
+ const segment=createSegment(command);
+ // A captured call (`P=$(… worktree-create …)`) may open before the segment: the text before it counts too.
+ if(segment===null||!(CUT.test(segment.replaceAll('2>&1',''))||/\$\([^)]*$|`[^`]*$/.test(command.slice(0,command.search(/\bworktree-create\b/)))))return '';
+ if(!anyCommand(command,ascCall('worktree-create'),0,true)||options.once?.given?.(ENTRY_DELIVERED))return '';
+ const env=options.env??process.env,dir=typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR)?env.CLAUDE_PROJECT_DIR:input?.cwd;
+ // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.
+ const text=entryOutput([dir],{env:{...env,CLAUDECODE:'1'},...(options.packageRoot?{packageRoot:options.packageRoot}:{})});
+ if(!text)return '';
+ return (options.once?.(ENTRY_DELIVERED)??true)?`ASCの案内（この\`worktree-create\`の出力は絞られている（pipe・redirect等）ので、stderrに出る次の文をhookが全文で示す。このsessionで1回だけ）\n${text.trimEnd()}`:'';
 }
