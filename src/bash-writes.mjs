@@ -9,6 +9,11 @@
 const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
 const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
+// #2186: the first characters of OPS; another character cannot start an operator, so OPS is not searched there (time).
+const OP_START=new Set('&|;<>()');
+const opAt=(s,i)=>OP_START.has(s[i])&&OPS.some(o=>s.startsWith(o,i));
+// A run of characters that a word takes as they are (none ends the word, quotes, expands or globs): taken at once (time).
+const PLAIN_RUN=/[^ \t\n&|;<>()\\'"$`*?[\]]+/y;
 // Balanced $( ), ${ }, $(( )) and backquotes are kept in the word as written (not analysed).
 function skipBalanced(s,i,open,close){
  let depth=0;
@@ -50,8 +55,10 @@ export function lex(s){
  const word=()=>{
   let v='',expand=false,any=false,bracket=false;const subs=[],globs=[];
   while(i<s.length){
+   PLAIN_RUN.lastIndex=i;const run=PLAIN_RUN.exec(s);
+   if(run){v+=run[0];i+=run[0].length;any=true;continue;}
    const c=s[i];
-   if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
+   if(c===' '||c==='\t'||c==='\n'||opAt(s,i))break;
    any=true;
    if(c==='\\'){if(s[i+1]==='\n'){i+=2;continue;}v+=s[i+1]??'';i+=2;continue;}
    if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
@@ -98,7 +105,7 @@ export function lex(s){
   if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,subs:substitutionsIn(s.slice(i+2,e-2),true),adjacent:e});i=e;continue;}
   // Process substitution <(…) / >(…) is a word (not a redirection); its code is kept in subs and not analysed here.
   if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1});i=e+1;continue;}
-  const op=OPS.find(o=>s.startsWith(o,i));
+  const op=OP_START.has(c)?OPS.find(o=>s.startsWith(o,i)):undefined;
   if(op){
    i+=op.length;
    if(REDIR.has(op)){

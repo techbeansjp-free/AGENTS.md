@@ -5,20 +5,74 @@
  * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
- * such as env, sudo, time, xargs, npx, npm exec -c are read too) and, for git reset --hard only, stats `.git` upwards: no process, no
- * network. A command without a listed word gives null before lexing. */
+ * such as env, sudo, time, xargs, npx, npm exec -c are read too; also the first word that npm exec runs as shell code, an
+ * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
+ * `.git` upwards: no process, no network. A command without a listed word and without a quote or a backslash gives null
+ * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
 
 const P=path.posix;
-// A Bash command without one of these words cannot be in the list (checked before lexing).
-const HINT=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|push|release|workflow|rerun|close|reset|worktree|repo)\b/;
+// #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
+// same words in npm 10.9.2 and 11.19.1 (pu…publis, unp…unpublis, dep…deprecat; exe for exec). An upper-case letter
+// becomes -<letter> there, so no other spelling reaches these commands.
+const NPM_ABBREV='pu(?:b(?:l(?:i(?:s)?)?)?)?|unp(?:u(?:b(?:l(?:i(?:s)?)?)?)?)?|dep(?:r(?:e(?:c(?:a(?:t)?)?)?)?)?';
+// A Bash command without one of these words (and without a quote or a backslash, below) cannot be in the list.
+const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|publish|unpublish|deprecate|${NPM_ABBREV}|push|release|workflow|rerun|close|reset|worktree|repo)\\b`);
+// #2186 (CodeRabbit, review M1, re-check N1, CodeRabbit $'…'): the test of the text before lexing only saves the lexing;
+// the lexed words decide. A quote or a backslash ($'…' and $"…" included) can join the parts of a word (ter'r'aform,
+// np\x, "npx", ter$'raform', a line continuation, the same nested in sh -c "…"), so a text with one of them is always
+// lexed. A form of the text with the quotes removed would have to copy every rule of lex, and each review found a rule
+// it missed. (Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.)
+const QUOTED=/['"\\]/;
+const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+const hinted=s=>mayHold(HINT,s);
+// npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
+const NPX=/\bnp[mx]\b/;// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
+// code nested in them, each lexing paid for by its characters from the bound b (past it: true, and the command is cut).
+// A word is read again only when it is shorter than the text (lex keeps $(…), ${…}, ((…)) and [[ … ]] as written, and
+// their code is read as subs), so this ends.
+function holds(re,s,b){
+ if(re.test(s))return true;
+ if(!QUOTED.test(s))return false;
+ if(!spendText(b,s.length))return true;
+ for(const t of lex(s)){
+  if(t.t==='w'&&(t.v.length<s.length&&holds(re,t.v,b)||t.subs.some(x=>x.length<s.length&&holds(re,x,b))))return true;
+  if(t.heredoc!==undefined&&t.heredoc.length<s.length&&holds(re,t.heredoc,b))return true;
+ }
+ return false;
+}
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','!','{','}','then','else','elif','if','while','until']);
-// Options of the wrappers that take the next word (sudo -u root, env -u V, nice -n 10, xargs -I {}, npx -p pkg).
-const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/,xargs:/^-[IdEnLPsa]$/,npx:/^(?:-p|--package)$/};
+const KEYWORDS=new Set(['!','{','}','then','else','elif','if','while','until']);
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx',...KEYWORDS]);
+// #2186 (review M1): the options of the wrappers, as their getopt reads them (sudo 1.9, GNU coreutils and findutils, the
+// BSD env, xargs and time; a letter that takes a value on one of them takes it here): a letter or a long name gives its
+// kind. a: takes a value (the rest of the word, or the next word: -iu root, -iC /w, -uroot); f: takes none; o: an
+// optional value (sudo -h, xargs -i; the next word is read both ways); d: a value, the directory the command runs in (env -C,
+// sudo -D); x: a value after which the directory is not known (sudo -R chroot); h: no value, and the command runs in
+// the user's home (sudo -i). A long name is also read from a unique prefix of it (getopt_long: --chd is --chdir). An
+// option that is not known, or a prefix of several names, may take the next word or not, so both readings are kept
+// (commandReadings). flag: a test of a whole word that takes none (the runners' Boolean options).
+const kinds=(spec)=>Object.fromEntries(Object.entries(spec).flatMap(([k,names])=>names.split(' ').filter(Boolean).map(n=>[n,k])));
+const shortKinds=(spec)=>Object.fromEntries(Object.entries(spec).flatMap(([k,letters])=>[...letters].map(c=>[c,k])));
+const WRAPPER_OPTIONS={
+ sudo:{short:shortKinds({a:'acCgprTtUu',d:'D',x:'R',o:'h',h:'i',f:'ABbEeHKklNnPSsVv'}),
+  long:kinds({a:'auth-type close-from group host login-class prompt role type command-timeout other-user user',d:'chdir',x:'chroot',h:'login',
+   o:'preserve-env',f:'askpass background bell edit help set-home list no-update non-interactive preserve-groups remove-timestamp reset-timestamp shell stdin version validate'})},
+ doas:{short:shortKinds({a:'uC',f:'Lns'}),long:{}},
+ nice:{short:shortKinds({a:'n',f:'0123456789'}),long:kinds({a:'adjustment',f:'help version'})},
+ env:{short:shortKinds({a:'uSPLU',d:'C',f:'i0v'}),long:kinds({a:'unset split-string',d:'chdir',o:'block-signal default-signal ignore-signal',f:'ignore-environment null debug list-signal-handling help version'})},
+ timeout:{short:shortKinds({a:'ks',f:'fpv'}),long:kinds({a:'kill-after signal',f:'foreground preserve-status verbose help version'})},
+ // strict: the shell's builtins have only these options; another one stops them with an error (nothing runs)
+ exec:{strict:true,short:shortKinds({a:'a',f:'cl'}),long:{}},
+ xargs:{short:shortKinds({a:'aEIJLnPRSsd',o:'eil',f:'0oprtx'}),long:kinds({a:'arg-file delimiter max-args max-procs max-chars process-slot-var',o:'eof replace max-lines',f:'null open-tty interactive no-run-if-empty verbose exit show-limits help version'})},
+ time:{short:shortKinds({a:'fo',f:'ahlpqvV'}),long:kinds({a:'format output',f:'append portability quiet verbose help version'})},
+ command:{strict:true,short:shortKinds({f:'pvV'}),long:{}},
+ builtin:{strict:true,short:{},long:{}},
+ nohup:{strict:true,short:{},long:kinds({f:'help version'})},
+};
 // aws options before the service that take the next word.
 const AWS_ARG=/^--(?:profile|region|output|endpoint-url|query|ca-bundle|cli-read-timeout|cli-connect-timeout|color)$/;
 const AWS_READ=/^(?:describe|get|list|head|batch-get|lookup|search|filter|validate|estimate|simulate|preview|check|detect|tail|scan|query|select|wait|help)(?:-|$)/;
@@ -42,7 +96,7 @@ const base=v=>v.split('/').at(-1);
 function positionals(ws,valueOption){
  const args=[];
  for(let i=0;i<ws.length;i++){
-  if(valueOption&&ws[i]==='--'){args.push(...ws.slice(i+1));break;}
+  if(valueOption&&ws[i]==='--'){for(let k=i+1;k<ws.length;k++)args.push(ws[k]);break;} // not a spread: many words would overflow the stack
   if(valueOption?.test(ws[i])){i++;continue;}
   if(!ws[i].startsWith('-'))args.push(ws[i]);
  }
@@ -57,9 +111,27 @@ const bareOption=(v,flag)=>v!==undefined&&v.length>1&&v.startsWith('-')&&v!=='--
 // [null, Boolean]: npm --yes null publish) and after --no-<name> when <name> takes a string (npm --no-workspace x
 // publish), as nopt in npm 10.9.2 and 11.19.1 reads them; so both readings are kept there for npm.
 const npmValue=(prev,v,flag)=>flag===NPM_FLAG&&prev!==undefined&&(/^--no-./.test(prev)||v==='null'&&flag.test(prev));
+// #2186 (review L1): npm options known to take the next word whatever it is (not Boolean in their types: workspace
+// [String, Array] with -w, prefix path with -C, registry url, otp [null, String], tag String), in npm 10.9.2 and 11.19.1
+// definitions and nopt. Their value is skipped only where the option itself is surely an option (sureAt); an
+// abbreviation or a run of one-letter options keeps both readings.
+const NPM_VALUE=new Set(['-w','-C','--workspace','--prefix','--registry','--otp','--tag']);
+// Whether ws[k] is surely not the value of an option before it: the options right before it take no word (a value with
+// =, or a known flag other than --no-<name>). An unknown option may take it, and so may a known value option, which also
+// takes a word starting with -. Read back only for a word after NPM_VALUE, so the reading of other words costs nothing.
+function sureAt(ws,k){
+ for(;k>0;k--){
+  const p=ws[k-1];
+  if(!(p.length>1&&p.startsWith('-')))return true;
+  if(!(p.includes('=')||!p.startsWith('--no-')&&NPM_FLAG.test(p)))return false;
+ }
+ return true;
+}
 function leadingPositionals(ws,flag){
- const out=[];
+ const out=[],npm=flag===NPM_FLAG;
  for(let i=0;i<ws.length;i++){
+  // npm: the value of a known value option that is surely an option is not a positional.
+  if(npm&&NPM_VALUE.has(ws[i-1])&&!(ws[i].length>1&&ws[i].startsWith('-'))&&sureAt(ws,i-1))continue;
   // After -- -- the word that follows the run of -- is read too, as main read it (npm -- -- publish), and so is the
   // first word after -- that does not start with - (npm -- --x publish; review 2).
   if(ws[i]==='--'){
@@ -85,16 +157,31 @@ const BUN_FLAG=new RegExp(`^(?:-[sgqyDSEOP]|--(?:${FLAG_NAMES})|--no-[\\w-]+)$`)
 // npm reads some values after its flags that pnpm and yarn do not (npmValue), so it has its own object.
 const NPM_FLAG=new RegExp(RUNNER_FLAG.source);
 const runnerFlag=n=>n==='bun'?BUN_FLAG:n==='npm'?NPM_FLAG:RUNNER_FLAG;
+// #2186 (review M1): npx, bunx and pnpx as wrappers. nopt reads an abbreviation of any of npm's many options, so a long
+// name is read only as it is (exact); another option keeps both readings.
+WRAPPER_OPTIONS.npx={exact:true,flag:NPM_FLAG,short:shortKinds({a:'pcwC',f:'rsgqyDSEOP'}),long:kinds({a:'package call workspace prefix registry otp tag'})};
+WRAPPER_OPTIONS.bunx={exact:true,flag:BUN_FLAG,short:shortKinds({a:'p',f:'sgqyDSEOP'}),long:kinds({a:'package',f:'bun'})};
+WRAPPER_OPTIONS.pnpx={exact:true,flag:RUNNER_FLAG,short:shortKinds({f:'crsgqyDSEOP'}),long:kinds({a:'package',f:'shell-mode'})};
 // The flags in a memo key: readings under different flags do not share a result.
 const flagId=f=>f===BUN_FLAG?'b':f===NPM_FLAG?'n':'r';
 const RUNNER=['npm','pnpm','yarn','bun'];
 // npx, pnpx and bunx are npm exec, pnpm dlx and bun x (#2253, review 2 M1).
 const RUNS_AS={npx:['npm','exec'],pnpx:['pnpm','dlx'],bunx:['bun','x']};
 // The indexes of exec/dlx/x in each reading of the subcommand of npm, pnpm, yarn and bun (rest: the words after it).
-const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>['exec','dlx','x'].includes(rest[i]));
+// #2186: npm also runs exec from exe (NPM_ABBREV); pnpm, yarn and bun are read as before.
+const execWord=(v,flag)=>(flag===NPM_FLAG?/^(?:exec|exe|dlx|x)$/:/^(?:exec|dlx|x)$/).test(v??'');
+const execIndexes=(rest,flag)=>leadingPositionals(rest,flag).filter(i=>execWord(rest[i],flag));
+// #2186: the first word that npm exec runs is shell code (libnpmexec lib/run-script.js `script = call || args.shift()`:
+// npm 10.9.2 puts it in the script as it is, npm 11.19.1 single-quotes it except on Windows; the words after it are
+// escaped). A word with a character outside these is read as shell code, followed by the other words quoted.
+// Review M1: on Windows it runs in cmd.exe, which splits words at , ; = as at a space, expands %…% and reads ^ as an
+// escape, so those characters make it code too, and it is also read as cmd.exe splits it (cmdWords).
+const SCRIPT=/[^\w@+./:~-]/;
+const cmdWords=v=>v.replace(/\^(.)/g,'$1').replace(/[,;=]/g,' ');
+const quote=v=>`'${v.replace(/'/g,`'\\''`)}'`;
 // The command words that npm exec and the like may run from the candidate start j (leading -- skipped). The -- that ends
-// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. calls, runs: see commandWords.
-function execCommand(args,j,calls,runs){while(args[j]==='--')j++;return commandWords(args.slice(j),calls,runs);}
+// the options stays, so a command reading its own -- (kubectl exec pod -- …) keeps it. Its readings: see commandReadings.
+function execCommand(args,j,collect){while(args[j]==='--')j++;return commandReadings(args.slice(j),collect);}
 // #2253 (review M1): the readings of nested npm exec and the like share their tails, so each tail is read once. Every
 // word list read below one command is a suffix of its words, so its length is the key. The reading is bounded in word
 // steps; past the bound the command is asked (CUT), not passed.
@@ -104,17 +191,28 @@ const CUT='読み方が多く読み切れないcommand（npm exec 等の入れ�
 const DEEP='入れ子が深く読み切れないcommand（sh -c・eval・$(…)・npm exec 等の4段以上の入れ子）';
 // b: the bound left, shared by all the commands of one Bash command and the code they run (review 2: a bound per
 // command let many commands near it take seconds); the memos are per command. deep: code was left unread at the depth
-// bound (#2186).
-const reading=(b={left:READ_LIMIT})=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false});
+// bound (#2186). call: the words of the command (after quote removal) may hold the call key of npm config set (review
+// M2; checked once per command, so a long command is not scanned once per reading).
+const reading=(b={left:READ_LIMIT},call=true)=>({b,ops:new Map(),runs:new Map(),calls:new Map(),deep:false,call});
 const spend=(r,n)=>(r.b.left-=n)>=0;
+// #2186 (review M2): the cost of reading the words ws[from…to): one step a word, or one a CHAR_STEP characters if that is
+// more, so many readings of a long word (each matched, joined or lexed again) are cut too, not only many readings of
+// many words; words of ordinary length cost as before.
+const CHAR_STEP=16;
+function cost(ws,from=0,to=ws.length){let n=0;for(let k=from;k<to;k++)n+=ws[k].length;return Math.max(to-from,n/CHAR_STEP);}
+// Review M2: the text that is built and lexed again (the code that a command runs, an npm_config_call value) is paid for
+// by its characters from a second bound, a few times the Bash command (TEXT_TIMES; TEXT_BASE for short ones), set by
+// checkExternal. Past it the command is cut (CUT: asked), so a hook time-out cannot pass it.
+const TEXT_TIMES=4,TEXT_BASE=1e5;
+const spendText=(b,n)=>{b.text??=TEXT_BASE;if((b.text-=n)<0)b.left=-1;return b.left>=0;};
 // Review 2 M2: the leading positionals after the candidate i of ws (the subcommand of a subcommand), as words; null past
 // the bound. Only a first word that needs a second one reads it, so a long command is not read once per candidate.
 function nextWords(ws,i,flag,r){
- if(!spend(r,ws.length-i))return null;
+ if(!spend(r,cost(ws,i)))return null;
  const t=ws.slice(i+1);
  return leadingPositionals(t,flag).map(j=>t[j]);
 }
-const VERB=/^(?:publish|unpublish|deprecate)$/;
+const VERB=/^(?:publish|unpublish|deprecate)$/,NPM_VERB=new RegExp(`^(?:publish|unpublish|deprecate|${NPM_ABBREV})$`);
 const GH_SECOND=new Map([['release',/^(?:create|delete|upload|edit)$/],['workflow',/^run$/],['run',/^rerun$/],['repo',/^delete$/]]);
 // #2186 (review M1): the options that set npm's call, as nopt reads them in npm 10.9.2 and 11.19.1: c, call and a run of
 // one-letter options that ends in c (yc), after any number of dashes (-c, --c, ---call, -yc), with the value after = or
@@ -135,6 +233,41 @@ function readCalls(ws,end,npm,out){
 }
 // #2186 (review M1): an assignment before npm exec or npx that sets npm's call (npm reads npm_config_* in any case).
 const NPM_CALL_ENV=/^npm_config_call=/i;
+// #2186 (review M2): npm config set (c, con…config; npm set) keeps call in an npmrc for later npm exec and npx. The
+// command names as lib/utils/cmd-list.js deref reads them in npm 10.9.2 and 11.19.1 (c is an alias, co is also
+// completion); config takes set only as it is (lib/commands/config.js). keyValues there reads key=value or key value;
+// a key in another case or with a scope is read too, and every later word after a bare call key.
+const NPM_CONFIG=/^c(?:on(?:f(?:i(?:g)?)?)?)?$/;
+// The length of the call key in v (up to its =), or -1: call with spaces around it, in any case, or with a scope
+// (@s:call). CodeRabbit (Major): string operations, linear in the word (a regex with ^\s* and [^=]* took quadratic time
+// on a run of spaces).
+function callKey(v){
+ const e=v.indexOf('='),k=(e<0?v:v.slice(0,e)).trimEnd().toLowerCase();
+ return k.trimStart()==='call'||k.endsWith(':call')?(e<0?v.length:e):-1;
+}
+// The values that cw (npm …) sets call to with npm config set or npm set; r: the reading (its bound is spent).
+function configCalls(cw,r){
+ if(!cw.length||base(cw[0])!=='npm'||!cw.some(v=>/call/i.test(v)))return [];
+ const rest=cw.slice(1),out=[];
+ // CodeRabbit (Major): one pass over the words after set. Every word after the first bare call key is kept once (a word
+ // that starts with - too: after -- npm takes it as the value), and so is the value of each call=… key.
+ const take=(args,from)=>{let all=false;for(let k=from;k<args.length;k++){
+  if(all)out.push(args[k]);
+  const e=callKey(args[k]);if(e<0)continue;
+  if(e<args[k].length)out.push(args[k].slice(e+1));else all=true;
+ }};
+ for(const i of leadingPositionals(rest,NPM_FLAG)){
+  if(!spend(r,cost(rest)))break;
+  if(rest[i]==='set')take(rest,i+1);
+  if(!NPM_CONFIG.test(rest[i]))continue;
+  const t=rest.slice(i+1);
+  // Each reading of set costs its words (npm config --x set --x set …), so the readings are bounded too (CUT past it).
+  for(const j of leadingPositionals(t,NPM_FLAG))if(t[j]==='set'){if(!spend(r,cost(t)))return out;take(t,j+1);}
+ }
+ return out;
+}
+// The builtins whose assignments stay in the shell (export npm_config_call=…; npx).
+const DECLARE=/^(?:export|declare|typeset|readonly|local)$/;
 // #2186 (review H1): a word that is surely a command name: not an option and not a word that may expand ($, backtick,
 // glob, brace) into nothing or into other words. Only after npm exec (npm x) or npx with no option before it, it is
 // surely the command (npx puts -- before it; npm exec stops with a usage error when a command and a call are both given,
@@ -142,9 +275,10 @@ const NPM_CALL_ENV=/^npm_config_call=/i;
 // take it as a value. After an option the word may be its value (npm exec --no-package grep -c …), so the -c after it
 // is still read.
 const PLAIN=v=>v!==undefined&&v!==''&&!v.startsWith('-')&&!/[$`*?[{(]/.test(v);
-// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, a shell, eval)
+// #2186: words left unread at the depth bound that could hold shell code (-c, --call, npm_config_call=, the call key of npm config set, a shell, eval)
 // with a listed word.
-const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eval'||SHELL.test(base(v)))&&HINT.test(cw.join(' '));
+// A word that npm exec may run as shell code (SCRIPT) with a listed word in it too.
+const unreadCode=(cw,call,b)=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||call&&callKey(v)>=0||v==='eval'||SHELL.test(base(v))||SCRIPT.test(v)&&holds(HINT,v,b))&&cw.some(v=>holds(HINT,v,b)); // a listed word is in one word (none has a space), so the words are not joined
 /** #2253: the shell code that npm exec and the like run: the string of -c/--call, and the code of a shell or eval that
  * they start (also through an outer npm exec and the like, or npx -c). cw: the command words. r: the reading (above).
  * #2186: npm also reads -c and --call before exec (npm -c '…' exec). The -c and --call after npm exec (npm x) are not
@@ -152,31 +286,55 @@ const unreadCode=cw=>cw.some(v=>NPM_CALL.test(v)||NPM_CALL_ENV.test(v)||v==='eva
  * listed is marked in r.deep. */
 export function execCalls(cw,depth=0,r=reading()){
  if(!cw.length||!RUNNER.includes(base(cw[0])))return [];
- if(depth>=INNER_DEPTH){if(unreadCode(cw))r.deep=true;return [];}
- if(!spend(r,cw.length))return [];
+ // Review M2: the words at the depth bound are read once per reading too, so they are paid for first.
+ if(!spend(r,cost(cw)))return [];
+ if(depth>=INNER_DEPTH){
+  if(unreadCode(cw,r.call,r.b))r.deep=true;
+  // B: an npm or npx in the code left unread may run after a cd there, so the directory of its call is not known.
+  if(cw.slice(1).some(v=>holds(NPX,v,r.b)))(r.b.npmDirs??=new Set()).add(null);
+  return [];
+ }
  const n=base(cw[0]),rest=cw.slice(1);
  const flag=runnerFlag(n),code=new Set();
  for(const i of execIndexes(rest,flag)){
   const npmExec=n==='npm'&&rest[i]!=='dlx';
   // The options before exec are not a suffix of the words, so they are read outside the memo.
-  if(npmExec&&i>0){if(!spend(r,i))break;readCalls(rest,i,true,code);}
+  if(npmExec&&i>0){if(!spend(r,cost(rest,0,i)))break;readCalls(rest,i,true,code);}
   // The reading of -c differs for npm exec (npm x) and the others, and for a first word that is a command name.
   const narrow=npmExec&&i===0&&PLAIN(rest[1]),key=`${depth}:${flagId(flag)}:${npmExec}:${narrow}:${rest.length-i-1}`;
   if(!r.calls.has(key)){
-   if(!spend(r,rest.length-i))break;
+   if(!spend(r,cost(rest,i)))break;
    const args=rest.slice(i+1),found=new Set();
    const end=narrow?0:args.indexOf('--');
    readCalls(args,end<0?args.length:end,npmExec,found);
    for(const j of leadingPositionals(args,flag)){
-    if(!spend(r,args.length))break;
-    const calls=[],runs=[],c=execCommand(args,j,calls,runs);
-    for(const s of calls)found.add(s);
-    for(const s of runs)for(const x of execCalls(s,depth+1,r))found.add(x);
-    if(!c.length)continue;
-    const m=base(c[0]);
-    if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
-    if(m==='eval')found.add(c.slice(1).join(' '));
-    for(const s of execCalls(c,depth+1,r))found.add(s);
+    if(!spend(r,cost(args)))break;
+    if(npmExec){
+     let k=j;while(args[k]==='--')k++;
+     if(SCRIPT.test(args[k]??'')){
+      if(!spend(r,cost(args,k)))break;
+      // Review M2: each reading builds a script with the whole tail, which is lexed later; its characters are paid for
+      // as text (past the bound the command is cut, so at most one more is built).
+      const tail=args.slice(k+1).map(quote);
+      for(const s of new Set([args[k],cmdWords(args[k])])){const x=[s,...tail].join(' ');if(!spendText(r.b,x.length))break;found.add(x);}
+      if(r.b.left<0)break;
+     }
+    }
+    const rs=execCommand(args,j,true);
+    if(rs.cut){r.b.left=-1;break;}
+    for(const s of rs.calls)found.add(s);
+    for(const s of rs.runs)for(const x of execCalls(s,depth+1,r))found.add(x);
+    // #2186 (review M1): each reading of its wrappers (npm exec -- sudo --user root sh -c …)
+    for(const {cw:c} of rs){
+     if(!c.length||c!==rs[0].cw&&!spend(r,cost(c)))continue;
+     // Review M2 (same kind): a call kept by an npm config set that it runs (npm exec -- npm config set call …).
+     if(r.call)for(const s of configCalls(c,r))found.add(s);
+     const m=base(c[0]);
+     if(SHELL.test(m))for(const s of shellCode(c))found.add(s);
+     if(m==='eval'){const x=c.slice(1).join(' ');if(!spendText(r.b,x.length))break;found.add(x);}
+     for(const s of execCalls(c,depth+1,r))found.add(s);
+    }
+    if(r.b.left<0)break;
    }
    r.calls.set(key,[...found]);
   }
@@ -215,31 +373,102 @@ function attachStdin(opts){
  return false;
 }
 
-// The command words after assignments, wrappers and keywords. calls (optional): collects the strings of -c/--call of
-// npx, bunx and pnpx (#2253), which run as shell code. runs (optional): collects the first npx, pnpx or bunx with the
-// words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like theirs (an option may take the
-// next word). #2186 (review M1): an npm_config_call assignment before npm exec or npx is collected in calls too. The
-// words returned do not change.
-export function commandWords(words,calls,runs){
- let k=0,ran=false,npx=false;const env=[];
- const assign=v=>{if(calls&&NPM_CALL_ENV.test(v))env.push(v.slice(v.indexOf('=')+1));};
- const done=out=>{if(env.length&&(npx||out.length&&base(out[0])==='npm'&&execIndexes(out.slice(1),NPM_FLAG).length))calls.push(...env);return out;};
- for(;;){
-  while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k]))assign(words[k++]);
-  const w=words[k];if(w===undefined)return done([]);
-  if(!WRAPPERS.has(w))return done(words.slice(k));
-  if(w==='npx')npx=true;
-  const arg=OPTION_ARG[w],runner=calls&&['npx','bunx','pnpx'].includes(w);k++;
-  if(runs&&Object.hasOwn(RUNS_AS,w)&&!ran){ran=true;runs.push([...RUNS_AS[w],...words.slice(k)]);}
-  while(words[k]!==undefined&&(words[k].startsWith('-')&&words[k].length>1||w==='env'&&/^[A-Za-z_]\w*=/.test(words[k]))){
-   if(words[k]==='--'){k++;break;}
-   if(w==='env')assign(words[k]);
-   const c=runner&&callAt(words,k,w==='npx');
-   if(c)calls.push(c[0]);
-   if(arg?.test(words[k]))k++;k++;
-  }
-  if(w==='timeout')k++;
+// #2186 (review M1): the ways one option word v of a wrapper (spec: WRAPPER_OPTIONS) is read: [{take, dirs}], take: it
+// takes the next word as its value too; dirs: the directories it moves the command to ('$': not known, '~': the home).
+// A known option gives one way. An unknown letter may take the rest of the word, or (last) the next word, or nothing;
+// an unknown long option without = may take the next word or not.
+function optionWays(spec,v,next){
+ if(spec.flag?.test(v))return [{take:0,dirs:[]}];
+ if(spec.strict&&!(v.startsWith('--')?Object.hasOwn(spec.long,v.slice(2).split('=')[0]):[...v.slice(1)].every(c=>Object.hasOwn(spec.short,c))))return [{take:0,dirs:[]}];
+ const value=(kind,glued,dirs)=>{
+  // an optional value is read only in the same word by getopt, but a version may read it from the next one (sudo -h
+  // host): both readings, as for an option not known
+  if(kind===undefined||kind==='o')return glued!==undefined?[{take:0,dirs}]:[{take:0,dirs},{take:1,dirs}];
+  if(kind==='h')return [{take:0,dirs:[...dirs,'~']}];
+  if(kind==='f')return [{take:0,dirs}];
+  const take=glued===undefined?1:0,val=glued??next;
+  return [{take,dirs:kind==='d'?[...dirs,val??'$']:kind==='x'?[...dirs,'$']:dirs}];
+ };
+ if(v.startsWith('--')){
+  const e=v.indexOf('='),name=e<0?v.slice(2):v.slice(2,e),long=spec.long??{};
+  let kind=Object.hasOwn(long,name)?long[name]:undefined;
+  if(kind===undefined&&!spec.exact&&name){const m=Object.keys(long).filter(x=>x.startsWith(name));if(m.length===1)kind=long[m[0]];}
+  return value(kind,e<0?undefined:v.slice(e+1),[]);
  }
+ const ways=[],dirs=[];
+ for(let j=1;j<v.length;j++){
+  const kind=Object.hasOwn(spec.short,v[j])?spec.short[v[j]]:undefined;
+  if(kind==='f')continue;
+  if(kind==='h'){dirs.push('~');continue;}
+  const glued=j+1<v.length?v.slice(j+1):undefined;
+  if(kind!==undefined)return [...ways,...value(kind,glued,dirs.slice())];
+  // not known: it takes the rest of the word or the next word as its value, or it takes none and the letters go on
+  ways.push({take:glued===undefined?1:0,dirs:dirs.slice()});
+ }
+ return [...ways,{take:0,dirs}];
+}
+// The bound of the readings of one command's wrappers (a reading is a state: a word index, the wrapper whose options are
+// read, and what was collected); past it the command is not read (cut: asked, or refused by merge-guard).
+const MAX_READINGS=64;
+/** The readings of the command words after assignments, wrappers and keywords: [{cw, dirs, npx}] (#2186 review M1: an
+ * option of a wrapper that may take the next word or not gives both; the first reading takes the known values only).
+ * cw: a suffix of words. dirs: the directories that env -C, sudo -D (and the like) run it in, in order ('$': not known;
+ * '~': the home, sudo -i). npx: an npx is one of its wrappers (#2186 review M2: npm runs there, wherever it is in a chain
+ * of runners). Properties of the array: calls (with collect): the strings of -c/--call of npx, bunx and pnpx (#2253)
+ * and an npm_config_call assignment before npm exec or npx, which run as shell code; runs: the first npx, pnpx or bunx
+ * of each reading with the words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like
+ * theirs; cut: the readings were too many. */
+export function commandReadings(words,collect=false){
+ const out=[],calls=new Set(),runs=new Map(),seen=new Set(),ids=new Map();
+ Object.assign(out,{calls:[],runs:[],cut:false});
+ // A state is kept once (the lists in it are new arrays when they change, so they are named by an id, not joined).
+ const id=a=>{if(!ids.has(a))ids.set(a,ids.size);return ids.get(a);};
+ const fresh=p=>{const key=`${p.k} ${p.w} ${p.npx} ${p.ran} ${id(p.env)} ${id(p.dirs)}`;if(seen.has(key))return false;seen.add(key);return true;};
+ const stack=[{k:0,w:null,dirs:[],env:[],npx:false,ran:false}];
+ let paths=0;
+ const push=p=>{if(fresh(p))stack.push(p);};
+ while(stack.length){
+  if(++paths>MAX_READINGS){out.cut=true;break;}
+  const p=stack.pop();
+  const assign=v=>{if(collect&&NPM_CALL_ENV.test(v))p.env=[...p.env,v.slice(v.indexOf('=')+1)];};
+  for(let first=true;;first=false){
+   // a state that another reading reached already gives the same readings
+   if(p.w!==null&&!first&&!fresh(p))break;
+   if(p.w===null){
+    while(p.k<words.length&&/^[A-Za-z_]\w*=/.test(words[p.k]))assign(words[p.k++]);
+    const v=words[p.k];
+    // #2186 (CodeRabbit, same kind): a wrapper named by its path (/usr/bin/npx, /usr/bin/env) is that wrapper; a shell
+    // keyword is not looked up by path.
+    const w=v===undefined?undefined:v.includes('/')&&!KEYWORDS.has(base(v))?base(v):v;
+    if(!WRAPPERS.has(w)){
+     const cw=words.slice(p.k);
+     if(p.env.length&&(p.npx||cw.length&&base(cw[0])==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length))for(const x of p.env)calls.add(x);
+     const key=`${p.k} ${p.npx} ${id(p.dirs)}`;
+     if(!seen.has(key)){seen.add(key);out.push({cw,dirs:p.dirs,npx:p.npx});}
+     break;
+    }
+    p.k++;
+    if(w==='npx')p.npx=true;
+    if(Object.hasOwn(RUNS_AS,w)&&!p.ran){p.ran=true;if(!runs.has(p.k))runs.set(p.k,RUNS_AS[w].concat(words.slice(p.k)));}
+    // a keyword takes no option
+    if(KEYWORDS.has(w))continue;
+    p.w=w;
+   }
+   const w=p.w,spec=WRAPPER_OPTIONS[w],runner=collect&&Object.hasOwn(RUNS_AS,w);
+   const o=words[p.k];
+   if(o!==undefined&&w==='env'&&/^[A-Za-z_]\w*=/.test(o)){assign(o);p.k++;continue;}
+   // env - is env -i
+   if(o===undefined||!(o.startsWith('-')&&(o.length>1||w==='env'))){p.w=null;if(w==='timeout')p.k++;continue;}
+   if(o==='--'){p.k++;p.w=null;if(w==='timeout')p.k++;continue;}
+   if(runner){const c=callAt(words,p.k,w==='npx');if(c)calls.add(c[0]);}
+   const [one,...others]=o==='-'?[{take:0,dirs:[]}]:optionWays(spec,o,words[p.k+1]);
+   const moved=ds=>ds.length?[...p.dirs,...ds]:p.dirs;
+   for(const x of others)push({...p,k:p.k+1+x.take,dirs:moved(x.dirs)});
+   p.k+=1+one.take;p.dirs=moved(one.dirs);
+  }
+ }
+ out.calls=[...calls];out.runs=[...runs.values()];
+ return out;
 }
 
 /** The listed operation of one command (its words after wrappers), or null. r: the reading (above execCalls); nested:
@@ -248,24 +477,29 @@ export function externalOperation(cw,r=reading(),nested=false){
  if(!cw.length)return null;
  let n=base(cw[0]);const rest=cw.slice(1);
  const flag=RUNNER.includes(n)?runnerFlag(n):undefined,lead=leadingPositionals(rest,flag);
- if(nested&&!spend(r,cw.length*(lead.length+1)))return CUT;
+ if(nested&&!spend(r,cost(cw)*(lead.length+1)))return CUT;
  // npm exec / pnpm dlx / yarn dlx run a command. #2253: npm passes the words on both sides of -- to it, and an option
  // of exec may take the next word, so each possible start is read; one listed operation asks.
  if(flag)for(const i of lead){
-  if(!['exec','dlx','x'].includes(rest[i]))continue;
+  if(!execWord(rest[i],flag))continue;
   const key=`${flagId(flag)}:${rest.length-i-1}`;
   if(!r.runs.has(key)){
-   if(!spend(r,rest.length-i))return CUT;
+   if(!spend(r,cost(rest,i)))return CUT;
    const args=rest.slice(i+1);let op=null;
    for(const j of leadingPositionals(args,flag)){
-    if(!spend(r,args.length)){op=CUT;break;}
-    const runs=[],c=execCommand(args,j,undefined,runs);
+    if(!spend(r,cost(args))){op=CUT;break;}
+    const rs=execCommand(args,j,false);
+    if(rs.cut){op=CUT;break;}
     // An npx (pnpx, bunx) that it runs is read as npm exec (not a suffix of the words, so not kept by length).
-    for(const s of runs)if((op=externalOperation(s,r,true)))break;
+    for(const s of rs.runs)if((op=externalOperation(s,r,true)))break;
     if(op)break;
-    if(!c.length)continue;
-    if(!r.ops.has(c.length))r.ops.set(c.length,externalOperation(c,r,true));
-    if((op=r.ops.get(c.length)))break;
+    // #2186 (review M1): each reading of its wrappers (npx sudo --user root terraform apply)
+    for(const {cw:c} of rs){
+     if(!c.length)continue;
+     if(!r.ops.has(c.length))r.ops.set(c.length,externalOperation(c,r,true));
+     if((op=r.ops.get(c.length)))break;
+    }
+    if(op)break;
    }
    r.runs.set(key,op);
   }
@@ -340,7 +574,7 @@ export function externalOperation(cw,r=reading(),nested=false){
  if(RUNNER.includes(n)){
   if(dryRun(rest))return null;
   for(const i of lead){
-   if(VERB.test(rest[i]))return `${n} ${rest[i]}`;
+   if((n==='npm'?NPM_VERB:VERB).test(rest[i]))return `${n} ${rest[i]}`;
    if(n!=='yarn'||rest[i]!=='npm')continue;
    const v=nextWords(rest,i,flag,r);if(!v)return CUT;
    const p=v.find(x=>VERB.test(x));if(p)return `${n} ${p}`;
@@ -373,14 +607,27 @@ export function externalOperation(cw,r=reading(),nested=false){
  return null;
 }
 
-// The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')'}.
+// The simple commands of the tokens: {words: [token], redirs: [{op, heredoc?, quoted?, target?}], scope?: '('|')',
+// start?, end?: the operator before and after it (#2186 review M3: a command in a pipeline or in the background runs
+// in a subshell, or in zsh the last of a pipeline in the shell, so where its cd leaves the shell is not known); a
+// scope has them too (re-check N1: the operator before a '(' and after a ')')}. rev2186f H1: a line break (lex drops
+// comments and line continuations) with no command before it does not end a list: after &&, ||, a pipe, & or ; the next
+// command keeps that operator as its start, as the shell's grammar reads it (a newline there is a line break).
 export function commands(tokens){
  const out=[];let cur={words:[],redirs:[]};
- const push=()=>{if(cur.words.length||cur.redirs.length)out.push(cur);cur={words:[],redirs:[]};};
+ const empty=()=>!cur.words.length&&!cur.redirs.length;
+ const push=sep=>{
+  if(!empty()){cur.end=sep;out.push(cur);}
+  else{
+   if(sep!==undefined&&out.at(-1)?.scope===')'&&out.at(-1).end===undefined)out.at(-1).end=sep;
+   if(sep==='\n'&&cur.start!==undefined)return;
+  }
+  cur={words:[],redirs:[],start:sep};
+ };
  for(let k=0;k<tokens.length;k++){
   const t=tokens[k];
-  if(t.t==='op'&&(t.v==='('||t.v===')')){push();out.push({scope:t.v});continue;}
-  if(t.t==='op'&&SEP.has(t.v)){push();continue;}
+  if(t.t==='op'&&(t.v==='('||t.v===')')){const start=empty()?cur.start:undefined;push();out.push(t.v==='('?{scope:t.v,start}:{scope:t.v});continue;}
+  if(t.t==='op'&&SEP.has(t.v)){push(t.v);continue;}
   if(t.t==='redir'){
    const r={op:t.v};
    if(t.v==='<<'||t.v==='<<-'){r.heredoc=t.heredoc??'';r.quoted=t.quotedDelim;}
@@ -405,7 +652,8 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
 function resetWhy(dir,cwd){
  if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
- const here=gitRoot(cwd),there=gitRoot(dir);
+ // re-check N1: the physical places (a symbolic link to another checkout is that checkout)
+ const here=gitRoot(physical(cwd)),there=gitRoot(physical(dir));
  if(!there)return null;
  if(!here||here.root!==there.root)return `git reset --hard を別の作業場所（${there.root}）で行う`;
  if(there.main&&hasWorktrees(there.root))return `git reset --hard を、worktreeを持つ本体のcheckout（${there.root}）で行う`;
@@ -415,64 +663,408 @@ function resetWhy(dir,cwd){
 // The code that a command runs besides its own words: command and process substitutions, sh -c, eval and a shell
 // reading a here-document (none below depth 3).
 export const INNER_DEPTH=3;
+// The command and process substitutions of a command (they run in the shell's directory, before the command).
+const substitutionCode=cmd=>[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
 export function innerCode(cmd,cw,depth=0){
  if(depth>=INNER_DEPTH)return [];
- const inner=[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+ const inner=substitutionCode(cmd);
  const n=cw.length?base(cw[0]):'';
  if(SHELL.test(n))inner.push(...shellCode(cw,cmd.redirs));
- if(n==='eval')inner.push(cw.slice(1).join(' '));
+ // re-check N1: eval -- code (bash and zsh skip the --) is read without it too
+ if(n==='eval'){inner.push(cw.slice(1).join(' '));if(cw[1]==='--'&&cw.length>2)inner.push(cw.slice(2).join(' '));}
  return inner;
 }
 
-/** null, or the description of the first listed operation in a Bash command. ctx: {cwd} (absolute or null). bound: the
- * bound of the reading left (see reading). */
+// #2186 (review M3, re-check N1): the directory that the commands run in is followed only where it is surely known, and
+// is not known (null: git reset --hard and a kept npm call ask) after anything else that may move the shell. Known: a
+// literal cd or pushd (below) or an eval of code that was read, that surely runs in the shell: at the start of a command
+// list (or after && while only && came before it), not in a compound command ({ }, if, loops, case, a function), not in a
+// pipeline or the background. Parentheses run a subshell: the directory inside is followed the same way, and comes back
+// after them. A move anywhere else, or by another command (env cd, $c, a function, source, popd, a trap), is not
+// followed: the directory after it is not known, also when it does not run.
+// A word or text that may move the shell (a mover, a function definition, a trap or alias, a word that expands).
+// (chdir: zsh's other name of cd)
+const MOVERS=new Set(['cd','chdir','pushd','popd','source','eval']);
+// rev2186f M1: the shell's settings that may change how cd resolves or whether it runs (bash set -P, set -o physical,
+// shopt -s cdable_vars, enable -n cd, ulimit; zsh setopt chase_links, chase_dots, auto_cd, disable cd; emulate; exec
+// with only redirections may close the stream a later redirection copies). Only set with the options in SET_SAFE is known
+// not to; every other one leaves the directory not known from there on (code in a trap, an eval or a function too).
+const SETTINGS=new Set(['set','setopt','unsetopt','shopt','emulate','enable','disable','ulimit','exec']);
+// In code that is not read as commands (eval code past the depth bound, an alias), each of these words may be such a
+// setting. (eval code that holds one is read, and its commands are tested by changesCd.) A function's body: a setting
+// there changes a later cd only with a cd (or another mover) in the Bash command, which FN_MOVES finds already, but zsh's
+// auto_cd moves without one: setopt, unsetopt, shopt and emulate.
+const MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias|set|setopt|unsetopt|shopt|emulate|enable|disable|ulimit|exec)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
+const FN_MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|trap|alias|setopt|unsetopt|shopt|emulate)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
+// rev2186f M1: trap code runs later; for DEBUG, ERR, RETURN (zsh ZERR) and signals it may run before a later cd, so any
+// code there leaves the directory not known; code for EXIT runs after the commands (as before, a mover in it still does).
+// args: the words after trap.
+function trapMoves(args,bound){
+ const a=args[0]==='--'?args.slice(1):args;
+ if(a.length<2||a[0]==='-'||a[0]==='')return false;
+ if(a[0].startsWith('-'))return a.length>1&&!/^-[lp]+$/.test(a[0]);
+ return !a.slice(1).every(s=>/^(?:SIG)?EXIT$|^0$/i.test(s))||holds(MOVES,a[0],bound);
+}
+// set -e, -u, -x, -v and +, their groups, -o and +o pipefail, errexit, nounset, xtrace or verbose; -- or - and the
+// positional parameters after them (or a first word that is not an option).
+const SET_OPTION=/^[-+][euxv]*$/,SET_LONG=/^[-+][euxv]*o$/,SET_SAFE=new Set(['pipefail','errexit','nounset','xtrace','verbose']);
+function setSafe(args,tok){
+ for(let i=0;i<args.length;i++){
+  const v=args[i];
+  if(tok(i)?.expand)return false;
+  if(v==='--'||v==='-'||!/^[-+]/.test(v))return true;
+  if(SET_LONG.test(v)){if(!SET_SAFE.has(args[++i]??'')||tok(i)?.expand)return false;continue;}
+  if(!SET_OPTION.test(v)||v.length<2)return false;
+ }
+ return true;
+}
+// Whether a command (one reading of its words, cw; tok(i): the token of cw[i]) changes a setting that may change cd.
+function changesCd(cw,tok){
+ const n=cw.length?base(cw[0]):'';
+ if(!SETTINGS.has(n))return false;
+ if(n==='exec')return cw.length===1;
+ return n!=='set'||!setSafe(cw.slice(1),i=>tok(i+1));
+}
+// The redirections of a cd that cannot fail: output to or input from the null device, and a copy of the standard output or
+// error (2>&1, >&2) when the Bash command closes no stream (closed: a >&- or <&- in it; a copy of a closed one fails).
+// Any other (a file that may be missing or not writable, a here-string) may stop cd from running.
+const SURE_REDIR=(r,closed)=>r.target&&!r.target.expand&&(r.target.v==='/dev/null'&&['>','>>','>|','&>','&>>','<'].includes(r.op)||!closed&&r.op==='>&'&&/^[12]$/.test(r.target.v));
+// The options of a shell that change nothing about cd or what runs before its code: -c, -s, -e, -u, -x, -v and their
+// groups, and -o with an option of SET_SAFE. Any other (bash -P, -o physical, -O cdable_vars, -i, -l, --rcfile; zsh -w,
+// -o chaselinks) may change where the code's cd goes or run code before it.
+function shellOptsSafe(cw){
+ for(let i=1;i<cw.length;i++){
+  const v=cw[i];
+  if(v==='--'||v==='-'||!/^[-+]/.test(v))return true;
+  if(/^[-+][ceuxvs]*o$/.test(v)){if(!SET_SAFE.has(cw[++i]??''))return false;continue;}
+  if(!/^[-+][ceuxvs]+$/.test(v))return false;
+ }
+ return true;
+}
+// rev2186f: the environment that makes a shell read code before its -c code (BASH_ENV, ENV for an interactive sh,
+// $ZDOTDIR/.zshenv or $HOME/.zshenv, a login shell's profile under HOME) or start with settings (SHELLOPTS, BASHOPTS),
+// set in the Bash command: in its text as written, or in a word after quote removal (env "BASH_ENV"=f), before the shell
+// runs (a later one in a loop, written with quotes, is not found). An export of one without a value exports a value set
+// before it (found here) or one from the environment (not read: like CDPATH there).
+const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/,STARTUP_WORD=/^(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/;
+// A stream closed in the Bash command (>&-, 2>& -, <&"-")
+const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
+// The start of code that such a shell runs: no directory in it is known (it is read with bound.lost)
+const LOST=Symbol('lost');
+const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
+const CLOSERS=new Set(Object.values(OPENERS));
+// A list starts after these (an operator not &&, || or a pipe; '&' ends a list run in the background).
+const LIST_START=k=>k===undefined||k===';'||k==='\n'||k==='&'||k===';;';
+const PIPE=k=>k==='|'||k==='|&';
+// The physical path of d (of its deepest existing part; git and pwd -P see that one).
+function physical(d){
+ for(let p=d,rest='';;){
+  try{return P.join(fs.realpathSync(p),rest);}catch{/* not there */}
+  if(p==='/')return d;
+  rest=P.join(P.basename(p),rest);p=P.dirname(p);
+ }
+}
+// The directory a literal cd or pushd at words[k] moves to from run (null: not known): one operand (options -L, -P,
+// --), not expanding, not a glob or braces, not ~, - or +N; relative only from a known directory (and not through CDPATH
+// set in the command); an existing directory (else cd fails and the shell stays). Logical, like cd -L (bash, zsh);
+// cd -P with .. is not followed.
+function cdTarget(cmd,words,k,run,cdpath){
+ let i=k+1,phys=false;
+ for(;i<words.length&&words[i].startsWith('-')&&words[i]!=='-';i++){
+  if(words[i]==='--'){i++;break;}
+  if(words[i]==='-P')phys=true;else if(words[i]!=='-L')return null;
+ }
+ const ops=cmd.words.slice(i);
+ if(ops.length!==1)return null;
+ const a=ops[0],v=a.v;
+ if(a.expand||a.globs?.length||!v||/^[~+-]|[*?[\]{}]/.test(v))return null;
+ const rel=!P.isAbsolute(v);
+ if(rel&&(run===null||cdpath&&!/^\.\.?(?:\/|$)/.test(v)))return null;
+ if(phys&&/(?:^|\/)\.\.(?:\/|$)/.test(v))return null;
+ const t=P.resolve(run??'/',v);
+ try{if(!fs.statSync(t).isDirectory())return null;}catch{return null;}
+ // cd -P leaves the shell in the physical directory (a later cd .. goes up from there)
+ return phys?physical(t):t;
+}
+// How a command moves the shell: undefined (it does not), null (it may, to a place not known) or the directory it moves
+// to for sure when it runs (a known form). words: its words after the reserved words; evals: the code of eval read, to
+// {dir, moved}.
+function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
+ // builtin cd is the shell's cd in bash and zsh; command cd is not in zsh (it runs a cd program)
+ const k=words[0]==='builtin'?1:0,n=words[k];
+ const tok=i=>cmd.words[off+i];
+ // code that is not read here (a sourced script, eval of code that expands or is not read, a command name that expands)
+ // may also define a function or a trap that moves later: nothing after it is known
+ const hidden=()=>{bound.lost=true;return null;};
+ // rev2186f M1: a setting that may change how a later cd resolves or whether it runs (exec with only redirections too)
+ const j=words.findIndex(v=>!/^[A-Za-z_]\w*=/.test(v));
+ if(views.some(v=>changesCd(v.cw,v.tok))||words[j]==='exec'&&j===words.length-1)return hidden();
+ if(n==='cd'||n==='pushd'){
+  if(words.some((v,i)=>i!==k&&MOVERS.has(v)))return null;
+  return cdTarget({words:cmd.words.slice(off)},words,k,run,cdpath);
+ }
+ if(n==='eval'&&words.length>k+1){
+  // eval -- code (bash and zsh skip --) and eval -x (bash refuses it, zsh runs it as code): not followed
+  if(words[k+1].startsWith('-')||words.slice(k+1).some((v,i)=>tok(k+1+i)?.expand))return hidden();
+  const code=words.slice(k+1).join(' ');
+  if(!evals.has(code))return hidden();
+  const e=evals.get(code);
+  if(e===undefined)return holds(MOVES,code,bound)?hidden():undefined;
+  return e.moved?e.dir:undefined;
+ }
+ // a trap or alias with code that may move runs it later: nothing after it is known
+ if(views.some(v=>v.n==='trap'&&trapMoves(v.cw.slice(1),bound)||v.n==='alias'&&holds(MOVES,v.cw.slice(1).join(' '),bound)))return hidden();
+ if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
+ if(words.some(v=>MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
+ // a command name that expands may be cd (or eval, source)
+ const m=words[j]==='builtin'||words[j]==='command'?j+1:j;
+ for(const i of new Set([j,m]))if(i>=0&&i<words.length&&tok(i)?.expand&&!words[i].includes('/'))return hidden();
+ return undefined;
+}
+// Re-check N1: the directory that a program's chdir(v) reaches from dir (env -C, sudo -D, git -C): a relative v is
+// taken from the physical directory (the program does not know the shell's logical path; .. after a symbolic link
+// goes up from its target).
+const chdirPath=(dir,v)=>P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v);
+// #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
+function chdirTo(dir,dirs){
+ for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:chdirPath(dir,v);
+ return dir;
+}
+// #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
+// --workspaces and their abbreviations): npm exec then runs in each workspace (lib/commands/exec.js execWorkspaces
+// `runPath: path`, npm 10.9.2 and 11.19.1), not in the shell's directory.
+const NPM_WS=/^(?:-[A-Za-z]*w|--+w)/,NPM_WS_ENV=/^npm_config_workspaces?=/i;
+// The directory where npm exec and the like run code (their -c, call or first word) for the command words cw (n: the name
+// of cw[0]; runs: the npx, pnpx and bunx that it runs) in the directory at, or null when it is not known: npm exec and
+// npx run it in the shell's directory (process.cwd(), npm 10.9.2 and 11.19.1); a workspace (an option, or set in the
+// environment: ws) runs it in each workspace; an option of pnpm, yarn or bun may move it (pnpm -C, -r, --filter; yarn
+// --cwd), so any option there other than -c, --call and -- makes it not known.
+function execDir(cw,n,runs,words,at,ws){
+ if(ws||words.some(v=>NPM_WS.test(v)||NPM_WS_ENV.test(v)))return null;
+ const other=n!=='npm'&&n!=='npx'&&RUNNER.includes(n)||runs.some(s=>s[0]!=='npm');
+ return other&&words.some(v=>v.length>1&&v.startsWith('-')&&v!=='--'&&!CALL.test(v))?null:at;
+}
+// The directory where npm runs a kept call (an npm_config_call value) for this command, or null: npm exec, npx (and npm
+// x, exe) run it where they run code (execDir); another npm command (npm run, npm test) reaches it only through a
+// script, which runs in the package root (npm's prefix, found upwards); an npm or npx run by the command (npm exec -- npm
+// test) is read the same way. npx: an npx is one of the command's wrappers (#2186 review M2: bunx npx, sudo npx).
+function npmCallDir(cw,n,runs,words,at,ws,npx){
+ if(cw.slice(1).some(v=>/^np[mx]$/.test(base(v))))return null;
+ const exec=n==='npx'||npx||runs.some(s=>s[0]==='npm')||n==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length>0;
+ return exec?execDir(cw,n,runs,words,at,ws):null;
+}
+/** null, or the description of the first listed operation in a Bash command. ctx: {cwd, dir?}: cwd, the session's
+ * directory (absolute or null; git reset --hard elsewhere asks); dir, the directory the command starts in (default
+ * cwd; the code that a command runs starts in that command's directory); out (optional, #2186 review M3): receives
+ * the directory the code ends in (out.dir; eval runs its code in the shell, so a cd in it moves the commands after it).
+ * bound: the bound of the reading left (see reading). */
 export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
- if(typeof command!=='string'||!HINT.test(command))return null;
- let dir=ctx.cwd,loop=0;const scopes=[];
- for(const cmd of commands(lex(command))){
-  if(cmd.scope==='('){scopes.push(dir);continue;}
-  if(cmd.scope===')'){if(scopes.length)dir=scopes.pop();continue;}
+ if(typeof command!=='string')return null;
+ // Review M2: the code read below the Bash command (and the npm_config_call values) is paid for by its characters.
+ if(depth===0)bound.text??=TEXT_TIMES*command.length+TEXT_BASE;
+ else if(!spendText(bound,command.length))return CUT;
+ const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
+ if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.closed=CLOSES.test(command);bound.top=command;}
+ // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
+ if(STARTUP_ENV.test(command))bound.startup=true;
+ // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
+ // the shell (review M3).
+ if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
+ // Re-check N1: the command list being read (S): dir, where its next command runs on the path where all before it ran
+ // and succeeded; after, where the shell is after the list; moved, a move in the list; or, a || in it; prev, where the
+ // last command ran (a pipeline runs its parts there). frames: the compound commands and parentheses around it, each
+ // with the list outside it (saved) and where it runs (run). A move in a compound command makes the list outside not
+ // known; parentheses give back the list outside them. bound.lost (a function or a trap may move later): never known.
+ const fresh=d=>({dir:d,after:d,moved:false,or:false,prev:d});
+ let S=fresh(start),anyMove=false;const frames=[];
+ const lost=()=>bound.lost===true;
+ const connect=k=>{
+  let run;
+  if(LIST_START(k)){if(k==='&'&&S.moved)S.after=null;S.dir=S.after;S.moved=false;S.or=false;run=S.dir;}
+  else if(k==='&&')run=S.or&&S.moved?null:S.dir;
+  else if(k==='||'){S.or=true;run=S.moved?null:S.dir;}
+  else run=S.dir===null?null:S.prev;
+  if(lost())run=null;
+  S.prev=run;return run;
+ };
+ const moved=()=>{S.moved=true;anyMove=true;const f=frames.at(-1);if(f&&f.kind!=='(')f.moved=true;};
+ const unknown=()=>{moved();S.dir=S.after=null;};
+ // a function (name ( ) …, function name) runs its body when it is called: with a word that may move anywhere in the
+ // Bash command, nothing after the definition is known
+ const defined=()=>{bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
+ const list=commands(lex(command));
+ for(let ci=0;ci<list.length;ci++){
+  const cmd=list[ci];
+  if(cmd.scope==='('){
+   // a function definition (name ( ) …): what it runs later is not followed
+   if(list[ci+1]?.scope===')'){defined();ci++;continue;}
+   const run=connect(cmd.start);frames.push({kind:'(',saved:S,run,lost:bound.lost});S=fresh(run);continue;
+  }
+  if(cmd.scope===')'){
+   const f=frames.at(-1);
+   // a ) in case is the end of a pattern
+   if(f?.kind==='('){frames.pop();S=f.saved;S.prev=f.run;bound.lost=f.lost;}
+   else if(f?.kind!=='case')unknown();
+   continue;
+  }
   const words=cmd.words.map(word);
+  if(words.some(v=>STARTUP_WORD.test(v)))bound.startup=true;
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
-  const calls=[],runs=[],cw=commandWords(words[0]==='do'?words.slice(1):words,calls,runs);
-  const n=cw.length?base(cw[0]):'';
-  // The token of cw[i] (for its expand flag).
-  const tok=i=>cmd.words[words.length-cw.length+i];
+  // the reserved words at its start open and close compound commands; the rest (from off) is the command
+  let run=connect(cmd.start),off=0,neg=false;
+  for(;off<words.length;off++){
+   const v=words[off];
+   if(CLOSERS.has(v)){
+    const f=frames.at(-1);
+    if(!f||OPENERS[f.kind]!==v){unknown();continue;}
+    frames.pop();S=f.saved;S.prev=run=f.run;
+    if(f.moved||lost())unknown();
+    continue;
+   }
+   if(Object.hasOwn(OPENERS,v)){
+    frames.push({kind:v,saved:S,run,moved:false});S=fresh(run);
+    // the words of for, select and case are not commands
+    if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
+    continue;
+   }
+   if(v==='function'){defined();off++;continue;}
+   if(v==='!')neg=true;
+   else if(v!=='then'&&v!=='else'&&v!=='elif'&&v!=='do')break;
+  }
+  if(lost())run=null;
+  // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
+  if(rds.cut){bound.left=-1;return CUT;}
+  const {calls,runs}=rds;
   // #2186: the code is collected at every depth; below the bound it is not read, and a listed word in it asks (DEEP).
-  const r=reading(bound),codes=new Set([...innerCode(cmd,cw,0),...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))]);
+  const r=reading(bound,words.some(v=>/call/i.test(v)));
+  // B: each code with the directory it starts in (null: not known; a code given twice in two places: not known). A
+  // substitution runs in the shell's directory, the code of a shell or eval in the command's (env -C), and the code that
+  // npm exec and the like run where they run it (execDir).
+  // LOST: code whose shell may resolve cd another way or run code before it: no directory in it is known
+  const codeDirs=new Map(),put=(c,d)=>codeDirs.set(c,d===LOST||codeDirs.get(c)===LOST?LOST:codeDirs.has(c)&&codeDirs.get(c)!==d?null:d);
+  const subsCode=substitutionCode(cmd);
+  for(const c of subsCode)put(c,run);
+  const views=[];
+  for(const rd of rds){
+   const cw=rd.cw;
+   // a reading after the first costs its words (so many readings of a long command are cut)
+   if(rd!==rds[0]&&!spend(r,cost(cw)))return CUT;
+   const n=cw.length?base(cw[0]):'';
+   // B: the directory this command runs in (env -C, sudo -D; review M3: sudo -i runs it in the home, not known).
+   const at=chdirTo(run,rd.dirs);
+   // CodeRabbit (Major): npm or npx runs here, read from the words after quote removal (n'p'x, "npx", np\x, $'npx',
+   // /usr/bin/npx) and from npx as a wrapper (RUNS_AS: npx … is npm exec …; review M2: also after another runner, bunx
+   // npx). #2186 (B, CodeRabbit): the directory where it runs a call is kept, so a call set before a cd is read where
+   // npm runs it.
+   const npmRead=n==='npm'||n==='npx'||rd.npx||runs.some(s=>s[0]==='npm');
+   if(npmRead)(bound.npmDirs??=new Set()).add(bound.startup?null:npmCallDir(cw,n,runs,words,at,bound.ws,rd.npx));
+   // #2186: an npm_config_call set in its own statement (a bare assignment, export, declare -x) stays for the commands
+   // after it, also those that a script, sh -c or npm run starts, so it is read when npm or npx is anywhere in the Bash
+   // command (below). An assignment before a command only reaches that command (commandReadings), and also the code of a
+   // shell or eval it is (npm_config_call=… sh -c 'npx').
+   const set=!cw.length||DECLARE.test(n)?words:SHELL.test(n)||n==='eval'?words.slice(0,words.length-cw.length):[];
+   // Review M2: a Set, so the same value (kept by many readings) is read once. B: a workspace set the same way makes the
+   // directory of every npm exec not known.
+   for(const v of set){if(NPM_CALL_ENV.test(v))(bound.env??=new Set()).add(v.slice(v.indexOf('=')+1));if(NPM_WS_ENV.test(v))bound.ws=true;}
+   // rev2186f: a shell may read code before its -c code (BASH_ENV, .zshenv, a profile) or resolve cd another way (an
+   // option, SHELLOPTS): where its code runs is not known with such an option, or when the Bash command sets such a
+   // variable
+   const shellAt=bound.startup||!shellOptsSafe(cw)?LOST:at;
+   for(const c of innerCode(cmd,cw,0).slice(subsCode.length))put(c,SHELL.test(n)?shellAt:at);
+   const runDir=calls.length||RUNNER.includes(n)||runs.length?execDir(cw,n,runs,words,at,bound.ws):at;
+   for(const c of [...calls,...execCalls(cw,0,r),...runs.flatMap(s=>execCalls(s,0,r))])put(c,runDir);
+   // Review M2: a call kept by npm config set is read like one set in its own statement (below).
+   if(r.call)for(const v of configCalls(cw,r))(bound.env??=new Set()).add(v);
+   // The token of cw[i] (for its expand flag).
+   const pre=words.length-cw.length;
+   views.push({cw,n,at,npmRead,pre,tok:i=>cmd.words[pre+i]});
+  }
+  const codes=new Set(codeDirs.keys());
   if(bound.left<0)return CUT;
-  if(depth<INNER_DEPTH)for(const code of codes){const d=checkExternal(code,{cwd:dir},depth+1,bound);if(d)return d;}
-  else if([...codes].some(code=>HINT.test(code)))r.deep=true;
+  // B (review): a word that may hold npm or npx and is not read as a command or as code (mise exec -- npx, find -exec
+  // npx, pnpm exec npx, a quoted code of a command that is not read) may run a kept call anywhere; it is tested only
+  // when a call is kept (below). Review M2: an npx before the command is read as a command only where npm is read.
+  for(let i=0;i<words.length;i++){
+   const v=words[i];
+   if(!(NPX.test(v)||QUOTED.test(v))||codes.has(v)||views.every(x=>x.npmRead&&(i===x.pre||i<x.pre&&base(v)==='npx')))continue;
+   (bound.npxMaybe??=[]).push(v);
+  }
+  // The same for a here-document, a here-string and a redirection target that is not read as code (cat <<EOF | sh).
+  for(const x of cmd.redirs){
+   const v=x.heredoc??x.target?.v;
+   if(v!==undefined&&(NPX.test(v)||QUOTED.test(v))&&!codes.has(v))(bound.npxMaybe??=[]).push(v);
+  }
+  // Review M3: the code of eval runs in the shell, so the directory it ends in is where the next commands run.
+  const evals=new Map();
+  for(const v of views)if(v.n==='eval'&&!v.cw.slice(1).some((x,i)=>v.tok(i+1)?.expand))evals.set(v.cw.slice(1).join(' '),undefined);
+  if(depth<INNER_DEPTH)for(const [code,d0] of codeDirs){
+   const out=evals.has(code)?{}:undefined;
+   const was=bound.lost;if(d0===LOST)bound.lost=true;
+   const d=checkExternal(code,{cwd:ctx.cwd,dir:d0===LOST?null:d0,out},depth+1,bound);if(d)return d;if(!out)bound.lost=was;
+   if(out)evals.set(code,{dir:out.dir,moved:out.moved});
+  }
+  else{
+   if([...codes].some(c=>holds(HINT,c,bound)))r.deep=true;
+   // B: an npm or npx in code left unread may run after a cd there.
+   if([...codes].some(c=>holds(NPX,c,bound)))(bound.npmDirs??=new Set()).add(null);
+   if(bound.left<0)return CUT;
+  }
   if(r.deep){
-   let op=externalOperation(cw,r);
+   let op=null;
+   for(const v of views)op||=externalOperation(v.cw,r);
    for(const s of runs)op||=externalOperation(s,r,true);
    return op||DEEP;
   }
-  if(n==='cd'||n==='pushd'){
-   const a=cw.map((v,i)=>tok(i)).slice(1).find(w=>!w.v.startsWith('-'));
-   dir=!a||a.expand||a.v.startsWith('~')||dir===null&&!P.isAbsolute(a.v)?null:P.resolve(dir??'/',a.v);
-   continue;
-  }
-  if(n==='popd'){dir=null;continue;}
-  let op=externalOperation(cw,r);
-  // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
-  for(const s of runs)op||=externalOperation(s,r,true);
-  if(op)return op;
-  if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
-   return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
-  if(n==='git'){
-   let d=dir,k=1;
-   for(;k<cw.length&&cw[k].startsWith('-');k++){
-    if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:P.resolve(d??'/',cw[k+1]??'.');k++;}
-    else if(cw[k]==='-c')k++;
-    else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
+  for(const {cw,n,at,tok} of views){
+   let op=externalOperation(cw,r);
+   // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
+   for(const s of runs)op||=externalOperation(s,r,true);
+   if(op)return op;
+   if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
+    return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
+   if(n==='git'){
+    let d=at,k=1;
+    for(;k<cw.length&&cw[k].startsWith('-');k++){
+     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:chdirPath(d,cw[k+1]??'.');k++;}
+     else if(cw[k]==='-c')k++;
+     else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
+    }
+    const sub=cw[k],args=cw.slice(k+1);
+    if(sub==='reset'&&args.includes('--hard')){const why=resetWhy(d,ctx.cwd);if(why)return why;}
+    if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
-   const sub=cw[k],args=cw.slice(k+1);
-   if(sub==='reset'&&args.includes('--hard')){const why=resetWhy(d,ctx.cwd);if(why)return why;}
-   if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
   }
+  // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
+  // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
+  let mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath):undefined;
+  // rev2186f M1: a redirection that may fail stops the move from running (the shell stays): not known
+  if(mv&&!cmd.redirs.every(x=>SURE_REDIR(x,bound.closed)))mv=null;
+  if(mv!==undefined){
+   const top=!frames.length||frames.at(-1).kind==='(';
+   const sure=mv!==null&&top&&!neg&&!lost()&&!PIPE(cmd.start)&&!PIPE(cmd.end)&&cmd.end!=='&'&&(LIST_START(cmd.start)||cmd.start==='&&'&&!S.or);
+   moved();
+   if(!sure)S.dir=S.after=null;
+   else if(LIST_START(cmd.start))S.dir=S.after=mv;
+   else{S.dir=mv;S.after=null;}
+  }
+ }
+ if(ctx.out){
+  if(list.at(-1)?.end==='&'&&S.moved)S.after=null;
+  ctx.out.dir=frames.length||lost()?null:S.after;ctx.out.moved=anyMove||lost();
+ }
+ // #2186: the npm_config_call values set in their own statements, at any depth, once the whole command is read, when
+ // npm or npx runs in it (code with npm or npx is read; below the depth bound it may run anywhere). B (CodeRabbit): each
+ // value is read in each directory where npm runs a call (bound.npmDirs; null: not known), not where it was set.
+ // A word with npm or npx that is not read as a command (bound.npxMaybe) runs it in a directory not known.
+ if(depth===0&&bound.env?.size&&bound.npxMaybe?.some(v=>holds(NPX,v,bound)))(bound.npmDirs??=new Set()).add(null);
+ if(bound.left<0)return CUT;
+ if(depth===0&&bound.env?.size&&bound.npmDirs?.size){
+  const dirs=new Set(bound.npmDirs);if(bound.ws)dirs.add(null);
+  for(const v of bound.env)for(const d of dirs){const x=checkExternal(v,{cwd:ctx.cwd,dir:d},1,bound);if(x)return x;}
  }
  return null;
 }
@@ -487,7 +1079,7 @@ export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 export function externalChangeDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!HINT.test(command))return null;
+ if(typeof command!=='string'||!hinted(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const op=checkExternal(command,{cwd});
@@ -511,7 +1103,7 @@ const HELP=v=>v==='-h'||v==='--help'||v==='-v'||v==='--version';
 export function unnamedSession(cw){
  let n=cw.length?base(cw[0]):'';
  const rest0=cw.slice(1);
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest0)[0])){const i=rest0.indexOf(positionals(rest0)[0]);return unnamedSession(commandWords(rest0.slice(i+1).filter(v=>v!=='--')));}
+ if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest0)[0])){const i=rest0.indexOf(positionals(rest0)[0]);for(const {cw:c} of commandReadings(rest0.slice(i+1).filter(v=>v!=='--'))){const s=unnamedSession(c);if(s)return s;}return null;}
  if(n==='claude-code')n='claude';
  if(n==='claude'){
   const end=cw.indexOf('--',1),a=cw.slice(1,end<0?undefined:end);
@@ -537,10 +1129,10 @@ function checkSession(command,depth){
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;
   const words=cmd.words.map(word);
-  const cw=commandWords(words[0]==='do'?words.slice(1):words);
-  for(const code of innerCode(cmd,cw,depth)){const s=checkSession(code,depth+1);if(s)return s;}
-  const s=unnamedSession(cw);
-  if(s)return s;
+  // #2186 (review M1): each reading of the wrappers' options (the code they share is read once)
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words),codes=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth)));
+  for(const code of codes){const s=checkSession(code,depth+1);if(s)return s;}
+  for(const {cw} of rds){const s=unnamedSession(cw);if(s)return s;}
  }
  return null;
 }
@@ -554,7 +1146,8 @@ const SESSION_REASON={
 export function sessionNamingDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!SESSION_HINT.test(command))return null;
+ // #2186: a text with a quote or a backslash is always lexed (mayHold), so the lexed words decide.
+ if(typeof command!=='string'||!mayHold(SESSION_HINT,command))return null;
  // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
  if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
