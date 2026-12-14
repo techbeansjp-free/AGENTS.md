@@ -238,7 +238,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
   baseSide.set(`${parent}\0${file}`,{parent,file});
  }
- if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base)`);
+ if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base). If merge-check still reports one of them as not clean (for example both sides made the same change to a path, which leaves nothing to show), there is no narrower check: run a full review with --diff-base <base>`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
@@ -265,7 +265,7 @@ export function baseMergesSince({targetDirectory,targetHead,previousHead,base}){
  if(!commits.length)return no('nothing was committed since it');
  for(const [sha,,...others] of commits){
   if(others.length!==1)return no(`${sha} is not a merge of ${base} (${others.length?'an octopus merge':'a commit of its own'})`);
-  if(!ok(['merge-base','--is-ancestor',others[0],baseCommit]))return no(`${sha} merges a commit that is not on ${base}`);
+  if(!ok(['merge-base','--is-ancestor',others[0],baseCommit]))return no(`${sha} merges a commit that is not on ${base} (if that commit is on the base and the local ${base} is behind, update ${base} and run this command again)`);
  }
  return {only:true,why:null,baseCommit,merges:commits.map(([sha])=>sha)};
 }

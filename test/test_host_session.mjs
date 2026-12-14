@@ -2251,6 +2251,16 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  const lowNote=noteOfResult(low.outputDir);
  assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('--previous-review'),lowNote);
 });
+// A known limit (#2306): both sides made the same change to a path. The merge leaves nothing to show, while merge-check's
+// cleanMerge refuses a path both sides changed, so the message names the only way left instead of sending the parent back.
+test('#2306: a base merge where both sides made the same change has nothing to check, and the message names the full review',async t=>{
+ const f=recheckFixture(t);
+ f.commit('same.txt','SAME\n','pr change');
+ const first=await f.review(CLEAN,{diffBase:f.branch});
+ fs.writeFileSync(path.join(f.primary,'same.txt'),'SAME\n');git(f.primary,'add','same.txt');git(f.primary,'commit','-m','base makes the same change');
+ git(f.target,'merge','--no-edit',f.branch);
+ await assert.rejects(f.review('x',{previousReviews:[first.outputDir]}),/there is nothing to re-check \(merge-check accepts clean merges of the base\)\. If merge-check still reports one of them as not clean \(for example both sides made the same change to a path.*run a full review with --diff-base <base>/);
+});
 test('host-session prints the summary once when stdout and stderr are one reader, and on both when they are apart',t=>{
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,'review\n');
  const tmp=tempDir('asc-session-once-');t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
