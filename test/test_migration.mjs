@@ -166,7 +166,33 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  assert(windows.includes('[sandbox_workspace_write]にwritable_roots = ["C:\\\\r\\\\.git"]を書き、codex -C "C:\\r" --sandbox workspace-writeで起動する'),windows);
  assert.doesNotMatch(windows,/ -c /,'no single-quoted -c argument for cmd or PowerShell');
  assert.equal('codexSandbox' in createdView({...made,repositoryRoot:null},begun,null,{CODEX_SANDBOX:'1'}),false,'a bare main worktree gives no launch line');
- assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
+ // #2179: in Claude Code (the hook gives the sections) only a fallback string; elsewhere the path and headings to read.
+ // The fixture registers no edit-time hook, so also inside Claude Code (CLAUDECODE=1) the path and headings to read.
+ assert.match(one.start.guidance.path,/implementation\.md$/);assert.equal('ifNotDelivered' in one.start.guidance,false);
+ const inClaude=JSON.parse(execFileSync(process.execPath,[cli,'worktree-create',f.source,'46','fix','in-claude',head],{encoding:'utf8',env:{...process.env,CLAUDECODE:'1'}}));
+ assert.match(inClaude.start.guidance.path,/implementation\.md$/);assert.match(inClaude.notice,/変更の前に、guidanceにあるguidance\.path/);
+ assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
+ { const file=path.resolve('skills/asc/references/implementation.md'),g={path:file,sections:['変更前の確認','実装と検証の実行']};
+  const hooked=createdView(made,{guidance:{delivery:'d',...g,writing:{path:path.resolve('skills/work-coordination/SKILL.md'),sections:['人に読ませる文章を書く']}},context:{references:[],digest:'d',notices:[]}},null,{});
+  // #2179: the absolute path, as in a project's install (its reference is outside the CLI's package).
+  assert.deepEqual(hooked.start.guidance,{ifNotDelivered:`${file}#変更前の確認、#実装と検証の実行 / ${path.resolve('skills/work-coordination/SKILL.md')}#人に読ませる文章を書く`});
+  assert.doesNotMatch(hooked.notice,/package|binの親/);
+  assert.match(hooked.notice,/先に読まない/);assert.match(hooked.notice,/届かなかった場合だけ/);
+  const plain=createdView(made,{guidance:{...g,bytes:1},context:{references:[],digest:'d',notices:[]}},null,{});
+  assert.deepEqual(plain.start.guidance,{...g,bytes:1});assert.match(plain.notice,/変更の前に、guidanceにあるguidance\.pathとguidance\.writing\.pathの節を読む/);assert.doesNotMatch(plain.notice,/hook/);
+  // Review L2 on #2179: every place of the output that holds a path to read is named by the notice, for each shape (code,
+  // code and document, document only; with and without the hook).
+  const writing={path:path.resolve('skills/work-coordination/SKILL.md'),sections:['人に読ませる文章を書く'],bytes:1};
+  const at=(o,key)=>key.split('.').reduce((v,k)=>v?.[k],o);
+  for(const [label,guidance] of [['code',{...g,bytes:1}],['code and document',{...g,bytes:1,writing}],['document only',{writing}],
+   ['hook, document only',{delivery:'d',writing}],['hook, code and document',{delivery:'d',...g,writing}]]){
+   const view=createdView(made,{guidance,context:{references:[],digest:'d',notices:[]}},null,{});
+   const named=[...view.notice.matchAll(/guidance\.([A-Za-z]+(?:\.[A-Za-z]+)?)/g)].map(m=>m[1]);
+   const held=['path','writing.path','ifNotDelivered'].filter(k=>typeof at(view.start.guidance,k)==='string');
+   assert(held.length,label);
+   for(const k of held)assert(named.includes(k),`${label}: the notice does not name guidance.${k}`);
+   assert(named.some(k=>held.includes(k)),`${label}: the notice names ${named}, the output holds ${held}`);
+  } }
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
  assert.equal(f.git('branch','--list','fix/44-bad-flag').trim(),'');
