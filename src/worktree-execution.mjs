@@ -82,7 +82,7 @@ export function guidanceView(g,{where=p=>p,delivery=true}={}){
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,env=process.env}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
  // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
@@ -92,8 +92,12 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // sessions (the cwd was already inside the worktree, so the glob matched nothing and the turn was lost).
  // #2179 (astra H7): no request file. review-run takes the request from the conversation's record (the prompt before this
  // worktree-create and the prompts after it); a file the parent wrote lacked a sentence in 2 of 3 measured sessions.
- return `編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${q(repo)} add -A && git -C ${q(repo)} commit -m '<msg>' && node ${q(cli)} review-run ${q(repo)} --base ${q(base)}`+
-  '（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。Issueがあれば--issue <N>を足す。risk-check・test・独立レビューはこの中で走るので先に別に走らせず、出力に従い再確認まで省かない。以後の`cd`・`git -C`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
+ // Only where there is a record to take it from (Claude Code gives its Bash tool CLAUDE_CODE_SESSION_ID, which worktree-create
+ // has just written to the origin record); elsewhere the request is still named by the parent (a file or the Issue).
+ const captured=typeof env.CLAUDE_CODE_SESSION_ID==='string'&&env.CLAUDE_CODE_SESSION_ID!=='';
+ return `編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${q(repo)} add -A && git -C ${q(repo)} commit -m '<msg>' && node ${q(cli)} review-run ${q(repo)} --base ${q(base)}${captured?'':" --request-file '<原文の絶対path>'"}`+
+  (captured?'（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。Issueがあれば--issue <N>を足す。':'（<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
+  'risk-check・test・独立レビューはこの中で走るので先に別に走らせず、出力に従い再確認まで省かない。以後の`cd`・`git -C`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
 }
 // The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare
 // repository, a common directory not named .git, any failure): then the hook is not taken as registered.

@@ -796,14 +796,20 @@ test('worktree-create names the exact next command, through the project launcher
   const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
   const cli=path.join(root,'bin','asc-v05.mjs');
   // #2179 (integration): commit and review-run in one Bash call.
-  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。`));
+  // The environment is given: a Claude Code session (its Bash tool has CLAUDE_CODE_SESSION_ID) and a Host without a record.
+  const IN={CLAUDE_CODE_SESSION_ID:'0123abcd-session'},OUT={};
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:IN}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。`));
   // #2179: no request file to write (review-run takes the request from the record), and later commands name the worktree
   // by its absolute path, never a `.worktrees/*` glob (a relative one matched nothing from inside the worktree).
-  const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux'});
+  const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:IN});
   assert(!next.includes('--request-file'),'the parent writes no request file');
+  // Without a session record to take it from, the request is still named by the parent.
+  const other=nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:OUT});
+  assert(other.includes(` review-run ${repo} --base main --request-file '<原文の絶対path>'（<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。`),other);
+  assert.match(other,/`\.worktrees\/\*`のglobを使わない）$/);
   assert.match(next,/以後の`cd`・`git -C`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
   assert(!/(?:cd|git -C) [^\s]*\*/.test(next),'no command of the line holds a glob');
-  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z'（`),'POSIX: single quotes, so $ and backquotes are not expanded');
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux',env:IN}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z'（`),'POSIX: single quotes, so $ and backquotes are not expanded');
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');
@@ -818,7 +824,10 @@ test('worktree-create names the exact next command, through the project launcher
   const out=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature','gcd','main'],{encoding:'utf8',env});
   assert.equal(out.status,0,out.stderr);
   const created=JSON.parse(out.stdout),keys=Object.keys(created);
-  assert.equal(created.next,nextCommand(created.repo,'main'));
+  assert.equal(created.next,nextCommand(created.repo,'main',{env}),'the CLI and the test see the same environment');
+  // worktree-create leaves where the work started (the session and the base) in the worktree's Git directory.
+  const origin=JSON.parse(fs.readFileSync(path.join(execFileSync('git',['-C',created.repo,'rev-parse','--absolute-git-dir'],{encoding:'utf8',env}).trim(),'asc-review','origin.json'),'utf8'));
+  assert.deepEqual([origin.schema,origin.base,origin.issue,origin.sessionId],['asc-review-origin/v1','main',7,/^[A-Za-z0-9_-]{8,128}$/.test(env.CLAUDE_CODE_SESSION_ID??'')?env.CLAUDE_CODE_SESSION_ID:null]);
   assert(keys.indexOf('next')<keys.indexOf('start'),'before the long start result');
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
