@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // R1（レビューの指摘の是正と再確認）の試行を、bench/run.mjs standard --tasks R1 --keepの結果と作業領域から集計する。
 // 使い方: node bench/review-loop.mjs <result.json> <作業領域>
-// 試行ごとに、host-sessionのレビューの回数（status.jsonのkindで、初回・やり直し・再確認・不明に分ける。reviewCounts）、初回のレビューが仕込んだ問題に触れたか（語の照合。意味の判定ではない）、
+// 試行ごとに、host-session（review-runが起動したものを含む）のレビューの回数（status.jsonのkindで、初回・やり直し・再確認・不明に分ける。reviewCounts）、初回のレビューが仕込んだ問題に触れたか（語の照合。意味の判定ではない）、
 // 再確認が回帰（README.mdの0始まりの契約とsrc/feed.mjs）に触れたか、最後の受入test（今のhidden.mjsで判定し直す）、
 // 費用・token・API時間を出す。測れない試行（結果JSONが無い・判定できない）は失敗として数える。
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {reviewRunStatusDirs} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
@@ -62,7 +63,7 @@ export function firstInitialReview(reviews) {
 }
 
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
-function outputDirs(trace, id) {
+function outputDirs(trace, id, workspace) {
   const dirs = [];
   for (const line of trace.split('\n')) {
     if (!line.includes('host-session')) continue;
@@ -91,10 +92,14 @@ function outputDirs(trace, id) {
 
 // A trial without a readable trace is unmeasurable (trace: false), not a trial with no review. Output directories
 // named in the trace without a status.json (a run refused before it wrote one, or a path not resolved) are counted.
-function reviewsOf(trial) {
+// #2179: the reviews review-run ran are found in the trial repository's Git (reviewRunStatusDirs; review-run names no
+// --output-dir) and read the same way, in the same start order as the host-session ones.
+export function reviewsOf(trial, workspace) {
   let trace; try { trace = fs.readFileSync(path.join(workspace, trial.id ?? `${trial.task}-${trial.run}`, 'trace.jsonl'), 'utf8'); } catch { return {trace: false, reviews: [], missing: 0}; }
   let missing = 0;
-  const reviews = outputDirs(trace, `${trial.task}-${trial.run}`).flatMap(dir => {
+  const id = `${trial.task}-${trial.run}`, real = dir => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
+  const dirs = [...new Map([...outputDirs(trace, id, workspace), ...reviewRunStatusDirs(path.join(workspace, trial.id ?? id, 'repo'))].map(d => [real(d), d])).values()];
+  const reviews = dirs.flatMap(dir => {
     let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
     return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, verdict: status.review?.verdict ?? null, text}];
@@ -119,7 +124,7 @@ if (!resultFile || !workspace) { console.error('使い方: node bench/review-loo
 const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
 const rows = [];
 for (const trial of result.trials.filter(t => t.task === 'R1')) {
-  const found = reviewsOf(trial), reviews = found.reviews.filter(r => r.status === 'completed');
+  const found = reviewsOf(trial, workspace), reviews = found.reviews.filter(r => r.status === 'completed');
   const judged = rejudge(trial);
   const f = judged.failures, has = prefix => f ? f.some(x => x.startsWith(prefix)) : null;
   const initial = firstInitialReview(reviews);

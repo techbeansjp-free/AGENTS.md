@@ -244,6 +244,12 @@ export function riskCheck(worktree,base){
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
 }
+/**
+ * #2179 (independent review M1): the outcome of the testCommand riskCheck ran, from its result: null when it did not run
+ * the test. riskCheck runs it only when no reason was found, and a failed or worktree-changing run adds a reason, so a
+ * result with testLog is light exactly when the test passed (testLog is kept on success too).
+ */
+export const riskTestOutcome=result=>result?.testLog?(result.path==='light'?'passed':'failed'):null;
 
 /** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
  * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
