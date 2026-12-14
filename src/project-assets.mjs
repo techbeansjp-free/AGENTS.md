@@ -494,6 +494,40 @@ const registersHook=(settings,hook)=>{
  const runs=Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command))):[];
  return runs.length>0&&(hook.tools??[]).every(tool=>runs.some(e=>coversTools(e?.matcher,[tool])));
 };
+// #2179: whether the edit-time hook gives the ASC guidance in Claude Code for these directories (the main checkout and the
+// worktree: Claude Code reads the project settings of the directory it was started in, and settings.local.json is usually
+// only in the main checkout). start prints the short form ("the hook gives it; read this only if it did not come") only on
+// true; anything else gets the path and headings to read before the change, the safe default. True only when, in every
+// directory, settings.json and settings.local.json (where present) are JSON objects, neither sets disableAllHooks, one of them
+// registers the hook (registersHook, the same definition project-assets adds and detects) under a matcher covering the
+// edit tools and Bash, and the launcher the distributed command runs ($CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs)
+// exists there. A file that cannot be read, any error, or no directory gives false. The hook itself has no switch to turn
+// the guidance off; settings outside the project (user, managed) are not read.
+const EDIT_HOOK_DELIVERS=['Edit','Write','MultiEdit','Bash'];
+const EDIT_HOOK_LAUNCHER='.agent-skill-chain/bin/asc.mjs';
+export function editHookRegistered(dirs){
+ try{
+  // A directory that could not be found (null) is not one that registers the hook.
+  if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
+  const list=[...new Set(dirs)];
+  const hook={...SETTINGS_HOOKS.editHook,tools:EDIT_HOOK_DELIVERS};
+  return list.every(dir=>{
+   let found=false;
+   for(const name of [EDIT_HOOK_PATH,editHookLocal]){
+    const file=path.join(dir,name);
+    let bytes;try{bytes=fs.readFileSync(file);}catch(e){if(e?.code==='ENOENT')continue;return false;}
+    const text=utf8Text(bytes);if(text===null)return false;
+    let v;try{v=JSON.parse(text);}catch{return false;}
+    if(!plainObject(v)||v.disableAllHooks===true)return false;
+    if(!registersHook(v,hook))continue;
+    const commands=v.hooks.PreToolUse.flatMap(e=>Array.isArray(e?.hooks)?e.hooks:[]).map(h=>h?.command);
+    if(commands.includes(EDIT_HOOK_COMMAND)&&!fs.statSync(path.join(dir,EDIT_HOOK_LAUNCHER),{throwIfNoEntry:false})?.isFile())return false;
+    found=true;
+   }
+   return found;
+  });
+ }catch{return false;}
+}
 function settingsJson(bytes){
  // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.
  if(bytes.length>=3&&bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf)return null;

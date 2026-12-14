@@ -14,6 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
+import {editHookEntry} from '../src/project-assets.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -453,20 +454,33 @@ test('start names where the matching sections are (path, headings, bytes; not th
   const git=(...a)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,stdio:'pipe',env});
   git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
-  for(const dir of [plain,wt]){
-   for(const claude of [false,true]){
-    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE'));
-    const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
-    assert.equal(out.status,0,out.stderr);
-    const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance;
-    assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
-    assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(claude?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
-    assert.equal(g.delivery,claude?HOOK_DELIVERY:undefined,'in Claude Code the hook gives the text (#2179)');
-    // #2179: with the hook, no path and list to read: one fallback string. Without it, the path and the headings to read.
-    if(claude){assert.deepEqual(Object.keys(g),['delivery','ifNotDelivered']);assert.match(g.ifNotDelivered,/implementation\.md#変更前の確認、#実装と検証の実行$/);}
-    else{assert(g.path.endsWith('implementation.md')&&g.sections.length===2&&!('ifNotDelivered' in g));}
+  // #2179: the short form needs the edit-time hook registered in the project's settings (in a worktree, also in the main
+  // checkout) and its launcher there; CLAUDECODE=1 alone gets the path and headings to read.
+  const register=dir=>{
+   fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.writeFileSync(path.join(dir,'.claude/settings.json'),JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2)+'\n');
+   fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),'');
+  };
+  for(const registered of [false,true]){
+   if(registered)for(const dir of [plain,repo,wt])register(dir);
+   for(const dir of [plain,wt]){
+    for(const claude of [false,true]){
+     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE'));
+     const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
+     assert.equal(out.status,0,out.stderr);
+     const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance,hook=claude&&registered;
+     assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+     assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(hook?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
+     assert.equal(g.delivery,hook?HOOK_DELIVERY:undefined,'in Claude Code with the hook registered the hook gives the text (#2179)');
+     // #2179: with the hook, no path and list to read: one fallback string (an absolute path). Without it, the path and the headings to read.
+     if(hook){assert.deepEqual(Object.keys(g),['delivery','ifNotDelivered']);assert.match(g.ifNotDelivered,/implementation\.md#変更前の確認、#実装と検証の実行$/);assert(path.isAbsolute(g.ifNotDelivered));}
+     else{assert(g.path.endsWith('implementation.md')&&g.sections.length===2&&!('ifNotDelivered' in g),`${dir} claude=${claude} registered=${registered}`);}
+    }
    }
   }
+  // Registered in the worktree only (settings.local.json of the main checkout is not shared): not taken as registered.
+  fs.rmSync(path.join(repo,'.claude'),{recursive:true});
+  const only=JSON.parse(spawnSync(process.execPath,[cli,'start',wt,'--path','src/a.mjs'],{encoding:'utf8',env:{...process.env,CLAUDECODE:'1'}}).stdout).guidance;
+  assert(only.path&&!only.delivery,'the main checkout does not register the hook');
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
 

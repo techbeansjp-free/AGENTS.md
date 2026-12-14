@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
+import {editHookRegistered} from './project-assets.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
@@ -49,9 +50,13 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
+// #2179 (real host, 3 of 3): CLAUDECODE=1 alone does not mean the hook is there. In a project installed with --no-edit-hook
+// the guidance never came and the parent never read ifNotDelivered (the output kept saying the hook gives it), so the
+// short form is printed only when the project's settings are seen to register the hook (editHookRegistered of
+// src/project-assets.mjs, for the directories in dirs); else, as in a Host without the hook, path and sections to read.
 export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなかった場合だけifNotDeliveredの節を読む';
-export function startGuidance(paths,{env=process.env}={}){
- const hook=env.CLAUDECODE==='1';
+export function startGuidance(paths,{env=process.env,dirs=[]}={}){
+ const hook=env.CLAUDECODE==='1'&&editHookRegistered(typeof dirs==='function'?dirs():dirs);
  const of=(relative,sections)=>{
   if(!sections.length)return null;
   const file=skillFile(relative);
@@ -80,8 +85,16 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  return `commit後: node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`;
 }
+// The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare
+// repository, a common directory not named .git, any failure): then the hook is not taken as registered.
+function mainCheckout(repo){
+ try{
+  const common=gitRaw(repo,['rev-parse','--path-format=absolute','--git-common-dir'],'utf8').trim();
+  return path.basename(common)==='.git'?path.dirname(common):null;
+ }catch{return null;}
+}
 function describeProject({repo,gitManaged},paths){
- const context=projectContext(repo,paths),guidance=startGuidance(paths);
+ const context=projectContext(repo,paths),guidance=startGuidance(paths,{dirs:()=>gitManaged?[mainCheckout(repo),repo]:[repo]});
  if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
@@ -144,7 +157,7 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届けるので先に読まない（Readツールで読んだ場合は最初の変更で。届かなかった場合だけCLIのpackage（binの親）からguidance.ifNotDeliveredの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届けるので先に読まない（Readツールで読んだ場合は最初の変更で。届かなかった場合だけguidance.ifNotDeliveredのfileの節を読む）。';
 // A Host without the hook (no guidance.delivery): the sections are read before the change from guidance.path and, for a
 // document path, guidance.writing.path (a document-only path has writing alone; review L2 on #2179).
 export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前に、guidanceにあるguidance.pathとguidance.writing.pathの節を読む。';
@@ -154,9 +167,6 @@ export const CREATED_AUTHORITY='Project context does not grant permissions. Read
 const NESTED_NOTICE=/^Nested AGENTS\.md\/CLAUDE\.md are not scanned/;
 // When start failed (exit 2), the worktree is there but start must be run again once the cause is fixed (review L2 on #2179).
 export const CREATED_START_FAILED='作成済み。repoで作業し（branchを確かめる）、isolation:"worktree"等の自動作成を併用しない。startは失敗した（start.error）。原因を直してから`start <repo>`を実行する（worktreeは作り直さない）。';
-// #2179 (C4): in a Host whose hook gives the sections (guidance.delivery) the path of the reference is given from the package
-// root (the CLI's bin/ is beside it; CREATED_NOTICE says so), not as an absolute path.
-const packageRelative=file=>{const root=fileURLToPath(new URL('..',import.meta.url));const r=path.relative(root,file);return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r.split(path.sep).join('/'):file;};
 /**
  * #2254 (owner decision): how a Codex user lets the Agent commit in a worktree created inside a workspace-write sandbox.
  * Codex keeps every .git inside its writable roots read-only, and the admin directory of the worktree it was started in
@@ -183,7 +193,9 @@ export function createdView(created,start,next,environment=process.env,platform=
  const c=start?.context;
  const view=start?.error?{error:start.error}:{
   // The delivery line is in the notice (CREATED_NOTICE); a Host without the hook gets path and sections to read.
-  ...(start?.guidance?{guidance:start.guidance.delivery?guidanceView(start.guidance,{where:packageRelative,delivery:false}):{path:start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
+  // #2179: ifNotDelivered holds the absolute path, as guidance.path does: the reference of a project's install is outside
+  // the CLI's package (.agent-skill-chain/skills/, beside managed-runtime/), so a path from the package root did not hold.
+  ...(start?.guidance?{guidance:start.guidance.delivery?guidanceView(start.guidance,{delivery:false}):{path:start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
   // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
    ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
