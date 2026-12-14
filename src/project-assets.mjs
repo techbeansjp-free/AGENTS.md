@@ -502,15 +502,43 @@ const registersHook=(settings,hook)=>{
 // registers the hook (registersHook, the same definition project-assets adds and detects) under a matcher covering the
 // edit tools and Bash, and the launcher the distributed command runs ($CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs)
 // exists there. A file that cannot be read, any error, or no directory gives false. The hook itself has no switch to turn
-// the guidance off; settings outside the project (user, managed) are not read.
+// the guidance off.
+// Review M2 (#2179, second review): settings outside the project turn project hooks off too, so they are read as well
+// (Claude Code documentation, settings and hooks pages, read 2026-12-14): the user settings ($CLAUDE_CONFIG_DIR, default
+// ~/.claude, settings.json) setting disableAllHooks, and the managed settings files of the OS (managed-settings.json and
+// managed-settings.d/*.json in /Library/Application Support/ClaudeCode on macOS, /etc/claude-code on Linux and WSL,
+// C:\Program Files\ClaudeCode on Windows) setting disableAllHooks or allowManagedHooksOnly (only the organization's hooks
+// run). Any of them true, or such a file that cannot be read or is not a JSON object, gives false. A user true that a
+// project false would override is still taken as off (the safe side). Not read: server-managed settings, the macOS
+// configuration profile, the Windows registry, --settings and --setting-sources (no file to read here). With
+// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 Claude Code removes CLAUDE_CONFIG_DIR from the Bash environment, so ~/.claude is read.
 const EDIT_HOOK_DELIVERS=['Edit','Write','MultiEdit','Bash'];
 const EDIT_HOOK_LAUNCHER='.agent-skill-chain/bin/asc.mjs';
-export function editHookRegistered(dirs){
+export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};
+// Whether a settings file outside the project turns the project's hooks off: true when it does, or when it is there and
+// cannot be read as a JSON object; false when it is absent or leaves them on.
+function settingsTurnHooksOff(file,keys){
+ let bytes;try{bytes=fs.readFileSync(file);}catch(e){return e?.code!=='ENOENT';}
+ const text=utf8Text(bytes);if(text===null)return true;
+ let v;try{v=JSON.parse(text);}catch{return true;}
+ return !plainObject(v)||keys.some(k=>v[k]===true);
+}
+function hooksTurnedOffOutside({env,home,managedDir}){
+ const config=typeof env.CLAUDE_CONFIG_DIR==='string'&&env.CLAUDE_CONFIG_DIR?env.CLAUDE_CONFIG_DIR:path.join(home??os.homedir(),'.claude');
+ if(settingsTurnHooksOff(path.join(config,'settings.json'),['disableAllHooks']))return true;
+ if(!managedDir)return false;
+ const keys=['disableAllHooks','allowManagedHooksOnly'];
+ if(settingsTurnHooksOff(path.join(managedDir,'managed-settings.json'),keys))return true;
+ let names;try{names=fs.readdirSync(path.join(managedDir,'managed-settings.d'));}catch(e){return e?.code!=='ENOENT';}
+ return names.filter(n=>!n.startsWith('.')&&n.endsWith('.json')).some(n=>settingsTurnHooksOff(path.join(managedDir,'managed-settings.d',n),keys));
+}
+export function editHookRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SETTINGS_DIRS[process.platform]}={}){
  try{
   // A directory that could not be found (null) is not one that registers the hook.
   if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
   const list=[...new Set(dirs)];
   const hook={...SETTINGS_HOOKS.editHook,tools:EDIT_HOOK_DELIVERS};
+  // The settings outside the project are read only when the project registers the hook.
   return list.every(dir=>{
    let found=false;
    for(const name of [EDIT_HOOK_PATH,editHookLocal]){
@@ -525,7 +553,7 @@ export function editHookRegistered(dirs){
     found=true;
    }
    return found;
-  });
+  })&&!hooksTurnedOffOutside({env,home,managedDir});
  }catch{return false;}
 }
 function settingsJson(bytes){

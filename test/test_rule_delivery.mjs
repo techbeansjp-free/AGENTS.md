@@ -77,11 +77,18 @@ test('the prompt hook gives the merge rule on merge as a word, not on merge insi
   // Review M1 (#2179): merge as a word just before `(`, an upper-case word, or a number gives the rule.
   'PRをmerge(squash)してください','PRをmerge (squash)してください','レビューが通ったらmergeOKです','mergePRして','mergePRsを進めて',
   'merge2件目を進めて','merge1回目','merge2を足して','merge(してよい)','merge(全部)して','1.mergeして','merge(','Please merge.Then stop','`a`とmerge(squash)して','手順の`merge(squash)して','merge(squash, ブランチ削除)して',
-  'v1.2mergeして','0.5.400mergeして','_merge_して','__merge__して'];
+  'v1.2mergeして','0.5.400mergeして','_merge_して','__merge__して',
+  // Review M1 (#2179, second review): ASCII arguments with a comma outside a code span, and a closed code span used as the
+  // verb of the request, are doubtful shapes: they give the rule. Only merge() and a code span read as code are names.
+  'PRをmerge(squash, delete branch)してください','Please merge(squash, no-ff).','PRをmerge (squash, delete branch)してください',
+  '`merge(squash)`して','PRを`merge(squash, no-ff)`してください','Please `merge(squash)` the PR','`merge(squash)`',
+  'merge(a, b)の戻り値を直して','merge2(a, b)を直して','merge(squash)して',
+  '`merge(squash)`をしてください','`merge(squash)`を実行して','`merge(squash, no-ff)`をお願いします','`merge(squash)`とpushをして',
+  '`merge(squash)`の実行をお願いします','`merge(squash)`はお願いします'];
  const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
-  'merge(a, b)の戻り値を直して','lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
+  'lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
   '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで',
-  'merge()を呼んで','`merge(x)`を直して','merge2(a, b)を直して','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
+  'merge()を呼んで','`merge(x)`を直して','`merge(a, b)`の戻り値を直して','`merge(x)`が落ちる','`merge(x)`を呼んで','`merge(x)`は配列を返す','merge2()を呼んで','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
   'v2merge.tsを直して','x__merge__の定義を読んで'];
  words.forEach((p,k)=>assert(gives(p,`w${k}`),`a word: ${p}`));
  names.forEach((p,k)=>assert(!gives(p,`n${k}`),`a name: ${p}`));

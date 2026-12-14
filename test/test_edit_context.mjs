@@ -464,7 +464,8 @@ test('start names where the matching sections are (path, headings, bytes; not th
    if(registered)for(const dir of [plain,repo,wt])register(dir);
    for(const dir of [plain,wt]){
     for(const claude of [false,true]){
-     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE'));
+     // The user settings of the test (an empty CLAUDE_CONFIG_DIR), never the real ~/.claude (review M2 of #2179).
+     const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE')),CLAUDE_CONFIG_DIR:base};
      const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
      assert.equal(out.status,0,out.stderr);
      const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance,hook=claude&&registered;

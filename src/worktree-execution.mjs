@@ -53,10 +53,11 @@ export function mainCheckoutHint(directory,error){
 // #2179 (real host, 3 of 3): CLAUDECODE=1 alone does not mean the hook is there. In a project installed with --no-edit-hook
 // the guidance never came and the parent never read ifNotDelivered (the output kept saying the hook gives it), so the
 // short form is printed only when the project's settings are seen to register the hook (editHookRegistered of
-// src/project-assets.mjs, for the directories in dirs); else, as in a Host without the hook, path and sections to read.
+// src/project-assets.mjs, for the directories in dirs, and no user or managed settings turn hooks off); else, as in a Host
+// without the hook, path and sections to read.
 export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなかった場合だけifNotDeliveredの節を読む';
 export function startGuidance(paths,{env=process.env,dirs=[]}={}){
- const hook=env.CLAUDECODE==='1'&&editHookRegistered(typeof dirs==='function'?dirs():dirs);
+ const hook=env.CLAUDECODE==='1'&&editHookRegistered(typeof dirs==='function'?dirs():dirs,{env});
  const of=(relative,sections)=>{
   if(!sections.length)return null;
   const file=skillFile(relative);

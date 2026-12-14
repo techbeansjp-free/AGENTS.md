@@ -21,7 +21,9 @@ import {projectAssets,editHookEntry,EDIT_HOOK_COMMAND,EDIT_HOOK_PATH} from '../s
 // Same isolation as test_project_edit_hook: no inherited GIT_*, no global or system config or hooks.
 const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
  GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
-const BASE_ENV=Object.fromEntries(Object.entries(GIT_ENV).filter(([k])=>k!=='CLAUDECODE'&&k!=='ASC_CLI'));
+// The user settings are read from CLAUDE_CONFIG_DIR: an empty directory of the test, never the real ~/.claude.
+const USER_CONFIG=tempDir('asc-start-hook-user-');process.on('exit',()=>fs.rmSync(USER_CONFIG,{recursive:true,force:true}));
+const BASE_ENV={...Object.fromEntries(Object.entries(GIT_ENV).filter(([k])=>k!=='CLAUDECODE'&&k!=='ASC_CLI')),CLAUDE_CONFIG_DIR:USER_CONFIG};
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
 
@@ -41,7 +43,8 @@ function installed(t,extra={}){
  const cli=path.join(repo,'.agent-skill-chain/bin/asc.mjs');
  assert(fs.existsSync(cli),'the project launcher');
  const run=(claude,...args)=>{
-  const r=spawnSync(process.execPath,[cli,...args],{cwd:repo,encoding:'utf8',env:claude?{...BASE_ENV,CLAUDECODE:'1'}:BASE_ENV});
+  const env=typeof claude==='object'?{...BASE_ENV,CLAUDECODE:'1',...claude}:claude?{...BASE_ENV,CLAUDECODE:'1'}:BASE_ENV;
+  const r=spawnSync(process.execPath,[cli,...args],{cwd:repo,encoding:'utf8',env});
   assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
  };
  let n=0;
@@ -86,6 +89,12 @@ test('(a) the hook registered by the install: the short form in Claude Code, wit
   fs.rmSync(settings,{recursive:true,force:true});fs.writeFileSync(settings,good);fs.rmSync(local,{force:true});
  }
  assert.deepEqual(Object.keys(start()),['delivery','ifNotDelivered'],'restored');
+ // Review M2 (#2179): the user settings (CLAUDE_CONFIG_DIR) turning every hook off: the long form, with the project's
+ // registration untouched.
+ const off=tempDir('asc-start-hook-user-off-');t.after(()=>fs.rmSync(off,{recursive:true,force:true}));
+ put(path.join(off,'settings.json'),canonical({disableAllHooks:true}));
+ const userOff=p.run({CLAUDE_CONFIG_DIR:off},'start',made.repo,'--path','src/a.mjs').guidance;
+ assert(long(userOff),`user disableAllHooks: ${JSON.stringify(userOff)}`);
 });
 
 test('(b) installed with --no-edit-hook: the path and headings to read, also in Claude Code',t=>{
@@ -140,6 +149,39 @@ test('editHookRegistered: the table of settings shapes and directories',async t=
   ['a relative directory',['repo'],false],
   ['no directory',[],false],
  ];
- for(const [label,dirs,want] of rows)assert.equal(editHookRegistered(dirs),want,label);
- assert.equal(editHookRegistered(undefined),false);assert.equal(editHookRegistered('/'),false,'not a list');
+ // The settings outside the project: an empty user directory (CLAUDE_CONFIG_DIR) and managed directory of the test,
+ // never the real ~/.claude or system directory.
+ const empty={env:{CLAUDE_CONFIG_DIR:dir({launcher:false})},managedDir:dir({launcher:false})};
+ for(const [label,dirs,want] of rows)assert.equal(editHookRegistered(dirs,empty),want,label);
+ assert.equal(editHookRegistered(undefined,empty),false);assert.equal(editHookRegistered('/',empty),false,'not a list');
+ // Review M2 (#2179): user and managed settings that turn hooks off (or cannot be read) give the long form, beside a
+ // project that registers the hook.
+ const project=[dir({settings:ok})];
+ const files=entries=>{const d=dir({launcher:false});for(const [name,v] of Object.entries(entries))put(path.join(d,name),typeof v==='string'?v:canonical(v));return d;};
+ const user=entries=>({...empty,env:{CLAUDE_CONFIG_DIR:files(entries)}});
+ const managed=entries=>({...empty,managedDir:files(entries)});
+ const outside=[
+  ['user disableAllHooks',user({'settings.json':{disableAllHooks:true}}),false],
+  ['user settings broken',user({'settings.json':'{"hooks":'}),false],
+  ['user settings an array',user({'settings.json':'[]'}),false],
+  ['user settings.json a directory',user({'settings.json/x':''}),false],
+  ['user disableAllHooks false',user({'settings.json':{disableAllHooks:false}}),true],
+  ['user settings with other keys',user({'settings.json':{model:'opus',hooks:{Stop:[]}}}),true],
+  ['user settings.local.json is not a user settings file',user({'settings.local.json':{disableAllHooks:true}}),true],
+  ['no CLAUDE_CONFIG_DIR: home/.claude',{...empty,env:{},home:files({'.claude/settings.json':{disableAllHooks:true}})},false],
+  ['no CLAUDE_CONFIG_DIR: home/.claude without the key',{...empty,env:{},home:files({'.claude/settings.json':{}})},true],
+  ['managed disableAllHooks',managed({'managed-settings.json':{disableAllHooks:true}}),false],
+  ['managed allowManagedHooksOnly',managed({'managed-settings.json':{allowManagedHooksOnly:true}}),false],
+  ['managed drop-in allowManagedHooksOnly',managed({'managed-settings.d/20-hooks.json':{allowManagedHooksOnly:true}}),false],
+  ['managed drop-in disableAllHooks',managed({'managed-settings.d/10-a.json':{},'managed-settings.d/20-b.json':{disableAllHooks:true}}),false],
+  ['managed settings broken',managed({'managed-settings.json':'{'}),false],
+  ['managed drop-in broken',managed({'managed-settings.d/10-a.json':'{'}),false],
+  ['managed hidden and non-json drop-ins are not read',managed({'managed-settings.d/.x.json':'{','managed-settings.d/a.txt':'{'}),true],
+  ['managed settings with other keys',managed({'managed-settings.json':{permissions:{deny:['Read(./.env)']}}}),true],
+  ['no managed directory for the platform (null)',{...empty,managedDir:null},true],
+ ];
+ for(const [label,options,want] of outside)assert.equal(editHookRegistered(project,options),want,label);
+ // The paths of the managed settings files, as Claude Code's documentation names them.
+ const {MANAGED_SETTINGS_DIRS}=await import('../src/project-assets.mjs');
+ assert.deepEqual(MANAGED_SETTINGS_DIRS,{darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'});
 });

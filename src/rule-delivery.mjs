@@ -25,7 +25,7 @@ export const PROMPT_WORDS={
  'model-selection':/サブエージェント|sub-?agents?|委譲|delegat|fable|astra|snapshot|スナップショット|controller|コントローラ/i,
 };
 // #2179: `merge` written as a part of a name in the prompt (a file, a path or an identifier: `mergeTags`, `merge_utils`,
-// `merge-utils.js`, `src/merge.ts`, `merge(a, b)`) does not speak of merging: on a task that never merges, it gave the
+// `merge-utils.js`, `src/merge.ts`, `merge()`) does not speak of merging: on a task that never merges, it gave the
 // whole merge rule (about 2.9k characters). Only those plain name shapes are left out; any other `merge` still counts
 // (merged, Merge, auto-merge, merge-check, `gh pr merge`, a code span of `merge` alone, mergeして), so a doubtful shape
 // gives the rule. The rule also comes with the first `gh pr` command and merge-check prints it before every merge.
@@ -36,15 +36,21 @@ function nameAround(text,from,to){
  while(b<text.length&&NAME_CHAR.test(text[b]))b++;
  return text.slice(a,b);
 }
-/** Whether the `(` at `at` of text opens a call: `merge()`, `merge(a, b)` (ASCII arguments), or any `(` inside a closed
- * code span (`merge(x)`). Other words in parentheses (merge(squash)して, merge(squash, ブランチ削除)して, an unclosed `(`
- * or code span) are a word with a note: they give the rule. */
+/** Whether the `(` at `at` of text opens a call: `merge()` (empty parentheses), or a `(` inside a closed code span that
+ * the text goes on to treat as code: の・が・は, or を with a verb of working on code, right after the span
+ * (`merge(x)`を直して, `merge(a, b)`の戻り値, `merge(x)`が落ちる). Anything else in parentheses is a word with a note and
+ * gives the rule (review M1 of #2179, second review): ASCII arguments outside a code span (merge(squash, no-ff)して,
+ * Please merge(squash, no-ff). and also merge(a, b)の戻り値), a code span used as the request (`merge(squash)`して,
+ * `merge(squash)`を実行して, `merge(squash)`をお願いします, `merge(squash)`とpush, `merge(squash)`の実行, Please
+ * `merge(squash)` the PR, a span at the end), an unclosed `(` or code span. */
+const CODE_NAMED=/^(?:を(?:直|修正|読|呼|使|書き|変更|消|削除|追加|足|テスト|調)|[のがは](?!実行|お願い))/;
 function callAt(text,at){
- if((text.slice(0,at).match(/`/g)??[]).length%2===1&&text.includes('`',at))return true;
+ if((text.slice(0,at).match(/`/g)??[]).length%2===1){
+  const end=text.indexOf('`',at);
+  return end>=0&&CODE_NAMED.test(text.slice(end+1));
+ }
  const close=text.indexOf(')',at);
- if(close<0)return false;
- const inner=text.slice(at+1,close);
- return inner.trim()===''||inner.includes(',')&&/^[\x20-\x7e]*$/.test(inner);
+ return close>=0&&text.slice(at+1,close).trim()==='';
 }
 /** Whether the `merge` at [from, to) of text is only a part of a name (a file, a path, an identifier). */
 export function mergeInName(text,from,to){
