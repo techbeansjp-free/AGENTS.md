@@ -13,8 +13,8 @@
 //  4. (#2179 one call) the files the change depends on without naming them: the tracked files a changed file imports or
 //     names by a relative or repository path, the test files that import a changed file, and the manifest (package.json
 //     and the like) nearest to a changed file, whole when short;
-//  5. the rest of a tiny repository, when all of it fits a small bound: the section then is the whole repository and
-//     says so;
+//  5. the rest of a tiny repository, within a small bound: with all of it the section is the whole repository and says
+//     so; with a few files past the bound left out, it names them as not given;
 //  6. where each changed name is found (the word search of step 3, every hit by file:line, also the names found nowhere
 //     else), so the Reviewer does not search again for what ASC already searched;
 //  7. the tracked file list (the ASC install excluded) of a small repository.
@@ -44,7 +44,8 @@ export const REVIEW_CONTEXT_LIMITS=Object.freeze({
  refFiles:8, // a name found in more files than this is too common to point anywhere
  names:30,list:150,
  related:12, // files of step 4 (imported, tests of a changed file, manifests)
- rest:4000, // step 5: all the other tracked files together, or none of them
+ rest:4000, // step 5: the other tracked files together
+ restLeft:3, // step 5: at most this many of them may be left out (and named); with more, none is given
  nameHits:12, // step 6: hits listed for one name; a name with more gives their number
  timeMs:5000, // the whole build, every Git call included
 });
@@ -275,9 +276,10 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   // Steps 4-6 are extras: when they run out of time, what steps 1-3 gave stays (the time is checked no more).
   // 7 (written first as well). The claim of the whole repository is made only when it is true of the final text: every
   // tracked file outside the ASC install given whole, every changed name searched, and the search and this list given.
-  const listText=claim=>`#### Tracked files (${tracked.length}${installed?`; the ${installed} files of the ASC install are not listed`:''})\n${claim?'Every one of them is given whole above: outside the ASC install, this section is the whole repository, and a search of it finds nothing that is not here.\n':''}${tracked.map(shown).join('\n')}\n`;
-  const wholeGiven=()=>tracked.every(rel=>given.some(item=>item.path===rel&&!item.kind.endsWith('part')));
-  let everything=false,search=null,extrasLate=false;
+  // `left`: the few files named as not given (step 5). With them the claim is of the others only, and says so.
+  const listText=(claim,left=[])=>`#### Tracked files (${tracked.length}${installed?`; the ${installed} files of the ASC install are not listed`:''})\n${!claim?'':left.length?'Every one of them is given whole above except those marked "not given" (read those yourself if you need them).\n':'Every one of them is given whole above: outside the ASC install, this section is the whole repository, and a search of it finds nothing that is not here.\n'}${tracked.map(rel=>claim&&left.includes(rel)?`${shown(rel)} (not given)`:shown(rel)).join('\n')}\n`;
+  const notWhole=()=>tracked.filter(rel=>!given.some(item=>item.path===rel&&!item.kind.endsWith('part')));
+  let everything=false,search=null,extrasLate=false,notGiven=[];
   try{
   // 4. what the change depends on without naming it (see the head of this file). Not on every path of a large change,
   // so nothing of it is named as left out.
@@ -330,24 +332,32 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
    if(notSearched.length)lines.push(`Not searched (${notSearched.length} names): ${notSearched.slice(0,limits.names).join(', ')}${notSearched.length>limits.names?', …':''}`);
    searchText=`#### Where the changed names are found\nASC searched the tracked ${kinds.map(ext=>`*.${ext}`).join(', ')} files (the ASC install excluded; files of other kinds were not searched) for each name the diff defines and each name a changed file exports${notSearched.length?' (except those named as not searched)':''}, as a whole word, and lists every hit as file:line. A name with "no hit" is in no searched file (only in removed lines, or in files of other kinds).\n${lines.join('\n')}\n`;
   }
-  // 5. the rest of a tiny repository: all of it or none, and only when it fits with the search and the list after it.
+  // 5. the rest of a tiny repository, only when it fits with the search and the list after it. The smallest files
+  // first, within the bound of the rest; a few files past it (restLeft: one long settings file, say) are left out and
+  // named in the list, so that one of them does not take the others away (a measured trial: the project's
+  // .claude/settings.json with the hook entries was past the bound, and the Reviewer read every other file itself).
+  // With more left out, none is given, as before.
   if(complete&&small){
-   const rest=[];let size=0,fitsRest=true;
-   for(const rel of tracked){
-    if(seen.has(rel))continue;
-    const abs=path.join(top,rel),where=isRegularFile(abs)?resolveInTop(top,abs):null,text=where?.name===rel?readText(abs):null;
-    if(text===null||text.length>limits.file||(size+=text.length)>limits.rest){fitsRest=false;break;}
-    const lines=text.split('\n');rest.push([rel,block(`${shown(rel)} (not changed and not named by the change; whole, ${lines.length} lines)`,numbered(lines))]);
+   const rest=[],out=[];let size=0;
+   const texts=tracked.filter(rel=>!seen.has(rel)).map(rel=>{const abs=path.join(top,rel),where=isRegularFile(abs)?resolveInTop(top,abs):null;return [rel,where?.name===rel?readText(abs):null];});
+   for(const [rel,text] of [...texts].sort((a,b)=>(a[1]?.length??Infinity)-(b[1]?.length??Infinity))){
+    if(text===null||text.length>limits.file||size+text.length>limits.rest){out.push(rel);continue;}
+    size+=text.length;const lines=text.split('\n');rest.push([rel,block(`${shown(rel)} (not changed and not named by the change; whole, ${lines.length} lines)`,numbered(lines))]);
    }
-   const after=[...rest.map(([,text])=>text),...(searchText?[searchText]:[]),listText(true)];
-   if(fitsRest&&fits(after.reduce((sum,text)=>sum+text.length,0)+after.length-1))for(const [rel,text] of rest)add(text,rel,'rest');
+   const order=new Map(texts.map(([rel],index)=>[rel,index]));rest.sort((a,b)=>order.get(a[0])-order.get(b[0]));
+   const after=[...rest.map(([,text])=>text),...(searchText?[searchText]:[]),listText(true,out)];
+   if(out.length<=limits.restLeft&&fits(after.reduce((sum,text)=>sum+text.length,0)+after.length-1))for(const [rel,text] of rest)add(text,rel,'rest');
   }
   left();
   if(searchText&&add(searchText,'(name search)','search'))search={names:names.length,kinds,hits:nameHits.length,...(notSearched.length?{notSearched:notSearched.length}:{})};
   }catch(error){if(!(error instanceof OutOfTime))throw error;extrasLate=true;}
   if(complete&&small){
-   everything=!extrasLate&&!notSearched.length&&(!nameHits||!!search)&&wholeGiven();
-   if(!add(listText(everything),'(tracked file list)','list'))everything=false;
+   // The claim is made of the final state: nothing left out (the whole repository), or the few named files left out.
+   const sound=!extrasLate&&!notSearched.length&&(!nameHits||!!search),missing=notWhole();
+   everything=sound&&!missing.length;
+   const some=sound&&missing.length>0&&missing.length<=limits.restLeft&&given.some(item=>item.kind==='rest');
+   if(!add(listText(everything||some,some?missing:[]),'(tracked file list)','list'))everything=false;
+   else if(some)notGiven=missing;
   }
   if(!extrasLate)left();
   // The final text: a part is added only within the bound, but a later omission lengthens the list of what is left out;
@@ -358,10 +368,10 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
    const named=namedOf(omitted);
    text=headText(targetHead,named.length>0,complete)+parts.join('\n')+tailText(named);
    if(text.length<=limits.max)break;
-   parts.pop();const item=given.pop();omitted.push({...item,reason:'section limit'});everything=false;
+   parts.pop();const item=given.pop();omitted.push({...item,reason:'section limit'});everything=false;notGiven=[];
    if(item.kind==='search')search=null;
   }
-  return {text,record:{attached:true,chars:text.length,given,omitted,...(search?{search}:{}),wholeRepository:everything,...(extrasLate?{extras:'time limit'}:{}),elapsedMs:now()-start}};
+  return {text,record:{attached:true,chars:text.length,given,omitted,...(search?{search}:{}),wholeRepository:everything,...(notGiven.length?{notGiven}:{}),...(extrasLate?{extras:'time limit'}:{}),elapsedMs:now()-start}};
  }catch(error){return none(error instanceof OutOfTime?'time limit':'error');}
 }
 

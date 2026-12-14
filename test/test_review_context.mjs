@@ -37,19 +37,20 @@ test('a small first-review diff carries the rule, the changed file whole, a call
  const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\n'});
  const {text,record}=build(r,c);
  assert.equal(record.attached,true);
- assert.deepEqual(record.given.map(item=>`${item.kind}:${item.path}`),['rule:AGENTS.md','changed:src/small.mjs','mentions:src/caller.mjs','search:(name search)','list:(tracked file list)']);
+ assert.deepEqual(record.given.map(item=>`${item.kind}:${item.path}`),['rule:AGENTS.md','changed:src/small.mjs','mentions:src/caller.mjs','rest:src/other.mjs','search:(name search)','list:(tracked file list)']);
  assert.deepEqual(record.omitted,[]);assert.equal(record.chars,text.length);
  // #2179 one call: where the exported name is, by file:line, so the Reviewer does not search it again.
  assert(text.includes('#### Where the changed names are found\n')&&text.includes('\ncomputeTotal: src/caller.mjs:1,2; src/small.mjs:1\n'),text);
  assert.deepEqual(record.search,{names:1,kinds:['mjs'],hits:3});
- // src/long.mjs is not short, so the rest of the repository is not given and the section does not claim to be all of it.
+ // src/long.mjs is not short: it is named as not given (the short rest is given), and the section does not claim to be all of the repository.
  assert.equal(record.wholeRepository,false);assert(!text.includes('whole repository'),text);
+ assert.deepEqual(record.notGiven,['src/long.mjs']);assert(text.includes('\nsrc/long.mjs (not given)\n')&&text.includes('except those marked "not given"'),text);
  assert(text.includes('Every tool call sends this whole request again')&&text.includes('read or search only what is not given'),'the cost of a call is said, reading stays allowed');
  assert(text.startsWith('\n\n## ASC review context\n')&&text.includes(`HEAD ${c.head}`),text);
  assert(text.includes('A file marked "whole" is given in full: treat it as read')&&text.includes('A file marked "only" shows only those lines'),'whole and partial files are told apart');
  // Read's format: right-aligned line numbers and a tab.
  assert(text.includes('#### src/small.mjs (changed; whole, 3 lines)\n```\n     1\texport function computeTotal(list){\n     2\t return list.length+1;'),text);
- assert(!text.includes('src/other.mjs (')&&!text.includes('Not included'),'a file that does not mention a changed name is only listed');
+ assert(text.includes('#### src/other.mjs (not changed and not named by the change; whole, 1 lines)')&&!text.includes('Not included'),'a short file that does not mention a changed name is given as the rest');
 });
 
 test('a long changed file gives only its changed lines with line numbers; past the excerpt bound it is named, not given',t=>{
@@ -232,8 +233,8 @@ test('a tiny repository is given whole: what the change names, the tests of a ch
  assert(text.includes('Every one of them is given whole above: outside the ASC install, this section is the whole repository'),text);
  // The name of the function whose body changed is searched although no changed line defines it.
  assert(text.includes('\ntaxOf: src/invoice.mjs:2,4; src/tax.mjs:2; test/tax.test.mjs:1\n'),text);
- // The rest is all or nothing: past its bound none of it is given, and the section does not claim the whole repository.
- const bounded=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5}});
+ // More of the rest left out than can be named (restLeft): none of it is given, and the section does not claim the whole repository.
+ const bounded=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5,restLeft:0}});
  assert.equal(bounded.record.wholeRepository,false);assert(!bounded.record.given.some(item=>item.kind==='rest'),JSON.stringify(bounded.record.given));
  assert(!bounded.text.includes('whole repository')&&bounded.text.includes('\nREADME.md\n'),'the files not given stay in the list');
  assert(bounded.record.given.some(item=>item.path==='src/cart.mjs'&&item.kind==='imported'),'what the change names is given by the relation, not by the size of the repository');
@@ -252,7 +253,7 @@ test('a tiny repository is given whole: what the change names, the tests of a ch
 });
 
 test('a test file that imports a changed file is given as its test; a file the change does not name is not, in a repository that is not tiny',t=>{
- const r=repo(t,{files:{'test/small.test.mjs':"import * as small from '../src/small.mjs';\n",'test/unrelated.test.mjs':"import '../src/other.mjs';\n",'package.json':'{"type":"module"}\n'}});
+ const r=repo(t,{files:{'test/small.test.mjs':"import * as small from '../src/small.mjs';\n",'test/unrelated.test.mjs':"import '../src/other.mjs';\n",'package.json':'{"type":"module"}\n','src/long2.mjs':lines(800,'// filler'),'src/long3.mjs':lines(800,'// filler'),'src/long4.mjs':lines(800,'// filler')}});
  const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\n'});
  const {text,record}=build(r,c);
  assert(record.given.some(item=>item.path==='test/small.test.mjs'&&item.kind==='test'),JSON.stringify(record.given));
@@ -298,6 +299,37 @@ test('a tiny repository with a project hook that calls the changed function is w
  assert(record.given.some(item=>item.path==='.claude/hooks/validate.mjs'),JSON.stringify(record.given));
  assert.equal(record.wholeRepository,true);
  assert(text.includes('\ntaxOf: .claude/hooks/validate.mjs:1,2; src/tax.mjs:1\n'),text);
+});
+
+// A measured trial: with ASC installed for Claude Code, the project's own .claude/settings.json (the hook entries, about
+// 4.5k characters) is a tracked project file past the bound of the rest. All-or-nothing then gave none of the rest, and
+// the Reviewer read README and the unrelated source and test itself (three more calls, the request sent again each
+// time). One file too long for the rest is named as not given; the others are given, and the claim says which.
+test('a tiny repository with one file too long for the rest gives the others and names that one as not given',t=>{
+ const root=tempDir('asc-review-context-settings-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
+ git(root,'init','-q');
+ write('src/tax.mjs','export function taxOf(amount){\n return amount;\n}\n');
+ write('src/math.mjs','export const add=(a,b)=>a+b;\n');
+ write('README.md','# sample\n');
+ write('.claude/settings.json',JSON.stringify({hooks:{PreToolUse:[{matcher:'Bash',hooks:[{type:'command',command:'x'.repeat(4500)}]}]}})+'\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
+ write('src/tax.mjs','export function taxOf(amount){\n return amount+1;\n}\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
+ const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
+ const {text,record}=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000}});
+ const kinds=Object.fromEntries(record.given.map(item=>[item.path,item.kind]));
+ assert.equal(kinds['README.md'],'rest',JSON.stringify(record.given));assert.equal(kinds['src/math.mjs'],'rest');
+ assert(!('.claude/settings.json' in kinds),JSON.stringify(record.given));
+ // Not the whole repository, and it does not say so; it says exactly which file is not here.
+ assert.equal(record.wholeRepository,false);assert.deepEqual(record.notGiven,['.claude/settings.json']);
+ assert(!text.includes('this section is the whole repository'),text);
+ assert(text.includes('Every one of them is given whole above except those marked "not given" (read those yourself if you need them).\n'),text);
+ assert(text.includes('\n.claude/settings.json (not given)\n')&&text.includes('\nREADME.md\n'),text);
+ // More files left out than the few that can be named: none of the rest and no claim, as before.
+ const none=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5}});
+ assert(!none.record.given.some(item=>item.kind==='rest')&&!('notGiven' in none.record),JSON.stringify(none.record));
+ assert(!none.text.includes('(not given)')&&!none.text.includes('marked "not given"')&&!none.text.includes('whole repository'),none.text);
 });
 
 // A-M4: the names that were not searched (past the bound of names, or too short for a large repository) are named, and
