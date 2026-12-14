@@ -124,9 +124,40 @@ const covers=(matcher,tool)=>{
  if(typeof matcher!=='string')return false;
  try{return new RegExp(`^(?:${matcher})$`).test(tool);}catch{return false;}
 };
+// #2179 (astra B-M4): whether a hook command starts ASC's `<name> --hook`, not only names the words. The command is cut at
+// the unquoted separators (; && || | & newline parentheses) with comments dropped, and counts when one part, run on the
+// success path (at the start, or after ; && | or a newline) and not piped on, is exactly `node <path to asc.mjs or
+// asc-v05.mjs>` (ASC's own commands and the development form) followed by `<name> --hook` and at most `2>/dev/null` (the
+// hook's stdout must reach the Host). Any other form (echo, a comment, `:`, a quoted string, a here-document, sh -c, a
+// redirected or piped stdout, a launcher on PATH whose presence and version cannot be seen) cannot be told to deliver
+// the rules and does not count; the session then names the Skill. Not a shell parser: it only has to accept the
+// forms ASC writes and the plain hand forms, and to refuse the rest. project-assets keeps its own wider test for whether
+// a registration is already there (so it does not add a second one); editHookRegistered uses this one.
+const LAUNCH=String.raw`node\s+(?:"[^"]*?(?:^|[/\\])(?:asc|asc-v05)\.mjs"|'[^']*?(?:^|[/\\])(?:asc|asc-v05)\.mjs'|(?:\S*[/\\])?(?:asc|asc-v05)\.mjs)`;
+export function launchesHook(command,name){
+ if(typeof command!=='string'||!/^[a-z-]+$/.test(name))return false;
+ const launch=new RegExp(`^${LAUNCH}\\s+${name}\\s+--hook(?:\\s+2>\\s*/dev/null)?$`);
+ const parts=[];let cur='',quote='',after='start';
+ const cut=sep=>{parts.push({text:cur.trim(),after});cur='';after=sep;};
+ for(let i=0;i<command.length;i++){
+  const c=command[i];
+  if(quote){cur+=c;if(c==='\\'&&quote==='"'&&i+1<command.length)cur+=command[++i];else if(c===quote)quote='';continue;}
+  if(c==='\\'&&i+1<command.length){cur+=c+command[++i];continue;}
+  if(c==='"'||c==="'"){quote=c;cur+=c;continue;}
+  if(command.startsWith('<<',i))return false;
+  if(c==='#'&&(i===0||/[\s;&|()]/.test(command[i-1]))){while(i+1<command.length&&command[i+1]!=='\n')i++;continue;}
+  const two=command.slice(i,i+2);
+  if(two==='&&'||two==='||'){cut(two);i++;continue;}
+  if(c===';'||c==='|'||c==='&'||c==='\n'||c==='('||c===')'){cut(c);continue;}
+  cur+=c;
+ }
+ if(quote)return false;
+ cut('end');
+ return parts.some((p,k)=>['start',';','&&','|','\n'].includes(p.after)&&parts[k+1]?.after!=='|'&&launch.test(p.text));
+}
 const runsOf=(settings,hook)=>{
- const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
- return Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command))):[];
+ const list=settings?.hooks?.[hook.event];
+ return Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&launchesHook(h.command,hook.name))):[];
 };
 // A settings file as a JSON object; undefined when absent, null when it is there and cannot be read as one.
 const settingsOf=file=>{

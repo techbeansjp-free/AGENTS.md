@@ -8,7 +8,7 @@ import {TextDecoder} from 'node:util';
 import {hash,safeName} from './controller.mjs';
 import {projectLocation} from './project-location.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
-import {READ_TRIGGER_MARK} from './action-rules.mjs';
+import {READ_TRIGGER_MARK,launchesHook} from './action-rules.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
 const hostNames=['.agents','.claude'];
 const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL\.md$/;
@@ -562,7 +562,9 @@ export function editHookRegistered(dirs,{env=process.env,home,managedDir=MANAGED
     const text=utf8Text(bytes);if(text===null)return false;
     let v;try{v=JSON.parse(text);}catch{return false;}
     if(!plainObject(v)||v.disableAllHooks===true)return false;
-    if(!registersHook(v,hook))continue;
+    // #2179 (astra B-M4): only commands that start the hook (launchesHook) count here; a mere mention does not deliver.
+    const launching={hooks:{PreToolUse:(Array.isArray(v.hooks?.PreToolUse)?v.hooks.PreToolUse:[]).map(e=>({...e,hooks:Array.isArray(e?.hooks)?e.hooks.filter(h=>h?.type==='command'&&launchesHook(h.command,hook.name)):[]}))}};
+    if(!registersHook(launching,hook))continue;
     const commands=v.hooks.PreToolUse.flatMap(e=>Array.isArray(e?.hooks)?e.hooks:[]).map(h=>h?.command);
     if(commands.includes(EDIT_HOOK_COMMAND)&&!fs.statSync(path.join(dir,EDIT_HOOK_LAUNCHER),{throwIfNoEntry:false})?.isFile())return false;
     found=true;

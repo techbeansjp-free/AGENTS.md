@@ -61,8 +61,14 @@ test('the entry rules hold every must-stay block of the Skill body, byte for byt
  for(const scene of ['複数Issue','並列worktree','Context交代','PR後の修復','進捗報告','判断質問','既存worktreeの再開'])assert(ENTRY_SCENES.includes(scene),`the scenes line names ${scene}`);
  assert.match(ENTRY_SCENES,/^次の場面では、その操作の前に`asc` Skillを呼ぶ/);
  const trigger=readTriggerText(root);
- for(const scene of ['作業の再開','複数Issue','PR提出後の対応'])assert(trigger.includes(scene),`the read trigger names ${scene}`);
+ for(const scene of ['作業の再開','複数Issue','PR後の対応'])assert(trigger.includes(scene),`the read trigger names ${scene}`);
  assert.match(trigger,/の依頼だけ、先に`asc` Skillを呼ぶ/);
+ // astra C-M5: the work-place exceptions of SKILL.md must reach the Skill before worktree-create makes a standard name.
+ // A naming rule of the project cannot be seen by worktree-create, so the trigger names it among the scenes before the
+ // first Bash; a folder outside Git and a parent of several repositories make `worktree-create .` fail with nothing
+ // made, and the trigger sends that failure to the Skill.
+ assert.match(trigger,/出力が示した時・失敗時と、[^。]*独自の命名規約[^。]*の依頼だけ、先に`asc` Skillを呼ぶ/,'the naming rule and the failure go to the Skill');
+ for(const scene of ['独自の命名規約','Git未管理','複数repo','`worktree-create`の失敗'])assert(ENTRY_SCENES.includes(scene),`the entry scenes name ${scene}`);
  // astra M4: the three rules of the body that no hook gives are in the printed rules, with a link that resolves from the Skill file.
  assert.match(ENTRY_READS,/機能を消す前は\[テストを足すとき\]\(references\/implementation\.md#テストを足すとき\)を読む。変更範囲が広がった時と最終レビューの前は`start`を実行し直す。/);
  assert(ENTRY_SCENES.includes('角丸の部品にアイコン・文字を置く・直す'));
@@ -143,10 +149,46 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
 });
 
 test('the hooks registered by hand or in settings.local.json count',t=>{
- const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:'asc edit-context --hook'}]},{matcher:'Bash',hooks:[{type:'command',command:'asc edit-context --hook'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'asc prompt-context --hook'}]}]}};
+ const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
  assert.equal(hooksRegistered([project(t,{settings:hand,launcher:false}).dir],project(t,{}).options),true);
  const f=project(t,{settings:{},local:HOOKS()});
  assert.equal(hooksRegistered([f.dir],f.options),true);
+});
+
+// #2179 (astra B-M4): only a command that starts ASC's hook counts as registered. A command that only names the words
+// (echo, a comment, a quoted string, `:`), sends the hook's output elsewhere, or starts a launcher ASC does not ship
+// cannot be told to deliver the rules: the session is sent to the Skill (the safe side). The same holds for the edit
+// hook that start reads (editHookRegistered).
+test('a command that only mentions the hook, or whose launch cannot be told, is not counted as registered',async t=>{
+ const {editHookRegistered}=await import('../src/project-assets.mjs');
+ const settingsWith=(edit,prompt)=>({hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}});
+ const PROMPT=promptHookEntry().hooks[0].command,EDIT=editHookEntry().hooks[0].command;
+ const rows=[
+  // [label, edit command, prompt command, registered]
+  ['ASC\'s own commands',EDIT,PROMPT,true],
+  ['the development launcher by hand','node bin/asc-v05.mjs edit-context --hook','node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" prompt-context --hook 2>/dev/null || :',true],
+  ['echo of both words','echo edit-context --hook','echo prompt-context --hook',false],
+  ['echo of the edit words only','echo edit-context --hook',PROMPT,false],
+  ['echo of the prompt words only',EDIT,'echo prompt-context --hook',false],
+  ['echo of the whole launch',`echo 'node .agent-skill-chain/bin/asc.mjs edit-context --hook'`,PROMPT,false],
+  ['a comment','true # node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['the no-op command',': node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['a quoted argument of another command',EDIT,`printf '%s\\n' "node x/asc.mjs prompt-context --hook"`,false],
+  ['the output sent to a log','node .agent-skill-chain/bin/asc.mjs edit-context --hook >>/tmp/hook.log',PROMPT,false],
+  ['a launcher ASC does not ship','asc edit-context --hook',PROMPT,false],
+  ['another script of the same name','node tools/other.mjs edit-context --hook',PROMPT,false],
+  ['inside sh -c (cannot be told)',`sh -c 'node x/asc.mjs edit-context --hook'`,PROMPT,false],
+  ['the body of a here-document','cat <<EOF\nnode .agent-skill-chain/bin/asc.mjs edit-context --hook\nEOF',PROMPT,false],
+  ['the output piped away','node .agent-skill-chain/bin/asc.mjs edit-context --hook | cat >/dev/null',PROMPT,false],
+  ['a launcher on PATH (presence and version not seen)','asc-v05 edit-context --hook',PROMPT,false],
+  ['npx (presence and version not seen)',EDIT,'npx agent-skill-chain prompt-context --hook',false],
+ ];
+ for(const [label,edit,prompt,want] of rows){
+  const f=project(t,{settings:settingsWith(edit,prompt)});
+  assert.equal(hooksRegistered([f.dir],f.options),want,label);
+  assert.equal(entryOutput([f.dir],f.options),want?entryRules(root):entrySkillNote(root),label);
+  assert.equal(editHookRegistered([f.dir],{env:{},home:f.options.home,managedDir:f.options.managedDir}),edit===EDIT||edit.startsWith('node bin/'),`start: ${label}`);
+ }
 });
 
 test('a project with the v1 trigger or none gets nothing new',t=>{
