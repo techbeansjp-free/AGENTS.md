@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-編集後は必ず1回のBashで`git -C <worktree> add -A && git -C <worktree> commit -m '<msg>' && review-run <worktree> --base <base>`を実行し（原文は会話記録から入る。引数を足さない）、出力に従い再確認まで省かない。risk-check（[軽い道](references/light-path.md)）・testはこの中で走り、無いHostは`risk-check`に従う。
+編集後はcommitを禁じられていなければ必ず1回のBashで`git -C <worktree> add <今回の変更> && git -C <worktree> commit -m '<msg>' && review-run <worktree>`を実行し（引数を足さない）、出力に従い再確認まで省かない。risk-check（[軽い道](references/light-path.md)）・testはこの中で走る。他Hostは`risk-check`に従う。
 
 ## 専門作業の選択
 
