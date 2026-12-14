@@ -207,15 +207,18 @@ test('#2271: guidance errors cannot create or discard a permission decision',()=
  assert.equal(ctx(run('helm test r')).permissionDecision,'ask');
  assert.equal(ctx(run('gh pr merge 1')).permissionDecision,'deny');
 });
+const FAILED_REASON='ASCの安全判定ができなかった。操作を確かめてから許可する';
+const OVERSIZED='ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。長い内容はfileに書いてcommandを短くするか、分けて実行する。そのまま行うなら操作を確かめてから許可する';
 test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still runs',()=>{
  const bash=n=>JSON.stringify({tool_name:'Bash',tool_input:{command:' '.repeat(n)+'gh pr merge'}});
  const sized=n=>bash(n-Buffer.byteLength(bash(0)));
  const late=JSON.stringify({tool_input:{tool_name:'Write',command:'あ'.repeat(400000)+'; gh pr merge'},tool_name:'Bash'});
- for(const input of [sized(1048642),late,'','not json','{']){
+ // #2295 (carried from PR #2304, 6): an input over the limit still asks; its reason names the limit and how to go on.
+ for(const [input,reason] of [[sized(1048642),OVERSIZED],[late,OVERSIZED],['',FAILED_REASON],['not json',FAILED_REASON],['{',FAILED_REASON]]){
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
   assert.equal(r.status,0);assert.equal(r.stderr,'');
   assert.equal(ctx(r.stdout).permissionDecision,'ask');
-  assert.equal(ctx(r.stdout).permissionDecisionReason,'ASCの安全判定ができなかった。操作を確かめてから許可する');
+  assert.equal(ctx(r.stdout).permissionDecisionReason,reason);
  }
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input}).stdout;
  assert.equal(ctx(run(sized(1<<20))).permissionDecision,'deny');

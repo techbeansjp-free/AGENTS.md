@@ -468,16 +468,17 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
 function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
-  const finish=(incomplete=false)=>{
+  // oversized: the input went past maxBytes (not a timeout or a read error)
+  const finish=(incomplete=false,oversized=false)=>{
    if(done)return;
    done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();
-   resolve({text:Buffer.concat(chunks).toString('utf8'),incomplete});
+   resolve({text:Buffer.concat(chunks).toString('utf8'),incomplete,oversized});
   };
   const fail=()=>finish(true);
   const timer=setTimeout(fail,timeoutMs);
   stream.on('data',chunk=>{
    const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
-   if(size+bytes.length>maxBytes){chunks.push(bytes.subarray(0,maxBytes-size));finish(true);return;}
+   if(size+bytes.length>maxBytes){chunks.push(bytes.subarray(0,maxBytes-size));finish(true,true);return;}
    chunks.push(bytes);size+=bytes.length;
   });
   stream.on('end',()=>finish());stream.on('error',fail);
@@ -559,6 +560,9 @@ export function reviewWaitDecision(input,options={}){
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
 export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
+// #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
+// before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
+const OVERSIZED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。長い内容はfileに書いてcommandを短くするか、分けて実行する。そのまま行うなら操作を確かめてから許可する'};
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
 // A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
@@ -663,9 +667,9 @@ function oversizedEdit(text){
 export async function runEditContextHook(stream=process.stdin,options={},stdout=process.stdout){
  let output;
  try{
-  const {text,incomplete}=await readInput(stream);
+  const {text,incomplete,oversized}=await readInput(stream);
   if(incomplete&&oversizedEdit(text))return;
-  output=incomplete?permissionOutput(FAILED_CHECK):preToolUse(JSON.parse(text),options);
+  output=incomplete?permissionOutput(oversized?OVERSIZED_CHECK:FAILED_CHECK):preToolUse(JSON.parse(text),options);
  }catch{output=permissionOutput(FAILED_CHECK);}
  if(output)stdout.write(output+'\n');
 }
