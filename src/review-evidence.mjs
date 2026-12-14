@@ -216,7 +216,7 @@ export function previousReviews(dirs,{baseMerges=null}={}){
 }
 
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */
-function coverage(group){
+export function coverage(group){
  const diffs=group.map(item=>item.status.diff),files=group.map(item=>item.file).join(', ');
  if(diffs.some(diff=>!diff))return `${files}: a review in several parts needs the diff record of each part (host-session --diff-base)`;
  if(new Set(diffs.map(diff=>diff.changedPathsSha256)).size!==1)return `${files}: the parts were taken from different changes`;
@@ -226,6 +226,28 @@ function coverage(group){
 }
 
 /**
+ * #2179: what makes one loaded review (loadReviewStatus) unusable as evidence, or null: the checks of each entry that
+ * verifyEvidenceChain runs first, shared so that review-run and the Stop hook judge a record by the same rules
+ * (hashes and the verdict line recomputed from the files) and never by status.json alone.
+ */
+export function entryProblem(entry){
+ if(entry.error)return entry.error;
+ const {status,file}=entry,review=status?.review;
+ if(status?.schema!=='asc-host-session/v1')return `${file} is not a host-session status.json`;
+ if(status.status!=='completed')return `${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`;
+ if(!SHA.test(status.targetHead??''))return `${file}: the review has no Git target HEAD`;
+ if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return `${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`;
+ if(typeof entry.result!=='string')return `${file}: result.txt beside it cannot be read`;
+ if(sha256(entry.result)!==review.resultSha256)return `${file}: result.txt does not match the hash in status.json`;
+ const verdict=parseVerdict(entry.result);
+ if(!verdict)return `${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`;
+ if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return `${file}: the verdict in status.json does not match result.txt`;
+ // A missing or malformed record is not taken as clean.
+ if(!Number.isSafeInteger(review.worktree?.tracked))return `${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`;
+ if(review.worktree.tracked>0)return `${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`;
+ return null;
+}
+/**
  * The evidence chain for merge-check, in the order given: the first review (one run, or its parts), then each re-check.
  * A check of base merge resolutions (#2306) may stand after any review that left no High or Medium, and re-checks of
  * its own findings after it.
@@ -234,22 +256,7 @@ function coverage(group){
 export function verifyEvidenceChain(entries){
  const fail=reason=>({ok:false,reason});
  if(!entries.length)return fail('no --review-status was given');
- for(const entry of entries){
-  if(entry.error)return fail(entry.error);
-  const {status,file}=entry,review=status?.review;
-  if(status?.schema!=='asc-host-session/v1')return fail(`${file} is not a host-session status.json`);
-  if(status.status!=='completed')return fail(`${file}: the review is not completed (status ${status.status}); a prepared, running or failed review is no evidence`);
-  if(!SHA.test(status.targetHead??''))return fail(`${file}: the review has no Git target HEAD`);
-  if(!review||review.schema!==REVIEW_EVIDENCE_SCHEMA)return fail(`${file}: no review record (written by an older ASC); review again with this version, or use --reviewed for this merge`);
-  if(typeof entry.result!=='string')return fail(`${file}: result.txt beside it cannot be read`);
-  if(sha256(entry.result)!==review.resultSha256)return fail(`${file}: result.txt does not match the hash in status.json`);
-  const verdict=parseVerdict(entry.result);
-  if(!verdict)return fail(`${file}: no verdict line (ASC-REVIEW high=<n> medium=<n> low=<n>) at the end of result.txt; every review in the chain needs one. Run that review again`);
-  if(JSON.stringify(verdict)!==JSON.stringify(review.verdict))return fail(`${file}: the verdict in status.json does not match result.txt`);
-  // A missing or malformed record is not taken as clean.
-  if(!Number.isSafeInteger(review.worktree?.tracked))return fail(`${file}: the review record has no working tree state (review.worktree.tracked); review that HEAD again with this version`);
-  if(review.worktree.tracked>0)return fail(`${file}: the review included uncommitted changes to tracked files, so it did not review ${status.targetHead} alone; commit, then review that HEAD again`);
- }
+ for(const entry of entries){const problem=entryProblem(entry);if(problem)return fail(problem);}
  const groups=[];
  for(const entry of entries){
   const last=groups.at(-1),r=entry.status.review;
