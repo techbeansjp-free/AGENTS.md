@@ -166,7 +166,15 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
  assert(windows.includes('[sandbox_workspace_write]にwritable_roots = ["C:\\\\r\\\\.git"]を書き、codex -C "C:\\r" --sandbox workspace-writeで起動する'),windows);
  assert.doesNotMatch(windows,/ -c /,'no single-quoted -c argument for cmd or PowerShell');
  assert.equal('codexSandbox' in createdView({...made,repositoryRoot:null},begun,null,{CODEX_SANDBOX:'1'}),false,'a bare main worktree gives no launch line');
- assert.match(one.start.guidance.path,/implementation\.md$/);assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
+ // #2179: in Claude Code (the hook gives the sections) only a fallback string; elsewhere the path and headings to read.
+ if(process.env.CLAUDECODE==='1')assert.match(one.start.guidance.ifNotDelivered,/^skills\/asc\/references\/implementation\.md#/);else assert.match(one.start.guidance.path,/implementation\.md$/);
+ assert.match(one.next,/risk-check/);assert.match(one.notice,/isolation:"worktree"/);
+ { const file=path.resolve('skills/asc/references/implementation.md'),g={path:file,sections:['変更前の確認','実装と検証の実行']};
+  const hooked=createdView(made,{guidance:{delivery:'d',...g,writing:{path:path.resolve('skills/work-coordination/SKILL.md'),sections:['人に読ませる文章を書く']}},context:{references:[],digest:'d',notices:[]}},null,{});
+  assert.deepEqual(hooked.start.guidance,{ifNotDelivered:'skills/asc/references/implementation.md#変更前の確認、#実装と検証の実行 / skills/work-coordination/SKILL.md#人に読ませる文章を書く'});
+  assert.match(hooked.notice,/先に読まない/);assert.match(hooked.notice,/届かなかった場合だけ/);
+  const plain=createdView(made,{guidance:{...g,bytes:1},context:{references:[],digest:'d',notices:[]}},null,{});
+  assert.deepEqual(plain.start.guidance,{...g,bytes:1});assert.match(plain.notice,/変更の前にguidance\.pathの節を読む/);assert.doesNotMatch(plain.notice,/hook/); }
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
  assert.equal(f.git('branch','--list','fix/44-bad-flag').trim(),'');

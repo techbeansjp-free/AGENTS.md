@@ -49,7 +49,7 @@ export function mainCheckoutHint(directory,error){
 // #2179: in Claude Code (CLAUDECODE=1 in the environment of its Bash tool) the edit-context hook gives these sections with
 // the first change, so the pointer says so instead of the size: with path and bytes, 6 of 7 bench trials read the whole
 // implementation.md (10-12 KB) right before the hook gave the same sections. path stays for the case the hook gave nothing.
-export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなければその場でpathの節を読む';
+export const HOOK_DELIVERY='本文はASCの作業の中でコードをBashで読む操作か最初の変更の結果と一緒にhookが「ASCの案内」として届ける（Readツールで読んだ場合は最初の変更で届く）。先に読まない。届かなかった場合だけifNotDeliveredの節を読む';
 export function startGuidance(paths,{env=process.env}={}){
  const hook=env.CLAUDECODE==='1';
  const of=(relative,sections)=>{
@@ -63,6 +63,16 @@ export function startGuidance(paths,{env=process.env}={}){
  const all=sectionsFor(paths),main=of(IMPLEMENTATION,all.filter(s=>!s.file)),writing=of(WRITING,all.filter(s=>s.file===WRITING));
  const result=main?{...main,...(writing?{writing}:{})}:writing?{writing}:null;
  return result&&hook?{delivery:HOOK_DELIVERY,...result}:result;
+}
+// #2179: what start and worktree-create print of the guidance. Where the hook gives the sections (delivery), the path and
+// the headings are one fallback string, ifNotDelivered, not a path and a list beside each other: with those (and the
+// delivery line saying not to read them first), the parent still read implementation.md itself in 3 of 3 bench trials,
+// right before the hook gave the same sections. A Host without the hook gets path and sections to read, as before.
+const pointer=(g,where)=>`${where(g.path)}#${g.sections.join('、#')}`;
+export function guidanceView(g,{where=p=>p,delivery=true}={}){
+ if(!g?.delivery)return g;
+ const fallback=[...(g.path&&g.sections?.length?[pointer(g,where)]:[]),...(g.writing?.path&&g.writing.sections?.length?[pointer(g.writing,where)]:[])];
+ return {...(delivery?{delivery:g.delivery}:{}),ifNotDelivered:fallback.join(' / ')};
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
@@ -134,7 +144,9 @@ export function verifyWorktree(directory,base,ownerFile){
 // the index refresh and the exclude when they went as expected (refreshed, already-ignored), and the authority line when
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
-export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届ける（Readツールで読んだ場合は最初の変更で。届かなければ、CLIのpackage（binの親）のguidance.pathの節を読む）。';
+export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更の結果と一緒に届けるので、先に読まない（Readツールで読んだ場合は最初の変更で届く。届かなかった場合だけ、CLIのpackage（binの親）からguidance.ifNotDeliveredの節を読む）。';
+// A Host without the hook (no guidance.delivery): the sections are read from guidance.path before the change.
+export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前にguidance.pathの節を読む。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
 // notice that only asks for start to be run again with every path (the notice above already says when to).
 export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';
@@ -169,8 +181,8 @@ export function createdView(created,start,next,environment=process.env,platform=
  const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,repositoryRoot,gitCommonDir,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;
  const view=start?.error?{error:start.error}:{
-  // The delivery line is in the notice (CREATED_NOTICE); path and sections stay for a Host without the hook.
-  ...(start?.guidance?{guidance:{path:start.guidance.delivery&&start.guidance.path?packageRelative(start.guidance.path):start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
+  // The delivery line is in the notice (CREATED_NOTICE); a Host without the hook gets path and sections to read.
+  ...(start?.guidance?{guidance:start.guidance.delivery?guidanceView(start.guidance,{where:packageRelative,delivery:false}):{path:start.guidance.path,...(start.guidance.sections?{sections:start.guidance.sections}:{}),...(start.guidance.bytes?{bytes:start.guidance.bytes}:{}),...(start.guidance.writing?{writing:start.guidance.writing}:{})}}:{}),
   // The references by path: their sha256 and size are inside digest (the reviewer's start gives the same digest for the same files).
   ...(c?{context:{...(c.paths?.length?{paths:c.paths}:{}),...(c.manifest?{manifest:c.manifest}:{}),references:c.references.map(r=>r.path),digest:c.digest,
    ...(c.notices?.filter(n=>!NESTED_NOTICE.test(n)).length?{notices:c.notices.filter(n=>!NESTED_NOTICE.test(n))}:{}),...(c.references?.length?{authority:CREATED_AUTHORITY}:{})}}:{}),
@@ -179,7 +191,7 @@ export function createdView(created,start,next,environment=process.env,platform=
  return {...where,
   ...(indexStat&&indexStat!=='refreshed'?{indexStat,...(indexStatReason?{indexStatReason}:{})}:{}),
   ...(worktreesExclude&&worktreesExclude!=='already-ignored'?{worktreesExclude,...(worktreesExcludeFile&&worktreesExclude!=='added'?{worktreesExcludeFile}:{}),...(worktreesExcludeReason?{worktreesExcludeReason}:{})}:{}),
-  notice:start?.error?CREATED_START_FAILED:CREATED_NOTICE,
+  notice:start?.error?CREATED_START_FAILED:start?.guidance&&!start.guidance.delivery?CREATED_NOTICE_READ:CREATED_NOTICE,
   ...(environment.CODEX_SANDBOX&&repositoryRoot&&gitCommonDir?{codexSandbox:codexSandboxCommitNotice(repositoryRoot,gitCommonDir,platform)}:{}),
   ...(next?{next}:{}),start:view};
 }

@@ -462,6 +462,9 @@ test('start names where the matching sections are (path, headings, bytes; not th
     assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
     assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(claude?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
     assert.equal(g.delivery,claude?HOOK_DELIVERY:undefined,'in Claude Code the hook gives the text (#2179)');
+    // #2179: with the hook, no path and list to read: one fallback string. Without it, the path and the headings to read.
+    if(claude){assert.deepEqual(Object.keys(g),['delivery','ifNotDelivered']);assert.match(g.ifNotDelivered,/implementation\.md#変更前の確認、#実装と検証の実行$/);}
+    else{assert(g.path.endsWith('implementation.md')&&g.sections.length===2&&!('ifNotDelivered' in g));}
    }
   }
  }finally{fs.rmSync(base,{recursive:true,force:true});}

@@ -16,7 +16,7 @@ import {runSecretGuardHook} from '../src/secret-guard.mjs';
 import {runDelegationStopHook} from '../src/delegation-stop.mjs';
 import {runPromptContextHook} from '../src/prompt-context.mjs';
 import {checkSpecs,runSpecCheckHook} from '../src/spec-check.mjs';
-import {startWorktree,verifyWorktree,nextCommand,createdView} from '../src/worktree-execution.mjs';
+import {startWorktree,verifyWorktree,nextCommand,createdView,guidanceView} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
 // project-assets flags: each once; --adopt-read-trigger takes one value, requires --apply and excludes --no-read-trigger.
 // merge-check flags: value flags once except the repeatable ones; --after-merge and --light have no value.
@@ -248,7 +248,9 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='start'&&args.length>=1){
     const paths=[];for(let i=1;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}
-    console.log(JSON.stringify(startWorktree(args[0],paths),null,2));
+    // #2179: where the hook gives the sections, their place is printed as a fallback only (guidanceView).
+    const start=startWorktree(args[0],paths);if(start.guidance)start.guidance=guidanceView(start.guidance);
+    console.log(JSON.stringify(start,null,2));
   } else if(command==='worktree-verify'&&(args.length===3||(args.length===5&&args[3]==='--output'))){
     const run=()=>verifyWorktree(...args.slice(0,3));
     const result=args.length===5?saveVerification(args[0],args[4],run):run();
