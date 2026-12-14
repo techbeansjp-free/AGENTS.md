@@ -18,7 +18,8 @@ import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
+import {baseMergeVerdict} from './base-merge.mjs';
+import {previousReviews,recheckSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -195,6 +196,12 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
  let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
  const names=args=>run(args).split('\0').filter(Boolean);
+ // A change list for baseMergeVerdict: each changed path with the content hash and mode it ends in (renames not paired).
+ const rawChanges=(from,to)=>{
+  const parts=names(['diff','--raw','--no-renames','--no-abbrev','-z',from,to]),list=[];
+  for(let at=0;at+1<parts.length;at+=2){const [,mode,,sha,status]=parts[at].slice(1).split(' ');list.push({filename:parts[at+1],status:status==='D'?'removed':'modified',sha,mode});}
+  return list;
+ };
  const paths=new Set(),candidates=[],touched=[];let baseMerges=0;
  // touched[i] holds the paths commit i changed against its first parent, unless it is a base merge (whose own drops
  // are its candidates); rev-list lists the newest first, so the commits after commit i are those before it in the list.
@@ -211,6 +218,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
    const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
+    // #2306: the judgement merge-check makes of this merge (base-merge.mjs). Every path it would refuse the merge for
+    // is checked here, so a merge it calls not clean always has something to show; a path both sides changed alike
+    // is clean on both sides.
+    if(others.length===1)for(const file of baseMergeVerdict({prSide:rawChanges(start,first),baseSide:rawChanges(start,other),applied:rawChanges(other,sha)}).paths)paths.add(file);
     // Paths where the merge differs from Git's own merge of the two sides: a resolution that kept the PR side on some
     // lines and dropped base lines also differs from the PR side, so fromFirst alone does not tell it from a clean
     // combination. Without merge-tree (Git before 2.38) or for an octopus merge, every such path is treated as dropped.
@@ -239,11 +250,36 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
   baseSide.set(`${parent}\0${file}`,{parent,file});
  }
- if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base)`);
+ if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
  return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+}
+
+/**
+ * #2306: whether only merges of the base follow the previous review's HEAD on the first-parent path: each commit has
+ * two parents, the first on the PR side and the second on `base` (the base the first review recorded). Then a review
+ * that left no High or Medium is followed by a check of the merges' resolutions (review-evidence.mjs previousReviews),
+ * with the diff remediationScope limits. Anything else, or anything that cannot be read, is not such a range (`why`
+ * says what was found), and the rules of a re-check apply unchanged. merge-check reads the same from GitHub.
+ */
+export function baseMergesSince({targetDirectory,targetHead,previousHead,base}){
+ const no=why=>({only:false,why});
+ const run=args=>git(targetDirectory,args,{maxBuffer:16*1024*1024,timeout:60000});
+ const ok=args=>{try{run(args);return true;}catch{return false;}};
+ if(previousHead===targetHead)return no('nothing was committed since it');
+ if(!ok(['cat-file','-e',`${previousHead}^{commit}`])||!ok(['merge-base','--is-ancestor',previousHead,targetHead]))return no(`its HEAD ${previousHead} is not an ancestor of ${targetHead}`);
+ if(typeof base!=='string'||!base)return no('the first review recorded no base to tell base merges apart');
+ let baseCommit,commits;
+ try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{return no(`the base ${JSON.stringify(base)} of the first review cannot be resolved`);}
+ try{commits=run(['rev-list','--first-parent','--parents',`${previousHead}..${targetHead}`]).split('\n').filter(Boolean).map(line=>line.split(' '));}catch{return no('the commits since it cannot be read');}
+ if(!commits.length)return no('nothing was committed since it');
+ for(const [sha,,...others] of commits){
+  if(others.length!==1)return no(`${sha} is not a merge of ${base} (${others.length?'an octopus merge':'a commit of its own'})`);
+  if(!ok(['merge-base','--is-ancestor',others[0],baseCommit]))return no(`${sha} merges a commit that is not on ${base} (if that commit is on the base and the local ${base} is behind, update ${base} and run this command again)`);
+ }
+ return {only:true,why:null,baseCommit,merges:commits.map(([sha])=>sha)};
 }
 
 /** Tracked and untracked changes in the target at preparation (the review then covers more than its HEAD). */
@@ -778,17 +814,20 @@ export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
- const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ // #2306: a check of base merge resolutions is round 0 like a first review, but with Low only it ends like a last
+ // re-check (a fix after it is refused), and its limited paths are not a split review.
+ const mergeCheck=review?.kind===MERGE_RESOLUTION_KIND;
+ const lowOnly=Boolean(review)&&!mergeCheck&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  // #2179 (path B): a re-check that ends with Low only had no line, and 2 of 10 parents fixed a Low after it and committed
  // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
- const lastLow=Boolean(review)&&review.round>=1&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ const lastLow=Boolean(review)&&(review.round>=1||mergeCheck)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly&&!lastLow))return null;
  const head=REMEDIATION_NOTE_MARK;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow)return `${head}再確認でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
+ if(lastLow)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
- const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
+ const split=!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
  if(review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
@@ -1084,7 +1123,9 @@ export async function runHostSession(options){
  // These checks, like diff errors, stop before any output.
  const previousDirs=options.previousReviews??[];
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
- const previous=previousDirs.length?previousReviews(previousDirs):null;
+ // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
+ // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
+ const previous=previousDirs.length?previousReviews(previousDirs,{baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base})}):null;
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
  const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base}):null;
@@ -1114,7 +1155,7 @@ export async function runHostSession(options){
   if(found)throw outputDirExists(options.outputDir);
  }
  if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
- const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
+ const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
  // #2179: a review of a Git target carries the Reviewer's part of review.md in the request (reviewRulesSection; a
@@ -1131,7 +1172,7 @@ export async function runHostSession(options){
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

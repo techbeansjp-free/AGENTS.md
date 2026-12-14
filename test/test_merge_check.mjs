@@ -200,6 +200,21 @@ test('the reviewed HEAD accepts only a chain of clean merges of the base on it',
   w=>{w.trees={th:{truncated:true,tree:[]}};}                                         // the tree is truncated
  ];
  for(const [n,change] of cases.entries()){const r=check(make(change));assert.notEqual(r.status,'pass',`case ${n}: ${r.detail}`);}
+ // #2306 (astra M1): both sides made the same change to src/a.mjs, so the merge brings nothing for it onto the base.
+ // That resolves nothing by hand and is a clean merge (host-session has nothing to show for it either: base-merge.mjs).
+ const modes=(merge,pr,onBase)=>({th:{truncated:false,tree:[{path:'src/a.mjs',mode:merge},{path:'docs/new.md',mode:'100644'}]},tm:{truncated:false,tree:[{path:'src/a.mjs',mode:pr},{path:'docs/new.md',mode:'100644'}]},tb:{truncated:false,tree:[{path:'src/a.mjs',mode:onBase}]},tr:{truncated:false,tree:[{path:'src/a.mjs',mode:pr}]}});
+ const alike=(change=()=>{})=>make(w=>{
+  w.commitInfo[MAIN]={commit:{tree:{sha:'tb'}}};w.compare[`${M1}...${MAIN}`].files.push(file('src/a.mjs','1'));
+  w.compare[`${MAIN}...${HEAD}`].files=[file('docs/new.md','2','added')];w.trees=modes('100644','100644','100644');change(w);});
+ const same=check(alike());assert.equal(same.status,'pass',same.detail);
+ assert.match(check(alike(w=>{w.trees=modes('100644','100644','100755');})).detail,/the merge changed the file mode of src\/a\.mjs/,'One content, two modes: the merge chose one');
+ assert.match(check(alike(w=>{w.compare[`${MAIN}...${HEAD}`].files.push(file('src/a.mjs','8'));})).detail,/the merge differs from the PR side's changes at src\/a\.mjs/,'The merge edited the path both sides changed alike');
+ assert.match(check(alike(w=>{w.compare[`${M1}...${MAIN}`].files.at(-1).status='removed';})).detail,/both sides changed src\/a\.mjs/,'Changed on one side, removed on the other');
+ // A rename GitHub pairs on one list and not on the other is the same change.
+ const renamed=check(make(w=>{
+  w.compare[`${MAIN}...${M1}`].files[1]={filename:'docs/new.md',previous_filename:'docs/old.md',sha:'2',status:'renamed'};
+  w.compare[`${MAIN}...${HEAD}`].files[1]=file('docs/old.md','7','removed');w.compare[`${MAIN}...${HEAD}`].files.push(file('docs/new.md','2','added'));}));
+ assert.equal(renamed.status,'pass',renamed.detail);
 });
 
 test('under a strict base the PR HEAD must contain the base; otherwise it is reported only',()=>{
@@ -628,11 +643,13 @@ function reviewChain(specs){
  const entries=[];
  for(const [index,spec] of specs.entries()){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
-  const before=entries.filter(e=>e.round===(spec.round??index)-1);
+  // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
+  const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
+    ...(spec.merges?{resolution:{baseCommit:MAIN,merges:spec.merges}}:{}),
     worktreeClean:!spec.tracked,worktree:{tracked:spec.tracked??0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result)}};
   const bytes=JSON.stringify(status);
   entries.push({file:`/reviews/${index}/status.json`,status,statusSha256:sha256(bytes),result:spec.tamper?result+'x':result,round:status.review.round});
@@ -739,6 +756,66 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  assert.match(detail(withEvidence(evidenceWorld(),legacyStatus),'reviewEvidence'),/no review record/);
  assert.throws(()=>mergeCheck({...base,reviewStatus:chain},{runner:runner(world())}),/mutually exclusive/);
  assert.throws(()=>mergeCheck({...base,reviewed:null,reviewStatus:[]},{runner:runner(world())}),/at least one/);
+});
+// #2306: a check of base merge resolutions (kind merge-resolution) is the review of the hand-resolved merge commit. It may
+// follow any review that left no High or Medium; merge-check reads from GitHub that only base merges lie between the two HEADs.
+test('#2306: --review-status accepts a check of base merge resolutions after a clean review, and refuses one whose range, target or predecessor differs',()=>{
+ // HEAD = merge(REVIEWED, MAIN), resolved by hand: both sides changed src/a.mjs, so it is not a clean merge.
+ const resolved=(change=()=>{})=>{
+  const w=evidenceWorld();
+  w.commitInfo[HEAD]={parents:[{sha:REVIEWED},{sha:MAIN}],commit:{tree:{sha:'th'}}};
+  Object.assign(w.compare,{[`${MAIN}...main`]:'identical',
+   [`${MAIN}...${REVIEWED}`]:{status:'diverged',files:[{filename:'src/a.mjs',sha:'1',status:'modified'}]},
+   [`${REVIEWED}...${MAIN}`]:{status:'diverged',files:[{filename:'src/a.mjs',sha:'3',status:'modified'}]},
+   [`${MAIN}...${HEAD}`]:{status:'ahead',merge_base_commit:{sha:MAIN},files:[{filename:'src/a.mjs',sha:'5',status:'modified'}]}});
+  change(w);return w;
+ };
+ const check={kind:'merge-resolution',round:0,follow:true,head:HEAD,mergeBase:REVIEWED,merges:[HEAD]};
+ // Without the check the merge commit is unreviewed, and the failure names the command that checks it (also after a closed chain).
+ for(const before of [[{head:REVIEWED,low:1}],[{head:REVIEWED,medium:1},{head:REVIEWED,low:1}]]){
+  const unreviewed=withEvidence(resolved(),reviewChain(before));
+  assert.equal(unreviewed.passed,false);
+  assert.match(detail(unreviewed,'reviewedHead'),/is not a clean merge of main: both sides changed src\/a\.mjs; review it; when only merges of main follow the last review, host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone/);
+  assert.doesNotMatch(detail(unreviewed,'reviewedHead'),/runs no further re-check/);
+ }
+ // After a first review, after a closed re-check and after two re-checks.
+ for(const before of [[{head:REVIEWED,low:1}],[{head:REVIEWED,medium:1},{head:REVIEWED,low:1}],[{head:REVIEWED,high:1},{head:REVIEWED,high:1},{head:REVIEWED}]]){
+  const result=withEvidence(resolved(),reviewChain([...before,check]));
+  assert.equal(result.passed,true,JSON.stringify(result.items.filter(i=>i.status==='fail')));
+  assert.equal(result.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
+  assert.match(detail(result,'reviewEvidence'),/-> merge-resolution at a{12}; the last reports high=0 medium=0/);
+  assert.equal(detail(result,'reviewedHead'),'the PR HEAD is the reviewed HEAD');
+ }
+ const evidence=(w,specs)=>detail(withEvidence(w,reviewChain(specs)),'reviewEvidence');
+ const first={head:REVIEWED,low:1};
+ // A commit that is not a merge lies in the range, the merged parent is not on the base, or the PR side is not the first parent.
+ assert.match(evidence(resolved(w=>{w.commitInfo[HEAD]={parents:[{sha:REVIEWED}]};}),[first,check]),/is not a merge of main .*covers base merges only/);
+ assert.match(evidence(resolved(w=>{w.compare[`${MAIN}...main`]='diverged';}),[first,check]),/merges .* which is not on main \(diverged\)/);
+ assert.match(evidence(resolved(w=>{w.commitInfo[HEAD]={parents:[{sha:MAIN},{sha:REVIEWED}]};w.compare[`${REVIEWED}...main`]='diverged';}),[first,check]),/which is not on main/);
+ // The merges the evidence records are not those between the two HEADs.
+ assert.match(evidence(resolved(),[first,{...check,merges:[MERGE]}]),/records other merges than the ones between/);
+ assert.match(evidence(resolved(),[first,{...check,merges:undefined}]),/records other merges than the ones between/);
+ // Open findings before it, a diff that does not start at the reviewed HEAD, another predecessor, two runs, a round.
+ assert.match(evidence(resolved(),[{head:REVIEWED,high:1},check]),/follows only a review without High or Medium/);
+ assert.match(evidence(resolved(),[first,{...check,mergeBase:MB}]),/does not start at the previous review's HEAD/);
+ assert.match(evidence(resolved(),[first,{...check,previous:[{outputDir:'/o',statusSha256:'0'.repeat(64),targetHead:REVIEWED}]}]),/does not name the review given before it/);
+ assert.match(evidence(resolved(),[first,{...check,round:1}]),/expected re-check 1 after|is not round 0/);
+ assert.match(evidence(resolved(),[check]),/must start with the first full review/);
+ // Evidence of another merge commit: the PR HEAD is not the one it checked.
+ const elsewhere=resolved(w=>{w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};w.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};});
+ const wrong=withEvidence(elsewhere,reviewChain([first,{...check,head:MERGE,merges:[MERGE]}]));
+ assert.equal(wrong.passed,false);assert.equal(status(wrong,'reviewedHead'),'fail');
+ // A High or Medium from the check: not passed until fixed and re-checked; the re-check after it is round 1 of that check.
+ const found=resolved(w=>{w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};
+  w.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};w.compare[`${MERGE}...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MERGE}};});
+ const open={...check,head:MERGE,merges:[MERGE],medium:1};
+ assert.match(evidence(found,[first,open]),/merge-resolution round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
+ const fixed=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
+ assert.equal(status(fixed,'reviewEvidence'),'pass',detail(fixed,'reviewEvidence'));assert.equal(fixed.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
+ assert.match(evidence(found,[first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]),/re-check 3 is beyond the 2 re-checks/);
+ // A re-check after a check (or a re-check) that left no High or Medium is not one host-session runs.
+ assert.match(evidence(found,[first,{...open,medium:0},{follow:true,round:1,head:HEAD,mergeBase:MERGE}]),/left no High or Medium, so no re-check follows it/);
+ assert.match(evidence(evidenceWorld(),[{head:REVIEWED,medium:1},{head:REVIEWED},{round:2}]),/left no High or Medium, so no re-check follows it/);
 });
 test('--review-status accepts a first review in parts only when the parts cover every changed path',()=>{
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);
