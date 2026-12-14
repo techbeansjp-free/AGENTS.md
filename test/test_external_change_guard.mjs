@@ -1030,6 +1030,8 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   `printf '%s\\n' 'exec >&-'; cd ${S} >&2; ${R}`,`git add .; echo cd; ${R}`,`set -e; echo cd; ${R}`,`FOO=1 make; echo cd; ${R}`,`echo cd for now; ${R}`,
   `echo cd; ls *.js; ${R}`,`export A=1; echo cd; ${R}`,`echo cd # note\n${R}`,`cat <<E\nx\nE\necho cd; ${R}`,`for i in 1 2; do echo cd; done; ${R}`,`time echo cd; ${R}`,
   `printf '%5s\\n' cd; ${R}`,`echo HOME=/x; bash --rcfile f -ic '${R}'`,`echo cd ${O}; sh -c 'alias echo=builtin\necho cd ${O}\n${R}'`,
+  // an option of the shell behind a redirection
+  `echo HOME=/x; bash -c </dev/null --rcfile f -i '${R}'`,`echo HOME=/x; bash -c 2>/dev/null -i '${R}'`,
  ];
  for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
  // review H1: each statement that breaks a condition of the data reading keeps the question (the name echo may run cd or
@@ -1038,8 +1040,8 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   assert.equal(decide(`${b.replaceAll('X','builtin')}\necho cd ${O}\n${R}`,wt)?.decision,'ask',b);
   assert.equal(decide(`${b.replaceAll('X','export')}\necho HOME=/x\nzsh -c '${R}'`,wt)?.decision,'ask',b);
  }
- // the simple form with other harmless words keeps the data reading
- for(const c of [`if true; then echo cd; fi; ${R}`,`echo cd | cat; ${R}`,`echo cd 2>&1; ${R}`,`sh -c 'echo cd; ${R}'`,`echo 完了 cd; ${R}`,`printf '%s: %s\\n' cd done; ${R}`,
+ // the simple form with other harmless words keeps the data reading (also an echo that a wrapper runs: env echo)
+ for(const c of [`env echo cd /etc; ${R}`,`if true; then echo cd; fi; ${R}`,`echo cd | cat; ${R}`,`echo cd 2>&1; ${R}`,`sh -c 'echo cd; ${R}'`,`echo 完了 cd; ${R}`,`printf '%s: %s\\n' cd done; ${R}`,
   `echo cd; git status | head; ${R}`,`echo cd\n${R}`])
   assert.equal(decide(c,wt),null,c);
 });

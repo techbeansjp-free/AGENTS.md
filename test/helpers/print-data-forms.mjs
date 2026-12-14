@@ -9,6 +9,7 @@ export const BREAKS_DATA=[
  '{ali,}as echo=X','BASH_ALIASES[echo]=X','galiases[echo]=X','X=1 . ./f','case a in a) . ./f;; esac','time -p . ./f','command -p . ./f',
  // the same kind: other spellings of the alias and function builtins and tables
  'alias echo=X','aliases[echo]=X','functions[echo]=X','[a]lias echo=X','ali?s echo=X','ALIAS echo=X',"a\\\nlias echo=X",'\\a\\l\\i\\a\\s echo=X','~/alias echo=X',
+ "al''ias echo=X",'a\\lias echo=X','"alias" echo=X',
  'echo() X','function echo { X; }','echo () { X; }','set -A aliases echo X','autoload echo','unset -f echo','enable -n echo','hash -p /bin/sh echo',
  // a modifier or a compound command before the builtin, code read from elsewhere, code run later
  'noglob alias echo=X','- alias echo=X','builtin alias echo=X','exec alias echo=X','! alias echo=X','{ alias echo=X; }','(alias echo=X)','coproc alias echo=X',
