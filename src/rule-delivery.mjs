@@ -29,7 +29,7 @@ export const PROMPT_WORDS={
 // whole merge rule (about 2.9k characters). Only those plain name shapes are left out; any other `merge` still counts
 // (merged, Merge, auto-merge, merge-check, `gh pr merge`, a code span of `merge` alone, mergeして), so a doubtful shape
 // gives the rule. The rule also comes with the first `gh pr` command and merge-check prints it before every merge.
-const NAME_CHAR=/[A-Za-z0-9_$.\-/\\~]/;
+const NAME_CHAR=/[A-Za-z0-9_$./\\~-]/;
 function nameAround(text,from,to){
  let a=from,b=to;
  while(a>0&&NAME_CHAR.test(text[a-1]))a--;
@@ -42,7 +42,7 @@ export function mergeInName(text,from,to){
  // An identifier: merge_x, x_merge, merge2, $merge, mergeTags, xMerge (camelCase), merge(...) (a call).
  if(/[_$0-9]/.test(before)||/[A-Z0-9_$(]/.test(after))return true;
  if(/[a-z]/.test(before)&&/^M/.test(word))return true;
- const name=nameAround(text,from,to).replace(/[.\-]+$/,'');
+ const name=nameAround(text,from,to).replace(/[.-]+$/,'');
  // A file (merge-utils.js, lodash.merge, src/merge/index.ts) or a path that says so by its start (./merge, /x/merge,
  // ~/merge, C:\x\merge) or by a backslash. A slash alone does not (commit/push/merge, src/merge, a /merge command): it
  // gives the rule.
