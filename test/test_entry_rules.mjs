@@ -13,7 +13,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
+import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,ENTRY_READS,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
 import {editHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
 import {entryGuidance} from '../src/merge-guard.mjs';
 import {onceGiven,preToolUse} from '../src/edit-context.mjs';
@@ -49,11 +49,32 @@ test('the entry rules hold every must-stay block of the Skill body, byte for byt
  }
  for(const s of ENTRY_SECTIONS)assert(text.includes(`## ${s.heading}\n`),s.heading);
  // What is not there is named by scene, and the head says what the hooks give.
- assert(text.endsWith(`${ENTRY_SCENES}\n`));
+ assert(text.endsWith(`${ENTRY_READS}\n${ENTRY_SCENES}\n`));
+ // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ left the printed rules. Its scenes reach the model before
+ // any operation all the same: each is named in the scenes line (always printed with the rules), and the project's read
+ // trigger, which is in CLAUDE.md before the first tool call, sends a resumed work, several Issues and the work after a
+ // PR to the Skill. A scene dropped from either fails here.
+ assert(!text.includes('## 複数IssueとContextの引継ぎ'),'the paragraph is not printed');
+ assert(!ENTRY_SECTIONS.some(s=>s.heading==='複数IssueとContextの引継ぎ'));
+ const moved=sectionOf(skill,'複数IssueとContextの引継ぎ').split('\n')[0];
+ assert.match(moved,/^複数Issue、並列worktree、Context交代・compaction後・中断再開、PR後の修復、進捗報告・判断質問では/,'the scenes of the paragraph that moved');
+ for(const scene of ['複数Issue','並列worktree','Context交代','PR後の修復','進捗報告','判断質問','既存worktreeの再開'])assert(ENTRY_SCENES.includes(scene),`the scenes line names ${scene}`);
+ assert.match(ENTRY_SCENES,/^次の場面では、その操作の前に`asc` Skillを呼ぶ/);
+ const trigger=readTriggerText(root);
+ for(const scene of ['作業の再開','複数Issue','PR提出後の対応'])assert(trigger.includes(scene),`the read trigger names ${scene}`);
+ assert.match(trigger,/の依頼だけ、先に`asc` Skillを呼ぶ/);
+ // astra M4: the three rules of the body that no hook gives are in the printed rules, with a link that resolves from the Skill file.
+ assert.match(ENTRY_READS,/機能を消す前は\[テストを足すとき\]\(references\/implementation\.md#テストを足すとき\)を読む。変更範囲が広がった時と最終レビューの前は`start`を実行し直す。/);
+ assert(ENTRY_SCENES.includes('角丸の部品にアイコン・文字を置く・直す'));
+ assert(fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8').includes('\n## テストを足すとき')||fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8').includes('# テストを足すとき'),'the linked section exists');
+ // The rules still say these in the Skill body (the rules line restates them, it does not replace the body).
+ for(const phrase of ['機能を消す前は同じfileの「テストを足すとき」','最終レビュー前には`start`を更新'])assert(skill.includes(phrase),phrase);
  assert.match(text,/^ASCの入口の規則（.*skills\/asc\/SKILL\.mdの次の節の原文。このsessionで`asc` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。/);
  // Smaller than the Skill body it stands in for (the body with its heading paragraph is what a Skill call sends).
  assert(text.length<skill.length*0.8,`${text.length} of ${skill.length}`);
 });
+
+function sectionOf(markdown,heading){const at=markdown.indexOf(`\n## ${heading}\n`);assert(at>=0,heading);const rest=markdown.slice(at+heading.length+5);const end=rest.search(/\n## /);return (end<0?rest:rest.slice(0,end)).trim();}
 
 test('a missing section gives no partial rules: the Skill is named instead',t=>{
  const pkg=tempDir('asc-entry-pkg-');t.after(()=>fs.rmSync(pkg,{recursive:true,force:true}));

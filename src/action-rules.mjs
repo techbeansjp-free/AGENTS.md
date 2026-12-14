@@ -82,20 +82,26 @@ export const rulesNote=kind=>({stream:'stderr',sources:[...new Set(ACTION_RULES[
 export const ENTRY_SKILL='skills/asc/SKILL.md';
 export const ENTRY_SECTIONS=[
  {heading:'進め方の原則'},
- {heading:'複数IssueとContextの引継ぎ',lead:'複数Issue、並列worktree'},
  {heading:'独立レビューと提出'},
  {heading:'許可されたmerge'},
  {heading:'サブエージェントのモデル選択'},
 ];
-export const ENTRY_SCENES='次の場面では、その操作の前に`asc` Skillを呼ぶ（本文の他の節が要る）：Issue番号が無い・独自の命名規約・Git未管理・複数repo・既存worktreeの再開・`worktree-create`の失敗、秘密の値に触れる、仕様書を書く・直す、画面の部品・操作を新しく作る、projectの構成・規約が未整備、ASC配布版の更新。';
+// #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
+// line below (so they still come before any operation, and the Skill is called there), and the project's read trigger
+// already sends a resumed work, several Issues and the work after a PR to the Skill.
+// #2179 (astra M4): three rules of the body that no hook gives and the printed sections did not hold (a feature removed,
+// an icon or text on a rounded part, start run again when the scope grows and before the last review) are named with the
+// section to read or among the scenes; the link is relative to the Skill file, as the head line says.
+export const ENTRY_SCENES='次の場面では、その操作の前に`asc` Skillを呼ぶ（本文の他の節が要る）：Issue番号が無い・独自の命名規約・Git未管理・複数repo・既存worktreeの再開・`worktree-create`の失敗、複数Issue・並列worktree・Context交代・PR後の修復・進捗報告・判断質問、秘密の値に触れる、仕様書を書く・直す、画面の部品・操作を新しく作る、角丸の部品にアイコン・文字を置く・直す、projectの構成・規約が未整備、ASC配布版の更新。';
+export const ENTRY_READS='機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を読む。変更範囲が広がった時と最終レビューの前は`start`を実行し直す。';
 /** The entry rules as text, or null when a section cannot be read (the caller then names the Skill). */
 export function entryRules(packageRoot=defaultPackageRoot()){
  const file=skillFile(ENTRY_SKILL,packageRoot);
  let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
  const parts=ENTRY_SECTIONS.map(s=>{const whole=sectionText(markdown,s.heading);const text=whole&&s.lead?blockText(whole,s.lead,{verbatim:true}):whole;return text?`## ${s.heading}\n${text}`:null;});
  if(parts.some(p=>!p))return null;
- return `ASCの入口の規則（${file}の次の節の原文。このsessionで\`asc\` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。相対linkはそのfileのdirectory基準。実装の案内・mergeの許可の段階・モデル選択の全文は、その操作の時にhookが届ける）\n`
-  +parts.join('\n\n')+`\n\n${ENTRY_SCENES}\n`;
+ return `ASCの入口の規則（${file}の次の節の原文。このsessionで\`asc\` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。相対linkはそのfileのdirectory基準。他の案内はその操作の時にhookが届ける）\n`
+  +parts.join('\n\n')+`\n\n${ENTRY_READS}\n${ENTRY_SCENES}\n`;
 }
 export const entrySkillNote=(packageRoot=defaultPackageRoot())=>`ASC: このprojectの入口（CLAUDE.md）は\`worktree-create\`から始めるが、案内を届けるhook（edit-context・prompt-context）がこのsessionで動くことを確かめられなかった（Claude Code以外のHost、hookを入れていない導入、hookを止める設定）。このsessionで\`asc\` Skillを呼んでいなければ、次の操作の前に呼んで本文に従う（Skillツールが無ければ${skillFile(ENTRY_SKILL,packageRoot)}を読む）。\n`;
 // The read trigger block of CLAUDE.md, by version: v1 calls the Skill first, v2 and later start with worktree-create.
