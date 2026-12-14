@@ -290,6 +290,9 @@ test('the request that defined the work must be in the file: a short follow-up, 
  fs.writeFileSync(path.join(project,sid,'subagents','agent-b2.jsonl'),JSON.stringify({type:'user',isSidechain:true,message:{content:task}})+'\n');
  const session=sessionTexts({sessionId:sid,configDirectory:config});
  assert.deepEqual(session.texts,[first,defining,followUp],'the user\'s prompts in order: not the compact summary, not the subagent task');
+ // A headless `claude -p` session records its prompt with rowSource local (Claude Code 2.1.337): it is the user's request.
+ const headless='89abcdef-headless';fs.writeFileSync(path.join(project,`${headless}.jsonl`),JSON.stringify({type:'user',rowSource:'local',promptSource:'sdk',message:{content:defining}})+'\n');
+ assert.deepEqual(sessionTexts({sessionId:headless,configDirectory:config}).texts,[defining],'a headless prompt is kept (not taken for a local command row)');
  const summary='文字列も足せるようにする。';
  for(const [why,file] of [['a summary and the short follow-up (review counterexample 1)',`${summary}\n${followUp}`],['a summary and the short first prompt',`${first}\n${summary}`],
   ['the subagent task the parent wrote (review counterexample 2)',task],['the compact summary',compact]]){

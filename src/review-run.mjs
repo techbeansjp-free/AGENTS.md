@@ -110,7 +110,8 @@ export function ghIssue(worktree,number){
  * Not counted (independent review M3): the tasks a parent wrote for its subagents (a subagent's Bash gets the parent's
  * session id and no agent id, checked on Claude Code 2.1.337, so the caller cannot be told apart and a parent's own
  * summary would pass), the compaction summaries (records without an origin, written by the model) and the rows Claude
- * Code adds itself (rowSource harness, hook, local; a user's prompt has none, or recorded).
+ * Code adds itself (rowSource harness or hook). Not `local`: a headless `claude -p` prompt is recorded as local (and the
+ * local rows of an interactive session are slash commands and their output, which start with a tag).
  * A pasted block of a prompt (`<pasted_content id="…">…</pasted_content id="…">`, as the VS Code extension records a paste)
  * is the user's text: its content is kept, so a long pasted request is not taken for an injected tag and left out.
  */
@@ -118,7 +119,7 @@ const SESSION_ID=/^[A-Za-z0-9_-]{8,128}$/,MAX_TRANSCRIPT=256*1024*1024,MIN_TEXT=
 const textsOf=content=>typeof content==='string'?[content]:Array.isArray(content)?content.filter(c=>c?.type==='text'&&typeof c.text==='string').map(c=>c.text):[];
 const unpasted=text=>text.replace(/<pasted_content(?:\s[^>]*)?>([\s\S]*?)<\/pasted_content(?:\s[^>]*)?>/g,'$1');
 const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
- &&(record.rowSource===undefined||record.rowSource==='recorded')&&(!record.origin||record.origin.kind==='human')
+ &&record.rowSource!=='harness'&&record.rowSource!=='hook'&&(!record.origin||record.origin.kind==='human')
  ?textsOf(record.message?.content).map(unpasted).filter(t=>!t.trim().startsWith('<')):[];
 export function sessionTexts({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){
  if(!sessionId)return {texts:null,reason:'CLAUDE_CODE_SESSION_ID が無い'};

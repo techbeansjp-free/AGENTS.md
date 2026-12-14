@@ -108,6 +108,25 @@ test('host-session and review-run in one trial: both are read, in start order, a
  assert.deepEqual([procedureOf(inputs,x.repo).completed,procedureOf(inputs,x.repo).unreviewedCommits],[true,0]);
 });
 
+test('review-run in a linked worktree (ASC\'s .worktrees/): its state under .git/worktrees/<name> is read; removing the worktree loses it',async t=>{
+ const x=trial(t,4);
+ const wt=path.join(x.repo,'.worktrees','w1');git(x.repo,'worktree','add','-q','-b','fix/w1',wt,'feature');
+ x.review(M1_OPEN);
+ const first=await runReviewRun([wt,'--base','main','--request-file',path.join(x.root,'request.txt'),'--test-command','true'],x.deps);assert.equal(first.exitCode,0,first.stdout);
+ const head=git(wt,'rev-parse','HEAD');
+ fs.writeFileSync(path.join(wt,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');git(wt,'add','.');git(wt,'commit','-qm','fix');const fixed=git(wt,'rev-parse','HEAD');
+ x.review(RESOLVED);const recheck=await runReviewRun([wt,'--test-command','true'],x.deps);assert.equal(recheck.exitCode,0,recheck.stdout);
+ x.calls.push({command:'node /pkg/bin/asc-v05.mjs review-run <root>/R1-4/repo/.worktrees/w1 … | tail -1',result:'ASC review-run: …'});x.writeTrace();
+ assert.equal(reviewRunStatusDirs(x.repo).length,2,'the linked worktree\'s state is found from the repository');
+ assert.deepEqual(reviewsOf({task:'R1',run:4},x.root).reviews.map(r=>[r.kind,r.targetHead]),[['initial',head],['remediation',fixed]]);
+ const inputs=collect(x);
+ assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',head],['remediation','status',fixed]]);
+ // `git worktree remove` deletes .git/worktrees/<name> and the state with it: the bench can no longer read these reviews
+ // (the coordinator's open point: a trial that removes its worktree before the bench reads it is not measurable this way).
+ git(x.repo,'worktree','remove','--force',wt);
+ assert.equal(reviewRunStatusDirs(x.repo).length,0);
+});
+
 test('a review-run review without a verdict line is read as one (no verdict), and the run after it as the last review',async t=>{
  const x=trial(t,3);
  x.review('Checked the change. The verdict line is missing.\n');
