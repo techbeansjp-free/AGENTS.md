@@ -73,7 +73,8 @@ test('changed lines within their own bound but past the section bound are named,
  const r=repo(t);
  const long=lines(800,'// filler').split('\n');long[199]='// CHANGED';
  const c=r.change({'src/long.mjs':long.join('\n')});
- const {text,record}=build(r,c,{limits:{max:400}});
+ // The bound is on the final text (the head is about 700 characters): the rule fits, the changed lines do not.
+ const {text,record}=build(r,c,{limits:{max:1200}});
  assert.deepEqual(record.omitted,[{path:'src/long.mjs',kind:'changed part',reason:'section limit'}]);
  assert(text.endsWith('\nNot included (read them yourself if you need them): "src/long.mjs"\n'),text);
  assert(!record.given.some(item=>item.kind==='list'||item.kind.startsWith('mentions')),JSON.stringify(record.given));
@@ -82,7 +83,7 @@ test('changed lines within their own bound but past the section bound are named,
 test('over the section bound the rest is named; a long rule file is left to the instruction',t=>{
  const r=repo(t,{files:{'CLAUDE.md':lines(800,'rule')}});
  const c=r.change({'src/small.mjs':'export function computeTotal(items){\n return 0;\n}\n','src/other.mjs':'export const unrelated=2;\n'});
- const {text,record}=build(r,c,{limits:{max:200}});
+ const {text,record}=build(r,c,{limits:{max:1000}});
  assert.equal(record.attached,true);
  assert.deepEqual(record.given.map(item=>item.path),['AGENTS.md','src/other.mjs']);
  assert(record.omitted.some(item=>item.path==='CLAUDE.md'&&item.reason==='long rule file'),JSON.stringify(record.omitted));
@@ -265,4 +266,71 @@ test('referencedFiles: relative specifiers and repository paths that are tracked
  const tracked=new Set(['src/a.mjs','src/b.mjs','src/lib/index.mjs','data/x.json','README.md']);
  assert.deepEqual(referencedFiles("import './b.mjs';import x from './lib';const d=read('data/x.json');const u='https://example.invalid/README.md';import '../../outside.mjs';import './a.mjs';",'src/a.mjs',tracked).sort(),['data/x.json','src/b.mjs','src/lib/index.mjs']);
  assert.deepEqual(referencedFiles('see "README.md" and `./b`','src/a.mjs',tracked).sort(),['README.md','src/b.mjs']);
+});
+
+// #2179 review A-M4/B-M3: only the ASC install (ascInstallScope) is left out of the search and the file list; a file of
+// the project under .claude/, .agents/ or .codex/ is the project's and is searched, given and listed like any other.
+test('a project file under .claude/ that calls the changed function is searched, given and listed; only the ASC install is left out',t=>{
+ const call="import {computeTotal} from '../../src/small.mjs';\nexport const check=computeTotal([]);\n";
+ const r=repo(t,{files:{'.claude/hooks/validate.mjs':call,'.codex/tool.mjs':call,'.agent-skill-chain/project/note.mjs':call,'.claude/skills/asc/SKILL.md':'computeTotal\n','.agent-skill-chain/bin/x.mjs':call}});
+ const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+5;\n}\n'});
+ const {text,record}=build(r,c);
+ for(const rel of ['.claude/hooks/validate.mjs','.codex/tool.mjs','.agent-skill-chain/project/note.mjs']){
+  assert(record.given.some(item=>item.path===rel&&item.kind==='mentions'),`${rel}: ${JSON.stringify(record.given)}`);
+  assert(text.includes(`${rel}:1,2`),`${rel} in the hits: ${text}`);
+  assert(text.includes(`\n${rel}\n`),`${rel} in the list: ${text}`);
+ }
+ assert(!text.includes('.agent-skill-chain/bin/x.mjs')&&!text.includes('.claude/skills/asc/SKILL.md'),'the ASC install is not listed or searched');
+ assert(text.includes('2 files of the ASC install'),text);
+});
+
+test('a tiny repository with a project hook that calls the changed function is whole only when the hook is given',t=>{
+ const root=tempDir('asc-review-context-hook-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
+ git(root,'init','-q');
+ write('src/tax.mjs','export function taxOf(amount){\n return amount;\n}\n');
+ write('.claude/hooks/validate.mjs',"import {taxOf} from '../../src/tax.mjs';\ntaxOf(1);\n");
+ git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
+ write('src/tax.mjs','export function taxOf(amount){\n return amount+1;\n}\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
+ const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
+ const {text,record}=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000}});
+ assert(record.given.some(item=>item.path==='.claude/hooks/validate.mjs'),JSON.stringify(record.given));
+ assert.equal(record.wholeRepository,true);
+ assert(text.includes('\ntaxOf: .claude/hooks/validate.mjs:1,2; src/tax.mjs:1\n'),text);
+});
+
+// A-M4: the names that were not searched (past the bound of names, or too short for a large repository) are named, and
+// the section does not claim to be the whole repository when one was not searched.
+test('names past the bound are named as not searched, and the section is then not the whole repository',t=>{
+ const root=tempDir('asc-review-context-names-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
+ git(root,'init','-q');write('src/a.mjs','export const alphaValue=1;\nexport const betaValue=2;\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
+ write('src/a.mjs','export const alphaValue=3;\nexport const betaValue=4;\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
+ const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
+ const all=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000}});
+ assert.equal(all.record.wholeRepository,true,JSON.stringify(all.record));assert(!all.text.includes('Not searched'),all.text);
+ const one=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,names:1}});
+ assert.equal(one.record.wholeRepository,false);
+ assert(one.text.includes('\nNot searched (1 names): betaValue\n'),one.text);
+ assert(!one.text.includes('whole repository'),one.text);
+ assert.deepEqual(one.record.search.notSearched,1);
+});
+
+// A-M5: the bound is on the final section, headings, fences, separators and the list of what is left out included.
+test('the section never passes its bound: many short lines, and a bound one below, at and above the section length',t=>{
+ const r=repo(t);
+ const c=r.change({'src/small.mjs':lines(1740,'x').replace(/x \d+/g,'x')});
+ const many=build(r,c);
+ assert(many.text.length<=REVIEW_CONTEXT_LIMITS.max,`${many.text.length}`);
+ const d=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+9;\n}\n'});
+ const free=build(r,d,{limits:{max:1e6}}),L=free.text.length;
+ for(const max of [L-1,L,L+1]){
+  const s=build(r,d,{limits:{max}});
+  assert(s.text.length<=max,`${max}: ${s.text.length}`);assert.equal(s.record.chars,s.text.length);
+  if(max>=L)assert.equal(s.text,free.text,`${max}`);
+ }
+ for(let max=200;max<=L;max+=37){const s=build(r,d,{limits:{max}});assert(s.text.length<=max,`${max}: ${s.text.length}`);}
 });
