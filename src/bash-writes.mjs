@@ -48,6 +48,13 @@ export function substitutionsIn(raw,quotes=false){
  }
  return subs;
 }
+// #2186, #2295: whether the text s may hold a word that re finds once it is lexed. A quote or a backslash ($'…' and $"…"
+// included) can join the parts of a word (r'm', g\h, "gh", $'rm', a line continuation, the same nested in sh -c "…"), so a
+// text with one of them may (the lexed words decide); a text without one holds the word as written or not at all. A test of
+// the text before lexing only saves the lexing (the guards: src/external-change-guard.mjs, src/delete-guard.mjs,
+// src/merge-guard.mjs). Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.
+export const QUOTED=/['"\\]/;
+export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
 // process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
