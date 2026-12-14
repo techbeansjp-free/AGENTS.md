@@ -42,7 +42,8 @@ export const isTestFile=p=>TEST_PATH.test(p)||/(?:^|\/)[^/]*(?:Test|Tests|Spec)\
 // The name of a test or scenario on an added line: a quoted first argument of it/test/describe/context/scenario (also
 // Ruby's `it "..." do`), `def test_x`, `func TestX`, and Gherkin's `Scenario:`. Other forms (a row of a table, @Test on
 // the line above, #[test]) have no name on the line: they count as added lines only.
-const NAME=[/\b(?:it|test|describe|context|scenario|specify|example)\s*(?:\.\w+\s*)?\(?\s*(['"`])((?:(?!\1).){1,400})\1/i,/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
+// The word is a call of its own: not a string ('test'), a method (re.test('x')) or a part of another name.
+const NAME=[/(?<![\w.'"`$-])(?:it|test|describe|context|scenario|specify|example)\s*(?:\.\w+\s*)?\(?\s*(['"`])((?:(?!\1).){1,400})\1/i,/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
 const SCENARIO_LIMIT=12,SCENARIO_CHARS=80;
 const clean=s=>[...String(s).replace(/[\x00-\x1f\x7f`]/g,' ').replace(/\s+/g,' ').trim()].slice(0,SCENARIO_CHARS).join('');
 export function scenarioNames(lines){

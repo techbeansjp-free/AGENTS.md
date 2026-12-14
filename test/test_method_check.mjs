@@ -73,6 +73,9 @@ test('scenario names: the name of a test or scenario on an added line, in the co
   ["  ['empty', [], []],",null],
   ['@Test',null],
   ['const attest = contest(1);',null],
+  ["assert.deepEqual(ids,['precheck','test','implementation']);",null],
+  ["if(/^a/.test('abc'))of('test/a.test.mjs','x');",null],
+  ["for(const host of ['a','b'])test(`${host}: a missing file is refused`,()=>{",'${host}: a missing file is refused'],
  ];
  for(const [line,name] of table)assert.deepEqual(scenarioNames([line]),name===null?[]:[name],line);
  // A name is one line of plain text of at most 80 characters (control characters and backticks removed).
