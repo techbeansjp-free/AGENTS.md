@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
+import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {reviewContextSection,contextRulePaths,hunkSpans,changedNames,REVIEW_CONTEXT_LIMITS} from '../src/review-context.mjs';
@@ -15,7 +15,7 @@ function git(cwd,...args){
 const lines=(n,word='line')=>Array.from({length:n},(_,i)=>`${word} ${i+1}`).join('\n')+'\n';
 // A repository with a rule file, a small and a long source file, a file that calls the changed function, and one that does not.
 function repo(t,{files={}}={}){
- const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-context-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const root=tempDir('asc-review-context-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
  git(root,'init','-q');
  write('AGENTS.md','# Rules\nKeep it small.\n');
@@ -90,7 +90,7 @@ test('no section: no diff, nothing short enough, a subdirectory target, the time
 });
 
 test('a rule file that links outside the target is not given',t=>{
- const outside=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-context-outside-')));t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+ const outside=tempDir('asc-review-context-outside-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
  fs.writeFileSync(path.join(outside,'secret.md'),'OUTSIDE SECRET\n');
  const r=repo(t);fs.symlinkSync(path.join(outside,'secret.md'),path.join(r.root,'CLAUDE.md'));
  const c=r.change({'src/small.mjs':'export function computeTotal(items){\n return 2;\n}\n'});
