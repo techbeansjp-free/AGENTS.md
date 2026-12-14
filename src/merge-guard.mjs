@@ -426,7 +426,8 @@ export function modelGuidance(input,options={}){
 const ENTRY_DELIVERED='entry-rules';
 const OUTPUT_REDIRECT=new Set(['>','>>','>|','&>','&>>','>&']);
 const joins=r=>r.op==='>&'&&r.target&&!r.target.expand&&/^[12]$/.test(r.target.v);
-const OPENS={if:'if',for:'loop',while:'loop',until:'loop',select:'loop',case:'case'},CLOSES={fi:'if',done:'loop',esac:'case'};
+// (CodeRabbit 3rd on 970122229) Tables without a prototype: a word such as `constructor` is no keyword.
+const OPENS=Object.assign(Object.create(null),{if:'if',for:'loop',while:'loop',until:'loop',select:'loop',case:'case'}),CLOSES=Object.assign(Object.create(null),{fi:'if',done:'loop',esac:'case'});
 const cutBy=(end,redirs)=>end==='|'||end==='|&'||redirs.some(r=>OUTPUT_REDIRECT.has(r.op)&&!joins(r));
 /** The worktree-create calls of a Bash command: [{cut}] (also inside sh -c, eval and substitutions, below depth 3). */
 function createCalls(command,depth=0,captured=false){

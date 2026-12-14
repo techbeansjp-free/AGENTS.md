@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {splitChain} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -128,4 +129,17 @@ test('withoutRemediationNote: only the recorded line, before the verdict or befo
  assert.equal(withoutRemediationNote(reviewer,sha256(note)),reviewer,'A Reviewer line with the label but another text stays');
  const fenced=`H1\n${note}\n\`\`\`text\n\nASC-REVIEW high=1 medium=0 low=0\n\`\`\`\n`;
  assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
+});
+
+// (CodeRabbit 3rd on 970122229) The chain of a split first review is not cut after a number of links: checks of base
+// merges are round 0 each, and a fifth one with a Medium is the verdict in force.
+test('splitChain follows every link that one review names, past four checks of base merges',()=>{
+ const H='a'.repeat(40),item=(sha,kind,round,verdict,previous)=>({statusSha256:sha,status:{targetHead:H,review:{kind,round,verdict,previous:previous.map(p=>({statusSha256:p,targetHead:H}))}}});
+ const clean={high:0,medium:0,low:0},parts=[item('p1','initial',0,clean,[]),item('p2','initial',0,clean,[])];
+ const laters=[item('m1',MERGE_RESOLUTION_KIND,0,clean,['p1','p2'])];
+ for(let n=2;n<=5;n++)laters.push(item(`m${n}`,MERGE_RESOLUTION_KIND,0,n===5?{high:0,medium:1,low:0}:clean,[`m${n-1}`]));
+ const {chain,ambiguous,last}=splitChain(parts,laters.toReversed());
+ assert.equal(ambiguous,null);
+ assert.deepEqual(chain.map(c=>c.statusSha256),['m1','m2','m3','m4','m5']);
+ assert.equal(last[0].status.review.verdict.medium,1,'the fifth check is in force');
 });

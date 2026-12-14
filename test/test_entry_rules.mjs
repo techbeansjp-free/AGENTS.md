@@ -219,6 +219,9 @@ test('a command that only mentions the hook, or whose launch cannot be told, is 
   ['a cd that may not run before a relative launcher','true && cd /; node bin/asc-v05.mjs edit-context --hook',PROMPT,false,false],
   ['a cd into the project before a relative launcher','cd "$CLAUDE_PROJECT_DIR"; node bin/asc-v05.mjs edit-context --hook',PROMPT,true,true],
   ['a cd into a directory of the project','cd bin; node asc-v05.mjs edit-context --hook',PROMPT,true,true],
+  // (CodeRabbit 3rd on 970122229) $CLAUDE_PROJECT_DIR names the project wherever the cd went.
+  ['a cd into a directory, the launcher under $CLAUDE_PROJECT_DIR','cd bin; node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook',PROMPT,true,true],
+  ['a cd to an unknown place, the launcher under $CLAUDE_PROJECT_DIR','cd "$HOME"; node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook',PROMPT,true,true],
  ];
  for(const [label,edit,prompt,want,start] of rows){
   const f=project(t,{settings:settingsWith(edit,prompt)});handLaunchers(f.dir,['bin/asc-v05.mjs']);
@@ -303,6 +306,9 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
   .forEach((command,i)=>assert.match(read(command,`c${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
  [`if true; then ${asc}; fi`,`for i in 1; do ${asc}; done 2>&1`,`if true; then ${asc}; fi; ls | tail -1`,`case x in x) ${asc};; esac`]
   .forEach((command,i)=>assert.equal(read(command,`cw${i}`),'',command));
+ // (CodeRabbit 3rd on 970122229) A word that is a property of every object (constructor, toString) is no keyword.
+ [`{ constructor || :; ${asc}; } 2>&1 | tail -1`,`{ toString || :; ${asc}; } | tail -1`]
+  .forEach((command,i)=>assert.match(read(command,`p${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
  assert.equal(entryGuidance({...input(cut[0],'v1'),cwd:v1.dir},{env:{},packageRoot:root,once:onceGiven(input(cut[0],'v1'),stateDir)}),'');
  // The hook's whole output for the call carries it (src/edit-context.mjs OPERATION_GUIDANCE).
  const out=preToolUse(input(cut[0],'hook'),{stateDir,packageRoot:root});

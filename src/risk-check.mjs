@@ -236,7 +236,8 @@ export function riskCheck(worktree,base){
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
    const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
    let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
-   out.testLog=logFile;
+   // (CodeRabbit 3rd on 970122229) The command that ran, as it ran: a caller does not read the declaration again.
+   out.testLog=logFile;out.testCommand=[...cfg.testCommand];
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
    else{
     const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);

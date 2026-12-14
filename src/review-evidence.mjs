@@ -235,11 +235,16 @@ export function coverage(group){
  * same verdict from the same files.
  */
 export function splitChain(firsts,laters){
+ // (CodeRabbit 3rd on 970122229) The walk goes on while one review follows: reviewTransitions bounds the re-checks, and the
+ // checks of base merges (round 0 each) are not counted, so no cap on links is put here. The reviews are found by the
+ // hashes they name.
+ const key=hashes=>[...hashes].sort().join(' '),byNamed=new Map();
+ for(const item of laters){const k=key((item.status.review.previous??[]).map(link=>link?.statusSha256));byNamed.set(k,[...(byNamed.get(k)??[]),item]);}
  let step=firsts,kind='initial',round=0;const chain=[];
- while(step.length&&chain.length<=MAX_RECHECKS+1){
+ while(step.length){
   const want=new Set(step.map(item=>item.statusSha256)),head=step[0].status.targetHead;
   const next=reviewTransitions({kind,round,open:openOf(step.map(item=>item.status.review.verdict))});
-  const follows=laters.filter(item=>{
+  const follows=(byNamed.get(key(want))??[]).filter(item=>{
    const r=item.status.review,previous=r.previous??[];
    const allowed=r.kind===MERGE_RESOLUTION_KIND?!next.mergeResolution.refused&&r.round===next.mergeResolution.round:r.kind==='remediation'&&!next.recheck.refused&&r.round===next.recheck.round;
    return allowed&&!chain.includes(item)&&previous.length===want.size&&new Set(previous.map(link=>link?.statusSha256)).size===previous.length&&previous.every(link=>want.has(link?.statusSha256)&&link.targetHead===head);

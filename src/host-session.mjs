@@ -863,10 +863,11 @@ export function remediationNote(state,cli=ascCli()){
  // got the review-model hook's paragraph (about 1.7k characters) for nothing.
  const modelOption=subagent||(state.host==='claude'&&state.model===CLAUDE_REVIEW_DEFAULT_MODEL)?'':` --model ${q(state.model)}`;
  // #2179 (integration): a review launched by review-run (its state directory <git-dir>/asc-review/<NNN>/review) is
- // re-checked by the same review-run, after the commit in the same Bash call; the test runs inside it.
+ // re-checked by the same review-run, after the commit in the same Bash call; the test runs inside it. (CodeRabbit 3rd on
+ // 970122229) The Reviewer is Claude Code here, so the command says so: outside Claude Code review-run asks for --host claude.
  const viaReviewRun=state.host==='claude'&&reviewRunDirectory(state.targetDirectory,state.outputDir);
  if(viaReviewRun){
-  const rr=`git -C ${q(state.targetDirectory)} add -A && git -C ${q(state.targetDirectory)} commit -m '<msg>' && node ${q(cli)} review-run ${q(state.targetDirectory)}`;
+  const rr=`git -C ${q(state.targetDirectory)} add -A && git -C ${q(state.targetDirectory)} commit -m '<msg>' && node ${q(cli)} review-run ${q(state.targetDirectory)} --host claude`;
   if(lowOnly)return `${head}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集の後、1回のBashで（testはこの命令の中で走る。再確認は必須）: ${rr}`;
   return `${head}${rule}、編集の後、1回のBashで（testはこの命令の中で走る。先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
  }
@@ -1092,7 +1093,7 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
-  return {ran:false};
+  return {ran:false,unconfirmed:`起動できない（${run.error}）`};
  }
  const after=state();
  if(!run.timedOut&&run.code!==0){
@@ -1109,6 +1110,7 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  if(run.timedOut){
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）の結果が分からないまま再確認を起動する（${timeoutMs} msで止めた。provisional: #2179）。\n`);
+  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
  }
  return {ran:true};
 }
@@ -1179,7 +1181,8 @@ export async function runHostSession(options){
   let found;try{found=fs.lstatSync(path.resolve(options.outputDir),{throwIfNoEntry:false});}catch(error){if(error.code==='ENOTDIR')throw outputParentNotDirectory(options.outputDir,error);throw error;}
   if(found)throw outputDirExists(options.outputDir);
  }
- if(previous&&options.recheckTestDone!==targetHead&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
+ // (CodeRabbit 3rd on 970122229) The gate's result goes to an in-process caller (review-run: onRecheckTest), which records it.
+ if(previous&&options.recheckTestDone!==targetHead){const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform});options.onRecheckTest?.(gate);if(gate.ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}}
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).

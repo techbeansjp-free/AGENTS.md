@@ -212,12 +212,12 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  const q=s=>`'${s.replace(/'/g,`'\\''`)}'`;
  const run=pipe=>spawnSync('/bin/sh',['-c',`${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)} ${pipe}`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
  const last=run('2>&1 | tail -1').stdout.trim();
- const m=/^ASC host-session: completed result=("[^"]*"|\S+) status=("[^"]*"|\S+)$/.exec(last);assert(m,last);
+ const m=/^ASC host-session: completed result=("(?:[^"\\]|\\.)*"|\S+) status=("(?:[^"\\]|\\.)*"|\S+)$/.exec(last);assert(m,last);
  const un=v=>(v.startsWith('"')?JSON.parse(v):v);
  assert.equal(fs.readFileSync(un(m[1]),'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(un(m[2]),'utf8')).status,'completed');
  assert(fs.realpathSync(un(m[1])).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
  // #2179: stdout alone is that one line too (it was the whole status JSON, which --json still prints).
- assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=(?:"[^"]*"|\S+) status=(?:"[^"]*"|\S+)\n$/);
+ assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
  const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
  // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
  for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
@@ -881,7 +881,7 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.deepEqual(outLines.slice(1,-2),done.authorizationRemediation.trimEnd().split('\n'));
  assert(out.stdout.length<JSON.stringify(done,null,2).length/2,'shorter than the status JSON');
  // #2179: the summary is the last line (stderr); the rules come again right before it.
- const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=(?:"[^"]*"|\S+) authorization-rules=status\.json#authorizationRemediation status=(?:"[^"]*"|\S+)$/);
+ const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=(?:"(?:[^"\\]|\\.)*"|\S+) authorization-rules=status\.json#authorizationRemediation status=(?:"(?:[^"\\]|\\.)*"|\S+)$/);
  const rule=done.authorizationRemediation.trimEnd().split('\n');
  assert.deepEqual(errLines.slice(-1-rule.length,-1),rule,'the rules end on the line right before the summary');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
@@ -1379,7 +1379,10 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const f=gateFixture(t);
  const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
  f.commit('mode.txt','slow\n');
- const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300}));
+ // (CodeRabbit 3rd on 970122229) The gate's result reaches the in-process caller (review-run records it).
+ const gates=[];
+ const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300,onRecheckTest:gate=>gates.push(gate)}));
+ assert.deepEqual(gates,[{ran:true,unconfirmed:'300 msで終わらない'}]);
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('300 msで止めた')&&line.includes('provisional: #2179')),errors.join(''));
  // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
@@ -1405,7 +1408,9 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const gFixed=await runHostSession({...gRecheck,recheckTestPlatform:'linux'});
  assert.equal(gFixed.status,'completed',gFixed.error);assert.equal(gFixed.review.round,1);assert.equal(g.runs(),1);
  g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));
- const windows=await captured(()=>runHostSession({...gRecheck,previousReviews:[gOut],recheckTestPlatform:'win32',outputDir:path.join(g.root,'windows-recheck')}));
+ const winGates=[];
+ const windows=await captured(()=>runHostSession({...gRecheck,previousReviews:[gOut],recheckTestPlatform:'win32',outputDir:path.join(g.root,'windows-recheck'),onRecheckTest:gate=>winGates.push(gate)}));
+ assert.equal(winGates.length,1);assert.equal(winGates[0].ran,false);assert.match(winGates[0].unconfirmed,/^起動できない/);
  assert.equal(windows.status,'completed',windows.error);assert.equal(windows.review.round,2);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('を起動できない')&&line.includes('Windowsではこのcommandをshellなしで起動できず、testを確かめていない')),errors.join(''));
  // A test that writes a tracked file: stopped (its pass is not trusted, as in probe post), nothing written.
@@ -1767,7 +1772,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
    const note=at(round,verdict,managed);
    // (CodeRabbit 2nd on #2313) The paths are quoted as the note quotes them (a temporary directory may hold a space).
    const q=shellArg(w);
-   assert(note.endsWith(`: git -C ${q} add -A && git -C ${q} commit -m '<msg>' && node ${shellArg('/cli.mjs')} review-run ${q}`),note);assert(!note.includes('/cli.mjs host-session'),note);
+   assert(note.endsWith(`: git -C ${q} add -A && git -C ${q} commit -m '<msg>' && node ${shellArg('/cli.mjs')} review-run ${q} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
    const other=at(round,verdict,manual);
    assert(other.includes(`${shellArg('/cli.mjs')} host-session claude ${q} `)&&other.includes(`--previous-review ${shellArg(manual)}`)&&!other.includes('review-run'),other);
   }
@@ -2374,10 +2379,10 @@ test('host-session prints the summary once when stdout and stderr are one reader
  assert.equal(merged.status,0,merged.stdout);
  const lines=merged.stdout.trimEnd().split('\n');
  assert.equal(lines.filter(l=>l.startsWith('ASC host-session: completed')).length,1,merged.stdout);
- assert.match(lines.at(-1),/^ASC host-session: completed result=(?:"[^"]*"|\S+) status=(?:"[^"]*"|\S+)$/);
+ assert.match(lines.at(-1),/^ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)$/);
  const apart=spawnSync('/bin/sh',['-c',cmd],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
- assert.match(apart.stdout,/ASC host-session: completed result=(?:"[^"]*"|\S+) status=(?:"[^"]*"|\S+)\n$/);
- assert.match(apart.stderr,/ASC host-session: completed result=(?:"[^"]*"|\S+) status=(?:"[^"]*"|\S+)\n$/);
+ assert.match(apart.stdout,/ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
+ assert.match(apart.stderr,/ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
  // A note on stderr (a raised --model) keeps the summary last there too, also merged.
  const noted=spawnSync('/bin/sh',['-c',`${cmd} --model m 2>&1`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
  assert.match(noted.stdout.trimEnd().split('\n').at(-1),/^ASC host-session: completed /);

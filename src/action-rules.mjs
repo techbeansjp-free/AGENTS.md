@@ -191,12 +191,14 @@ export const launchesHook=(command,name)=>hookLaunchers(command,name).length>0;
 // path, relative to the directory or under $CLAUDE_PROJECT_DIR. Any other variable, ~ or a substitution cannot be
 // resolved here (null).
 const PROJECT_DIR=/^\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})(?=[/\\]|$)/;
-function launcherFile(word,dir){
+// (CodeRabbit 3rd on 970122229) $CLAUDE_PROJECT_DIR is the project's, wherever a cd moved the hook: `project` expands it,
+// `dir` resolves a relative path.
+function launcherFile(word,dir,project=dir){
  let p=word;
  if(p.startsWith("'"))p=p.slice(1,-1);
  else{
   if(p.startsWith('"'))p=p.slice(1,-1);
-  p=p.replace(PROJECT_DIR,()=>dir);
+  p=p.replace(PROJECT_DIR,()=>project);
   if(/[$`~]/.test(p)||(path.sep==='/'&&p.includes('\\')))return null;
  }
  return path.resolve(dir,p);
@@ -208,7 +210,7 @@ function launcherFile(word,dir){
 export function launchesHookIn(command,name,dir){
  return hookLaunchers(command,name).some(({word,cwd})=>{
   const at=cwd===null?dir:cwd===false?null:launcherFile(cwd,dir);
-  const f=at!==null?launcherFile(word,at):[launcherFile(word,dir),launcherFile(word,path.join(dir,'..'))].reduce((a,b)=>(a===b?a:null));
+  const f=at!==null?launcherFile(word,at,dir):[launcherFile(word,dir),launcherFile(word,path.join(dir,'..'),dir)].reduce((a,b)=>(a===b?a:null));
   return f!==null&&!!fs.statSync(f,{throwIfNoEntry:false})?.isFile();
  });
 }
