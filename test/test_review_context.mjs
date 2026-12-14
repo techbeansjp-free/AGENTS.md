@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {reviewContextSection,contextRulePaths,hunkSpans,changedNames,REVIEW_CONTEXT_LIMITS} from '../src/review-context.mjs';
+import {reviewContextSection,contextRulePaths,hunkSpans,changedNames,referencedFiles,REVIEW_CONTEXT_LIMITS} from '../src/review-context.mjs';
 import {reviewDiff} from '../src/host-session.mjs';
 
 function git(cwd,...args){
@@ -37,8 +37,14 @@ test('a small first-review diff carries the rule, the changed file whole, a call
  const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\n'});
  const {text,record}=build(r,c);
  assert.equal(record.attached,true);
- assert.deepEqual(record.given.map(item=>`${item.kind}:${item.path}`),['rule:AGENTS.md','changed:src/small.mjs','mentions:src/caller.mjs','list:(tracked file list)']);
+ assert.deepEqual(record.given.map(item=>`${item.kind}:${item.path}`),['rule:AGENTS.md','changed:src/small.mjs','mentions:src/caller.mjs','search:(name search)','list:(tracked file list)']);
  assert.deepEqual(record.omitted,[]);assert.equal(record.chars,text.length);
+ // #2179 one call: where the exported name is, by file:line, so the Reviewer does not search it again.
+ assert(text.includes('#### Where the changed names are found\n')&&text.includes('\ncomputeTotal: src/caller.mjs:1,2; src/small.mjs:1\n'),text);
+ assert.deepEqual(record.search,{names:1,kinds:['mjs'],hits:3});
+ // src/long.mjs is not short, so the rest of the repository is not given and the section does not claim to be all of it.
+ assert.equal(record.wholeRepository,false);assert(!text.includes('whole repository'),text);
+ assert(text.includes('Every tool call sends this whole request again')&&text.includes('read or search only what is not given'),'the cost of a call is said, reading stays allowed');
  assert(text.startsWith('\n\n## ASC review context\n')&&text.includes(`HEAD ${c.head}`),text);
  assert(text.includes('A file marked "whole" is given in full: treat it as read')&&text.includes('A file marked "only" shows only those lines'),'whole and partial files are told apart');
  // Read's format: right-aligned line numbers and a tab.
@@ -195,4 +201,58 @@ test('hunkSpans reads quoted, non-ASCII and spaced paths; changedNames finds def
  const names=changedNames(['@@ -1 +1 @@ export function enclosingFn(x){','+const addedConst=1;','-  removedHelper(a){','+export {aliased as publicName};',' const contextOnly=1;','+if(x){'].join('\n'));
  for(const name of ['enclosingFn','addedConst','removedHelper','publicName'])assert(names.includes(name),name);
  assert(!names.includes('contextOnly')&&!names.includes('if'),names.join(','));
+});
+
+// #2179 one call: in every measured trial the Reviewer of a small change read the unchanged files of the list (an
+// imported module, the manifest, the other tests) and searched the changed names, each in a call that resent the request.
+test('a tiny repository is given whole: what the change names, the tests of a changed file, the manifest, then the rest, and the section says so',t=>{
+ const root=tempDir('asc-review-context-tiny-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
+ git(root,'init','-q');
+ write('package.json','{"type":"module","scripts":{"test":"node --test"}}\n');
+ write('src/cart.mjs','export const subtotal=items=>items.length;\n');
+ write('src/tax.mjs',"export const RATE=0.1;\nexport function taxOf(amount){\n return Math.round(amount*RATE);\n}\n");
+ write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('config/shop.json','utf8')).fee;\n");
+ write('config/shop.json','{"fee":1}\n');
+ write('test/tax.test.mjs',"import {taxOf} from '../src/tax.mjs';\n");
+ write('test/other.test.mjs',"import {subtotal} from '../src/cart.mjs';\n");
+ write('README.md','# sample\n');
+ git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
+ write('src/tax.mjs',"export const RATE=0.1;\nexport function taxOf(amount){\n return Math.floor(amount*RATE);\n}\n");
+ write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('config/shop.json','utf8')).fee+0;\n");
+ git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
+ const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
+ const {text,record}=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000}});
+ const kinds=Object.fromEntries(record.given.map(item=>[item.path,item.kind]));
+ assert.deepEqual(kinds,{'src/invoice.mjs':'changed','src/tax.mjs':'changed','test/tax.test.mjs':'mentions','src/cart.mjs':'imported','config/shop.json':'imported','package.json':'manifest','README.md':'rest','test/other.test.mjs':'rest','(name search)':'search','(tracked file list)':'list'},JSON.stringify(record.given));
+ assert.equal(record.wholeRepository,true);
+ assert(text.includes('#### src/cart.mjs (named by the changed file src/invoice.mjs; whole, 1 lines)')&&text.includes('#### package.json (manifest of the changed files; whole, 1 lines)')&&text.includes('#### README.md (not changed and not named by the change; whole, 1 lines)'),text);
+ assert(text.includes('Every one of them is given whole above: outside the ASC install, this section is the whole repository'),text);
+ // The name of the function whose body changed is searched although no changed line defines it.
+ assert(text.includes('\ntaxOf: src/invoice.mjs:2,4; src/tax.mjs:2; test/tax.test.mjs:1\n'),text);
+ // The rest is all or nothing: past its bound none of it is given, and the section does not claim the whole repository.
+ const bounded=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5}});
+ assert.equal(bounded.record.wholeRepository,false);assert(!bounded.record.given.some(item=>item.kind==='rest'),JSON.stringify(bounded.record.given));
+ assert(!bounded.text.includes('whole repository')&&bounded.text.includes('\nREADME.md\n'),'the files not given stay in the list');
+ assert(bounded.record.given.some(item=>item.path==='src/cart.mjs'&&item.kind==='imported'),'what the change names is given by the relation, not by the size of the repository');
+ // The related files have their own bound.
+ const few=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,related:1,rest:5}});
+ assert.equal(few.record.given.filter(item=>['imported','test','manifest'].includes(item.kind)).length,1);
+});
+
+test('a test file that imports a changed file is given as its test; a file the change does not name is not, in a repository that is not tiny',t=>{
+ const r=repo(t,{files:{'test/small.test.mjs':"import * as small from '../src/small.mjs';\n",'test/unrelated.test.mjs':"import '../src/other.mjs';\n",'package.json':'{"type":"module"}\n'}});
+ const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\n'});
+ const {text,record}=build(r,c);
+ assert(record.given.some(item=>item.path==='test/small.test.mjs'&&item.kind==='test'),JSON.stringify(record.given));
+ assert(text.includes('#### test/small.test.mjs (test that imports the changed file src/small.mjs; whole, 1 lines)'),text);
+ assert(record.given.some(item=>item.path==='package.json'&&item.kind==='manifest'));
+ assert(!record.given.some(item=>item.path==='test/unrelated.test.mjs'||item.path==='src/other.mjs'),JSON.stringify(record.given));
+ assert.equal(record.wholeRepository,false);
+});
+
+test('referencedFiles: relative specifiers and repository paths that are tracked files, nothing else',()=>{
+ const tracked=new Set(['src/a.mjs','src/b.mjs','src/lib/index.mjs','data/x.json','README.md']);
+ assert.deepEqual(referencedFiles("import './b.mjs';import x from './lib';const d=read('data/x.json');const u='https://example.invalid/README.md';import '../../outside.mjs';import './a.mjs';",'src/a.mjs',tracked).sort(),['data/x.json','src/b.mjs','src/lib/index.mjs']);
+ assert.deepEqual(referencedFiles('see "README.md" and `./b`','src/a.mjs',tracked).sort(),['README.md','src/b.mjs']);
 });
