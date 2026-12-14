@@ -1971,8 +1971,8 @@ test('the Reviewer is told not to list the ASC install only when the reviewed pa
  assert(note.includes('.agent-skill-chain/{')&&!note.includes('project/')&&!note.includes('light-path'),note);
  // Every file a fresh install with both Hosts writes, and its record, is in the install: the sentence is dropped.
  const repo=tempDir('asc-install-scope-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
- const git=(...args)=>assert.equal(spawnSync('git',['-C',repo,'-c','user.name=F','-c','user.email=f@example.invalid',...args]).status,0,args.join(' '));
- git('init','-q');git('commit','-q','--allow-empty','-m','base');git('worktree','add','-qb','task','work');
+ // The same isolation as git() above (no global or system config, no hooks): a user's commit.gpgsign does not break it.
+ git(repo,'init','-q');git(repo,'commit','-q','--allow-empty','-m','base');git(repo,'worktree','add','-qb','task','work');
  const installed=projectAssets(path.join(repo,'work'),{registerSkill:true,registerClaudeSkill:true}).changes.map(change=>change.path);
  assert(installed.length>300&&installed.includes(REVIEW_AGENT_PATH),installed.length);
  for(const name of [...installed,'.agent-skill-chain/distribution.json'])assert.equal(ascInstallNote(['src/a.mjs',name]),'',name);
