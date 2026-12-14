@@ -11,7 +11,7 @@
  * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -24,16 +24,15 @@ const HINT=new RegExp(`\\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless
 // the lexed words decide. A quote or a backslash ($'…' and $"…" included) can join the parts of a word (ter'r'aform,
 // np\x, "npx", ter$'raform', a line continuation, the same nested in sh -c "…"), so a text with one of them is always
 // lexed. A form of the text with the quotes removed would have to copy every rule of lex, and each review found a rule
-// it missed. (Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.)
-const QUOTED=/['"\\]/;
-const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+// it missed. (Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.) QUOTED and mayHold:
+// src/bash-writes.mjs (#2295: the delete and merge guards test their text the same way).
 const hinted=s=>mayHold(HINT,s);
 // npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
 const NPX=/\bnp[mx]\b/;// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
 // code nested in them, each lexing paid for by its characters from the bound b (past it: true, and the command is cut).
 // A word is read again only when it is shorter than the text (lex keeps $(…), ${…}, ((…)) and [[ … ]] as written, and
 // their code is read as subs), so this ends.
-function holds(re,s,b){
+export function holds(re,s,b){
  if(re.test(s))return true;
  if(!QUOTED.test(s))return false;
  if(!spendText(b,s.length))return true;
@@ -410,6 +409,17 @@ function optionWays(spec,v,next){
 // The bound of the readings of one command's wrappers (a reading is a state: a word index, the wrapper whose options are
 // read, and what was collected); past it the command is not read (cut: asked, or refused by merge-guard).
 const MAX_READINGS=64;
+// #2295: a list that grows at its end and is shared by the readings: a node holds its last value and the list before it
+// (an array, the same for the same node, is made only where the list is given out: listed).
+const EMPTY=Object.freeze({n:0});
+const cons=(list,v)=>({v,prev:list,n:list.n+1});
+const arrays=new WeakMap();
+function listed(list){
+ if(list===EMPTY)return [];
+ let a=arrays.get(list);
+ if(!a){a=new Array(list.n);for(let x=list;x!==EMPTY;x=x.prev)a[x.n-1]=x.v;arrays.set(list,a);}
+ return a;
+}
 /** The readings of the command words after assignments, wrappers and keywords: [{cw, dirs, npx}] (#2186 review M1: an
  * option of a wrapper that may take the next word or not gives both; the first reading takes the known values only).
  * cw: a suffix of words. dirs: the directories that env -C, sudo -D (and the like) run it in, in order ('$': not known;
@@ -421,16 +431,18 @@ const MAX_READINGS=64;
 export function commandReadings(words,collect=false){
  const out=[],calls=new Set(),runs=new Map(),seen=new Set(),ids=new Map();
  Object.assign(out,{calls:[],runs:[],cut:false});
- // A state is kept once (the lists in it are new arrays when they change, so they are named by an id, not joined).
+ // A state is kept once (the lists in it are new nodes when they change, so they are named by an id, not joined).
  const id=a=>{if(!ids.has(a))ids.set(a,ids.size);return ids.get(a);};
  const fresh=p=>{const key=`${p.k} ${p.w} ${p.npx} ${p.ran} ${id(p.env)} ${id(p.dirs)}`;if(seen.has(key))return false;seen.add(key);return true;};
- const stack=[{k:0,w:null,dirs:[],env:[],npx:false,ran:false}];
+ const stack=[{k:0,w:null,dirs:EMPTY,env:EMPTY,npx:false,ran:false}];
  let paths=0;
  const push=p=>{if(fresh(p))stack.push(p);};
  while(stack.length){
   if(++paths>MAX_READINGS){out.cut=true;break;}
   const p=stack.pop();
-  const assign=v=>{if(collect&&NPM_CALL_ENV.test(v))p.env=[...p.env,v.slice(v.indexOf('=')+1)];};
+  // #2295 (CodeRabbit, carried from #2186): an assignment or a directory adds a node that shares the list before it (a
+  // copy of the whole list each time took time quadratic in their number); it becomes an array only where it is given.
+  const assign=v=>{if(collect&&NPM_CALL_ENV.test(v))p.env=cons(p.env,v.slice(v.indexOf('=')+1));};
   for(let first=true;;first=false){
    // a state that another reading reached already gives the same readings
    if(p.w!==null&&!first&&!fresh(p))break;
@@ -442,9 +454,9 @@ export function commandReadings(words,collect=false){
     const w=v===undefined?undefined:v.includes('/')&&!KEYWORDS.has(base(v))?base(v):v;
     if(!WRAPPERS.has(w)){
      const cw=words.slice(p.k);
-     if(p.env.length&&(p.npx||cw.length&&base(cw[0])==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length))for(const x of p.env)calls.add(x);
+     if(p.env!==EMPTY&&(p.npx||cw.length&&base(cw[0])==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length))for(const x of listed(p.env))calls.add(x);
      const key=`${p.k} ${p.npx} ${id(p.dirs)}`;
-     if(!seen.has(key)){seen.add(key);out.push({cw,dirs:p.dirs,npx:p.npx});}
+     if(!seen.has(key)){seen.add(key);out.push({cw,dirs:listed(p.dirs),npx:p.npx});}
      break;
     }
     p.k++;
@@ -462,7 +474,7 @@ export function commandReadings(words,collect=false){
    if(o==='--'){p.k++;p.w=null;if(w==='timeout')p.k++;continue;}
    if(runner){const c=callAt(words,p.k,w==='npx');if(c)calls.add(c[0]);}
    const [one,...others]=o==='-'?[{take:0,dirs:[]}]:optionWays(spec,o,words[p.k+1]);
-   const moved=ds=>ds.length?[...p.dirs,...ds]:p.dirs;
+   const moved=ds=>ds.reduce(cons,p.dirs);
    for(const x of others)push({...p,k:p.k+1+x.take,dirs:moved(x.dirs)});
    p.k+=1+one.take;p.dirs=moved(one.dirs);
   }
@@ -653,7 +665,7 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 function resetWhy(dir,cwd){
  if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
  // re-check N1: the physical places (a symbolic link to another checkout is that checkout)
- const here=gitRoot(physical(cwd)),there=gitRoot(physical(dir));
+ const here=gitRoot(physicalThere(cwd)),there=gitRoot(physicalThere(dir));
  if(!there)return null;
  if(!here||here.root!==there.root)return `git reset --hard を別の作業場所（${there.root}）で行う`;
  if(there.main&&hasWorktrees(there.root))return `git reset --hard を、worktreeを持つ本体のcheckout（${there.root}）で行う`;
@@ -757,12 +769,36 @@ const CLOSERS=new Set(Object.values(OPENERS));
 const LIST_START=k=>k===undefined||k===';'||k==='\n'||k==='&'||k===';;';
 const PIPE=k=>k==='|'||k==='|&';
 // The physical path of d (of its deepest existing part; git and pwd -P see that one).
-function physical(d){
- for(let p=d,rest='';;){
+// #2295: seen (optional) gets gone, the path in the result of the shallowest part that is not there (nothing below it is
+// there; null: all of it is), and there, the physical path of the part above it.
+function physical(d,seen){
+ if(seen)seen.gone=seen.there=null;
+ try{return fs.realpathSync(d);}catch{/* not all there */}
+ // A normalised absolute path is looked up from the root down to its first part that is not there (realpath fails for
+ // every path below one it fails for), so a deep path is not walked up one part at a time (each step joined the rest
+ // again: time quadratic in its depth). Another path is walked up as before.
+ if(P.isAbsolute(d)&&P.resolve(d)===d){
+  let real='/';
+  for(let i=1;i<d.length;){
+   let j=d.indexOf('/',i);if(j<0)j=d.length;
+   try{real=fs.realpathSync(d.slice(0,j));}catch{
+    if(seen){seen.gone=P.join(real,d.slice(i,j));seen.there=real;}
+    return P.join(real,d.slice(i));
+   }
+   i=j+1;
+  }
+  return real;
+ }
+ for(let p=P.dirname(d),rest=P.basename(d);;){
   try{return P.join(fs.realpathSync(p),rest);}catch{/* not there */}
   if(p==='/')return d;
   rest=P.join(P.basename(p),rest);p=P.dirname(p);
  }
+}
+// #2295: physical(d) for gitRoot: the parts below seen.gone are not there and hold no .git, so the walk up starts above them.
+function physicalThere(d){
+ const seen={},p=physical(d,seen);
+ return seen.gone!==null&&(p===seen.gone||p.startsWith(seen.gone+'/'))?seen.there:p;
 }
 // The directory a literal cd or pushd at words[k] moves to from run (null: not known): one operand (options -L, -P,
 // --), not expanding, not a glob or braces, not ~, - or +N; relative only from a known directory (and not through CDPATH
@@ -824,10 +860,27 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
 // Re-check N1: the directory that a program's chdir(v) reaches from dir (env -C, sudo -D, git -C): a relative v is
 // taken from the physical directory (the program does not know the shell's logical path; .. after a symbolic link
 // goes up from its target).
-const chdirPath=(dir,v)=>P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v);
+// The directory reached from dir by each chdir of a run (env -C a -C b …, git -C a -C b …): to(dir, v) is
+// P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v). #2295 (CodeRabbit, carried from #2186): a directory below
+// a path that is not there (physical's gone) is its own physical path, so it is not looked up again, and a plain relative
+// step (no ., .. or empty part) from the last result below it is joined to it as it is: each step looked up and joined the
+// whole path again (time quadratic in the number of chdirs).
+const PLAIN_STEP=/^(?!\.\.?(?:\/|$))[^/]+(?:\/(?!\.\.?(?:\/|$))[^/]+)*$/;
+function chdirs(){
+ const seen={gone:null};let last=null,below=false;
+ const under=p=>seen.gone!==null&&(p===seen.gone||p.startsWith(seen.gone+'/'));
+ return (dir,v)=>{
+  if(P.isAbsolute(v))last=P.resolve(v);
+  else if(below&&dir===last&&PLAIN_STEP.test(v))return last=`${dir}/${v}`;
+  else{const from=dir??'/';last=P.resolve(under(from)?from:physical(from,seen),v);}
+  below=under(last);
+  return last;
+ };
+}
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
 function chdirTo(dir,dirs){
- for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:chdirPath(dir,v);
+ const to=chdirs();
+ for(const v of dirs)dir=/[$`]/.test(v)||v.startsWith('~')||dir===null&&!P.isAbsolute(v)?null:to(dir,v);
  return dir;
 }
 // #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
@@ -1027,9 +1080,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||words.includes('xargs')))
     return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
    if(n==='git'){
-    let d=at,k=1;
+    let d=at,k=1;const to=chdirs();
     for(;k<cw.length&&cw[k].startsWith('-');k++){
-     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:chdirPath(d,cw[k+1]??'.');k++;}
+     if(cw[k]==='-C'){d=tok(k+1)?.expand||d===null&&!P.isAbsolute(cw[k+1]??'')?null:to(d,cw[k+1]??'.');k++;}
      else if(cw[k]==='-c')k++;
      else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){d=null;if(!cw[k].includes('='))k++;}
     }
