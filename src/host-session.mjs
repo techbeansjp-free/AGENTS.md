@@ -16,6 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
+import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {previousReviews,recheckSection,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
@@ -1120,7 +1121,10 @@ export async function runHostSession(options){
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,reviewedPaths),undefined,reviewRules?'section':undefined))}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
- const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ // #2179: a first review of a Git target also carries what the implementer recorded before writing (the scenarios as
+ // test names, the ASC-Method names) and where to look (src/method-check.mjs; '' when there is nothing to read).
+ const methodNote=review&&!previous&&options.diffBase!==undefined?methodReviewSection(targetDirectory,options.diffBase):'';
+ const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

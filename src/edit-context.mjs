@@ -233,7 +233,7 @@ const ENTRY='entry',WORK='work',DOCS='docs',CREATED='created';
 const READ_ONLY_AGENTS=new Set(['Explore','Plan']);
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 // #2179: the sections a read of code gives, before the first change (the owner's decision: the check comes before the write).
-const READ_SECTIONS=['precheck','implementation'];
+const READ_SECTIONS=['precheck','method','implementation'];
 const TEXT_LABEL={commit:'commit message',pr:'PR本文',issue:'Issue・comment'};
 // Said once before the writing sections: the text of this very call is written already.
 // #2179 (v0.5.408 bench): a parent amended a reviewed commit, so probe post and the re-check refused it and the whole review
@@ -335,9 +335,9 @@ const CONDITIONAL=['impl-docker','impl-logs','impl-workspace'];
 const BY_BODY=['storage','money','decision'];
 // Review L1: what the header of a section chosen by the text says (its word, and what to do now that the edit is made).
 const BODY_HEADER={
- storage:{word:storedDataWord,names:'保存済みデータの移し替えの語',then:'移し替えの処理を書いた・変えたなら、続く変更の前に下の入力をテストにする'},
- money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、境界の値をテストにする'},
- decision:{word:decisionWord,names:'判定・照合・解析の記述',then:'判定・照合・解析を書いた・変えたなら、続く変更の前に下の入力の区分と性質をテストにする'},
+ storage:{word:storedDataWord,names:'保存済みデータの移し替えの語',then:'移し替えの処理を書いた・変えたなら、続く変更の前に「書く前に」のscenarioをtestにする'},
+ money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、「書く前に」のscenarioをtestにする'},
+ decision:{word:decisionWord,names:'判定・照合・解析の記述',then:'判定・照合・解析を書いた・変えたなら、続く変更の前に「書く前に」のscenarioをtestにする'},
 };
 function editBody(input){
  try{
@@ -403,7 +403,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  // #2179: what the edit writes, read only at an edit or a static write and while a section chosen by it is not given
  // (so also after every conditional paragraph was given).
  if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid))))facts={...facts,body:editBody(input)};
- // A read: the two sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
+ // A read: the sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
  // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
  const matched=target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);

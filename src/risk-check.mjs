@@ -6,6 +6,7 @@ import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -227,6 +228,9 @@ export function riskCheck(worktree,base){
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
+  // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
+  // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
+  if(!dirty)out.method=methodRecord(worktree,base)??undefined;
   if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
@@ -257,9 +261,10 @@ export function saveResult(result){
 
 /** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
 export function verdictLine(r,jsonFile){
+ const method=r.method?` ${methodLine(r.method)}`:'';
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
- if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
- return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}${method}`;
+ return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。${method}`;
 }
 
 // #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed

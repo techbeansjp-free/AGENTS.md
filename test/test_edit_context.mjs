@@ -28,7 +28,7 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert.equal(first.section,'writing');
  assert.deepEqual(first.sections,['writing','writing-facts','writing-review'],'a document: only the writing rules, no build or tests (#2076)');
  const code=editContext({session_id:'p',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts);
- assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
+ assert.deepEqual(code.sections,['precheck','method','implementation'],'code: the common check before the change, then the section of the path');
  const c=ctx(code.output),cc=c.additionalContext,impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
  // #2179: the general section without the worktree-verify paragraph (it comes with its command) and, in a project with no
@@ -45,7 +45,7 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  assert.match(fc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は`asc` Skillにある（このsessionで呼ぶか読んでいれば繰り返さない。Skillツールが無ければ\S*skills\/asc\/SKILL\.md）。\n/,'a document first: the line comes with the writing rules');
  assert(!fc.includes('implementation.md#'),'a document: no section of implementation.md');
  const later=editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts);
- assert.deepEqual(later.sections,['precheck','implementation'],'code after a document: the common and the general section');
+ assert.deepEqual(later.sections,['precheck','method','implementation'],'code after a document: the common and the general section');
  assert(!ctx(later.output).additionalContext.startsWith('変更を伴う作業のASCの手順'),'the line once per session');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/y.mjs'}},opts).output,'','then nothing');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
@@ -178,12 +178,12 @@ test('a marker that fails for another reason than EEXIST: that section is not pr
  t.after(()=>{fs.openSync=open;});
  fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
  const r=editContext(input,{stateDir,probe});
- assert.deepEqual(r.sections,['implementation'],'only the section whose marker was made');
+ assert.deepEqual(r.sections,['method','implementation'],'only the sections whose marker was made');
  assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
  let markers=0;
  fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
  assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir,probe}),{output:'',section:null},'every marker fails: no output');
- assert.equal(markers,3,'the sections were read (and the facts marker tried); only their markers failed');
+ assert.equal(markers,4,'the sections were read (and the facts marker tried); only their markers failed');
  fs.openSync=open;
  assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir,probe}).sections,['precheck'],'the unmarked section comes later');
 });
@@ -289,7 +289,7 @@ test('worktree-create marks the entry line only: the sections come with the firs
  assert.equal(run('w',create).output,'','no section with worktree-create');
  // The write, test and commit of one call: every section of its paths, without the entry line, each path once.
  const w=run('w',"cat >> src/math.mjs <<'E'\nx\nE\nsed -i '' s/a/b/ test/math.test.mjs\ncat >> test/math.test.mjs <<'E'\ny\nE\ngit add -A && git commit -qm 'feat: gcd'");
- assert.deepEqual(w.sections,['precheck','test','implementation','writing-brief']);
+ assert.deepEqual(w.sections,['precheck','method','test','implementation','writing-brief']);
  const wt=ctx(w.output).additionalContext;
  assert.match(wt,/^ASCの案内（Bashで書き込むpath src\/math\.mjs, test\/math\.test\.mjs に当てはまる節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line after worktree-create, each path once');
  // The list items of the brief follow each other without blank lines.
@@ -297,7 +297,7 @@ test('worktree-create marks the entry line only: the sections come with the firs
  // worktree-create and a write in one call (review M1 on this change): the sections of the written paths, the
  // authorization section by the written text included.
  const one=run('o',`${create} && cd .worktrees/*-7-gcd && cat >> test/math.test.mjs <<'E'\nif(user.canEdit())x()\nE`);
- assert.deepEqual(one.sections,['precheck','test','authz','implementation']);
+ assert.deepEqual(one.sections,['precheck','method','test','authz','implementation']);
  assert(!ctx(one.output).additionalContext.startsWith('変更を伴う作業のASCの手順'),'no entry line in the same call');
  // A document-only task (review M2): worktree-create gives nothing, the document gives only the writing rules.
  assert.equal(run('d',create).output,'');
@@ -337,7 +337,7 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.deepEqual(bash("cd /w/.worktrees/x-8-port && bash -c 'cd lib && cat a.mjs'").paths,['.worktrees/x-8-port/lib/a.mjs']);
  // The bench's first call: worktree-create with the read of the code to fix.
  const first=run('a',`${create}; cat src/port.mjs; ls . test*; cat package.json`);
- assert.deepEqual(first.sections,['precheck','implementation']);
+ assert.deepEqual(first.sections,['precheck','method','implementation']);
  const a=ctx(first.output).additionalContext;
  assert.match(a,/^ASCの案内（Bashで読んだコード src\/port\.mjs を変える前に読む節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line after worktree-create');
  assert(a.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
@@ -348,32 +348,32 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.equal(run('a','cat /w/src/other.mjs').output,'','once per session');
  // worktree-create alone, then the read in the worktree (from the repository or inside it).
  assert.equal(run('b',create).output,'');
- assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','method','implementation']);
  // worktree-create alone, then a read of the main checkout's code (review M-3).
  assert.equal(run('b2',create).output,'');
- assert.deepEqual(run('b2','cat src/port.mjs').sections,['precheck','implementation']);
- assert.deepEqual(editContext({session_id:'c',cwd:'/w/.worktrees/20261210_000000-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','implementation'],'cwd in a worktree');
+ assert.deepEqual(run('b2','cat src/port.mjs').sections,['precheck','method','implementation']);
+ assert.deepEqual(editContext({session_id:'c',cwd:'/w/.worktrees/20261210_000000-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','method','implementation'],'cwd in a worktree');
  // A start of code (or without --path) before it; a start of documents only does not count (review M-2: a document-only
  // task does not pay for the code sections when it reads code), nor does the entry line of a document's first write.
  run('d','node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md');
  assert.equal(run('d','cat src/a.mjs').output,'','after a start of documents only');
  // A start of code gives them itself (its result comes before the first write); the read after it adds nothing.
- assert.deepEqual(run('d','node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(run('d','node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs').sections,['precheck','method','implementation']);
  assert.equal(run('d','cat src/a.mjs').output,'','given once');
  // After a compaction (forgetGiven) the sections come again with the next read: the mark of the work stays (review M-2).
  forgetGiven('d',{stateDir:opts.stateDir});
- assert.deepEqual(run('d','cat src/a.mjs').sections,['precheck','implementation'],'the mark of a start of code stays after the compaction');
+ assert.deepEqual(run('d','cat src/a.mjs').sections,['precheck','method','implementation'],'the mark of a start of code stays after the compaction');
  run('d2',create);forgetGiven('d2',{stateDir:opts.stateDir});
- assert.deepEqual(run('d2','cat src/a.mjs').sections,['precheck','implementation'],'so does the mark of worktree-create');
+ assert.deepEqual(run('d2','cat src/a.mjs').sections,['precheck','method','implementation'],'so does the mark of worktree-create');
  // Review M-1: a start of documents only before it: a read of code in the worktree (or after worktree-create) gives
  // nothing; a later start of code does.
  run('w1',create);run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path v05/USAGE.md');
  assert.equal(run('w1','cd /w/.worktrees/x-8-port && cat src/edit-context.mjs').output,'','a document-only task in a worktree');
  assert.equal(editContext({session_id:'w1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/a.mjs'}},opts).output,'','cwd in the worktree');
- assert.deepEqual(run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path src/a.mjs').sections,['precheck','implementation'],'a start of code after it');
+ assert.deepEqual(run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path src/a.mjs').sections,['precheck','method','implementation'],'a start of code after it');
  // A read-only subagent (agent_type Explore, Plan) in a worktree gets nothing; another subagent does.
  for(const agent_type of ['Explore','Plan'])assert.equal(editContext({session_id:'x',agent_id:'ro-'+agent_type,agent_type,cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output,'',agent_type);
- assert.deepEqual(editContext({session_id:'x',agent_id:'impl',agent_type:'general-purpose',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','implementation']);
+ assert.deepEqual(editContext({session_id:'x',agent_id:'impl',agent_type:'general-purpose',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','method','implementation']);
  editContext({session_id:'d3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/x.md'}},opts);
  assert.equal(run('d3','cat src/a.mjs').output,'','after the first write of a document');
  // A directory, no path or a variable cd: not read code here (the write gives them, as before).
@@ -389,16 +389,16 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.match(ctx(run('t3','cat src/a.mjs && git commit -m fix').output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
  run('t4',create);
  const t4=run('t4','cat src/a.mjs && git commit -m fix');
- assert.deepEqual(t4.sections,['precheck','implementation','writing-brief'],'inside ASC work: both');
+ assert.deepEqual(t4.sections,['precheck','method','implementation','writing-brief'],'inside ASC work: both');
  assert.match(ctx(t4.output).additionalContext,/^ASCの案内（Bashで読んだコード src\/a\.mjs を変える前に読む節と、commit messageを書く操作に当てはまる節/,'the header names both');
  run('t5',create);run('t5','cat src/a.mjs');
  const t5=run('t5','cat src/b.mjs && git commit -m fix');
  assert.deepEqual(t5.sections,['writing-brief'],'the read sections given: the text alone');
  assert.match(ctx(t5.output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
- assert.deepEqual(editContext({session_id:'e',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).sections,['precheck','implementation'],'the write still gives them when no read did');
+ assert.deepEqual(editContext({session_id:'e',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).sections,['precheck','method','implementation'],'the write still gives them when no read did');
  // A subagent in a worktree gets them itself; its marker is not the main thread's (and no entry line).
  const sub=editContext({session_id:'f',agent_id:'agent-1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts);
- assert.deepEqual(sub.sections,['precheck','implementation']);
+ assert.deepEqual(sub.sections,['precheck','method','implementation']);
  assert(!ctx(sub.output).additionalContext.startsWith('変更を伴う作業のASCの手順'));
  assert.equal(editContext({session_id:'f',agent_id:'agent-1',cwd:'/w',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output,'','a subagent outside a worktree: not ASC work');
  assert.equal(editContext({session_id:'g',agent_id:'agent-2',cwd:'/w',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output,'','a subagent outside ASC work');
@@ -406,7 +406,7 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.match(ctx(editContext({session_id:'h',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output).additionalContext,/^変更を伴う作業のASCの手順/);
  // After a compaction (forgetGiven) the next read in the worktree gives them again.
  forgetGiven('b',{stateDir:opts.stateDir});
- assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat src/port.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat src/port.mjs').sections,['precheck','method','implementation']);
 });
 
 test('a subagent (agent_id) gets each section once itself; the ASC entry line comes once per main session, not from start or in a subagent',t=>{
@@ -428,19 +428,19 @@ test('a subagent (agent_id) gets each section once itself; the ASC entry line co
  const docStart=editContext({session_id:'d',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}},opts);
  assert.deepEqual(docStart.sections,['writing','writing-facts','writing-review']);
  const after=editContext({session_id:'d',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/src/a.ts'}},opts);
- assert.deepEqual(after.sections,['precheck','implementation']);
+ assert.deepEqual(after.sections,['precheck','method','implementation']);
  assert.match(ctx(after.output).additionalContext,/^ASCの案内/,'no entry line after start');
 });
 
 test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{
  const g=startGuidance(['web/A.tsx'],{env:{}});
- assert.deepEqual(g.sections,['変更前の確認','業務操作を単位にした実装と完了','実装と検証の実行']);
+ assert.deepEqual(g.sections,['変更前の確認','書く前に','業務操作を単位にした実装と完了','実装と検証の実行']);
  assert(g.path.endsWith(path.join('skills','asc','references','implementation.md'))&&fs.existsSync(g.path));
  const text=fs.readFileSync(g.path,'utf8');
  assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
- assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
+ assert.deepEqual(startGuidance([]).sections,['変更前の確認','書く前に','実装と検証の実行']);
  assert.equal(startGuidance(['docs/db/tables.md']).sections,undefined,'documents only: no section of implementation.md (#2076)');
- assert.deepEqual(startGuidance(['docs/db/tables.md','src/a.mjs']).sections,['変更前の確認','実装と検証の実行'],'mixed: code decides');
+ assert.deepEqual(startGuidance(['docs/db/tables.md','src/a.mjs']).sections,['変更前の確認','書く前に','実装と検証の実行'],'mixed: code decides');
  // Both shapes of start's output: an ordinary directory, and a dedicated worktree (the main use). The repository
  // checkout itself is not used: in CI it is not a dedicated worktree, which start refuses.
  const base=tempDir('asc-start-guidance-');
@@ -487,7 +487,7 @@ test('every section is in the packaged reference whole and within the limit, so 
 test('the sections of paths: tests before boundaries, stored-data shapes, and documents give none of these (#2076)',()=>{
  // The writing sections (#2076) are tested on their own below.
  const ids=paths=>sectionsFor(paths).filter(s=>!s.writing).map(s=>s.id);
- const P=['precheck'],I=['implementation'],D=[];
+ const P=['precheck','method'],I=['implementation'],D=[];
  const code=[...P,...I],test_=[...P,'test',...I],ui=[...P,'boundary',...I],stored=[...P,'storage','boundary',...I];
  // [paths, sections, why]
  const cases=[
@@ -553,7 +553,7 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
 test('all matching sections are given once each: later writes add only the new ones, and nothing for repeated kinds',t=>{
  const opts=state(t);
  const write=file=>editContext({session_id:'k',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
- assert.deepEqual(write('src/a.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck','method','implementation']);
  const ui=write('web/A.tsx');
  assert.deepEqual(ui.sections,['boundary']);
  assert(!ctx(ui.output).additionalContext.includes('変更の前に1回'),'the common section only once');
@@ -571,7 +571,7 @@ test('documents first: the common and the general section come with the first ch
  assert.deepEqual(doc.sections,['writing','writing-facts','writing-review'],'a document: only the writing rules');
  assert(!ctx(doc.output).additionalContext.includes('implementation.md#'),'no section of implementation.md for a document');
  assert.equal(write('docs/b.png').output,'','a non-text document: nothing');
- assert.deepEqual(write('src/a.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck','method','implementation']);
  assert.equal(write('src/b.mjs').output,'');
 });
 
@@ -656,7 +656,7 @@ test('a start of documents with no new section still marks the entry line given 
  assert.deepEqual(run('Bash',{command:'gh pr create -t t -b b'}).sections,WRITING_IDS);
  assert.equal(run('Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}).output,'','the writing rules are given already');
  const code=run('Edit',{file_path:'/w/src/a.mjs'});
- assert.deepEqual(code.sections,['precheck','implementation']);
+ assert.deepEqual(code.sections,['precheck','method','implementation']);
  assert.match(ctx(code.output).additionalContext,/^ASCの案内/,'start named the Skill: no entry line');
 });
 
@@ -665,7 +665,7 @@ test('a write of a document next to a write whose path is not static counts as m
  assert.deepEqual(bash('printf x > docs/a.md'),{trigger:'write',paths:['docs/a.md'],unknown:false});
  const opts=state(t);
  const run=command=>editContext({session_id:'u',cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
- assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','implementation',...WRITING_IDS]);
+ assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','method','implementation',...WRITING_IDS]);
  assert.deepEqual(editContext({session_id:'u2',cwd:'/w',tool_name:'Bash',tool_input:{command:'printf x > docs/a.md'}},opts).sections,WRITING_IDS,'documents only: the writing rules only');
 });
 
@@ -675,11 +675,11 @@ test('a write of a document next to a write whose path is not static counts as m
 test('after compaction or /clear the once-per-session sections are given again; other sessions and subagents keep their markers',t=>{
  const opts=state(t),write={cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
  const give=(sid,agent)=>editContext({...write,session_id:sid,...(agent?{agent_id:agent}:{})},opts).sections??[];
- assert.deepEqual(give('s'),['precheck','implementation']);assert.deepEqual(give('s'),[]);
- assert.deepEqual(give('other'),['precheck','implementation']);assert.deepEqual(give('s','sub'),['precheck','implementation']);
+ assert.deepEqual(give('s'),['precheck','method','implementation']);assert.deepEqual(give('s'),[]);
+ assert.deepEqual(give('other'),['precheck','method','implementation']);assert.deepEqual(give('s','sub'),['precheck','method','implementation']);
  fs.writeFileSync(path.join(opts.stateDir,'unrelated.txt'),'x');
  assert(forgetGiven('s',opts)>=2);
- assert.deepEqual(give('s'),['precheck','implementation'],'given again after compaction');
+ assert.deepEqual(give('s'),['precheck','method','implementation'],'given again after compaction');
  assert.deepEqual(give('other'),[],'another session keeps its markers');assert.deepEqual(give('s','sub'),[],'a subagent keeps its markers');
  assert(fs.existsSync(path.join(opts.stateDir,'unrelated.txt')));
  assert.equal(forgetGiven('',opts),0);assert.equal(forgetGiven(undefined,opts),0);assert.equal(forgetGiven('s',{stateDir:path.join(opts.dir,'none')}),0);
@@ -730,44 +730,44 @@ test('テストを足すとき read whole is not given again; a read cut inside 
 // given again; everything else (a cut read, a subagent, a compaction, an unusable transcript) gives it as before.
 test('a section read whole in this session is not given again; a cut read, a subagent, a compaction or an unusable transcript gives it',t=>{
  const opts=state(t),impl=fs.readFileSync(path.join(root,IMPLEMENTATION),'utf8');
- const precheck=sectionText(impl,'変更前の確認'),general=sectionText(impl,'実装と検証の実行');
+ const precheck=sectionText(impl,'変更前の確認'),method=sectionText(impl,'書く前に'),general=sectionText(impl,'実装と検証の実行');
  const transcript=(name,records)=>{const file=path.join(opts.dir,name);fs.writeFileSync(file,records.map(r=>JSON.stringify(r)).join('\n')+'\n');return file;};
  const result=content=>({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'t',content}]}});
  const write=(sid,file,extra={})=>editContext({session_id:sid,transcript_path:file,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},...extra},opts);
- // A full read by cat (the bench's form): both sections were in a tool result, so neither is given; their markers are made.
- const full=transcript('full.jsonl',[{type:'user',message:{role:'user',content:'add gcd'}},result(`## 変更前の確認\n\n${precheck}\n\n## 実装と検証の実行\n\n${general}\n`)]);
+ // A full read by cat (the bench's form): the sections were in a tool result, so none is given; their markers are made.
+ const full=transcript('full.jsonl',[{type:'user',message:{role:'user',content:'add gcd'}},result(`## 変更前の確認\n\n${precheck}\n\n## 書く前に\n\n${method}\n\n## 実装と検証の実行\n\n${general}\n`)]);
  const r1=write('d1',full);
- assert.equal(r1.output,'');assert.deepEqual(r1.read,['precheck','implementation']);
+ assert.equal(r1.output,'');assert.deepEqual(r1.read,['precheck','method','implementation']);
  assert.equal(write('d1',full).output,'','marked given: not checked again');
  // A Read result (line numbers) of one section, as an array of text blocks: only the other one is given, without the entry line.
  const numbered=precheck.split('\n').map((l,i)=>`${String(i+3).padStart(6)}\t${l}`).join('\n');
  const r2=write('d2',transcript('read.jsonl',[result([{type:'text',text:numbered}])]));
- assert.deepEqual(r2.sections,['implementation']);assert.deepEqual(r2.read,['precheck']);
+ assert.deepEqual(r2.sections,['method','implementation']);assert.deepEqual(r2.read,['precheck']);
  assert(!ctx(r2.output).additionalContext.includes(precheck));assert(ctx(r2.output).additionalContext.includes(guidanceOf(SECTIONS.find(s=>s.id==='implementation')).text));
  // A cut read (head -80 ended inside the section), a subagent's call, a sidechain record and text only in the assistant's input give it.
  // (cut inside a paragraph the hook gives: a cut in the worktree-verify paragraph, which it leaves out, is a full read of what it gives)
  const cut=transcript('cut.jsonl',[result(general.slice(0,general.indexOf('大きなツール出力')+20))]);
- assert.deepEqual(write('d3',cut).sections,['precheck','implementation'],'a cut read is not a read');
- assert.deepEqual(write('d4',full,{agent_id:'sub'}).sections,['precheck','implementation'],'a subagent has its own Context');
- assert.deepEqual(write('d5',transcript('side.jsonl',[{...result(precheck),isSidechain:true},{type:'assistant',message:{role:'assistant',content:[{type:'tool_use',name:'Bash',input:{command:general}}]}}])).sections,['precheck','implementation']);
+ assert.deepEqual(write('d3',cut).sections,['precheck','method','implementation'],'a cut read is not a read');
+ assert.deepEqual(write('d4',full,{agent_id:'sub'}).sections,['precheck','method','implementation'],'a subagent has its own Context');
+ assert.deepEqual(write('d5',transcript('side.jsonl',[{...result(precheck),isSidechain:true},{type:'assistant',message:{role:'assistant',content:[{type:'tool_use',name:'Bash',input:{command:general}}]}}])).sections,['precheck','method','implementation']);
  // A compaction (in the transcript, or forgetGiven at SessionStart compact/clear) stops the check for the session.
- assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','implementation']);
+ assert.deepEqual(write('d6',transcript('compact.jsonl',[result(`${precheck}\n${general}`),{type:'system',subtype:'compact_boundary'}])).sections,['precheck','method','implementation']);
  forgetGiven('d7',opts);
- assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'after forgetGiven');
- assert.equal(forgetGiven('d7',opts),4,'the entry line, the two sections and the project facts; the no-dedupe marker is kept and not counted');
+ assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'after forgetGiven');
+ assert.equal(forgetGiven('d7',opts),5,'the entry line, the three sections and the project facts; the no-dedupe marker is kept and not counted');
  assert(fs.existsSync(path.join(opts.stateDir,createHash('sha256').update('d7').digest('hex').slice(0,32)+'.nodedupe')));
- assert.deepEqual(write('d7',full).sections,['precheck','implementation'],'still after a second forgetGiven');
+ assert.deepEqual(write('d7',full).sections,['precheck','method','implementation'],'still after a second forgetGiven');
  // No transcript, a relative or missing one, a directory, an oversized one, or unparsable lines: given as before.
  for(const [sid,file] of [['e1',undefined],['e2','full.jsonl'],['e3',path.join(opts.dir,'none.jsonl')],['e4',opts.dir]])
-  assert.deepEqual(write(sid,file).sections,['precheck','implementation'],String(file));
+  assert.deepEqual(write(sid,file).sections,['precheck','method','implementation'],String(file));
  const big=path.join(opts.dir,'big.jsonl');fs.copyFileSync(full,big);fs.truncateSync(big,(4<<20)+1);
- assert.deepEqual(write('e5',big).sections,['precheck','implementation'],'over the limit: not read');
+ assert.deepEqual(write('e5',big).sections,['precheck','method','implementation'],'over the limit: not read');
  const broken=transcript('broken.jsonl',[]);fs.appendFileSync(broken,'{"type":"user",\n'+JSON.stringify(result(precheck))+'\n');
- assert.deepEqual(write('e6',broken).sections,['implementation'],'an unparsable line is skipped, not trusted');
+ assert.deepEqual(write('e6',broken).sections,['method','implementation'],'an unparsable line is skipped, not trusted');
  assert.equal(alreadyRead({session_id:'e7',transcript_path:full},opts)(''),false,'an empty text is never read');
  // Only the last 20 user records count: an old read may have been cleared from the Context.
  const old=transcript('old.jsonl',[result(`${precheck}\n${general}`),...Array.from({length:20},(_,i)=>result(`r${i}`))]);
- assert.deepEqual(write('e8',old).sections,['precheck','implementation'],'an old read is not trusted');
+ assert.deepEqual(write('e8',old).sections,['precheck','method','implementation'],'an old read is not trusted');
  assert.equal(alreadyRead({session_id:'e9',transcript_path:transcript('recent.jsonl',[result(`${precheck}\n${general}`),...Array.from({length:19},(_,i)=>result(`r${i}`))])},opts)(precheck),true,'a recent one is');
  assert.equal(alreadyRead(null,opts)(precheck),false);
 });
@@ -802,7 +802,7 @@ test('a write after a cd to a glob directory that is (or holds) cwd gives the se
  const opts=state(t),command="cd /r/.worktrees/*-7-gcd && cat >> src/math.mjs <<'E'\nexport const x=1;\nE\ncat > test/math.test.mjs <<'E'\nE";
  const inWorktree=hookTargets({tool_name:'Bash',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_input:{command}});
  assert.deepEqual(inWorktree,{trigger:'write',paths:['src/math.mjs','test/math.test.mjs'],unknown:false},'cwd already the worktree: read relative to the globbed directory');
- assert.deepEqual(editContext({session_id:'g',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_name:'Bash',tool_input:{command}},opts).sections,['precheck','test','implementation']);
+ assert.deepEqual(editContext({session_id:'g',cwd:'/r/.worktrees/20261209_1-7-gcd',tool_name:'Bash',tool_input:{command}},opts).sections,['precheck','method','test','implementation']);
  assert.deepEqual(hookTargets({tool_name:'Bash',cwd:'/r',tool_input:{command}}).paths,['.worktrees/*-7-gcd/src/math.mjs','.worktrees/*-7-gcd/test/math.test.mjs'],'inside cwd: as before');
  assert.equal(globbedPath('/w','/tmp/*-x','a.mjs'),null,'a glob directory outside cwd: nothing, as before');
  assert.equal(globbedPath('/w','/*/x','src/a.mjs'),null,'a glob from the root');
@@ -834,24 +834,24 @@ test('(C5) the Docker, logs and snapshot paragraphs: whole where they apply, abs
  const has=(r,p)=>text(r).includes(p);
  // Absent: none of the three, and no section id of them.
  const none=run('c5-none',{docker:false,workspace:false});
- assert.deepEqual(none.sections,['precheck','implementation']);
+ assert.deepEqual(none.sections,['precheck','method','implementation']);
  for(const p of [DOCKER,LOGS,SNAP])assert(!has(none,p));
  // Present: the whole paragraph, as written in the file.
  const docker=run('c5-docker',{docker:true,workspace:false});
- assert.deepEqual(docker.sections,['precheck','implementation','impl-docker']);assert(has(docker,DOCKER));assert(!has(docker,LOGS)&&!has(docker,SNAP));
+ assert.deepEqual(docker.sections,['precheck','method','implementation','impl-docker']);assert(has(docker,DOCKER));assert(!has(docker,LOGS)&&!has(docker,SNAP));
  const ws=run('c5-ws',{docker:false,workspace:true});
- assert.deepEqual(ws.sections,['precheck','implementation','impl-workspace']);assert(has(ws,SNAP));assert(!has(ws,DOCKER)&&!has(ws,LOGS));
+ assert.deepEqual(ws.sections,['precheck','method','implementation','impl-workspace']);assert(has(ws,SNAP));assert(!has(ws,DOCKER)&&!has(ws,LOGS));
  const logs=run('c5-logs',{docker:false,workspace:false},{content:'import {logger} from "./logger";logger.info("x")'});
- assert.deepEqual(logs.sections,['precheck','implementation','impl-logs']);assert(has(logs,LOGS));
+ assert.deepEqual(logs.sections,['precheck','method','implementation','impl-logs']);assert(has(logs,LOGS));
  for(const w of ['recordMetric(1)','sendAlert()','ログを出す','const metrics=1','console.log(x)','log.info(1)','slog.Info(1)'])assert(has(run('c5-w-'+w,{docker:false,workspace:false},{content:w}),LOGS),w);
  // The edit's own mention of Docker gives Docker's paragraph even in a project with no Docker file.
  assert(has(run('c5-dw',{docker:false,workspace:false},{file_path:'/w/scripts/docker-up.mjs'}),DOCKER));
  // Unreadable project (null): fail open, the project paragraphs are given; the logs paragraph still follows the text.
  const open=run('c5-null',{docker:null,workspace:null});
- assert.deepEqual(open.sections,['precheck','implementation','impl-docker','impl-workspace']);assert(has(open,DOCKER)&&has(open,SNAP)&&!has(open,LOGS));
+ assert.deepEqual(open.sections,['precheck','method','implementation','impl-docker','impl-workspace']);assert(has(open,DOCKER)&&has(open,SNAP)&&!has(open,LOGS));
  // A probe that throws is an unreadable project too; an unreadable edit text gives the logs paragraph.
  const boom=editContext({session_id:'c5-boom',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},{stateDir,probe:()=>{throw new Error('x');}});
- assert.deepEqual(boom.sections,['precheck','implementation','impl-docker','impl-logs','impl-workspace']);
+ assert.deepEqual(boom.sections,['precheck','method','implementation','impl-docker','impl-logs','impl-workspace']);
  // Each is its own section: a later edit that names logs still gets the logs paragraph after the general section was given.
  const again=editContext({session_id:'c5-none',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/src/b.mjs',new_string:'logger.warn(1)'}},{stateDir,probe:()=>({docker:false,workspace:false})});
  assert.deepEqual(again.sections,['impl-logs']);assert(has(again,LOGS));
@@ -864,7 +864,7 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  const base=tempDir('asc-c5-probe-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const make=(name,files)=>{const d=path.join(base,name);fs.mkdirSync(d,{recursive:true});for(const [f,c] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(d,f)),{recursive:true});fs.writeFileSync(path.join(d,f),c);}return d;};
  const sections=(cwd,sid)=>editContext({session_id:sid,cwd,tool_name:'Write',tool_input:{file_path:path.join(cwd,'src/a.mjs'),content:'x'}},{stateDir:path.join(base,'state-'+sid)}).sections;
- assert.deepEqual(sections(make('plain',{'package.json':'{"name":"a"}','src/a.mjs':'','Makefile':'test:\n\tnode --test\n'}),'p1'),['precheck','implementation']);
+ assert.deepEqual(sections(make('plain',{'package.json':'{"name":"a"}','src/a.mjs':'','Makefile':'test:\n\tnode --test\n'}),'p1'),['precheck','method','implementation']);
  // Docker run by an npm script or make has no file of its own (review of #2179).
  assert(sections(make('d5',{'package.json':'{"scripts":{"up":"docker run x"}}'}),'p11').includes('impl-docker'),'package.json script');
  assert(sections(make('d6',{'Makefile':'up:\n\tdocker compose up\n'}),'p12').includes('impl-docker'),'Makefile');
@@ -877,7 +877,7 @@ test('(C5) the project probe reads Docker and workspace files of the real direct
  assert(sections(make('w1',{'pnpm-workspace.yaml':''}),'p6').includes('impl-workspace'));
  assert(sections(make('w2',{'package.json':'{"workspaces":["a"]}'}),'p7').includes('impl-workspace'));
  assert(sections(make('w3',{'package.json':'{ broken'}),'p8').includes('impl-workspace'),'package.json that cannot be read: fail open');
- assert.deepEqual(sections(path.join(base,'missing'),'p9'),['precheck','implementation','impl-docker','impl-workspace'],'a directory that cannot be read: fail open');
+ assert.deepEqual(sections(path.join(base,'missing'),'p9'),['precheck','method','implementation','impl-docker','impl-workspace'],'a directory that cannot be read: fail open');
  assert(sections('relative/dir','p10').includes('impl-docker'),'a cwd that is not absolute: fail open');
 });
 
@@ -894,7 +894,7 @@ test('(C5) the project facts are probed once per session and subagent, then read
  assert(calls>=3);
  // null facts are cached as null (the paragraph keeps being given where it is not yet).
  const unreadable=editContext({session_id:'f2',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs',content:'x'}},{stateDir,probe:()=>({docker:null,workspace:null})});
- assert.deepEqual(unreadable.sections,['precheck','implementation','impl-docker','impl-workspace']);
+ assert.deepEqual(unreadable.sections,['precheck','method','implementation','impl-docker','impl-workspace']);
  // The text of a commit does not probe.
  const before=calls;editContext({session_id:'f3',cwd:'/w',tool_name:'Bash',tool_input:{command:'git commit -m x'}},{stateDir,probe});assert.equal(calls,before);
 });
@@ -918,7 +918,7 @@ test('(C5) unknown is not none: unexplored directories, oversized package.json o
  // A cached none is replaced by an edit that writes a relevant file.
  const {stateDir,probe}=state(t);
  const w=(sid,file,content='x')=>editContext({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`,content}},{stateDir,probe});
- assert.deepEqual(w('i1','src/a.mjs').sections,['precheck','implementation']);
+ assert.deepEqual(w('i1','src/a.mjs').sections,['precheck','method','implementation']);
  assert(w('i1','pnpm-workspace.yaml','packages: []').sections.includes('impl-workspace'),'the edit that writes it');
  assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir,fs.readdirSync(stateDir).find(f=>f.endsWith('.facts'))),'utf8')).workspace,true,'the cache now says found');
  assert(w('i2','src/a.mjs').sections&&true);

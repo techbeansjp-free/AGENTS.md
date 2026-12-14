@@ -57,7 +57,7 @@ test('an edit whose own text names authorization gives the rules once per sessio
  const opts=state(t);
  // canEdit only in old_string (the line being replaced) of a plain path (src/doc.mjs, the #2116 case).
  const first=editContext(edit('s','src/doc.mjs',{old_string:'export function canEdit(user,doc){',new_string:'export function check(user,doc){'}),opts);
- assert.deepEqual(first.sections,['precheck','authz','implementation']);
+ assert.deepEqual(first.sections,['precheck','method','authz','implementation']);
  const c=ctx(first.output);
  assert.equal(c.permissionDecision,undefined);
  assert(c.additionalContext.includes(`ASCの案内（skills/asc/references/implementation.md#認可を変えるとき。書き込む内容に認可の語（\`canEdit\`）があるので示す節。この案内はその編集の後に届く。`));
@@ -119,7 +119,7 @@ test('fail-open: an error in reading the text gives the other sections and no ru
  const bad={get old_string(){throw new Error('boom');}};
  const r=editContext({session_id:'x',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/src/doc.mjs',edits:[bad]}},opts);
  // An edit text that cannot be read also gives the logs paragraph (C5 fail-open).
- assert.deepEqual(r.sections,['precheck','implementation','impl-logs']);
+ assert.deepEqual(r.sections,['precheck','method','implementation','impl-logs']);
  for(const tool_name of ['Edit','Write','MultiEdit']){
   const out=preToolUse({session_id:`p-${tool_name}`,cwd:'/w',tool_name,tool_input:{file_path:'/w/src/doc.mjs',old_string:'a',new_string:'canEdit(u,d)',content:'canEdit(u,d)',edits:[{old_string:'a',new_string:'canEdit(u,d)'}]}},opts);
   const h=ctx(out);
