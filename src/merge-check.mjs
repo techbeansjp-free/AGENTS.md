@@ -1,7 +1,8 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {verifyEvidenceChain} from './review-evidence.mjs';
+import {verifyEvidenceChain,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
+import {baseMergeVerdict} from './base-merge.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -196,29 +197,16 @@ function compare(gh,repo,from,to){
 
 /**
  * A clean merge of the base into the PR: the merge brings onto its base parent exactly the PR side's own changes
- * (same paths, status and blobs), and no path was changed on both sides since their merge base. A merge that
- * resolved or edited anything is not accepted here and needs review.
+ * (same content and mode), and no path was changed on both sides since their merge base unless both made the same
+ * change. A merge that resolved or edited anything is not accepted here and needs review. The judgement is
+ * baseMergeVerdict (base-merge.mjs), the one host-session uses when it launches the check of such a merge (#2306).
  */
 function cleanMerge(gh,repo,merge,prParent,baseParent){
  const prSide=compare(gh,repo,baseParent,prParent).files,baseSide=compare(gh,repo,prParent,baseParent).files;
  const applied=compare(gh,repo,baseParent,merge);
  if(applied.merge_base_commit?.sha!==baseParent)return `${baseParent} is not an ancestor of ${merge}`;
- const paths=f=>[f.filename,f.previous_filename].filter(Boolean);
- const changedOnBase=new Set(baseSide.flatMap(paths));
- const both=prSide.flatMap(paths).filter(p=>changedOnBase.has(p));
- if(both.length)return `both sides changed ${[...new Set(both)].slice(0,5).join(', ')}`;
- const key=f=>`${f.filename}\0${f.previous_filename??''}\0${f.status}\0${f.sha}`;
- const want=new Set(prSide.map(key)),got=new Set(applied.files.map(key));
- const extra=[...got].filter(k=>!want.has(k)),missing=[...want].filter(k=>!got.has(k));
- if(extra.length||missing.length)return `the merge differs from the PR side's changes at ${[...extra,...missing].map(k=>k.split('\0')[0]).slice(0,5).join(', ')}`;
- // compare lists no file mode: the merge must keep the PR side's mode of every path it brings.
- const brought=applied.files.filter(f=>f.status!=='removed').map(f=>f.filename);
- if(brought.length){
-  const mine=treeModes(gh,repo,merge),theirs=treeModes(gh,repo,prParent);
-  const changed=brought.filter(p=>mine.get(p)!==theirs.get(p));
-  if(changed.length)return `the merge changed the file mode of ${changed.slice(0,5).join(', ')}`;
- }
- return null;
+ const commits={merge,pr:prParent,base:baseParent};
+ return baseMergeVerdict({prSide,baseSide,applied:applied.files,modes:role=>treeModes(gh,repo,commits[role])}).reason;
 }
 
 function treeModes(gh,repo,sha){
@@ -241,10 +229,28 @@ function checkReviewed(gh,repo,head,reviewed,base){
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
   if(!['identical','ahead'].includes(onBase.status))return item('reviewedHead','fail',`the merged parent ${parents[1]} of ${sha} is not on ${base} (${onBase.status})`,{chain});
   const unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);
-  if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
+  if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain,unclean:true});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
+}
+
+/**
+ * #2306: why the commits from the previous review's HEAD to the HEAD of a check of base merge resolutions are not only
+ * merges of the base (first parent the PR side, second parent on the base), or not the merges its evidence records; else null.
+ */
+function baseMergesOnly(gh,repo,group,before,base){
+ const merges=[];let sha=group.targetHead;
+ for(let depth=0;sha!==before;depth++){
+  if(depth>=20)return `the previous review's HEAD ${before} is not reached within 20 merges from ${group.targetHead}`;
+  const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
+  if(parents.length!==2)return `${sha} after the previous review's HEAD ${before} is not a merge of ${base} (${parents.length} parent(s)); a check of base merge resolutions covers base merges only, so that commit is unreviewed`;
+  const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
+  if(!['identical','ahead'].includes(onBase.status))return `${sha} merges ${parents[1]}, which is not on ${base} (${onBase.status}); a check of base merge resolutions covers base merges only`;
+  merges.push(sha);sha=parents[0];
+ }
+ if(JSON.stringify(group.merges)!==JSON.stringify(merges))return `the evidence records other merges than the ones between ${before} and ${group.targetHead}; run the check again with host-session --previous-review`;
+ return null;
 }
 
 /**
@@ -265,6 +271,12 @@ function checkEvidence(gh,repo,head,base,entries){
   if(!index)continue;
   const before=chain.groups[index-1].targetHead,compared=gh(['api',`repos/${repo}/compare/${before}...${group.targetHead}`]);
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
+  // #2306: a check of base merge resolutions saw only the resolved paths, so every commit between the two HEADs must be
+  // a merge of the base (host-session checks this in Git when it runs; here it is read from GitHub).
+  if(group.kind===MERGE_RESOLUTION_KIND){
+   const why=baseMergesOnly(gh,repo,group,before,base);
+   if(why)return {evidence:item('reviewEvidence','fail',`${group.file}: ${why}`),reviewed:null};
+  }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
  return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
@@ -594,7 +606,9 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    const lastReview=evidence?.chain?.at?.(-1);
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
     :'; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD';
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+after}:r;}));
+   // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
+   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review that command is refused and says why`;
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));
    else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
   }
   let rules=null;
