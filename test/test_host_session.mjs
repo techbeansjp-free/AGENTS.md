@@ -1956,7 +1956,7 @@ test('claude: a plain Medium first review still needs the re-check in the eviden
 //     review-evidence.json, docs/, policy/, schemas/), the user's own Skills (.claude/skills/api-conventions/), and any
 //     file of the install the request, a rule or the change names; a diff that changes only these keeps the sentence.
 import {ascInstallNote,REMEDIATION_POINTER,addedRemediationNote} from '../src/host-session.mjs';
-import {projectAssets} from '../src/project-assets.mjs';
+import {projectAssets,ascInstallScope} from '../src/project-assets.mjs';
 const ASC_NOT_SEARCHED=['.agent-skill-chain/managed-runtime/src/host-session.mjs','.agent-skill-chain/skills/asc/SKILL.md','.agent-skill-chain/templates/specs/00_利用案内.md','.agent-skill-chain/v05/USAGE.md','.agent-skill-chain/bin/asc.mjs','.agent-skill-chain/runtime.json','.agent-skill-chain/00_利用案内.md','.agent-skill-chain/distribution.json','.agents/skills/asc/SKILL.md','.claude/skills/asc/SKILL.md','.claude/skills/work-coordination/SKILL.md','.claude/agents/asc-independent-reviewer.md','app/.agent-skill-chain/skills/asc/SKILL.md','app\\.claude\\skills\\asc\\SKILL.md'];
 const ASC_READABLE=['.agent-skill-chain/project/rules.md','.agent-skill-chain/project-policy.json','.agent-skill-chain/light-path.json','.agent-skill-chain/review-evidence.json','.agent-skill-chain/docs/a.md','.agent-skill-chain/policy/a.json','.agent-skill-chain/schemas/a.json','.claude/skills/api-conventions/SKILL.md','.agents/skills/api-conventions/SKILL.md','.claude/skills/ascx/SKILL.md','app/.agent-skill-chain/light-path.json','app\\.claude\\skills\\x\\SKILL.md','docs/agent-skill-chain/x.md','my.claude/skills/asc/SKILL.md'];
 test('the Reviewer is told not to list the ASC install only when the reviewed paths are known and none is in it or in the hook settings',async t=>{
@@ -1975,6 +1975,10 @@ test('the Reviewer is told not to list the ASC install only when the reviewed pa
  const installed=projectAssets(path.join(repo,'work'),{registerSkill:true,registerClaudeSkill:true}).changes.map(change=>change.path);
  assert(installed.length>300&&installed.includes(REVIEW_AGENT_PATH),installed.length);
  for(const name of [...installed,'.agent-skill-chain/distribution.json'])assert.equal(ascInstallNote(['src/a.mjs',name]),'',name);
+ // A project runs the installed copy (.agent-skill-chain/managed-runtime): it builds the same scope, so the same sentence.
+ projectAssets(path.join(repo,'work'),{apply:true,registerSkill:true,registerClaudeSkill:true});
+ assert.deepEqual(ascInstallScope(path.join(repo,'work','.agent-skill-chain','managed-runtime')),ascInstallScope());
+ assert.equal(ascInstallNote(['src/a.mjs'],path.join(repo,'work','.agent-skill-chain','managed-runtime')),note);
  // The partition: a diff that changes ASC, its Skill entries, the review subagent or the hooks (also in a subdirectory
  // target) gets nothing; one that changes only what the project owns there, or a look-alike name, keeps the sentence.
  for(const touched of [...ASC_NOT_SEARCHED,'.claude/settings.json','.claude/settings.local.json'])assert.equal(ascInstallNote(['src/a.mjs',touched]),'',touched);
