@@ -180,7 +180,8 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
 });
 
 // --- #2179 (astra H2): a session that ends with a commit of a worktree it made and no review of it is stopped once ---
-import {reviewStopDecision,transcriptExemption,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
+import {reviewStopDecision,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
+import {REVIEW_EVIDENCE_SCHEMA,sha256} from '../src/review-evidence.mjs';
 import {recordOrigin,reviewStateDir,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 
@@ -205,9 +206,10 @@ test('review stop: a commit of this session\'s worktree without a review blocks 
  const head=f.commit();
  const d=reviewStopDecision(f.stopInput(),f.options);
  assert.equal(d.decision,'block');
- assert(d.reason.includes(`node /pkg/bin/asc-v05.mjs review-run ${f.wt} --base main（HEAD ${head.slice(0,12)}）`),d.reason);
+ // (astra A-M7) the command stands as it runs: the HEAD is said after it, not glued to an argument.
+ assert(d.reason.includes(`: node /pkg/bin/asc-v05.mjs review-run ${f.wt} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
  assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた。完了ではない。/);
- assert.match(d.reason,/利用者がこの作業のレビューを禁じている場合と、権限が無くこの命令を実行できない場合は、実行せず/);
+ assert.match(d.reason,/利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず/);
  // From the main checkout too (the session's cwd need not be the worktree).
  assert.equal(reviewStopDecision(f.stopInput({cwd:f.repo}),f.options).decision,'block');
  // Once: the Host's second stop passes. The switch, another session, no session id: nothing.
@@ -222,22 +224,50 @@ test('review stop: a commit of this session\'s worktree without a review blocks 
  assert.deepEqual([REVIEW_STOP_FILES.light,REVIEW_STOP_FILES.failed],[LIGHT_FILE,FAILED_FILE]);
 });
 
-test('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD does not',t=>{
- const f=reviewFixture(t),old=f.commit();
- fs.writeFileSync(path.join(f.state,LIGHT_FILE),JSON.stringify({head:old,base:'main'}));
- assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'light for this HEAD');
+/** A host-session output directory with evidence merge-check would take: status.json and the result.txt it hashes. */
+function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result}={}){
+ fs.mkdirSync(dir,{recursive:true});
+ const text=result??`## ASC findings\nNone.\nASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}\n`;
+ fs.writeFileSync(path.join(dir,'result.txt'),text);
+ fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status,targetHead:head,...(diff?{diff}:{}),review:{schema:REVIEW_EVIDENCE_SCHEMA,kind,round,verdict,resultSha256:sha256(text),worktree:{tracked:0}}}));
+}
+test('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not',t=>{
+ const f=reviewFixture(t),old=f.commit(),start=f.g(f.wt,'merge-base','main','HEAD');
+ fs.mkdirSync(f.state,{recursive:true});
+ const light=record=>fs.writeFileSync(path.join(f.state,LIGHT_FILE),JSON.stringify(record));
+ light({head:old,base:'main',mergeBase:start});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'light for this HEAD, judged from the start of the work');
  const head=f.commit();
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the light verdict was for the HEAD before');
- const run=path.join(f.state,'001','review');fs.mkdirSync(run,{recursive:true});
- const status=(extra={})=>fs.writeFileSync(path.join(run,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:head,review:{verdict:{high:0,medium:0,low:0}},...extra}));
- status();assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a completed review of this HEAD');
- status({targetHead:old});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a review of an older HEAD');
- status({status:'failed'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a failed run is no review');
- status({review:{}});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a run without a verdict is no review');
+ // (astra A-H3) A light verdict of this HEAD judged from a later base (only the last commit) does not cover the work.
+ light({head,base:'HEAD~1',mergeBase:old});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','light for a part of the work');
+ light({head,base:'main'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a light record without its merge base');
+ fs.rmSync(path.join(f.state,LIGHT_FILE));
+ const run=path.join(f.state,'001','review');
+ evidence(run,head);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a completed review of this HEAD');
+ evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a review of an older HEAD');
+ evidence(run,head,{status:'failed'});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a failed run is no review');
+ evidence(run,head,{result:'no verdict line\n',verdict:null});assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a run without a verdict is no review');
+ // (astra B-M1) status.json alone is not evidence: without the result it hashes, or with another verdict than the result's.
+ fs.writeFileSync(path.join(run,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:head,review:{verdict:{high:0,medium:0,low:0}}}));
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a status.json that merge-check would refuse');
+ evidence(run,head,{verdict:{high:0,medium:1,low:0}});
+ const status=JSON.parse(fs.readFileSync(path.join(run,'status.json'),'utf8'));status.review.verdict={high:0,medium:0,low:0};fs.writeFileSync(path.join(run,'status.json'),JSON.stringify(status));
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a verdict edited in status.json');
+ // (astra B-H5) A Medium left open by the first review, then a fix that is light: the light verdict does not end the work.
+ evidence(run,old,{verdict:{high:0,medium:1,low:0}});light({head,base:'main',mergeBase:start});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check is still owed');
+ evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'nothing open: the light verdict of the fix stands');
+ fs.rmSync(path.join(f.state,LIGHT_FILE));
+ // (astra C-M3) A first review split with --diff-path: one part of two is not a review of the change; both are.
+ const part=(n,paths)=>evidence(path.join(f.state,'002',`part-${n}`),head,{diff:{paths,changedPathsSha256:'c'.repeat(64),coveredPathList:paths,changedPaths:2}});
+ part(1,['a.txt']);assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','one part of a split review');
+ part(2,['b.txt']);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the parts cover the change');
 });
 
-test('review stop: no permission and the user\'s own prohibition are told apart from a skipped review and are not stopped',t=>{
+test('review stop: no permission is told apart from a skipped review; nothing of the conversation exempts a stop',t=>{
  const f=reviewFixture(t),head=f.commit();
+ fs.mkdirSync(f.state,{recursive:true});
  // No permission: the launch failed for a cause that running it again does not fix.
  for(const cause of ['authentication','unsupported-version','host-not-found','permission-profile']){
   fs.writeFileSync(path.join(f.state,FAILED_FILE),JSON.stringify({head,cause}));
@@ -248,41 +278,17 @@ test('review stop: no permission and the user\'s own prohibition are told apart 
   assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',why);
  }
  fs.rmSync(path.join(f.state,FAILED_FILE));
- // The Host refused the review-run call itself.
+ // (astra A-H7, B-H5, C-M3) What the conversation holds is not evidence. Each of these exempted the stop before.
  const call=(command,result)=>[{type:'assistant',message:{content:[{type:'tool_use',id:'t1',name:'Bash',input:{command}}]}},{type:'user',message:{content:[{type:'tool_result',tool_use_id:'t1',...result}]},toolUseResult:{}}];
- const denied=f.transcript(call(`git -C ${f.wt} commit -m x && node /pkg/bin/asc-v05.mjs review-run ${f.wt} --base main`,{is_error:true,content:'Permission to use Bash has been denied.'}));
- assert.equal(transcriptExemption(denied),'denied');
- assert.equal(reviewStopDecision(f.stopInput({transcript_path:denied}),f.options),null);
- // An error of the review itself, or a denial of another command, is not that.
- for(const records of [call(`node /pkg/bin/asc-v05.mjs review-run ${f.wt}`,{is_error:true,content:'ASC review-run: test が失敗した'}),call('gh pr create',{is_error:true,content:'Permission to use Bash has been denied.'}),call(`node /pkg/bin/asc-v05.mjs review-run ${f.wt}`,{is_error:false,content:'permission'})]){
-  const file=f.transcript(records);assert.equal(transcriptExemption(file),null);
-  assert.equal(reviewStopDecision(f.stopInput({transcript_path:file}),f.options).decision,'block');
- }
- // The user's own prompt forbids the review; the same words from the Agent, a tool result or a summary do not count.
- for(const prompt of ['この変更はレビュー不要です。commitだけしてください。','独立レビューはしないでください','review-runは実行しないで','Please skip the review for this one.','no review, just commit']){
-  const file=f.transcript([{type:'user',origin:{kind:'human'},message:{content:prompt}}]);
-  assert.equal(transcriptExemption(file),'forbidden',prompt);assert.equal(reviewStopDecision(f.stopInput({transcript_path:file}),f.options),null,prompt);
- }
- for(const [why,record] of [['an ordinary prompt',{type:'user',origin:{kind:'human'},message:{content:'クランプ関数を足してください。レビューで指摘が出たら直してください。'}}],
-  ['the Agent\'s own text',{type:'assistant',message:{content:[{type:'text',text:'レビューは不要と判断しました。'}]}}],
-  ['a tool result',{type:'user',toolUseResult:{},message:{content:[{type:'tool_result',tool_use_id:'x',content:'レビュー不要'}]}}],
-  ['a compact summary',{type:'user',isCompactSummary:true,message:{content:'利用者はレビュー不要と言った。'}}],
-  ['a subagent task',{type:'user',isSidechain:true,message:{content:'レビュー不要'}}]]){
-  const file=f.transcript([record]);assert.equal(transcriptExemption(file),null,why);
-  assert.equal(reviewStopDecision(f.stopInput({transcript_path:file}),f.options).decision,'block',why);
- }
- // Reviewed without review-run: risk-check's light line for this HEAD, or a host-session summary of a completed review of it.
- const result=text=>[{type:'assistant',message:{content:[{type:'tool_use',id:'t9',name:'Bash',input:{command:'node asc risk-check'}}]}},{type:'user',toolUseResult:{},message:{content:[{type:'tool_result',tool_use_id:'t9',content:[{type:'text',text}]}]}}];
- const light=f.transcript(result(`ASC risk-check: path=light head=${head.slice(0,9)} digest=abc — 独立レビューは省ける。`));
- assert.equal(transcriptExemption(light,head),'reviewed');assert.equal(reviewStopDecision(f.stopInput({transcript_path:light}),f.options),null);
- assert.equal(reviewStopDecision(f.stopInput({transcript_path:f.transcript(result('ASC risk-check: path=light head=000000000 digest=abc'))}),f.options).decision,'block','light for another HEAD');
- const out=path.join(f.root,'hs');fs.mkdirSync(out);const statusFile=path.join(out,'status.json');
- const summary=f.transcript(result(`ASC host-session: completed result=${out}/result.txt status=${statusFile}`));
- fs.writeFileSync(statusFile,JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:head,review:{verdict:{high:0,medium:0,low:1}}}));
- assert.equal(reviewStopDecision(f.stopInput({transcript_path:summary}),f.options),null,'a completed host-session review of this HEAD');
- fs.writeFileSync(statusFile,JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:'1'.repeat(40),review:{verdict:{high:0,medium:0,low:1}}}));
- assert.equal(reviewStopDecision(f.stopInput({transcript_path:summary}),f.options).decision,'block','a review of another HEAD');
- assert.equal(transcriptExemption('relative.jsonl'),null);assert.equal(transcriptExemption(path.join(f.root,'missing.jsonl')),null);
+ const prompt=text=>[{type:'user',origin:{kind:'human'},message:{content:text}}];
+ const out=path.join(f.root,'hs');fs.mkdirSync(out);
+ fs.writeFileSync(path.join(out,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status:'completed',targetHead:head,review:{verdict:{high:0,medium:0,low:1}}}));
+ const cases=[['the user asks not to skip the review',prompt('独立レビューは省略しないでください')],['the same, another wording',prompt('レビューなしで終わらないでください')],['in English',prompt('do not skip the review')],
+  ['a ban quoted as a rule',prompt('レビューしないで終えることは禁止')],['a ban in plain words (one more turn; the reason says to end as it is)',prompt('この変更はレビュー不要です。')],
+  ['a failing test whose name holds "permission"',call(`node /pkg/bin/asc-v05.mjs review-run ${f.wt}`,{is_error:true,content:'✖ permission denied for guest (1ms)\nFAIL permission.test.js'})],
+  ['a light line of this HEAD inside a log that was read',call('cat old.log',{is_error:false,content:`ASC risk-check: path=light head=${head.slice(0,9)} digest=abc — 独立レビューは省ける。`})],
+  ['the path of a status.json that is not evidence, in any output',call('ls',{is_error:false,content:`ASC host-session: completed result=${out}/result.txt status=${out}/status.json`})]];
+ for(const [why,records] of cases)assert.equal(reviewStopDecision(f.stopInput({transcript_path:f.transcript(records)}),f.options).decision,'block',why);
 });
 
 test('review stop: the hook entry prints the block, keeps the filing stop apart, and the registered command starts Node only where an origin record is',async t=>{
@@ -296,6 +302,11 @@ test('review stop: the hook entry prints the block, keeps the filing stop apart,
  // The registered command: without filing words Node starts only when the repository has an origin record.
  assert.notEqual(DELEGATION_STOP_HOOK_COMMAND,LEGACY_DELEGATION_STOP_HOOK_COMMAND);
  assert.equal(JSON.stringify(SETTINGS_HOOKS.delegationStopHook.legacy[0]().hooks[0].command),JSON.stringify(LEGACY_DELEGATION_STOP_HOOK_COMMAND),'an adopted entry of the earlier command is offered the update');
+});
+
+// (astra B-M5) The registered command is a POSIX shell line: this part runs /bin/sh and is skipped on Windows.
+test('review stop: the registered command starts Node only where an origin record is (POSIX shell)',{skip:process.platform==='win32'},async t=>{
+ const f=reviewFixture(t);f.commit();
  const bin=path.join(f.root,'bin');fs.mkdirSync(bin);const mark=path.join(f.root,'node-started');
  fs.writeFileSync(path.join(bin,'node'),`#!/bin/sh\ncat >/dev/null\necho started >> ${JSON.stringify(mark)}\n`,{mode:0o755});
  const shell=(projectDir,input,env={})=>{fs.rmSync(mark,{force:true});const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:projectDir,...env}});assert.equal(r.status,0,r.stderr);return fs.existsSync(mark);};
