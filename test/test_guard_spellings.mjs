@@ -96,6 +96,12 @@ const TABLE=[
  ['merge',`env ${'--frob '.repeat(200)}echo 'a'`,'pass'],
  ['merge',`env ${'--frob '.repeat(200)}g'h' pr merge 1 --match-head-commit ${H}`,'deny'],
  ['merge',`env ${'--frob '.repeat(200)}echo x; gh pr merge 1 --match-head-commit ${H}`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<EOF\ng'h' pr merge 1 --match-head-commit ${H}\nEOF`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<< "g'h' pr merge 1 --match-head-commit ${H}"`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<'E'\necho 'gh is here'\nE`,'pass'],
+ // ordinary commands with quotes: lexed now, still nothing to refuse
+ ...[`awk '{print $1}' f`,`jq -r '.items[] | .name' f.json`,`python3 -c 'print(1)'`,`[[ -n "$x" ]] && echo "ok"`,`case "$x" in a) echo 'a';; esac`,
+  `f() { echo "in f"; }; f`,`git log --format='%H %s' -n 3`,`sed -n '1,5p' f`].flatMap(c=>[['delete',c,'pass'],['merge',c,'pass']]),
 ];
 test('#2295: the table of spellings and data words (delete and merge guards)',()=>{
  for(const [guard,c,want] of TABLE)assert.equal(GUARDS[guard](c),want,`${guard}: ${JSON.stringify(c)}`);

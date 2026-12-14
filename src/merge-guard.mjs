@@ -121,10 +121,11 @@ export function mergeCalls(command,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return [];
  const merges=[];
  let live=false;
- // #2295: a command whose readings are cut is refused where it may merge: the text holds both words as written (as before
- // #2295, anywhere in the Bash command), or its own words do once lexed (a word read by holds; b: its bound, past it true).
- const written=GH_MERGE(command),b={left:1};
- const mayMerge=words=>written||words.some(v=>holds(GH,v,b))&&words.some(v=>holds(MERGE,v,b));
+ // #2295: a command whose readings are cut is refused where the Bash command may merge: its text holds both words as
+ // written (as before #2295), or holds finds both in its lexed words, here-documents and the code nested in them (b: the
+ // bound of that lexing, a few times the command; past it holds is true). Decided once, at the first cut.
+ let cutMerges;
+ const mayMerge=()=>{if(cutMerges===undefined){const b={left:1,text:4*command.length+1e5};cutMerges=GH_MERGE(command)||holds(GH,command,b)&&holds(MERGE,command,b);}return cutMerges;};
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
@@ -132,7 +133,7 @@ export function mergeCalls(command,depth=0){
    // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
    // the next word or not); too many readings are refused as code not read.
    const rds=commandReadings(words[0]==='do'?words.slice(1):words);
-   if(rds.cut&&mayMerge(words))merges.push({cut:true});
+   if(rds.cut&&mayMerge())merges.push({cut:true});
    // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
    const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
    for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
