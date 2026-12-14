@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskCheck as defaultRiskCheck,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,riskGate,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
@@ -478,6 +478,13 @@ const commitEnv=()=>({...gitEnv(),...Object.fromEntries(Object.entries(process.e
  * the fix did not reach the tree (a failed edit command), and the call stops rather than show the old result.
  * Returns {stop, lines} or {lines, pre: {x, tree, gate} | null}.
  */
+/** Whether the change from merge-base(base, HEAD) to `tree` is docs only, by risk-check's own classifier (riskGate). */
+function docsOnlyAt(worktree,base,tree){
+ const mb=git(worktree,['merge-base',base,'HEAD']);if(!mb)return false;
+ const names=git(worktree,['diff','--no-ext-diff','-M','--name-only',mb,tree]);if(names===null)return false;
+ const files=names.split('\n').filter(Boolean).map(p=>({path:p,status:'modified',additions:0,deletions:0}));
+ return riskGate(files,localConfig(worktree,base)).stats.docsOnly;
+}
 export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const status=git(worktree,['status','--porcelain']);
@@ -497,6 +504,8 @@ export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
   plan=atTree?{declared:atTree,gate:true}:atBase?{declared:atBase}:(stored??o.testCommand)!==undefined&&(stored??o.testCommand)!==null?{command:stored??o.testCommand}:null;
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree);if(evidence)return stop(`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`);}
+ }else if(docsOnlyAt(worktree,base,tree)){
+  // A docs-only change: risk-check runs no test for it (light), so none is required or run before its commit either.
  }else{
   const atBase=declaredAt(base);
   if(atBase)plan={declared:atBase};
@@ -523,7 +532,7 @@ export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
  lines.push(`ASC review-run: commit ${String(head).slice(0,12)}（このworktreeの変更 ${files.length} file: ${files.slice(0,8).join(', ')}${files.length>8?` ほか${files.length-8}件`:''}）。`);
  // A commit hook that changed the content: the test above did not run on HEAD, so the review's own verification runs at HEAD.
  if(x&&committed!==tree){lines.push('ASC review-run: commitの内容がtestした内容と違う（commitのhook等）。HEADで検証をやり直す。');return {lines,pre:null};}
- return {lines,pre:x?{x,tree,gate:Boolean(plan.gate),head}:null};
+ return {lines,pre:x?{x,tree,gate:Boolean(plan.gate),head,command:plan.declared??null}:null};
 }
 
 /** The Issue a start prompt points at when it says little else (the reference and fewer than REFERENCE_ONLY other
@@ -779,7 +788,7 @@ export async function runReviewRun(args,deps={}){
   if(c.stop)return stopped();
   pre=c.pre;
  }
- const r=riskCheck(worktree,base);
+ const r=riskCheck(worktree,base,pre?.command?{tested:{tree:pre.tree,command:pre.command,logFile:pre.x.logFile}}:undefined);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
  if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
  if(r.uncommitted){

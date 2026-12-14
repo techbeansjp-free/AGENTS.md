@@ -1028,6 +1028,26 @@ test('--commit: a failing test commits nothing and names the failure; a test tha
  assert.equal(g.launches().length,0);
 });
 
+// The test before the commit is the one the committed path runs: none for a docs-only change (risk-check runs no test
+// for it), and a light change's declared test runs once (risk-check reuses the run on the same tree).
+test('--commit: a docs-only change needs and runs no test; a light change runs its declared test once',async t=>{
+ for(const testCommand of [false,true]){
+  const f=setup(t,{testCommand});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+  const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','-q','--hard','main');
+  fs.writeFileSync(path.join(f.repo,'README.md'),'# r\n\nmore\n');
+  // Called directly: the run helper would add --test-command.
+  const docs=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit','docs: readme'],f.deps);
+  assert.equal(docs.exitCode,0,docs.stdout);assert.notEqual(git(f.repo,'rev-parse','HEAD'),head);
+  assert.equal(git(f.repo,'log','-1','--format=%s'),'docs: readme');assert.match(docs.stdout,/^ASC risk-check: path=light/m);
+  assert.equal(f.testRuns(),0,`docs only, declared test ${testCommand}: no test run`);assert.equal(f.launches().length,0);
+ }
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ const light=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--commit','fix: add'],g.deps);
+ assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/^ASC risk-check: path=light/m);
+ assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again in risk-check');
+});
+
 test('--commit: without a test to run it stops before the commit; with nothing to commit it goes on, unless the last review left a Medium open',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');

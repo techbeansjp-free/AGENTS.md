@@ -208,7 +208,9 @@ function pendingFiles(worktree,unread){
 }
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
-export function riskCheck(worktree,base){
+/** `tested` (#2179, review-run --commit): {tree, command, logFile} of a declared test that already passed on the tree now
+ * committed at HEAD; the same testCommand is then not run a second time, and its log is the testLog. */
+export function riskCheck(worktree,base,{tested}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
@@ -231,7 +233,9 @@ export function riskCheck(worktree,base){
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
-  if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
+  const reused=!dirty&&tested&&JSON.stringify(tested.command)===JSON.stringify(cfg?.testCommand)&&git(worktree,['rev-parse','HEAD^{tree}']).out?.trim()===tested.tree;
+  if(reused&&!out.reasons.length&&!out.stats.docsOnly){out.testLog=tested.logFile;out.testReused=true;}
+  else if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
    const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
