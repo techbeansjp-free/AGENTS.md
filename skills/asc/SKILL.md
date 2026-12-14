@@ -9,7 +9,7 @@ Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を�
 
 変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・Issue番号なし・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
 
-新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。読むコードが決まっていれば作成と同じ呼出しで読む（`worktree-create … && cd <repo-root>/.worktrees/*-<Issue>-<slug> && <読取り>`）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、`context`の規約参照を読む（`guidance`は出力の指示どおり。hookが届けるHostでは先に読まない）。
+新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。読むコードが決まっていれば作成と同じ呼出しで読む（`worktree-create … && cd <repo-root>/.worktrees/*-<Issue>-<slug> && <読取り>`）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、`context`の規約参照を読む（`guidance`は出力の指示どおり）。
 
 ## 進め方の原則
 
@@ -29,7 +29,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 複数Issue、並列worktree、Context交代・compaction後・中断再開、PR後の修復、進捗報告・判断質問では[調整と引継ぎ](references/coordination.md)を読む。進行役は元要求・契約・範囲・依存から割り当て、詳細の調査は担当へ任せる。
 
-実装・検証の前は[変更前の確認](references/implementation.md#変更前の確認)と[実装と検証の実行](references/implementation.md#実装と検証の実行)を、テストを足す・変える前と機能を消す前は[テストを足すとき](references/implementation.md#テストを足すとき)を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。Claude Codeでは前の3節（機能を消す前を除く）をhookがBashでコードを読んだ時か変更の時に届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
+実装・検証の前は[変更前の確認](references/implementation.md#変更前の確認)と同じfileの「実装と検証の実行」を、テストを足す・変える前と機能を消す前は「テストを足すとき」を、秘密の値に触れる前は[名前で扱う](references/implementation.md#秘密の値の扱い)の節を読む。Claude Codeでは前の3節（機能を消す前を除く）をhookがBashでコードを読んだ時か変更の時に届けるので先に読まず、「ASCの案内」が届かなければ（hookの無いHostを含む）その場で読む。commit message・PR本文は、書く前に[人に読ませる文章を書く](../work-coordination/SKILL.md#人に読ませる文章を書く)から3節の規則を読む（同じsessionで読んだ規則とhookが届けた規則は読み直さない）。ASC配布版の更新依頼では、[配布版の更新の手順](references/asc-update.md)に従い、通常作業へ更新を追加しない。
 
 ## 独立レビューと提出
 
