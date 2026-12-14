@@ -902,7 +902,14 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
   `bash -P -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -o physical -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`zsh -w -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,
   `zsh -o chaselinks -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`env SHELLOPTS=physical bash -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`bash -O cdable_vars -c 'cd ${S}; ${R}'`,
   // a copy of a stream that the command closes fails, so the cd does not run
-  `cd ${O}; ( cd ${S} >&2; ${R} ) 2>&-`,`cd ${O}; ( cd ${S} 2>&1; ${R} ) >&-`,
+  `cd ${O}; ( cd ${S} >&2; ${R} ) 2>&-`,`cd ${O}; ( cd ${S} 2>&1; ${R} ) >&-`,`cd ${O}; ( cd ${S} >&2; ${R} ) 2>& -`,
+  // the same settings written another way: quoted or escaped, after an assignment, in trap code (DEBUG runs before each
+  // command), in eval code; a shell option after a + option; a startup variable named with quotes
+  `\\set -P; cd ${L}; cd ..; cd wt/src; ${R}`,`'set' -P; cd ${L}; cd ..; cd wt/src; ${R}`,`x=1 set -P; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `trap 'x=1 set -P' DEBUG; cd ${L}; cd ..; cd wt/src; ${R}`,`trap '\\set -P' DEBUG; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `trap 'command -p set -P' DEBUG; cd ${L}; cd ..; cd wt/src; ${R}`,`eval 'x=1 set -P'; cd ${L}; cd ..; cd wt/src; ${R}`,
+  `bash +e -P -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`zsh +e -w -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`env "BASH_ENV"=${env} bash -c '${R}'`,
+  `env BASH_EN''V=${env} bash -c '${R}'`,
  ];
  for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
  const pass=[
@@ -913,9 +920,15 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
   `sh -c 'set -P'; cd ${S}; ${R}`,`( set -P; cd ${L}; cd .. ); cd ${S}; ${R}`,`npm config set x y; cd ${S}; ${R}`,
   `bash -e -c 'cd ${S}; ${R}'`,`bash -euo pipefail -c '${R}'`,`sh -c 'cd ${L}; cd ..; cd wt/src; ${R}'`,`cd $HOME/x 2>/dev/null; cd ${S}; ${R}`,
   // exec and set as words of another command (npm exec, npm config set) in a function are not settings
-  `f() { npm exec x; npm config set a b; }; f; ${R}`,`f() { set -euo pipefail; make; }; f; ${R}`,
+  `f() { npm exec x; npm config set a b; }; f; ${R}`,`f() { set -euo pipefail; make; }; f; ${R}`,`trap 'rm -f t' EXIT; cd ${S}; ${R}`,
+  `export PATH=$HOME/bin:$PATH; cd ${S}; bash -c '${R}'`,
  ];
  for(const c of pass)assert.equal(decide(c,wt),null,c);
+ // the texts tested for these words are read in time linear in their length (a run of line breaks or blanks)
+ for(const c of [`f() { :; }${'\n'.repeat(200000)}${R}`,`trap '${'\n'.repeat(200000)}x' EXIT; ${R}`,`f() { :; }${'\n \t'.repeat(100000)}${R}`,
+  `${'export '.repeat(50000)}${R}`,`${'2>& '.repeat(50000)}${R}`]){
+  const t=Date.now();decide(c,wt);assert.ok(Date.now()-t<2000,`${c.length} characters`);
+ }
  // the same result: a line break or a comment after an operator is the operator's (ask and pass)
  for(const [a,b] of [[`cd ${O}; false && cd ${S}; ${R}`,`cd ${O}; false &&\n cd ${S}; ${R}`],[`cd ${O}; ls | cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`],
   [`cd ${S} && ${R}`,`cd ${S} &&\n ${R}`],[`cd ${S}; ${R}`,`cd ${S} >/dev/null; ${R}`],[`cd ${O}; cd ${S} && make & ${R}`,`cd ${O}; cd ${S} && make &\n${R}`]])

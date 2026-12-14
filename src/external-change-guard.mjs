@@ -690,14 +690,21 @@ const MOVERS=new Set(['cd','chdir','pushd','popd','source','eval']);
 // with only redirections may close the stream a later redirection copies). Only set with the options in SET_SAFE is known
 // not to; every other one leaves the directory not known from there on (code in a trap, an eval or a function too).
 const SETTINGS=new Set(['set','setopt','unsetopt','shopt','emulate','enable','disable','ulimit','exec']);
-// In a text (a trap, eval code, a function's body): one of them as a command name with something after it (after an
-// operator, a quote or a reserved word or wrapper that runs it in the shell; npm exec or npm config set are not one,
-// also when holds reads the word exec or set of them alone); exec only with a redirection (exec with a command does not
-// come back), set only with an option that is not in SET_SAFE (set -e, set -euo pipefail are not one).
-const SET_SAFE_TEXT='(?:\\s+(?:[-+][euxv]+|[-+][euxv]*o\\s+(?:pipefail|errexit|nounset|xtrace|verbose)))*\\s*(?:[;&|\\n})\'"]|$)';
-const SETTING_TEXT=`(?:^|[;&|({}\\n!\`'"]|\\b(?:builtin|command|eval|time|then|do|else|elif|if|while|until)\\b)\\s*(?:set(?=[\\s<>])(?!${SET_SAFE_TEXT})|(?:setopt|unsetopt|shopt|emulate|enable|disable|ulimit)(?=[\\s<>])|exec(?=\\s*\\d*[<>&]))`;
-const MOVES=new RegExp(`(?<!-)\\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias)\\b|${SETTING_TEXT}|(?:^|[\\s;&|(])\\.(?:\\s|$)|[$\`()]`);
-const FN_MOVES=new RegExp(`(?<!-)\\b(?:cd|chdir|pushd|popd|source|eval|trap|alias)\\b|${SETTING_TEXT}|(?:^|[\\s;&|(])\\.(?:\\s|$)|[$\`]`);
+// In code that is not read as commands (eval code past the depth bound, an alias), each of these words may be such a
+// setting. (eval code that holds one is read, and its commands are tested by changesCd.) A function's body: a setting
+// there changes a later cd only with a cd (or another mover) in the Bash command, which FN_MOVES finds already, but zsh's
+// auto_cd moves without one: setopt, unsetopt, shopt and emulate.
+const MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|function|trap|alias|set|setopt|unsetopt|shopt|emulate|enable|disable|ulimit|exec)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`()]/;
+const FN_MOVES=/(?<!-)\b(?:cd|chdir|pushd|popd|source|eval|trap|alias|setopt|unsetopt|shopt|emulate)\b|(?:^|[\s;&|(])\.(?:\s|$)|[$`]/;
+// rev2186f M1: trap code runs later; for DEBUG, ERR, RETURN (zsh ZERR) and signals it may run before a later cd, so any
+// code there leaves the directory not known; code for EXIT runs after the commands (as before, a mover in it still does).
+// args: the words after trap.
+function trapMoves(args,bound){
+ const a=args[0]==='--'?args.slice(1):args;
+ if(a.length<2||a[0]==='-'||a[0]==='')return false;
+ if(a[0].startsWith('-'))return a.length>1&&!/^-[lp]+$/.test(a[0]);
+ return !a.slice(1).every(s=>/^(?:SIG)?EXIT$|^0$/i.test(s))||holds(MOVES,a[0],bound);
+}
 // set -e, -u, -x, -v and +, their groups, -o and +o pipefail, errexit, nounset, xtrace or verbose; -- or - and the
 // positional parameters after them (or a first word that is not an option).
 const SET_OPTION=/^[-+][euxv]*$/,SET_LONG=/^[-+][euxv]*o$/,SET_SAFE=new Set(['pipefail','errexit','nounset','xtrace','verbose']);
@@ -728,16 +735,20 @@ const SURE_REDIR=(r,closed)=>r.target&&!r.target.expand&&(r.target.v==='/dev/nul
 function shellOptsSafe(cw){
  for(let i=1;i<cw.length;i++){
   const v=cw[i];
-  if(v==='--'||v==='-'||!v.startsWith('-'))return true;
-  if(/^-[ceuxvs]*o$/.test(v)){if(!SET_SAFE.has(cw[++i]??''))return false;continue;}
-  if(!/^-[ceuxvs]+$/.test(v))return false;
+  if(v==='--'||v==='-'||!/^[-+]/.test(v))return true;
+  if(/^[-+][ceuxvs]*o$/.test(v)){if(!SET_SAFE.has(cw[++i]??''))return false;continue;}
+  if(!/^[-+][ceuxvs]+$/.test(v))return false;
  }
  return true;
 }
 // rev2186f: the environment that makes a shell read code before its -c code (BASH_ENV, ENV for an interactive sh,
 // $ZDOTDIR/.zshenv or $HOME/.zshenv, a login shell's profile under HOME) or start with settings (SHELLOPTS, BASHOPTS),
-// set or exported in the Bash command
-const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=|\b(?:export|declare|typeset|readonly|local)\b[^;&|\n]*\b(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)\b/;
+// set in the Bash command: in its text as written, or in a word after quote removal (env "BASH_ENV"=f), before the shell
+// runs (a later one in a loop, written with quotes, is not found). An export of one without a value exports a value set
+// before it (found here) or one from the environment (not read: like CDPATH there).
+const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/,STARTUP_WORD=/^(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=/;
+// A stream closed in the Bash command (>&-, 2>& -, <&"-")
+const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
 // The start of code that such a shell runs: no directory in it is known (it is read with bound.lost)
 const LOST=Symbol('lost');
 const OPENERS={'{':'}',if:'fi',while:'done',until:'done',for:'done',select:'done',case:'esac'};
@@ -802,7 +813,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
   return e.moved?e.dir:undefined;
  }
  // a trap or alias with code that may move runs it later: nothing after it is known
- if(views.some(v=>v.n==='trap'||v.n==='alias')&&holds(MOVES,words.slice(1).join(' '),bound))return hidden();
+ if(views.some(v=>v.n==='trap'&&trapMoves(v.cw.slice(1),bound)||v.n==='alias'&&holds(MOVES,v.cw.slice(1).join(' '),bound)))return hidden();
  if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
  if(words.some(v=>MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
@@ -854,7 +865,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  else if(!spendText(bound,command.length))return CUT;
  const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
  if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.startup=STARTUP_ENV.test(command);bound.closed=/[<>]&-/.test(command);bound.top=command;}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.closed=CLOSES.test(command);bound.top=command;}
+ // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
+ if(STARTUP_ENV.test(command))bound.startup=true;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
@@ -896,6 +909,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    continue;
   }
   const words=cmd.words.map(word);
+  if(words.some(v=>STARTUP_WORD.test(v)))bound.startup=true;
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
   if(words[0]==='done'&&loop>0)loop--;
