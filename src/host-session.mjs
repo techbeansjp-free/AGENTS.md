@@ -811,6 +811,14 @@ export function remediationNote(state,cli=ascCli()){
  // the Claude default (opus) is what a launch without it gets (reviewModelChoice). A parent that copied `--model opus`
  // got the review-model hook's paragraph (about 1.7k characters) for nothing.
  const modelOption=subagent||(state.host==='claude'&&state.model===CLAUDE_REVIEW_DEFAULT_MODEL)?'':` --model ${q(state.model)}`;
+ // #2179 (integration): a review launched by review-run (its state directory <git-dir>/asc-review/<NNN>/review) is
+ // re-checked by the same review-run, after the commit in the same Bash call; the test runs inside it.
+ const viaReviewRun=state.host==='claude'&&typeof state.outputDir==='string'&&path.basename(state.outputDir)==='review'&&path.basename(path.dirname(path.dirname(state.outputDir)))==='asc-review';
+ if(viaReviewRun){
+  const rr=`git -C ${q(state.targetDirectory)} add -A && git -C ${q(state.targetDirectory)} commit -m '<msg>' && node ${q(cli)} review-run ${q(state.targetDirectory)}`;
+  if(lowOnly)return `${head}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集の後、1回のBashで（testはこの命令の中で走る。再確認は必須）: ${rr}`;
+  return `${head}${rule}、編集の後、1回のBashで（testはこの命令の中で走る。先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
+ }
  const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';

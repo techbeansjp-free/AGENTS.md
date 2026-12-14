@@ -342,7 +342,7 @@ test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
   const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
   fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
   const wt='/p/a b$(id)',ref="x`y`'z";
-  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/^commit後: node (.+) risk-check (.+) --base (.+)$/);assert(head);
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/ && node (.+) review-run (.+) --base (.+) --request-file '<原文の絶対path>'（/);assert(head);
   const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
   assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
   assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");

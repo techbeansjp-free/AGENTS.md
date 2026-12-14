@@ -795,8 +795,9 @@ test('worktree-create names the exact next command, through the project launcher
  try{
   const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
   const cli=path.join(root,'bin','asc-v05.mjs');
-  assert.equal(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}),`commit後: node ${plain(cli)?cli:`'${cli}'`} risk-check ${repo} --base main`);
-  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).endsWith(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'`),'POSIX: single quotes, so $ and backquotes are not expanded');
+  // #2179 (integration): commit and review-run in one Bash call.
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main --request-file '<原文の絶対path>'（`));
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z' --request-file `),'POSIX: single quotes, so $ and backquotes are not expanded');
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');

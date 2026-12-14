@@ -95,7 +95,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
  assert.match(next,/同じ種類の箇所をすべて直し、編集の後、commitとこの命令の再実行を1回のBashで行う（testはこの命令の中で走る/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}`,'the last line: what is open, not done, and the one command');
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: git -C ${f.repo} add -A && git -C ${f.repo} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}`,'the last line: what is open, not done, and the one command');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
  assert.match(result.stdout,/^ASC host-session: completed .*status=\S+\/001\/review\/status\.json$/m,'the summary line with status= (bench reads it)');

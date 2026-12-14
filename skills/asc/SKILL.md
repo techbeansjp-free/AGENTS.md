@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-変更をcommitしたら、独立レビュー・PR提出の前に毎回`risk-check <worktree> --base <base>`を実行し、出力（stderrの規則を含む。`| head`・`| grep`・`2>/dev/null`で絞らない）の1行目の判定と次の手順に従う（[軽い道](references/light-path.md)でAgentは通常へ上げるだけ。`normal`の手順は出力の`review`にあり、起動前に`review.md`を読まない）。
+編集の後は必ず1回のBashで`git -C <worktree> add -A && git -C <worktree> commit -m '<msg>' && review-run <worktree> --base <base> --request-file <file>`を実行し（`<file>`は依頼の原文を書いたworktree外のpath。Issueは`--issue <N>`）、出力に従い再確認まで省かない。risk-check（[軽い道](references/light-path.md)）・testはこの中で走り、無いHostは`risk-check`に従う。
 
 ## 専門作業の選択
 

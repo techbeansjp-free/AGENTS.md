@@ -271,7 +271,7 @@ export function openIds(status,resultText){
 }
 /** The way to answer a finding the parent finds does not hold (review-and-remediation: return it with the basis): the
  * Reviewer of the re-check judges it; a High or Medium is never left as a record. The form is one review-run accepts. */
-export const disputeLine=dispute=>`ASC review-run: 指摘が成立しないと判断したものは、直さずにその根拠を示すtestを足してcommitし、同じ命令に--uncertain '<id>: 成立しない。根拠: <test名と結果>'を付けて実行する（再確認のReviewerが判定する。High・Mediumを記録だけで残さない）: git add -A && git commit -m '<msg>' && ${dispute}`;
+export const disputeLine=(dispute,commit="git add -A && git commit -m '<msg>'")=>`ASC review-run: 指摘が成立しないと判断したものは、直さずにその根拠を示すtestを足してcommitし、同じ命令に--uncertain '<id>: 成立しない。根拠: <test名と結果>'を付けて実行する（再確認のReviewerが判定する。High・Mediumを記録だけで残さない）: ${commit} && ${dispute}`;
 /**
  * #2179 (independent review M2): every review-run command the output prints, by its kind, made here only and printed only
  * through `cmd(kind)` (the test reads the source for the kinds and runs each route's printed command as printed).
@@ -281,7 +281,9 @@ export const disputeLine=dispute=>`ASC review-run: 指摘が成立しないと�
 export function reviewRunCommands({cli,worktree,args}){
  const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a);
  const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
- const all={next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
+ // #2179 (integration, astra H8): the commit names the worktree, so it does not stage another checkout.
+ const commit=`git -C ${shellArg(worktree)} add -A && git -C ${shellArg(worktree)} commit -m '<msg>'`;
+ const all={commit,next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
@@ -321,8 +323,8 @@ export function completedLines(status,{cmd,run,again=false}){
  // names the one command to run next.
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
-  if(!capped)out.push(disputeLine(cmd('dispute')));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`git add -A && git commit -m '<msg>' && ${cmd('next')}`}`);
+  if(!capped)out.push(disputeLine(cmd('dispute'),cmd('commit')));
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`${cmd('commit')} && ${cmd('next')}`}`);
  }
  return out;
 }
@@ -378,7 +380,7 @@ export async function runReviewRun(args,deps={}){
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
  if(r.authorization&&!authorizationRead){
-  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に git add -A && git commit -m '<msg>' && を付けて1回のBashで。testはこの命令の中で走る）: ${cmd('authorization')}`);
+  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に ${cmd('commit')} && を付けて1回のBashで。testはこの命令の中で走る）: ${cmd('authorization')}`);
   return done(2);
  }
  let promptFile,original,issue;

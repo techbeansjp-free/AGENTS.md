@@ -299,7 +299,10 @@ export const REVIEW_REQUEST_BRIEF='依頼（request.md）に書くのは、元�
 // The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
+ // #2179 (integration): review-run first: it builds the request (the original verbatim), runs the test, launches and summarizes in one call.
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは1回のBashで\`node ${cli} review-run ${wt} --base ${base} --request-file <file>\``+
+  '（<file>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。本文を読めるIssueなら代わりに--issue <N>。test・依頼・起動・結果の要約をこの命令が行う。是正の後は`git -C <worktree> add -A && git -C <worktree> commit -m \'<msg>\' && `に続けて同じ命令）。'+
+  'review-runを使えない場合は、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：'+
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   REVIEW_REQUEST_BRIEF+
