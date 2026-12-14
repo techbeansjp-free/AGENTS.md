@@ -21,7 +21,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,REDEFINES} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -116,6 +116,23 @@ function readsRemote(cw){
  return ['ls-remote','fetch','pull'].includes(op);
 }
 
+// #2295 (carried from PR #2304, 3): the texts of a Bash command that the command whose readings are cut may run or read,
+// or null (the whole command, as before). The arguments of a bare echo or printf (printsOnly, src/bash-writes.mjs) at the
+// top of the command are left out only when what they print cannot reach another command: no pipe, redirection,
+// substitution, parenthesis or $ (a variable or printf's output never carries them; a file is written only by a
+// redirection) and nothing redefines echo or printf (REDEFINES). Every other word, here-document and redirection target
+// is kept, so are all the words of the cut command; comments are dropped by lex.
+function liveParts(command){
+ if(/[|>`($]/.test(command)||REDEFINES.test(command))return null;
+ const parts=[];
+ for(const cmd of commands(lex(command))){
+  if(cmd.scope)continue;
+  for(const w of printsOnly(cmd.words)?cmd.words.slice(0,1):cmd.words)parts.push(w.v);
+  for(const r of cmd.redirs)parts.push(r.heredoc??r.target?.v??'');
+ }
+ return parts;
+}
+
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
 export function mergeCalls(command,depth=0){
  if(typeof command!=='string'||!HINT.test(command))return [];
@@ -123,9 +140,17 @@ export function mergeCalls(command,depth=0){
  let live=false;
  // #2295: a command whose readings are cut is refused where the Bash command may merge: its text holds both words as
  // written (as before #2295), or holds finds both in its lexed words, here-documents and the code nested in them (b: the
- // bound of that lexing, a few times the command; past it holds is true). Decided once, at the first cut.
+ // bound of that lexing, a few times the command; past it holds is true). Decided once, at the first cut. (#2295: without
+ // the arguments of echo and printf where what they print cannot reach the cut command: liveParts.)
  let cutMerges;
- const mayMerge=()=>{if(cutMerges===undefined){const b={left:1,text:4*command.length+1e5};cutMerges=GH_MERGE(command)||holds(GH,command,b)&&holds(MERGE,command,b);}return cutMerges;};
+ const mayMerge=()=>{
+  if(cutMerges===undefined){
+   const b={left:1,text:4*command.length+1e5},parts=liveParts(command);
+   cutMerges=parts?GH_MERGE(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(MERGE,p,b))
+    :GH_MERGE(command)||holds(GH,command,b)&&holds(MERGE,command,b);
+  }
+  return cutMerges;
+ };
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;

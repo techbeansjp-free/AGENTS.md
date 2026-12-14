@@ -172,6 +172,20 @@ test('#2295: the rm in the code of find -exec and xargs shells is found in time 
  }
 });
 
+// #2295 (carried from PR #2304, 3): a command whose wrapper readings are cut (env with 200 unknown options) is refused when
+// the Bash command may merge. The arguments of a bare echo or printf are left out of that test only where what they print
+// cannot reach the cut command (no pipe, redirection, substitution, parenthesis or $) and nothing redefines echo.
+test('#2295: the merge test of a cut command leaves out echo and printf arguments that reach nothing',()=>{
+ const F=`env ${'--frob '.repeat(200)}`;
+ for(const c of [`X="g'h' pr merge 1"; ${F}sh -c "$X"`,`echo "g'h' pr merge 1" | ${F}sh`,`echo g'h' pr merge 1 > f; ${F}sh f`,
+  `alias echo=eval; echo g'h' pr me'r'ge 1; ${F}true`,`function echo { eval "$*"; }; echo gh pr merge 1; ${F}true`,
+  `${F}sh -c "g'h' pr merge 1"`,`${F}true; printf -v X gh pr merge 1`,`${F}true <<E\ngh pr merge 1\nE`,`./echo gh pr merge 1; ${F}true`,
+  `${F}true; time -o echo gh pr merge 1`,`echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`])
+  assert.equal(merge(c),'deny',c);
+ for(const c of [`echo gh; ${F}sh -c 'pr merge 1'`,`${F}true; echo g'h' pr me'r'ge 1`,`echo gh pr merge 1; ${F}true`,`printf '%s\\n' gh pr merge; ${F}true`,`${F}true # gh pr merge 1`])
+  assert.equal(merge(c),'pass',c);
+});
+
 test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook output)',t=>{
  const dir=tempDir('asc-spellings-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:options};
