@@ -11,6 +11,7 @@ import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
 test('the counts of a node:test run name the tests, passes and failures (also when none ran)',()=>{
@@ -97,8 +98,8 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/同じ種類の箇所をすべて直し、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）、--commit '<msg>'を付けてこの命令を再実行する（test→commit→再確認の順にこの中で走り、testが落ちればcommitしない/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${f.repo} --commit '<msg>'`,'the last line: what is open, not done, and the one command');
+ assert.match(next,/同じ種類の箇所をすべて直し、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: cd ${f.repo} && node /pkg/bin/asc-v05.mjs review-run ${f.repo} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
  assert.match(result.stdout,/^ASC host-session: completed .*status=\S+\/001\/review\/status\.json$/m,'the summary line with status= (bench reads it)');
@@ -208,7 +209,7 @@ test('without the original text, with uncommitted changes, or with bad arguments
  fs.writeFileSync(f.requestFile,'  \n');await assert.rejects(f.run(['--request-file',f.requestFile]),/is empty/);
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'changed\n');
  const dirty=await f.run(['--request-file',f.requestFile]);
- assert.equal(dirty.exitCode,2);assert.match(dirty.stdout,/^ASC risk-check: uncommitted changes \(1: M lib\/calc\.mjs\) — Reviewerを起動していない/);assert.match(dirty.stdout,/この命令に--commit '<msg>'を付けて実行すれば、testの後にこのworktreeの変更をcommitしてからレビューする: node \/pkg\/bin\/asc-v05\.mjs review-run \S+ .*--commit '<msg>'。/);
+ assert.equal(dirty.exitCode,2);assert.match(dirty.stdout,/^ASC risk-check: uncommitted changes \(1: M lib\/calc\.mjs\) — Reviewerを起動していない/);assert.match(dirty.stdout,/次の命令でtestの後にcommitしてからレビューする: cd \S+ && node \/pkg\/bin\/asc-v05\.mjs review-run \S+ .*--pre-commit && git add -A && git commit -m '<msg>' && node \/pkg\/bin\/asc-v05\.mjs review-run \S+ .*。/);
  assert.equal(f.launches().length,0);
  for(const args of [[],['--base'],['/w','--issue','x'],['/w','--bogus','1'],['/w','--restart','--restart'],['-x']])assert.throws(()=>reviewRunArgs(args),/review-run|Invalid/,JSON.stringify(args));
  assert.deepEqual(reviewRunArgs(['/w','--uncertain','a','--uncertain','b','--issue','12']).uncertain,['a','b']);
@@ -307,6 +308,25 @@ test('a failed launch exits 2 with the cause and does not count as a review; the
 });
 
 /** The words of a printed command after `review-run` (single quotes as shellArg writes them). */
+const shellWords=text=>{const words=[];let rest=text;while((rest=rest.trimStart())){const m=/^'((?:[^']|'\\'')*)'|^(\S+)/.exec(rest);words.push(m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);rest=rest.slice(m[0].length);}return words;};
+/** #2179 (x2179i): the chain of commitChain as printed (from its `cd`), its parts in order. */
+const chainOf=line=>{const at=line.lastIndexOf(': cd ');assert(at>=0,line);return line.slice(at+2).split(' && ');};
+/**
+ * Runs a printed chain as a shell would (each part only after the one before exited 0): `cd`, then review-run with the
+ * shell's directory (deps.cwd), and git (the `<msg>` placeholder filled in). Returns {exitCode, stdout, parts run}.
+ */
+async function runChain(line,deps,{msg='fix: as printed'}={}){
+ let cwd=null;const out=[],ran=[];
+ for(const part of chainOf(line)){
+  const words=shellWords(part);ran.push(words[0]==='node'?`review-run${words.includes('--pre-commit')?' --pre-commit':''}`:words[0]==='cd'?'cd':words.slice(0,2).join(' '));
+  if(words[0]==='cd'){cwd=words[1];continue;}
+  if(words[0]==='git'){const r=spawnSync('git',words.slice(1).map(w=>w==='<msg>'?msg:w),{cwd,encoding:'utf8'});out.push(`${r.stdout}${r.stderr}`.trim());if(r.status!==0)return {exitCode:r.status,stdout:out.join('\n'),ran};continue;}
+  assert.equal(words[0],'node',part);
+  const r=await runReviewRun(words.slice(words.indexOf('review-run')+1),{...deps,cwd});out.push(r.stdout);
+  if(r.exitCode!==0)return {exitCode:r.exitCode,stdout:out.join('\n'),ran};
+ }
+ return {exitCode:0,stdout:out.join('\n'),ran};
+}
 function commandWords(line){
  const at=Math.max(line.lastIndexOf(' && node '),line.lastIndexOf(': node '));assert(at>=0,line);
  const words=[];let rest=line.slice(line.indexOf('node ',at));
@@ -317,15 +337,14 @@ test('every command the output prints is one review-run accepts, word for word; 
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile]);
  const lines=first.stdout.split('\n'),last=lines.at(-1),dispute=lines.find(l=>l.includes('成立しない'));
- for(const line of [last,dispute]){const words=commandWords(line);assert.equal(words[0],f.repo);assert.doesNotThrow(()=>reviewRunArgs(words),line);}
+ for(const line of [last,dispute]){for(const part of chainOf(line).filter(x=>x.startsWith('node '))){const words=commandWords(`: ${part}`);assert.equal(words[0],f.repo);assert.doesNotThrow(()=>reviewRunArgs(words),line);}}
  const g=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});fs.writeFileSync(g.requestFile,'原文');
  const authz=await g.run(['--request-file',g.requestFile]);
  assert.deepEqual(commandWords(authz.stdout.split('\n').at(-1)).slice(1),['--base','main','--request-file',g.requestFile,'--test-command',g.given,'--authorization-read'],'the stop repeats the call as given');
- // The dispute, as printed: a test commit that shows the basis, then the printed words.
- f.commit('test/calc.test.mjs','// add keeps numbers\n','test: basis for M1');
+ // The dispute, as printed: a test that shows the basis, then the printed chain (test, the Host's commit, the re-check).
+ fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// add keeps numbers\n');
  f.review('## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
- const words=commandWords(dispute);
- const recheck=await runReviewRun(words,f.deps);
+ const recheck=await runChain(dispute,f.deps);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
  const input=f.launches()[1].input;
  assert.match(input,/再確認1の前の親の記載/);assert.match(input,/<id>: 成立しない。根拠: <test名と結果>/);assert.match(input,/ASC re-check after remediation/);
@@ -451,7 +470,7 @@ test('the declared test runs once inside the call: not before, not twice with ri
  const failed=await g.run(['--request-file',g.requestFile]);
  assert.equal(failed.exitCode,2);assert.equal(g.launches().length,0,'no Reviewer while the test fails');
  assert.equal(g.testRuns(),1,'the test risk-check ran is not run again');
- assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed.*落ちたtest: ✖ add keeps strings \(1ms\)。直して同じ命令を実行する（--commitを付ければ、testの後にcommitする）。log: \S+testCommand\.log/);
+ assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed.*落ちたtest: ✖ add keeps strings \(1ms\)。直し、編集と同じBashの末尾で cd <worktree> && review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree> を実行する（testが通ってからcommitする）。log: \S+testCommand\.log/);
  // A first review that ran: the re-check runs the declared test once, in host-session's gate, not in review-run.
  const h=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(INITIAL);
  await h.run(['--request-file',h.requestFile]);h.commit('src/api/route.mjs','export const route=2;\n','fix');
@@ -527,7 +546,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // began unverified), and retry and file for a start that only points at an Issue. The approved form of --restart is gone.
  // #2179 (x2179h): the next command after an edit is fix (next with --commit) at the last line and in the refusal of
  // --restart, dispute carries --commit, and the stop for uncommitted changes prints commit (this call with --commit).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,18,'the cmd(kind) sites');
+ // #2179 (x2179i): three more: the chain with --authorization-read in the stop for authorization rules (authorized), the
+ // chain of a --pre-commit call stopped with --restart (commit), and the plain call when --pre-commit finds nothing to
+ // commit (retry, run as printed by the --pre-commit test below).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,21,'the cmd(kind) sites');
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,4,'the retryLine sites');
  const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','noRequest'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
@@ -536,10 +558,12 @@ test('every command the output prints, on every route, runs as printed: the tabl
  const printed=/: node \S+ review-run /;
  const authz={file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'};
  const rows=[
-  {kind:'fix',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
-  {kind:'dispute',site:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('test/calc.test.mjs','// basis\n','basis');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
-  {kind:'commit',site:'uncommitted',route:'uncommitted changes (the call again with --commit)',launch:'initial',async make(f){f.review(INITIAL);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);const l=lineWith(r.stdout,/uncommitted changes/);assert.equal(f.launches().length,0);return l.slice(0,l.lastIndexOf("'<msg>'")+7);}},
-  {kind:'fix',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  // #2179 (x2179i): fix, dispute, commit and authorized are chains: the edit stays uncommitted and the chain commits it.
+  {kind:'fix',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  {kind:'dispute',site:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// basis\n');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
+  {kind:'commit',site:'uncommitted',route:'uncommitted changes (the chain of this call)',launch:'initial',async make(f){f.review(INITIAL);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);const l=lineWith(r.stdout,/uncommitted changes/);assert.equal(f.launches().length,0);return l.slice(0,l.indexOf('。',l.lastIndexOf(': cd ')));}},
+  {kind:'fix',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  {kind:'authorized',site:'authorization',route:'a diff that changes authorization lines, fixed after the rules (the chain with --authorization-read)',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);fs.writeFileSync(path.join(f.repo,'lib/edit.mjs'),'export const canEdit=(user,doc)=>Boolean(user)&&doc.ownerId===user.id;\n');const l=r.stdout.split('\n').at(-1);return l.slice(0,l.indexOf('）: node '));}},
   {kind:'authorization',site:'authorization',route:'a diff that changes authorization lines',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);return r.stdout.split('\n').at(-1);}},
   {kind:'retry',site:'noVerdict',route:'a first review without a verdict line',launch:'initial',async make(f){f.review(NO_VERDICT);const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.review(INITIAL);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'noVerdict',route:'a re-check without a verdict line, with the parent\'s notes',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(NO_VERDICT);const r=await f.run(['--uncertain','M1: 成立しない。根拠: test']);assert.equal(r.exitCode,2,r.stdout);f.review(RESOLVED);return lineWith(r.stdout,printed);}},
@@ -562,17 +586,26 @@ test('every command the output prints, on every route, runs as printed: the tabl
   {kind:'file',site:'noRequest',route:'no request at all (the file)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-1);assert(line.endsWith(FILE),line);return line.replace(FILE,f.requestFile);}},
   {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
+ const CHAINS=new Set(['fix','dispute','commit','authorized']);
  for(const row of rows){
   const f=setup(t,row.fixture);fs.writeFileSync(f.requestFile,'原文');
-  const line=await row.make(f),before=f.launches().length,words=commandWords(line);
-  assert.equal(words[0],f.repo,line);
-  const r=await runReviewRun(words,{...f.deps,...row.deps});
+  const line=await row.make(f),before=f.launches().length,head=git(f.repo,'rev-parse','HEAD');
+  let r;
+  if(CHAINS.has(row.kind)){
+   assert.equal(shellWords(chainOf(line)[0])[1],f.repo,line);
+   r=await runChain(line,{...f.deps,...row.deps});
+   assert.deepEqual(r.ran,['cd','review-run --pre-commit','git add','git commit','review-run'],`${row.kind}: the test, the Host's commit, the review`);
+   assert.equal(git(f.repo,'rev-parse','HEAD~1'),head,`${row.kind}: one commit, made by the chain's git commit`);
+  }else{
+   const words=commandWords(line);assert.equal(words[0],f.repo,line);
+   r=await runReviewRun(words,{...f.deps,...row.deps});
+  }
   assert.equal(r.exitCode,0,`${row.kind} (${row.route}): ${line}\n${r.stdout}`);
   assert.equal(f.launches().length,before+1,`${row.kind} (${row.route}) launches a review`);
   assert.equal(reviewRuns(reviewStateDir(f.repo)).at(-1).status.review.kind,row.launch,`${row.kind} (${row.route})`);
  }
  // restart, unbased and host are run as printed by the tests of the findings they answer (A-H2, A-H3, A-H5 below).
- // next (without --commit) is run as printed by the test of a chain that began unverified (A-H4 below).
+ // next (the plain review-run) is run as printed by the test of a chain that began unverified (A-H4 below).
  assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next']),kinds,'every kind of command the source prints has its routes in this table');
  assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 });
@@ -906,8 +939,8 @@ test('A-H5, C-H2: outside Claude Code the Reviewer is not started without the us
  assert.equal((await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given],{...deps,env:{CLAUDECODE:'1'}})).exitCode,0);
  assert.throws(()=>reviewRunArgs([f.repo,'--host','codex']),/--host takes claude/);
  const claude=nextCommand('/r/wt','main',{packageRoot:'/pkg',captured:true}),codex=nextCommand('/r/wt','main',{packageRoot:'/pkg',captured:true,claude:false});
- assert.match(claude,/ review-run \/r\/wt --commit '<msg>'（/);assert(!claude.includes('--base'),'the base is the recorded one');
- assert.match(codex,/ risk-check \/r\/wt --base main（/);assert(!codex.includes('review-run'));
+ assert(claude.includes("必ず: cd /r/wt && node /pkg/bin/asc-v05.mjs review-run /r/wt --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run /r/wt（"),claude);assert(!claude.includes('--base'),'the base is the recorded one');
+ assert.match(codex,/: cd \/r\/wt && git add -A && git commit -m '<msg>' && node \S+ risk-check \/r\/wt --base main（/);assert(!codex.includes('review-run'));
  for(const line of [claude,codex])assert.match(line,/利用者がcommitを禁じていれば実行せず報告する/);
 });
 
@@ -986,89 +1019,118 @@ test('A-M7: a flag the call already has is printed once in the command to run ne
  const words=printed[1].split(' ');assert.equal(words.filter(w=>w==='--authorization-read').length,1,printed[1]);
 });
 
-// #2179 (x2179h): --commit runs the test on the working tree, then commits this worktree's changes, then reviews, in the
-// one call the parent ends its edit with (x2179fix: 4 of 4 parents split "edit + test" and "commit + review-run" in two
-// turns while the printed command put the commit before the test; a `sed …; git commit` committed a failing test).
-test('--commit: the test runs once before the commit, the commit holds the tested tree and lists its files, then the review launches',async t=>{
+// #2179 (x2179h, x2179i): after an edit the parent ends its Bash call with one chain: review-run --pre-commit (the test on
+// the working tree), the Host's own `git add -A && git commit`, then review-run. The commit is never this CLI's: a commit
+// inside it passed neither the Host's permission rules (a deny or ask on `git commit`) nor its PreToolUse hooks.
+const chainFor=(f,{args='',after=args}={})=>`: cd ${f.repo} && node /pkg/bin/asc-v05.mjs review-run ${f.repo}${args} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}${after}`;
+test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit commits nothing, and every printed commit is a `git commit` after `cd <worktree>`',async t=>{
+ assert.throws(()=>reviewRunArgs(['/w','--commit','fix']),/review-run has no --commit: the commit is the Host's own `git commit`/);
+ assert.equal(reviewRunArgs(['/w','--pre-commit']).preCommit,true);assert.throws(()=>reviewRunArgs(['/w','--pre-commit','--pre-commit']),/duplicate/);
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const head=git(f.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a+0;\n');
+ const pre=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.repo});
+ assert.equal(pre.exitCode,0,pre.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');assert.match(git(f.repo,'status','--porcelain'),/lib\/calc\.mjs/);
+ assert.match(pre.stdout,/^ASC review-run: commitの前のtest 成功（.*）。続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。$/m);assert.equal(f.launches().length,0);
+ // From another checkout the `git add -A` after it would stage there: stopped before the test.
+ const away=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.root});
+ assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,/このshellの場所（.+）はこのworktreeではない。.*`cd \S+`してから同じ命令を実行する。/);
+ // Every printed command that commits: the chain, its commit `git commit` after `cd <worktree>` (a Host rule written as
+ // `git commit` matches it; `git -C <dir> commit` it does not).
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a+0;\n');
+ const first=await g.run(['--request-file',g.requestFile]);
+ assert.equal(first.exitCode,2,'uncommitted');const printed=[lineWith2(first.stdout,/uncommitted changes/)];
+ git(g.repo,'checkout','--','lib/calc.mjs');const reviewed=await g.run(['--request-file',g.requestFile]);assert.equal(reviewed.exitCode,0,reviewed.stdout);
+ printed.push(reviewed.stdout.split('\n').at(-1),lineWith2(reviewed.stdout,/成立しない/),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true}),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true,claude:false}));
+ for(const line of printed){
+  const parts=line.slice(line.lastIndexOf(': cd ')+2).split(' && ');
+  assert.equal(parts[0],`cd ${g.repo}`,line);assert(parts.some(p=>p.startsWith("git commit -m '<msg>'")),line);
+  assert(!/git -C \S+ (?:add|commit)/.test(line)&&!line.includes('--commit'),line);
+ }
+});
+const lineWith2=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
+
+test('--pre-commit chain: the test runs once before the Host\'s commit, the commit holds the tested tree, then the review launches',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
  fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/api/new.mjs'),'export const n=1;\n');
- const result=await f.run(['--request-file',f.requestFile,'--commit','fix: route 2']);
+ const result=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps,{msg:'fix: route 2'});
  assert.equal(result.exitCode,0,result.stdout);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before,'one commit on top of the old HEAD');
  assert.equal(git(f.repo,'log','-1','--format=%s'),'fix: route 2');
  assert.equal(git(f.repo,'status','--porcelain'),'','the worktree\'s changes, the untracked file too, are committed');
- assert.match(result.stdout,/^ASC review-run: commit [0-9a-f]{12}（このworktreeの変更 2 file: A src\/api\/new\.mjs, M src\/api\/route\.mjs）。$/m);
  assert.equal(f.testRuns(),1,'the declared test ran once (before the commit), not again for HEAD');
  const [launch]=f.launches();assert.equal(f.launches().length,1);
  assert.match(launch.input,/commitの前に作業treeで実行（commitしたHEAD [0-9a-f]{40}と同じ内容）：成功/,'the request says where the test ran');
- const lines=result.stdout.split('\n');
- const at=prefix=>lines.findIndex(l=>l.startsWith(prefix));
- assert(at('ASC review-run: commitの前のtest 成功')>=0&&at('ASC review-run: commitの前のtest 成功')<at('ASC review-run: commit ')&&at('ASC review-run: commit ')<at('ASC risk-check: path='),'test, then the commit, then risk-check: '+result.stdout);
- assert(!lines.some(l=>l.startsWith('ASC review-run: test 成功')),'the test line is not printed twice');
+ assert(!result.stdout.split('\n').some(l=>l.startsWith('ASC review-run: test 成功')),'the test line is not printed twice');
+ // A commit that is not the tested tree (a file added after the test): the review runs the test at HEAD again.
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ assert.equal((await runReviewRun([g.repo,'--base','main','--pre-commit'],{...g.deps,cwd:g.repo})).exitCode,0);
+ fs.writeFileSync(path.join(g.repo,'lib/more.mjs'),'export const more=1;\n');git(g.repo,'add','-A');git(g.repo,'commit','-qm','more than tested');
+ const other=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile],g.deps);
+ assert.equal(other.exitCode,0,other.stdout);assert.equal(g.testRuns(),2,'the untested tree is tested at HEAD');
 });
 
-test('--commit: a failing test commits nothing and names the failure; a test that changes the tree commits nothing',async t=>{
+test('--pre-commit chain: a failing test or a test that changes the tree ends the chain before the commit',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
  fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');f.failTests(true);
- const failed=await f.run(['--request-file',f.requestFile,'--commit','fix: route 2']);
- assert.equal(failed.exitCode,2,failed.stdout);
+ const failed=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps);
+ assert.equal(failed.exitCode,2,failed.stdout);assert.deepEqual(failed.ran,['cd','review-run --pre-commit'],'the chain ended at the test');
  assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
  assert.match(git(f.repo,'status','--porcelain'),/src\/api\/route\.mjs/,'the change stays uncommitted');
  assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ add keeps strings \(1ms\)。直して同じ命令を実行する。log: /);assert.equal(failed.stdout.split('commitしていない').length,2,'said once');
  assert.equal(f.launches().length,0);
- // A test that writes a file the commit would take: the tested tree is not the committed one.
  const g=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
  const head=git(g.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(g.repo,'src/api/route.mjs'),'export const route=2;\n');
  const writer=`${JSON.stringify(process.execPath)} -e ${JSON.stringify("require('fs').writeFileSync('out.txt','x');console.log('ℹ tests 1')")}`;
- const changed=await g.run(['--request-file',g.requestFile,'--test-command',writer,'--commit','fix']);
+ const changed=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--test-command',writer,'--pre-commit'],{...g.deps,cwd:g.repo});
  assert.equal(changed.exitCode,2,changed.stdout);assert.equal(git(g.repo,'rev-parse','HEAD'),head,'no commit');
- assert.match(changed.stdout,/作業treeの内容が変わった。testした内容とcommitする内容が違うので、commitしていない/);
+ assert.match(changed.stdout,/作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない/);
  assert.equal(g.launches().length,0);
 });
 
 // The test before the commit is the one the committed path runs: none for a docs-only change (risk-check runs no test
 // for it), and a light change's declared test runs once (risk-check reuses the run on the same tree).
-test('--commit: a light docs-only change needs and runs no test; a light change runs its declared test once; a docs-only change that goes normal is tested before its commit',async t=>{
+test('--pre-commit chain: a light docs-only change needs and runs no test; a light change runs its declared test once; a docs-only change that goes normal is tested before its commit',async t=>{
  for(const testCommand of [false,true]){
   const f=setup(t,{testCommand});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
   const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','-q','--hard','main');
   fs.writeFileSync(path.join(f.repo,'README.md'),'# r\n\nmore\n');
-  // Called directly: the run helper would add --test-command.
-  const docs=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit','docs: readme'],f.deps);
+  const docs=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps,{msg:'docs: readme'});
   assert.equal(docs.exitCode,0,docs.stdout);assert.notEqual(git(f.repo,'rev-parse','HEAD'),head);
   assert.equal(git(f.repo,'log','-1','--format=%s'),'docs: readme');assert.match(docs.stdout,/^ASC risk-check: path=light/m);
   assert.equal(f.testRuns(),0,`docs only, declared test ${testCommand}: no test run`);assert.equal(f.launches().length,0);
  }
  const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
  fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
- const light=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--commit','fix: add'],g.deps);
+ const light=await runChain(chainFor(g,{args:` --base main --request-file ${g.requestFile}`}),g.deps);
  assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/^ASC risk-check: path=light/m);
  assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again in risk-check');
- // Docs only but over the line limit: risk-check goes normal and the review verifies HEAD, so a failing test stops first.
  const h=setup(t,{testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);h.failTests(true);
  git(h.repo,'reset','-q','--hard','main');const head=git(h.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(h.repo,'README.md'),'# r\n'+'line\n'.repeat(60));
- const big=await runReviewRun([h.repo,'--base','main','--request-file',h.requestFile,'--commit','docs: long'],h.deps);
+ const big=await runChain(chainFor(h,{args:` --base main --request-file ${h.requestFile}`}),h.deps);
  assert.equal(big.exitCode,2,big.stdout);assert.equal(git(h.repo,'rev-parse','HEAD'),head,'no commit');assert.equal(h.testRuns(),1);
  assert.match(big.stdout,/commitしていない。Reviewerを起動していない。落ちたtest/);assert.equal(h.launches().length,0);
 });
 
-test('--commit: without a test to run it stops before the commit; with nothing to commit it goes on, unless the last review left a Medium open',async t=>{
+test('--pre-commit: without a test to run it stops; with nothing to commit it stops too (an open Medium: the edit failed; else the review without a commit is named)',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const head=git(f.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');
- const none=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit','fix'],f.deps);
+ const none=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:f.repo});
  assert.equal(none.exitCode,2,none.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
  assert.match(none.stdout,/--test-command '<testの命令>'を付ける.*commitしていない/);
- // Commit and review (M1 open), then the same call with nothing to commit: the fix did not reach the tree.
- const first=await f.run(['--request-file',f.requestFile,'--commit','fix']);assert.equal(first.exitCode,0,first.stdout);
+ // The chain (M1 open), then the printed chain again with nothing to commit: the fix did not reach the tree.
+ const first=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile} --test-command ${shellArg(f.given)}`}),f.deps);assert.equal(first.exitCode,0,first.stdout);
  assert.equal(f.launches().length,1);
- assert.equal(first.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${f.repo} --commit '<msg>'`,'the one command commits through review-run');
- const again=await f.run(['--commit','fix 2']);
+ const last=first.stdout.split('\n').at(-1);assert.equal(last,`ASC review-run: 未解決: M1。完了ではない。次の1つ${chainFor(f)}`);
+ const again=await runChain(last,f.deps);
  assert.equal(again.exitCode,2,again.stdout);assert.match(again.stdout,/commitする変更が無い。.*Medium 1件が未解決のまま、HEADも変わっていない/);
  assert.equal(f.launches().length,1,'no launch');
- // A retry with a clean tree and no open finding goes on without a commit.
+ // A clean tree and no open finding: the chain stops before `git commit` (which would fail) and names the plain call.
  const c=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(c.requestFile,'原文');c.review(CLEAN);
- const clean=await c.run(['--request-file',c.requestFile,'--commit','fix']);
- assert.equal(clean.exitCode,0,clean.stdout);assert.match(clean.stdout,/commitする変更なし/);assert.equal(c.launches().length,1);
+ const clean=await runReviewRun([c.repo,'--base','main','--request-file',c.requestFile,'--test-command',c.given,'--pre-commit'],{...c.deps,cwd:c.repo});
+ assert.equal(clean.exitCode,2,clean.stdout);assert.equal(c.launches().length,0);
+ const plain=/commitせずに次を実行する: (node .*)$/m.exec(clean.stdout)?.[1];assert(plain&&!plain.includes('--pre-commit'),clean.stdout);
+ const reviewed=await runReviewRun(commandWords(`: ${plain}`),c.deps);assert.equal(reviewed.exitCode,0,reviewed.stdout);assert.equal(c.launches().length,1);
 });

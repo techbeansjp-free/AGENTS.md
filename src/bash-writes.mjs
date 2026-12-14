@@ -403,9 +403,6 @@ function textOf(cw){
   if(cw[k]?.v==='pr')return ['create','new','edit','comment'].includes(cw[k+1]?.v)?'pr':null;
   return cw[k]?.v==='issue'&&['create','new','edit','comment'].includes(cw[k+1]?.v)?'issue':null;
  }
- // #2179 (x2179h): `review-run <worktree> --commit <msg>` writes a commit message too (the ASC CLI commits).
- const at=cw.findIndex(w=>w.v==='review-run');
- if(at>0&&cw.slice(at+1).some(w=>w.v==='--commit'))return 'commit';
  return null;
 }
 // perl -i in a switch cluster (-pi, -i.bak); a switch that takes an argument (-I, -M, -e, …) ends the cluster.

@@ -23,7 +23,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
-import {ascCli,shellArg} from './guidance-section.mjs';
+import {ascCli,commitChain} from './guidance-section.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
@@ -681,9 +681,8 @@ export function reviewNextGuidance(input,options={}){
  let origin;try{origin=JSON.parse(fs.readFileSync(path.join(gitDir,'asc-review','origin.json'),'utf8'));}catch{return '';}
  if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
  if(!(options.once?.('review-next')??true))return '';
- const q=x=>shellArg(x,options.platform);
  const sed=(options.platform??process.platform)==='darwin'&&(options.once?.('bsd-sed')??true)?`\n${BSD_SED_NOTE}`:'';
- return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: node ${q(ascCli(options.packageRoot))} review-run ${q(top)} --commit '<msg>'（test→commit（このworktreeの変更）→レビューの順にこの中で走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）${sed}`;
+ return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform})}（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
