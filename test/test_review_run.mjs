@@ -1030,7 +1030,7 @@ test('--commit: a failing test commits nothing and names the failure; a test tha
 
 // The test before the commit is the one the committed path runs: none for a docs-only change (risk-check runs no test
 // for it), and a light change's declared test runs once (risk-check reuses the run on the same tree).
-test('--commit: a docs-only change needs and runs no test; a light change runs its declared test once',async t=>{
+test('--commit: a light docs-only change needs and runs no test; a light change runs its declared test once; a docs-only change that goes normal is tested before its commit',async t=>{
  for(const testCommand of [false,true]){
   const f=setup(t,{testCommand});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
   const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','-q','--hard','main');
@@ -1046,6 +1046,12 @@ test('--commit: a docs-only change needs and runs no test; a light change runs i
  const light=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--commit','fix: add'],g.deps);
  assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/^ASC risk-check: path=light/m);
  assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again in risk-check');
+ // Docs only but over the line limit: risk-check goes normal and the review verifies HEAD, so a failing test stops first.
+ const h=setup(t,{testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);h.failTests(true);
+ git(h.repo,'reset','-q','--hard','main');const head=git(h.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(h.repo,'README.md'),'# r\n'+'line\n'.repeat(60));
+ const big=await runReviewRun([h.repo,'--base','main','--request-file',h.requestFile,'--commit','docs: long'],h.deps);
+ assert.equal(big.exitCode,2,big.stdout);assert.equal(git(h.repo,'rev-parse','HEAD'),head,'no commit');assert.equal(h.testRuns(),1);
+ assert.match(big.stdout,/commitしていない。Reviewerを起動していない。落ちたtest/);assert.equal(h.launches().length,0);
 });
 
 test('--commit: without a test to run it stops before the commit; with nothing to commit it goes on, unless the last review left a Medium open',async t=>{

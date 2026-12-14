@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {riskCheck as defaultRiskCheck,riskGate,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
@@ -478,13 +478,6 @@ const commitEnv=()=>({...gitEnv(),...Object.fromEntries(Object.entries(process.e
  * the fix did not reach the tree (a failed edit command), and the call stops rather than show the old result.
  * Returns {stop, lines} or {lines, pre: {x, tree, gate} | null}.
  */
-/** Whether the change from merge-base(base, HEAD) to `tree` is docs only, by risk-check's own classifier (riskGate). */
-function docsOnlyAt(worktree,base,tree){
- const mb=git(worktree,['merge-base',base,'HEAD']);if(!mb)return false;
- const names=git(worktree,['diff','--no-ext-diff','-M','--name-only',mb,tree]);if(names===null)return false;
- const files=names.split('\n').filter(Boolean).map(p=>({path:p,status:'modified',additions:0,deletions:0}));
- return riskGate(files,localConfig(worktree,base)).stats.docsOnly;
-}
 export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const status=git(worktree,['status','--porcelain']);
@@ -504,8 +497,9 @@ export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
   plan=atTree?{declared:atTree,gate:true}:atBase?{declared:atBase}:(stored??o.testCommand)!==undefined&&(stored??o.testCommand)!==null?{command:stored??o.testCommand}:null;
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree);if(evidence)return stop(`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`);}
- }else if(docsOnlyAt(worktree,base,tree)){
-  // A docs-only change: risk-check runs no test for it (light), so none is required or run before its commit either.
+ }else if(docsOnlyLight(worktree,base,tree)){
+  // A docs-only change risk-check takes light: it runs no test and no review, so none is required or run before its
+  // commit either. A docs-only change that goes normal is verified at HEAD, so its test runs here, before the commit.
  }else{
   const atBase=declaredAt(base);
   if(atBase)plan={declared:atBase};
