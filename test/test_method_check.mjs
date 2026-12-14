@@ -19,10 +19,10 @@ const section=sectionText(md,METHOD_HEADING);
 
 test('the section: under its cap, the self-questions, the scenarios first, then design and verification, and the one line of the commit message',()=>{
  assert(section,'the section is in implementation.md');
- // The cap of the section (owner decision pending: the first cap was 600 characters, before the scenarios and the design
- // step were added). Well under the hook's limit, over which the whole section would not be given.
- assert([...section].length<=920,`${[...section].length} characters`);
- assert(Buffer.byteLength(section)<=2300&&Buffer.byteLength(section)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(section)} B`);
+ // The cap of the section: 1,800 B as first set; 720 characters (owner decision pending: the first cap was 600, before
+ // the scenario step and the design rows were asked for). Well under the hook's limit, over which nothing is given.
+ assert([...section].length<=720,`${[...section].length} characters`);
+ assert(Buffer.byteLength(section)<=1800&&Buffer.byteLength(section)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(section)} B`);
  for(const want of ['根本の原因','症状を隠す','より単純な構造','その場限り','前提','照らせなかった前提は報告に未確認と書く','許可の範囲で',
   'Given','When','Then','正常・拒否・境界','要求が定めない入力の扱い','testの名前か表の行','実装と同じ編集','`.feature`','下に限らず','projectの既存の設計に従う','`ASC-Method: <名前…>`','`none`'])
   assert(section.includes(want),want);
@@ -35,11 +35,11 @@ test('the section: under its cap, the self-questions, the scenarios first, then 
  assert(!fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8').includes(`#${METHOD_HEADING}`));
 });
 
-test('the names of the list are the names the check knows, in order, each with when it applies on one line',()=>{
+test('the names of the list are the names the check knows, in order; each line is the name and when it applies, nothing more',()=>{
  const items=section.split('\n').filter(l=>l.startsWith('- ')).map(l=>/^- ([a-z-]+)(（設計）)?：(.+)$/.exec(l));
- assert(items.every(Boolean),'every item is `- name：when。what`');
+ assert(items.every(Boolean),'every item is `- name：when`');
  assert.deepEqual(items.map(m=>({name:m[1],kind:m[2]?'design':'verification'})),METHODS);
- for(const m of items)assert(m[3].includes('。')&&[...m[0]].length<=70,m[0]);
+ for(const m of items)assert(!m[3].includes('。')&&[...m[0]].length<=45,m[0]);
 });
 
 test('ASC-Method lines: a line of any commit message that begins with the key; names by spaces and commas, any case; none; names outside the list are counted only',()=>{
@@ -115,7 +115,8 @@ test('risk-check records the choice and the tests of merge-base..HEAD in its ver
  assert.deepEqual(bare.method,{schema:'asc-method/v1',commits:1,declared:false,design:[],verification:[],none:false,other:0,tests:{files:0,lines:0,scenarios:0,listed:[]}});
  const line=verdictLine(bare,'/x/risk-check.json');
  assert.match(line,/^ASC risk-check: path=light /);
- assert.match(line,/実装の記録（判定は変えない）: ASC-Method なし、test fileの追加 0（「書く前に」は.*implementation\.md）。$/);
+ // The record comes before the pointer to the JSON, whose path stays the end of the line (it is read from there).
+ assert.match(line,/。実装の記録（判定は変えない）: ASC-Method なし、test fileの追加 0（「書く前に」は.*implementation\.md）。 全結果のJSON: \/x\/risk-check\.json$/);
  assert.equal(line.includes('\n'),false);
  // A record is not a reason: the same change with the line and a test is the same decision.
  r.put('test/a.test.mjs',"import {test} from 'node:test';\ntest('given nothing, when read, then a is 1',()=>{});\n");r.commit('test: a\n\nASC-Method: partition, old-new, tdd\n\nCo-Authored-By: A <a@example.invalid>');
@@ -123,7 +124,8 @@ test('risk-check records the choice and the tests of merge-base..HEAD in its ver
  assert.equal(full.path,'light',full.reasons.join(';'));
  assert.deepEqual(full.reasons,[]);
  assert.deepEqual(full.method,{schema:'asc-method/v1',commits:2,declared:true,design:[],verification:['partition','old-new'],none:false,other:1,tests:{files:1,lines:2,scenarios:1,listed:['given nothing, when read, then a is 1']}});
- assert.match(verdictLine(full),/実装の記録（判定は変えない）: ASC-Method 検証 partition, old-new／一覧に無い名 1、test fileの追加 1 file（\+2行、名前の読めたtest 1）。$/);
+ assert.match(verdictLine(full),/実装の記録（判定は変えない）: ASC-Method 検証 partition, old-new／一覧に無い名 1、test fileの追加 1 file（\+2行、名前の読めたtest 1）。 JSONは2行目以降。$/);
+ assert.match(verdictLine({...full,path:'normal',reasons:['x']}),/理由: x。実装の記録（判定は変えない）: .*。 JSONは2行目以降。$/);
  // The commits of the base side are not read (merge-base..HEAD), and an uncommitted tree gets no record line.
  r.put('src/b.mjs','x\n');
  const dirty=riskCheck(r.dir,'main');
