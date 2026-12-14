@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
-import {runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop} from '../src/review-run.mjs';
+import {runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {toolDecision,restartApprovalDecision} from '../src/edit-context.mjs';
 
 test('the counts of a node:test run name the tests, passes and failures (also when none ran)',()=>{
@@ -175,6 +175,9 @@ test('light: risk-check says light, nothing is launched',async t=>{
  assert.equal(result.exitCode,0);assert.equal(f.launches().length,0);
  assert.match(result.stdout,/^ASC risk-check: path=light head=[0-9a-f]{9} /);assert.equal(result.stdout.split('\n').length,1);
  assert.match(result.stderr,/許可されたDraft PR提出とCI確認を行い/);
+ // The light verdict of this HEAD is kept in the Git directory: the Stop hook reads it (src/delegation-stop.mjs, astra H2).
+ const light=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),LIGHT_FILE),'utf8'));
+ assert.deepEqual([light.head,light.base],[git(f.repo,'rev-parse','HEAD'),'main']);
 });
 
 test('authorization: the rules are printed and nothing is launched until --authorization-read; the chain keeps it',async t=>{
@@ -221,6 +224,8 @@ test('a failed launch exits 2 with the cause and does not count as a review; the
  const failing={runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})};
  const failed=await f.run(['--request-file',f.requestFile],failing);
  assert.equal(failed.exitCode,2);assert.match(failed.stdout,/host-session failed \(/);assert.match(failed.stdout,/ASC host-session: failed/);
+ // What stopped the launch is kept for the Stop hook (a Host that is not there is no review the parent skipped).
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),FAILED_FILE),'utf8')),{head:git(f.repo,'rev-parse','HEAD'),cause:'host-not-found'});
  const retried=await f.run(['--request-file',f.requestFile]);
  assert.equal(retried.exitCode,0,retried.stdout);
  const status=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'002','review','status.json'),'utf8'));assert.equal(status.review.kind,'initial');
