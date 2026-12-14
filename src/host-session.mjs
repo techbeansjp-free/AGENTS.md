@@ -13,6 +13,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
+import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
@@ -720,11 +721,24 @@ export function addedRemediationNote(state){
 /**
  * #2179: what the CLI prints on stdout (without --json): only what the parent acts on, the summary line last. Before, it
  * was the whole status JSON (about 2.5k characters; the diff record, the session ids and the settings stay in
- * status.json, whose path the summary names). A failure's cause and action, the authorization remediation rules and
- * the re-check line of result.txt are kept, so a parent that throws stderr away still gets them.
+ * status.json, whose path the summary names). A failure's cause and action and the authorization remediation rules are
+ * kept, so a parent that throws stderr away still gets them. For the re-check line of result.txt, route 1 prints one line
+ * saying where it is (remediationPointer, below), and route 2's --complete the line itself.
  */
 export function hostSessionOutput(state){
- return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,addedRemediationNote(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+ return [failureLines(state),route2RecordLine(state),state.authorizationRemediation,remediationPointer(state),hostSessionSummary(state)].filter(Boolean).join('\n');
+}
+/**
+ * #2179 (first-review convergence): the re-check line (about 950 characters) came twice to a route 1 parent: on stdout
+ * and in `cat result.txt`, which the launch risk-check gives runs right after (the findings it acts on are only there).
+ * Route 1 (claude, codex) prints where the line is instead; nothing is lost, as the parent reads result.txt for the
+ * findings. Route 2's --complete keeps the line whole: that parent read the Reviewer's answer from the Agent tool,
+ * which has no such line, and may never open result.txt.
+ */
+export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。是正・再確認（上限なら判断者への報告）はその行に従う（result.txtを読む）。';
+function remediationPointer(state){
+ const note=addedRemediationNote(state);
+ return note&&state.host!=='claude-subagent'?REMEDIATION_POINTER:note;
 }
 export function preparedNextStep(state,cli=CLI){
  return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
@@ -945,6 +959,31 @@ function reviewRulesFile(targetDirectory,packageRoot=defaultPackageRoot()){
 }
 
 /**
+ * #2179 (first-review convergence): in 5 of 6 initial reviews, 13.2k of the Reviewer's 13.4k characters of Glob results
+ * were the paths of the ASC install in the target (.agent-skill-chain/, the Skill entries), about 0.04 USD a review.
+ * A sentence not to list or search it, only when the reviewed paths are known and none is in the install or in the
+ * hook settings (.claude/settings*.json, whose hooks run the install): a diff that changes ASC or its hooks keeps the
+ * Reviewer free to follow them. Initial reviews only: a re-check sees the remediation diff, not the PR's whole change,
+ * so it cannot tell whether the PR changes them.
+ * Independent review M1: the install is only what project-assets writes (ascInstallScope, from its catalog), which both
+ * the sentence and the check of the reviewed paths use. What the project owns under .agent-skill-chain/ (project/,
+ * project-policy.json, light-path.json, …) and the user's own Skills stay readable, and so does a file of the install that
+ * the request, a rule or the change names (as in reviewRulesNote). No catalog: no sentence.
+ */
+export function ascInstallNote(paths,packageRoot=defaultPackageRoot()){
+ if(!Array.isArray(paths)||!paths.length)return '';
+ const scope=ascInstallScope(packageRoot);
+ if(!scope)return '';
+ // Directories (ending in /) and the hook settings are prefixes, the other names whole files. '/' before each: a
+ // subdirectory target (app/.claude/…) is matched, a look-alike (my.claude/…) is not.
+ const names=[...scope.copy,...scope.hosts.flatMap(host=>scope.skills.map(name=>`${host}/skills/${name}/`)),scope.agent];
+ const prefixes=[...names.filter(name=>name.endsWith('/')),EDIT_HOOK_PATH.replace(/\.json$/,'')],files=names.filter(name=>!name.endsWith('/'));
+ const touched=paths.some(p=>{const at='/'+String(p).replaceAll('\\','/');return prefixes.some(name=>at.includes('/'+name))||files.some(name=>at.endsWith('/'+name));});
+ const copy=scope.copy.map(name=>name.slice('.agent-skill-chain/'.length));
+ return touched?'':` Do not list or search the ASC install, which this diff does not change: its copy .agent-skill-chain/{${copy.join(',')}}, its Skill entries {${scope.hosts.join(',')}}/skills/{${scope.skills.join(',')}}/ and ${scope.agent}. The other files there are the project's. Read a file of it only when the request, a rule or the change names it.`;
+}
+
+/**
  * The reviewed paths (relative to the repository top level, as reviewDiff records them) relative to targetDirectory,
  * for reviewRulesNote: a subdirectory target keeps only the paths under it (#2247 review M2). null when Git cannot
  * name the target's prefix, so the old sentence is used.
@@ -1070,7 +1109,8 @@ export async function runHostSession(options){
  // re-check the items it uses), and the instruction says not to read the file. A target without Git (no verdict
  // section either) and a package without the blocks list the file as before.
  const reviewRules=review?reviewRulesSection(targetDirectory,undefined,Boolean(previous)):'';
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])]),undefined,reviewRules?'section':undefined))} Do not modify files or use external write tools.`;
+ const reviewedPaths=[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])];
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,reviewedPaths),undefined,reviewRules?'section':undefined))}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;

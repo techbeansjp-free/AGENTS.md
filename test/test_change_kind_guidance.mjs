@@ -621,9 +621,12 @@ test('the rules are short, general, and add nothing to the entry: sizes, no word
  // The whole of what a session can get more than before: the new paragraph of the stored-data section and the money section.
  const added=storage.text.split('\n\n').at(-1);
  assert(added.startsWith('移し替えの処理を書く・変える前に'),added.slice(0,20));
- assert(Buffer.byteLength(added)<=600,`${Buffer.byteLength(added)} B`);
+ // #2179 (first-review convergence): +140 B for the writer side (only the new shape is saved): 3 of 3 trials of a
+ // stored-shape task got the same finding (a writer saved the old shape, null or an unnormalized value).
+ assert(Buffer.byteLength(added)<=720,`${Buffer.byteLength(added)} B`);
+ assert(added.includes('書込みは新しい形だけを保存する（旧い形・null・正規化前の入力は保存の前に正規化か拒否し、テストにする）'));
  assert(Buffer.byteLength(money.text)<=900,`${Buffer.byteLength(money.text)} B`);
- assert(Buffer.byteLength(storage.text)<=GUIDANCE_MAX_BYTES&&Buffer.byteLength(storage.text)<=1400);
+ assert(Buffer.byteLength(storage.text)<=GUIDANCE_MAX_BYTES&&Buffer.byteLength(storage.text)<=1460);
  // General rules: no file name, identifier or value of a task (the bench tasks' own words are the examples here).
  for(const text of [added,money.text])for(const w of [/\.mjs|\.js|src\//,/[A-Za-z_]{3,}\(/,/schemaVersion|tags?|notes?|invoice|quote|coupon|クーポン|タグ|メモ|請求書|見積/i,/10%|1円|円未満/])
   assert(!w.test(text),`${w}: ${text.slice(0,30)}`);

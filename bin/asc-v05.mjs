@@ -108,6 +108,9 @@ import path from 'node:path';
 import {verifyApproval} from '../src/approval.mjs';
 // The output directory of a host-session that returned its status (an error after it is not "stopped before launch").
 let hostSessionOutputDir=null;
+// Whether stdout and stderr go to one file, pipe or terminal (`2>&1`; Claude Code's Bash tool gives both one file);
+// unknown counts as not. Windows (and any ino 0) cannot tell two pipes apart, so it is never "one".
+const sameOutput=()=>{if(process.platform==='win32')return false;try{const out=fs.fstatSync(1),err=fs.fstatSync(2);return out.ino!==0&&out.dev===err.dev&&out.ino===err.ino&&out.rdev===err.rdev;}catch{return false;}};
 try {
   const [command,...rawArgs]=process.argv.slice(2);
   const snapshotCommands=['run','review','run-adaptive','run-goal','run-issues','restart-goal','goal-propose'];
@@ -224,8 +227,9 @@ snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に
 v0.5の実行入口です。使用版は--versionで確認してください。明示Host経路はOS名で拒否しません。標準経路は現在のHost権限を使います。snapshot経路は実行時の隔離検査が必須です。公開・merge・releaseの承認は別途必要です。`);
   } else if(command==='host-session'){
     // #2179: stdout is written out before the notes, so the summary stays the last line of `2>&1 | tail` too. Without
-    // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, the
-    // re-check line, the summary line last); the whole status is in status.json, and --json prints it as before.
+    // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, for
+    // the re-check line one line saying where it is in result.txt on route 1 and the line itself on route 2's
+    // --complete, the summary line last); the whole status is in status.json, and --json prints it as before.
     // A closed reader (EPIPE, also on stderr with `2>&1 | head`) does not stop the notes or the exit code: the status is already saved.
     const options=sessionOptions(args),result=await runHostSession(options);hostSessionOutputDir=result.outputDir;process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});await new Promise(done=>process.stdout.write((options.json?JSON.stringify(result,null,2):hostSessionOutput(result))+'\n',()=>done()));
     if(result.failure)console.error(failureLines(result));
@@ -237,7 +241,10 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(result.authorizationRemediation)console.error(result.authorizationRemediation);
     // #2260: a --model that ASC raised or replaced, before the summary line.
     if(result.modelChoice?.notice)console.error(`ASC model: ${result.modelChoice.notice}`);
-    console.error(hostSessionSummary(result));
+    // #2179 (first-review convergence): with `2>&1` (one reader for both) and nothing printed on stderr above, stdout's
+    // last line is already this summary: the parent read it twice. It stays the last line of the merged output.
+    const stderrNotes=Boolean(result.failure||(result.status==='prepared'&&result.request)||record||result.authorizationRemediation||result.modelChoice?.notice);
+    if(options.json||stderrNotes||!sameOutput())console.error(hostSessionSummary(result));
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='start'&&args.length>=1){
     const paths=[];for(let i=1;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}

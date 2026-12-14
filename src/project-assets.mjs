@@ -282,6 +282,26 @@ function catalog(packageRoot,hosts){
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
 }
+/**
+ * What project-assets installs in a project, read from the catalog itself and the record's name (one source; #2179
+ * independent review M1): `copy`, the entries of the shared copy directly under .agent-skill-chain/ (a directory ends
+ * in /), and `skills`, the names of the Host Skill entries ({.agents,.claude}/skills/<name>/), with `agent`, the review
+ * subagent. What the project owns there (project/, project-policy.json, light-path.json, …) and the user's own Skills
+ * are not in it. null when the package cannot build its catalog.
+ */
+const installScopes=new Map();
+export function ascInstallScope(packageRoot=defaultPackage){
+ const root=path.resolve(packageRoot);
+ if(!installScopes.has(root)){
+  let names;try{names=[...catalog(root,hostNames).keys()];}catch{names=null;}
+  installScopes.set(root,names&&{
+   copy:[...new Set([record,...names.filter(name=>name.startsWith(prefix)).map(name=>prefix+name.slice(prefix.length).replace(/\/.*$/s,'/'))])].sort(),
+   skills:[...new Set(names.map(name=>hostEntry.exec(name)?.[2]).filter(Boolean))].sort(),
+   hosts:[...hostNames],agent:REVIEW_AGENT_PATH,
+  });
+ }
+ return installScopes.get(root);
+}
 // Read trigger (#1814): the owner adopted the CLAUDE.md pointer as the standard. It is shown as a diff in the plan;
 // `--apply` appends it unless --no-read-trigger declines it (recorded, never proposed again) (#2056: delivered by the
 // default install, not only proposed). --adopt-read-trigger claude-md@<beforeSha256|absent>:<blockSha256> still binds
