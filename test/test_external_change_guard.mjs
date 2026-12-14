@@ -12,6 +12,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkExternal,externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
+import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
 
 const CWD='/r/repo';
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
@@ -994,7 +996,7 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   // c: set -o and set +o list the options
   `set -o; ${R}`,`set +o; ${R}`,`set -o; cd ${S}; ${R}`,
   // d: a closed stream named in data
-  `echo '>&-'; cd ${S} 2>&1; ${R}`,`printf '%s\\n' 'exec >&-'; cd ${S} >&2; ${R}`,`echo '2>&-' && cd ${S} 2>&1 && ${R}`,
+  `echo '>&-'; cd ${S} 2>&1; ${R}`,`printf '%s\\n' '>&-'; cd ${S} >&2; ${R}`,`echo '2>&-' && cd ${S} 2>&1 && ${R}`,
   // e: a startup variable named in data
   `echo HOME=/x; bash -c '${R}'`,`printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c '${R}'`,`echo HOME=/x; cd ${S}; bash -c '${R}'`,
  ];
@@ -1023,8 +1025,23 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   `echo BASH_ENV=f > e; export $(cat e); bash -c '${R}'`,`printf -v l BASH_ENV=f; export "$l"; bash -c '${R}'`,
   `export $(echo BASH_ENV=f); bash -c '${R}'`,`git commit -m HOME=/x; bash -c '${R}'`,
   `for i in 1 2; do zsh -c '${R}'; export HOME=/x; done`,
+  // review H1: not the permitted form of printData (src/bash-writes.mjs), so read as before #2295: a builtin or a reserved
+  // word that is not known to be harmless (also as data), an expansion, an assignment, a comment, a here-document
+  `printf '%s\\n' 'exec >&-'; cd ${S} >&2; ${R}`,`git add .; echo cd; ${R}`,`set -e; echo cd; ${R}`,`FOO=1 make; echo cd; ${R}`,`echo cd for now; ${R}`,
+  `echo cd; ls *.js; ${R}`,`export A=1; echo cd; ${R}`,`echo cd # note\n${R}`,`cat <<E\nx\nE\necho cd; ${R}`,`for i in 1 2; do echo cd; done; ${R}`,`time echo cd; ${R}`,
+  `printf '%5s\\n' cd; ${R}`,`echo HOME=/x; bash --rcfile f -ic '${R}'`,`echo cd ${O}; sh -c 'alias echo=builtin\necho cd ${O}\n${R}'`,
  ];
  for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
+ // review H1: each statement that breaks a condition of the data reading keeps the question (the name echo may run cd or
+ // export, or a child shell may read other code first)
+ for(const b of BREAKS_DATA){
+  assert.equal(decide(`${b.replaceAll('X','builtin')}\necho cd ${O}\n${R}`,wt)?.decision,'ask',b);
+  assert.equal(decide(`${b.replaceAll('X','export')}\necho HOME=/x\nzsh -c '${R}'`,wt)?.decision,'ask',b);
+ }
+ // the simple form with other harmless words keeps the data reading
+ for(const c of [`if true; then echo cd; fi; ${R}`,`echo cd | cat; ${R}`,`echo cd 2>&1; ${R}`,`sh -c 'echo cd; ${R}'`,`echo 完了 cd; ${R}`,`printf '%s: %s\\n' cd done; ${R}`,
+  `echo cd; git status | head; ${R}`,`echo cd\n${R}`])
+  assert.equal(decide(c,wt),null,c);
 });
 
 // #2295 (carried from PR #2304, 5): a program's chdir (git -C, env -C) goes through a symbolic link before the .. after it,
@@ -1040,20 +1057,20 @@ test('#2295: git -C and env -C with .. after a symbolic link go up from its targ
   assert.equal(decide(c,wt),null,c);
 });
 
-// #2295: the data words and the walk through links are read in time linear in the command (16,000 and 32,000 words). The
-// walk part by part stops after 256 chdirs with .. after a name (the directory is then not known: ask).
+// #2295: the data words and the walk through links are read in time linear in the command. The walk part by part stops
+// after 256 chdirs with .. after a name (the directory is then not known: ask). Review M1: tested by the ratio of the CPU
+// times of 16,000 and 64,000 words (assertLinear), not by a bound in milliseconds.
 test('#2295: long data words and long chdir chains through links are decided in linear time',t=>{
  const {wt,other,src}=checkouts(t);
  fs.mkdirSync(path.join(wt,'cd'));fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
  const S=sq(src),R='git reset --hard';
- for(const n of [16000,32000]){
-  for(const [c,want] of [[`echo ${'cd '.repeat(n)}; ${R}`,null],[`printf '%s\\n' ${'pushd '.repeat(n)}; ${R}`,null],
-   [`${'set -o; '.repeat(n/2)}${R}`,null],[`echo ${"'>&-' ".repeat(n)}; cd ${S} 2>&1; ${R}`,null],[`echo ${'HOME=/x '.repeat(n)}; bash -c '${R}'`,null],
-   [`cd cd; ${R} ${'x '.repeat(n)}`,null],[`git ${'-C src/.. '.repeat(n/2)}reset --hard`,'ask'],[`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,'ask'],
-   [`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,'ask'],[`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,'ask']]){
-   const started=Date.now();
-   assert.equal(decide(c,wt)?.decision??null,want,`${n}: ${c.slice(0,40)}`);
-   assert.ok(Date.now()-started<2500,`${n} words: ${Date.now()-started} ms (${c.slice(0,40)})`);
-  }
+ for(const [make,want] of [[n=>`echo ${'cd '.repeat(n)}; ${R}`,null],[n=>`printf '%s\\n' ${'pushd '.repeat(n)}; ${R}`,null],
+  [n=>`${'set -o; '.repeat(n/2)}${R}`,null],[n=>`echo ${"'>&-' ".repeat(n)}; cd ${S} 2>&1; ${R}`,null],[n=>`echo ${'HOME=/x '.repeat(n)}; bash -c '${R}'`,null],
+  [n=>`cd cd; ${R} ${'x '.repeat(n)}`,null],[n=>`git ${'-C src/.. '.repeat(n/2)}reset --hard`,'ask'],[n=>`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,'ask'],
+  [n=>`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,'ask'],[n=>`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,'ask'],
+  // review H1: the test of the permitted form itself (words that it refuses late, and nested code)
+  [n=>`echo ${'cd '.repeat(n)}; alias echo=cd; ${R}`,'ask'],[n=>`sh -c 'echo ${'cd '.repeat(n)}'; ${R}`,null]]){
+  const label=make(4).slice(0,40);
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
 });

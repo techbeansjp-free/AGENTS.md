@@ -11,7 +11,7 @@
  * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,PRINTS,mayRedefine} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -769,15 +769,14 @@ const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=
 // A stream closed in the Bash command (>&-, 2>& -, <&"-")
 const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
 // #2295 (carried from #2186): echo and printf (without -v, which sets a variable) print their arguments and run nothing, so
-// those words are data (PRINTS, mayRedefine: src/bash-writes.mjs). dataFrom: the index in words of the first argument when
-// every reading of the command is a bare echo or printf (not a path, which may name another program) and nothing in the
-// Bash command may redefine them (bound.plain), else words.length.
-const printed=cw=>cw.length>0&&PRINTS.has(cw[0])&&!cw.some(v=>v.startsWith('-v'));
+// those words are data where the Bash command has the permitted form (printData, printsOnly: src/bash-writes.mjs).
+// dataFrom: the index in words of the first argument when every reading of the command is a bare echo or printf (not a
+// path, which may name another program) and the Bash command has that form (bound.plain), else words.length.
 function dataFrom(words,rds,bound){
  if(!bound.plain||rds.cut||!rds.length)return words.length;
  let k=0;
  for(const {cw} of rds){
-  if(!printed(cw))return words.length;
+  if(!printsOnly(cw))return words.length;
   k=Math.max(k,words.length-cw.length+1);
  }
  return k;
@@ -896,7 +895,7 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data. What they print
  // reaches the shell only through code that is not read (eval of an expansion, source, a command name that expands),
  // which makes the directory not known by itself.
- const from=bound.plain&&views.length&&views.every(v=>printed(v.cw))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
+ const from=bound.plain&&views.length&&views.every(v=>printsOnly(v.cw))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
  if(words.some((v,i)=>i<from&&MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
  const m=words[j]==='builtin'||words[j]==='command'?j+1:j;
@@ -1009,10 +1008,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
  if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
  // #2295 (carried from #2186): a closed stream or a startup variable named only in the arguments of echo or printf is data
- // (liveHolds). A startup variable is data there only when nothing in the Bash command may read what they print (noRoute:
- // no pipe, redirection, substitution or parenthesis; zsh's last part of a pipeline may read it into a variable to
- // export); a stream is closed only by a redirection, which a printed text is not.
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);bound.plain=!mayRedefine(command);bound.closed=liveHolds(CLOSES,command,bound,true);}
+ // (liveHolds), in a Bash command of the permitted form only (printData, src/bash-writes.mjs: bound.plain); any other
+ // command is tested in its text, as before #2295. A startup variable is data there only when nothing in the Bash command
+ // may read what they print either (noRoute: sealed, no pipe or redirection; zsh's last part of a pipeline may read it into
+ // a variable to export); a stream is closed only by a redirection, which a printed text is not.
+ if(depth===0){
+  const data=printData(command);
+  bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.plain=data!==null;bound.noRoute=data?.sealed===true;
+  bound.closed=bound.plain?liveHolds(CLOSES,command,bound,true):CLOSES.test(command);
+ }
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
  if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move

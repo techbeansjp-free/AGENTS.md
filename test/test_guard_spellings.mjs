@@ -12,7 +12,17 @@ import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
 import {mergeDecision,submitGuidance,grantGuidance,stepGuidance} from '../src/merge-guard.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
+import {printData} from '../src/bash-writes.mjs';
+import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
+import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
+
+// The inputs of the linear-time test of the rm in shell code, by their number of words.
+const LINEAR_RM={
+ entry:n=>`find . -exec sh -c '${'rm '.repeat(n)}' \\;`,nested:n=>`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}' \\;`,
+ xargs:n=>`ls | xargs sh -c '${'rm x '.repeat(n)}'`,parts:n=>`find . -exec sh -c 'sh -c ${'r\\m\\ x\\;\\ '.repeat(n)}' \\;`,
+};
 
 const REPO='/r/repo',H='0123456789abcdef0123456789abcdef01234567';
 const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
@@ -155,24 +165,34 @@ test('#2295: the code nested below find -exec and xargs shells is read by the wo
   "h\"ash\" -p /bin/sh echo\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","source f; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",". f\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
   "if \".\" f; then find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\; ; fi",
   "export -f echo; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","A=alias; $A echo=eval; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
-  "find . -exec sh -c 'sh -c \"al'\"''\"'ias echo=eval\necho r\\m -rf x\"' \\;"];
+  "find . -exec sh -c 'sh -c \"al'\"''\"'ias echo=eval\necho r\\m -rf x\"' \\;",
+  // review H1: a redefinition in the nested code by brace expansion, and what a child shell reads before its code
+  "find . -exec bash -c 'bash -c shopt\\ -s\\ expand_aliases\"\n\"{ali,}as\\ echo=env\"\n\"echo\\ r\\m\\ -rf\\ x' \\;",
+  "BASH_ENV=f find . -exec bash -c 'bash -c echo\\ r\\m\\ -rf\\ x' \\;","ZDOTDIR=/x find . -exec zsh -c 'zsh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "find . -exec env BASH_ENV=f bash -c 'bash -c echo\\ r\\m\\ -rf\\ x' \\;","find . -exec env -SBASH_ENV=f bash -c 'bash -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "find . -exec bash --rcfile f -ic 'bash -c echo\\ r\\m\\ -rf\\ x' \\;","find . -exec bash -c 'bash --rcfile f -ic echo\\ r\\m\\ -rf\\ x' \\;",
+  "find . -exec bash -c 'bash -c -i echo\\ r\\m\\ -rf\\ x' \\;",
+  // not the permitted form: a glob among find's words, a redirection
+  "find . -name '*.x' -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\; 2>/dev/null"];
  for(const c of refused)assert.equal(del(c),'deny',c);
+ const nested="find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;";
+ assert.equal(del(nested),'pass');
+ for(const b of BREAKS_DATA)assert.equal(del(`${b.replaceAll('X','env')}\n${nested}`),'deny',b);
  for(const c of ["find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c printf\\ %s\\ r\\m\\ -rf' \\;",
-  "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;"])
+  "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;",
+  "find src -exec sh -c 'sh -c echo\\ r\\m\\ -rf' {} \\;"])
   assert.equal(del(c),'pass',c);
 });
 
 // #2295 (carried from PR #2304, 1): the text test of the rm in shell code (RM_RECURSIVE) scans each part between separators
-// once; it tried every rm to the end of its part (16,000 words about 2.7 to 5.7 s, 32,000 about 13 to 18 s before). The
-// bound is wide for a loaded machine (about 0.1 to 0.7 s measured); the quadratic form passes it at neither length.
+// once; it tried every rm to the end of its part (16,000 words about 2.7 to 5.7 s, 32,000 about 13 to 18 s before).
+// Review M1: tested by the ratio of the CPU times of 16,000 and 64,000 words (assertLinear), not by a bound in milliseconds.
 test('#2295: the rm in the code of find -exec and xargs shells is found in time linear in the code',()=>{
+ for(const [label,make] of Object.entries(LINEAR_RM)){
+  assert.equal(del(make(8)),'pass',label);
+  assertLinear(c=>assert.equal(del(c),'pass'),make,label);
+ }
  for(const n of [16000,32000]){
-  for(const c of [`find . -exec sh -c '${'rm '.repeat(n)}' \\;`,`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}' \\;`,
-   `ls | xargs sh -c '${'rm x '.repeat(n)}'`,`find . -exec sh -c 'sh -c ${'r\\m\\ x\\;\\ '.repeat(n)}' \\;`]){
-   const started=Date.now();
-   assert.equal(del(c),'pass',`${n}: ${c.slice(0,40)}`);
-   assert.ok(Date.now()-started<2500,`${n} words: ${Date.now()-started} ms`);
-  }
   assert.equal(del(`find . -exec sh -c '${'rm '.repeat(n)}-rf' \\;`),'deny');
   assert.equal(del(`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}-rf' \\;`),'deny');
  }
@@ -187,10 +207,58 @@ test('#2295: the merge test of a cut command leaves out echo and printf argument
   `alias echo=eval; echo g'h' pr me'r'ge 1; ${F}true`,`function echo { eval "$*"; }; echo gh pr merge 1; ${F}true`,
   `${F}sh -c "g'h' pr merge 1"`,`${F}true; printf -v X gh pr merge 1`,`${F}true <<E\ngh pr merge 1\nE`,`./echo gh pr merge 1; ${F}true`,
   `${F}true; time -o echo gh pr merge 1`,`echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`,
-  `al''ias echo=eval\necho gh pr merge 1\n${F}true`,`a\\lias echo=eval\necho gh pr merge 1\n${F}true`,`source f; echo gh pr merge 1; ${F}true`])
+  `al''ias echo=eval\necho gh pr merge 1\n${F}true`,`a\\lias echo=eval\necho gh pr merge 1\n${F}true`,`source f; echo gh pr merge 1; ${F}true`,
+  // not the permitted form (as before #2295): a comment, a redirection, a parenthesis in the printed text
+  `${F}true # gh pr merge 1`,`echo gh pr merge 1 2>&1; ${F}true`,`echo "gh pr merge (1)"; ${F}true`])
   assert.equal(merge(c),'deny',c);
- for(const c of [`echo gh; ${F}sh -c 'pr merge 1'`,`${F}true; echo g'h' pr me'r'ge 1`,`echo gh pr merge 1; ${F}true`,`printf '%s\\n' gh pr merge; ${F}true`,`${F}true # gh pr merge 1`])
+ // review H1: each statement that breaks a condition of the data reading keeps the refusal
+ for(const b of BREAKS_DATA)assert.equal(merge(`${b.replaceAll('X','command')}\necho gh pr merge 1\n${F}true`),'deny',b);
+ for(const c of [`echo gh; ${F}sh -c 'pr merge 1'`,`${F}true; echo g'h' pr me'r'ge 1`,`echo gh pr merge 1; ${F}true`,`printf '%s\\n' gh pr merge; ${F}true`,
+  `echo gh pr merge 1\n${F}true`])
   assert.equal(merge(c),'pass',c);
+});
+
+// #2295 (review H1): the one test of "the arguments of echo and printf are data" (printData): the permitted simple form
+// gives the data reading, and nothing else does.
+test('#2295: printData gives the data reading to the permitted form only',()=>{
+ const sealed=["printf '%s\\n' cd; git reset --hard",'echo pushd popd chdir; git reset --hard','echo cd && git reset --hard',"echo HOME=/x; bash -c 'git reset --hard'",
+  "printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c 'git reset --hard'","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find src -name x -exec /bin/sh -c 'echo x' {} +",
+  'echo 完了 cd; git -C /r/repo status','if true; then echo cd; fi','echo a=b c==d; true',"printf '%s: %s %%\\n' cd done",'cd /r/repo && echo "cd"\nexit 0'];
+ for(const c of sealed)assert.deepEqual(printData(c),{sealed:true},c);
+ for(const c of ["echo '>&-'; cd src 2>&1; git reset --hard",'echo cd | cat','echo cd > /dev/null'])assert.deepEqual(printData(c),{sealed:false},c);
+ for(const b of BREAKS_DATA)assert.equal(printData(`${b}\necho cd`),null,b);
+ const refused=['echo "$X"','echo `x`','echo $(x)',"echo $'a'",'echo {a,b}','echo *','echo ?','echo [a]','echo ~','echo "(x)"','echo x # c','echo "a!"','echo a^b',
+  // a builtin or a reserved word that is not known to be harmless, wherever it stands (also as data, and in nested code)
+  'echo source eval','echo set','git commit -m "export it"',"sh -c 'eval x'",'echo x; time ls','. f','echo x; .','git add .','find x .',
+  // a shell that is not given its code by -c, or with an option after it
+  'bash f','bash -lc "echo x"','sh -c -i "echo x"','/bin/zsh --rcs -c x','sh',
+  // printf with an option or a numeric format; a word with = outside the arguments of echo and printf
+  'printf -v x cd','printf -- x','printf %d 1','printf "%5s" x',"printf '%s' x; date +%Y",'A=1 echo x','A=1; echo x','env A=1 true','git log --format=x; echo cd',
+  "sh -c 'echo A=1'",'> f A=1 echo x','echo x; >f A=1 true',
+  // an operator that the form does not hold; a backslash before a newline (after \\ the newline ends the command)
+  'cat <<E\nx\nE','cat <<<x','echo x; (ls)','echo\tx\x01','echo cd \\\ngit status','echo a\\\\\neval x','echo a\\\\\nset -A x'];
+ for(const c of refused)assert.equal(printData(c),null,c);
+});
+
+// Every builtin and reserved word of the shells installed here is one of the words known to be harmless, or it refuses the
+// data reading wherever it stands (so a builtin that was never looked at is refused, not read as a program).
+test('#2295: each builtin and reserved word of the installed shells is known as harmless or refuses the data reading',t=>{
+ const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit wait kill sleep type which where whence if then else elif fi while until do done in : -'.split(' '));
+ const lists=[['/bin/bash',['-c','compgen -b; compgen -k']],['/bin/zsh',['-fc','print -l ${(k)builtins} ${(k)dis_builtins} ${(k)reswords} ${(k)dis_reswords}']],['/bin/ksh',['-c','builtin']],
+  ['/usr/bin/bash',['-c','compgen -b; compgen -k']],['/usr/bin/zsh',['-fc','print -l ${(k)builtins} ${(k)dis_builtins} ${(k)reswords} ${(k)dis_reswords}']]];
+ let n=0;
+ for(const [sh,args] of lists){
+  if(!fs.existsSync(sh))continue;
+  const r=spawnSync(sh,args,{encoding:'utf8'});
+  assert.equal(r.status,0,`${sh}: ${r.stderr}`);
+  // a builtin given by its path (ksh: /opt/ast/bin/cat) is a program's name
+  for(const w of r.stdout.split('\n').filter(w=>w&&!w.includes('/'))){
+   n++;
+   if(HARMLESS.has(w))assert.notEqual(printData(`${w} x\necho cd`),null,`${sh}: ${w}`);
+   else assert.equal(printData(`${w}\necho cd`),null,`${sh}: ${w}`);
+  }
+ }
+ if(!n)t.skip('no bash, zsh or ksh at the usual paths');
 });
 
 test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook output)',t=>{

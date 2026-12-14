@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold,printsOnly,mayRedefine} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -497,8 +497,8 @@ function matchesGitName(test,pattern){
 // command is tested in its words, redirections and here-documents (the words after quote removal: what that shell runs),
 // so an rm that the code only prints (sh -c 'sh -c echo\ r\m\ -rf') is data, and an rm that xargs, env or a pipe into a
 // shell runs is still found. The arguments of echo and printf (not printf -v, which sets a variable) are left out only
-// when data is set: the Bash command has no pipe, redirection, substitution or parenthesis, so what they print goes to
-// the Bash tool's output, where nothing runs it.
+// when data is set (deleteDecision: the Bash command has the permitted form of printData and no pipe or redirection, so
+// what they print goes to the Bash tool's output, where nothing runs it).
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
  // tried every rm to the end of its part between ;, & and |. The first rm of a part has the longest tail, so each part is
@@ -707,9 +707,8 @@ export function deleteDecision(input,options={}){
  if(typeof command!=='string'||!mayHold(HINT,command))return null;
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
- // #2295: what echo and printf print can reach a shell only through a pipe, a redirection, a substitution or a process
- // substitution (zsh =(…) too) somewhere in the Bash command, and they print only while nothing redefines them
- // (codeDeletes)
- ctx.data=!/[|>`(]/.test(command)&&!mayRedefine(command);
+ // #2295: the arguments of echo and printf below a shell's code (codeDeletes) are data only in a Bash command of the
+ // permitted form whose output nothing reads (printData, src/bash-writes.mjs); any other command is read as before
+ ctx.data=printData(command)?.sealed===true;
  return checkDelete(command,ctx);
 }

@@ -21,7 +21,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,mayRedefine} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -118,12 +118,12 @@ function readsRemote(cw){
 
 // #2295 (carried from PR #2304, 3): the texts of a Bash command that the command whose readings are cut may run or read,
 // or null (the whole command, as before). The arguments of a bare echo or printf (printsOnly, src/bash-writes.mjs) at the
-// top of the command are left out only when what they print cannot reach another command: no pipe, redirection,
-// substitution, parenthesis or $ (a variable or printf's output never carries them; a file is written only by a
-// redirection) and nothing redefines echo or printf (mayRedefine). Every other word, here-document and redirection target
-// is kept, so are all the words of the cut command; comments are dropped by lex.
+// top of the command are left out only when the Bash command has the permitted form of printData (src/bash-writes.mjs:
+// echo and printf are the shell's own and set nothing) and what they print cannot reach another command (sealed: no pipe
+// or redirection; the form has no substitution, parenthesis, $ or comment). Every other word and redirection target is
+// kept, so are all the words of the cut command.
 function liveParts(command){
- if(/[|>`($]/.test(command)||mayRedefine(command))return null;
+ if(printData(command)?.sealed!==true)return null;
  const parts=[];
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;
