@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold,printsOnly,REDEFINES} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,mayRedefine} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -710,6 +710,6 @@ export function deleteDecision(input,options={}){
  // #2295: what echo and printf print can reach a shell only through a pipe, a redirection, a substitution or a process
  // substitution (zsh =(…) too) somewhere in the Bash command, and they print only while nothing redefines them
  // (codeDeletes)
- ctx.data=!/[|>`(]/.test(command)&&!REDEFINES.test(command);
+ ctx.data=!/[|>`(]/.test(command)&&!mayRedefine(command);
  return checkDelete(command,ctx);
 }

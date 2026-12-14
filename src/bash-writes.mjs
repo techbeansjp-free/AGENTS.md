@@ -57,10 +57,14 @@ export const QUOTED=/['"\\]/;
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // #2295 (carried from #2186 and PR #2304): the guards read the arguments of echo and printf (written as these bare words;
 // not printf -v, which sets a variable) as data: they print and run nothing. A Bash command that may make these names run
-// something else (an alias, a function: also zsh's aliases[…] and functions[…], any name() however quoted, hash, enable or
-// disable) is read as before.
+// something else is read as before: an alias, a function (also zsh's aliases[…] and functions[…], any name(), autoload),
+// hash, enable, disable, zmodload, code that may define them (source, ., eval, trap) or carry them to a child shell
+// (export -f, declare, typeset, readonly, local), and any $ (a name or code that expands). The text is tested with its
+// quotes, backslashes and line continuations removed (al''ias, a\lias and "alias" are the alias builtin).
 export const PRINTS=new Set(['echo','printf']);
-export const REDEFINES=/\b(?:alias|aliases|function|functions|hash|enable|disable)\b|\(\s*\)/;
+// The . builtin is a word where a command starts: after a separator, a keyword or a modifier that runs a builtin.
+export const REDEFINES=/\b(?:alias|aliases|function|functions|autoload|hash|enable|disable|zmodload|source|eval|trap|export|declare|typeset|readonly|local)\b|(?:^|[;&|{(\n!]|(?:^|\s)(?:builtin|command|exec|noglob|nocorrect|time|if|then|else|elif|do|while|until|-)\s)\s*\.(?=[\s;&|)]|$)|\(\s*\)|\$/;
+export const mayRedefine=s=>REDEFINES.test(s.replace(/\\\n/g,'').replace(/['"\\]/g,''));
 /** Whether the first word of a lexed command is a bare echo or printf (not a path, not after a wrapper or an assignment)
  * whose arguments are data (no -v among them). */
 export const printsOnly=words=>words.length>0&&!words[0].expand&&PRINTS.has(words[0].v)&&!words.some(w=>w.v.startsWith('-v'));

@@ -21,7 +21,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,REDEFINES} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,mayRedefine} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -120,10 +120,10 @@ function readsRemote(cw){
 // or null (the whole command, as before). The arguments of a bare echo or printf (printsOnly, src/bash-writes.mjs) at the
 // top of the command are left out only when what they print cannot reach another command: no pipe, redirection,
 // substitution, parenthesis or $ (a variable or printf's output never carries them; a file is written only by a
-// redirection) and nothing redefines echo or printf (REDEFINES). Every other word, here-document and redirection target
+// redirection) and nothing redefines echo or printf (mayRedefine). Every other word, here-document and redirection target
 // is kept, so are all the words of the cut command; comments are dropped by lex.
 function liveParts(command){
- if(/[|>`($]/.test(command)||REDEFINES.test(command))return null;
+ if(/[|>`($]/.test(command)||mayRedefine(command))return null;
  const parts=[];
  for(const cmd of commands(lex(command))){
   if(cmd.scope)continue;

@@ -990,7 +990,7 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   // a: a directory named cd (or pushd)
   `cd cd && ${R}`,`cd cd; ${R}`,`cd -- cd; ${R}`,`cd -L cd; ${R}`,`pushd cd; ${R}`,`cd cd; ${K}npx`,
   // b: a mover named in the arguments of echo or printf
-  `printf '%s\\n' cd; ${R}`,`echo pushd popd source eval chdir; ${R}`,`echo cd && ${R}`,`printf cd; cd ${S}; ${R}`,
+  `printf '%s\\n' cd; ${R}`,`echo pushd popd chdir; ${R}`,`echo cd && ${R}`,`printf cd; cd ${S}; ${R}`,
   // c: set -o and set +o list the options
   `set -o; ${R}`,`set +o; ${R}`,`set -o; cd ${S}; ${R}`,
   // d: a closed stream named in data
@@ -1010,6 +1010,9 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
   `/bin/echo cd; ${R}`,`./echo cd; ${R}`,`time -o echo cd ${O}; ${R}`,`alias echo=cd; echo ${S}; ${R}`,`echo() { cd "$@"; }; echo ${O}; ${R}`,
   `function echo { cd "$@"; }; echo ${O}; ${R}`,`e'cho' () { "$@"; }; echo cd ${O}; ${R}`,
   `alias echo=cd; echo '>&-'; cd ${S} 2>&1; ${R}`,`alias echo=export; echo HOME=/x; bash -c '${R}'`,
+  // a redefinition however quoted, code that may define one (source, eval) and a $ also keep the arguments read
+  `al''ias echo=export\necho HOME=/x\nbash -c '${R}'`,`a\\lias echo=cd\necho ${O}\n${R}`,`"alias" echo=cd\necho ${O}\n${R}`,`h"ash" -p /x echo; echo cd; ${R}`,
+  `A=alias; $A echo=cd; echo ${O}; ${R}`,`echo cd "$X"; ${R}`,`echo source eval; ${R}`,`echo HOME=/x; declare -fx echo; bash -c '${R}'`,
   // c: set -o with a value that changes cd, or one that expands
   `set -o physical; cd ${O}; ${R}`,`set -o "$X"; ${R}`,`set -o; set -P; ${R}`,
   // d: a stream closed by a redirection (also of echo, or in code), then a copy of it

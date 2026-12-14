@@ -149,7 +149,13 @@ test('#2295: the code nested below find -exec and xargs shells is read by the wo
   // the entry's words (xargs runs r"m"), only a bare echo prints (a wrapper's value, a path), and a redefined echo runs
   "find . -exec sh -c 'ls | xargs r\"m\" -rf' \\;","find . -exec sh -c 'time -o echo r\\m -rf x' \\;","find . -exec sh -c './echo r\\m -rf x' \\;",
   "alias echo=eval; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","function echo { eval \"$@\"; }; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
-  "find . -exec sh -c 'sh -c eval\\ r\\m\\ -rf\\ x' \\;","e'cho' () { eval \"$@\"; }; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;"];
+  "find . -exec sh -c 'sh -c eval\\ r\\m\\ -rf\\ x' \\;","e'cho' () { eval \"$@\"; }; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  // a redefinition however quoted, one that a child shell inherits, or a name that expands
+  "al''ias echo=eval\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","a\\lias echo=eval\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "h\"ash\" -p /bin/sh echo\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","source f; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",". f\nfind . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "if \".\" f; then find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\; ; fi",
+  "export -f echo; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;","A=alias; $A echo=eval; find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;",
+  "find . -exec sh -c 'sh -c \"al'\"''\"'ias echo=eval\necho r\\m -rf x\"' \\;"];
  for(const c of refused)assert.equal(del(c),'deny',c);
  for(const c of ["find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c printf\\ %s\\ r\\m\\ -rf' \\;",
   "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;"])
@@ -180,7 +186,8 @@ test('#2295: the merge test of a cut command leaves out echo and printf argument
  for(const c of [`X="g'h' pr merge 1"; ${F}sh -c "$X"`,`echo "g'h' pr merge 1" | ${F}sh`,`echo g'h' pr merge 1 > f; ${F}sh f`,
   `alias echo=eval; echo g'h' pr me'r'ge 1; ${F}true`,`function echo { eval "$*"; }; echo gh pr merge 1; ${F}true`,
   `${F}sh -c "g'h' pr merge 1"`,`${F}true; printf -v X gh pr merge 1`,`${F}true <<E\ngh pr merge 1\nE`,`./echo gh pr merge 1; ${F}true`,
-  `${F}true; time -o echo gh pr merge 1`,`echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`])
+  `${F}true; time -o echo gh pr merge 1`,`echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`,
+  `al''ias echo=eval\necho gh pr merge 1\n${F}true`,`a\\lias echo=eval\necho gh pr merge 1\n${F}true`,`source f; echo gh pr merge 1; ${F}true`])
   assert.equal(merge(c),'deny',c);
  for(const c of [`echo gh; ${F}sh -c 'pr merge 1'`,`${F}true; echo g'h' pr me'r'ge 1`,`echo gh pr merge 1; ${F}true`,`printf '%s\\n' gh pr merge; ${F}true`,`${F}true # gh pr merge 1`])
   assert.equal(merge(c),'pass',c);

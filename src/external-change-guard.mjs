@@ -11,7 +11,7 @@
  * before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,PRINTS,REDEFINES} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,PRINTS,mayRedefine} from './bash-writes.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -769,7 +769,7 @@ const STARTUP_ENV=/(?:^|[^\w$])(?:BASH_ENV|ENV|ZDOTDIR|HOME|SHELLOPTS|BASHOPTS)=
 // A stream closed in the Bash command (>&-, 2>& -, <&"-")
 const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
 // #2295 (carried from #2186): echo and printf (without -v, which sets a variable) print their arguments and run nothing, so
-// those words are data (PRINTS, REDEFINES: src/bash-writes.mjs). dataFrom: the index in words of the first argument when
+// those words are data (PRINTS, mayRedefine: src/bash-writes.mjs). dataFrom: the index in words of the first argument when
 // every reading of the command is a bare echo or printf (not a path, which may name another program) and nothing in the
 // Bash command may redefine them (bound.plain), else words.length.
 const printed=cw=>cw.length>0&&PRINTS.has(cw[0])&&!cw.some(v=>v.startsWith('-v'));
@@ -1012,7 +1012,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // (liveHolds). A startup variable is data there only when nothing in the Bash command may read what they print (noRoute:
  // no pipe, redirection, substitution or parenthesis; zsh's last part of a pipeline may read it into a variable to
  // export); a stream is closed only by a redirection, which a printed text is not.
- if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);bound.plain=!REDEFINES.test(command);bound.closed=liveHolds(CLOSES,command,bound,true);}
+ if(depth===0){bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.noRoute=!/[|>`(]/.test(command);bound.plain=!mayRedefine(command);bound.closed=liveHolds(CLOSES,command,bound,true);}
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
  if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
