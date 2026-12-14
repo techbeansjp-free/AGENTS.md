@@ -880,7 +880,8 @@ test('the shipped ASC Skill embeds with every rebased reference resolving in an 
  const f=fixture(t);projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true,apply:true});
  const text=embeddedAscEntry(fs.readFileSync(path.join(f.work,ascCopy))).toString();
  const targets=[...text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...text.matchAll(/`(\.\.\/[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ // A floor against a misread (#2179: two links of the entry became section names; 25 is still well above a misread).
+ assert(targets.length>25,`${targets.length} references read`);
  // Independently of the generator's patterns: no link target, reference definition or code-span path stays project-copy relative.
  for(const [,target] of text.matchAll(/\]\(([^)]*)\)/g))assert.match(target,/^(?:#|https?:|\.\.\/\.\.\/\.\.\/\.agent-skill-chain\/)/,target);
  assert.doesNotMatch(text,/^ {0,3}\[[^\]]+\]:/m);assert.doesNotMatch(text,/`(?:\.\/|\.\.\/(?!\.\.\/\.\.\/\.agent-skill-chain\/)|references\/)/);
@@ -938,7 +939,7 @@ test('#2234 generator v2 on the shipped ASC Skill: shorter than v1, and every bo
  assert(v2.length<v1.length,`${v2.length} < ${v1.length}`);
  const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v2.toString().endsWith(body));
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ assert(targets.length>25,`${targets.length} references read`);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
  // The heading's fixed example must name a file the shipped Skill still has (renaming it needs another proving release).
  const example=/（例：`(references\/[^`]+)`→`(\.agent-skill-chain\/skills\/asc\/references\/[^`]+)`）/.exec(v2.toString());assert(example);
@@ -958,7 +959,7 @@ test('#2234 generator v3 on the shipped ASC Skill: shorter than v1, every body r
  assert(v3.length<v1.length,`${v3.length} < ${v1.length}`);
  const body=copy.toString().slice(copy.toString().indexOf('\n---\n')+5);assert(v3.toString().endsWith(body));
  const targets=[...body.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g),...body.matchAll(/`((?:\.\.\/|references\/)[^`\s]*)`/g)].map(m=>m[1]).filter(t=>!/^[a-z]+:/i.test(t));
- assert(targets.length>30);
+ assert(targets.length>25,`${targets.length} references read`);
  for(const target of targets)assert(fs.existsSync(path.resolve(path.dirname(path.join(f.work,ascCopy)),target)),target);
  const text=v3.toString(),heading=text.slice(0,text.length-body.length);
  // The heading names no document of the Skill (v2's example went with reading it before worktree-create).
