@@ -262,7 +262,8 @@ export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;
- if(sub==='worktree-create')return {dir:null,paths:[],create:true};
+ // #2179: its type (the third argument: feature, fix... or docs) says whether the work is on documents only.
+ if(sub==='worktree-create')return {dir:null,paths:[],create:true,docs:cw[a[3]]?.v==='docs'};
  if(sub!=='start')return null;
  const rest=a.slice(1).map(i=>cw[i]),paths=[];let dir=null;
  for(let j=0;j<rest.length;j++){

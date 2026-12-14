@@ -13,6 +13,7 @@ import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from '.
 import {reviewAuthorizationSection,authorizationRemediation,reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
 import {projectContext} from './project-context.mjs';
+import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
@@ -786,7 +787,7 @@ export function remediationNote(state,cli=ascCli()){
  const head=REMEDIATION_NOTE_MARK;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow)return `${head}再確認でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
+ if(lastLow)return `${head}再確認でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
@@ -807,7 +808,11 @@ export function remediationNote(state,cli=ascCli()){
  const name=base.join('').trimEnd()+suffix;
  const splitNote=option=>split?`（--diff-pathで分けた他の範囲の出力先も${option}で続けて渡す）`:'';
  const launch=state.relaunch??{},carried=subagent?'':`${launch.executable?` --executable ${q(launch.executable)}`:''}${launch.timeout?` --timeout-ms ${launch.timeout}`:''}${launch.renameModel?` --rename-model ${q(launch.renameModel)}`:''}${state.ephemeral?' --ephemeral':''}`;
- const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${subagent?'':` --model ${q(state.model)}`}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
+ // #2179: --model only where it changes the model: Codex needs it, a stronger Claude alias (fable) must be repeated, and
+ // the Claude default (opus) is what a launch without it gets (reviewModelChoice). A parent that copied `--model opus`
+ // got the review-model hook's paragraph (about 1.7k characters) for nothing.
+ const modelOption=subagent||(state.host==='claude'&&state.model===CLAUDE_REVIEW_DEFAULT_MODEL)?'':` --model ${q(state.model)}`;
+ const command=`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(state.outputDir)} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const root=probeWorktree(state,verdict);
  const args=root?`${q(root)} --review ${q(state.outputDir)}`:'';
  // #2268: the order (9 of 33 v0.5.408 findings had the test committed before pre), and in a first review the places of
@@ -1117,14 +1122,20 @@ export async function runHostSession(options){
  // re-check the items it uses), and the instruction says not to read the file. A target without Git (no verdict
  // section either) and a package without the blocks list the file as before.
  const reviewRules=review?reviewRulesSection(targetDirectory,undefined,Boolean(previous)):'';
- const reviewedPaths=[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])];
- const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,targetRelativePaths(targetDirectory,reviewedPaths),undefined,reviewRules?'section':undefined))}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
+ const reviewedPaths=[...new Set([...(diff?.record.coveredPathList??[]),...(scope?.baseSidePaths??[])])],rulePaths=targetRelativePaths(targetDirectory,reviewedPaths);
+ // #2179 (x2179shape arm P): a first review by the Claude Host carries the files the Reviewer reads on every path
+ // (review-context.mjs). Not a re-check (it sees only the remediation diff, as before), not the subagent or Codex (not
+ // measured). Without a diff, past its time bound or on an error there is no section and the review runs as before.
+ const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,rulePaths:contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
+ const contextNote=context?.text?' The files given whole under "## ASC review context" in the request count as read, rule files included.':'';
+ const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,rulePaths,undefined,reviewRules?'section':undefined))}${contextNote}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  // #2179: a first review of a Git target also carries what the implementer recorded before writing (the scenarios as
- // test names, the ASC-Method names) and where to look (src/method-check.mjs; '' when there is nothing to read).
+ // test names) and where to look (src/method-check.mjs; '' when there is nothing to read).
  const methodNote=review&&!previous&&options.diffBase!==undefined?methodReviewSection(targetDirectory,options.diffBase):'';
- const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
+ // The context goes before the diff, so the diff block stays just before the verdict format.
+ const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text):'')+(previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1153,6 +1164,8 @@ export async function runHostSession(options){
  }
  if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  if(review)state.review=review;
+ // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
+ if(context)state.reviewContext=context.record;
  if(modelChoice)state.modelChoice=modelChoice;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;

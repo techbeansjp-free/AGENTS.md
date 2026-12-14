@@ -14,6 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTargets,preToolUse,projectPath,toolDecision} from '../src/edit-context.mjs';
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
+import {editHookEntry} from '../src/project-assets.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -278,18 +279,21 @@ test('CLI and the project launcher: the launcher runs the hook in its own proces
 
 // #2179: worktree-create runs the start of the worktree it makes, so the Skill is named: it marks the ASC entry line given
 // (on the main thread) and gives no section; the sections come with the first change, also in the same call.
-test('worktree-create marks the entry line only: the sections come with the first change, a document gives none of the code sections',t=>{
+test('worktree-create marks the entry line and gives the list before writing only: the other sections come with the first change, a document gives none of the code sections',t=>{
  const opts=state(t);
  const create='node .agent-skill-chain/bin/asc.mjs worktree-create . 7 feature gcd main 2>&1 | head -40';
- assert.deepEqual(bash(create),{trigger:null,paths:[],unknown:false,create:true});
+ assert.deepEqual(bash(create),{trigger:'create',paths:[],unknown:false,create:true});
+ assert.deepEqual(bash(create.replace(' feature ',' docs ')),{trigger:null,paths:[],unknown:false,create:true},'a worktree for documents');
  assert.equal(bash('asc-v05 worktree-create . 7 feature gcd main').create,true,'the bin name alone');
  assert.deepEqual(bash(`${create} && cd .worktrees/*-7-gcd && cat src/math.mjs`),{trigger:'read',paths:['.worktrees/*-7-gcd/src/math.mjs'],unknown:false,worktree:true,create:true},'with the first reads in the same call: a read of code (#2179)');
  assert.equal(bash('node .agent-skill-chain/bin/asc.mjs worktree-list .').create,undefined);
  const run=(sid,command,extra={})=>editContext({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},...extra},opts);
- assert.equal(run('w',create).output,'','no section with worktree-create');
+ // #2179: the list before writing comes with worktree-create (the Read tool has no hook: a read by it and then an edit
+ // would get the list with the edit, after it was written); the sections of the kind of work come later, as before.
+ assert.deepEqual(run('w',create).sections,['method'],'only the list with worktree-create');
  // The write, test and commit of one call: every section of its paths, without the entry line, each path once.
  const w=run('w',"cat >> src/math.mjs <<'E'\nx\nE\nsed -i '' s/a/b/ test/math.test.mjs\ncat >> test/math.test.mjs <<'E'\ny\nE\ngit add -A && git commit -qm 'feat: gcd'");
- assert.deepEqual(w.sections,['precheck','method','test','implementation','writing-brief']);
+ assert.deepEqual(w.sections,['precheck','test','implementation','writing-brief']);
  const wt=ctx(w.output).additionalContext;
  assert.match(wt,/^ASCの案内（Bashで書き込むpath src\/math\.mjs, test\/math\.test\.mjs に当てはまる節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回】\n/,'no entry line after worktree-create, each path once');
  // The list items of the brief follow each other without blank lines.
@@ -299,8 +303,8 @@ test('worktree-create marks the entry line only: the sections come with the firs
  const one=run('o',`${create} && cd .worktrees/*-7-gcd && cat >> test/math.test.mjs <<'E'\nif(user.canEdit())x()\nE`);
  assert.deepEqual(one.sections,['precheck','method','test','authz','implementation']);
  assert(!ctx(one.output).additionalContext.startsWith('変更を伴う作業のASCの手順'),'no entry line in the same call');
- // A document-only task (review M2): worktree-create gives nothing, the document gives only the writing rules.
- assert.equal(run('d',create).output,'');
+ // A document-only task (review M2): worktree-create of the type docs gives nothing, the document gives only the writing rules.
+ assert.equal(run('d',create.replace(' feature ',' docs ')).output,'');
  const doc=editContext({session_id:'d',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/x.md'}},opts);
  assert.deepEqual(doc.sections,['writing','writing-facts','writing-review']);
  assert(!ctx(doc.output).additionalContext.includes('implementation.md#'),'a document: no section of implementation.md');
@@ -347,11 +351,11 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.deepEqual(w.sections,['test','authz']);
  assert.equal(run('a','cat /w/src/other.mjs').output,'','once per session');
  // worktree-create alone, then the read in the worktree (from the repository or inside it).
- assert.equal(run('b',create).output,'');
- assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','method','implementation']);
+ assert.deepEqual(run('b',create).sections,['method']);
+ assert.deepEqual(run('b','cd /w/.worktrees/*-8-port && cat test/port.test.mjs').sections,['precheck','implementation']);
  // worktree-create alone, then a read of the main checkout's code (review M-3).
- assert.equal(run('b2',create).output,'');
- assert.deepEqual(run('b2','cat src/port.mjs').sections,['precheck','method','implementation']);
+ assert.deepEqual(run('b2',create).sections,['method']);
+ assert.deepEqual(run('b2','cat src/port.mjs').sections,['precheck','implementation']);
  assert.deepEqual(editContext({session_id:'c',cwd:'/w/.worktrees/20261210_000000-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','method','implementation'],'cwd in a worktree');
  // A start of code (or without --path) before it; a start of documents only does not count (review M-2: a document-only
  // task does not pay for the code sections when it reads code), nor does the entry line of a document's first write.
@@ -370,7 +374,7 @@ test('a read of code inside ASC work gives the check before a change and the gen
  run('w1',create);run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path v05/USAGE.md');
  assert.equal(run('w1','cd /w/.worktrees/x-8-port && cat src/edit-context.mjs').output,'','a document-only task in a worktree');
  assert.equal(editContext({session_id:'w1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/a.mjs'}},opts).output,'','cwd in the worktree');
- assert.deepEqual(run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path src/a.mjs').sections,['precheck','method','implementation'],'a start of code after it');
+ assert.deepEqual(run('w1','node .agent-skill-chain/bin/asc.mjs start .worktrees/x-8-port --path src/a.mjs').sections,['precheck','implementation'],'a start of code after it (the list came with worktree-create)');
  // A read-only subagent (agent_type Explore, Plan) in a worktree gets nothing; another subagent does.
  for(const agent_type of ['Explore','Plan'])assert.equal(editContext({session_id:'x',agent_id:'ro-'+agent_type,agent_type,cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).output,'',agent_type);
  assert.deepEqual(editContext({session_id:'x',agent_id:'impl',agent_type:'general-purpose',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts).sections,['precheck','method','implementation']);
@@ -381,7 +385,7 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.equal(bash('cd "$WT" && cat src/a.mjs').trigger,null);
  // Outside ASC work: an investigation or a review reads code and gets nothing; a document-only read gets nothing.
  assert.equal(run('e','cat src/a.mjs test/a.test.mjs').output,'');
- assert.equal(run('e',`${create}; cat README.md`).output,'','a document read');
+ assert.deepEqual(run('e',`${create}; cat README.md`).sections,['method'],'a document read adds nothing to the list of worktree-create');
  // Review (CodeRabbit): a read outside ASC work, or with its sections given, keeps the writing sections of a commit or a
  // PR in the same command (as without the read).
  assert.deepEqual(run('t1','cat src/a.mjs && git commit -m fix').sections,['writing-brief']);
@@ -389,13 +393,13 @@ test('a read of code inside ASC work gives the check before a change and the gen
  assert.match(ctx(run('t3','cat src/a.mjs && git commit -m fix').output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
  run('t4',create);
  const t4=run('t4','cat src/a.mjs && git commit -m fix');
- assert.deepEqual(t4.sections,['precheck','method','implementation','writing-brief'],'inside ASC work: both');
+ assert.deepEqual(t4.sections,['precheck','implementation','writing-brief'],'inside ASC work: both');
  assert.match(ctx(t4.output).additionalContext,/^ASCの案内（Bashで読んだコード src\/a\.mjs を変える前に読む節と、commit messageを書く操作に当てはまる節/,'the header names both');
  run('t5',create);run('t5','cat src/a.mjs');
  const t5=run('t5','cat src/b.mjs && git commit -m fix');
  assert.deepEqual(t5.sections,['writing-brief'],'the read sections given: the text alone');
  assert.match(ctx(t5.output).additionalContext,/^ASCの案内（commit messageを書く操作に当てはまる/);
- assert.deepEqual(editContext({session_id:'e',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).sections,['precheck','method','implementation'],'the write still gives them when no read did');
+ assert.deepEqual(editContext({session_id:'e',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts).sections,['precheck','implementation'],'the write still gives them when no read did (the list came with worktree-create)');
  // A subagent in a worktree gets them itself; its marker is not the main thread's (and no entry line).
  const sub=editContext({session_id:'f',agent_id:'agent-1',cwd:'/w/.worktrees/x-8-port',tool_name:'Bash',tool_input:{command:'cat src/port.mjs'}},opts);
  assert.deepEqual(sub.sections,['precheck','method','implementation']);
@@ -453,17 +457,34 @@ test('start names where the matching sections are (path, headings, bytes; not th
   const git=(...a)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,stdio:'pipe',env});
   git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
-  for(const dir of [plain,wt]){
-   for(const claude of [false,true]){
-    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE'));
-    const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
-    assert.equal(out.status,0,out.stderr);
-    const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance;
-    assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
-    assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(claude?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
-    assert.equal(g.delivery,claude?HOOK_DELIVERY:undefined,'in Claude Code the hook gives the text (#2179)');
+  // #2179: the short form needs the edit-time hook registered in the project's settings (in a worktree, also in the main
+  // checkout) and its launcher there; CLAUDECODE=1 alone gets the path and headings to read.
+  const register=dir=>{
+   fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.writeFileSync(path.join(dir,'.claude/settings.json'),JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2)+'\n');
+   fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),'');
+  };
+  for(const registered of [false,true]){
+   if(registered)for(const dir of [plain,repo,wt])register(dir);
+   for(const dir of [plain,wt]){
+    for(const claude of [false,true]){
+     // The user settings of the test (an empty CLAUDE_CONFIG_DIR), never the real ~/.claude (review M2 of #2179).
+     const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='CLAUDECODE')),CLAUDE_CONFIG_DIR:base};
+     const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8',env:claude?{...env,CLAUDECODE:'1'}:env});
+     assert.equal(out.status,0,out.stderr);
+     const keys=Object.keys(JSON.parse(out.stdout)),g=JSON.parse(out.stdout).guidance,hook=claude&&registered;
+     assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+     assert(Buffer.byteLength(JSON.stringify(g,null,2))<400+(hook?Buffer.byteLength(HOOK_DELIVERY):0),'a pointer, not the text');
+     assert.equal(g.delivery,hook?HOOK_DELIVERY:undefined,'in Claude Code with the hook registered the hook gives the text (#2179)');
+     // #2179: with the hook, no path and list to read: one fallback string (an absolute path). Without it, the path and the headings to read.
+     if(hook){assert.deepEqual(Object.keys(g),['delivery','ifNotDelivered']);assert.match(g.ifNotDelivered,/implementation\.md#変更前の確認、#書く前に、#実装と検証の実行$/);assert(path.isAbsolute(g.ifNotDelivered));}
+     else{assert(g.path.endsWith('implementation.md')&&g.sections.length===3&&!('ifNotDelivered' in g),`${dir} claude=${claude} registered=${registered}`);}
+    }
    }
   }
+  // Registered in the worktree only (settings.local.json of the main checkout is not shared): not taken as registered.
+  fs.rmSync(path.join(repo,'.claude'),{recursive:true});
+  const only=JSON.parse(spawnSync(process.execPath,[cli,'start',wt,'--path','src/a.mjs'],{encoding:'utf8',env:{...process.env,CLAUDECODE:'1'}}).stdout).guidance;
+  assert(only.path&&!only.delivery,'the main checkout does not register the hook');
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
 

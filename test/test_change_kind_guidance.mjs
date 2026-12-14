@@ -696,3 +696,37 @@ test('the sections of a kind of change do not list inputs or techniques again: t
  assert(text('authz').includes('空の利用者（`{}`）')&&text('authz').includes('fail-closed')&&!text('authz').includes(METHOD));
  assert(text('test').startsWith('テストを足す・変える前と、機能を消すときに、次を確かめる。'));
 });
+
+// #2179: every way of starting the work, and when the list arrives (the hook's context comes with the result of the call
+// it is attached to, so "before the first change" means with an earlier call than the first change).
+test('the list arrives before the first change whichever way the work starts inside ASC, once; the two ways it cannot are pinned',t=>{
+ const opts=state(t),W='/w/.worktrees/20260101_000000-9-x';
+ const call=(sid,tool_name,tool_input,cwd='/w')=>editContext({session_id:sid,cwd,tool_name,tool_input},opts).sections??[];
+ const create='node .agent-skill-chain/bin/asc.mjs worktree-create . 9 feature x main';
+ const editOf=(dir='/w')=>['Edit',{file_path:`${dir}/src/a.mjs`,old_string:'a',new_string:'b'}];
+ // [name, the calls in order (the Read tool has no hook: it is not a call here), the index of the call that gives the list, the index of the first change]
+ const routes=[
+  ['worktree-create alone, then the Read tool, then an edit',[['Bash',{command:create}],editOf(W)],0,1],
+  ['worktree-create with the first read in one call',[['Bash',{command:`${create} && cd .worktrees/*-9-x && cat src/a.mjs`}],editOf(W)],0,1],
+  ['worktree-create, then a read by Bash, then an edit',[['Bash',{command:create}],['Bash',{command:'cat src/a.mjs'},W],editOf(W)],0,2],
+  ['worktree-create, then a write by Bash straight away',[['Bash',{command:create}],['Bash',{command:"cat >> src/a.mjs <<'E'\nx\nE"},W]],0,1],
+  ['resuming: start of the worktree, then an edit',[['Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.mjs'},W],editOf(W)],0,1],
+  ['resuming without start: a read by Bash in the worktree, then an edit',[['Bash',{command:'cat src/a.mjs'},W],editOf(W)],0,1],
+  // The two that cannot be before: the hook sees no call before the change.
+  ['no start at all: the first call is the edit',[editOf()],0,0],
+  ['resuming without start, only the Read tool, then an edit',[editOf(W)],0,0],
+ ];
+ for(const [name,calls,gives,firstChange] of routes){
+  const sid=`route${n++}`,got=calls.map(([tool,input,cwd])=>call(sid,tool,input,cwd));
+  const at=got.map((s,i)=>s.includes('method')?i:-1).filter(i=>i>=0);
+  assert.deepEqual(at,[gives],`${name}: given once, with call ${gives} (${JSON.stringify(got)})`);
+  assert.equal(gives<firstChange,name.startsWith('no start at all')||name.includes('only the Read tool')?false:true,name);
+ }
+ // worktree-create alone gives the list only (the kind of the work is not known yet); a worktree for documents gives nothing.
+ assert.deepEqual(call(`route${n++}`,'Bash',{command:create}),['method']);
+ assert.deepEqual(call(`route${n++}`,'Bash',{command:'node .agent-skill-chain/bin/asc.mjs worktree-create . 9 docs x main'}),[]);
+ const text=ctx(editContext({session_id:`route${n++}`,cwd:'/w',tool_name:'Bash',tool_input:{command:create}},opts).output).additionalContext;
+ assert.match(text,/^ASCの案内（worktree-createで作った作業場所でコードを書く前に読む節。各節はこのsessionで1回だけ示す）\n【skills\/asc\/references\/implementation\.md#書く前に。変更の前に1回】\n/);
+ // A Host without the hook: the output of start (worktree-create runs it) names the section, for every change of code.
+ assert(startGuidance(['src/a.mjs'],{env:{}}).sections.includes(METHOD)&&startGuidance([],{env:{}}).sections.includes(METHOD));
+});

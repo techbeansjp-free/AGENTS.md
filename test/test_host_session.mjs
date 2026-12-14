@@ -82,7 +82,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
  // 60s matches the cap that host-session puts on each Codex RPC and on the Claude rename.
- return {root,options:{host,cwd:root,model:host==='claude'?'opus':'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
+ return {root,options:{host,cwd:root,model:host==='claude'?'opus':'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,reviewContextLimits:{timeMs:120000},timeout:mode==='timeout'?2000:60000}};
 }
 
 test('session display name never repeats the 自動: / 済: prefix',()=>{
@@ -509,6 +509,10 @@ for(const host of ['claude','codex'])test(`${host}: --diff-base attaches committ
  assert(sent.startsWith('Review the specified worktree.'));assert(sent.includes(patch)&&sent.includes(result.diff.sha256),'The Reviewer receives the exact recorded diff');
  assert(!sent.includes('## ASC record note'),'Only the subagent request carries the --complete note (#2179)');
  assert.equal(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).diff.sha256,result.diff.sha256);
+ // #2179: only the Claude Host's first review carries the context section (Codex was not measured); both record it.
+ const recorded=JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).reviewContext;
+ if(host==='claude')assert(recorded.attached&&sent.includes('## ASC review context')&&recorded.given.some(item=>item.path==='marker.txt'),JSON.stringify(recorded));
+ else{assert.deepEqual(recorded,{attached:false,reason:'host'});assert(!sent.includes('## ASC review context'));}
 });
 // #2161 review: the claude route sends the same request; the rules (with their own backticks) come before the diff and
 // the diff's fence still closes on the exact recorded diff.
@@ -519,6 +523,12 @@ test('claude: an authorization diff sends the rules before an intact diff block'
  const sent=fs.readFileSync(path.join(root,'input'),'utf8'),patch=fs.readFileSync(path.join(options.outputDir,'diff.patch'),'utf8');
  const rules=sent.indexOf('## ASC authorization review'),diffAt=sent.indexOf('## ASC review diff');
  assert(rules>0&&rules<diffAt&&sent.includes('["access.mjs"]'),'The rules come before the diff');
+ // #2179: a first review's context section (the changed files, given whole) goes after the rules and before the diff, so
+ // the diff block stays just before the verdict format; status.json records it.
+ const contextAt=sent.indexOf('\n\n## ASC review context\n');
+ assert(contextAt>rules&&contextAt<diffAt&&sent.includes('#### access.mjs (changed; whole, 1 lines)'),'The context comes between the rules and the diff');
+ assert.equal(result.reviewContext.attached,true);assert.equal(result.reviewContext.chars,sent.slice(contextAt,diffAt-2).length);
+ assert(result.reviewContext.given.some(item=>item.path==='access.mjs'&&item.kind==='changed'),JSON.stringify(result.reviewContext));
  const fence=/\n(`{3,})diff\n/.exec(sent.slice(diffAt));assert(fence,'The diff block opens');
  // The verdict format follows the diff block, so the request ends with the instruction for the verdict line.
  const format=sent.indexOf('\n\n## ASC review result format\n');
@@ -675,6 +685,8 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const request=fs.readFileSync(result.request,'utf8'),patch=fs.readFileSync(path.join(f.options.outputDir,'diff.patch'),'utf8');
  assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));
  assert(request.includes('Review the specified worktree.')&&request.includes(patch)&&request.includes(result.diff.sha256));
+ // #2179: the subagent's request (read with Read) gets no context section; status.json says why.
+ assert(!request.includes('## ASC review context'));assert.deepEqual(result.reviewContext,{attached:false,reason:'host'});
  assert(request.includes('do not run git')&&!/git -C|Verify the target HEAD/.test(request),'The subagent is not asked to run git, which it does not have (#2193)');
  // #2179: the subagent's request carries the Reviewer rules too, after the parent's request and before the diff.
  const rulesAt=request.indexOf('\n\n## ASC review rules\n');
@@ -1142,7 +1154,7 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  // #2268: the order (the test uncommitted at pre) and the places of the same kind (a test with --where, or a reason).
  assert.match(note,/testだけを足し[^「]*--where[^「]*--not-applicable "\$id:<箇所>" --reason[^「]*commitせずに[^「]*「node [^」]+ probe pre /,note);
  assert(!note.includes('--diff-path'),note);
- assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --model opus --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
+ assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
  const runProbe=step=>{
   const command=note.match(new RegExp(`「(node [^」]+ probe ${step} [^」]+)」`))[1];
   const run=spawnSync('sh',['-c',command],{cwd:f.primary,encoding:'utf8',env:{...process.env,id:'H1',selector:'marker.test.mjs::marker fixed'}});
@@ -1164,13 +1176,19 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  // The shell splits the printed words, as when the parent pastes them.
  const args=spawnSync('sh',['-c',`printf '%s\\n' ${note.slice(note.indexOf(' host-session ')+' host-session '.length,note.indexOf(' && cat '))}`],{encoding:'utf8'}).stdout.trimEnd().split('\n');
  const options=sessionOptions(args);
- assert.deepEqual([options.previousReviews,options.outputDir,options.model],[[fs.realpathSync(first.outputDir)],next,'opus']);
+ assert.deepEqual([options.previousReviews,options.outputDir,options.model],[[fs.realpathSync(first.outputDir)],next,undefined]);
  fs.writeFileSync(path.join(f.root,'review.txt'),'H1 unresolved.\nASC-REVIEW high=1 medium=0 low=0\n');
  // The fixture's fake Host, never the real one the parsed options name.
- const second=await runHostSession({...f.options,...options,executable:f.options.executable,cwd:f.target,diffPaths:[]});
+ const second=await runHostSession({...f.options,...options,model:options.model,executable:f.options.executable,cwd:f.target,diffPaths:[]});
  assert.equal(second.status,'completed',second.error);assert.equal(second.review.round,1);
+ // #2179: the printed command has no --model (a parent copying `--model opus` got the review-model hook for nothing);
+ // the re-check still runs opus, the Claude Reviewer default.
+ assert.deepEqual([second.model,second.modelChoice.source],['opus','default']);
  const sent=fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1);
  assert(sent.includes('H1 rounding; same kind: none.')&&!sent.includes('ASCの是正'),'The previous findings are sent without ASC\'s line');
+ // #2179: a re-check carries no context section (it sees the remediation diff only) and records why.
+ assert(!sent.includes('## ASC review context'),'no context section in a re-check');
+ assert.deepEqual(second.reviewContext,{attached:false,reason:'re-check'});
  // The whole previous result, the summary before the findings heading too (#2247: no narrowing), and the re-check format.
  assert(sent.includes('Summary: confirmed rounding')&&sent.includes('## ASC findings\nH1 rounding'),'The whole previous result is sent');
  assert(sent.includes('"- <its title>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
@@ -1758,6 +1776,10 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  }finally{fs.rmSync(taken,{recursive:true,force:true});}
  // A path with a line break would split the one-line note: the command is refused, and so is such a --prompt-file.
  assert.throws(()=>remediationNote({...state(0,M),promptFile:'/p\nq.md'},'/cli.mjs'),/contains a line break/);
+ // #2179: --model only where it changes the model: not the Claude default (opus, what a launch without it gets), but a
+ // stronger Claude alias and every Codex model.
+ const modelOf=s=>/ --model (\S+)/.exec(remediationNote(s,'/cli.mjs'))?.[1]??null;
+ assert.deepEqual([{host:'claude',model:'opus'},{host:'claude',model:'fable'},{host:'codex',model:'gpt-5'}].map(m=>modelOf({...state(0,M),...m})),[null,'fable','gpt-5']);
  for(const extra of [['--prompt-file','a\nb'],['--prompt-file','p','--output-dir','a\nb']])assert.throws(()=>sessionOptions(['claude','.','--name','n','--model','m',...extra]),/a path with a line break/);
 });
 // #2179 decision 4: the rules the Reviewer reads first. Only files inside targetDirectory; an unreadable context or an
@@ -2088,7 +2110,7 @@ test('remediationNote partition: round × verdict × authorization diff × route
     continue;
    }
    // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。'),cell);
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。'),cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
   }
@@ -2133,18 +2155,18 @@ test('host-session prints the summary once when stdout and stderr are one reader
 });
 
 // #2179: a first review of a Git target carries the record of what the implementer decided before writing (the names of
-// the tests added with the change as the scenarios, and the ASC-Method names) with where to look; a re-check, whose scope
+// the tests added with the change as the scenarios) with where to look; a re-check, whose scope
 // is the previous findings and the remediation, does not.
 test('claude: the first review carries the implementation record after the rules and before the diff; a re-check does not',async t=>{
  const f=recheckFixture(t);
  f.commit('a.mjs','export const a=1;\n','feat: a');
- f.commit('a.test.mjs',"test('given nothing, when read, then a is 1',()=>{});\n",'test: a\n\nASC-Method: partition\n\nCo-Authored-By: A <a@example.invalid>');
+ f.commit('a.test.mjs',"test('given nothing, when read, then a is 1',()=>{});\n",'test: a');
  const first=await f.review('M1 a is wrong.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
  assert.equal(first.result.status,'completed');
  const at=w=>first.sent.indexOf(w);
  assert(at('\n\n## ASCの実装の記録\n')>at('\n\n## ASC review rules\n')&&at('\n\n## ASCの実装の記録\n')<at('diff --git'),'after the rules, before the diff');
- assert(first.sent.includes('- 実装者が挙げたscenario：「given nothing, when read, then a is 1」')&&first.sent.includes('：検証 partition\n')&&first.sent.includes('欠けているscenarioを探す'));
- f.commit('a.mjs','export const a=2;\n','fix: a\n\nASC-Method: old-new');
+ assert(first.sent.includes('- 実装者が挙げたscenario：「given nothing, when read, then a is 1」')&&first.sent.includes('欠けているscenarioを探す'));
+ f.commit('a.mjs','export const a=2;\n','fix: a');
  const recheck=await f.review('closed.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
  assert.equal(recheck.result.status,'completed');
  assert(recheck.sent.includes('## ASC re-check after remediation')&&!recheck.sent.includes('## ASCの実装の記録'));
