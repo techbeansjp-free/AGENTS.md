@@ -485,7 +485,8 @@ test('the CLI prints the short result and the help names review-run',t=>{
  assert.equal(help.status,0);assert.match(help.stdout,/review-run <worktree>/);
  const f=setup(t);
  // No request argument and no session to read (the test's own session id is not passed on): it stops, exit 2.
- const env={...process.env};delete env.CLAUDE_CODE_SESSION_ID;
+ // Inside Claude Code (CLAUDECODE=1) by the test's own setting, not by the environment the suite runs in (CI has none).
+ const env={...process.env,CLAUDECODE:'1'};delete env.CLAUDE_CODE_SESSION_ID;
  const cli=spawnSync(process.execPath,[CLI,'review-run',f.repo,'--base','main'],{encoding:'utf8',env});
  assert.equal(cli.status,2,cli.stderr);assert.match(cli.stdout,/特定できない：元要求の原文を会話の記録から特定できない（CLAUDE_CODE_SESSION_ID が無い）/);
  const caps=JSON.parse(spawnSync(process.execPath,[CLI,'capabilities'],{encoding:'utf8'}).stdout);assert(caps.commands.includes('review-run'));

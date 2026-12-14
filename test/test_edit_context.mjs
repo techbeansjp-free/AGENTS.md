@@ -836,6 +836,8 @@ test('worktree-create names the exact next command, through the project launcher
    GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
   // The record of the test's own Host is never read: an empty config directory and no session id.
   const config=path.join(base,'config');fs.mkdirSync(config);env.CLAUDE_CONFIG_DIR=config;delete env.CLAUDE_CODE_SESSION_ID;
+  // Inside Claude Code by the test's own setting (the line below is Claude Code's), not by the suite's environment.
+  env.CLAUDECODE='1';
   const git=(...x)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...x],{cwd:r,stdio:'pipe',env});
   git('init','-q','-b','main');fs.writeFileSync(path.join(r,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const out=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature','gcd','main'],{encoding:'utf8',env});
