@@ -508,7 +508,7 @@ export function commitStep({worktree,base,o,recheck,bound,last,decide,run}){
  if(plan){
   if(plan.command!==undefined){const refused=givenTestStop(plan.command,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
   x=execTest({worktree,declared:plan.declared,command:plan.command,run});
-  const failure=testFailure(x,'commitしていない。直して同じ命令を実行する');
+  const failure=testFailure(x,'直して同じ命令を実行する');
   if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので、commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
   lines.push(testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest '));

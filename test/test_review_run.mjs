@@ -1016,7 +1016,7 @@ test('--commit: a failing test commits nothing and names the failure; a test tha
  assert.equal(failed.exitCode,2,failed.stdout);
  assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
  assert.match(git(f.repo,'status','--porcelain'),/src\/api\/route\.mjs/,'the change stays uncommitted');
- assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ add keeps strings/);
+ assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ add keeps strings \(1ms\)。直して同じ命令を実行する。log: /);assert.equal(failed.stdout.split('commitしていない').length,2,'said once');
  assert.equal(f.launches().length,0);
  // A test that writes a file the commit would take: the tested tree is not the committed one.
  const g=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
