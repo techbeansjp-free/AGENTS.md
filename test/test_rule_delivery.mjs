@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {ruleText,RULES,PROMPT_WORDS} from '../src/rule-delivery.mjs';
+import {ruleText,RULES,PROMPT_WORDS,promptWants} from '../src/rule-delivery.mjs';
 import {promptContext} from '../src/prompt-context.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
@@ -64,6 +64,26 @@ test('the prompt hook gives each rule once per session on its words, and nothing
  // The output is UserPromptSubmit context, never a block.
  const out=JSON.parse(promptContext({session_id:'p4',prompt:'release'},{stateDir,env:{}}));
  assert.equal(out.hookSpecificOutput.hookEventName,'UserPromptSubmit');assert.equal(out.decision,undefined);
+});
+
+// #2179: `merge` as a part of a name (a file, a path, an identifier) gave the whole merge rule to a task that never merges.
+// Only those name shapes are left out; a doubtful shape gives the rule (the first gh pr and merge-check give it too).
+test('the prompt hook gives the merge rule on merge as a word, not on merge inside a name',()=>{
+ const stateDir=tmp();
+ const gives=(prompt,k)=>context(promptContext({session_id:`mw-${k}`,prompt},{stateDir,env:{}})).includes(blocks('merge-grant')[0]);
+ const words=['mergeして','PRをmergeまで進めて','merge the PR','Merged?','MERGEして','マージして','auto-mergeを有効にして','merge-checkを実行して',
+  'git merge main','`gh pr merge 3`を実行して','`merge`して','commit/push/mergeまで','src/mergeを直して','/merge','mergedの状態を見る','automergeを使う',
+  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して'];
+ const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
+  'merge(a, b)の戻り値を直して','lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
+  '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで','merge2を足して'];
+ words.forEach((p,k)=>assert(gives(p,`w${k}`),`a word: ${p}`));
+ names.forEach((p,k)=>assert(!gives(p,`n${k}`),`a name: ${p}`));
+ // The table, without the hook: promptWants is what the hook asks.
+ for(const p of words)assert(promptWants('merge-grant',p),p);
+ for(const p of names)assert(!promptWants('merge-grant',p),p);
+ // Only merge is narrowed: the other words and the model rule are as before.
+ assert(promptWants('merge-grant','releaseNotes.mdを直して')&&promptWants('model-selection','subagent.tsを直して'));
 });
 
 test('the light tasks of the bench speak of neither rule',()=>{

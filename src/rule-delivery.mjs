@@ -24,6 +24,36 @@ export const PROMPT_WORDS={
  'merge-grant':/merge|マージ|release|リリース|deploy|デプロイ|本番反映|承認|許可|grant|approv/i,
  'model-selection':/サブエージェント|sub-?agents?|委譲|delegat|fable|astra|snapshot|スナップショット|controller|コントローラ/i,
 };
+// #2179: `merge` written as a part of a name in the prompt (a file, a path or an identifier: `mergeTags`, `merge_utils`,
+// `merge-utils.js`, `src/merge.ts`, `merge(a, b)`) does not speak of merging: on a task that never merges, it gave the
+// whole merge rule (about 2.9k characters). Only those plain name shapes are left out; any other `merge` still counts
+// (merged, Merge, auto-merge, merge-check, `gh pr merge`, a code span of `merge` alone, mergeして), so a doubtful shape
+// gives the rule. The rule also comes with the first `gh pr` command and merge-check prints it before every merge.
+const NAME_CHAR=/[A-Za-z0-9_$.\-/\\~]/;
+function nameAround(text,from,to){
+ let a=from,b=to;
+ while(a>0&&NAME_CHAR.test(text[a-1]))a--;
+ while(b<text.length&&NAME_CHAR.test(text[b]))b++;
+ return text.slice(a,b);
+}
+/** Whether the `merge` at [from, to) of text is only a part of a name (a file, a path, an identifier). */
+export function mergeInName(text,from,to){
+ const before=text[from-1]??'',after=text[to]??'',word=text.slice(from,to);
+ // An identifier: merge_x, x_merge, merge2, $merge, mergeTags, xMerge (camelCase), merge(...) (a call).
+ if(/[_$0-9]/.test(before)||/[A-Z0-9_$(]/.test(after))return true;
+ if(/[a-z]/.test(before)&&/^M/.test(word))return true;
+ const name=nameAround(text,from,to).replace(/[.\-]+$/,'');
+ // A file (merge-utils.js, lodash.merge, src/merge/index.ts) or a path that says so by its start (./merge, /x/merge,
+ // ~/merge, C:\x\merge) or by a backslash. A slash alone does not (commit/push/merge, src/merge, a /merge command): it
+ // gives the rule.
+ return /[A-Za-z0-9]\.[A-Za-z0-9]/.test(name)||/^(?:\.{1,2}\/|~\/|\/[^/]+\/|[A-Za-z]:\\)/.test(name)||name.includes('\\');
+}
+/** The prompt with each `merge` that is only a part of a name blanked out (same length). */
+const withoutMergeNames=prompt=>prompt.replace(/merge/gi,(m,at)=>mergeInName(prompt,at,at+m.length)?' '.repeat(m.length):m);
+/** Whether the prompt speaks of the rule (PROMPT_WORDS, with `merge` in names left out for merge-grant). */
+export function promptWants(id,prompt){
+ return PROMPT_WORDS[id].test(id==='merge-grant'?withoutMergeNames(prompt):prompt);
+}
 
 /** The text of a rule for one moment, or '' when every block is already read (read: text -> boolean). */
 export function ruleText(id,{moment,read=()=>false,packageRoot}={}){
