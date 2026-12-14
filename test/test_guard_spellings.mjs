@@ -121,6 +121,37 @@ test('#2295: a cd after a wrapper is not read as a move of the shell (relative d
  for(const c of allowed)assert.equal(del(c),'pass',JSON.stringify(c));
 });
 
+// #2295 (carried from PR #2304, 2): below the code that find -exec or xargs gives a shell (the entry, whose text is tested as
+// before), the arguments of echo and printf are data when their output goes nowhere that runs it (the Bash command has no
+// pipe, redirection, substitution or parenthesis); every other command is tested in its words, so the rm that xargs, env
+// or a pipe into a shell runs is still refused.
+test('#2295: the code nested below find -exec and xargs shells is read by the words that run',()=>{
+ const refused=["find . -exec sh -c 'sh -c ls\\|xargs\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x\\|sh' \\;",
+  "find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\; | sh","find . -exec sh -c 'sh -c printf\\ -v\\ c\\ r\\m\\ -rf' \\;",
+  "find . -exec sh -c 'sh -c env\\ r\\m\\ -rf\\ x' \\;","find . -exec sh -c 'sh -c r\\m\\ -rf\\ x' \\;","find . -exec sh -c 'sh -c \\{\\ echo\\ r\\m\\ -rf\\ x\\;\\ \\}\\|sh' \\;",
+  "find . -exec sh -c 'sh -c \"\\$(echo r\\m -rf x)\"' \\;","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x\\>f' \\;","find . -exec sh -c 'echo rm -rf' \\;",
+  "ls | xargs sh -c 'sh -c echo\\ r\\m\\ -rf'"];
+ for(const c of refused)assert.equal(del(c),'deny',c);
+ for(const c of ["find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c printf\\ %s\\ r\\m\\ -rf' \\;",
+  "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;"])
+  assert.equal(del(c),'pass',c);
+});
+
+// #2295 (carried from PR #2304, 1): the text test of the rm in shell code (RM_RECURSIVE) scans each part between separators
+// once; it tried every rm to the end of its part (16,000 words about 1.4 s, 32,000 about 5.2 s before).
+test('#2295: the rm in the code of find -exec and xargs shells is found in time linear in the code',()=>{
+ for(const n of [16000,32000]){
+  for(const c of [`find . -exec sh -c '${'rm '.repeat(n)}' \\;`,`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}' \\;`,
+   `ls | xargs sh -c '${'rm x '.repeat(n)}'`,`find . -exec sh -c 'sh -c ${'r\\m\\ x\\;\\ '.repeat(n)}' \\;`]){
+   const started=Date.now();
+   assert.equal(del(c),'pass',`${n}: ${c.slice(0,40)}`);
+   assert.ok(Date.now()-started<1000,`${n} words: ${Date.now()-started} ms`);
+  }
+  assert.equal(del(`find . -exec sh -c '${'rm '.repeat(n)}-rf' \\;`),'deny');
+  assert.equal(del(`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}-rf' \\;`),'deny');
+ }
+});
+
 test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook output)',t=>{
  const dir=tempDir('asc-spellings-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:options};

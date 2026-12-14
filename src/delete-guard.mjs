@@ -370,7 +370,8 @@ function commandWords(words,links,seen={}){
  }
 }
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
-function deletion(cw){
+// data: the arguments of echo and printf below a shell's code are data (codeDeletes).
+function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
  if(n==='rm'){
   const targets=[];let recursive=false,end=false;
@@ -380,7 +381,7 @@ function deletion(cw){
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
-  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
+  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
@@ -418,7 +419,7 @@ function deletion(cw){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
-  if(sh>=0&&shellDeletes(args.slice(sh)))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
+  if(sh>=0&&shellDeletes(args.slice(sh),data))return {hidden:'xargsのshellに渡す対象はcommandの文字から分からない'};
  }
  return null;
 }
@@ -489,19 +490,43 @@ function matchesGitName(test,pattern){
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 // #2295: the text is tested as before, and code that may hold rm once lexed (mayHold) is read as commands too: an rm with
 // a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (below depth 3).
-const RM_RECURSIVE=/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/;
-const shellDeletes=cw=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1));
-function codeDeletes(code,depth){
- if(RM_RECURSIVE.test(code))return true;
+// #2295 (carried from PR #2304, 2): the text test is made on the code given to the shell (depth 1) only. Below it, each
+// command is tested in its words, redirections and here-documents (the words after quote removal: what that shell runs),
+// so an rm that the code only prints (sh -c 'sh -c echo\ r\m\ -rf') is data, and an rm that xargs, env or a pipe into a
+// shell runs is still found. The arguments of echo and printf (not printf -v, which sets a variable) are left out only
+// when data is set: the Bash command has no pipe, redirection, substitution or parenthesis, so what they print goes to
+// the Bash tool's output, where nothing runs it.
+const rmRecursive=s=>{
+ // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
+ // tried every rm to the end of its part between ;, & and |. The first rm of a part has the longest tail, so each part is
+ // scanned once from it: to a separator (the next part) or to a recursive option (found).
+ const RM=/\brm\b/g,TAIL=/[;&|]|\s-(?:-recursive|[^-\s]*[rR])/g;
+ for(let at=0;;){
+  RM.lastIndex=at;const m=RM.exec(s);if(!m)return false;
+  TAIL.lastIndex=m.index+2;const t=TAIL.exec(s);if(!t)return false;
+  if(t[0].length>1)return true;
+  at=t.index+1;
+ }
+};
+const DATA=new Set(['echo','printf']);
+const shellDeletes=(cw,data)=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1,data));
+function codeDeletes(code,depth,data){
+ if(depth===1&&rmRecursive(code))return true;
  if(!mayHold(/\brm\b/,code))return false;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
   const cw=commandWords(cmd.words);
+  if(depth>1){
+   const printed=data&&cw.length&&DATA.has(name(cw[0]))&&!cw.some(w=>w.v.startsWith('-v'));
+   const k=printed?cmd.words.length-cw.length+1:cmd.words.length;
+   const runs=[...cmd.words.slice(0,k).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
+   if(rmRecursive(runs.join(' ')))return true;
+  }
   if(cw.length&&name(cw[0])==='rm'){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
-  return nestedCode(cmd,cw,depth).some(c=>codeDeletes(c,depth+1));
+  return nestedCode(cmd,cw,depth).some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
@@ -613,7 +638,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    continue;
   }
   if(n==='popd'){base=null;continue;}
-  const del=deletion(cw);
+  const del=deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');
@@ -675,5 +700,8 @@ export function deleteDecision(input,options={}){
  if(typeof command!=='string'||!mayHold(HINT,command))return null;
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
+ // #2295: what echo and printf print can reach a shell only through a pipe, a redirection, a substitution or a process
+ // substitution (zsh =(…) too) somewhere in the Bash command (codeDeletes)
+ ctx.data=!/[|>`(]/.test(command);
  return checkDelete(command,ctx);
 }
