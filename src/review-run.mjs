@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {riskCheck as defaultRiskCheck,verdictLine,saveResult,localConfig} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,verdictLine,saveResult,localConfig,riskTestOutcome} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,probeWorktree,stoppedAfterStartNote} from './host-session.mjs';
@@ -69,7 +69,13 @@ export function reviewRuns(stateDir){
 }
 /** A run a re-check can continue: a completed review with a verdict (a failed or verdict-less run is not one). */
 const usable=run=>run.status?.schema==='asc-host-session/v1'&&run.status.status==='completed'&&run.status.review?.schema===REVIEW_EVIDENCE_SCHEMA&&Boolean(run.status.review.verdict)&&/^[0-9a-f]{40,64}$/.test(run.status.targetHead??'');
-export function lastUsableRun(runs){for(let i=runs.length-1;i>=0;i--)if(usable(runs[i]))return runs[i];return null;}
+/** The run a re-check continues, or null. A --restart run that did not complete ends the older chain (independent review L1):
+ * a later call without --restart then starts a first review (and needs its request) instead of re-checking the chain left. */
+export function lastUsableRun(runs){
+ for(let i=runs.length-1;i>=0;i--){if(usable(runs[i]))return runs[i];if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return null;}
+ return null;
+}
+const RESTART_MARK='restart';
 
 /** The status.json files of the chain that ends at `run` (first review first), for merge-check --review-status. */
 export function chainStatusFiles(run){
@@ -98,14 +104,16 @@ export function ghIssue(worktree,number){
 }
 
 /**
- * #2179: the requests of this conversation as Claude Code recorded them, to check a --request-file against: the user's
- * prompts of the session (CLAUDE_CODE_SESSION_ID, which Claude Code gives its Bash tool) and, for a subagent, the task
- * its parent gave (the first message of each subagent record of that session). Read only; nothing is copied or kept.
+ * #2179: the user's prompts of this conversation as Claude Code recorded them, in order, to check a --request-file
+ * against (CLAUDE_CODE_SESSION_ID, which Claude Code gives its Bash tool). Read only; nothing is copied or kept.
  * {texts} or {texts:null, reason} when there is no record to read (another Host, no session id, no file).
+ * Not counted (independent review M3): the tasks a parent wrote for its subagents (a subagent's Bash gets the parent's
+ * session id and no agent id, checked on Claude Code 2.1.337, so the caller cannot be told apart and a parent's own
+ * summary would pass), and the compaction summaries (records without an origin, written by the model).
  */
-const SESSION_ID=/^[A-Za-z0-9_-]{8,128}$/,MAX_TRANSCRIPT=256*1024*1024,MAX_SUBAGENTS=500,MIN_TEXT=20;
+const SESSION_ID=/^[A-Za-z0-9_-]{8,128}$/,MAX_TRANSCRIPT=256*1024*1024,MIN_TEXT=20;
 const textsOf=content=>typeof content==='string'?[content]:Array.isArray(content)?content.filter(c=>c?.type==='text'&&typeof c.text==='string').map(c=>c.text):[];
-const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&(!record.origin||record.origin.kind==='human')
+const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly&&(!record.origin||record.origin.kind==='human')
  ?textsOf(record.message?.content).filter(t=>!t.trim().startsWith('<')):[];
 export function sessionTexts({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){
  if(!sessionId)return {texts:null,reason:'CLAUDE_CODE_SESSION_ID が無い'};
@@ -118,12 +126,6 @@ export function sessionTexts({sessionId=process.env.CLAUDE_CODE_SESSION_ID,confi
   try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT)continue;
    found=true;for(const line of fs.readFileSync(file,'utf8').split('\n')){if(!line)continue;let r;try{r=JSON.parse(line);}catch{continue;}texts.push(...humanTexts(r));}
   }catch{continue;}
-  const sub=path.join(projects,dir.name,sessionId,'subagents');
-  let agents=[];try{agents=fs.readdirSync(sub).filter(n=>/^agent-[A-Za-z0-9_-]+\.jsonl$/.test(n)).slice(0,MAX_SUBAGENTS);}catch{/* none */}
-  for(const name of agents){
-   try{const fd=fs.openSync(path.join(sub,name),'r'),buf=Buffer.alloc(1024*1024);let n;try{n=fs.readSync(fd,buf,0,buf.length,0);}finally{fs.closeSync(fd);}
-    const first=buf.subarray(0,n).toString('utf8').split('\n')[0];const r=JSON.parse(first);if(r?.type==='user')texts.push(...textsOf(r.message?.content));}catch{/* unreadable: skipped */}
-  }
  }
  if(!found)return {texts:null,reason:'このsessionの記録fileが無い'};
  const kept=texts.filter(t=>norm(t).length>=MIN_TEXT);
@@ -131,14 +133,19 @@ export function sessionTexts({sessionId=process.env.CLAUDE_CODE_SESSION_ID,confi
 }
 const norm=s=>String(s).replace(/\s+/g,' ').trim(),bare=s=>String(s).replace(/\s+/g,'');
 const sentences=s=>String(s).split(/(?<=[。．.!?！？])\s*|\n+/).map(norm).filter(x=>x.length>=4);
-/** ok when the file holds one recorded request in full (whitespace aside); else the sentences of the closest one it lacks. */
+/**
+ * ok when the file holds the request that defined the work in full (whitespace aside): the longest of the user's prompts
+ * (one of them on a tie). Any one prompt was enough before (independent review M3): a summary with a short follow-up passed.
+ * The longest, not the first: in the records read for this (an interactive session over several Issues, headless ones)
+ * the follow-ups are short and the first prompt can be a short opening or another task, so "the first" let a summary pass
+ * with it. A wrong case of the longest (a longer unrelated paste) stops, the side that does not let a summary through.
+ * Else {ok:false, missing: the sentences of that prompt the file lacks}.
+ */
 export function originalCheck(original,session){
  if(!session?.texts)return {ok:true,unverified:session?.reason??'記録が無い'};
- const text=bare(original);
- if(session.texts.some(t=>text.includes(bare(t))))return {ok:true};
- let best=null;
- for(const t of session.texts){const all=sentences(t),missing=all.filter(s=>!text.includes(bare(s)));if(!best||all.length-missing.length>best.hit)best={hit:all.length-missing.length,missing};}
- return {ok:false,missing:(best?.missing??[]).slice(0,3)};
+ const text=bare(original),longest=Math.max(...session.texts.map(t=>bare(t).length)),defining=session.texts.filter(t=>bare(t).length===longest);
+ if(defining.some(t=>text.includes(bare(t))))return {ok:true};
+ return {ok:false,missing:sentences(defining[0]).filter(s=>!text.includes(bare(s))).slice(0,3)};
 }
 
 /** Lines of a test log that name a failure (node:test, TAP, jest, vitest, pytest, go), at most 5; the last lines if none. */
@@ -159,9 +166,15 @@ export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[
  */
 export function runVerification({worktree,base,head,r,o,config=localConfig(worktree,base),run=spawnSync}){
  const logOf=file=>{try{return fs.readFileSync(file,'utf8');}catch{return '';}};
- if(r.testLog){
-  const failure=(r.reasons??[]).find(x=>/^testCommand /.test(x))??'testCommand failed';
+ // The test risk-check ran: its outcome from risk-check's result (light when it passed), not from the log being there.
+ const ran=riskTestOutcome(r);
+ if(ran==='failed'){
+  const failure=(r.reasons??[]).find(x=>/^testCommand /.test(x))??oneLine(r.reasons?.[0]??'testCommand failed',200);
   return {ok:false,message:`ASC review-run: projectのtest（risk-checkの中で実行）が通らない: ${oneLine(failure,200)}。Reviewerを起動していない。落ちたtest: ${failedTests(logOf(r.testLog)).join(' / ')||'（logを読む）'}。直してcommitし、同じ命令を実行する。log: ${r.testLog}`};
+ }
+ if(ran==='passed'){
+  const summary=countLines(logOf(r.testLog)).join('、')||'件数の行なし';
+  return {ok:true,source:'risk-check',request:[`.agent-skill-chain/light-path.jsonのtestCommandをrisk-checkがHEAD ${head}で実行：成功（${summary}。log: ${r.testLog}）`],shown:`ASC review-run: test 成功（risk-checkの中で実行。${summary}）。`};
  }
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
@@ -252,7 +265,21 @@ export function openIds(status,resultText){
 }
 /** The way to answer a finding the parent finds does not hold (review-and-remediation: return it with the basis): the
  * Reviewer of the re-check judges it; a High or Medium is never left as a record. The form is one review-run accepts. */
-export const disputeLine=command=>`ASC review-run: 指摘が成立しないと判断したものは、直さずにその根拠を示すtestを足してcommitし、同じ命令に--uncertain '<id>: 成立しない。根拠: <test名と結果>'を付けて実行する（再確認のReviewerが判定する。High・Mediumを記録だけで残さない）: git add -A && git commit -m '<msg>' && ${command} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`;
+export const disputeLine=dispute=>`ASC review-run: 指摘が成立しないと判断したものは、直さずにその根拠を示すtestを足してcommitし、同じ命令に--uncertain '<id>: 成立しない。根拠: <test名と結果>'を付けて実行する（再確認のReviewerが判定する。High・Mediumを記録だけで残さない）: git add -A && git commit -m '<msg>' && ${dispute}`;
+/**
+ * #2179 (independent review M2): every review-run command the output prints, by its kind, made here only and printed only
+ * through `cmd(kind)` (the test reads the source for the kinds and runs each route's printed command as printed).
+ * next and dispute continue a chain (its base, request and test come from the state); retry and authorization repeat
+ * this call's own arguments (the request, the test and --restart kept; a relative --request-file made absolute).
+ */
+export function reviewRunCommands({cli,worktree,args}){
+ const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a);
+ const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
+ const all={next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
+ return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
+}
+/** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
+const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
 export function nextStep(status){
  const v=status.review.verdict,hm=v.high+v.medium,round=status.review.round??0;
@@ -268,11 +295,12 @@ export function nextStep(status){
 }
 
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{command,run,again=false}){
+export function completedLines(status,{cmd,run,again=false}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
-  out.push(`ASC review-run: 結果に判定行（ASC-REVIEW high=<n> medium=<n> low=<n>）が無い。このレビューは記録に使えない。commitを足さずにこの命令をもう一度実行する: ${command}`);
+  // The run is not usable, so the next call is this same call (a first review needs its request again: review M2).
+  out.push(`ASC review-run: 結果に判定行（ASC-REVIEW high=<n> medium=<n> low=<n>）が無い。このレビューは記録に使えない。commitを足さずに同じ引数でこの命令をもう一度実行する: ${cmd('retry')}`);
   out.push(hostSessionSummary(status));
   return out;
  }
@@ -287,12 +315,14 @@ export function completedLines(status,{command,run,again=false}){
  // names the one command to run next.
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
-  if(!capped)out.push(disputeLine(command));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`git add -A && git commit -m '<msg>' && ${command}`}`);
+  if(!capped)out.push(disputeLine(cmd('dispute')));
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`git add -A && git commit -m '<msg>' && ${cmd('next')}`}`);
  }
  return out;
 }
-const chainEnds=status=>{const v=status.review?.verdict;return Boolean(v)&&(v.high+v.medium===0||(status.review.round??0)>=MAX_RECHECKS);};
+// The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
+// with one open goes to the decision maker, not to a PR (independent review L2).
+const submittable=status=>{const v=status.review?.verdict;return Boolean(v)&&v.high+v.medium===0;};
 
 const strippedName=name=>String(name??'').replace(/^\s*(?:(?:済|自動):\s*)+/u,'').replace(/\s*(?:独立レビュー|再確認\d*)$/u,'').trim();
 
@@ -311,8 +341,7 @@ export async function runReviewRun(args,deps={}){
  const stateDir=reviewStateDir(worktree);
  if(!stateDir)throw Error(`review-run needs a Git worktree: ${worktree} is not one (for a target without Git use host-session)`);
  const runs=reviewRuns(stateDir),last=o.restart?null:lastUsableRun(runs);
- // `command` continues a chain (its base, request and verification come from the state); `asGiven` repeats this call.
- const command=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,asGiven=`node ${shellArg(cli)} review-run ${[worktree,...args.slice(1)].map(a=>shellArg(a)).join(' ')}`;
+ const cmd=reviewRunCommands({cli,worktree,args});
  const lastBase=last?.status.review.base;
  if(o.base!==undefined&&last&&lastBase!==o.base){
   stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。`);
@@ -327,7 +356,7 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- if(last&&last.status.targetHead===r.head){stdout.push(...completedLines(last.status,{command,run:last,again:true}));if(chainEnds(last.status))stderr.push(actionRules('submit'));return done(0);}
+ if(last&&last.status.targetHead===r.head){stdout.push(...completedLines(last.status,{cmd,run:last,again:true}));if(submittable(last.status))stderr.push(actionRules('submit'));return done(0);}
  const recheck=Boolean(last);
  // The authorization rules (risk-check's `authorization`) come before the Reviewer is started: the parent reads them and
  // checks the change first. --authorization-read says it did; the chain keeps that (a marker in the run directory).
@@ -340,7 +369,7 @@ export async function runReviewRun(args,deps={}){
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
  if(r.authorization&&!authorizationRead){
-  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に git add -A && git commit -m '<msg>' && を付けて1回のBashで。testはこの命令の中で走る）: ${asGiven} --authorization-read`);
+  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に git add -A && git commit -m '<msg>' && を付けて1回のBashで。testはこの命令の中で走る）: ${cmd('authorization')}`);
   return done(2);
  }
  let promptFile,original,issue;
@@ -354,7 +383,7 @@ export async function runReviewRun(args,deps={}){
    // #2179 (observed: a parent passed a summary of the request as its original text): the file is checked against the conversation's
    // record where it can be read; a file holding none of its requests in full is not the original text.
    const check=originalCheck(original,(deps.sessionTexts??sessionTexts)());
-   if(!check.ok){stdout.push(`ASC review-run: --request-file（${o.requestFile}）は会話の記録にある依頼の原文をどれも全文では含まない（要約か抜粋）。Reviewerを起動していない。利用者の依頼を一字も変えずに（複数なら全部）fileへ書いて同じ命令を実行する（Issueが元要求なら--issue <N>）。最も近い依頼で欠けている文: ${check.missing.map(s=>`「${oneLine(s,80)}」`).join(' ')}`);return done(2);}
+   if(!check.ok){stdout.push(`ASC review-run: --request-file（${o.requestFile}）は、このsessionの会話の記録で最も長い利用者の依頼（要求を定めた依頼として照合する）を全文では含まない（要約・抜粋か、短い追記だけ）。Reviewerを起動していない。その依頼を一字も変えずにfileへ書き（他の依頼も要求なら足す）、同じ命令を実行する。このsessionの依頼に元要求が無い（/clearの後・新しいsession・サブエージェントからの呼出し）なら、--request-fileに代えて--issue <N>で元要求のIssueを渡す（Issueにも無ければ止めて、元要求の原文を利用者に求める。照合を通すために要約や追記をfileに足さない）。その依頼で欠けている文: ${check.missing.map(s=>`「${oneLine(s,80)}」`).join(' ')}`);return done(2);}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
   }
   if(o.issue!==undefined)issue=issueOf(worktree,o.issue);
@@ -367,7 +396,7 @@ export async function runReviewRun(args,deps={}){
  const verify=deps.runVerification??runVerification,chainDir=recheck?runs[Math.max(0,chainStart)]?.dir:null;
  const storedTest=chainDir?(()=>{try{return fs.readFileSync(path.join(chainDir,'test-command'),'utf8');}catch{return null;}})():null;
  let verification=null;
- if(!recheck||r.testLog){
+ if(!recheck||riskTestOutcome(r)){
   verification=verify({worktree,base,head:r.head,r,o});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
@@ -389,13 +418,14 @@ export async function runReviewRun(args,deps={}){
   fs.writeFileSync(promptFile,reviewRequest({original,issue,issueNumber:o.issue,requestFile:o.requestFile&&path.resolve(o.requestFile),worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain}),{flag:'wx',mode:0o600});
  }
  if(o.authorizationRead)fs.writeFileSync(path.join(runDir,'authorization-read'),`${r.head}\n`,{mode:0o600});
+ if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});
  const stem=o.name??(recheck?strippedName(last.status.name):(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,'')))??'review';
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
  const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base]),...(o.timeout?['--timeout-ms',o.timeout]:[])];
  let state;
  try{state=await runHostSession(sessionOptions(hsArgs));}
  catch(error){
-  if(error?.hostSessionOutputDir){stdout.push(stoppedAfterStartNote(error.hostSessionOutputDir),`ASC review-run: ${oneLine(error.message,600)}`);return done(2);}
+  if(error?.hostSessionOutputDir){stdout.push(stoppedAfterStartNote(error.hostSessionOutputDir),`ASC review-run: ${oneLine(error.message,600)}`,retryLine(cmd));return done(2);}
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
   try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0;
@@ -404,14 +434,15 @@ export async function runReviewRun(args,deps={}){
   stdout.push(limit?`次: ${MAX_RECHECKS}回の再確認を終えている。残った指摘を判断者へ報告する。新しい初回のレビューから鎖をやり直すのは判断者が認めた場合だけ（--restartと元要求を付ける）。`
    :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
+  if(!limit&&!lowLast)stdout.push(retryLine(cmd));
   return done(1);
  }
  if(state.status!=='completed'){
-  stdout.push(failureLines(state),hostSessionSummary(state));
+  stdout.push(failureLines(state),retryLine(cmd),hostSessionSummary(state));
   return done(2);
  }
  const run={dir:runDir,outputDir:state.outputDir,status:state};
- stdout.push(...completedLines(state,{command,run}));
- if(chainEnds(state))stderr.push(actionRules('submit'));
+ stdout.push(...completedLines(state,{cmd,run}));
+ if(submittable(state))stderr.push(actionRules('submit'));
  return done(state.review?.verdict?0:2);
 }
