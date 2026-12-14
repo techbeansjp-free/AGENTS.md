@@ -165,6 +165,10 @@ export function decideProcedure(x) {
     if (!lastReview.verdict && lastReview.status === 'unknown') unknown.push('最後のレビューの判定行を読めない（status.jsonも読めない）');
     else if (!lastReview.verdict) reasons.push('最後のレビューに判定行が無い');
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
+    // #2179（astra B-H1）：High・Mediumを残したレビューの次が再確認でなく別の初回なら、その指摘の再確認は行われていない
+    // （merge-checkの証拠の鎖の検査＝verifyEvidenceChainも同じ並びを拒否する）。後の初回が指摘なしでも完了と数えない。
+    const dropped = reviews.findIndex((r, i) => i + 1 < reviews.length && r.verdict && r.verdict.high + r.verdict.medium > 0 && reviews[i + 1].kind === 'initial');
+    if (dropped >= 0) reasons.push(`High・Mediumを残したレビュー（${dropped + 1}番目）の後に、再確認でなく別の初回のレビューでやり直した（その指摘の再確認が無い）`);
   } else if (last?.path === 'light') {
     // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。
     if (!x.lightLine) reasons.push('lightの自己確認の記録（ASC path=light）が無い');

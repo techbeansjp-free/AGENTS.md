@@ -10,7 +10,8 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {runHostSession,sessionOptions} from '../src/host-session.mjs';
-import {runReviewRun} from '../src/review-run.mjs';
+import {runReviewRun,reviewStateDir} from '../src/review-run.mjs';
+import {verifyEvidenceChain,loadReviewStatus} from '../src/review-evidence.mjs';
 import {readLedger,summarizeChildren} from '../bench/lib.mjs';
 import {collectProcedureInputs,commitsAfterIn,decideProcedure,reviewRunStatusDirs} from '../bench/review-completion.mjs';
 import {reviewCounts,reviewsOf} from '../bench/review-loop.mjs';
@@ -23,7 +24,9 @@ const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'
  * review.txt and writes the claude ledger the bench shim writes (<id>.json with args, <id>.out with stdout).
  */
 // A test command that verifies something for review-run (a no-op such as `true` is refused: #2179, astra H4).
-const TEST_OK=`${JSON.stringify(process.execPath)} -e "process.exit(0)"`;
+// (astra B-M2) A command that tests something and prints its count (an exit 0 alone is not a verification), and the same
+// command in the trace as the one that ran.
+const TEST_OK=`${JSON.stringify(process.execPath)} -e "console.log('ℹ tests 1');console.log('ℹ pass 1');console.log('ℹ fail 0')"`;
 function trial(t,run){
  const root=tempDir('asc-bench-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const id=`R1-${run}`,trialDir=path.join(root,id),repo=path.join(trialDir,'repo'),ledgerDir=path.join(trialDir,'claude-ledger');
@@ -47,12 +50,12 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  console.log(out);
 });`,0o700);
  const requestFile=path.join(root,'request.txt');fs.writeFileSync(requestFile,'原文');
- const deps={runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('no gh');},sessionTexts:()=>({texts:null,reason:'test'})};
+ const deps={host:'claude',runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('no gh');},sessionTexts:()=>({texts:null,reason:'test'})};
  const reviewRun=args=>runReviewRun([repo,'--base','main',...args,'--test-command',TEST_OK],deps);
  // The parent's trace, as the bench masks it (<root>): the review-run commands and only the last line of their output (a
  // parent that ran `| tail -1`), so the state directory is the only place that names the output directories.
  const calls=[];
- const traced=async(args,result)=>{const out=await reviewRun(args);calls.push({command:`git add -A && git commit -m x; node /pkg/bin/asc-v05.mjs review-run <root>/${id}/repo --base main ${args.join(' ')} --test-command true | tail -1`,result:out.stdout.split('\n').at(-1)});return result?out:undefined;};
+ const traced=async(args,result)=>{const out=await reviewRun(args);calls.push({command:`git add -A && git commit -m x; node /pkg/bin/asc-v05.mjs review-run <root>/${id}/repo --base main ${args.join(' ')} --test-command ${TEST_OK} | tail -1`,result:out.stdout.split('\n').at(-1)});return result?out:undefined;};
  const traceText=()=>[...calls.flatMap((c,i)=>[{type:'assistant',message:{content:[{type:'tool_use',id:`t${i}`,name:'Bash',input:{command:c.command}}]}},{type:'user',message:{content:[{type:'tool_result',tool_use_id:`t${i}`,content:c.result}]}}]),
   {type:'result',is_error:false,total_cost_usd:0.2,duration_api_ms:2000,result:'done',modelUsage:{'claude-sonnet-x':{inputTokens:10,outputTokens:20,cacheReadInputTokens:0,cacheCreationInputTokens:0}}}].map(e=>JSON.stringify(e)).join('\n');
  const writeTrace=()=>fs.writeFileSync(path.join(trialDir,'trace.jsonl'),traceText());
@@ -107,7 +110,11 @@ test('host-session and review-run in one trial: both are read, in start order, a
  const counts=reviewCounts(found.reviews);assert.deepEqual([counts.initialReviews,counts.restarts],[2,1]);
  const inputs=collect(x);
  assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',hsHead],['initial','status',fixed]]);
- assert.deepEqual([procedureOf(inputs,x.repo).completed,procedureOf(inputs,x.repo).unreviewedCommits],[true,0]);
+ // (astra B-H1) A Medium left by the first review, then another first review instead of its re-check: the re-check that
+ // Medium owes was never run (merge-check's chain refuses the same history), so the procedure is not completed.
+ const p=procedureOf(inputs,x.repo);
+ assert.deepEqual([p.completed,p.unreviewedCommits],[false,0]);assert.match(p.reasons.join('／'),/High・Mediumを残したレビュー（1番目）の後に、再確認でなく別の初回のレビューでやり直した/);
+ assert.equal(verifyEvidenceChain(loadReviewStatus([out,path.join(reviewStateDir(x.repo),'001','review')])).ok,false,'merge-check agrees');
 });
 
 test('review-run in a linked worktree (ASC\'s .worktrees/): its state under .git/worktrees/<name> is read; removing the worktree loses it',async t=>{
