@@ -771,7 +771,8 @@ const CLOSES=/[<>]&(?:\s|\\\n)*['"]?-/;
 // #2295 (carried from #2186): echo and printf (without -v, which sets a variable) print their arguments and run nothing, so
 // those words are data where the Bash command has the permitted form (printData, printsOnly: src/bash-writes.mjs).
 // dataFrom: the index in words of the first argument when every reading of the command is a bare echo or printf (not a
-// path, which may name another program) and the Bash command has that form (bound.plain), else words.length.
+// path, which may name another program) and the Bash command has that form with nothing that may run what they print
+// (bound.plain: inert), else words.length.
 function dataFrom(words,rds,bound){
  if(!bound.plain||rds.cut||!rds.length)return words.length;
  let k=0;
@@ -892,9 +893,10 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
  // a trap or alias with code that may move runs it later: nothing after it is known
  if(views.some(v=>v.n==='trap'&&trapMoves(v.cw.slice(1),bound)||v.n==='alias'&&holds(MOVES,v.cw.slice(1).join(' '),bound)))return hidden();
  if(views.some(v=>v.n==='.'||v.n==='source'))return hidden();
- // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data. What they print
- // reaches the shell only through code that is not read (eval of an expansion, source, a command name that expands),
- // which makes the directory not known by itself.
+ // #2295 (carried from #2186): a mover named in the arguments of echo or printf (printf '%s\n' cd) is data only when what
+ // they print cannot be run (bound.plain: inert of printData; re-check H-new). With a pipe to another program or a file
+ // it may be (echo cd X | xargs -I % sh -c '% && git reset --hard' moves in code that is read without the move), so
+ // the word counts as a mover there, as before #2295.
  const from=bound.plain&&views.length&&views.every(v=>printsOnly(v.cw))?Math.max(...views.map(v=>v.pre))+1-off:words.length;
  if(words.some((v,i)=>i<from&&MOVERS.has(v))||views.some(v=>MOVERS.has(v.n)))return null;
  // a command name that expands may be cd (or eval, source)
@@ -1008,13 +1010,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  const start=ctx.dir===undefined?ctx.cwd:ctx.dir;let loop=0;
  if(ctx.out){ctx.out.dir=start;ctx.out.moved=false;}
  // #2295 (carried from #2186): a closed stream or a startup variable named only in the arguments of echo or printf is data
- // (liveHolds), in a Bash command of the permitted form only (printData, src/bash-writes.mjs: bound.plain); any other
- // command is tested in its text, as before #2295. A startup variable is data there only when nothing in the Bash command
- // may read what they print either (noRoute: sealed, no pipe or redirection; zsh's last part of a pipeline may read it into
- // a variable to export); a stream is closed only by a redirection, which a printed text is not.
+ // (liveHolds), in a Bash command of the permitted form whose printed text cannot be run only (printData, src/bash-writes.mjs:
+ // inert, bound.plain; re-check H-new: xargs -I may put a printed text into code); any other command is tested in its
+ // text, as before #2295. A startup variable is data there only when nothing in the Bash command may read what they print
+ // either (noRoute: sealed, no pipe or redirection; zsh's last part of a pipeline may read it into a variable to export).
  if(depth===0){
   const data=printData(command);
-  bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.plain=data!==null;bound.noRoute=data?.sealed===true;
+  bound.cdpath=/\bcdpath\b/i.test(command);bound.top=command;bound.plain=data?.inert===true;bound.noRoute=data?.sealed===true;
   bound.closed=bound.plain?liveHolds(CLOSES,command,bound,true):CLOSES.test(command);
  }
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)

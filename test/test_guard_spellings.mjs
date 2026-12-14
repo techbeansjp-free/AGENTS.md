@@ -224,9 +224,18 @@ test('#2295: printData gives the data reading to the permitted form only',()=>{
  const sealed=["printf '%s\\n' cd; git reset --hard",'echo pushd popd chdir; git reset --hard','echo cd && git reset --hard',"echo HOME=/x; bash -c 'git reset --hard'",
   "printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c 'git reset --hard'","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find src -name x -exec /bin/sh -c 'echo x' {} +",
   'echo 完了 cd; git -C /r/repo status','if true; then echo cd; fi','echo a=b c==d; true','cd src && find . -name x','find . -type f < f','echo 完了　cd','fish -c x; zsh-5.9 -c x',"printf '%s: %s %%\\n' cd done",'cd /r/repo && echo "cd"\nexit 0'];
- for(const c of sealed)assert.deepEqual(printData(c),{sealed:true},c);
- for(const c of ["echo '>&-'; cd src 2>&1; git reset --hard",'echo cd | cat','echo cd > /dev/null','find . -name x 2>/dev/null | cat',"sh -c 'echo x' 2>&1; true < f",
-  'printf x > f'])assert.deepEqual(printData(c),{sealed:false},c);
+ for(const c of sealed)assert.deepEqual(printData(c),{sealed:true,inert:true},c);
+ // re-check H-new: not sealed, but what is printed reaches only programs that run nothing and write no file (cat, head,
+ // tail, grep, wc), a copy of a stream or a closed one
+ for(const c of ["echo '>&-'; cd src 2>&1; git reset --hard",'echo cd | cat','echo cd | cat | head -3 | tail -n 1 | grep -c x | wc -l','echo cd 2>&1','echo cd >&2','echo cd >&-',
+  'echo cd 1>& 2','echo cd || true','git status | head; echo cd',"sh -c 'echo cd | cat'",'echo cd |cat'])assert.deepEqual(printData(c),{sealed:false,inert:true},c);
+ // a pipe to any other program (a path, a wrapper, one that runs or writes: xargs, sh, tee, sort, uniq, sed, less), after a
+ // line break or with |&, an | that the text hides as || (after a backslash or a quote), and a file
+ for(const c of ['echo cd > /dev/null','find . -name x 2>/dev/null | cat',"sh -c 'echo x' 2>&1; true < f",'printf x > f','echo cd | xargs -I % sh -c %','echo cd | sh -c true',
+  'echo cd | tee f','echo cd | sort','echo cd | sort -o f','echo cd | uniq','echo cd | uniq - f','echo cd | sed -n p','echo cd | less','echo cd | more','echo cd | awk 1',
+  'echo cd | /bin/cat','echo cd | env cat','echo cd | Cat','echo cd |\ncat','echo cd |& cat','echo cd | 2>&1 cat','echo cd | cat | xargs','echo cd | parallel','echo cd | while true; do true; done',
+  'echo cd \\|| xargs','echo cd "|"| xargs',"echo cd '|''|' xargs",'echo cd |\\| xargs','echo cd ||| xargs','echo cd >> f','echo cd >& f','echo cd &> f','echo cd >| f','echo cd <> f',
+  'echo cd >&-x','echo cd >&2-','echo cd >&','echo cd | cat; wc < f','echo cd | cat; echo "a > b"',"echo 'a | b' cd",'echo cd |'])assert.deepEqual(printData(c),{sealed:false,inert:false},c);
  for(const b of BREAKS_DATA)assert.equal(printData(`${b}\necho cd`),null,b);
  const refused=['echo "$X"','echo `x`','echo $(x)',"echo $'a'",'echo {a,b}','echo *','echo ?','echo [a]','echo ~','echo "(x)"','echo x # c','echo "a!"','echo a^b',
   // a builtin or a reserved word that is not known to be harmless, wherever it stands (also as data, and in nested code)

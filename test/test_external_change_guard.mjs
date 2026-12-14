@@ -1042,8 +1042,27 @@ test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the
  }
  // the simple form with other harmless words keeps the data reading (also an echo that a wrapper runs: env echo)
  for(const c of [`env echo cd /etc; ${R}`,`if true; then echo cd; fi; ${R}`,`echo cd | cat; ${R}`,`echo cd 2>&1; ${R}`,`sh -c 'echo cd; ${R}'`,`echo 完了 cd; ${R}`,`printf '%s: %s\\n' cd done; ${R}`,
-  `echo cd; git status | head; ${R}`,`echo cd\n${R}`])
+  `echo cd; git status | head; ${R}`,`echo cd\n${R}`,
+  // re-check H-new: what they print goes only to a program that runs nothing and writes no file (cat, head, tail, grep,
+  // wc), to a copy of a stream or to a closed one
+  `echo cd | cat | head -3; ${R}`,`echo cd ${O} | grep x | wc -l; ${R}`,`echo cd | tail -n 1 2>&1; ${R}`,`echo cd >&2; ${R}`,`echo cd || true; ${R}`,
+  `echo cd ${O} >&-; ${R}`,`sh -c 'echo cd | cat; ${R}'`])
   assert.equal(decide(c,wt),null,c);
+ // re-check H-new: what echo and printf print may reach code that runs it (xargs -I, a shell, a loop that reads, a file
+ // read later), so a mover in their arguments keeps the directory not known (as before #2295): a pipe to any other
+ // program (also one that writes a file: tee, sort -o, uniq with an output file), a redirection to or from a file
+ for(const c of [
+  `echo cd ${O} | xargs -I % sh -c '% && ${R}'`,`echo cd ${O} > f; xargs -I % sh -c '%; ${R}' < f`,`echo cd ${O} >> f; xargs -I % sh -c '%; ${R}' < f`,
+  `echo cd ${O} > f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | tee f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | sort -o f; xargs -a f -I % sh -c '%; ${R}'`,
+  `echo cd ${O} | uniq - f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | cat | xargs -I % sh -c '%; ${R}'`,`echo cd ${O} |& xargs -I % sh -c '%; ${R}'`,
+  `echo cd ${O} |\n xargs -I % sh -c '%; ${R}'`,`echo cd ${O} | env xargs -I % sh -c '%; ${R}'`,`echo cd ${O} 2>&1 | xargs -I % sh -c '%; ${R}'`,
+  `echo cd ${O} \\|| xargs -I % sh -c '%; ${R}'`,`echo cd ${O} '|'| xargs -I % sh -c '%; ${R}'`,`echo cd ${O} | cat || xargs -I % sh -c '%; ${R}' | xargs -I % sh -c '%; ${R}'`,
+  `printf '%s\\n' cd ${O} | xargs -I % sh -c '% && ${R}'`,`sh -c 'echo cd ${O} | xargs -I % sh -c "%; ${R}"'`,`echo cd ${O} | xargs -I % ${R}`,
+  `echo cd ${O} | parallel -I % sh -c '%'; ${R}`,`echo cd ${O} | while read l; do ${R}; done`,`echo cd ${O} | sh; ${R}`,`echo cd ${O} | sh -c 'sh; ${R}'`,
+  `echo cd ${O} &> f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} >& f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} >| f; xargs -a f -I % sh -c '%; ${R}'`,
+  `echo cd ${O} >&-x; xargs -a ./-x -I % sh -c '%; ${R}'`,`echo cd ${O} | /bin/cat; ${R}`,`echo cd ${O} | less; ${R}`,`echo cd ${O} | sort; ${R}`,`echo cd ${O} | uniq; ${R}`,
+  `echo cd ${O} | 2>&1 xargs -I % sh -c '%; ${R}'`,`echo cd ${O} > /dev/null; ${R}`,`echo cd | cat; wc < f; ${R}`,`echo cd ${O} <> f; ${R}`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
 });
 
 // #2295 (carried from PR #2304, 5): a program's chdir (git -C, env -C) goes through a symbolic link before the .. after it,
@@ -1071,7 +1090,9 @@ test('#2295: long data words and long chdir chains through links are decided in 
   [n=>`cd cd; ${R} ${'x '.repeat(n)}`,null],[n=>`git ${'-C src/.. '.repeat(n/2)}reset --hard`,'ask'],[n=>`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,'ask'],
   [n=>`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,'ask'],[n=>`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,'ask'],
   // review H1: the test of the permitted form itself (words that it refuses late, and nested code)
-  [n=>`echo ${'cd '.repeat(n)}; alias echo=cd; ${R}`,'ask'],[n=>`sh -c 'echo ${'cd '.repeat(n)}'; ${R}`,null]]){
+  [n=>`echo ${'cd '.repeat(n)}; alias echo=cd; ${R}`,'ask'],[n=>`sh -c 'echo ${'cd '.repeat(n)}'; ${R}`,null],
+  // re-check H-new: the routes of what is printed (pipes, copies of a stream)
+  [n=>`echo cd ${'| cat '.repeat(n/2)}2>&1; ${R}`,null],[n=>`echo ${'cd || true 2>&1 | head; echo '.repeat(n/8)}; ${R}`,null],[n=>`echo ${'cd '.repeat(n)}| xargs -I % sh -c '%; ${R}'`,'ask']]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }

@@ -83,6 +83,16 @@ export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // - a word with = stands only among the arguments of a bare echo or printf of the Bash command itself (so no assignment,
 //   no env NAME=value).
 // sealed: the text also has no | or > (what is printed goes to the Bash tool's output only).
+// inert (re-check H-new): sealed, or what is printed can reach only programs that run nothing they read and write no file.
+// A pipe or a file may carry it to code that runs it (xargs -I % sh -c %, parallel, a shell, a loop that reads, xargs -a
+// f), so each | and each < or > of the text without quotes and backslashes (inertRoutes) is one of:
+// - a | whose next word is a bare name of INERT_READERS (not a path, not after a line break, a redirection or &);
+// - an || as written (not after a backslash; \|| and '|'| are a pipe after an argument | and are refused);
+// - a copy of a stream or a closed one: < or >, then &, then a word of digits only or - (2>&1, >&2, >&-). A target that
+//   is a file (> f, >> f, >& f, &> f, >| f, < f, <> f, also /dev/null) is refused.
+// INERT_READERS: cat, head, tail, grep, wc. None has an option or an operand that runs a command or writes a file (GNU
+// and BSD manuals; macOS 15 and GNU coreutils 9, grep 3). Left out on purpose: tee and uniq (an output file), sort (-o,
+// --compress-program), sed (w, e), awk, less and more (a shell escape), xargs, env and every other name.
 // Not tested (the environment the command starts in is the user's own): an alias or a function for these names made
 // before the command, the startup files of the user's shells, and the files that a program of the command reads.
 export const PRINTS=new Set(['echo','printf']);
@@ -97,6 +107,7 @@ const SHELL_WORDS=new Set(('alias autoload bg bind bindkey break builtin bye cal
 const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit kill sleep type which where whence if then else elif fi while until do done in'.split(' '));
 const DATA_WORD=/^[\w./:=@%+,\-\u0080-\u{10FFFF}]+$/u,NAME_FAMILY=/alias|function/,SHELL_NAME=/^(?:r?ba|r?z|da|a|m?k|pdk|c|tc|fi|ya)?sh[\d.-]*$/;
 const WORD_END=new Set(';&|<>\n');
+const INERT_READERS=new Set('cat head tail grep wc'.split(' '));
 const flat=s=>s.replace(/['"\\]/g,'');
 // the blanks of the shell only: another space (a no-break space) is a character of its word
 const flatWords=s=>flat(s).match(/[;&|<>\n]|[^ \t\n;&|<>]+/g)??[];
@@ -106,8 +117,18 @@ const flatWords=s=>flat(s).match(/[;&|<>\n]|[^ \t\n;&|<>]+/g)??[];
 // follows it.
 const REDIRECTS=new Set('<>');
 const optionAt=(words,j)=>{const t=words[j];return t!==undefined&&(t.startsWith('-')||REDIRECTS.has(t)||(t==='&'||/^\d+$/.test(t))&&REDIRECTS.has(words[j+1]));};
-/** null, or {sealed} when the Bash command has the permitted form (above): then the arguments of each bare echo and
- * printf in it (printsOnly), at any depth, are data. Time linear in the command. */
+// Whether every pipe and redirection of the text is one of the routes of inert (above).
+function inertRoutes(command){
+ const words=flatWords(command.replace(/(?<!\\)\|\|/g,';'));
+ for(let i=0;i<words.length;i++){
+  const t=words[i];
+  if(t==='|'&&!INERT_READERS.has(words[i+1]))return false;
+  if(REDIRECTS.has(t)&&(words[i+1]!=='&'||!/^(?:\d+|-)$/.test(words[i+2]??'')))return false;
+ }
+ return true;
+}
+/** null, or {sealed, inert} when the Bash command has the permitted form (above): then the arguments of each bare echo
+ * and printf in it (printsOnly), at any depth, are data. Time linear in the command. */
 export function printData(command){
  if(/[$`\x00-\x08\x0b-\x1f\x7f]|<<|\\\n/.test(command))return null;
  const words=flatWords(command);let printf=false,redirected=false;
@@ -134,7 +155,8 @@ export function printData(command){
   if(PRINTS.has(head)&&t.start!==undefined){live+=command.slice(at,t.start)+' ';at=t.adjacent;}
  }
  if(flat(live+command.slice(at)).includes('='))return null;
- return {sealed:!/[|>]/.test(command)};
+ const sealed=!/[|>]/.test(command);
+ return {sealed,inert:sealed||inertRoutes(command)};
 }
 /** Whether the first word of a command (lexed words, or their values) is a bare echo or printf (not a path, not after a
  * wrapper or an assignment) without a -v among its words. Its arguments are data where printData says so. */
