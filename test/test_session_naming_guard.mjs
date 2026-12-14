@@ -22,6 +22,12 @@ const DENY_CLAUDE=[
  'bash -c "claude -p x"','eval claude -p x','echo "$(claude -p x)"','claude -p x | tee out.txt','bash <<EOF\nclaude -p x\nEOF',
  'claude -p --resume abc --fork-session x','for i in 1 2; do claude -p x; done',
  'pnpm exec claude -p x','npx @anthropic-ai/claude-code -p x','gh pr create --body "直接の`claude -p`は"',
+ // #2186 (CodeRabbit, same kind): a name split by quotes or a backslash is the same word after quote removal
+ "c'l'aude -p x",'cl\\aude -p x',
+ // (review M1) the raw text is still read: \\ and a newline end the word before claude
+ 'echo x\\\\\nclaude -p x','echo ok\\\\\nclaude -p x',
+ // (re-check N1) a line continuation of the code nested in double quotes joins the word
+ 'bash -c "cl\\\\\naude -p x"',
 ];
 const DENY_CODEX=[
  'codex exec --sandbox read-only "review"','codex exec - < prompt.txt','codex -m gpt-5 exec x','codex --full-auto exec x','codex e x',

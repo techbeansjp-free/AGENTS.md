@@ -58,6 +58,13 @@ const PASS_BASH=[
  'claude -p "summarize README"','codex exec "review this diff"',
  // -c of the command that npx runs, and of npm exec with a command (npm runs no -c then)
  "npx grep -c 'terraform apply' README.md","npx eslint -c 'terraform apply'","npm exec grep -c 'terraform apply' README.md",
+ // a plain command name after npx or npm exec, an exported setting that is not call, and npm commands that only look like an
+ // abbreviation of publish or deprecate
+ 'npx vitest','npm exec -- eslint .',"npx grep 'terraform apply' README.md",'export NODE_ENV=test; npx vitest','npm run pub','npm dedupe','npm pub --dry-run',
+ // a scoped package, a word with , and no listed word, options with =, npm config set of other keys or a call without a
+ // listed operation, and a workspace named like an abbreviation (review M1, M2, L1)
+ 'npx @scope/pkg@1.2.3','npx eslint,x','npm exec --package=x -- eslint .','npx --package=release-it release-it',
+ 'npm config set registry https://release.example',"npm config set call 'echo ok'",'npm -w pub run build','npm --prefix dep ci',
 ];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
@@ -88,7 +95,12 @@ const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TM
  'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash'];
 const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','kubectl delete ns prod','npm publish','docker push example/app:1','gh release create v1',
  'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`,
- 'echo $(echo $(echo $(echo $(terraform apply))))'];
+ 'echo $(echo $(echo $(echo $(terraform apply))))',
+ // the first word of npx run as shell code, npm_config_call set in its own statement, npm's abbreviated command names
+ "npx 'terraform apply'","export npm_config_call='terraform apply'; npx",'npm pub',"npm exe -c 'terraform apply'",
+ // the first word of npx as cmd.exe splits it, a call kept by npm config set, a command after an option value (review M1, M2, L1)
+ 'npx terraform,apply',"npm config set call 'terraform apply'","npm set call='terraform apply'",'npm --tag next pub',
+ "npm exec -- npm config set call 'terraform apply'"];
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const c of ASK){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'ask',`${c} -> ${JSON.stringify(d)}`);}

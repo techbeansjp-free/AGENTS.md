@@ -384,3 +384,46 @@ test('#2277: remote reads can supply even a local rev-parse, and unparsed code r
   'echo $(echo $(echo $(printf local)))',"echo $(echo $(echo $(echo '$(git fetch)')))"])
   assert.equal(decide(code+' && '+variable),null,code);
 });
+
+test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sudo) is read as that wrapper',()=>{
+ for(const c of ['/usr/bin/env gh pr merge 12 --merge','/usr/bin/sudo -u me gh pr merge 12','/usr/bin/env GH_TOKEN=x gh pr merge 12 --merge']){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);
+ }
+ assert.equal(decide(`/usr/bin/env gh pr merge 12 --merge --match-head-commit ${H}`),null);
+ // #2186 (B): env --chdir, --unset and --split-string take the next word, so the command after it is read
+ for(const c of ['env --chdir /w gh pr merge 12 --merge','env --unset GH_TOKEN gh pr merge 12','env -C /w gh pr merge 12'])
+  assert.equal(decide(c)?.decision,'deny',c);
+ // a remote read through a path-named wrapper makes the variable binding live, as without the path
+ const variable='gh pr merge 1 --match-head-commit "${H:?}"';
+ for(const code of ['/usr/bin/env git fetch','git fetch']){
+  const c=code+' && '+variable;
+  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c)[0].head,'live',c);
+ }
+ assert.equal(decide('/usr/bin/env git log && '+variable),null);
+ // the launch guidance of host-session through a path-named wrapper, as without the path (#2179: only a launch that
+ // names --model gets it, so both sides are checked through the wrapper)
+ const want=REVIEW_LAUNCH_SECTIONS.map(id);
+ for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w']){
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c+' --model opus'),{env:{}})),want,c);
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{}})),[],c);
+ }
+ assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{}})),[]);
+});
+
+test('#2186 (review M1, property): other spellings of a wrapper option give the same merge decision',()=>{
+ const forms=['env -C /w','env -iC /w','env -i -C /w','env -C/w','env --chdir /w','env --chdir=/w','env --chd /w','env -iu V','env --uns V',
+  'sudo -u me','sudo -iu me','sudo --user me','sudo --user=me','sudo --us me','sudo -D /w','sudo -nD /w','sudo --chd /w',
+  // an option that is not known may take the next word or not
+  'sudo --frob me','env -Z me','nice --frob 5','xargs -Z me'];
+ let n=0;
+ for(const f of forms){
+  for(const [c,want] of [[`${f} gh pr merge 12 --merge`,'deny'],[`${f} gh pr merge 12 --merge --match-head-commit ${H}`,null],[`${f} gh pr view 12 --merge`,null]]){
+   assert.equal(decide(c)?.decision??null,want,c);n++;
+  }
+  assert.equal(mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).some(m=>m.admin),true,f);n++;
+ }
+ assert.equal(n,21*4);
+ // too many readings of the wrappers' options are not read: refused, not passed
+ assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`)?.decision,'deny');
+});
