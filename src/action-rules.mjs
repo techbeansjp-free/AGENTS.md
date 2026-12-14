@@ -2,7 +2,8 @@
  * runs (one source; the ledger and a test hold that each block exists). The entry (skills/asc/SKILL.md) names the
  * command and keeps no copy. Written to stderr, so stdout stays the command's JSON (a `| jq` or `| head` keeps them).
  * A block that is missing gives a line saying so, never a silent nothing. */
-import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
+import {guidanceOf,defaultPackageRoot,sectionText,blockText,skillFile} from './guidance-section.mjs';
+import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 
 export const MERGE_GRANT='skills/asc/references/merge-grant.md';
 export const POST_MERGE='skills/asc/references/post-merge.md';
@@ -57,3 +58,108 @@ export const UNFILTERED='stderrの規則を絞らずに読んだか確かめる�
  * afterMerge) adds UNFILTERED. */
 export const rulesNote=kind=>({stream:'stderr',sources:[...new Set(ACTION_RULES[kind].blocks.map(b=>`${b.file}#${b.heading}`))],
  ...(kind==='merge'||kind==='afterMerge'?{read:UNFILTERED}:{})});
+
+// --- #2179: the entry rules, printed by worktree-create instead of a `Skill(asc)` call ---
+// Every measured session spent its first request on `Skill(asc)` alone (15 of 15), and the body (about 7.1k tokens) then
+// stayed in every later request. The read trigger (v05/USAGE.md, the block project-assets appends to CLAUDE.md) now starts
+// a change with worktree-create, and worktree-create prints, on stderr, the sections of the Skill body that no hook and no
+// other CLI gives at the moment they are needed: the principles with the permission boundaries (every block the ledger
+// marks mustStayInEntry; test/test_entry_rules.mjs holds this against docs/asc-rule-ledger.json), the pointer to the
+// coordination reference, the risk-check step, and the merge and model-selection paragraphs. The text is read from the
+// Skill file when the command runs (the body stays the one source and is not shortened). The rest of the body is named
+// by scene (ENTRY_SCENES): there the Skill is still called.
+// Printed only where the other rules do arrive without the Skill: Claude Code (CLAUDECODE=1) with the edit-context and
+// prompt-context hooks seen in the project's settings (hooksRegistered; the same idea as the check of the edit hook on
+// the #2179 parent-overhead branch). A project whose CLAUDE.md starts with worktree-create but where that cannot be
+// seen (another Host, an install without the hooks, hooks turned off) is told to call the Skill before going on. A
+// project with the earlier read trigger (v1: "call the Skill first") or none gets nothing new: its sessions read the
+// Skill as before.
+export const ENTRY_SKILL='skills/asc/SKILL.md';
+export const ENTRY_SECTIONS=[
+ {heading:'進め方の原則'},
+ {heading:'複数IssueとContextの引継ぎ',lead:'複数Issue、並列worktree'},
+ {heading:'独立レビューと提出'},
+ {heading:'許可されたmerge'},
+ {heading:'サブエージェントのモデル選択'},
+];
+export const ENTRY_SCENES='次の場面では、その操作の前に`asc` Skillを呼ぶ（本文の他の節が要る）：Issue番号が無い・独自の命名規約・Git未管理・複数repo・既存worktreeの再開・`worktree-create`の失敗、秘密の値に触れる、仕様書を書く・直す、画面の部品・操作を新しく作る、projectの構成・規約が未整備、ASC配布版の更新。';
+/** The entry rules as text, or null when a section cannot be read (the caller then names the Skill). */
+export function entryRules(packageRoot=defaultPackageRoot()){
+ const file=skillFile(ENTRY_SKILL,packageRoot);
+ let markdown;try{markdown=fs.readFileSync(file,'utf8');}catch{return null;}
+ const parts=ENTRY_SECTIONS.map(s=>{const whole=sectionText(markdown,s.heading);const text=whole&&s.lead?blockText(whole,s.lead,{verbatim:true}):whole;return text?`## ${s.heading}\n${text}`:null;});
+ if(parts.some(p=>!p))return null;
+ return `ASCの入口の規則（${file}の次の節の原文。このsessionで\`asc\` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。相対linkはそのfileのdirectory基準。実装の案内・mergeの許可の段階・モデル選択の全文は、その操作の時にhookが届ける）\n`
+  +parts.join('\n\n')+`\n\n${ENTRY_SCENES}\n`;
+}
+export const entrySkillNote=(packageRoot=defaultPackageRoot())=>`ASC: このprojectの入口（CLAUDE.md）は\`worktree-create\`から始めるが、案内を届けるhook（edit-context・prompt-context）がこのsessionで動くことを確かめられなかった（Claude Code以外のHost、hookを入れていない導入、hookを止める設定）。このsessionで\`asc\` Skillを呼んでいなければ、次の操作の前に呼んで本文に従う（Skillツールが無ければ${skillFile(ENTRY_SKILL,packageRoot)}を読む）。\n`;
+// The read trigger block of CLAUDE.md, by version: v1 calls the Skill first, v2 and later start with worktree-create.
+export const READ_TRIGGER_MARK=/<!-- asc:read-trigger v(\d+) -->/;
+const TRIGGER_LIMIT=1<<20;
+const startsWithCli=dirs=>dirs.some(dir=>['CLAUDE.md','AGENTS.md'].some(name=>{
+ try{const file=path.join(dir,name),st=fs.statSync(file);if(!st.isFile()||st.size>TRIGGER_LIMIT)return false;const m=READ_TRIGGER_MARK.exec(fs.readFileSync(file,'utf8'));return !!m&&Number(m[1])>=2;}catch{return false;}
+}));
+// The hooks that give the rest of the rules, as project-assets registers and detects them (a command hook of the event
+// that runs `<name> --hook`, under matchers that cover the tools).
+export const ENTRY_HOOKS=[
+ {event:'PreToolUse',name:'edit-context',tools:['Edit','Write','MultiEdit','Bash']},
+ {event:'UserPromptSubmit',name:'prompt-context',tools:[]},
+];
+export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};
+const LAUNCHER='.agent-skill-chain/bin/asc.mjs';
+const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const covers=(matcher,tool)=>{
+ if(matcher===undefined||matcher===''||matcher==='*')return true;
+ if(typeof matcher!=='string')return false;
+ try{return new RegExp(`^(?:${matcher})$`).test(tool);}catch{return false;}
+};
+const runsOf=(settings,hook)=>{
+ const list=settings?.hooks?.[hook.event],words=new RegExp(`(?:^|[\\s"'(;&|])${hook.name}\\s+--hook(?![\\w-])`);
+ return Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&words.test(h.command))):[];
+};
+// A settings file as a JSON object; undefined when absent, null when it is there and cannot be read as one.
+const settingsOf=file=>{
+ let text;try{text=fs.readFileSync(file,'utf8');}catch(e){return e?.code==='ENOENT'?undefined:null;}
+ try{const v=JSON.parse(text.replace(/^\uFEFF/,''));return plain(v)?v:null;}catch{return null;}
+};
+const turnsHooksOff=(file,keys)=>{const v=settingsOf(file);return v===null||(v!==undefined&&keys.some(k=>v[k]===true));};
+function hooksOffOutside({env,home,managedDir}){
+ const config=typeof env.CLAUDE_CONFIG_DIR==='string'&&env.CLAUDE_CONFIG_DIR?env.CLAUDE_CONFIG_DIR:path.join(home??os.homedir(),'.claude');
+ if(turnsHooksOff(path.join(config,'settings.json'),['disableAllHooks']))return true;
+ if(!managedDir)return false;
+ const keys=['disableAllHooks','allowManagedHooksOnly'];
+ if(turnsHooksOff(path.join(managedDir,'managed-settings.json'),keys))return true;
+ let names;try{names=fs.readdirSync(path.join(managedDir,'managed-settings.d'));}catch(e){return e?.code!=='ENOENT';}
+ return names.filter(n=>!n.startsWith('.')&&n.endsWith('.json')).some(n=>turnsHooksOff(path.join(managedDir,'managed-settings.d',n),keys));
+}
+/** Whether both hooks are registered for every directory (the main checkout and the worktree: Claude Code reads the
+ * project settings of the directory it was started in). True only when, in each directory, settings.json and
+ * settings.local.json (where present) are JSON objects, none sets disableAllHooks, each hook is registered by one of them
+ * under matchers covering its tools, the launcher a registered command names exists, no user or managed settings turn
+ * hooks off, and the person has not turned the prompt hook off (ASC_PROMPT_CONTEXT). Anything else, and any error: false. */
+export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SETTINGS_DIRS[process.platform]}={}){
+ try{
+  if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
+  if(/^(?:0|off|false|no)$/i.test(String(env.ASC_PROMPT_CONTEXT??'').trim()))return false;
+  if(hooksOffOutside({env,home,managedDir}))return false;
+  return [...new Set(dirs)].every(dir=>{
+   const files=['.claude/settings.json','.claude/settings.local.json'].map(n=>settingsOf(path.join(dir,n)));
+   if(files.some(v=>v===null||v?.disableAllHooks===true))return false;
+   return ENTRY_HOOKS.every(hook=>{
+    const runs=files.flatMap(v=>v?runsOf(v,hook):[]);
+    if(!runs.length||!hook.tools.every(tool=>runs.some(e=>covers(e?.matcher,tool))))return false;
+    const named=runs.some(e=>e.hooks.some(h=>typeof h?.command==='string'&&h.command.includes(LAUNCHER)));
+    return !named||!!fs.statSync(path.join(dir,LAUNCHER),{throwIfNoEntry:false})?.isFile();
+   });
+  });
+ }catch{return false;}
+}
+/** What worktree-create writes to stderr after its JSON: the entry rules, the note naming the Skill, or '' (a project
+ * whose read trigger does not start with worktree-create: nothing changes there). dirs: the main checkout and the worktree. */
+export function entryOutput(dirs,{env=process.env,home,managedDir,packageRoot=defaultPackageRoot()}={}){
+ try{
+  if(!Array.isArray(dirs)||!startsWithCli(dirs.filter(d=>typeof d==='string'&&path.isAbsolute(d))))return '';
+  const rules=env.CLAUDECODE==='1'&&hooksRegistered(dirs,{env,home,...(managedDir!==undefined?{managedDir}:{})})?entryRules(packageRoot):null;
+  return rules??entrySkillNote(packageRoot);
+ }catch{return '';}
+}

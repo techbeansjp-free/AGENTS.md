@@ -8,6 +8,7 @@ import {TextDecoder} from 'node:util';
 import {hash,safeName} from './controller.mjs';
 import {projectLocation} from './project-location.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
+import {READ_TRIGGER_MARK} from './action-rules.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
 const hostNames=['.agents','.claude'];
 const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL\.md$/;
@@ -307,7 +308,10 @@ export function ascInstallScope(packageRoot=defaultPackage){
 // default install, not only proposed). --adopt-read-trigger claude-md@<beforeSha256|absent>:<blockSha256> still binds
 // the file the owner saw and the exact text. The block is appended at the end; the result is built byte-wise, so
 // existing bytes are never changed or reordered. The text comes from the package's v05/USAGE.md (single source).
-const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpen='<!-- asc:read-trigger v1 -->',readTriggerClose='<!-- /asc:read-trigger -->';
+// #2179: v2 starts a change with worktree-create instead of a `Skill(asc)` call (the CLI reads the version of the block:
+// READ_TRIGGER_MARK of src/action-rules.mjs). A block of any version already in CLAUDE.md counts as present: an adopted
+// v1 block is the owner's text and is neither rewritten nor proposed again.
+const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpen='<!-- asc:read-trigger v2 -->',readTriggerClose='<!-- /asc:read-trigger -->';
 export function readTriggerText(packageRoot=defaultPackage){
  const usage=read(packageRoot,'v05/USAGE.md');
  const m=usage&&/### ASCを読む契機（Claude Codeでは導入時に既定で追記）[\s\S]*?```text\n([\s\S]*?)\n```/.exec(usage.toString());
@@ -367,7 +371,7 @@ function readTriggerPlan(repo,packageRoot,adopted){
  if(before!==null&&str===null)return manual('CLAUDE.md is not UTF-8 text (or holds NUL or a UTF-16/32 byte order mark); adopt the text by hand');
  // Mixed CRLF and LF line endings: no single ending can be matched, and the shown diff would not match the append.
  if(str!==null&&str.includes('\r\n')&&/(^|[^\r])\n/.test(str))return manual('CLAUDE.md mixes CRLF and LF line endings; adopt the text by hand');
- if(str!==null&&str.includes(readTriggerOpen))return {result:{...result,present:true},current:null,text};
+ if(str!==null&&READ_TRIGGER_MARK.test(str))return {result:{...result,present:true},current:null,text};
  if(str!==null&&onlyReferencesAgents(str))return manual('CLAUDE.md only refers to AGENTS.md; adopt the text by hand in the canonical file');
  result.options.push({id:readTriggerId,path:readTriggerPath,action:before===null?'create':'append',beforeSha256:before===null?'absent':hash(before),blockSha256:hash(blockLf(text)),diff:appendDiff(before,text)});
  return {result,current,text};

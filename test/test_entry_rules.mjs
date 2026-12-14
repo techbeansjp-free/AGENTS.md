@@ -1,0 +1,163 @@
+/**
+ * #2179: the entry rules worktree-create prints instead of a `Skill(asc)` call (src/action-rules.mjs).
+ * - The text holds, byte for byte, every block of skills/asc/SKILL.md that the rule ledger marks mustStayInEntry (the
+ *   permission boundaries): a block that leaves the printed sections, or a new must-stay rule outside them, fails here.
+ * - It is printed only where the project's read trigger starts with worktree-create (v2) and the hooks that give the
+ *   other rules are seen in the settings; a v2 project where they are not seen is told to call the Skill; a project
+ *   with the v1 trigger or none gets nothing new.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
+import {editHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
+
+const root=fileURLToPath(new URL('..',import.meta.url));
+const skill=fs.readFileSync(path.join(root,'skills/asc/SKILL.md'),'utf8');
+const ledger=JSON.parse(fs.readFileSync(path.join(root,'docs/asc-rule-ledger.json'),'utf8'));
+// The paragraphs and list items of SKILL.md, as test_rule_ledger.mjs reads them.
+function skillBlocks(markdown){
+ const lines=markdown.split('\n'),out=[];let fence=false,cur=null,i=0;
+ if(lines[0]==='---')i=lines.indexOf('---',1)+1;
+ for(;i<lines.length;i++){
+  const line=lines[i];
+  if(/^\s*(?:```|~~~)/.test(line)){fence=!fence;cur=null;continue;}
+  if(fence)continue;
+  if(!line.trim()||/^#{1,6} /.test(line)){cur=null;continue;}
+  if(/^\s*(?:[-*+]|\d+\.) /.test(line)||!cur){cur={line:i+1,text:line};out.push(cur);continue;}
+  cur.text+='\n'+line;
+ }
+ return out;
+}
+
+test('the entry rules hold every must-stay block of the Skill body, byte for byte',()=>{
+ const text=entryRules(root);
+ assert.equal(typeof text,'string');
+ const blocks=skillBlocks(skill);
+ const must=ledger.sections.flatMap(s=>s.rules).filter(r=>r.mustStayInEntry);
+ assert(must.length>=17,'the ledger lists the permission boundaries');
+ for(const rule of must){
+  const block=blocks.find(b=>b.text.includes(rule.entry));
+  assert(block,`${rule.id}: its entry text is in a block of SKILL.md`);
+  assert(text.includes(block.text),`${rule.id}: the whole block (SKILL.md line ${block.line}) is in the entry rules`);
+ }
+ for(const s of ENTRY_SECTIONS)assert(text.includes(`## ${s.heading}\n`),s.heading);
+ // What is not there is named by scene, and the head says what the hooks give.
+ assert(text.endsWith(`${ENTRY_SCENES}\n`));
+ assert.match(text,/^ASCの入口の規則（.*skills\/asc\/SKILL\.mdの次の節の原文。このsessionで`asc` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。/);
+ // Smaller than the Skill body it stands in for (the body with its heading paragraph is what a Skill call sends).
+ assert(text.length<skill.length*0.8,`${text.length} of ${skill.length}`);
+});
+
+test('a missing section gives no partial rules: the Skill is named instead',t=>{
+ const pkg=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-pkg-'));t.after(()=>fs.rmSync(pkg,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(pkg,'skills/asc'),{recursive:true});
+ fs.writeFileSync(path.join(pkg,'skills/asc/SKILL.md'),skill.replace('## 許可されたmerge','## 別の見出し'));
+ assert.equal(entryRules(pkg),null);
+ const f=project(t,{});
+ assert.equal(entryOutput([f.dir],{...f.options,packageRoot:pkg}),entrySkillNote(pkg));
+});
+
+const V2=()=>`# P\n\n<!-- asc:read-trigger v2 -->\n${readTriggerText(root)}\n<!-- /asc:read-trigger -->\n`;
+const V1='# P\n\n<!-- asc:read-trigger v1 -->\nfileを探す・読む前に`asc` Skillを呼ぶ\n<!-- /asc:read-trigger -->\n';
+const HOOKS=()=>({hooks:{PreToolUse:[editHookEntry()],UserPromptSubmit:[promptHookEntry()]}});
+// A project directory with CLAUDE.md, settings and the launcher; home and managedDir are empty directories of the test.
+function project(t,{claude=V2(),settings=HOOKS(),local,launcher=true,user,managed}){
+ const base=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const dir=path.join(base,'p'),home=path.join(base,'home'),managedDir=path.join(base,'managed');
+ fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.mkdirSync(path.join(home,'.claude'),{recursive:true});fs.mkdirSync(managedDir);
+ if(claude!==null)fs.writeFileSync(path.join(dir,'CLAUDE.md'),claude);
+ if(settings!==null)fs.writeFileSync(path.join(dir,'.claude/settings.json'),typeof settings==='string'?settings:JSON.stringify(settings));
+ if(local)fs.writeFileSync(path.join(dir,'.claude/settings.local.json'),JSON.stringify(local));
+ if(launcher){fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),'');}
+ if(user)fs.writeFileSync(path.join(home,'.claude/settings.json'),JSON.stringify(user));
+ if(managed)fs.writeFileSync(path.join(managedDir,'managed-settings.json'),JSON.stringify(managed));
+ return {dir,options:{env:{CLAUDECODE:'1'},home,managedDir,packageRoot:root}};
+}
+
+test('the rules are printed where the read trigger starts with worktree-create and both hooks are registered',t=>{
+ const f=project(t,{});
+ assert.equal(hooksRegistered([f.dir],f.options),true);
+ assert.equal(entryOutput([f.dir],f.options),entryRules(root));
+ // The main checkout and the worktree: both must register the hooks; the trigger in either is enough.
+ const g=project(t,{claude:null});
+ assert.equal(entryOutput([f.dir,g.dir],f.options),entryRules(root));
+ const h=project(t,{settings:null});
+ assert.equal(entryOutput([f.dir,h.dir],f.options),entrySkillNote(root));
+});
+
+test('a v2 project where the hooks are not seen is told to call the Skill',async t=>{
+ const note=entrySkillNote(root);
+ assert.match(note,/このsessionで`asc` Skillを呼んでいなければ、次の操作の前に呼んで本文に従う/);
+ const cases={
+  'another Host (no CLAUDECODE)':[{},o=>({...o,env:{}})],
+  'no settings file':[{settings:null}],
+  'installed with --no-edit-hook':[{settings:{hooks:{UserPromptSubmit:[promptHookEntry()]}}}],
+  'installed with --no-prompt-context-hook':[{settings:{hooks:{PreToolUse:[editHookEntry()]}}}],
+  'the edit hook under a matcher without Bash':[{settings:{hooks:{PreToolUse:[{...editHookEntry(),matcher:'Edit|Write|MultiEdit'}],UserPromptSubmit:[promptHookEntry()]}}}],
+  'disableAllHooks in the project settings':[{settings:{...HOOKS(),disableAllHooks:true}}],
+  'disableAllHooks in settings.local.json':[{local:{disableAllHooks:true}}],
+  'settings that are not JSON':[{settings:'{'}],
+  'the launcher of the command is missing':[{launcher:false}],
+  'disableAllHooks in the user settings':[{user:{disableAllHooks:true}}],
+  'allowManagedHooksOnly in the managed settings':[{managed:{allowManagedHooksOnly:true}}],
+  'the prompt hook turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_PROMPT_CONTEXT:'0'}})],
+  'a relative directory':[{},o=>o,()=>['p']],
+ };
+ for(const [name,[shape,change=o=>o,dirs]] of Object.entries(cases)){
+  await t.test(name,t2=>{
+   const f=project(t2,shape);
+   // A relative directory cannot be read at all: no trigger is seen either, so nothing is printed (as for v1).
+   assert.equal(entryOutput(dirs?dirs():[f.dir],change(f.options)),dirs?'':note);
+   // Another Host: the settings may register the hooks, but no Claude Code runs them.
+   assert.equal(hooksRegistered(dirs?dirs():[f.dir],change(f.options)),name.startsWith('another Host'));
+  });
+ }
+});
+
+test('the hooks registered by hand or in settings.local.json count',t=>{
+ const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:'asc edit-context --hook'}]},{matcher:'Bash',hooks:[{type:'command',command:'asc edit-context --hook'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'asc prompt-context --hook'}]}]}};
+ assert.equal(hooksRegistered([project(t,{settings:hand,launcher:false}).dir],project(t,{}).options),true);
+ const f=project(t,{settings:{},local:HOOKS()});
+ assert.equal(hooksRegistered([f.dir],f.options),true);
+});
+
+test('a project with the v1 trigger or none gets nothing new',t=>{
+ for(const claude of [V1,null,'# P\n']){
+  const f=project(t,{claude});
+  assert.equal(entryOutput([f.dir],f.options),'');
+ }
+ assert.equal(entryOutput(null),'');
+ // The block project-assets appends is v2, and the mark reads the version of any block.
+ assert.equal(READ_TRIGGER_MARK.exec(V2())[1],'2');assert.equal(READ_TRIGGER_MARK.exec(V1)[1],'1');
+ // A hand-adopted block in AGENTS.md counts too (the note then names the Skill for a Host without the hooks).
+ const a=project(t,{claude:null});fs.writeFileSync(path.join(a.dir,'AGENTS.md'),V2());
+ assert.equal(entryOutput([a.dir],{...a.options,env:{}}),entrySkillNote(root));
+});
+
+test('worktree-create prints the rules on stderr after its one JSON line, and nothing new without the v2 trigger',t=>{
+ const base=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-cli-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const home=path.join(base,'home');fs.mkdirSync(home);
+ const git=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
+ const make=(name,claude)=>{
+  const dir=path.join(base,name);fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});
+  git(dir,'init','-q','-b','main');
+  fs.writeFileSync(path.join(dir,'CLAUDE.md'),claude);fs.writeFileSync(path.join(dir,'.claude/settings.json'),JSON.stringify(HOOKS()));fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),'');
+  git(dir,'add','-A');git(dir,'commit','-q','-m','init');
+  return fs.realpathSync(dir);
+ };
+ const run=(dir,env)=>spawnSync(process.execPath,[path.join(root,'bin/asc-v05.mjs'),'worktree-create',dir,'7','feature','x','main'],{encoding:'utf8',env:{PATH:process.env.PATH,HOME:home,CLAUDE_CONFIG_DIR:path.join(home,'.claude'),...env}});
+ const v2=run(make('v2',V2()),{CLAUDECODE:'1'});
+ assert.equal(v2.status,0,v2.stderr);
+ assert.equal(v2.stdout.trim().split('\n').length,1);assert.equal(JSON.parse(v2.stdout).branch,'feature/7-x');
+ // Managed settings of the machine that turn hooks off give the note instead: both are a complete answer.
+ assert([entryRules(root),entrySkillNote(root)].includes(v2.stderr),v2.stderr.slice(0,200));
+ const other=run(make('other',V2()),{});
+ assert.equal(other.status,0,other.stderr);assert.equal(other.stderr,entrySkillNote(root));
+ const v1=run(make('v1',V1),{CLAUDECODE:'1'});
+ assert.equal(v1.status,0,v1.stderr);assert.equal(v1.stderr,'');
+});
