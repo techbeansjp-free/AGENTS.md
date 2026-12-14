@@ -109,12 +109,17 @@ export function ghIssue(worktree,number){
  * {texts} or {texts:null, reason} when there is no record to read (another Host, no session id, no file).
  * Not counted (independent review M3): the tasks a parent wrote for its subagents (a subagent's Bash gets the parent's
  * session id and no agent id, checked on Claude Code 2.1.337, so the caller cannot be told apart and a parent's own
- * summary would pass), and the compaction summaries (records without an origin, written by the model).
+ * summary would pass), the compaction summaries (records without an origin, written by the model) and the rows Claude
+ * Code adds itself (rowSource harness, hook, local; a user's prompt has none, or recorded).
+ * A pasted block of a prompt (`<pasted_content id="…">…</pasted_content id="…">`, as the VS Code extension records a paste)
+ * is the user's text: its content is kept, so a long pasted request is not taken for an injected tag and left out.
  */
 const SESSION_ID=/^[A-Za-z0-9_-]{8,128}$/,MAX_TRANSCRIPT=256*1024*1024,MIN_TEXT=20;
 const textsOf=content=>typeof content==='string'?[content]:Array.isArray(content)?content.filter(c=>c?.type==='text'&&typeof c.text==='string').map(c=>c.text):[];
-const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly&&(!record.origin||record.origin.kind==='human')
- ?textsOf(record.message?.content).filter(t=>!t.trim().startsWith('<')):[];
+const unpasted=text=>text.replace(/<pasted_content(?:\s[^>]*)?>([\s\S]*?)<\/pasted_content(?:\s[^>]*)?>/g,'$1');
+const humanTexts=record=>record?.type==='user'&&!record.isMeta&&!record.isSidechain&&!record.toolUseResult&&!record.isCompactSummary&&!record.isVisibleInTranscriptOnly
+ &&(record.rowSource===undefined||record.rowSource==='recorded')&&(!record.origin||record.origin.kind==='human')
+ ?textsOf(record.message?.content).map(unpasted).filter(t=>!t.trim().startsWith('<')):[];
 export function sessionTexts({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){
  if(!sessionId)return {texts:null,reason:'CLAUDE_CODE_SESSION_ID が無い'};
  if(!SESSION_ID.test(sessionId))return {texts:null,reason:'session idの形が想定外'};
@@ -342,6 +347,9 @@ export async function runReviewRun(args,deps={}){
  if(!stateDir)throw Error(`review-run needs a Git worktree: ${worktree} is not one (for a target without Git use host-session)`);
  const runs=reviewRuns(stateDir),last=o.restart?null:lastUsableRun(runs);
  const cmd=reviewRunCommands({cli,worktree,args});
+ // A stop before the run directory exists leaves no --restart mark: a --restart call names its own command, so the next
+ // call keeps --restart rather than "the same command" without it (independent review L1, the same kind).
+ const stopped=()=>{if(o.restart)stdout.push(retryLine(cmd));return done(2);};
  const lastBase=last?.status.review.base;
  if(o.base!==undefined&&last&&lastBase!==o.base){
   stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。新しい初回のレビューからやり直すなら--restartを付ける（それまでの記録はmerge-checkに使わない）。`);
@@ -350,10 +358,10 @@ export async function runReviewRun(args,deps={}){
  const base=o.base??lastBase??REVIEW_RUN_DEFAULT_BASE;
  const r=riskCheck(worktree,base);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
- if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return done(2);}
+ if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
  if(r.uncommitted){
   stdout.push(`ASC risk-check: uncommitted changes (${r.uncommitted.count}: ${r.uncommitted.listed.join(', ')}${r.uncommitted.count>r.uncommitted.listed.length?' ほか':''}) — Reviewerを起動していない。${r.uncommitted.next.replace('もう一度risk-checkを実行する','この命令をもう一度実行する')}`);
-  return done(2);
+  return stopped();
  }
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
  if(last&&last.status.targetHead===r.head){stdout.push(...completedLines(last.status,{cmd,run:last,again:true}));if(submittable(last.status))stderr.push(actionRules('submit'));return done(0);}
@@ -383,7 +391,7 @@ export async function runReviewRun(args,deps={}){
    // #2179 (observed: a parent passed a summary of the request as its original text): the file is checked against the conversation's
    // record where it can be read; a file holding none of its requests in full is not the original text.
    const check=originalCheck(original,(deps.sessionTexts??sessionTexts)());
-   if(!check.ok){stdout.push(`ASC review-run: --request-file（${o.requestFile}）は、このsessionの会話の記録で最も長い利用者の依頼（要求を定めた依頼として照合する）を全文では含まない（要約・抜粋か、短い追記だけ）。Reviewerを起動していない。その依頼を一字も変えずにfileへ書き（他の依頼も要求なら足す）、同じ命令を実行する。このsessionの依頼に元要求が無い（/clearの後・新しいsession・サブエージェントからの呼出し）なら、--request-fileに代えて--issue <N>で元要求のIssueを渡す（Issueにも無ければ止めて、元要求の原文を利用者に求める。照合を通すために要約や追記をfileに足さない）。その依頼で欠けている文: ${check.missing.map(s=>`「${oneLine(s,80)}」`).join(' ')}`);return done(2);}
+   if(!check.ok){stdout.push(`ASC review-run: --request-file（${o.requestFile}）は、このsessionの会話の記録で最も長い利用者の依頼（要求を定めた依頼として照合する）を全文では含まない（要約・抜粋か、短い追記だけ）。Reviewerを起動していない。下の欠けている文の依頼がこの作業の要求でない（複数の作業をした長いsession・/clearの後・新しいsession・サブエージェントからの呼出し）なら、その依頼をfileに足さず、--request-fileに代えて--issue <N>で元要求のIssueを渡す（Issueにも無ければ止めて、元要求の原文を利用者に求める。照合を通すために要約や別の依頼をfileに足さない）。この作業の要求なら、その依頼を一字も変えずにfileへ書き（他の依頼も要求なら足す）、同じ命令を実行する。その依頼で欠けている文: ${check.missing.map(s=>`「${oneLine(s,80)}」`).join(' ')}`);return stopped();}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
   }
   if(o.issue!==undefined)issue=issueOf(worktree,o.issue);
@@ -398,7 +406,7 @@ export async function runReviewRun(args,deps={}){
  let verification=null;
  if(!recheck||riskTestOutcome(r)){
   verification=verify({worktree,base,head:r.head,r,o});
-  if(!verification.ok){stdout.push(verification.message);return done(2);}
+  if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(storedTest&&!hasTestCommand(localConfig(worktree,r.head))){
   verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:storedTest,noTest:undefined},config:null});

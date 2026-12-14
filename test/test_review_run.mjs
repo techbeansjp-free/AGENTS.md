@@ -282,8 +282,10 @@ test('the request that defined the work must be in the file: a short follow-up, 
  const first='まずこのrepositoryの構成を見てください。お願いします。',defining='足し算の関数で、文字列の数も数として足せるようにする。空文字列はエラーにする。既存のtestは変えない。負の数も扱う。';
  const followUp='テストが落ちているので直してから進めてください。',task='足し算の関数を直す。文字列も足せるようにする（要約）。親が書いたサブエージェントへの依頼。';
  const compact='This session is being continued from a previous conversation. Summary: 文字列も足せるようにする。テストは変えない。';
- const records=[{type:'user',message:{content:first}},{type:'user',origin:{kind:'human'},message:{content:[{type:'text',text:defining}]}},{type:'user',message:{content:followUp}},
-  {type:'user',isCompactSummary:true,isVisibleInTranscriptOnly:true,message:{content:compact}}];
+ // The defining request is pasted (the VS Code extension records a paste in tags): its content is the user's text.
+ // A row Claude Code adds itself (rowSource harness) is not a prompt.
+ const records=[{type:'user',message:{content:first}},{type:'user',origin:{kind:'human'},message:{content:[{type:'text',text:`<pasted_content id="p1">${defining}</pasted_content id="p1">`}]}},{type:'user',message:{content:followUp}},
+  {type:'user',isCompactSummary:true,isVisibleInTranscriptOnly:true,message:{content:compact}},{type:'user',rowSource:'harness',message:{content:[{type:'text',text:'A row the harness added, long enough to be counted.'}]}}];
  fs.writeFileSync(path.join(project,`${sid}.jsonl`),records.map(r=>JSON.stringify(r)).join('\n')+'\n');
  fs.writeFileSync(path.join(project,sid,'subagents','agent-b2.jsonl'),JSON.stringify({type:'user',isSidechain:true,message:{content:task}})+'\n');
  const session=sessionTexts({sessionId:sid,configDirectory:config});
@@ -302,7 +304,7 @@ test('the request that defined the work must be in the file: a short follow-up, 
  const fresh={texts:['続きをお願いします。前のsessionの作業をそのまま進めてください。']};
  const stopped=await f.run(['--request-file',f.requestFile],{sessionTexts:()=>fresh});
  assert.equal(stopped.exitCode,2);assert.equal(f.launches().length,0);
- assert.match(stopped.stdout,/最も長い利用者の依頼.*を全文では含まない.*\/clearの後・新しいsession・サブエージェントからの呼出し.*--issue <N>/);
+ assert.match(stopped.stdout,/最も長い利用者の依頼.*を全文では含まない.*この作業の要求でない（複数の作業をした長いsession・\/clearの後・新しいsession・サブエージェントからの呼出し）なら、その依頼をfileに足さず、--request-fileに代えて--issue <N>/);
  const byIssue=await f.run(['--issue','42'],{sessionTexts:()=>fresh,ghIssue:()=>({title:'足し算',url:'https://example.test/42',body:defining})});
  assert.equal(byIssue.exitCode,0,byIssue.stdout);assert.equal(f.launches().length,1);assert(f.launches()[0].input.includes(defining));
 });
@@ -379,26 +381,36 @@ test('every command the output prints, on every route, runs as printed: the tabl
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
  const kinds=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)/g)].map(m=>m[1]));
  assert.equal([...source.matchAll(/review-run \$\{/g)].length,2,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
+ // The sites that print a command, counted in the source: cmd('…') 5 times (retryLine's retry, the line without a verdict,
+ // dispute, next, authorization) and retryLine(cmd) 4 times (the stops before the run directory, before the launch, after
+ // status.json was started, a failed launch). Each site has a route below; a new site fails here until it gets one.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,5,'the cmd(kind) sites');
+ assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,4,'the retryLine sites');
+ const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed'];
  const RESOLVED='## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n',NO_VERDICT='Checked the change. The verdict line is missing.\n';
  const lineWith=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
  const printed=/: node \S+ review-run /;
  const authz={file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'};
  const rows=[
-  {kind:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
-  {kind:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('test/calc.test.mjs','// basis\n','basis');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
-  {kind:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
-  {kind:'authorization',route:'a diff that changes authorization lines',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);return r.stdout.split('\n').at(-1);}},
-  {kind:'retry',route:'a first review without a verdict line',launch:'initial',async make(f){f.review(NO_VERDICT);const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.review(INITIAL);return lineWith(r.stdout,printed);}},
-  {kind:'retry',route:'a re-check without a verdict line, with the parent\'s notes',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(NO_VERDICT);const r=await f.run(['--uncertain','M1: 成立しない。根拠: test']);assert.equal(r.exitCode,2,r.stdout);f.review(RESOLVED);return lineWith(r.stdout,printed);}},
-  {kind:'retry',route:'a launch that fails',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
-  {kind:'retry',route:'--restart whose launch fails (L1: a bare call must not continue the abandoned chain)',launch:'initial',async make(f){
+  {kind:'next',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  {kind:'dispute',site:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);f.commit('test/calc.test.mjs','// basis\n','basis');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
+  {kind:'next',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  {kind:'authorization',site:'authorization',route:'a diff that changes authorization lines',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);return r.stdout.split('\n').at(-1);}},
+  {kind:'retry',site:'noVerdict',route:'a first review without a verdict line',launch:'initial',async make(f){f.review(NO_VERDICT);const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.review(INITIAL);return lineWith(r.stdout,printed);}},
+  {kind:'retry',site:'noVerdict',route:'a re-check without a verdict line, with the parent\'s notes',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(NO_VERDICT);const r=await f.run(['--uncertain','M1: 成立しない。根拠: test']);assert.equal(r.exitCode,2,r.stdout);f.review(RESOLVED);return lineWith(r.stdout,printed);}},
+  {kind:'retry',site:'failed',route:'a launch that fails',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
+  {kind:'retry',site:'failed',route:'--restart whose launch fails (L1: a bare call must not continue the abandoned chain)',launch:'initial',async make(f){
    f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
    const r=await f.run(['--restart','--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})});assert.equal(r.exitCode,2,r.stdout);
    const line=lineWith(r.stdout,printed);assert(commandWords(line).includes('--restart'),line);
    await assert.rejects(f.run([]),/元要求の原文が要る/,'without --restart the next call does not re-check the chain the parent left');
    assert.equal(f.launches().length,1);return line;}},
-  {kind:'retry',route:'host-session stops before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Error('stopped before the launch (test)');}});assert.equal(r.exitCode,1,r.stdout);return lineWith(r.stdout,printed);}},
-  {kind:'retry',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
+  {kind:'retry',site:'stopped',route:'--restart stopped by a failing test before its run directory (L1, the same kind)',launch:'initial',async make(f){
+   f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.failTests(true);
+   const r=await f.run(['--restart','--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.failTests(false);
+   const line=lineWith(r.stdout,printed);assert(commandWords(line).includes('--restart'),line);return line;}},
+  {kind:'retry',site:'beforeLaunch',route:'host-session stops before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Error('stopped before the launch (test)');}});assert.equal(r.exitCode,1,r.stdout);return lineWith(r.stdout,printed);}},
+  {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
  for(const row of rows){
   const f=setup(t,row.fixture);fs.writeFileSync(f.requestFile,'原文');
@@ -410,4 +422,5 @@ test('every command the output prints, on every route, runs as printed: the tabl
   assert.equal(reviewRuns(reviewStateDir(f.repo)).at(-1).status.review.kind,row.launch,`${row.kind} (${row.route})`);
  }
  assert.deepEqual(new Set(rows.map(r=>r.kind)),kinds,'every kind of command the source prints has its routes in this table');
+ assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 });
