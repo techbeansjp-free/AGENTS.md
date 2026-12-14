@@ -9,7 +9,13 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
-import {runReviewRun,reviewRunArgs,reviewStateDir,findingLines,sessionTexts,originalCheck} from '../src/review-run.mjs';
+import {runReviewRun,reviewRunArgs,reviewStateDir,findingLines,sessionTexts,originalCheck,countLines} from '../src/review-run.mjs';
+
+test('the counts of a node:test run name the tests, passes and failures (also when none ran)',()=>{
+ const tail=['✔ add (1ms)','ℹ tests 12','ℹ suites 0','ℹ pass 12','ℹ fail 0','ℹ cancelled 0','ℹ skipped 0','ℹ todo 0','ℹ duration_ms 81.2'].join('\n');
+ assert.deepEqual(countLines(tail),['ℹ tests 12','ℹ pass 12','ℹ fail 0']);
+ assert.deepEqual(countLines(tail.replaceAll('12','0')),['ℹ tests 0','ℹ pass 0','ℹ fail 0'],'a run without tests shows tests 0');
+});
 
 const CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');

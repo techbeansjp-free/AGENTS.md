@@ -1,5 +1,5 @@
 /**
- * #2179 (C1, C5): the independent review in one CLI call, so that a parent writes `git commit … && review-run <worktree>`
+ * #2179 (C1, C5): the independent review in one CLI call, so that a parent writes `git add -A && git commit -m … && review-run <worktree> …`
  * in one Bash call. Measured: a parent's tokens grow with its turns times its context, and a review took several turns
  * (risk-check and its JSON, a request file, host-session and `cat result.txt`, then a long --previous-review command).
  *
@@ -148,7 +148,7 @@ export function failedTests(log){
  return [...new Set(hits)].slice(0,5).map(l=>oneLine(l,150)).concat(hits.length?[]:lines.slice(-2).map(l=>oneLine(l,150)));
 }
 /** The count lines a runner prints at its end (node:test ℹ pass/fail, jest/vitest Tests:, pytest "N passed"), at most 4. */
-const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:ℹ (?:tests|pass|fail|skipped|todo|cancelled) \d+|# (?:tests|pass|fail|skip) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)).slice(-4).map(l=>oneLine(l,120));
+export const countLines=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:ℹ (?:tests|pass|fail) \d+|# (?:tests|pass|fail) \d+|Tests?:\s+\d|.*\b\d+ (?:passed|failed)\b)/.test(l)).slice(-4).map(l=>oneLine(l,120));
 
 /**
  * #2179 (x2179split: every parent ran the tests, read the result, and only in the next turn wrote test, commit and review,
@@ -283,7 +283,7 @@ export function completedLines(status,{command,run,again=false}){
  out.push(nextStep(status));
  out.push(`ASC review-run: result.txtは指摘の根拠・確かめた点を詳しく読む時だけ読む。merge-checkには --review-status ${chainStatusFiles(run).map(f=>shellArg(f)).join(' ')}`);
  out.push(hostSessionSummary(status));
- // #2179 (x2179turns: 4 of 15 trials ended with a Medium open): with High or Medium open, the last line says so and
+ // #2179 (observed: trials ended with a Medium open and the parent reporting done): with High or Medium open, the last line says so and
  // names the one command to run next.
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
@@ -351,7 +351,7 @@ export async function runReviewRun(args,deps={}){
   if(o.requestFile===undefined&&o.issue===undefined)throw Error(`review-run: 元要求の原文が要る（--request-file <利用者の依頼の原文を一字も変えずに書いたfile> か --issue <N>）。原文なしではReviewerを起動しない。${REVIEW_RUN_USAGE}`);
   if(o.requestFile!==undefined){
    original=fs.readFileSync(path.resolve(o.requestFile),'utf8');if(!original.trim())throw Error(`review-run: --request-file ${o.requestFile} is empty; write the original text of the request to it`);
-   // #2179 (x2179turns: a parent passed a summary, 11 of 37 sentences): the file is checked against the conversation's
+   // #2179 (observed: a parent passed a summary of the request as its original text): the file is checked against the conversation's
    // record where it can be read; a file holding none of its requests in full is not the original text.
    const check=originalCheck(original,(deps.sessionTexts??sessionTexts)());
    if(!check.ok){stdout.push(`ASC review-run: --request-file（${o.requestFile}）は会話の記録にある依頼の原文をどれも全文では含まない（要約か抜粋）。Reviewerを起動していない。利用者の依頼を一字も変えずに（複数なら全部）fileへ書いて同じ命令を実行する（Issueが元要求なら--issue <N>）。最も近い依頼で欠けている文: ${check.missing.map(s=>`「${oneLine(s,80)}」`).join(' ')}`);return done(2);}
