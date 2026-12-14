@@ -657,7 +657,8 @@ export function reviewNextGuidance(input,options={}){
  if(!(EDIT_TOOLS.has(tool)||writes.length)||/\breview-run\b/.test(command))return '';
  const sid=input?.session_id;if(typeof sid!=='string'||!sid||options.once?.given?.('review-next'))return '';
  const target=EDIT_TOOLS.has(tool)?input.tool_input?.file_path??input.tool_input?.notebook_path:null;
- const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):writes.map(writeDir).find(Boolean)??input.cwd;
+ // A target in a directory not made yet is looked up from the nearest one there, as a Bash write (CodeRabbit on 16956f325).
+ const dir=typeof target==='string'&&path.isAbsolute(target)?existingDir(path.dirname(target)):writes.map(writeDir).find(Boolean)??input.cwd;
  if(typeof dir!=='string'||!path.isAbsolute(dir))return '';
  const r=(options.git??((cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:3000})))(dir,['rev-parse','--absolute-git-dir','--show-toplevel']);
  if(r.error||r.status!==0)return '';

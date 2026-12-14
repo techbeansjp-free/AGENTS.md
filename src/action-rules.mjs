@@ -117,7 +117,6 @@ export const ENTRY_HOOKS=[
  {event:'UserPromptSubmit',name:'prompt-context',tools:[]},
 ];
 export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};
-const LAUNCHER='.agent-skill-chain/bin/asc.mjs';
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const covers=(matcher,tool)=>{
  if(matcher===undefined||matcher===''||matcher==='*')return true;
@@ -125,17 +124,21 @@ const covers=(matcher,tool)=>{
  try{return new RegExp(`^(?:${matcher})$`).test(tool);}catch{return false;}
 };
 // #2179 (astra B-M4): whether a hook command starts ASC's `<name> --hook`, not only names the words. The command is cut at
-// the unquoted separators (; && || | & newline parentheses) with comments dropped, and counts when one part, run on the
-// success path (at the start, or after ; && | or a newline) and not piped on, is exactly `node <path to asc.mjs or
+// the unquoted separators (; && || | & newline parentheses) with comments dropped, and counts when one part, run
+// whatever came before it (at the start, or after ; | or a newline, and after no part that is a bare exit, return or
+// exec; CodeRabbit on 16956f325: after && it runs only if the part before succeeds, as in `false && node …`) and not
+// piped on, is exactly `node <path to asc.mjs or
 // asc-v05.mjs>` (ASC's own commands and the development form) followed by `<name> --hook` and at most `2>/dev/null` (the
 // hook's stdout must reach the Host). Any other form (echo, a comment, `:`, a quoted string, a here-document, sh -c, a
 // redirected or piped stdout, a launcher on PATH whose presence and version cannot be seen) cannot be told to deliver
 // the rules and does not count; the session then names the Skill. Not a shell parser: it only has to accept the
 // forms ASC writes and the plain hand forms, and to refuse the rest. project-assets keeps its own wider test for whether
 // a registration is already there (so it does not add a second one); editHookRegistered uses this one.
-const LAUNCH=String.raw`node\s+(?:"[^"]*?(?:^|[/\\])(?:asc|asc-v05)\.mjs"|'[^']*?(?:^|[/\\])(?:asc|asc-v05)\.mjs'|(?:\S*[/\\])?(?:asc|asc-v05)\.mjs)`;
-export function launchesHook(command,name){
- if(typeof command!=='string'||!/^[a-z-]+$/.test(name))return false;
+const LAUNCH=String.raw`node\s+("[^"]*?(?:^|[/\\])(?:asc|asc-v05)\.mjs"|'[^']*?(?:^|[/\\])(?:asc|asc-v05)\.mjs'|(?:\S*[/\\])?(?:asc|asc-v05)\.mjs)`;
+const EXITS=/^(?:exit|return|exec)(?:\s|$)/;
+/** The launcher words (as written) of the parts of a hook command that start ASC's `<name> --hook` (above). */
+export function hookLaunchers(command,name){
+ if(typeof command!=='string'||!/^[a-z-]+$/.test(name))return [];
  const launch=new RegExp(`^${LAUNCH}\\s+${name}\\s+--hook(?:\\s+2>/dev/null)?$`);
  const parts=[];let cur='',quote='',after='start';
  const cut=sep=>{parts.push({text:cur.trim(),after});cur='';after=sep;};
@@ -144,20 +147,44 @@ export function launchesHook(command,name){
   if(quote){cur+=c;if(c==='\\'&&quote==='"'&&i+1<command.length)cur+=command[++i];else if(c===quote)quote='';continue;}
   if(c==='\\'&&i+1<command.length){cur+=c+command[++i];continue;}
   if(c==='"'||c==="'"){quote=c;cur+=c;continue;}
-  if(command.startsWith('<<',i))return false;
+  if(command.startsWith('<<',i))return [];
   if(c==='#'&&(i===0||/[\s;&|()]/.test(command[i-1]))){while(i+1<command.length&&command[i+1]!=='\n')i++;continue;}
   const two=command.slice(i,i+2);
   if(two==='&&'||two==='||'){cut(two);i++;continue;}
   if(c===';'||c==='|'||c==='&'||c==='\n'||c==='('||c===')'){cut(c);continue;}
   cur+=c;
  }
- if(quote)return false;
+ if(quote)return [];
  cut('end');
- return parts.some((p,k)=>['start',';','&&','|','\n'].includes(p.after)&&parts[k+1]?.after!=='|'&&launch.test(p.text));
+ const found=[];
+ for(const [k,p] of parts.entries()){
+  if(['start',';','\n'].includes(p.after)&&EXITS.test(p.text))break;
+  const m=['start',';','|','\n'].includes(p.after)&&parts[k+1]?.after!=='|'?launch.exec(p.text):null;
+  if(m)found.push(m[1]);
+ }
+ return found;
 }
-const runsOf=(settings,hook)=>{
+export const launchesHook=(command,name)=>hookLaunchers(command,name).length>0;
+// (CodeRabbit on 16956f325) The file a launcher word names, for the project directory the hook runs in: a quoted or plain
+// path, relative to the directory or under $CLAUDE_PROJECT_DIR. Any other variable, ~ or a substitution cannot be
+// resolved here (null).
+function launcherFile(word,dir){
+ let p=word;
+ if(p.startsWith("'"))p=p.slice(1,-1);
+ else{
+  if(p.startsWith('"'))p=p.slice(1,-1);
+  p=p.replace(/^\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})(?=[/\\])/,()=>dir);
+  if(/[$`~]/.test(p)||(path.sep==='/'&&p.includes('\\')))return null;
+ }
+ return path.resolve(dir,p);
+}
+/** Whether a hook command starts ASC's `<name> --hook` with a launcher file that exists for the project directory. */
+export function launchesHookIn(command,name,dir){
+ return hookLaunchers(command,name).some(w=>{const f=launcherFile(w,dir);return f!==null&&!!fs.statSync(f,{throwIfNoEntry:false})?.isFile();});
+}
+const runsOf=(settings,hook,dir)=>{
  const list=settings?.hooks?.[hook.event];
- return Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&launchesHook(h.command,hook.name))):[];
+ return Array.isArray(list)?list.filter(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&launchesHookIn(h.command,hook.name,dir))):[];
 };
 // A settings file as a JSON object; undefined when absent, null when it is there and cannot be read as one.
 const settingsOf=file=>{
@@ -188,10 +215,10 @@ export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SE
    const files=['.claude/settings.json','.claude/settings.local.json'].map(n=>settingsOf(path.join(dir,n)));
    if(files.some(v=>v===null||v?.disableAllHooks===true))return false;
    return ENTRY_HOOKS.every(hook=>{
-    const runs=files.flatMap(v=>v?runsOf(v,hook):[]);
-    if(!runs.length||!hook.tools.every(tool=>runs.some(e=>covers(e?.matcher,tool))))return false;
-    const named=runs.some(e=>e.hooks.some(h=>typeof h?.command==='string'&&h.command.includes(LAUNCHER)));
-    return !named||!!fs.statSync(path.join(dir,LAUNCHER),{throwIfNoEntry:false})?.isFile();
+    // Only the runs whose launcher file is there count, for the matchers too (a hand registration of a missing file
+    // delivers nothing: CodeRabbit on 16956f325).
+    const runs=files.flatMap(v=>v?runsOf(v,hook,dir):[]);
+    return runs.length>0&&hook.tools.every(tool=>runs.some(e=>covers(e?.matcher,tool)));
    });
   });
  }catch{return false;}

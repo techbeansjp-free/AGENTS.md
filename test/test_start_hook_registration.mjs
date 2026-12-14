@@ -129,7 +129,9 @@ test('editHookRegistered: the table of settings shapes and directories',async t=
   ['the entry in settings.local.json',[dir({local:ok})],true],
   ['an empty matcher covers every tool',[dir({settings:{hooks:{PreToolUse:[entry('')]}}})],true],
   ['separate entries covering the tools together',[dir({settings:{hooks:{PreToolUse:[entry('Edit|Write|MultiEdit'),entry('Bash')]}}})],true],
-  ['a hand-written development command (no launcher needed)',[dir({settings:{hooks:{PreToolUse:[entry('Edit|Write|MultiEdit|Bash','node bin/asc-v05.mjs edit-context --hook')]}},launcher:false})],true],
+  // (CodeRabbit on 16956f325) A hand-written command counts only where the launcher file it names is there.
+  ['a hand-written development command with its launcher',[(d=>{put(path.join(d,'bin/asc-v05.mjs'),'');return d;})(dir({settings:{hooks:{PreToolUse:[entry('Edit|Write|MultiEdit|Bash','node bin/asc-v05.mjs edit-context --hook')]}},launcher:false}))],true],
+  ['a hand-written development command whose launcher is missing',[dir({settings:{hooks:{PreToolUse:[entry('Edit|Write|MultiEdit|Bash','node bin/asc-v05.mjs edit-context --hook')]}},launcher:false})],false],
   ['main checkout and worktree both register',[dir({settings:ok,local:{permissions:{}}}),dir({settings:ok})],true],
   ['this repository\'s development settings',[dir({settings:development,local:{permissions:{allow:[]}}})],false],
   ['no settings file',[dir({})],false],

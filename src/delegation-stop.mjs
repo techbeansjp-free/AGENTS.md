@@ -118,15 +118,15 @@ export function sessionWorktrees(dir,sid,git){
  }
  return found;
 }
-/** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status}]. */
+/** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status, run}]. */
 export function reviewEvidence(stateDir){
  let runs;try{runs=fs.readdirSync(stateDir).filter(x=>/^\d{3,9}$/.test(x)).sort((a,b)=>Number(a)-Number(b)).slice(-MAX_RUNS);}catch{return [];}
- const dirs=[];
+ const dirs=[],of=[];
  for(const run of runs){
   let parts=[];try{parts=fs.readdirSync(path.join(stateDir,run)).filter(x=>x==='review'||/^part-[\w.-]+$/.test(x));}catch{/* not a run */}
-  for(const part of parts)if(fs.existsSync(path.join(stateDir,run,part,'status.json')))dirs.push(path.join(stateDir,run,part));
+  for(const part of parts)if(fs.existsSync(path.join(stateDir,run,part,'status.json'))){dirs.push(path.join(stateDir,run,part));of.push(run);}
  }
- return loadReviewStatus(dirs).filter(entry=>!entryProblem(entry));
+ return loadReviewStatus(dirs).map((entry,k)=>({...entry,run:of[k]})).filter(entry=>!entryProblem(entry));
 }
 /** Whether `head` is reviewed by that evidence: one whole review, or the parts of a split first review that cover the change. */
 export function reviewedHead(evidence,head){
@@ -149,7 +149,9 @@ function unreviewedHead({worktree,stateDir,origin},git){
   // close a High or Medium the newest review left open.
   const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
-  const v=evidence.at(-1)?.status.review.verdict,open=v?v.high+v.medium>0:false;
+  // The newest review is every part of the newest run (CodeRabbit on 16956f325: its last part alone hid a Medium of
+  // another part).
+  const newest=evidence.at(-1)?.run,open=evidence.some(e=>e.run===newest&&e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
   if(whole&&!open)return null;
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
@@ -172,16 +174,17 @@ export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=pro
 }
 
 /** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */
-export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision}={}){
+export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision,filingStop=stopDecision}={}){
  try{
   // Read first: the Host never writes into a closed pipe.
   const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:MAX_STOP_INPUT,untilJson:true});
   let input;try{input=JSON.parse(raw);}catch{return;}
-  // One block per stop: the unreviewed commit first (it reads local files only), then the filing left to the user.
-  let decision=null;
-  try{decision=reviewStop(input,{env});}catch{decision=null;}
-  if(!decision&&!switchedOff(env.ASC_DELEGATION_STOP))decision=stopDecision(input,{env,check:check??stopCheck({started})});
-  if(decision)write(`${JSON.stringify(decision)}\n`);
+  // (CodeRabbit on 16956f325) Both are judged on the first stop, each failing open alone, and the reasons that hold go in
+  // one block: the Host's second stop (stop_hook_active) passes both, so a reason left for it would never be read.
+  const reasons=[];
+  try{const d=reviewStop(input,{env});if(d)reasons.push(d.reason);}catch{/* fail open */}
+  try{const d=switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started})});if(d)reasons.push(d.reason);}catch{/* fail open */}
+  if(reasons.length)write(`${JSON.stringify({decision:'block',reason:reasons.join('\n\n')})}\n`);
  }catch{/* fail open: the stop happens as without the hook */}
  finally{process.exitCode=0;}
 }

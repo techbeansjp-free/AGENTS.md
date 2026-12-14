@@ -3,6 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
+import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -336,7 +337,8 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
  // this field (review-run runs risk-check itself), so the bound grows by that much.
  // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
  // so a long temporary directory neither fails the test nor hides a longer text.
- const body=o.review.replace(/'?\/[^\s'`]*\/bin\/asc-v05\.mjs'?/g,'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
+ // (CodeRabbit) The known CLI path is quoted as reviewLaunch quotes it and replaced as written, so a path with spaces is replaced too.
+ const body=o.review.replaceAll(shellArg(ascCli()),'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
  assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
  assert([...body].length<1400,`${[...body].length} characters`);
 }));

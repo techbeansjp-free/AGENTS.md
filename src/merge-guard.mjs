@@ -416,31 +416,50 @@ export function modelGuidance(input,options={}){
 // `2>/dev/null` none. A Bash command whose worktree-create call is piped, redirected or captured gets what the CLI
 // prints (the rules, or the note naming the Skill) whole from the hook, with the call's result. A call that shows its
 // whole output gets nothing here, and neither does a project whose read trigger does not start with worktree-create.
-// The part of the command that holds the call: from the list operator before it to the one after it (; && || newline).
+// (CodeRabbit on 16956f325) The cut is read from the simple command that runs the call (lex and commands of
+// src/bash-writes.mjs, as anyCommand reads it): a line continuation does not end it, and the word in another command
+// (`echo worktree-create; …`) is not the call. A call's output is cut when its command, or a group ( … ) or { …; }
+// around it, pipes its stdout on (| or |&) or redirects an output to a file; `2>&1` and `>&2` only join the two
+// streams, which the model still gets. A call inside a command substitution is captured (cut); one inside sh -c or eval
+// is cut as the command that runs it is.
 const ENTRY_DELIVERED='entry-rules';
-function createSegment(command){
- const at=command.search(/\bworktree-create\b/);
- if(at<0)return null;
- const before=command.slice(0,at),rest=command.slice(at);
- const start=Math.max(before.lastIndexOf(';'),before.lastIndexOf('&&')+1,before.lastIndexOf('||')+1,before.lastIndexOf('\n'))+1;
- const end=rest.search(/;|&&|\|\||\n/);
- return command.slice(start,end<0?command.length:at+end);
-}
-// `2>&1` alone sends stderr to the same place as stdout: the model still gets both.
-const CUT=/[|>]|\$\(|`/;
-// (independent review L1) A pipe before the call feeds its input and leaves its output whole: what follows the call is
-// read for a cut, and before it only the call's own simple command (after the last `|`) for a redirect.
-function outputCut(segment){
- const at=segment.search(/\bworktree-create\b/),head=segment.slice(0,at),own=head.slice(head.lastIndexOf('|')+1);
- return CUT.test(segment.slice(at).replaceAll('2>&1',''))||/>|\$\(|`/.test(own.replaceAll('2>&1',''));
+const OUTPUT_REDIRECT=new Set(['>','>>','>|','&>','&>>','>&']);
+const joins=r=>r.op==='>&'&&r.target&&!r.target.expand&&/^[12]$/.test(r.target.v);
+const cutBy=(end,redirs)=>end==='|'||end==='|&'||redirs.some(r=>OUTPUT_REDIRECT.has(r.op)&&!joins(r));
+/** The worktree-create calls of a Bash command: [{cut}] (also inside sh -c, eval and substitutions, below depth 3). */
+function createCalls(command,depth=0,captured=false){
+ let known=new Map();const scopes=[],groups=[],found=[];
+ const cmds=commands(lex(command));
+ const close=(g,cut)=>{if(!g)return;if(cut)for(const c of g.calls)c.cut=true;groups.at(-1)?.calls.push(...g.calls);};
+ for(let i=0;i<cmds.length;i++){
+  const cmd=cmds[i];
+  if(cmd.scope){
+   if(cmd.scope==='('){scopes.push(known);known=new Map(known);groups.push({kind:'(',calls:[]});continue;}
+   if(scopes.length)known=scopes.pop();
+   // A redirect after `)` comes as the next command without words.
+   const next=cmds[i+1],after=next&&!next.scope&&!next.words.length?next:null;
+   close(groups.at(-1)?.kind==='('?groups.pop():null,cutBy(after?after.end:cmd.end,after?after.redirs:[]));
+   continue;
+  }
+  let words=cmd.words.map(w=>resolved(w,command,known));
+  if(words[0]==='}'&&groups.at(-1)?.kind==='{'){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);}
+  if(words[0]==='do'||words[0]==='then')words=words.slice(1);
+  const rds=commandReadings(words),own=cutBy(cmd.end,cmd.redirs),add=c=>{found.push(c);groups.at(-1)?.calls.push(c);};
+  if(rds.some(({cw})=>ascCall('worktree-create')(cw)))add({cut:captured||own});
+  if(depth<INNER_DEPTH){
+   const subs=new Set(cmd.words.flatMap(w=>w.subs??[]));
+   for(const code of new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth))))
+    for(const c of createCalls(code,depth+1,captured||subs.has(code)||own))add(c);
+  }
+  assign(known,cmd);
+ }
+ return found;
 }
 export function entryGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!/\bworktree-create\b/.test(command))return '';
- const segment=createSegment(command);
- // A captured call (`P=$(… worktree-create …)`) may open before the segment: the text before it counts too.
- if(segment===null||!(outputCut(segment)||/\$\([^)]*$|`[^`]*$/.test(command.slice(0,command.search(/\bworktree-create\b/)))))return '';
- if(!anyCommand(command,ascCall('worktree-create'),0,true)||options.once?.given?.(ENTRY_DELIVERED))return '';
+ if(!createCalls(command).some(c=>c.cut)||options.once?.given?.(ENTRY_DELIVERED))return '';
  const env=options.env??process.env,dir=typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR)?env.CLAUDE_PROJECT_DIR:input?.cwd;
  // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.
  const text=entryOutput([dir],{env:{...env,CLAUDECODE:'1'},...(options.packageRoot?{packageRoot:options.packageRoot}:{})});

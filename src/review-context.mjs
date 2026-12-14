@@ -70,8 +70,13 @@ const IMPORT_SUFFIXES=['','.mjs','.js','.cjs','.ts','.tsx','.jsx','.json','.py',
 class OutOfTime extends Error{}
 
 const isRegularFile=file=>{try{return fs.lstatSync(file).isFile();}catch{return false;}};
-function readText(file){
- let buf;try{if(!isRegularFile(file))return null;buf=fs.readFileSync(file);}catch{return null;}
+const sizeOf=file=>{try{const stat=fs.lstatSync(file);return stat.isFile()?stat.size:null;}catch{return null;}};
+// UTF-8 takes at most 3 bytes for one UTF-16 code unit (a 4-byte character is 2 units), and an invalid sequence becomes
+// one U+FFFD: a file of more than 4 bytes per character of a bound is longer than the bound, and is not read for it.
+const pastBySize=(bytes,max)=>bytes>4*max;
+/** The text of `file`, or null when it is not a regular file, is binary, or (with `max`) is past it by its size. */
+function readText(file,max=Infinity){
+ let buf;try{const bytes=sizeOf(file);if(bytes===null||pastBySize(bytes,max))return null;buf=fs.readFileSync(file);}catch{return null;}
  if(buf.includes(0))return null; // binary
  const text=buf.toString('utf8');
  return text.endsWith('\n')?text.slice(0,-1):text;
@@ -287,11 +292,12 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   // 4. what the change depends on without naming it (see the head of this file). Not on every path of a large change,
   // so nothing of it is named as left out.
   const trackedSet=new Set(tracked),changedText=new Map();
+  // Each file is read only within the time bound and when its size does not already put it past limits.file.
   const whole=(rel,kind,label)=>{
    if(seen.has(rel)||!trackedSet.has(rel))return false;
    const abs=path.join(top,rel);if(!isRegularFile(abs))return false;
    const where=resolveInTop(top,abs);if(!where||where.name!==rel)return false;
-   const text=readText(abs);if(text===null||text.length>limits.file)return false;
+   left();const text=readText(abs,limits.file);if(text===null||text.length>limits.file)return false;
    const lines=text.split('\n');return add(block(`${shown(rel)} (${label}; whole, ${lines.length} lines)`,numbered(lines)),rel,kind);
   };
   if(complete){
@@ -299,14 +305,19 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
    for(const rel of diff.record.coveredPathList){const text=isRegularFile(path.join(top,rel))?readText(path.join(top,rel)):null;if(text!==null)changedText.set(rel,text);}
    for(const [rel,text] of changedText)for(const name of referencedFiles(text,rel,trackedSet))more(name,'imported',`named by the changed file ${shown(rel)}`);
    left();
-   // The test files that import a changed file: found by its file name in the files of the changed kinds (as step 3,
-   // all files are too slow in a large repository), kept when a quoted path resolves to it.
-   const bases=[...new Set([...changedText.keys()].filter(rel=>!TEST_FILE.test(rel)).map(rel=>path.posix.basename(rel)))];
-   if(bases.length){
-    const args=['-c','core.quotePath=false','grep','-l','-F','-I','--full-name','-z'];for(const b of bases)args.push('-e',b);
+   // The test files that import a changed file: found by the words an import of it can end with (its file name, the
+   // name without the extension, and for an index file the name of its directory) in the files of the changed kinds (as
+   // step 3, all files are too slow in a large repository), kept when a quoted path resolves to it.
+   const bases=[...new Set([...changedText.keys()].filter(rel=>!TEST_FILE.test(rel)).flatMap(rel=>{
+    const file=path.posix.basename(rel),stem=file.replace(/(?<=[^.])\.[^.]+$/,''),dir=path.posix.basename(path.posix.dirname(rel));
+    return [file,stem,...(stem==='index'&&dir!=='.'?[dir]:[])];
+   }))];
+   if(bases.length&&related<limits.related){
+    const args=['-c','core.quotePath=false','grep','-l','-w','-F','-I','--full-name','-z'];for(const b of bases)args.push('-e',b);
     for(const rel of kinds.length?git(top,[...args,'--',...kinds.map(ext=>`*.${ext}`)],[0,1]).split('\0'):[]){
+     if(related>=limits.related)break;
      if(!rel||isInstall(rel)||seen.has(rel)||!TEST_FILE.test(rel))continue;
-     const text=readText(path.join(top,rel));if(text===null)continue;
+     left();const text=readText(path.join(top,rel),limits.file);if(text===null)continue;
      const target=referencedFiles(text,rel,trackedSet).find(name=>changedText.has(name));
      if(target)more(rel,'test',`test that imports the changed file ${shown(target)}`);
     }
@@ -323,7 +334,12 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   // 6 (written first: step 5 counts it). Where the changed names are: every hit of the search of step 3, also in the
   // files given above, and the names that were not searched.
   let searchText=null;
-  if(nameHits){
+  const notSearchedLine=()=>`Not searched (${notSearched.length} names): ${notSearched.slice(0,limits.names).join(', ')}${notSearched.length>limits.names?', …':''}`;
+  if(!nameHits&&!names.length&&notSearched.length&&kinds.length){
+   // Every changed name was too short to search here (or past the bound): no search ran, and the names are still named,
+   // so the Reviewer knows they were not searched rather than found nowhere.
+   searchText=`#### Where the changed names are found\nASC did not search the changed names below (in a repository of more than ${limits.list} tracked files only compound or long names are searched); search them yourself if you need where they are.\n${notSearchedLine()}\n`;
+  }else if(nameHits){
    const lines=[];
    for(const name of names){
     const hits=nameHits.filter(hit=>hit.name===name);
@@ -332,7 +348,7 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
     const byFile=new Map();for(const hit of hits)(byFile.get(hit.file)??byFile.set(hit.file,[]).get(hit.file)).push(hit.line);
     lines.push(`${name}: ${[...byFile].map(([file,at])=>`${shown(file)}:${[...new Set(at)].join(',')}`).join('; ')}`);
    }
-   if(notSearched.length)lines.push(`Not searched (${notSearched.length} names): ${notSearched.slice(0,limits.names).join(', ')}${notSearched.length>limits.names?', …':''}`);
+   if(notSearched.length)lines.push(notSearchedLine());
    searchText=`#### Where the changed names are found\nASC searched the tracked ${kinds.map(ext=>`*.${ext}`).join(', ')} files (the ASC install excluded; files of other kinds were not searched) for each name the diff defines and each name a changed file exports${notSearched.length?' (except those named as not searched)':''}, as a whole word, and lists every hit as file:line. A name with "no hit" is in no searched file (only in removed lines, or in files of other kinds).\n${lines.join('\n')}\n`;
   }
   // 5. the rest of a tiny repository, only when it fits with the search and the list after it. The smallest files
@@ -341,18 +357,22 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   // .claude/settings.json with the hook entries was past the bound, and the Reviewer read every other file itself).
   // With more left out, none is given, as before.
   if(complete&&small){
+   // By size first (the smallest first, as before): a file is read only while the time lasts, while it can still fit by
+   // its size, and while no more than restLeft are left out (past that none is given, so nothing more is read).
    const rest=[],out=[];let size=0;
-   const texts=tracked.filter(rel=>!seen.has(rel)).map(rel=>{const abs=path.join(top,rel),where=isRegularFile(abs)?resolveInTop(top,abs):null;return [rel,where?.name===rel?readText(abs):null];});
-   for(const [rel,text] of [...texts].sort((a,b)=>(a[1]?.length??Infinity)-(b[1]?.length??Infinity))){
+   const sizes=tracked.filter(rel=>!seen.has(rel)).map(rel=>{const abs=path.join(top,rel),where=isRegularFile(abs)?resolveInTop(top,abs):null;return [rel,where?.name===rel?sizeOf(abs):null];});
+   for(const [rel,bytes] of [...sizes].sort((a,b)=>(a[1]??Infinity)-(b[1]??Infinity))){
+    if(out.length>limits.restLeft||bytes===null||pastBySize(bytes,Math.min(limits.file,limits.rest-size))){out.push(rel);continue;}
+    left();const text=readText(path.join(top,rel));
     if(text===null||text.length>limits.file||size+text.length>limits.rest){out.push(rel);continue;}
     size+=text.length;const lines=text.split('\n');rest.push([rel,block(`${shown(rel)} (not changed and not named by the change; whole, ${lines.length} lines)`,numbered(lines))]);
    }
-   const order=new Map(texts.map(([rel],index)=>[rel,index]));rest.sort((a,b)=>order.get(a[0])-order.get(b[0]));
+   const order=new Map(sizes.map(([rel],index)=>[rel,index]));rest.sort((a,b)=>order.get(a[0])-order.get(b[0]));
    const after=[...rest.map(([,text])=>text),...(searchText?[searchText]:[]),listText(true,out)];
    if(out.length<=limits.restLeft&&fits(after.reduce((sum,text)=>sum+text.length,0)+after.length-1))for(const [rel,text] of rest)add(text,rel,'rest');
   }
   left();
-  if(searchText&&add(searchText,'(name search)','search'))search={names:names.length,kinds,hits:nameHits.length,...(notSearched.length?{notSearched:notSearched.length}:{})};
+  if(searchText&&add(searchText,'(name search)','search'))search={names:names.length,kinds,hits:nameHits?.length??0,...(notSearched.length?{notSearched:notSearched.length}:{})};
   }catch(error){if(!(error instanceof OutOfTime))throw error;extrasLate=true;}
   if(complete&&small){
    // The claim is made of the final state: nothing left out (the whole repository), or the few named files left out.

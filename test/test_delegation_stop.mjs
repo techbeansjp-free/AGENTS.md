@@ -268,6 +268,17 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  evidence(run,old,{verdict:{high:0,medium:1,low:0}});light({head,base:'main',mergeBase:start});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check is still owed');
  evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'nothing open: the light verdict of the fix stands');
+ // (CodeRabbit on 16956f325) The newest review split in parts: a Medium in any part of it is still open, whichever part
+ // is listed last.
+ fs.rmSync(path.join(f.state,'001'),{recursive:true});
+ const oldPart=(n,v)=>evidence(path.join(f.state,'005',`part-${n}`),old,{verdict:v,diff:{paths:[`p${n}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[`p${n}`],changedPaths:2}});
+ for(const [one,two] of [[{high:0,medium:1,low:0},{high:0,medium:0,low:0}],[{high:0,medium:0,low:0},{high:0,medium:1,low:0}]]){
+  oldPart(1,one);oldPart(2,two);
+  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',`a Medium in part ${one.medium?1:2} of the newest review`);
+ }
+ oldPart(1,{high:0,medium:0,low:1});oldPart(2,{high:0,medium:0,low:0});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'no part of the newest review left a High or Medium');
+ fs.rmSync(path.join(f.state,'005'),{recursive:true});
  fs.rmSync(path.join(f.state,LIGHT_FILE));
  // (astra C-M3) A first review split with --diff-path: one part of two is not a review of the change; both are.
  const part=(n,paths)=>evidence(path.join(f.state,'002',`part-${n}`),head,{diff:{paths,changedPathsSha256:'c'.repeat(64),coveredPathList:paths,changedPaths:2}});
@@ -309,6 +320,14 @@ test('review stop: the hook entry prints the block, keeps the filing stop apart,
  // ASC_DELEGATION_STOP=0 turns off the filing part only; a throwing review check fails open.
  assert.match(await run(f.stopInput(),{env:{ASC_DELEGATION_STOP:'0'},reviewStop:input=>reviewStopDecision(input,f.options)}),/review-run/);
  assert.equal(await run(f.stopInput(),{reviewStop:()=>{throw Error('boom');}}),'');
+ // (CodeRabbit on 16956f325) Both stops hold: one block carries both reasons (the second stop passes both, so a reason
+ // left for it would never arrive). A throwing check drops only its own reason.
+ const filing={decision:'block',reason:'FILING-REASON'};
+ const both=JSON.parse(await run(f.stopInput(),{reviewStop:input=>reviewStopDecision(input,f.options),filingStop:()=>filing}));
+ assert.equal(both.decision,'block');assert.match(both.reason,/review-run[\s\S]*\n\nFILING-REASON$/);
+ assert.equal(JSON.parse(await run(f.stopInput(),{reviewStop:()=>{throw Error('boom');},filingStop:()=>filing})).reason,'FILING-REASON');
+ assert.match(JSON.parse(await run(f.stopInput(),{reviewStop:input=>reviewStopDecision(input,f.options),filingStop:()=>{throw Error('boom');}})).reason,/review-run/);
+ assert.equal(await run(f.stopInput({stop_hook_active:true}),{reviewStop:input=>reviewStopDecision(input,f.options)}),'','the second stop passes');
  // The registered command: without filing words Node starts only when the repository has an origin record.
  assert.notEqual(DELEGATION_STOP_HOOK_COMMAND,LEGACY_DELEGATION_STOP_HOOK_COMMAND);
  assert.equal(JSON.stringify(SETTINGS_HOOKS.delegationStopHook.legacy[0]().hooks[0].command),JSON.stringify(LEGACY_DELEGATION_STOP_HOOK_COMMAND),'an adopted entry of the earlier command is offered the update');
@@ -327,4 +346,14 @@ test('review stop: the registered command starts Node only where an origin recor
  assert.equal(shell(f.repo,f.stopInput({last_assistant_message:'起票するかは決めていません。'}),{ASC_DELEGATION_STOP:'0',ASC_REVIEW_STOP:'0'}),false);
  const plain=path.join(f.root,'plain');fs.mkdirSync(plain);
  assert.equal(shell(plain,f.stopInput()),false,'no origin record: the shell alone, as before');
+ // (CodeRabbit on 16956f325) A project directory that is itself a linked worktree (.git is a file): the records are
+ // under the common Git directory, which the shell reads from the gitdir line.
+ assert.equal(shell(f.wt,f.stopInput()),true,'a linked worktree of a repository with an origin record');
+ const bare=path.join(f.root,'bare');fs.mkdirSync(bare);f.g(bare,'init','-q','-b','main');fs.writeFileSync(path.join(bare,'a'),'a');f.g(bare,'add','.');f.g(bare,'commit','-qm','a');
+ const linked=path.join(f.root,'linked');f.g(bare,'worktree','add','-q','-b','x',linked,'main');
+ assert.equal(shell(bare,f.stopInput()),false,'a main checkout whose worktrees have no origin record');
+ assert.equal(shell(linked,f.stopInput()),false,'a linked worktree of that repository');
+ // A relative gitdir line (git worktree add --relative-paths) is read from the worktree.
+ fs.writeFileSync(path.join(f.wt,'.git'),`gitdir: ${path.relative(f.wt,path.join(f.repo,'.git','worktrees','w1'))}\n`);
+ assert.equal(shell(f.wt,f.stopInput()),true,'a relative gitdir line');
 });

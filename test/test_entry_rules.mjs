@@ -148,9 +148,25 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
  }
 });
 
+// A hand registration names its own launcher file, which must be there for the project directory (CodeRabbit on 16956f325:
+// one whose file is missing delivers nothing, and the entry then skips the Skill for nothing).
+const handLaunchers=(dir,files=['tools/asc-v05.mjs','bin/asc-v05.mjs'])=>{for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.writeFileSync(path.join(dir,f),'');}};
 test('the hooks registered by hand or in settings.local.json count',t=>{
  const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
- assert.equal(hooksRegistered([project(t,{settings:hand,launcher:false}).dir],project(t,{}).options),true);
+ const byHand=project(t,{settings:hand,launcher:false});handLaunchers(byHand.dir);
+ assert.equal(hooksRegistered([byHand.dir],project(t,{}).options),true);
+ // The same registration where a launcher file is missing: the Skill is named instead.
+ for(const missing of ['tools/asc-v05.mjs','bin/asc-v05.mjs']){
+  const g=project(t,{settings:hand,launcher:false});handLaunchers(g.dir,['tools/asc-v05.mjs','bin/asc-v05.mjs'].filter(x=>x!==missing));
+  assert.equal(hooksRegistered([g.dir],g.options),false,missing);
+  assert.equal(entryOutput([g.dir],g.options),entrySkillNote(root),missing);
+ }
+ // A launcher under $CLAUDE_PROJECT_DIR, or absolute, is resolved too; one under another variable or ~ cannot be.
+ const at=(edit,prompt,files)=>{const h=project(t,{settings:{hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}},launcher:false});handLaunchers(h.dir,files);return hooksRegistered([h.dir],h.options);};
+ assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "${CLAUDE_PROJECT_DIR}/bin/asc-v05.mjs" prompt-context --hook',['bin/asc-v05.mjs']),true);
+ assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" prompt-context --hook',[]),false,'missing under $CLAUDE_PROJECT_DIR');
+ assert.equal(at('node "$HOME/bin/asc-v05.mjs" edit-context --hook','node bin/asc-v05.mjs prompt-context --hook',['bin/asc-v05.mjs']),false,'another variable');
+ assert.equal(at('node ~/bin/asc-v05.mjs edit-context --hook','node bin/asc-v05.mjs prompt-context --hook',['bin/asc-v05.mjs']),false,'a home path');
  const f=project(t,{settings:{},local:HOOKS()});
  assert.equal(hooksRegistered([f.dir],f.options),true);
 });
@@ -167,6 +183,12 @@ test('a command that only mentions the hook, or whose launch cannot be told, is 
   // [label, edit command, prompt command, registered]
   ['ASC\'s own commands',EDIT,PROMPT,true],
   ['the development launcher by hand','node bin/asc-v05.mjs edit-context --hook','node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" prompt-context --hook 2>/dev/null || :',true],
+  // (CodeRabbit on 16956f325) A launch that runs only on a condition the hook cannot see, or after an exit, does not count.
+  ['after && (runs only if the part before succeeds)','false && node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['after && in the prompt hook',EDIT,'true && node .agent-skill-chain/bin/asc.mjs prompt-context --hook',false],
+  ['after an exit','exit 0; node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['after an exit on its own line',EDIT,'exit\nnode .agent-skill-chain/bin/asc.mjs prompt-context --hook',false],
+  ['after a command that may fail, with ;','cd "$CLAUDE_PROJECT_DIR"; node .agent-skill-chain/bin/asc.mjs edit-context --hook || :',PROMPT,true],
   ['echo of both words','echo edit-context --hook','echo prompt-context --hook',false],
   ['echo of the edit words only','echo edit-context --hook',PROMPT,false],
   ['echo of the prompt words only',EDIT,'echo prompt-context --hook',false],
@@ -184,11 +206,14 @@ test('a command that only mentions the hook, or whose launch cannot be told, is 
   ['npx (presence and version not seen)',EDIT,'npx agent-skill-chain prompt-context --hook',false],
  ];
  for(const [label,edit,prompt,want] of rows){
-  const f=project(t,{settings:settingsWith(edit,prompt)});
+  const f=project(t,{settings:settingsWith(edit,prompt)});handLaunchers(f.dir,['bin/asc-v05.mjs']);
   assert.equal(hooksRegistered([f.dir],f.options),want,label);
   assert.equal(entryOutput([f.dir],f.options),want?entryRules(root):entrySkillNote(root),label);
-  assert.equal(editHookRegistered([f.dir],{env:{},home:f.options.home,managedDir:f.options.managedDir}),edit===EDIT||edit.startsWith('node bin/'),`start: ${label}`);
+  assert.equal(editHookRegistered([f.dir],{env:{},home:f.options.home,managedDir:f.options.managedDir}),edit===EDIT||edit.startsWith('node bin/')||edit.startsWith('cd '),`start: ${label}`);
  }
+ // start reads the same launch: a hand registration whose launcher file is missing does not count there either.
+ const g=project(t,{settings:settingsWith('node bin/asc-v05.mjs edit-context --hook',PROMPT)});
+ assert.equal(editHookRegistered([g.dir],{env:{},home:g.options.home,managedDir:g.options.managedDir}),false,'start: the hand launcher is missing');
 });
 
 test('a project with the v1 trigger or none gets nothing new',t=>{
@@ -249,6 +274,13 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
  });
  // A project whose trigger does not start with worktree-create gets nothing.
  const v1=project(t,{claude:V1});
+ // (CodeRabbit on 16956f325) The cut is read from the command that holds the call (src/bash-writes.mjs lex and commands):
+ // a line continuation does not end it, and the word in another command (echo) is not the call.
+ const read=(command,i)=>give(command,`read-${i}`);
+ [`${asc} \\\n  2>&1 | tail -20`,`echo worktree-create; ${asc} 2>&1 | tail -20`,`( ${asc} ) | tail -5`,`{ ${asc}; } 2>&1 | tail -5`,`sh -c '${asc}' | tail -3`,`echo "$(${asc})"`,`${asc} |& tail -3`,`${asc} &> out.txt`]
+  .forEach((command,i)=>assert.match(read(command,i),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
+ [`echo worktree-create | cat; ${asc}`,`echo worktree-create 2>&1 | tail -1\n${asc}`,`${asc} >&2`,`${asc} 2>&1 >&2`,`${asc} < in.txt`,`( ${asc} ); ls | tail -1`,`{ ${asc}; }; ls | tail -1`]
+  .forEach((command,i)=>assert.equal(read(command,`w${i}`),'',command));
  assert.equal(entryGuidance({...input(cut[0],'v1'),cwd:v1.dir},{env:{},packageRoot:root,once:onceGiven(input(cut[0],'v1'),stateDir)}),'');
  // The hook's whole output for the call carries it (src/edit-context.mjs OPERATION_GUIDANCE).
  const out=preToolUse(input(cut[0],'hook'),{stateDir,packageRoot:root});

@@ -78,6 +78,21 @@ test('decideProcedure: --diff-pathで分けた初回のpartは1回に数え、pa
   // 変更の違うpart（changedPathsSha256が違う）はまとめない：Mediumの後の別の初回は、今までどおり再確認の欠落
   const other = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0), {changedPathsSha256: 'd'.repeat(64)}), recheck]);
   assert.match(other.reasons.join(), /別の初回のレビューでやり直した/);
+  // （CodeRabbit）判定行の無いpartを同じ範囲で再実行して判定行が出れば、前の記録に代わる（最後の回の合計がnullのまま残らない）
+  const rerun = decide([part(['a'], null), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 1))]);
+  assert.deepEqual([rerun.completed, rerun.reasons], [true, []]);
+  // 失敗したpartの再実行が完了すれば、古いfailedは残らない。再実行も失敗なら、その失敗は残る
+  const failedThenOk = decide([part(['a'], null, {status: 'failed'}), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 0), {status: 'completed'})]);
+  assert.deepEqual([failedThenOk.completed, failedThenOk.reasons], [true, []]);
+  const failedTwice = decide([part(['a'], null, {status: 'failed'}), part(['b'], v(0, 0, 0)), part(['a'], null, {status: 'failed'})]);
+  assert.equal(failedTwice.completed, false);
+  assert.match(failedTwice.reasons.join(), /status=failed/);
+  // 完了した記録は、後の失敗した再実行で置き換えない
+  const okThenFailed = decide([part(['a'], v(0, 0, 0)), part(['b'], v(0, 0, 0)), part(['a'], null, {status: 'failed'})]);
+  assert.deepEqual([okThenFailed.completed, okThenFailed.reasons], [true, []]);
+  // （CodeRabbit）partの1つにMedium、もう1つに判定行が無く合計がnullでも、そのMediumの後の別の初回は再確認の欠落
+  const unknownSum = decide([part(['a'], v(0, 1, 0)), part(['b'], null), review(HEAD_B, v(0, 0, 0))]);
+  assert.match(unknownSum.reasons.join(), /別の初回のレビューでやり直した/);
 });
 
 test('renderProcedureTrials: kindの無いレビューを初回と見せず不明と書く（#2179）', () => {

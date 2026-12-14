@@ -381,6 +381,56 @@ test('names past the bound are named as not searched, and the section is then no
  assert.deepEqual(one.record.search.notSearched,1);
 });
 
+// CodeRabbit (PR #2313): the rest and the related files were read whole before their bound was checked, and the time was
+// checked only after all of them were read. A file far past its bound by size is not read, and the time is checked
+// before each file.
+test('a file far past the bound by its size is not read for the rest, the related files or the tests; the time is checked before each file',t=>{
+ const big='// '+'x'.repeat(200_000)+'\n';
+ const r=repo(t,{files:{'data/big.json':`{"x":"${'y'.repeat(200_000)}"}\n`,'test/big.test.mjs':`import '../src/small.mjs';\n${big}`,'docs/big.md':big}});
+ const c=r.change({'src/small.mjs':"export function computeTotal(list){\n return list.length+1;\n}\nconst cfg='data/big.json';\n"});
+ // The module reads through the same fs object: every read under the repository is seen here.
+ const real=fs.realpathSync(r.root),original=fs.readFileSync;let onRead=()=>{};
+ t.after(()=>{fs.readFileSync=original;});
+ fs.readFileSync=function(file,...rest){const out=original.call(this,file,...rest);if(typeof file==='string'&&file.startsWith(real+path.sep))onRead(path.relative(real,file).split(path.sep).join('/'),out.length);return out;};
+ const large=[];onRead=(rel,size)=>{if(size>4*REVIEW_CONTEXT_LIMITS.file)large.push(rel);};
+ const {record}=build(r,c);
+ assert.equal(record.attached,true,JSON.stringify(record));
+ assert.deepEqual(large,[],`read past the bound: ${large.join(', ')}`);
+ assert(!record.given.some(item=>['data/big.json','test/big.test.mjs','docs/big.md'].includes(item.path)),JSON.stringify(record.given));
+ // The time passes when the first file of the rest is read: no further file of the rest is read after it.
+ const restFiles=new Set(['src/other.mjs','src/long.mjs','data/big.json','docs/big.md']);
+ let late=false;const after=[];
+ onRead=rel=>{if(!restFiles.has(rel))return;if(late)after.push(rel);else late=true;};
+ const timed=reviewContextSection({targetDirectory:r.root,targetHead:c.head,diff:c.diff,rulePaths:['AGENTS.md'],limits:{timeMs:1000,file:1e6,rest:1e6,restLeft:100,related:0},now:()=>late?1e9:0});
+ fs.readFileSync=original;
+ assert.deepEqual(after,[],`read after the time bound: ${after.join(', ')}`);
+ assert.equal(timed.record.attached,true,JSON.stringify(timed.record));assert.equal(timed.record.extras,'time limit');
+});
+
+// CodeRabbit (PR #2313): past limits.list tracked files with only short changed names, nothing was searched, and the
+// names were not said to be unsearched (no text, no record).
+test('past limits.list tracked files with only short changed names, the names are said to be not searched and recorded',t=>{
+ const r=repo(t);
+ const c=r.change({'src/other.mjs':'export const sum=2;\n'});
+ const {text,record}=build(r,c,{limits:{list:1}});
+ assert.equal(record.attached,true,JSON.stringify(record));
+ // `sum` (added) and `unrelated` (removed) are short words, not searched in a large repository.
+ assert.match(text,/\nNot searched \(2 names\): unrelated, sum\n/);
+ assert(!text.includes('ASC searched the tracked'),text);
+ assert.deepEqual(record.search,{names:0,kinds:['mjs'],hits:0,notSearched:2});
+});
+
+// CodeRabbit (PR #2313): a test that imports a changed file without its extension, or a changed index file by its
+// directory, was not found as its test.
+test('a test that imports a changed file without its extension, or an index file by its directory, is given as its test',t=>{
+ const r=repo(t,{files:{'src/util/index.mjs':'export const helperValue=1;\n','test/small.test.mjs':"import * as s from '../src/small';\n",'test/util.test.mjs':"import * as u from '../src/util';\n",'src/long2.mjs':lines(800,'// filler'),'src/long3.mjs':lines(800,'// filler'),'src/long4.mjs':lines(800,'// filler')}});
+ const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+2;\n}\n','src/util/index.mjs':'export const helperValue=2;\n'});
+ const {record}=build(r,c);
+ const kinds=Object.fromEntries(record.given.map(item=>[item.path,item.kind]));
+ assert.equal(kinds['test/small.test.mjs'],'test',JSON.stringify(record.given));
+ assert.equal(kinds['test/util.test.mjs'],'test',JSON.stringify(record.given));
+});
+
 // A-M5: the bound is on the final section, headings, fences, separators and the list of what is left out included.
 test('the section never passes its bound: many short lines, and a bound one below, at and above the section length',t=>{
  const r=repo(t);

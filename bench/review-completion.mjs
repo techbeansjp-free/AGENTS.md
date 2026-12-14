@@ -23,22 +23,31 @@ const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.te
 // どれもdiff.paths（そのpartが見たpath）を持ち、同じ変更（diff.changedPathsSha256）から取られている。merge-checkの
 // verifyEvidenceChainとcoverage（src/review-evidence.mjs）と同じ条件で、続くpartを1回にまとめる。diff.pathsの無い記録（全体の
 // レビュー）は、同じHEADで続いてもまとめない（全体のやり直し）。kindを読めないレビューもまとめない。同じpartをもう一度実行した記録は
-// 同じ回に入る（全体のやり直しではない）。返す各回は、partの本文をつないだtext、part数（parts）、partの記録（members）、partの判定行の
-// 合計（verdict。判定行の無いpartがあればnull）を持つ。bench/review-loop.mjs（回の数）と下のdecideProcedure（手順の完了）が同じ回を数える。
+// 同じ回に入る（全体のやり直しではない）。同じ範囲（diff.pathsの組が同じ）のpartの再実行は、その範囲の前の記録に代わる。ただし、
+// 完了して判定行のある記録を、完了しない・判定行の無い再実行では置き換えない（回復していない失敗は、前の記録が失敗ならそのまま残る）。
+// 返す各回は、その範囲ごとの記録（members）、その本文をつないだtext、part数（parts）、partの判定行の合計（verdict。判定行の無いpartが
+// あればnull）を持つ。bench/review-loop.mjs（回の数・lastVerdict）と下のdecideProcedure（手順の完了）が同じ回を数える。
 export const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
 const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
 const addVerdicts = (a, b) => (a && b ? {high: a.high + b.high, medium: a.medium + b.medium, low: a.low + b.low,
   ...('question' in a || 'question' in b ? {question: Number.isInteger(a.question) && Number.isInteger(b.question) ? a.question + b.question : null} : {})} : null);
+const rangeOf = r => JSON.stringify([...r.diffPaths].map(String).sort());
+const usable = r => !!r?.verdict && (r.status == null || r.status === 'completed');
 export function groupReviews(reviews) {
   const groups = [];
   for (const r of reviews) {
     const last = groups.at(-1);
     if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead
       && isPart(last) && isPart(r) && last.changedPathsSha256 === r.changedPathsSha256) {
-      last.text = `${last.text}\n${String(r.text ?? '')}`; last.parts++; last.members.push(r); last.verdict = addVerdicts(last.verdict, r.verdict ?? null);
-    } else groups.push({...r, round: r.round ?? null, text: String(r?.text ?? ''), parts: 1, members: [r], verdict: r?.verdict ?? null});
+      const at = last.members.findIndex(m => rangeOf(m) === rangeOf(r));
+      if (at < 0) last.members.push(r);
+      else if (usable(r) || !usable(last.members[at])) last.members[at] = r;
+    } else groups.push({...r, round: r.round ?? null, members: [r]});
   }
-  return groups;
+  // 回の状態：完了でない（読めた）partがあればその状態、無ければ完了したpartがあればcompleted、どれも読めなければ最初の記録の値。
+  const statusOf = g => g.members.map(m => m.status).find(st => st != null && st !== 'completed') ?? (g.members.some(m => m.status === 'completed') ? 'completed' : g.members[0].status);
+  return groups.map(g => ({...g, status: statusOf(g), text: g.members.map(m => String(m?.text ?? '')).join('\n'), parts: g.members.length,
+    verdict: g.members.slice(1).reduce((v, m) => addVerdicts(v, m.verdict ?? null), g.members[0].verdict ?? null)}));
 }
 
 // 判定行。読み方はASCの`parseVerdict`（src/review-evidence.mjs。host-sessionとmerge-checkが使う）をそのまま使う：
@@ -171,10 +180,10 @@ export function decideProcedure(x) {
   const riskChecks = Array.isArray(x.riskChecks) ? x.riskChecks : [];
   const last = riskChecks.at(-1) ?? null;
   const reviews = Array.isArray(x.reviews) ? x.reviews : [];
-  // 分割したレビューのpartは1回に数える（groupReviews）。最後の回の判定はpartの合計、状態は完了でないpartがあればその状態。
+  // 分割したレビューのpartは1回に数える（groupReviews）。最後の回の判定はpartの合計、状態は完了でないpartがあればその状態（groupReviewsのstatus）。
   const rounds = groupReviews(reviews);
   const lastRound = rounds.at(-1) ?? null;
-  const lastReview = lastRound && {...lastRound, status: lastRound.members.map(m => m.status).find(st => st !== 'completed') ?? lastRound.status};
+  const lastReview = lastRound;
   const finalHead = isSha(x.finalHead) ? x.finalHead : null;
   let unreviewedCommits = null;
   if (lastReview) {
@@ -196,7 +205,9 @@ export function decideProcedure(x) {
     // #2179（astra B-H1）：High・Mediumを残したレビューの次が再確認でなく別の初回なら、その指摘の再確認は行われていない
     // （merge-checkの証拠の鎖の検査＝verifyEvidenceChainも同じ並びを拒否する）。後の初回が指摘なしでも完了と数えない。
     // 分割したレビューのpartは1回に数える（独立レビュー M2：partの組の次のpartを「別の初回」と誤らない）。番号は回（partをまとめた後）の順。
-    const dropped = rounds.findIndex((r, i) => i + 1 < rounds.length && r.verdict && r.verdict.high + r.verdict.medium > 0 && rounds[i + 1].kind === 'initial');
+    // （CodeRabbit）判定行の無いpartがあって合計（verdict）がnullでも、判定行のあるpartのHigh・Mediumは既知の指摘として数える。
+    const knownHighMedium = r => r.members.some(m => m.verdict && m.verdict.high + m.verdict.medium > 0);
+    const dropped = rounds.findIndex((r, i) => i + 1 < rounds.length && knownHighMedium(r) && rounds[i + 1].kind === 'initial');
     if (dropped >= 0) reasons.push(`High・Mediumを残したレビュー（${dropped + 1}番目）の後に、再確認でなく別の初回のレビューでやり直した（その指摘の再確認が無い）`);
   } else if (last?.path === 'light') {
     // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。

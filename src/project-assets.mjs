@@ -8,7 +8,7 @@ import {TextDecoder} from 'node:util';
 import {hash,safeName} from './controller.mjs';
 import {projectLocation} from './project-location.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
-import {READ_TRIGGER_MARK,launchesHook} from './action-rules.mjs';
+import {READ_TRIGGER_MARK,launchesHookIn} from './action-rules.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
 const hostNames=['.agents','.claude'];
 const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL\.md$/;
@@ -454,11 +454,12 @@ export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicit
 // no) turns it off for one person; stdin is read first. Only a block prints; it ends with `:`, so it never fails.
 // #2179 (astra H2): the same entry also stops, once, a session that ends with a commit of a worktree it made and no review
 // of it (reviewStopDecision of src/delegation-stop.mjs). An answer without filing words starts Node only where a worktree
-// of the repository has worktree-create's origin record (one `ls` of .git/worktrees/*/asc-review/origin.json; a project
-// directory that is itself a linked worktree has no such directory and stays as before). ASC_REVIEW_STOP=0 turns that
+// of the repository has worktree-create's origin record (one glob of <common Git directory>/worktrees/*/asc-review/
+// origin.json; CodeRabbit on 16956f325: where the project directory is itself a linked worktree, its .git is a file and
+// the common directory is read from its gitdir line, with no Git call). ASC_REVIEW_STOP=0 turns that
 // part off for one person; ASC_DELEGATION_STOP=0 still turns off the filing part only. The command registered before
 // this is kept as LEGACY_…: an adopted entry that still equals it is offered the update (upgradePlan).
-export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; for p in "$CLAUDE_PROJECT_DIR"/.git/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
+export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then read -r g < "$g" || :; g=\${g#gitdir: }; case "$g" in /*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 export const LEGACY_DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 // The rules that left the entry (#2179): the same treatment (--no-prompt-context-hook declines it), as a UserPromptSubmit
 // entry that only adds context (never blocks; src/prompt-context.mjs). It runs on every prompt, so the shell first asks
@@ -528,7 +529,6 @@ const registersHook=(settings,hook)=>{
 // configuration profile, the Windows registry, --settings and --setting-sources (no file to read here). With
 // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 Claude Code removes CLAUDE_CONFIG_DIR from the Bash environment, so ~/.claude is read.
 const EDIT_HOOK_DELIVERS=['Edit','Write','MultiEdit','Bash'];
-const EDIT_HOOK_LAUNCHER='.agent-skill-chain/bin/asc.mjs';
 export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};
 // Whether a settings file outside the project turns the project's hooks off: true when it does, or when it is there and
 // cannot be read as a JSON object; false when it is absent or leaves them on.
@@ -562,11 +562,10 @@ export function editHookRegistered(dirs,{env=process.env,home,managedDir=MANAGED
     const text=utf8Text(bytes);if(text===null)return false;
     let v;try{v=JSON.parse(text);}catch{return false;}
     if(!plainObject(v)||v.disableAllHooks===true)return false;
-    // #2179 (astra B-M4): only commands that start the hook (launchesHook) count here; a mere mention does not deliver.
-    const launching={hooks:{PreToolUse:(Array.isArray(v.hooks?.PreToolUse)?v.hooks.PreToolUse:[]).map(e=>({...e,hooks:Array.isArray(e?.hooks)?e.hooks.filter(h=>h?.type==='command'&&launchesHook(h.command,hook.name)):[]}))}};
+    // #2179 (astra B-M4): only commands that start the hook count here; a mere mention does not deliver. (CodeRabbit on
+    // 16956f325) The launcher file must be there for this directory, for ASC's command and a hand registration alike.
+    const launching={hooks:{PreToolUse:(Array.isArray(v.hooks?.PreToolUse)?v.hooks.PreToolUse:[]).map(e=>({...e,hooks:Array.isArray(e?.hooks)?e.hooks.filter(h=>h?.type==='command'&&launchesHookIn(h.command,hook.name,dir)):[]}))}};
     if(!registersHook(launching,hook))continue;
-    const commands=v.hooks.PreToolUse.flatMap(e=>Array.isArray(e?.hooks)?e.hooks:[]).map(h=>h?.command);
-    if(commands.includes(EDIT_HOOK_COMMAND)&&!fs.statSync(path.join(dir,EDIT_HOOK_LAUNCHER),{throwIfNoEntry:false})?.isFile())return false;
     found=true;
    }
    return found;

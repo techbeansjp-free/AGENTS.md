@@ -27,7 +27,7 @@ export const isTestFile=p=>TEST_PATH.test(p)||/(?:^|\/)[^/]*(?:Test|Tests|Spec)\
 // Ruby's `it "..." do`), `def test_x`, `func TestX`, and Gherkin's `Scenario:`. Other forms (a row of a table, @Test on
 // the line above, #[test]) have no name on the line: they count as added lines only.
 // The word is a call of its own: not a string ('test'), a method (re.test('x')) or a part of another name.
-const NAME=[/(?<![\w.'"`$-])(?:it|test|describe|context|scenario|specify|example)\s*(?:\.\w+\s*)?\(?\s*(['"`])((?:(?!\1).){1,400})\1/i,/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
+const NAME=[/(?<![\w.'"`$-])(?:it|test|describe|context|scenario|specify|example)(?:\s*\.\w+)?(?:\s*\()?\s*(['"`])((?:(?!\1).){1,400})\1/i,/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
 const SCENARIO_LIMIT=12,SCENARIO_CHARS=80;
 // A name that says a refusal, a failure or a boundary, by its words only (English and Japanese; a count for the record,
 // not a judgment: a name in another language or with other words is not counted).
@@ -48,7 +48,10 @@ export function methodRecordOf(files){
  const names=tests.flatMap(f=>scenarioNames(f.addedLines)),added=tests.filter(f=>(f.additions||0)>0);
  return {schema:'asc-method/v1',tests:{files:added.length,lines:added.reduce((n,f)=>n+f.additions,0),scenarios:names.length,negative:names.filter(n=>NEGATIVE.test(n)).length,listed:names.slice(0,SCENARIO_LIMIT)}};
 }
-const git=(cwd,args)=>{const p=spawnSync('git',args,{cwd,maxBuffer:64*1024*1024});if(p.error||p.status!==0)throw Error(`git ${args[0]} failed`);return p.stdout.toString('utf8');};
+// The target's own repository: GIT_DIR, GIT_WORK_TREE and the like in the environment would point Git elsewhere
+// (host-session drops them for the same reason).
+const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_')));
+const git=(cwd,args)=>{const p=spawnSync('git',args,{cwd,maxBuffer:64*1024*1024,env:gitEnv()});if(p.error||p.status!==0)throw Error(`git ${args[0]} failed`);return p.stdout.toString('utf8');};
 /** The record of merge-base(base, HEAD)..HEAD of the worktree (committed changes only), or null when it cannot be read. */
 export function methodRecord(worktree,base){
  try{

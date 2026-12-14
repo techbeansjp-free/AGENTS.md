@@ -1053,6 +1053,13 @@ test('the first write in a worktree this session made gets the one next command,
  const other=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
  const edit={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','b.mjs')}};
  assert.match(reviewNextGuidance(edit,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(edit,other)}),/^ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ/);
+ // (CodeRabbit on 16956f325) A Write into a directory that is not there yet: Git is asked from the nearest one that is,
+ // as for a Bash write (git -C on a missing directory fails and the note was lost).
+ const other3=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other3,{recursive:true,force:true}));
+ const deep={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','new','b.mjs')}};
+ seen.length=0;
+ assert.match(reviewNextGuidance(deep,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(deep,other3)}),/^ASCの案内：編集が済んだら/);
+ assert.deepEqual(seen,[top],'src/new/ is not there yet: Git is asked from the worktree');
  const none={...edit,session_id:'sess-0002'};
  assert.equal(reviewNextGuidance(none,{git:()=>({status:128,stdout:''}),once:onceGiven(none,other)}),'');
 });

@@ -123,6 +123,19 @@ test('risk-check records the tests added in merge-base..HEAD in its verdict line
  // A base that cannot be read gives null (the callers go on).
  assert.equal(methodRecord(r.dir,'no-such-ref'),null);assert.equal(methodReviewSection(r.dir,'no-such-ref'),'');
  assert.equal(methodLine(null),'');assert.equal(methodRequestSection(null),'');
+ // (CodeRabbit) GIT_DIR and GIT_WORK_TREE of another repository in the environment do not make it read that one.
+ const before=methodRecord(r.dir,'main');
+ const saved={GIT_DIR:process.env.GIT_DIR,GIT_WORK_TREE:process.env.GIT_WORK_TREE};
+ try{process.env.GIT_DIR=path.join(d.dir,'.git');process.env.GIT_WORK_TREE=d.dir;assert.deepEqual(methodRecord(r.dir,'main'),before);}
+ finally{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+});
+
+// (CodeRabbit) Many spaces after a test call without a quoted name are read in linear time.
+test('scenarioNames: a long run of spaces before an unquoted argument does not take quadratic time',()=>{
+ const started=Date.now();
+ assert.deepEqual(scenarioNames(['test'+' '.repeat(65536)+'(caseName)','test'+' '.repeat(65536)+'.each(x)']),[]);
+ assert(Date.now()-started<1000,`${Date.now()-started} ms`);
+ assert.deepEqual(scenarioNames(['test  ( "a b",()=>{})','describe.each("y")']),['a b','y']);
 });
 
 test('the request section: the scenarios as data, what the machine read, and the missing scenario as the centre of the review',()=>{

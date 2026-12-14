@@ -811,6 +811,16 @@ export function probeWorktree({review,targetDirectory,targetHead},verdict){
 // Every High and Medium is fixed and re-checked (review.md), regardless of probe. In the T4-T6 bench (18 trials) no parent
 // fixed the findings of the first review one at a time (one edit, test and commit step; 2 repeated that step after a
 // macOS sed error or a test it broke), so the line adds nothing about batching them.
+// (CodeRabbit on 16956f325) Whether outputDir is the directory review-run manages for the target worktree: <NNN>/review
+// under asc-review of the worktree's own Git directory (both resolved). A manual --output-dir of the same shape elsewhere
+// is not, and anything that cannot be read is not (the re-check keeps host-session with --previous-review).
+function reviewRunDirectory(target,outputDir){
+ if(typeof target!=='string'||typeof outputDir!=='string')return false;
+ try{
+  const out=fs.realpathSync(outputDir),state=fs.realpathSync(path.join(git(target,['rev-parse','--absolute-git-dir']).trim(),'asc-review'));
+  return path.basename(out)==='review'&&/^\d{3,9}$/.test(path.basename(path.dirname(out)))&&path.dirname(path.dirname(out))===state;
+ }catch{return false;}
+}
 export function remediationNote(state,cli=ascCli()){
  const review=state.review,verdict=parseVerdict(state.resultText);
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
@@ -853,7 +863,7 @@ export function remediationNote(state,cli=ascCli()){
  const modelOption=subagent||(state.host==='claude'&&state.model===CLAUDE_REVIEW_DEFAULT_MODEL)?'':` --model ${q(state.model)}`;
  // #2179 (integration): a review launched by review-run (its state directory <git-dir>/asc-review/<NNN>/review) is
  // re-checked by the same review-run, after the commit in the same Bash call; the test runs inside it.
- const viaReviewRun=state.host==='claude'&&typeof state.outputDir==='string'&&path.basename(state.outputDir)==='review'&&path.basename(path.dirname(path.dirname(state.outputDir)))==='asc-review';
+ const viaReviewRun=state.host==='claude'&&reviewRunDirectory(state.targetDirectory,state.outputDir);
  if(viaReviewRun){
   const rr=`git -C ${q(state.targetDirectory)} add -A && git -C ${q(state.targetDirectory)} commit -m '<msg>' && node ${q(cli)} review-run ${q(state.targetDirectory)}`;
   if(lowOnly)return `${head}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集の後、1回のBashで（testはこの命令の中で走る。再確認は必須）: ${rr}`;
