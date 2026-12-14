@@ -557,7 +557,15 @@ export function reviewWaitDecision(input,options={}){
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
+// #2179 (astra H5): review-run refuses --restart while the chain has a High or Medium open; the decision maker's consent
+// is the variable ASC_REVIEW_RESTART_APPROVED naming the chain's HEAD. A Bash call that names it is asked of the user here,
+// so the consent is the user's confirmation and not the Agent's own word (in a headless run nobody confirms: refused).
+const RESTART_APPROVAL=/\bASC_REVIEW_RESTART_APPROVED\b/;
+export function restartApprovalDecision(input){
+ if(input?.tool_name!=='Bash'||!RESTART_APPROVAL.test(String(input.tool_input?.command??'')))return null;
+ return {decision:'ask',reason:'ASC: この命令は、独立レビューにHigh・Mediumが未解決のまま、レビューの鎖を新しい初回からやり直す承認（ASC_REVIEW_RESTART_APPROVED）を指定している。やり直すと未解決の指摘の再確認が行われない。判断者として認める場合だけ許可する'};
+}
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,restartApprovalDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".

@@ -1114,6 +1114,8 @@ export async function runHostSession(options){
  let worktree=targetHead?worktreeState(targetDirectory):null;
  // A re-check of uncommitted tracked changes would be refused by the next re-check and by merge-check: stop before it runs.
  if(previous&&worktree.tracked>0)throw Error(`${worktree.tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);
+ // #2179 (astra M2): not when the caller ran that same declared test at this HEAD in this call (review-run, whose
+ // risk-check ran it: options.recheckTestDone names the HEAD), so one re-check runs the test once.
  // #2179: the declared test, once per re-check, before any output (recheckTestGate). A file it left untracked (also one
  // killed at the bound) is part of the tree the Reviewer reads, so once it ran the diff and the counts are taken again.
  // An existing --output-dir is refused before the test runs (#2179 review L1); the directory is still made after it.
@@ -1121,7 +1123,7 @@ export async function runHostSession(options){
   let found;try{found=fs.lstatSync(path.resolve(options.outputDir),{throwIfNoEntry:false});}catch(error){if(error.code==='ENOTDIR')throw outputParentNotDirectory(options.outputDir,error);throw error;}
   if(found)throw outputDirExists(options.outputDir);
  }
- if(previous&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
+ if(previous&&options.recheckTestDone!==targetHead&&(await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform})).ran){diff=makeDiff();worktree=worktreeState(targetDirectory);}
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
