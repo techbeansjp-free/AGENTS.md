@@ -19,6 +19,28 @@ const optionValue = (args, name) => {
 };
 const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
+// 完了したレビュー（開始の順）の回。1回のレビューを分割したpart（--diff-path）は、kind・round・targetHeadが同じstatus.jsonが続き、
+// どれもdiff.paths（そのpartが見たpath）を持ち、同じ変更（diff.changedPathsSha256）から取られている。merge-checkの
+// verifyEvidenceChainとcoverage（src/review-evidence.mjs）と同じ条件で、続くpartを1回にまとめる。diff.pathsの無い記録（全体の
+// レビュー）は、同じHEADで続いてもまとめない（全体のやり直し）。kindを読めないレビューもまとめない。同じpartをもう一度実行した記録は
+// 同じ回に入る（全体のやり直しではない）。返す各回は、partの本文をつないだtext、part数（parts）、partの記録（members）、partの判定行の
+// 合計（verdict。判定行の無いpartがあればnull）を持つ。bench/review-loop.mjs（回の数）と下のdecideProcedure（手順の完了）が同じ回を数える。
+export const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
+const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
+const addVerdicts = (a, b) => (a && b ? {high: a.high + b.high, medium: a.medium + b.medium, low: a.low + b.low,
+  ...('question' in a || 'question' in b ? {question: Number.isInteger(a.question) && Number.isInteger(b.question) ? a.question + b.question : null} : {})} : null);
+export function groupReviews(reviews) {
+  const groups = [];
+  for (const r of reviews) {
+    const last = groups.at(-1);
+    if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead
+      && isPart(last) && isPart(r) && last.changedPathsSha256 === r.changedPathsSha256) {
+      last.text = `${last.text}\n${String(r.text ?? '')}`; last.parts++; last.members.push(r); last.verdict = addVerdicts(last.verdict, r.verdict ?? null);
+    } else groups.push({...r, round: r.round ?? null, text: String(r?.text ?? ''), parts: 1, members: [r], verdict: r?.verdict ?? null});
+  }
+  return groups;
+}
+
 // 判定行。読み方はASCの`parseVerdict`（src/review-evidence.mjs。host-sessionとmerge-checkが使う）をそのまま使う：
 // 最後の空でない行（後ろのcode fenceの閉じ、対象情報の行（`sha256: <hex>`等）2行までを除く）で、強調・backtickの飾りを許す。
 // 加えて、判定行の`low=<n>`の直後の` question=<n>`を読む（ASCのparseVerdictは読まないので、その行から外してから渡す）。
@@ -132,6 +154,9 @@ export function hostSessionsFromLedger(records) {
   return {sessions: order, renameResumes};
 }
 
+// status.jsonから、分割したレビューのpartをまとめるための値（groupReviews）。読めなければ空（まとめない）。
+const partFields = st => ({round: st?.review?.round ?? null, diffPaths: Array.isArray(st?.diff?.paths) ? st.diff.paths : null, changedPathsSha256: typeof st?.diff?.changedPathsSha256 === 'string' ? st.diff.changedPathsSha256 : null});
+
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
@@ -146,7 +171,10 @@ export function decideProcedure(x) {
   const riskChecks = Array.isArray(x.riskChecks) ? x.riskChecks : [];
   const last = riskChecks.at(-1) ?? null;
   const reviews = Array.isArray(x.reviews) ? x.reviews : [];
-  const lastReview = reviews.at(-1) ?? null;
+  // 分割したレビューのpartは1回に数える（groupReviews）。最後の回の判定はpartの合計、状態は完了でないpartがあればその状態。
+  const rounds = groupReviews(reviews);
+  const lastRound = rounds.at(-1) ?? null;
+  const lastReview = lastRound && {...lastRound, status: lastRound.members.map(m => m.status).find(st => st !== 'completed') ?? lastRound.status};
   const finalHead = isSha(x.finalHead) ? x.finalHead : null;
   let unreviewedCommits = null;
   if (lastReview) {
@@ -167,7 +195,8 @@ export function decideProcedure(x) {
     else if (lastReview.verdict.high + lastReview.verdict.medium > 0) reasons.push(`最後のレビューにHigh${lastReview.verdict.high}・Medium${lastReview.verdict.medium}が残る`);
     // #2179（astra B-H1）：High・Mediumを残したレビューの次が再確認でなく別の初回なら、その指摘の再確認は行われていない
     // （merge-checkの証拠の鎖の検査＝verifyEvidenceChainも同じ並びを拒否する）。後の初回が指摘なしでも完了と数えない。
-    const dropped = reviews.findIndex((r, i) => i + 1 < reviews.length && r.verdict && r.verdict.high + r.verdict.medium > 0 && reviews[i + 1].kind === 'initial');
+    // 分割したレビューのpartは1回に数える（独立レビュー M2：partの組の次のpartを「別の初回」と誤らない）。番号は回（partをまとめた後）の順。
+    const dropped = rounds.findIndex((r, i) => i + 1 < rounds.length && r.verdict && r.verdict.high + r.verdict.medium > 0 && rounds[i + 1].kind === 'initial');
     if (dropped >= 0) reasons.push(`High・Mediumを残したレビュー（${dropped + 1}番目）の後に、再確認でなく別の初回のレビューでやり直した（その指摘の再確認が無い）`);
   } else if (last?.path === 'light') {
     // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。
@@ -242,14 +271,14 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     // status.jsonが読めれば、その状態（completed以外は、判定行があっても完了したレビューと数えない。HEADや作業treeがレビュー中に変わった等）。
     // 読めなければnull（ledgerの判定行だけで決める）。ただし読まなかった場所にあり得るときは'unknown'（判定行だけで完了と決めない）。
     reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
-      models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records});
+      models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records, ...partFields(st)});
   }
   // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
   const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
   for (const {status: st} of statuses) {
     if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
     reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
-      models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0});
+      models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0, ...partFields(st)});
   }
   // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。
   if (reviews.every(r => r.at > 0)) reviews.sort((a, b) => a.at - b.at);

@@ -100,13 +100,17 @@ export const REVIEW_STOP_FILES={light:'light.json',failed:'launch-failed.json',o
 const NO_PERMISSION=new Set(['authentication','unsupported-version','host-not-found','permission-profile']);
 const json=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 const SHA=/^[0-9a-f]{40,64}$/;
-/** The worktrees this session made, from the origin records under the common Git directory: [{worktree, stateDir, origin}]. */
-function sessionWorktrees(dir,sid,git){
+/** The worktrees this session made, from the origin records under the common Git directory: [{worktree, stateDir, origin}].
+ * Every entry's origin record is read (a small file each; the order of readdir is not the order of creation), and the
+ * bound applies to the worktrees of this session only, whose HEADs are then read with Git (independent review M1: a cut
+ * of the directory listing dropped this session's newest worktree in a repository with many). */
+export function sessionWorktrees(dir,sid,git){
  const c=git(dir,['rev-parse','--path-format=absolute','--git-common-dir']);
  if(c.error||c.status!==0)return [];
- const common=c.stdout.trim();let names=[];try{names=fs.readdirSync(path.join(common,'worktrees')).slice(0,MAX_WORKTREES);}catch{/* no linked worktree */}
+ const common=c.stdout.trim();let names=[];try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{/* no linked worktree */}
  const found=[];
  for(const name of names){
+  if(found.length>=MAX_WORKTREES)break;
   const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
   if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
   let gitdir;try{gitdir=fs.readFileSync(path.join(admin,'gitdir'),'utf8').trim();}catch{continue;}

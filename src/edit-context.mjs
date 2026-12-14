@@ -638,13 +638,26 @@ export function bsdSedGuidance(input,options={}){
 // this session made with worktree-create, when that call does not run review-run itself. Once per session; a note only
 // (no call is refused: a refusal would cost the same turn). Not after the commit: by then the turn is already spent.
 // Only the Git directory's origin record is read (one `git rev-parse`, and none once the note was given).
-const WRITES=/(?:^|[^0-9&>])>{1,2}\s*[^&\s>]|\btee\b|\bsed\s+-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\bgit\s+apply\b|\bpatch\b/;
+// A Bash call writes when the static reading of the command (readCommand, the same reading the other edit guidance
+// uses) finds a write: not by words (independent review L2: `git diff --patch` and a redirect to the null device were
+// taken for writes and used up the one note before the first edit).
+// The directory a Bash write lands in, when the text shows it (an absolute target, or a relative one after an absolute
+// `cd`): a `cd <worktree> && cat > f` run from the main checkout writes in the worktree, not in its cwd.
+const bashWrites=command=>{try{return readCommand(command).writes;}catch{return [];}};
+// A directory the write makes may not be there yet: the nearest one that is (Git is asked from it).
+const existingDir=dir=>{for(let d=dir;;d=path.dirname(d)){try{if(fs.statSync(d).isDirectory())return d;}catch{/* not yet */}if(path.dirname(d)===d)return null;}};
+const writeDir=w=>{
+ if(typeof w?.path==='string'&&path.isAbsolute(w.path))return existingDir(path.dirname(w.path));
+ if(typeof w?.base==='string'&&path.isAbsolute(w.base))return existingDir(path.resolve(w.base,typeof w.path==='string'?path.dirname(w.path):'.'));
+ return null;
+};
 export function reviewNextGuidance(input,options={}){
  const tool=input?.tool_name,command=tool==='Bash'?String(input.tool_input?.command??''):'';
- if(!(EDIT_TOOLS.has(tool)||(tool==='Bash'&&WRITES.test(command)))||/\breview-run\b/.test(command))return '';
+ const writes=tool==='Bash'?bashWrites(command):[];
+ if(!(EDIT_TOOLS.has(tool)||writes.length)||/\breview-run\b/.test(command))return '';
  const sid=input?.session_id;if(typeof sid!=='string'||!sid||options.once?.given?.('review-next'))return '';
  const target=EDIT_TOOLS.has(tool)?input.tool_input?.file_path??input.tool_input?.notebook_path:null;
- const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):input.cwd;
+ const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):writes.map(writeDir).find(Boolean)??input.cwd;
  if(typeof dir!=='string'||!path.isAbsolute(dir))return '';
  const r=(options.git??((cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:3000})))(dir,['rev-parse','--absolute-git-dir','--show-toplevel']);
  if(r.error||r.status!==0)return '';

@@ -252,7 +252,7 @@ test('a tiny repository is given whole: what the change names, the tests of a ch
  assert.equal(few.record.given.filter(item=>['imported','test','manifest'].includes(item.kind)).length,1);
 });
 
-test('a test file that imports a changed file is given as its test; a file the change does not name is not, in a repository that is not tiny',t=>{
+test('a test file that imports a changed file is given as its test; a file the change does not name is not, when more of the rest is left out than restLeft',t=>{
  const r=repo(t,{files:{'test/small.test.mjs':"import * as small from '../src/small.mjs';\n",'test/unrelated.test.mjs':"import '../src/other.mjs';\n",'package.json':'{"type":"module"}\n','src/long2.mjs':lines(800,'// filler'),'src/long3.mjs':lines(800,'// filler'),'src/long4.mjs':lines(800,'// filler')}});
  const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\n'});
  const {text,record}=build(r,c);
@@ -261,6 +261,36 @@ test('a test file that imports a changed file is given as its test; a file the c
  assert(record.given.some(item=>item.path==='package.json'&&item.kind==='manifest'));
  assert(!record.given.some(item=>item.path==='test/unrelated.test.mjs'||item.path==='src/other.mjs'),JSON.stringify(record.given));
  assert.equal(record.wholeRepository,false);
+});
+
+// #2179 independent review M1: the steps for a small repository (the rest, the file list, every changed name searched) are
+// not taken past limits.list tracked files.
+test('past limits.list tracked files, no rest and no file list are given, short names are not searched and are named as such',t=>{
+ const r=repo(t);
+ const c=r.change({'src/small.mjs':'export function computeTotal(list){\n return list.length+1;\n}\nexport const sum=1;\n'});
+ const small=build(r,c);
+ assert(small.record.given.some(item=>item.kind==='rest')&&small.record.given.some(item=>item.kind==='list'),'within the bound: rest and list');
+ const {text,record}=build(r,c,{limits:{list:1}});
+ assert.equal(record.attached,true);
+ assert(!record.given.some(item=>item.kind==='rest'||item.kind==='list'),JSON.stringify(record.given));
+ assert.equal(record.wholeRepository,false);assert.equal(record.notGiven,undefined);
+ assert(!text.includes('#### Tracked files')&&!text.includes('whole repository')&&!text.includes('(not given)'),text);
+ // computeTotal is a specific name and is searched; `sum` is not, and is named as not searched.
+ assert(text.includes('\ncomputeTotal: '),text);
+ assert.match(text,/\nNot searched \(\d+ names\): [^\n]*\bsum\b/);
+ assert.equal(record.search?.notSearched>=1,true,JSON.stringify(record.search));
+});
+
+// #2179 independent review L1: a changed file given only in part is marked as such in the list, not as "not given".
+test('in a tiny repository, a long changed file given only by its changed lines is marked "only part given"',t=>{
+ const r=repo(t);
+ const c=r.change({'src/long.mjs':lines(800,'// filler').replace('// filler','// changed')});
+ const {text,record}=build(r,c);
+ assert(record.given.some(item=>item.path==='src/long.mjs'&&item.kind==='changed part'),JSON.stringify(record.given));
+ assert(text.includes('\nsrc/long.mjs (only part given)\n'),text);
+ assert(!text.includes('src/long.mjs (not given)'),text);
+ assert(text.includes('except those marked "only part given"'),text);
+ assert.equal(record.wholeRepository,false);assert.equal(record.notGiven,undefined);
 });
 
 test('referencedFiles: relative specifiers and repository paths that are tracked files, nothing else',()=>{

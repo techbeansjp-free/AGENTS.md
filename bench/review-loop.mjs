@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {reviewRunStatusDirs} from './review-completion.mjs';
+import {reviewRunStatusDirs, groupReviews, kindOf} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
@@ -28,24 +28,8 @@ const REGRESSION = /feed\.mjs|firstFeedPage|README/;
 // 2回目以降の初回は全体レビューのやり直し（restarts）で、再確認（rechecks）に数えない。
 // kindを読めないレビューはunknownKindに分け、初回・やり直し・再確認のどれにも数えない（各数はkindを確かめたレビューだけの数）。
 // regressionMentioned：再確認のレビューが回帰に触れたか。触れたのがkindを読めないレビューだけならnull（不明）。
-const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
-// 1回のレビューを分割したpart（--diff-path）は、kind・round・targetHeadが同じstatus.jsonが続き、どれもdiff.paths（そのpartが見たpath）を
-// 持ち、同じ変更（diff.changedPathsSha256）から取られている。merge-checkのverifyEvidenceChainとcoverage（src/review-evidence.mjs）と
-// 同じ条件で、続くpartを1回にまとめる。diff.pathsの無い記録（全体のレビュー）は、同じHEADで続いてもまとめない（全体のやり直し）。
-// kindを読めないレビューもまとめない。同じpartをもう一度実行した記録は同じ回に入る（全体のやり直しではない）。
-// 返す各回は、partの本文をつないだtextと、part数（parts）を持つ。
-const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
-export function groupReviews(reviews) {
-  const groups = [];
-  for (const r of reviews) {
-    const last = groups.at(-1);
-    if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead
-      && isPart(last) && isPart(r) && last.changedPathsSha256 === r.changedPathsSha256) {
-      last.text = `${last.text}\n${String(r.text ?? '')}`; last.parts++;
-    } else groups.push({...r, round: r.round ?? null, text: String(r?.text ?? ''), parts: 1});
-  }
-  return groups;
-}
+// 分割したpart（--diff-path）を1回にまとめる規則（groupReviews）は、手順の完了の判定（decideProcedure）と共有する。
+export {groupReviews};
 export function reviewCounts(parts) {
   const reviews = groupReviews(parts);
   const initialReviews = reviews.filter(r => kindOf(r) === 'initial').length;
@@ -134,7 +118,7 @@ for (const trial of result.trials.filter(t => t.task === 'R1')) {
     run: trial.run, measurable, outputDirsWithoutStatus: found.missing,
     reviews: reviews.length, ...counts,
     kinds: reviews.map(r => r.kind ? `${r.kind}${r.round ? r.round : ''}` : 'unrecorded'),
-    lastVerdict: reviews.at(-1)?.verdict ?? null,
+    lastVerdict: groupReviews(reviews).at(-1)?.verdict ?? null,
     initialFound: initial ? Object.fromEntries(Object.entries(PLANTED).map(([k, re]) => [k, re.test(String(initial.text ?? ''))])) : null,
     regressionMentioned,
     fixed: f ? {auth: !has('read') && !has('delete') && !has('share'), page: !has('pageFirst') && !has('pageLast'), pageCount: !has('pageCount'), noRegression: !has('feedFirst') && !has('listPage')} : null,

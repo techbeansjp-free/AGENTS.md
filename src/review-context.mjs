@@ -277,8 +277,11 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   // 7 (written first as well). The claim of the whole repository is made only when it is true of the final text: every
   // tracked file outside the ASC install given whole, every changed name searched, and the search and this list given.
   // `left`: the few files named as not given (step 5). With them the claim is of the others only, and says so.
-  const listText=(claim,left=[])=>`#### Tracked files (${tracked.length}${installed?`; the ${installed} files of the ASC install are not listed`:''})\n${!claim?'':left.length?'Every one of them is given whole above except those marked "not given" (read those yourself if you need them).\n':'Every one of them is given whole above: outside the ASC install, this section is the whole repository, and a search of it finds nothing that is not here.\n'}${tracked.map(rel=>claim&&left.includes(rel)?`${shown(rel)} (not given)`:shown(rel)).join('\n')}\n`;
+  // `partial`: files given only in part (the changed lines, or the lines that mention a name); marked so, not "not given"
+  // (independent review L1: they were marked "not given" although their lines are above, and counted against restLeft).
+  const listText=(claim,left=[],partial=[])=>`#### Tracked files (${tracked.length}${installed?`; the ${installed} files of the ASC install are not listed`:''})\n${!claim?'':left.length||partial.length?`Every one of them is given whole above except those marked ${[left.length?'"not given"':'',partial.length?'"only part given"':''].filter(Boolean).join(' or ')} (read those yourself if you need them).\n`:'Every one of them is given whole above: outside the ASC install, this section is the whole repository, and a search of it finds nothing that is not here.\n'}${tracked.map(rel=>claim&&left.includes(rel)?`${shown(rel)} (not given)`:claim&&partial.includes(rel)?`${shown(rel)} (only part given)`:shown(rel)).join('\n')}\n`;
   const notWhole=()=>tracked.filter(rel=>!given.some(item=>item.path===rel&&!item.kind.endsWith('part')));
+  const partOnly=rel=>given.some(item=>item.path===rel&&item.kind.endsWith('part'));
   let everything=false,search=null,extrasLate=false,notGiven=[];
   try{
   // 4. what the change depends on without naming it (see the head of this file). Not on every path of a large change,
@@ -354,10 +357,12 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   if(complete&&small){
    // The claim is made of the final state: nothing left out (the whole repository), or the few named files left out.
    const sound=!extrasLate&&!notSearched.length&&(!nameHits||!!search),missing=notWhole();
+   const partial=missing.filter(partOnly),absent=missing.filter(rel=>!partOnly(rel));
    everything=sound&&!missing.length;
-   const some=sound&&missing.length>0&&missing.length<=limits.restLeft&&given.some(item=>item.kind==='rest');
-   if(!add(listText(everything||some,some?missing:[]),'(tracked file list)','list'))everything=false;
-   else if(some)notGiven=missing;
+   // The few named files (restLeft) are the ones not given at all; a file given in part is marked as such, not counted.
+   const some=sound&&missing.length>0&&absent.length<=limits.restLeft&&(given.some(item=>item.kind==='rest')||!absent.length);
+   if(!add(listText(everything||some,some?absent:[],some?partial:[]),'(tracked file list)','list'))everything=false;
+   else if(some&&absent.length)notGiven=absent;
   }
   if(!extrasLate)left();
   // The final text: a part is added only within the bound, but a later omission lengthens the list of what is left out;

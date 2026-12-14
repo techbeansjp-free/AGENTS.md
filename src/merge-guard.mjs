@@ -428,12 +428,18 @@ function createSegment(command){
 }
 // `2>&1` alone sends stderr to the same place as stdout: the model still gets both.
 const CUT=/[|>]|\$\(|`/;
+// (independent review L1) A pipe before the call feeds its input and leaves its output whole: what follows the call is
+// read for a cut, and before it only the call's own simple command (after the last `|`) for a redirect.
+function outputCut(segment){
+ const at=segment.search(/\bworktree-create\b/),head=segment.slice(0,at),own=head.slice(head.lastIndexOf('|')+1);
+ return CUT.test(segment.slice(at).replaceAll('2>&1',''))||/>|\$\(|`/.test(own.replaceAll('2>&1',''));
+}
 export function entryGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!/\bworktree-create\b/.test(command))return '';
  const segment=createSegment(command);
  // A captured call (`P=$(… worktree-create …)`) may open before the segment: the text before it counts too.
- if(segment===null||!(CUT.test(segment.replaceAll('2>&1',''))||/\$\([^)]*$|`[^`]*$/.test(command.slice(0,command.search(/\bworktree-create\b/)))))return '';
+ if(segment===null||!(outputCut(segment)||/\$\([^)]*$|`[^`]*$/.test(command.slice(0,command.search(/\bworktree-create\b/)))))return '';
  if(!anyCommand(command,ascCall('worktree-create'),0,true)||options.once?.given?.(ENTRY_DELIVERED))return '';
  const env=options.env??process.env,dir=typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR)?env.CLAUDE_PROJECT_DIR:input?.cwd;
  // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.

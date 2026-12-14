@@ -525,7 +525,9 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // #2179 (astra pre-review of the integration): five more sites, each run as printed by its own test below: restart (a
  // record that cannot be trusted), unbased (a --base that starts later), host (outside Claude Code), next (a chain that
  // began unverified), and retry and file for a start that only points at an Issue. The approved form of --restart is gone.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,17,'the cmd(kind) sites');
+ // #2179 (independent review M1): one more, next in the refusal of --restart behind a broken record; its route is the
+ // test of that finding, which restores the record and runs the printed command.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,18,'the cmd(kind) sites');
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,4,'the retryLine sites');
  const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','noRequest'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
@@ -818,6 +820,29 @@ test('A-H2, B-M1, A-M9: a record that is there and cannot be trusted is neither 
  // A state directory that cannot be listed is an error, not "no review yet".
  const k=setup(t);fs.writeFileSync(stateOf(k),'not a directory');
  await assert.rejects(()=>k.run(['--no-test','x']),/状態のdirectory .* を読めない/);
+});
+
+test('independent review M1: a broken newer record does not let --restart drop the Medium an older usable review left open',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ // The re-check's record (002) cannot be trusted: nothing shows that it closed 001's Medium.
+ fs.mkdirSync(path.join(stateOf(f),'002','review'),{recursive:true});fs.writeFileSync(statusFile(f,'002'),'{broken');
+ const refused=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(refused.exitCode,2,refused.stdout);assert.equal(f.launches().length,1,'nothing launched');
+ assert.match(refused.stdout,/^ASC review-run: --restartを受け付けない。使える最後のレビュー（.*001.*）にHigh 0件・Medium 1件が未解決で、その後の記録（.*002.*）は使えない/m);
+ assert.equal(reviewRuns(stateOf(f)).length,2,'no new run directory');
+ const printedNext=/戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）(: node \S+ review-run .*)$/m.exec(refused.stdout);assert(printedNext,refused.stdout);
+ // Without --restart the broken record still stops the call, as before.
+ // ... and does not print the --restart it would refuse: the way on is the restored record or the decision maker.
+ const plain=await f.run([]);assert.equal(plain.exitCode,2);assert.match(plain.stdout,/を使えない/);assert.equal(f.launches().length,1);
+ assert(!plain.stdout.includes('--restart\n')&&!/review-run \S+.*--restart$/m.test(plain.stdout),plain.stdout);
+ assert.match(plain.stdout,/新しい初回からのやり直し（--restart）は受け付けない。使えない記録を元に戻して同じ命令を実行する。戻せなければ、未解決の指摘と使えない記録を判断者へ報告する。/);
+ // The record put back (here: the broken run taken away), the command printed by the refusal runs as printed: the re-check.
+ fs.rmSync(path.join(stateOf(f),'002'),{recursive:true,force:true});f.review(RESOLVED_ALL);
+ const again=await runReviewRun(commandWords(printedNext[1]),f.deps);
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);
+ assert.equal(reviewRuns(stateOf(f)).at(-1).status.review.kind,'remediation');
 });
 
 test('A-M3: the chain for merge-check holds every link back to the first review, past the re-check limit, and ends on a cycle',t=>{

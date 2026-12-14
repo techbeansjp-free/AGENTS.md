@@ -110,6 +110,16 @@ export function chainState(runs){
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
+/** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
+ * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
+ * newest. A --restart mark ends the older chain. */
+export function owedRun(runs){
+ for(let i=runs.length-1;i>=0;i--){
+  if(usable(runs[i]))return runs[i];
+  if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return null;
+ }
+ return null;
+}
 const RESTART_MARK='restart';
 
 /** The status.json files of the chain that ends at `run` (first review first), for merge-check --review-status: every
@@ -616,17 +626,26 @@ export async function runReviewRun(args,deps={}){
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
  if(chain.broken&&!o.restart){
-  stdout.push(`ASC review-run: 前回のレビューの記録（${chain.broken.outputDir}）を使えない（${oneLine(chain.broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。記録を元に戻せなければ、変更の全体を新しい初回からレビューする（未解決の指摘があった場合はそれも直してから）: ${cmd('restart')}`);
+  // (independent review M1) An older usable run with a High or Medium open makes --restart refused below: the way on
+  // printed here is then not that command (it would only be refused), but the restored record or the decision maker.
+  const owed=owedRun(runs),v=owed?.status.review.verdict,open=v?v.high+v.medium>0:false;
+  stdout.push(open
+   ?`ASC review-run: 前回のレビューの記録（${chain.broken.outputDir}）を使えない（${oneLine(chain.broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決なので、新しい初回からのやり直し（--restart）は受け付けない。使えない記録を元に戻して同じ命令を実行する。戻せなければ、未解決の指摘と使えない記録を判断者へ報告する。`
+   :`ASC review-run: 前回のレビューの記録（${chain.broken.outputDir}）を使えない（${oneLine(chain.broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。記録を元に戻せなければ、変更の全体を新しい初回からレビューする（未解決の指摘があった場合はそれも直してから）: ${cmd('restart')}`);
   return done(2);
  }
  // #2179 (astra A-H1, B-H2): --restart drops the chain, and with it the re-check a High or Medium still owes. With one
  // open it is refused, always: nothing this command can read shows the decision maker's consent (an environment variable
  // is set by the Agent itself). A restart the decision maker allowed is a new first review started with host-session
  // (review.md), whose evidence merge-check judges.
- if(o.restart&&chainLast){
-  const v=chainLast.status.review.verdict;
+ // (independent review M1) The run judged is the newest usable one, also behind a broken newer record.
+ const owed=o.restart?owedRun(runs):null;
+ if(owed){
+  const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
-   stdout.push(`ASC review-run: --restartを受け付けない。前回のレビュー（${chainLast.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。指摘を直し、--restartなしで再確認する: ${commitPrefix(worktree)} && ${cmd('next')}`,
+   stdout.push(chain.broken
+    ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
+    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。指摘を直し、--restartなしで再確認する: ${commitPrefix(worktree)} && ${cmd('next')}`,
     `ASC review-run: 再確認の上限に達した等で直せない場合は、残った指摘を判断者へ報告する。この命令は、未解決の指摘を残したやり直しを判断者の承認の有無によらず行わない（承認をこの命令から確かめられないため）。`);
    return done(2);
   }

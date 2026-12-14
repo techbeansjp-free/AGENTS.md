@@ -224,6 +224,16 @@ test('review stop: a commit of this session\'s worktree without a review blocks 
  assert.deepEqual([REVIEW_STOP_FILES.light,REVIEW_STOP_FILES.failed],[LIGHT_FILE,FAILED_FILE]);
 });
 
+test('review stop: with many linked worktrees (others\' and other sessions\'), this session\'s one is still found (independent review M1)',t=>{
+ const f=reviewFixture(t);const head=f.commit();
+ // 64 more entries under .git/worktrees, made by another session, whatever order readdir lists them in.
+ const admin=path.join(f.repo,'.git','worktrees');
+ for(let i=0;i<64;i++){const d=path.join(admin,`a${String(i).padStart(2,'0')}`,'asc-review');fs.mkdirSync(d,{recursive:true});
+  fs.writeFileSync(path.join(d,'origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'ffff0000-other',createdAt:i,base:'main',issue:null}));}
+ const d=reviewStopDecision(f.stopInput(),f.options);
+ assert.equal(d?.decision,'block');assert(d.reason.includes(`（このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+});
+
 /** A host-session output directory with evidence merge-check would take: status.json and the result.txt it hashes. */
 function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result}={}){
  fs.mkdirSync(dir,{recursive:true});

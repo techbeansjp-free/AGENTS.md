@@ -235,10 +235,10 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
  const input=(command,session_id='s1')=>({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command},cwd:f.dir,session_id});
  const give=(command,session)=>entryGuidance(input(command,session),{env:{},packageRoot:root,once:onceGiven(input(command,session),stateDir)});
  // The whole output is shown: the CLI's own stderr carries the rules, the hook adds nothing.
- for(const whole of [asc,`${asc} 2>&1`,`cat CLAUDE.md | head -5; ${asc}`,`${asc} && cat src/a.js | head -40`,`ls > /dev/null\n${asc}`,'echo worktree-create | cat','node .agent-skill-chain/bin/asc.mjs worktree-create --help | cat'])
+ for(const whole of [asc,`${asc} 2>&1`,`cat CLAUDE.md | head -5; ${asc}`,`${asc} && cat src/a.js | head -40`,`ls > /dev/null\n${asc}`,'echo worktree-create | cat','node .agent-skill-chain/bin/asc.mjs worktree-create --help | cat',`printf y | ${asc}`])
   assert.equal(give(whole,'whole'),'',whole);
  const body=[entryRules(root),entrySkillNote(root)];
- const cut=[`${asc} 2>&1 | tail -20`,`${asc} | head -60`,`${asc} 2>/dev/null`,`${asc} > /tmp/out.txt 2>&1`,`W=$(${asc})`,`cat CLAUDE.md; ${asc} 2>&1 | tail -5 && ls`];
+ const cut=[`${asc} 2>&1 | tail -20`,`${asc} | head -60`,`${asc} 2>/dev/null`,`${asc} > /tmp/out.txt 2>&1`,`W=$(${asc})`,`cat CLAUDE.md; ${asc} 2>&1 | tail -5 && ls`,`printf y | 2>/dev/null ${asc}`,`printf y | ${asc} | tail -3`];
  cut.forEach((command,i)=>{
   const text=give(command,`cut-${i}`);
   assert.match(text,/^ASCの案内（この`worktree-create`の出力は絞られている/,command);

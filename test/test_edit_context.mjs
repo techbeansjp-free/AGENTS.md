@@ -7,6 +7,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
@@ -1028,6 +1029,9 @@ test('the first write in a worktree this session made gets the one next command,
  const call=(input,sid='sess-0001')=>{const full={session_id:sid,cwd:top,...input};return reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(full,state)});};
  // Reads, a test run alone and a call that already runs review-run get nothing (and ask Git nothing, or leave the note unused).
  assert.equal(call({tool_name:'Bash',tool_input:{command:'cat src/tax.mjs && npm test 2>&1 | tail -5'}}),'');assert.equal(asked,0);
+ // (independent review L2) Commands that only look like writes do not use up the note: a patch option, a redirect to the null device.
+ for(const command of ['git diff --patch HEAD~1',`git -C ${top} status --short > ${os.devNull} 2>&1`])assert.equal(call({tool_name:'Bash',tool_input:{command}}),'',command);
+ assert.equal(asked,0);
  assert.equal(call({tool_name:'Bash',tool_input:{command:`cat > src/a.mjs <<'E'\nx\nE\ngit -C ${top} add -A && git -C ${top} commit -m x && node /pkg/bin/asc-v05.mjs review-run ${top}`}}),'');
  // Another session's worktree: nothing.
  assert.equal(call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}},'sess-9999'),'');
@@ -1037,6 +1041,12 @@ test('the first write in a worktree this session made gets the one next command,
  // Once: the next write, by Bash or by the Edit tool, gets nothing, and Git is not asked again.
  const before=asked;
  assert.equal(call({tool_name:'Edit',tool_input:{file_path:path.join(top,'src','a.mjs')}}),'');assert.equal(call({tool_name:'Bash',tool_input:{command:'echo x >> src/a.mjs'}}),'');assert.equal(asked,before);
+ // A Bash write after an absolute `cd` into the worktree, run from elsewhere, is looked up in the worktree.
+ const seen=[];const gitAt=cwd=>{seen.push(cwd);return git();};
+ const fromMain={session_id:'sess-0001',cwd:root,tool_name:'Bash',tool_input:{command:`cd ${top} && cat > src/c.mjs <<'E'\nx\nE`}};
+ const other2=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other2,{recursive:true,force:true}));
+ assert.match(reviewNextGuidance(fromMain,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(fromMain,other2)}),/^ASCの案内：編集が済んだら/);
+ assert.deepEqual(seen,[top],'src/ is not there yet: Git is asked from the worktree');
  // The Edit tool's first write gets it too; a directory that is not a repository gets nothing.
  const other=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
  const edit={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','b.mjs')}};

@@ -64,6 +64,22 @@ test('判定行の飾り：ledgerの判定行が飾り付きでも、runとresco
   assert.deepEqual(of('x\n判定行なし', false).reasons, ['最後のレビューに判定行が無い']);
 });
 
+test('decideProcedure: --diff-pathで分けた初回のpartは1回に数え、partのHigh・Mediumは合計で判定する（#2179 独立レビュー M2）', () => {
+  const part = (paths, verdict, patch = {}) => review(HEAD_A, verdict, {round: 0, diffPaths: paths, changedPathsSha256: 'c'.repeat(64), ...patch});
+  const recheck = review(HEAD_B, v(0, 0, 0), {kind: 'remediation', round: 1});
+  const decide = reviews => decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews, finalHead: HEAD_B, commitsAfter: () => 0});
+  // part1がMedium、part2が指摘なし、その後に再確認：partの組は1回で、再確認まで済んでいる
+  const done = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0)), recheck]);
+  assert.deepEqual([done.completed, done.reasons], [true, []]);
+  // 再確認が無ければ、最後のpartが指摘なしでもpartの合計にMediumが残る
+  const open = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0))]);
+  assert.equal(open.completed, false);
+  assert.match(open.reasons.join(), /Medium1が残る/);
+  // 変更の違うpart（changedPathsSha256が違う）はまとめない：Mediumの後の別の初回は、今までどおり再確認の欠落
+  const other = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0), {changedPathsSha256: 'd'.repeat(64)}), recheck]);
+  assert.match(other.reasons.join(), /別の初回のレビューでやり直した/);
+});
+
 test('renderProcedureTrials: kindの無いレビューを初回と見せず不明と書く（#2179）', () => {
   const procedure = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0)), review(HEAD_B, v(0, 0, 0), {kind: null, kindSource: null}), review(HEAD_B, v(0, 0, 0), {kind: 'remediation', kindSource: 'inferred'})], finalHead: HEAD_B, commitsAfter: () => 0});
   assert.match(renderProcedureTrials([{task: 'T1', run: 1, pass: true, procedure}]), /\| T1#1 \| 合格 \| none \| 3（初,不明,再\?） \|/);
