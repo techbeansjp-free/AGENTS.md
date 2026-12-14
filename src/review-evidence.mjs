@@ -226,6 +226,32 @@ export function coverage(group){
 }
 
 /**
+ * #2179 (CodeRabbit 2nd on #2313): the reviews that follow a first review split in parts, as merge-check takes them
+ * (verifyEvidenceChain): each one names, by statusSha256, every review of the step before and only those, at their HEAD,
+ * and is what reviewTransitions allows after that step. `firsts` are the usable parts; `laters` the usable reviews
+ * host-session wrote beside them (`part-<n>-recheck<k>`). Returns {chain (the links in order), ambiguous (the reviews
+ * that follow the same step when more than one does: the chain stops before them and none of them is taken), last (the
+ * reviews in force: the last link, or the parts)}. Shared by review-run (splitRun) and the Stop hook, so both read the
+ * same verdict from the same files.
+ */
+export function splitChain(firsts,laters){
+ let step=firsts,kind='initial',round=0;const chain=[];
+ while(step.length&&chain.length<=MAX_RECHECKS+1){
+  const want=new Set(step.map(item=>item.statusSha256)),head=step[0].status.targetHead;
+  const next=reviewTransitions({kind,round,open:openOf(step.map(item=>item.status.review.verdict))});
+  const follows=laters.filter(item=>{
+   const r=item.status.review,previous=r.previous??[];
+   const allowed=r.kind===MERGE_RESOLUTION_KIND?!next.mergeResolution.refused&&r.round===next.mergeResolution.round:r.kind==='remediation'&&!next.recheck.refused&&r.round===next.recheck.round;
+   return allowed&&!chain.includes(item)&&previous.length===want.size&&new Set(previous.map(link=>link?.statusSha256)).size===previous.length&&previous.every(link=>want.has(link?.statusSha256)&&link.targetHead===head);
+  });
+  if(follows.length>1)return {chain,ambiguous:follows,last:chain.length?[chain.at(-1)]:firsts};
+  if(!follows.length)break;
+  chain.push(follows[0]);step=[follows[0]];kind=follows[0].status.review.kind;round=follows[0].status.review.round;
+ }
+ return {chain,ambiguous:null,last:chain.length?[chain.at(-1)]:firsts};
+}
+
+/**
  * #2179: what makes one loaded review (loadReviewStatus) unusable as evidence, or null: the checks of each entry that
  * verifyEvidenceChain runs first, shared so that review-run and the Stop hook judge a record by the same rules
  * (hashes and the verdict line recomputed from the files) and never by status.json alone.

@@ -105,6 +105,11 @@ test('repository roots: .git upwards from cwd, and the main repository of a link
  fs.writeFileSync(path.join(dir,'main/.worktrees/w/.git'),`gitdir: ${dir}/main/.git/worktrees/w\n`);
  assert.deepEqual(repositoryRoots(`${dir}/main/.worktrees/w/src`),[`${dir}/main/.worktrees/w`,`${dir}/main`]);
  assert.deepEqual(repositoryRoots(`${dir}/main`),[`${dir}/main`]);
+ // (CodeRabbit 2nd on #2313, the same cause as the Stop hook) Git writes a relative gitdir with worktree.useRelativePaths:
+ // it is relative to the .git file's directory, and the main repository is found from it too.
+ fs.mkdirSync(path.join(dir,'main/.git/worktrees/r'),{recursive:true});fs.mkdirSync(path.join(dir,'main/.worktrees/r'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'main/.worktrees/r/.git'),'gitdir: ../../.git/worktrees/r\n');
+ assert.deepEqual(repositoryRoots(`${dir}/main/.worktrees/r`),[`${dir}/main/.worktrees/r`,`${dir}/main`]);
  const o={home:HOME,projectDir:null,tempDirs:[],env:{}};
  const at=(command,cwd)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},o);
  assert.equal(at(`rm -rf ${dir}/main/.worktrees/other`,`${dir}/main/.worktrees/w`),null,'another worktree of the same repository');

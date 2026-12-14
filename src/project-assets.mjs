@@ -8,7 +8,7 @@ import {TextDecoder} from 'node:util';
 import {hash,safeName} from './controller.mjs';
 import {projectLocation} from './project-location.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
-import {READ_TRIGGER_MARK,launchesHookIn} from './action-rules.mjs';
+import {READ_TRIGGER_MARK,launchesHookIn,OFF_VALUES,shellQuote,promptHookCommand} from './action-rules.mjs';
 const prefix='.agent-skill-chain/',record=prefix+'distribution.json';
 const hostNames=['.agents','.claude'];
 const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL\.md$/;
@@ -431,9 +431,7 @@ export const legacyResumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'c
 // ASC_SECRET_GUARD=0 (off, false, no) turns it off for one person; stdin is read first so the Host never writes into a
 // closed pipe. Only a detection prints ({"decision":"block"}); it ends with `:`, so a missing Node or launcher never
 // fails the prompt.
-const OFF_VALUES='0|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]';
 export const SECRET_CANDIDATES=['private key','(akia|asia)[0-9a-z]{16}','gh[pousr]_','github_pat_','xox[abposr]-','sk-[a-z0-9_-]{32}','authorization',':\\\\?/\\\\?/[^/@]+:[^/@]+@',`(passw(or)?d|pwd|secret|api[_-]?key|token)([ "'tnrfvbu0-9a-f]|\\\\|[^ -~])*[=:]`].join('|');
-const shellQuote=s=>`'${s.replace(/'/g,"'\\''")}'`;
 export const SECRET_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_SECRET_GUARD-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(SECRET_CANDIDATES)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" secret-guard --hook 2>/dev/null; :`;
 export const secretHookEntry=()=>({hooks:[{type:'command',command:SECRET_HOOK_COMMAND,timeout:10}]});
 // Notification when Claude Code stops and waits (#2115): the same treatment (--no-notify-hook declines it), as a
@@ -456,10 +454,11 @@ export const notifyHookEntry=()=>({matcher:'permission_prompt|idle_prompt|elicit
 // of it (reviewStopDecision of src/delegation-stop.mjs). An answer without filing words starts Node only where a worktree
 // of the repository has worktree-create's origin record (one glob of <common Git directory>/worktrees/*/asc-review/
 // origin.json; CodeRabbit on 16956f325: where the project directory is itself a linked worktree, its .git is a file and
-// the common directory is read from its gitdir line, with no Git call). ASC_REVIEW_STOP=0 turns that
+// the common directory is read from its gitdir line, with no Git call; a relative line is under the project directory,
+// and `C:/…` (Git for Windows) is absolute: CodeRabbit 2nd on #2313). ASC_REVIEW_STOP=0 turns that
 // part off for one person; ASC_DELEGATION_STOP=0 still turns off the filing part only. The command registered before
 // this is kept as LEGACY_…: an adopted entry that still equals it is offered the update (upgradePlan).
-export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then read -r g < "$g" || :; g=\${g#gitdir: }; case "$g" in /*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
+export const DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; f=0; case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) ;; *) case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) f=1;; esac;; esac; if [ "$f" = 0 ]; then case "\${ASC_REVIEW_STOP-}" in ${OFF_VALUES}) exit 0;; esac; o=0; g="$CLAUDE_PROJECT_DIR/.git"; if [ -f "$g" ]; then read -r g < "$g" || :; g=\${g#gitdir: }; case "$g" in /*|[A-Za-z]:/*) ;; *) g="$CLAUDE_PROJECT_DIR/$g";; esac; g=\${g%/worktrees/*}; fi; for p in "$g"/worktrees/*/asc-review/origin.json; do [ -f "$p" ] && o=1 && break; done; [ "$o" = 1 ] || exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 export const LEGACY_DELEGATION_STOP_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_DELEGATION_STOP-}" in ${OFF_VALUES}) exit 0;; esac; case "$i" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0;; esac; case "$i" in *'起票'*|*'\\u8'[dD]'77\\u7968'*|*[Ii][Ss][Ss][Uu][Ee]'化'*|*[Ii][Ss][Ss][Uu][Ee]'を'*|*[Ii][Ss][Ss][Uu][Ee]' 化'*|*[Ii][Ss][Ss][Uu][Ee]' を'*|*[Ii][Ss][Ss][Uu][Ee]'\\u5316'*|*[Ii][Ss][Ss][Uu][Ee]'\\u3092'*|*[Ii][Ss][Ss][Uu][Ee]' \\u5316'*|*[Ii][Ss][Ss][Uu][Ee]' \\u3092'*|*[Aa]' '[Ii][Ss][Ss][Uu][Ee]*|*[Aa][Nn]' '[Ii][Ss][Ss][Uu][Ee]*|*[Nn][Ee][Ww]' '[Ii][Ss][Ss][Uu][Ee]*) ;; *) exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" delegation-stop --hook 2>/dev/null; :`;
 // The rules that left the entry (#2179): the same treatment (--no-prompt-context-hook declines it), as a UserPromptSubmit
 // entry that only adds context (never blocks; src/prompt-context.mjs). It runs on every prompt, so the shell first asks
@@ -471,7 +470,7 @@ const PROMPT_ASCII=['merge','release','deploy','grant','approv','sub-?agent','de
 const PROMPT_JAPANESE=['マージ','リリース','デプロイ','本番反映','承認','許可','サブエージェント','委譲','スナップショット','コントローラ'];
 const jsonEscaped=w=>[...w].map(c=>'\\\\u'+c.codePointAt(0).toString(16).padStart(4,'0')).join('');
 export const PROMPT_CANDIDATES=[...PROMPT_ASCII,...PROMPT_JAPANESE,...PROMPT_JAPANESE.map(jsonEscaped)].join('|');
-export const PROMPT_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "\${ASC_PROMPT_CONTEXT-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(PROMPT_CANDIDATES)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" prompt-context --hook 2>/dev/null; :`;
+export const PROMPT_HOOK_COMMAND=promptHookCommand(PROMPT_CANDIDATES);
 export const promptHookEntry=()=>({hooks:[{type:'command',command:PROMPT_HOOK_COMMAND,timeout:10}]});
 export const delegationStopHookEntry=()=>({hooks:[{type:'command',command:DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});
 export const legacyDelegationStopHookEntry=()=>({hooks:[{type:'command',command:LEGACY_DELEGATION_STOP_HOOK_COMMAND,timeout:30}]});

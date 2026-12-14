@@ -419,12 +419,14 @@ export function modelGuidance(input,options={}){
 // (CodeRabbit on 16956f325) The cut is read from the simple command that runs the call (lex and commands of
 // src/bash-writes.mjs, as anyCommand reads it): a line continuation does not end it, and the word in another command
 // (`echo worktree-create; …`) is not the call. A call's output is cut when its command, or a group ( … ) or { …; }
-// around it, pipes its stdout on (| or |&) or redirects an output to a file; `2>&1` and `>&2` only join the two
+// around it (or a compound command: if … fi, a loop … done, case … esac), pipes its stdout on (| or |&) or redirects an
+// output to a file; `2>&1` and `>&2` only join the two
 // streams, which the model still gets. A call inside a command substitution is captured (cut); one inside sh -c or eval
 // is cut as the command that runs it is.
 const ENTRY_DELIVERED='entry-rules';
 const OUTPUT_REDIRECT=new Set(['>','>>','>|','&>','&>>','>&']);
 const joins=r=>r.op==='>&'&&r.target&&!r.target.expand&&/^[12]$/.test(r.target.v);
+const OPENS={if:'if',for:'loop',while:'loop',until:'loop',select:'loop',case:'case'},CLOSES={fi:'if',done:'loop',esac:'case'};
 const cutBy=(end,redirs)=>end==='|'||end==='|&'||redirs.some(r=>OUTPUT_REDIRECT.has(r.op)&&!joins(r));
 /** The worktree-create calls of a Bash command: [{cut}] (also inside sh -c, eval and substitutions, below depth 3). */
 function createCalls(command,depth=0,captured=false){
@@ -444,7 +446,11 @@ function createCalls(command,depth=0,captured=false){
   let words=cmd.words.map(w=>resolved(w,command,known));
   if(words[0]==='}'&&groups.at(-1)?.kind==='{'){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
   if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);}
-  if(words[0]==='do'||words[0]==='then')words=words.slice(1);
+  // (CodeRabbit 2nd on #2313) A compound command (if … fi, for/while/until/select … done, case … esac) is a group too:
+  // the pipe or redirect after its closing word cuts the calls inside it. The header of for, select and case is no command.
+  if(CLOSES[words[0]]&&groups.at(-1)?.kind===CLOSES[words[0]]){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  if(OPENS[words[0]]){groups.push({kind:OPENS[words[0]],calls:[]});if(['for','select','case'].includes(words[0])){assign(known,cmd);continue;}words=words.slice(1);}
+  while(['do','then','else','elif','!'].includes(words[0]))words=words.slice(1);
   const rds=commandReadings(words),own=cutBy(cmd.end,cmd.redirs),add=c=>{found.push(c);groups.at(-1)?.calls.push(c);};
   if(rds.some(({cw})=>ascCall('worktree-create')(cw)))add({cut:captured||own});
   if(depth<INNER_DEPTH){

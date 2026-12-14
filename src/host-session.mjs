@@ -26,9 +26,9 @@ import {previousReviews,recheckSection,mergeResolutionSection,MERGE_RESOLUTION_K
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--json]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--json] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)...] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)...) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
@@ -42,7 +42,7 @@ export function sessionOptions(args){
   return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4],json};
  }
  const options={ephemeral:false,json:false,timeout:900000,diffPaths:[],previousReviews:[]},seen=new Set();
- const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
+ const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase','--expect-head':'expectHead'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   // #2179: a repeated flag and a repeatable option without its value name the problem, not only "Invalid option".
@@ -75,6 +75,7 @@ export function sessionOptions(args){
  if(options.outputDir!==undefined&&!options.outputDir.trim())throw Error('Missing host-session outputDir: omit --output-dir to let ASC create a new directory');
  if(options.diffBase!==undefined&&(!options.diffBase.trim()||options.diffBase.startsWith('-')))throw Error('Invalid diff-base');
  if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
+ if(options.expectHead!==undefined&&!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.expectHead))throw Error('Invalid expect-head: give the full commit SHA of the HEAD to review');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
  // The re-check diff starts at the previous review's HEAD and is chosen by ASC, so it takes no diff option.
@@ -568,7 +569,7 @@ const HOST_SANDBOX_ACTION='このhost-sessionは親のCodexのsandboxの中（wo
  '親のCodexが承認を求められる場合（対話のCodexでapproval_policyがon-request等）は、同じhost-sessionのコマンドをそのコマンドだけsandboxの外で実行するよう、exec_commandのsandbox_permissions: "require_escalated"と、何をなぜ外で実行するかを書いたjustificationで利用者に承認を求め、承認されたら実行する。承認は実行のたびに求め、以後の承認を省くprefix_ruleを提案しない。'+
  '承認を求められない場合（codex execはapproval policyがNeverになり拒否される）や利用者が承認しない場合は、利用者が自分のterminal（sandboxの外）で同じhost-sessionのコマンドを実行する。それもできなければ独立レビューは未完了のまま止め、mergeしない。Claude Codeの経路2（claude-subagent）はCodexの親からは使えない。';
 const failureCauses=[
- {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
+ {cause:'host-not-found',pattern:/^spawn .+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync .+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
  // Only host-session's own error carries this text; a review text in an error result could start a line with it.
  {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、Claude Codeでは'+ROUTE2+'を使い、それ以外は独立レビューの経路の選び方に従う。'},
@@ -1127,6 +1128,9 @@ export async function runHostSession(options){
  const {host,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
  let model;
  const location=sessionLocation(options.cwd),{targetDirectory,targetHead,readHead,gitCommonDir}=location;
+ // #2179 (CodeRabbit 2nd on #2313): a caller that verified one HEAD (review-run: risk-check and the test) names it, and
+ // a commit since then is not reviewed as if it had been verified. Before any output.
+ if(options.expectHead!==undefined&&targetHead!==options.expectHead)throw Error(`The target HEAD ${targetHead??'(not a Git target)'} is not the HEAD ${options.expectHead} given with --expect-head (a commit since it was verified). Nothing was launched; verify the new HEAD and run again`);
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
  // its permission profile and keeps the primary checkout as the thread cwd for listing. A subagent runs in the
  // parent's session, whose directory is normally the primary checkout.

@@ -14,7 +14,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENTRY_SCENES,ENTRY_READS,READ_TRIGGER_MARK} from '../src/action-rules.mjs';
-import {editHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
+import {editHookEntry,promptHookEntry,readTriggerText,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {entryGuidance} from '../src/merge-guard.mjs';
 import {onceGiven,preToolUse} from '../src/edit-context.mjs';
 
@@ -204,12 +204,27 @@ test('a command that only mentions the hook, or whose launch cannot be told, is 
   ['the output piped away','node .agent-skill-chain/bin/asc.mjs edit-context --hook | cat >/dev/null',PROMPT,false],
   ['a launcher on PATH (presence and version not seen)','asc-v05 edit-context --hook',PROMPT,false],
   ['npx (presence and version not seen)',EDIT,'npx agent-skill-chain prompt-context --hook',false],
+  // (CodeRabbit 2nd on 79e33eda1) An exit that may run before the launch, whatever joins it (&&, ||, a branch of if),
+  // leaves the launch unknown: a hand form with one does not count. ASC's own prompt hook (its guards exit on purpose)
+  // still counts, with any candidate list.
+  ['an exit after && before the launch','true && exit 0; node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['an exit after || before the prompt launch',EDIT,'false || exit 0; node .agent-skill-chain/bin/asc.mjs prompt-context --hook',false],
+  ['an exit in a branch of if','if true; then exit 0; fi; node .agent-skill-chain/bin/asc.mjs edit-context --hook',PROMPT,false],
+  ['an exec before the prompt launch',EDIT,'true && exec true; node .agent-skill-chain/bin/asc.mjs prompt-context --hook',false],
+  ['ASC\'s prompt hook with another candidate list',EDIT,PROMPT.replace(`'${PROMPT_CANDIDATES}'`,"'merge|deploy'"),true],
+  // (CodeRabbit 2nd on 79e33eda1) A relative launcher is resolved where the hook runs it: after a cd, from there; after a
+  // cd whose place cannot be told, not at all.
+  ['a cd elsewhere before a relative launcher','cd /; node bin/asc-v05.mjs edit-context --hook',PROMPT,false,false],
+  ['a cd to an unknown place before a relative launcher','cd "$HOME"; node bin/asc-v05.mjs edit-context --hook',PROMPT,false,false],
+  ['a cd that may not run before a relative launcher','true && cd /; node bin/asc-v05.mjs edit-context --hook',PROMPT,false,false],
+  ['a cd into the project before a relative launcher','cd "$CLAUDE_PROJECT_DIR"; node bin/asc-v05.mjs edit-context --hook',PROMPT,true,true],
+  ['a cd into a directory of the project','cd bin; node asc-v05.mjs edit-context --hook',PROMPT,true,true],
  ];
- for(const [label,edit,prompt,want] of rows){
+ for(const [label,edit,prompt,want,start] of rows){
   const f=project(t,{settings:settingsWith(edit,prompt)});handLaunchers(f.dir,['bin/asc-v05.mjs']);
   assert.equal(hooksRegistered([f.dir],f.options),want,label);
   assert.equal(entryOutput([f.dir],f.options),want?entryRules(root):entrySkillNote(root),label);
-  assert.equal(editHookRegistered([f.dir],{env:{},home:f.options.home,managedDir:f.options.managedDir}),edit===EDIT||edit.startsWith('node bin/')||edit.startsWith('cd '),`start: ${label}`);
+  assert.equal(editHookRegistered([f.dir],{env:{},home:f.options.home,managedDir:f.options.managedDir}),start??(edit===EDIT||edit.startsWith('node bin/')||edit.startsWith('cd ')),`start: ${label}`);
  }
  // start reads the same launch: a hand registration whose launcher file is missing does not count there either.
  const g=project(t,{settings:settingsWith('node bin/asc-v05.mjs edit-context --hook',PROMPT)});
@@ -281,6 +296,13 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
   .forEach((command,i)=>assert.match(read(command,i),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
  [`echo worktree-create | cat; ${asc}`,`echo worktree-create 2>&1 | tail -1\n${asc}`,`${asc} >&2`,`${asc} 2>&1 >&2`,`${asc} < in.txt`,`( ${asc} ); ls | tail -1`,`{ ${asc}; }; ls | tail -1`]
   .forEach((command,i)=>assert.equal(read(command,`w${i}`),'',command));
+ // (CodeRabbit 2nd on 79e33eda1) The compound commands carry the cut of what follows them to the calls inside, as a group
+ // does: if … fi, for/while/until … done, case … esac. Without a cut after them, nothing.
+ [`if true; then ${asc}; fi 2>&1 | tail -1`,`for i in 1; do ${asc}; done 2>&1 | tail -1`,`while true; do ${asc}; break; done > out.txt`,`until false; do ${asc}; break; done | head -3`,
+  `if false; then :; else ${asc}; fi | tail -1`,`if ${asc}; then :; fi 2>/dev/null`,`case x in x) ${asc};; esac | tail -1`,`{ if true; then ${asc}; fi; } | tail -1`]
+  .forEach((command,i)=>assert.match(read(command,`c${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
+ [`if true; then ${asc}; fi`,`for i in 1; do ${asc}; done 2>&1`,`if true; then ${asc}; fi; ls | tail -1`,`case x in x) ${asc};; esac`]
+  .forEach((command,i)=>assert.equal(read(command,`cw${i}`),'',command));
  assert.equal(entryGuidance({...input(cut[0],'v1'),cwd:v1.dir},{env:{},packageRoot:root,once:onceGiven(input(cut[0],'v1'),stateDir)}),'');
  // The hook's whole output for the call carries it (src/edit-context.mjs OPERATION_GUIDANCE).
  const out=preToolUse(input(cut[0],'hook'),{stateDir,packageRoot:root});

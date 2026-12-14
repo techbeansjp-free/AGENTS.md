@@ -94,6 +94,8 @@ Codexの`exec`には命名用フラグを仮定しない。App Serverの命名AP
 
 `--timeout-ms`は本体の待機上限（既定15分）。Codexの個別RPCとClaudeの改名は最大60秒。強制停止・プロセス障害で`running`が残ることがあり、未完了として元出力とHostの状態を確認する。親の終了から子孫プロセスの終了を推定せず、[復旧手順](../../execution-recovery/SKILL.md)に従う。
 
+`--expect-head <SHA>`は、検証したHEADを渡す任意の引数。起動準備で読んだ対象のHEADと違えば、何も出力せずに起動前に止まる（検証の後のcommitを、検証済みとしてレビューしない）。`review-run`は自分が検証したHEADを渡し、差分が上限を超えたときの分割の命令にも付ける。
+
 対応手段の参照: [Claude Code CLI](https://code.claude.com/docs/en/cli-reference)、[Codex App Server](https://learn.chatgpt.com/docs/app-server)、[Codex CLI](https://learn.chatgpt.com/docs/cli/reference)。
 
 一覧の確認は、`status.json`の`cwd`（実際の起動先）と同じprojectを開き、この実行のIDと表示名で行う。Codexは主要checkoutで、公式`thread/list`のcwdフィルタでも確認できる。Claude Codeは対象worktreeのprojectに保存されるため、主要checkoutのproject単位の一覧には出ない。主要checkoutからは実行IDか表示名を指定して`--resume`する。UI固有のフィルタや別rootを開いている場合まで「必ず今の一覧に出る」とは保証しない。

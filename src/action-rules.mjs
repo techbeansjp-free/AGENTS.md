@@ -135,13 +135,30 @@ const covers=(matcher,tool)=>{
 // forms ASC writes and the plain hand forms, and to refuse the rest. project-assets keeps its own wider test for whether
 // a registration is already there (so it does not add a second one); editHookRegistered uses this one.
 const LAUNCH=String.raw`node\s+("[^"]*?(?:^|[/\\])(?:asc|asc-v05)\.mjs"|'[^']*?(?:^|[/\\])(?:asc|asc-v05)\.mjs'|(?:\S*[/\\])?(?:asc|asc-v05)\.mjs)`;
-const EXITS=/^(?:exit|return|exec)(?:\s|$)/;
-/** The launcher words (as written) of the parts of a hook command that start ASC's `<name> --hook` (above). */
+// An exit, return or exec, also as the first command of a branch (then, else, do, a group).
+const EXITS=/^(?:(?:then|else|elif|do|\{|!)\s+)*(?:exit|return|exec)(?:\s|$)/;
+const CD=/^(?:cd|pushd|popd)(?:\s+(.*))?$/;
+// The values that switch an ASC hook off (an environment variable the hook reads), and a single-quoted shell word.
+export const OFF_VALUES='0|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]';
+export const shellQuote=s=>`'${s.replace(/'/g,"'\\''")}'`;
+/** ASC's prompt hook for a candidate list (project-assets registers it with its own list). Made here so that the
+ * registration test knows ASC's own form: its guards exit on purpose before the launch (CodeRabbit 2nd on 79e33eda1). */
+export const promptHookCommand=candidates=>`i=$(cat 2>/dev/null); case "\${ASC_PROMPT_CONTEXT-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(candidates)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" prompt-context --hook 2>/dev/null; :`;
+const OWN_FORMS=[(()=>{const marker='\u0000',[before,after]=promptHookCommand(marker).split(shellQuote(marker));const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp(`^${esc(before)}'(?:[^']|'\\\\'')*'${esc(after)}$`);})()];
+/**
+ * The launches of a hook command that start ASC's `<name> --hook` (above): [{word (the launcher as written), cwd}],
+ * where cwd is null (the directory the hook starts in), the word of the one `cd` before it, or false (a `cd` whose place
+ * cannot be told: a cd that may not run, in a group, pushd/popd, or with no or several words).
+ * (CodeRabbit 2nd on 79e33eda1) No reachability is judged: an exit, return or exec before the launch, joined in any way
+ * (`true && exit 0` exits as `[ $? -eq 1 ] && exit 0` may), leaves the launch unknown and ends the scan. ASC's own
+ * prompt hook, whose guards exit on purpose, is known by its form (any candidate list).
+ */
 export function hookLaunchers(command,name){
  if(typeof command!=='string'||!/^[a-z-]+$/.test(name))return [];
  const launch=new RegExp(`^${LAUNCH}\\s+${name}\\s+--hook(?:\\s+2>/dev/null)?$`);
- const parts=[];let cur='',quote='',after='start';
- const cut=sep=>{parts.push({text:cur.trim(),after});cur='';after=sep;};
+ const own=OWN_FORMS.some(re=>re.test(command));
+ const parts=[];let cur='',quote='',after='start',depth=0;
+ const cut=sep=>{parts.push({text:cur.trim(),after,depth});cur='';after=sep;};
  for(let i=0;i<command.length;i++){
   const c=command[i];
   if(quote){cur+=c;if(c==='\\'&&quote==='"'&&i+1<command.length)cur+=command[++i];else if(c===quote)quote='';continue;}
@@ -151,16 +168,21 @@ export function hookLaunchers(command,name){
   if(c==='#'&&(i===0||/[\s;&|()]/.test(command[i-1]))){while(i+1<command.length&&command[i+1]!=='\n')i++;continue;}
   const two=command.slice(i,i+2);
   if(two==='&&'||two==='||'){cut(two);i++;continue;}
-  if(c===';'||c==='|'||c==='&'||c==='\n'||c==='('||c===')'){cut(c);continue;}
+  if(c==='('){cut(c);depth++;continue;}
+  if(c===')'){cut(c);depth=Math.max(0,depth-1);continue;}
+  if(c===';'||c==='|'||c==='&'||c==='\n'){cut(c);continue;}
   cur+=c;
  }
  if(quote)return [];
  cut('end');
- const found=[];
+ const found=[];let cwd=null;
  for(const [k,p] of parts.entries()){
-  if(['start',';','\n'].includes(p.after)&&EXITS.test(p.text))break;
+  const plain=['start',';','\n'].includes(p.after)&&p.depth===0;
+  if(EXITS.test(p.text)&&(plain||!own))break;
+  const d=CD.exec(p.text);
+  if(d){cwd=plain&&/^cd$/.test(p.text.split(/\s/)[0])&&d[1]&&!d[1].startsWith('-')&&!/\s/.test(d[1].replace(/"[^"]*"|'[^']*'/g,'x'))?d[1]:false;continue;}
   const m=['start',';','|','\n'].includes(p.after)&&parts[k+1]?.after!=='|'?launch.exec(p.text):null;
-  if(m)found.push(m[1]);
+  if(m)found.push({word:m[1],cwd});
  }
  return found;
 }
@@ -168,19 +190,27 @@ export const launchesHook=(command,name)=>hookLaunchers(command,name).length>0;
 // (CodeRabbit on 16956f325) The file a launcher word names, for the project directory the hook runs in: a quoted or plain
 // path, relative to the directory or under $CLAUDE_PROJECT_DIR. Any other variable, ~ or a substitution cannot be
 // resolved here (null).
+const PROJECT_DIR=/^\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})(?=[/\\]|$)/;
 function launcherFile(word,dir){
  let p=word;
  if(p.startsWith("'"))p=p.slice(1,-1);
  else{
   if(p.startsWith('"'))p=p.slice(1,-1);
-  p=p.replace(/^\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})(?=[/\\])/,()=>dir);
+  p=p.replace(PROJECT_DIR,()=>dir);
   if(/[$`~]/.test(p)||(path.sep==='/'&&p.includes('\\')))return null;
  }
  return path.resolve(dir,p);
 }
-/** Whether a hook command starts ASC's `<name> --hook` with a launcher file that exists for the project directory. */
+/** Whether a hook command starts ASC's `<name> --hook` with a launcher file that exists for the project directory, as
+ * the hook runs it (CodeRabbit 2nd on 79e33eda1: `cd /tmp; node bin/asc-v05.mjs` opens /tmp/bin/asc-v05.mjs): a relative
+ * launcher from the place of the `cd` before it; after a `cd` whose place cannot be told, only a launcher that names
+ * its own place (absolute, or under $CLAUDE_PROJECT_DIR). */
 export function launchesHookIn(command,name,dir){
- return hookLaunchers(command,name).some(w=>{const f=launcherFile(w,dir);return f!==null&&!!fs.statSync(f,{throwIfNoEntry:false})?.isFile();});
+ return hookLaunchers(command,name).some(({word,cwd})=>{
+  const at=cwd===null?dir:cwd===false?null:launcherFile(cwd,dir);
+  const f=at!==null?launcherFile(word,at):[launcherFile(word,dir),launcherFile(word,path.join(dir,'..'))].reduce((a,b)=>(a===b?a:null));
+  return f!==null&&!!fs.statSync(f,{throwIfNoEntry:false})?.isFile();
+ });
 }
 const runsOf=(settings,hook,dir)=>{
  const list=settings?.hooks?.[hook.event];

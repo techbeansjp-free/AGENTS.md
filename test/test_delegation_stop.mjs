@@ -181,6 +181,7 @@ test('the registered command: the trial answer is blocked (also JSON-escaped), o
 
 // --- #2179 (astra H2): a session that ends with a commit of a worktree it made and no review of it is stopped once ---
 import {reviewStopDecision,REVIEW_STOP_FILES} from '../src/delegation-stop.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {REVIEW_EVIDENCE_SCHEMA,sha256} from '../src/review-evidence.mjs';
 import {recordOrigin,reviewStateDir,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {LEGACY_DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
@@ -207,7 +208,7 @@ test('review stop: a commit of this session\'s worktree without a review blocks 
  const d=reviewStopDecision(f.stopInput(),f.options);
  assert.equal(d.decision,'block');
  // (astra A-M7) the command stands as it runs: the HEAD is said after it, not glued to an argument.
- assert(d.reason.includes(`: node /pkg/bin/asc-v05.mjs review-run ${f.wt} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+ assert(d.reason.includes(`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
  assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた。完了ではない。/);
  assert.match(d.reason,/利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず/);
  // From the main checkout too (the session's cwd need not be the worktree).
@@ -234,13 +235,24 @@ test('review stop: with many linked worktrees (others\' and other sessions\'), t
  assert.equal(d?.decision,'block');assert(d.reason.includes(`（このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
 });
 
+test('review stop: a worktree whose admin gitdir is relative (worktree.useRelativePaths) is still found (CodeRabbit 2nd)',t=>{
+ const f=reviewFixture(t);const head=f.commit();
+ // Git writes the admin directory's gitdir relative to that directory with worktree.useRelativePaths=true.
+ const admin=path.join(f.repo,'.git','worktrees','w1');
+ fs.writeFileSync(path.join(admin,'gitdir'),`${path.relative(admin,path.join(f.wt,'.git'))}\n`);
+ const d=reviewStopDecision(f.stopInput(),f.options);
+ assert.equal(d?.decision,'block');assert(d.reason.includes(`review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
+});
+
 /** A host-session output directory with evidence merge-check would take: status.json and the result.txt it hashes. */
-function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result}={}){
+function evidence(dir,head,{verdict={high:0,medium:0,low:0},kind='initial',round=0,diff,status='completed',result,previous}={}){
  fs.mkdirSync(dir,{recursive:true});
  const text=result??`## ASC findings\nNone.\nASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}\n`;
  fs.writeFileSync(path.join(dir,'result.txt'),text);
- fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status,targetHead:head,...(diff?{diff}:{}),review:{schema:REVIEW_EVIDENCE_SCHEMA,kind,round,verdict,resultSha256:sha256(text),worktree:{tracked:0}}}));
+ fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({schema:'asc-host-session/v1',status,targetHead:head,...(diff?{diff}:{}),review:{schema:REVIEW_EVIDENCE_SCHEMA,kind,round,verdict,resultSha256:sha256(text),worktree:{tracked:0},...(previous?{previous}:{})}}));
 }
+/** The link a re-check keeps to a review before it (host-session's reviewRecord). */
+const linkTo=dir=>{const bytes=fs.readFileSync(path.join(dir,'status.json'));return {outputDir:dir,statusSha256:sha256(bytes),targetHead:JSON.parse(bytes).targetHead};};
 test('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not',t=>{
  const f=reviewFixture(t),old=f.commit(),start=f.g(f.wt,'merge-base','main','HEAD');
  fs.mkdirSync(f.state,{recursive:true});
@@ -276,6 +288,21 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
   oldPart(1,one);oldPart(2,two);
   assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',`a Medium in part ${one.medium?1:2} of the newest review`);
  }
+ // (CodeRabbit 2nd, independent re-check L1) The re-check of the parts (beside them, part-1-recheck1) resolved that Medium:
+ // it is the verdict in force, and the light verdict of the next fix stands.
+ const r1=path.join(f.state,'005','part-1-recheck1');
+ evidence(r1,old,{kind:'remediation',round:1,previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the re-check resolved the Medium of the parts');
+ // A re-check that left a Medium open is open, and one that does not name the parts (another review's) is not theirs.
+ evidence(r1,old,{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0},previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check left a Medium');
+ evidence(r1,old,{kind:'remediation',round:1,previous:[linkTo(path.join(f.state,'005','part-1'))]});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a re-check that names one part only does not close the parts');
+ // Two re-checks of the same round (not one chain): open if either is.
+ evidence(r1,old,{kind:'remediation',round:1,previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ evidence(path.join(f.state,'005','part-2-recheck1'),old,{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0},previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','two re-checks of one round, one with a Medium');
+ fs.rmSync(r1,{recursive:true});fs.rmSync(path.join(f.state,'005','part-2-recheck1'),{recursive:true});
  oldPart(1,{high:0,medium:0,low:1});oldPart(2,{high:0,medium:0,low:0});
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'no part of the newest review left a High or Medium');
  fs.rmSync(path.join(f.state,'005'),{recursive:true});
@@ -356,4 +383,11 @@ test('review stop: the registered command starts Node only where an origin recor
  // A relative gitdir line (git worktree add --relative-paths) is read from the worktree.
  fs.writeFileSync(path.join(f.wt,'.git'),`gitdir: ${path.relative(f.wt,path.join(f.repo,'.git','worktrees','w1'))}\n`);
  assert.equal(shell(f.wt,f.stopInput()),true,'a relative gitdir line');
+ // (CodeRabbit 2nd) Git for Windows writes a drive-letter path (gitdir: C:/…): absolute, not under the project. Here the
+ // shell runs in a directory where `C:/r` names the repository, so the line is read as that path or not at all.
+ const drive=path.join(f.root,'drive');fs.mkdirSync(path.join(drive,'C:'),{recursive:true});fs.symlinkSync(f.repo,path.join(drive,'C:','r'));
+ const win=path.join(f.root,'win');fs.mkdirSync(win);fs.writeFileSync(path.join(win,'.git'),'gitdir: C:/r/.git/worktrees/w1\n');
+ fs.rmSync(mark,{force:true});
+ const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{cwd:drive,input:JSON.stringify(f.stopInput()),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:win}});
+ assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(mark),true,'a drive-letter gitdir line');
 });

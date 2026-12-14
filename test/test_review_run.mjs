@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {shellArg} from '../src/guidance-section.mjs';
 import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
@@ -98,11 +99,11 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
  assert.match(next,/同じ種類の箇所をすべて直し、編集の後、commitとこの命令の再実行を1回のBashで行う（testはこの命令の中で走る/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: git -C ${f.repo} add -A && git -C ${f.repo} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}`,'the last line: what is open, not done, and the one command');
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
- assert.match(result.stdout,/^ASC host-session: completed .*status=\S+\/001\/review\/status\.json$/m,'the summary line with status= (bench reads it)');
- assert.match(result.stdout,/merge-checkには --review-status \S+001\/review\/status\.json/);
+ assert.match(result.stdout,/^ASC host-session: completed .*status=(?:"[^"]*?|\S+)\/001\/review\/status\.json"?$/m,'the summary line with status= (bench reads it)');
+ assert.match(result.stdout,/merge-checkには --review-status (?:'[^']*?|\S+)001\/review\/status\.json'?/);
  assert.equal(result.stderr,'','the submission rules wait for the end of the chain');
 });
 
@@ -126,7 +127,7 @@ test('HEAD unchanged: no launch, the last result again; a fix commit makes the n
  assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認1\/2）$/m);
  assert.deepEqual(stdoutFindings(recheck.stdout),['- 前回の指摘でresolved: 1件','- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")']);
  assert.match(recheck.stdout,/次: 残ったHigh・Mediumを記録で残さず.*最後の再確認になる/);
- assert.match(recheck.stdout,/--review-status \S+001\/review\/status\.json \S+002\/review\/status\.json/,'the chain in order for merge-check');
+ assert.match(recheck.stdout,/--review-status (?:'[^']*?|\S+)001\/review\/status\.json'? (?:'[^']*?|\S+)002\/review\/status\.json'?/,'the chain in order for merge-check');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix M1 again');
  const second=await f.run([]);assert.equal(f.launches().length,3);assert.equal(second.exitCode,0);
  assert.match(second.stdout,/次: 2回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する/);
@@ -451,7 +452,7 @@ test('the declared test runs once inside the call: not before, not twice with ri
  const failed=await g.run(['--request-file',g.requestFile]);
  assert.equal(failed.exitCode,2);assert.equal(g.launches().length,0,'no Reviewer while the test fails');
  assert.equal(g.testRuns(),1,'the test risk-check ran is not run again');
- assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed.*落ちたtest: ✖ add keeps strings \(1ms\)。直してcommitし、同じ命令を実行する。log: \S+testCommand\.log/);
+ assert.match(failed.stdout,/projectのtest（risk-checkの中で実行）が通らない: testCommand failed.*落ちたtest: ✖ add keeps strings \(1ms\)。直してcommitし、同じ命令を実行する。log: .+testCommand\.log/);
  // A first review that ran: the re-check runs the declared test once, in host-session's gate, not in review-run.
  const h=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(INITIAL);
  await h.run(['--request-file',h.requestFile]);h.commit('src/api/route.mjs','export const route=2;\n','fix');
@@ -528,11 +529,14 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // began unverified), and retry and file for a start that only points at an Issue. The approved form of --restart is gone.
  // #2179 (independent review M1): one more, next in the refusal of --restart behind a broken record; its route is the
  // test of that finding, which restores the record and runs the printed command.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,18,'the cmd(kind) sites');
+ // #2179 (CodeRabbit 2nd on #2313): one more retry, a start that only points at an Issue, given as the file: the body is
+ // appended to that file (pointedFile below; the test of review-run:875 checks the same line).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,19,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,5,'the retryLine sites');
- const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','noRequest','headMoved'];
+ const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','noRequest','headMoved'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
+ const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
  const RESOLVED='## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n',NO_VERDICT='Checked the change. The verdict line is missing.\n';
  const lineWith=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
  const printed=/: node \S+ review-run /;
@@ -558,9 +562,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
   {kind:'retry',site:'beforeLaunch',route:'host-session stops before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Error('stopped before the launch (test)');}});assert.equal(r.exitCode,1,r.stdout);return lineWith(r.stdout,printed);}},
   {kind:'bare',site:'issueUnreadFile',route:'an Issue that cannot be read beside a file nothing was checked against',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile,'--issue','42'],NO_GH);assert.equal(r.exitCode,2,r.stdout);return r.stdout.split('\n').at(-1);}},
   {kind:'retry',site:'issueUnreadAlone',route:'an Issue that cannot be read and is the only request (once gh reads it)',launch:'initial',deps:GH,async make(f){f.review(INITIAL);const r=await f.run(['--issue','42'],NO_GH);assert.equal(r.exitCode,2,r.stdout);return r.stdout.split('\n').at(-1);}},
-  {kind:'file',site:'issueUnreadAlone',route:'an Issue that cannot be read and is the only request (the file instead)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--issue','42'],NO_GH);const line=r.stdout.split('\n').at(-2);assert(line.endsWith(FILE)&&!commandWords(line).includes('--issue'),line);return line.replace(FILE,f.requestFile);}},
+  {kind:'file',site:'issueUnreadAlone',route:'an Issue that cannot be read and is the only request (the file instead)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--issue','42'],NO_GH);const line=r.stdout.split('\n').at(-2);assert(line.endsWith(FILE)&&!commandWords(line).includes('--issue'),line);return line.replace(FILE,shellArg(f.requestFile));}},
+  {kind:'retry',site:'pointedFile',route:'a start that only points at an Issue, given as the file, with gh unreadable (the body appended to it)',launch:'initial',deps:{...POINTED,...NO_GH},async make(f){f.review(INITIAL);fs.writeFileSync(f.requestFile,'#42を実装して\n');const r=await f.run(['--request-file',f.requestFile],{...POINTED,...NO_GH});assert.equal(r.exitCode,2,r.stdout);const line=r.stdout.split('\n').at(-1);assert(/追記/.test(line),line);fs.appendFileSync(f.requestFile,'\n## 受入条件\n- 空欄はエラーにする。\n');return line;}},
   {kind:'issue',site:'noRequest',route:'no request at all (the Issue)',launch:'initial',deps:GH,async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-2);assert(line.endsWith(' --issue <N>'),line);return line.replace('<N>','42');}},
-  {kind:'file',site:'noRequest',route:'no request at all (the file)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-1);assert(line.endsWith(FILE),line);return line.replace(FILE,f.requestFile);}},
+  {kind:'file',site:'noRequest',route:'no request at all (the file)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-1);assert(line.endsWith(FILE),line);return line.replace(FILE,shellArg(f.requestFile));}},
   {kind:'retry',site:'headMoved',route:'a HEAD that moved after the verification, before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runVerification:args=>{const v=runVerification(args);f.commit('lib/late.mjs','export const late=1;\n','late');return v;}});assert.equal(r.exitCode,2,r.stdout);assert.equal(f.launches().length,0);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
@@ -776,9 +781,9 @@ test('M3: a diff over the limit names the host-session command to split it, with
  assert.equal(stopped.exitCode,1);
  const next=stopped.stdout.split('\n').find(l=>l.startsWith('次: '));
  assert.match(next,/review-runは分割できないので、同じ命令を繰り返さず/);
- const m=/node \/pkg\/bin\/asc-v05\.mjs host-session claude (\S+) --name '.*' --prompt-file (\S+) --diff-base main --diff-path '<path>'\.\.\. --output-dir /.exec(next);
- assert(m,next);assert.equal(m[1],f.repo);
- assert.match(fs.readFileSync(m[2],'utf8'),/## 元要求の原文[\s\S]*原文/,'the request file the command names exists and holds the original');
+ const m=/node \/pkg\/bin\/asc-v05\.mjs host-session claude ('[^']*'|\S+) --name '.*' --prompt-file ('[^']*'|\S+) --diff-base main --expect-head [0-9a-f]{40} --diff-path '<path>'\.\.\. --output-dir /.exec(next);
+ const uq=v=>v.replace(/^'([\s\S]*)'$/,'$1').replaceAll("'\\''","'");assert(m,next);assert.equal(uq(m[1]),f.repo);
+ assert.match(fs.readFileSync(uq(m[2]),'utf8'),/## 元要求の原文[\s\S]*原文/,'the request file the command names exists and holds the original');
  assert(!stopped.stdout.includes('同じ引数（--restartを含む）でこの命令を実行する'),'not the same command again');
  // Any other stop before the launch still removes the empty run and repeats the command.
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
@@ -806,7 +811,7 @@ test('A-H2, B-M1, A-M9: a record that is there and cannot be trusted is neither 
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1);assert(!stopped.stdout.includes('path=light'),'not ended as light');
  const printed=/: (node \S+ review-run .*--restart)$/m.exec(stopped.stdout);assert(printed,stopped.stdout);
  // The printed command, as printed: a first review of the whole change, never light.
- const words=printed[1].split(' ').slice(3).map(w=>w.replace(/^'|'$/g,''));
+ const words=commandWords(`: ${printed[1]}`);
  f.review(CLEAN);
  const again=await runReviewRun([...words,'--request-file',f.requestFile],{...f.deps,riskCheck:light});
  assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（初回）$/m);
@@ -923,7 +928,7 @@ test('A-H5, C-H2: outside Claude Code the Reviewer is not started without the us
  const deps={...f.deps};delete deps.host;
  const other=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given],{...deps,env:{}});
  assert.equal(other.exitCode,2,other.stdout);assert.equal(f.launches().length,0);
- assert.match(other.stdout,/Claude Codeの中ではないので、Reviewer（Claude Code）を起動していない.*: node \/pkg\/bin\/asc-v05\.mjs risk-check \S+ --base main$/m);
+ assert.match(other.stdout,/Claude Codeの中ではないので、Reviewer（Claude Code）を起動していない.*: node \/pkg\/bin\/asc-v05\.mjs risk-check (?:'[^']*'|\S+) --base main$/m);
  const chosen=/--host claudeを付ける: node \S+ review-run (.*)$/m.exec(other.stdout)[1].split(' ').map(w=>w.replace(/^'|'$/g,''));
  assert.equal(chosen.filter(w=>w==='--host').length,1);
  // The printed choice runs as printed; inside Claude Code no flag is needed.
@@ -1046,7 +1051,7 @@ test('CodeRabbit 1: a first review split with --diff-path holds --restart while 
  const plain=await f.run([]);
  assert.equal(plain.exitCode,2,plain.stdout);assert.equal(f.launches().length,2,'not taken for "no review yet"');
  assert.match(plain.stdout,/--diff-pathで分けた2組.*High 0件・Medium 1件・Low 1件/);
- assert.match(plain.stdout,/--review-status \S+part-1\/status\.json \S+part-2\/status\.json/);
+ assert.match(plain.stdout,/--review-status (?:'[^']*?|\S+)part-1\/status\.json'? (?:'[^']*?|\S+)part-2\/status\.json'?/);
  // The re-check of the parts, as each part's result.txt names it (host-session, every part as --previous-review; its
  // output beside the parts, part-1-recheck1): it resolves the Medium, so nothing is owed any more.
  f.review(RESOLVED_ALL);
@@ -1055,10 +1060,32 @@ test('CodeRabbit 1: a first review split with --diff-path holds --restart while 
  assert.equal(after.state,'split',after.problem);assert.deepEqual(after.status.review.verdict,{high:0,medium:0,low:0});
  const done=await f.run([]);
  assert.equal(done.exitCode,0,done.stdout);assert.equal(f.launches().length,3,'nothing launched');
- assert.match(done.stdout,/--review-status \S+part-1\/status\.json \S+part-2\/status\.json \S+part-1-recheck1\/status\.json$/m,'the whole chain for merge-check');
+ assert.match(done.stdout,/--review-status (?:'[^']*?|\S+)part-1\/status\.json'? (?:'[^']*?|\S+)part-2\/status\.json'? (?:'[^']*?|\S+)part-1-recheck1\/status\.json'?$/m,'the whole chain for merge-check');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','more');f.review(CLEAN);
  const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
  assert.equal(restarted.exitCode,0,restarted.stdout);assert.equal(f.launches().length,4,'a resolved split chain restarts');
+});
+
+test('CodeRabbit 2nd (review-run:123): two re-checks of the same parts in one run are not one chain; the call stops and asks which to use',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.commit('lib/b.mjs','export const b=1;\n','second file');
+ const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
+ await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
+ const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
+ const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
+ await part(1,'lib/calc.mjs',INITIAL);await part(2,'lib/b.mjs',CLEAN);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ // Re-check 1 of the parts, twice at the same HEAD with different output directories (host-session takes each call).
+ const recheck=async out=>{f.review(RESOLVED_ALL);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認1','--previous-review',path.join(runDir,'part-1'),'--previous-review',path.join(runDir,'part-2'),'--prompt-file',promptFile,'--output-dir',path.join(runDir,out)]));};
+ await recheck('part-1-recheck1');await recheck('part-2-recheck1');
+ const run=reviewRuns(stateOf(f))[0];
+ assert.equal(run.ambiguous?.length,2,'both re-checks follow the parts');
+ assert.deepEqual(run.status.review.verdict,{high:0,medium:1,low:1},'the verdict is not taken from either: the parts\' stands');
+ const launched=f.launches().length,out=await f.run([]);
+ assert.equal(out.exitCode,2,out.stdout);assert.equal(f.launches().length,launched,'nothing launched');
+ assert.match(out.stdout,/同じ回の再確認が2件/);
+ assert.doesNotMatch(out.stdout,/--review-status (?:'[^']*?|\S+)part-1-recheck1\/status\.json'? (?:'[^']*?|\S+)part-2-recheck1/,'not both given to merge-check');
 });
 
 test('CodeRabbit 2: a --request-file that holds the start alone gets the user\'s later prompts in a section of their own; the re-check does not lose them',async t=>{
@@ -1094,8 +1121,9 @@ test('CodeRabbit 3: a start that only points at an Issue is judged as such also 
  assert.equal(unread.exitCode,2,unread.stdout);assert.equal(g.launches().length,0);
  const named=await g.run(['--issue','42'],{...withHello,...NO_GH});
  assert.equal(named.exitCode,2,named.stdout);assert.equal(g.launches().length,0);assert.match(named.stdout,/Issue #42 を指すだけで、その本文を読めない/);
- // Unreadable, with a real request in the conversation: the review goes on and says what it was not given.
- const real={session:()=>({sessionId:'s',entries:[e(OTHER,1000,'u0'),e('#42を実装して',2000,'u1')]}),origin:()=>origin};
+ // Unreadable, with a request in the conversation that names the Issue: the review goes on and says what it was not
+ // given. (CodeRabbit 2nd) A long prompt of another matter does not stand in for it (the test of review-run:871 below).
+ const real={session:()=>({sessionId:'s',entries:[e(`#42 の要件：${OTHER}`,1000,'u0'),e('#42を実装して',2000,'u1')]}),origin:()=>origin};
  const h=setup(t);h.review(CLEAN);
  const went=await h.run([],{...real,...NO_GH});
  assert.equal(went.exitCode,0,went.stdout);assert.match(went.stdout,/Issue #42 は読めなかった/);
@@ -1168,7 +1196,7 @@ test('CodeRabbit 8: the file for a start that only points at an unreadable Issue
  const body='## 受入条件\n- 空欄はエラーにする。全角の数字も受け付ける。\n';
  // The Issue body alone (the old guidance) is a mismatch: the check is not loosened.
  fs.writeFileSync(f.requestFile,body);
- const words=commandWords(line.replace("'<原文の絶対path>'",f.requestFile));
+ const words=commandWords(line.replace("'<原文の絶対path>'",shellArg(f.requestFile)));
  assert.equal((await runReviewRun(words,{...f.deps,...only,...NO_GH})).exitCode,2);
  fs.writeFileSync(f.requestFile,`#42を実装して\n\n${body}`);
  const ran=await runReviewRun(words,{...f.deps,...only,...NO_GH});
@@ -1180,9 +1208,9 @@ test('CodeRabbit 9: outside Claude Code the printed risk-check names the base wo
  recordOrigin(f.repo,{base:'main',issue:1,sessionId:'0123abcd-session',now:1});
  const deps={...f.deps};delete deps.host;
  const other=await runReviewRun([f.repo,'--request-file',f.requestFile,'--test-command',f.given],{...deps,env:{}});
- assert.equal(other.exitCode,2,other.stdout);assert.match(other.stdout,/ risk-check \S+ --base main$/m);
+ assert.equal(other.exitCode,2,other.stdout);assert.match(other.stdout,/ risk-check (?:'[^']*'|\S+) --base main$/m);
  const given=await runReviewRun([f.repo,'--base','develop','--request-file',f.requestFile],{...deps,env:{}});
- assert.match(given.stdout,/ risk-check \S+ --base develop$/m,'an explicit --base first');
+ assert.match(given.stdout,/ risk-check (?:'[^']*'|\S+) --base develop$/m,'an explicit --base first');
 });
 
 test('CodeRabbit 11: a HEAD that moved after the verification is not reviewed; the printed command runs',async t=>{
@@ -1194,4 +1222,102 @@ test('CodeRabbit 11: a HEAD that moved after the verification is not reviewed; t
  const line=moved.stdout.split('\n').filter(l=>/: node \S+ review-run /.test(l)).at(-1);
  const again=await runReviewRun(commandWords(line),f.deps);
  assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,1);
+});
+
+// ---- #2179 (CodeRabbit 2nd on PR #2313, 79e33eda1): each test is the counterexample of one finding on src/review-run.mjs ----
+test('CodeRabbit 2nd (review-run:875): a stop that asks for the Issue body beside a given --request-file names that file once',async t=>{
+ const e=(text,at,uuid)=>({text,at,uuid}),origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};
+ const only={session:()=>({sessionId:'s',entries:[e('#42を実装して',2000,'u1')]}),origin:()=>origin};
+ const f=setup(t);f.review(CLEAN);fs.writeFileSync(f.requestFile,'#42を実装して\n');
+ const unread=await f.run(['--request-file',f.requestFile],{...only,...NO_GH});
+ assert.equal(unread.exitCode,2,unread.stdout);assert.equal(f.launches().length,0);
+ const line=unread.stdout.split('\n').at(-1),words=commandWords(line);
+ assert.equal(words.filter(w=>w==='--request-file').length,1,line);assert.doesNotThrow(()=>reviewRunArgs(words),line);
+ assert(line.includes(f.requestFile)&&/追記/.test(line),line);
+ // The printed way, as printed: the body appended to the same file passes.
+ fs.appendFileSync(f.requestFile,'\n## 受入条件\n- 空欄はエラーにする。全角の数字も受け付ける。\n');
+ const ran=await runReviewRun(words,{...f.deps,...only,...NO_GH});
+ assert.equal(ran.exitCode,0,ran.stdout);assert(f.launches()[0].input.includes('全角の数字も受け付ける。'));
+});
+
+test('CodeRabbit 2nd (review-run:871, 878): an earlier prompt stands in for an unreadable Issue only when it names that Issue, and then it is in the request',async t=>{
+ const e=(text,at,uuid)=>({text,at,uuid}),origin={schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42};
+ // Another matter before the start (it does not name #42): not the Issue's request, so no Reviewer without the body.
+ const other={session:()=>({sessionId:'s',entries:[e(OTHER,1000,'u0'),e('#42を実装して',2000,'u1')]}),origin:()=>origin};
+ const f=setup(t);f.review(CLEAN);
+ const stopped=await f.run([],{...other,...NO_GH});
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,0);assert.match(stopped.stdout,/Issue #42 を指すだけで、その本文を読めない/);
+ // A prompt before the start that names #42 and says what it needs: the review goes on, and that prompt reaches the
+ // Reviewer also when the request comes from a file that holds the start alone.
+ const req='#42 の要件：空欄はエラーにする。全角の数字も受け付ける。';
+ const named={session:()=>({sessionId:'s',entries:[e(req,1000,'u0'),e('#42を実装して',2000,'u1')]}),origin:()=>origin};
+ const g=setup(t);g.review(CLEAN);fs.writeFileSync(g.requestFile,'#42を実装して\n');
+ const went=await g.run(['--request-file',g.requestFile],{...named,...NO_GH});
+ assert.equal(went.exitCode,0,went.stdout);assert.match(went.stdout,/Issue #42 は読めなかった/);
+ assert(g.launches()[0].input.includes(req),'the prompt that carries the request is in the request');
+ const h=setup(t);h.review(CLEAN);
+ const captured=await h.run([],{...named,...NO_GH});
+ assert.equal(captured.exitCode,0,captured.stdout);assert(h.launches()[0].input.includes(req));
+});
+
+test('CodeRabbit 2nd (review-run:834): a first review that took no prompt from the record does not mark them read; the re-check gets them',async t=>{
+ const later='空欄は拒否してください。初回のレビューの前に言った追記。';
+ const e=(text,at,uuid)=>({text,at,uuid});
+ // No origin: the start cannot be told, so the request is the Issue alone and the prompt is not in it.
+ const deps={session:()=>({sessionId:'s',entries:[e('#42を実装して',2000,'u1'),e(later,3000,'u2')]}),origin:()=>null,ghIssue:(cwd,n)=>({title:'t',url:'u',body:`Issue ${n} の本文。`})};
+ const f=setup(t);f.review(INITIAL);
+ const first=await f.run(['--issue','42'],deps);
+ assert.equal(first.exitCode,0,first.stdout);assert(!f.launches()[0].input.includes(later));
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const recheck=await runReviewRun([f.repo],{...f.deps,...deps});
+ assert.equal(recheck.exitCode,0,recheck.stdout);
+ assert(f.launches()[1].input.includes(later),'the prompt the first request did not hold reaches the re-check');
+});
+
+test('CodeRabbit 2nd (review-run:777): the completion and the summary of the same HEAD say what that run verified',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile,'--no-test','文書だけのproject']);
+ assert.equal(first.exitCode,0,first.stdout);assert.match(first.stdout,/検証は未実行（--no-test）。このレビュー/);
+ // The fix brings tests; the re-check runs them with counts: that run is verified.
+ f.commit('test/calc.test.mjs','// add keeps numbers\n','fix with a test');f.review(RESOLVED_ALL);
+ const recheck=await runReviewRun([f.repo,'--test-command',f.given],f.deps);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.match(recheck.stdout,/test 成功/);
+ assert.doesNotMatch(recheck.stdout,/検証は未実行|検証の結果を確かめていない/);
+ const again=await runReviewRun([f.repo],f.deps);
+ assert.equal(again.exitCode,0,again.stdout);assert.match(again.stdout,/前回レビュー済み/);
+ assert.doesNotMatch(again.stdout,/検証は未実行|検証の結果を確かめていない/);
+});
+
+test('CodeRabbit 2nd (review-run:434): the declared test this call ran at HEAD (also through the shell after a start failure) is not run again by host-session',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const normal={riskCheck:(w,b)=>({...riskCheck(w,b),path:'normal',authorization:undefined,testLog:undefined,reasons:['x']})};
+ const firstf=await f.run(['--request-file',f.requestFile],normal);assert.equal(firstf.exitCode,0,firstf.stdout);assert.equal(f.launches().length,1);
+ const head=f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const startFailed=(w,b)=>{const r=riskCheck(w,b),log=path.join(f.root,'rc.log');fs.writeFileSync(log,'');return {...r,path:'normal',authorization:undefined,testLog:log,reasons:['testCommand failed (spawnSync npm.cmd EINVAL); log: x']};};
+ const seen=[],calls=[];
+ const rechecked=await f.run([],{riskCheck:startFailed,runHostSession:options=>{seen.push(options.recheckTestDone);return f.deps.runHostSession(options);},
+  runVerification:args=>runVerificationWith(args,command=>{calls.push(command);return calls.length===1?{error:Object.assign(Error('spawnSync npm.cmd EINVAL'),{code:'EINVAL'}),status:null}:{status:0};},'win32')});
+ assert.equal(rechecked.exitCode,0,rechecked.stdout);assert.equal(calls.length,2,'started again through the shell');
+ assert.deepEqual(seen,[head],'host-session is told the declared test ran at this HEAD');
+ // HEAD declares another command than the one run: host-session runs its own.
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ const firstg=await g.run(['--request-file',g.requestFile],normal);assert.equal(firstg.exitCode,0,firstg.stdout);assert.equal(g.launches().length,1);
+ g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[process.execPath,'-e','console.log("ℹ tests 1")']}),'another test command');
+ const ok={riskCheck:(w,b)=>({...riskCheck(w,b),authorization:undefined})};g.review(RESOLVED_ALL);
+ const seen2=[];
+ const other=await g.run([],{...ok,runHostSession:options=>{seen2.push(options.recheckTestDone);return g.deps.runHostSession(options);}});
+ assert.equal(other.exitCode,0,other.stdout);assert.deepEqual(seen2,[undefined]);
+});
+
+test('CodeRabbit 2nd (review-run:975): host-session starts only at the HEAD review-run verified; the split command carries it',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ // A commit lands after review-run compared HEAD and before host-session reads it.
+ const late=await f.run(['--request-file',f.requestFile],{runHostSession:options=>{f.commit('lib/late.mjs','export const late=1;\n','late commit');return f.deps.runHostSession(options);}});
+ assert.notEqual(late.exitCode,0,late.stdout);assert.equal(f.launches().length,0,'nothing launched');
+ assert.match(late.stdout,/--expect-head/);assert.equal(reviewRuns(stateOf(f)).length,0,'no run directory is left');
+ // The split command names the HEAD that was verified.
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
+ const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/calc.mjs');
+ const split=await g.run(['--request-file',g.requestFile],{runHostSession:async()=>{throw over;}});
+ assert.match(split.stdout,new RegExp(`host-session claude .* --expect-head ${git(g.repo,'rev-parse','HEAD')} `));
 });

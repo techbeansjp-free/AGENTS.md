@@ -93,6 +93,20 @@ test('decideProcedure: --diff-pathで分けた初回のpartは1回に数え、pa
   // （CodeRabbit）partの1つにMedium、もう1つに判定行が無く合計がnullでも、そのMediumの後の別の初回は再確認の欠落
   const unknownSum = decide([part(['a'], v(0, 1, 0)), part(['b'], null), review(HEAD_B, v(0, 0, 0))]);
   assert.match(unknownSum.reasons.join(), /別の初回のレビューでやり直した/);
+  // （CodeRabbit 2回目）完了したpartのMediumは、同じ範囲の指摘なしの再実行で消えない（merge-checkの鎖も両方を合算して拒否する）。
+  // 失敗・判定行の欠落からの回復（上）は今までどおり置き換える
+  const mediumThenClean = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 0))]);
+  assert.equal(mediumThenClean.completed, false);
+  assert.match(mediumThenClean.reasons.join(), /Medium1が残る/);
+  assert.deepEqual(mediumThenClean.lastVerdict, v(0, 1, 0));
+});
+
+test('renderProcedureTrials: 最後の判定の列は、最後のpartでなく回（partの合計）の判定を出す（CodeRabbit 2回目）', () => {
+  const part = (paths, verdict) => review(HEAD_A, verdict, {round: 0, diffPaths: paths, changedPathsSha256: 'c'.repeat(64)});
+  const procedure = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0))], finalHead: HEAD_A, commitsAfter: () => 0});
+  const row = renderProcedureTrials([{task: 'T1', run: 1, pass: true, procedure}]);
+  assert.match(row, /\| H0\/M1\/L0\/Q区分なし \|/);
+  assert.doesNotMatch(row, /\| H0\/M0\/L0\/Q区分なし \|/);
 });
 
 test('renderProcedureTrials: kindの無いレビューを初回と見せず不明と書く（#2179）', () => {

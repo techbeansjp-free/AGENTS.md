@@ -20,7 +20,7 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {loadReviewStatus,entryProblem,coverage} from './review-evidence.mjs';
+import {loadReviewStatus,entryProblem,coverage,splitChain} from './review-evidence.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -114,7 +114,9 @@ export function sessionWorktrees(dir,sid,git){
   const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
   if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
   let gitdir;try{gitdir=fs.readFileSync(path.join(admin,'gitdir'),'utf8').trim();}catch{continue;}
-  if(path.isAbsolute(gitdir)&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
+  // (CodeRabbit 2nd on #2313) With worktree.useRelativePaths Git writes this path relative to the admin directory.
+  gitdir=path.resolve(admin,gitdir);
+  if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
  }
  return found;
 }
@@ -135,6 +137,18 @@ export function reviewedHead(evidence,head){
  if(at.some(e=>!part(e)))return true;
  return at.length>0&&coverage(at)===null;
 }
+/** Whether the newest run's review in force left a High or Medium open. A run of one review: that review. A run of a first
+ * review split in parts (CodeRabbit on 16956f325: its last part alone hid a Medium of another part): every part, or the
+ * re-check that host-session wrote beside them when it links to them (CodeRabbit 2nd on #2313: a Medium that re-check
+ * resolved is not open; splitChain, as review-run reads the run). Two re-checks of one step: open if either is. */
+export function newestOpen(evidence){
+ const newest=evidence.at(-1)?.run,run=evidence.filter(e=>e.run===newest);
+ const open=list=>list.some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
+ const parts=run.filter(e=>/^part-/.test(path.basename(path.dirname(e.file)))),firsts=parts.filter(e=>e.status.review.kind==='initial');
+ if(!firsts.length)return open(run);
+ const {last,ambiguous}=splitChain(firsts,parts.filter(e=>e.status.review.kind!=='initial'));
+ return open(last)||open(ambiguous??[]);
+}
 /** Whether HEAD of the worktree has commits past its base and no review, light verdict or permission failure for it. */
 function unreviewedHead({worktree,stateDir,origin},git){
  const h=git(worktree,['rev-parse','HEAD']);if(h.error||h.status!==0)return null;
@@ -149,10 +163,7 @@ function unreviewedHead({worktree,stateDir,origin},git){
   // close a High or Medium the newest review left open.
   const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
-  // The newest review is every part of the newest run (CodeRabbit on 16956f325: its last part alone hid a Medium of
-  // another part).
-  const newest=evidence.at(-1)?.run,open=evidence.some(e=>e.run===newest&&e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
-  if(whole&&!open)return null;
+  if(whole&&!newestOpen(evidence))return null;
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
  if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;

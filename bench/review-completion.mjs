@@ -23,10 +23,13 @@ const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.te
 // どれもdiff.paths（そのpartが見たpath）を持ち、同じ変更（diff.changedPathsSha256）から取られている。merge-checkの
 // verifyEvidenceChainとcoverage（src/review-evidence.mjs）と同じ条件で、続くpartを1回にまとめる。diff.pathsの無い記録（全体の
 // レビュー）は、同じHEADで続いてもまとめない（全体のやり直し）。kindを読めないレビューもまとめない。同じpartをもう一度実行した記録は
-// 同じ回に入る（全体のやり直しではない）。同じ範囲（diff.pathsの組が同じ）のpartの再実行は、その範囲の前の記録に代わる。ただし、
-// 完了して判定行のある記録を、完了しない・判定行の無い再実行では置き換えない（回復していない失敗は、前の記録が失敗ならそのまま残る）。
-// 返す各回は、その範囲ごとの記録（members）、その本文をつないだtext、part数（parts）、partの判定行の合計（verdict。判定行の無いpartが
-// あればnull）を持つ。bench/review-loop.mjs（回の数・lastVerdict）と下のdecideProcedure（手順の完了）が同じ回を数える。
+// 同じ回に入る（全体のやり直しではない）。同じ範囲（diff.pathsの組が同じ）のpartの再実行は、前の記録が完了していない・判定行が無い
+// ときだけ、その記録に代わる（失敗からの回復）。前の記録が完了して判定行があれば、再実行は代わらず足される（merge-checkの
+// verifyEvidenceChainも両方の判定を合算する。完了したpartのHigh・Mediumを指摘なしの再実行で消さない）。完了した記録を、完了しない・
+// 判定行の無い再実行では置き換えない（回復していない失敗は、前の記録が失敗ならそのまま残る）。
+// 返す各回は、採用した記録（members）、part数（parts）、採用した記録の判定行の合計（verdict。判定行の無いpartがあればnull）と、
+// 採用とは別に、その回のすべての記録（置き換えた記録を含む）の本文をつないだtext（初回に何を検出したかの履歴）を持つ。
+// bench/review-loop.mjs（回の数・lastVerdict・初回の検出）と下のdecideProcedure（手順の完了）が同じ回を数える。
 export const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ? r.kind : null);
 const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
 const addVerdicts = (a, b) => (a && b ? {high: a.high + b.high, medium: a.medium + b.medium, low: a.low + b.low,
@@ -39,14 +42,16 @@ export function groupReviews(reviews) {
     const last = groups.at(-1);
     if (last && kindOf(r) && kindOf(last) === kindOf(r) && last.round === (r.round ?? null) && last.targetHead && last.targetHead === r.targetHead
       && isPart(last) && isPart(r) && last.changedPathsSha256 === r.changedPathsSha256) {
-      const at = last.members.findIndex(m => rangeOf(m) === rangeOf(r));
-      if (at < 0) last.members.push(r);
-      else if (usable(r) || !usable(last.members[at])) last.members[at] = r;
-    } else groups.push({...r, round: r.round ?? null, members: [r]});
+      last.records.push(r);
+      // 同じ範囲の、まだ置き換えられる（完了していない・判定行の無い）記録。完了した記録はどれも残す。
+      const at = last.members.findIndex(m => rangeOf(m) === rangeOf(r) && !usable(m));
+      if (at >= 0) last.members[at] = r;
+      else if (usable(r) || !last.members.some(m => rangeOf(m) === rangeOf(r))) last.members.push(r);
+    } else groups.push({...r, round: r.round ?? null, members: [r], records: [r]});
   }
   // 回の状態：完了でない（読めた）partがあればその状態、無ければ完了したpartがあればcompleted、どれも読めなければ最初の記録の値。
   const statusOf = g => g.members.map(m => m.status).find(st => st != null && st !== 'completed') ?? (g.members.some(m => m.status === 'completed') ? 'completed' : g.members[0].status);
-  return groups.map(g => ({...g, status: statusOf(g), text: g.members.map(m => String(m?.text ?? '')).join('\n'), parts: g.members.length,
+  return groups.map(({records, ...g}) => ({...g, status: statusOf(g), text: records.map(m => String(m?.text ?? '')).join('\n'), parts: g.members.length,
     verdict: g.members.slice(1).reduce((v, m) => addVerdicts(v, m.verdict ?? null), g.members[0].verdict ?? null)}));
 }
 
@@ -229,6 +234,8 @@ export function decideProcedure(x) {
     reviews: reviews.map(r => ({kind: r.kind ?? null, kindSource: r.kindSource ?? null, status: r.status ?? null, targetHead: isSha(r.targetHead) ? r.targetHead : null, verdict: r.verdict ?? null, models: r.models ?? []})),
     reviewerModels: [...new Set(reviews.flatMap(r => r.models ?? []))].sort(),
     lastReviewedHead: isSha(lastReview?.targetHead) ? lastReview.targetHead : null, finalHead, unreviewedCommits,
+    // 最後の回の判定（分割したpartは合計。reviewsは実sessionごとの生の判定）。
+    lastVerdict: verdict,
     remainingHighMedium: verdict ? verdict.high + verdict.medium > 0 : null,
     // 質問の区分のある判定行ならその件数、無ければnull（区分なし。0件ではない）。確認済みかはここでは判定しない。
     openQuestions: verdict ? verdict.question : null, questionClassified: verdict ? verdict.question !== null : null,
@@ -416,7 +423,7 @@ export function renderProcedureTrials(trials) {
     // kindの無いレビューを初回と見せない（不明と書く）。推定したkindには?を付ける。
     const kinds = p.reviews.map(x => `${x.kind === 'remediation' ? '再' : x.kind === 'initial' ? '初' : '不明'}${x.kindSource === 'inferred' ? '?' : ''}`).join(',');
     const state = p.completed === true ? '完了' : p.completed === false ? `未完了（${p.reasons.join('・')}）` : `不明（${p.unknown.join('・')}）`;
-    return `| ${id} | ${r.pass ? '合格' : '不合格'} | ${p.riskCheck}${p.riskCheckRuns > 1 ? `×${p.riskCheckRuns}` : ''} | ${p.reviewSessions}${kinds ? `（${kinds}）` : ''}${p.renameResumes ? ` 改名${p.renameResumes}` : ''} | ${v(p.reviews.at(-1)?.verdict)} | ${p.lastReviewedHead?.slice(0, 7) ?? '-'}→${p.finalHead?.slice(0, 7) ?? '-'} | ${p.unreviewedCommits ?? '-'} | ${state} | ${p.reviewerModels.join(',') || '-'} | ${u(p.usage?.parent)} | ${u(p.usage?.reviewer)} |`;
+    return `| ${id} | ${r.pass ? '合格' : '不合格'} | ${p.riskCheck}${p.riskCheckRuns > 1 ? `×${p.riskCheckRuns}` : ''} | ${p.reviewSessions}${kinds ? `（${kinds}）` : ''}${p.renameResumes ? ` 改名${p.renameResumes}` : ''} | ${v('lastVerdict' in p ? p.lastVerdict : p.reviews.at(-1)?.verdict)} | ${p.lastReviewedHead?.slice(0, 7) ?? '-'}→${p.finalHead?.slice(0, 7) ?? '-'} | ${p.unreviewedCommits ?? '-'} | ${state} | ${p.reviewerModels.join(',') || '-'} | ${u(p.usage?.parent)} | ${u(p.usage?.reviewer)} |`;
   };
   return [head, ...rows.map(line)].join('\n');
 }
