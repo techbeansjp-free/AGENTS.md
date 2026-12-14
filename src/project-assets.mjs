@@ -293,7 +293,7 @@ const installScopes=new Map();
 export function ascInstallScope(packageRoot=defaultPackage){
  const root=path.resolve(packageRoot);
  if(!installScopes.has(root)){
-  let names=null;try{names=[...catalog(root,hostNames).keys()];}catch{}
+  let names;try{names=[...catalog(root,hostNames).keys()];}catch{names=null;}
   installScopes.set(root,names&&{
    copy:[...new Set([record,...names.filter(name=>name.startsWith(prefix)).map(name=>prefix+name.slice(prefix.length).replace(/\/.*$/s,'/'))])].sort(),
    skills:[...new Set(names.map(name=>hostEntry.exec(name)?.[2]).filter(Boolean))].sort(),
