@@ -683,6 +683,11 @@ test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments a
  assert.equal(decide(`env -C ${sq(other)} -C x -C y -C ../.. git reset --hard`,wt)?.decision,'ask');
  assert.equal(decide(`git -C ${sq(src)} -C a -C b -C ../.. reset --hard`,wt),null);
  assert.equal(decide(`git -C ${sq(other)} -C a -C .. reset --hard`,wt)?.decision,'ask');
+ // a step with .. is not joined as it is: from below a path that is not there, through a link from another checkout
+ // back into this one (.. goes up from the link's target)
+ fs.symlinkSync(src,path.join(other,'lnk'));
+ for(const c of [`env -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. git reset --hard`,`git -C ${sq(other)} -C nope -C y -C ../../lnk/x -C ../.. reset --hard`])
+  assert.equal(decide(c,wt),null,c);
  const chain=n=>Array.from({length:n},(_,i)=>`-C d${i}`).join(' ');
  // work counts: a chdir below a path that is not there is not looked up again (each looked up every step before it), and
  // git's .git is looked for from the part that is there (not from each part below it)

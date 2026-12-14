@@ -862,9 +862,9 @@ function shellMove(cmd,words,off,views,evals,run,bound,cdpath){
 // goes up from its target).
 // The directory reached from dir by each chdir of a run (env -C a -C b …, git -C a -C b …): to(dir, v) is
 // P.isAbsolute(v)?P.resolve(v):P.resolve(physical(dir??'/'),v). #2295 (CodeRabbit, carried from #2186): a directory below
-// a path that is not there (physical's gone) is its own physical path, so it is not looked up again, and a plain relative
-// step (no ., .. or empty part) from the last result below it is joined to it as it is: each step looked up and joined the
-// whole path again (time quadratic in the number of chdirs).
+// a path that is not there (physical's gone) is its own physical path, so a plain relative step (no ., .. or empty part)
+// from the last result below it is joined to it as it is, without looking it up: each step looked up and joined the whole
+// path again (time quadratic in the number of chdirs).
 const PLAIN_STEP=/^(?!\.\.?(?:\/|$))[^/]+(?:\/(?!\.\.?(?:\/|$))[^/]+)*$/;
 function chdirs(){
  const seen={gone:null};let last=null,below=false;
@@ -872,9 +872,8 @@ function chdirs(){
  return (dir,v)=>{
   if(P.isAbsolute(v))last=P.resolve(v);
   else if(below&&dir===last&&PLAIN_STEP.test(v))return last=`${dir}/${v}`;
-  else{const from=dir??'/';last=P.resolve(under(from)?from:physical(from,seen),v);}
-  below=under(last);
-  return last;
+  else last=P.resolve(physical(dir??'/',seen),v);
+  below=under(last);  return last;
  };
 }
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
