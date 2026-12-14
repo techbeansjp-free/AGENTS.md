@@ -107,6 +107,20 @@ test('#2295: the table of spellings and data words (delete and merge guards)',()
  for(const [guard,c,want] of TABLE)assert.equal(GUARDS[guard](c),want,`${guard}: ${JSON.stringify(c)}`);
 });
 
+// #2295 H1: a cd after a wrapper that may run it as a program (env runs /usr/bin/cd) does not surely move the shell, so a
+// relative target after it is refused, named by its path or not. A keyword written as is and builtin still move.
+test('#2295: a cd after a wrapper is not read as a move of the shell (relative deletions after it are refused)',()=>{
+ const wrappers=['/usr/bin/env','env','env -i','env X=1','nohup','/usr/bin/nohup','/usr/bin/nice','nice -n 5','time','/usr/bin/time',
+  'command','command -p','command -v','/usr/bin/command','timeout 5','/usr/bin/timeout 5','sudo','/usr/bin/sudo','doas','exec',
+  '/usr/bin/builtin','./builtin','"if"',"'!'"];
+ const refused=[...wrappers.flatMap(w=>[`${w} cd /tmp/w; rm -rf ../x`,`${w} cd /tmp/w && rm -rf ../x`,`${w} cd /tmp/w\nrm -rf ../x`,`${w} pushd /tmp/w; rm -rf ../x`]),
+  '/usr/bin/cd /tmp/w; rm -rf ../x','./cd /tmp/w && rm -rf ../x','env cd; rm -rf x','\\{ cd /tmp/w; }; rm -rf ../x'];
+ for(const c of refused)assert.notEqual(del(c),'pass',JSON.stringify(c));
+ const allowed=['cd /tmp/w; rm -rf x','builtin cd /tmp/w; rm -rf x',"'builtin' cd /tmp/w; rm -rf x",'cd /tmp/w && rm -rf x','X=1 cd /tmp/w; rm -rf x',
+  'if cd /tmp/w; then rm -rf x; fi','! cd /tmp/w; rm -rf x','{ cd /tmp/w; rm -rf x; }','pushd /tmp/w; rm -rf x','while cd /tmp/w; do rm -rf x; break; done'];
+ for(const c of allowed)assert.equal(del(c),'pass',JSON.stringify(c));
+});
+
 test('#2295: the hook entry gives the same decisions (the stdin JSON to the hook output)',t=>{
  const dir=tempDir('asc-spellings-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:options};

@@ -344,7 +344,11 @@ function assign(cw,words,vars,ctx){
  else if(cw[0].v==='read'||cw[0].v==='mapfile'||cw[0].v==='readarray'){for(const w of cw.slice(1))if(/^[A-Za-z_]\w*$/.test(w.v))vars.set(w.v,{unknown:`入力から読んだ変数 $${w.v} を使う`});}
 }
 // The command words after assignments, wrappers and keywords (sudo, env, timeout N, if, do, ...).
-function commandWords(words,links){
+// seen.program: a skipped word may run the command as a program, not in this shell (#2295 H1). Only a keyword written as
+// is and builtin surely run a cd here. env, sudo, doas, nohup, nice, timeout, exec, a wrapper named by its path and a
+// quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
+// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh).
+function commandWords(words,links,seen={}){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
@@ -359,6 +363,7 @@ function commandWords(words,links){
   // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
   const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
   if(!WRAPPERS.has(v))return words.slice(k);
+  if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
   const arg=OPTION_ARG[v];k++;
   while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
   if(v==='timeout')k++;
@@ -582,7 +587,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const cw=commandWords(cmd.words,links);
+  const seen={},cw=commandWords(cmd.words,links,seen);
   for(const code of nestedCode(cmd,cw,depth)){
    const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
@@ -594,6 +599,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(n==='ln')links.explicit=true;
   if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
   if(n==='cd'||n==='pushd'){
+   // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
+   // not. Either way the directory is read as not known (#2295 H1): keeping the old one would let `env cd /etc; rm -rf x`,
+   // asked so far, pass.
+   if(seen.program||cw[0].v.includes('/')){base=null;continue;}
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    // Without an argument cd goes to $HOME: the value the command assigned, if any.
    if(!a){const h=vars.get('HOME');base=!h?ctx.home:h.unknown||h.values.length!==1?null:absolute(tilde(h.values[0],ctx),base??'/');continue;}
