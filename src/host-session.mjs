@@ -18,6 +18,7 @@ import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
+import {baseMergeVerdict} from './base-merge.mjs';
 import {previousReviews,recheckSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -195,6 +196,12 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
  if(typeof base!=='string'||!base)throw Error(`Merges follow the previous review's HEAD ${previousHead}, and the first review recorded no base to tell base merges apart; run a full review with --diff-base <base>`);
  let baseCommit;try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Merges follow the previous review's HEAD and the base ${JSON.stringify(base)} of the first review cannot be resolved; fetch it or run a full review`);}
  const names=args=>run(args).split('\0').filter(Boolean);
+ // A change list for baseMergeVerdict: each changed path with the content hash and mode it ends in (renames not paired).
+ const rawChanges=(from,to)=>{
+  const parts=names(['diff','--raw','--no-renames','--no-abbrev','-z',from,to]),list=[];
+  for(let at=0;at+1<parts.length;at+=2){const [,mode,,sha,status]=parts[at].slice(1).split(' ');list.push({filename:parts[at+1],status:status==='D'?'removed':'modified',sha,mode});}
+  return list;
+ };
  const paths=new Set(),candidates=[],touched=[];let baseMerges=0;
  // touched[i] holds the paths commit i changed against its first parent, unless it is a base merge (whose own drops
  // are its candidates); rev-list lists the newest first, so the commits after commit i are those before it in the list.
@@ -211,6 +218,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
    const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
+    // #2306: the judgement merge-check makes of this merge (base-merge.mjs). Every path it would refuse the merge for
+    // is checked here, so a merge it calls not clean always has something to show; a path both sides changed alike
+    // is clean on both sides.
+    if(others.length===1)for(const file of baseMergeVerdict({prSide:rawChanges(start,first),baseSide:rawChanges(start,other),applied:rawChanges(other,sha)}).paths)paths.add(file);
     // Paths where the merge differs from Git's own merge of the two sides: a resolution that kept the PR side on some
     // lines and dropped base lines also differs from the PR side, so fromFirst alone does not tell it from a clean
     // combination. Without merge-tree (Git before 2.38) or for an octopus merge, every such path is treated as dropped.
@@ -239,7 +250,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base})
   if(!dropped&&!uncommitted.includes(file)&&!touched.slice(0,index).some(set=>set.has(file)))continue;
   baseSide.set(`${parent}\0${file}`,{parent,file});
  }
- if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base). If merge-check still reports one of them as not clean (for example both sides made the same change to a path, which leaves nothing to show), there is no narrower check: run a full review with --diff-base <base>`);
+ if(!paths.size)throw Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>`);
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>`);
@@ -1161,7 +1172,7 @@ export async function runHostSession(options){
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

@@ -200,6 +200,21 @@ test('the reviewed HEAD accepts only a chain of clean merges of the base on it',
   w=>{w.trees={th:{truncated:true,tree:[]}};}                                         // the tree is truncated
  ];
  for(const [n,change] of cases.entries()){const r=check(make(change));assert.notEqual(r.status,'pass',`case ${n}: ${r.detail}`);}
+ // #2306 (astra M1): both sides made the same change to src/a.mjs, so the merge brings nothing for it onto the base.
+ // That resolves nothing by hand and is a clean merge (host-session has nothing to show for it either: base-merge.mjs).
+ const modes=(merge,pr,onBase)=>({th:{truncated:false,tree:[{path:'src/a.mjs',mode:merge},{path:'docs/new.md',mode:'100644'}]},tm:{truncated:false,tree:[{path:'src/a.mjs',mode:pr},{path:'docs/new.md',mode:'100644'}]},tb:{truncated:false,tree:[{path:'src/a.mjs',mode:onBase}]},tr:{truncated:false,tree:[{path:'src/a.mjs',mode:pr}]}});
+ const alike=(change=()=>{})=>make(w=>{
+  w.commitInfo[MAIN]={commit:{tree:{sha:'tb'}}};w.compare[`${M1}...${MAIN}`].files.push(file('src/a.mjs','1'));
+  w.compare[`${MAIN}...${HEAD}`].files=[file('docs/new.md','2','added')];w.trees=modes('100644','100644','100644');change(w);});
+ const same=check(alike());assert.equal(same.status,'pass',same.detail);
+ assert.match(check(alike(w=>{w.trees=modes('100644','100644','100755');})).detail,/the merge changed the file mode of src\/a\.mjs/,'One content, two modes: the merge chose one');
+ assert.match(check(alike(w=>{w.compare[`${MAIN}...${HEAD}`].files.push(file('src/a.mjs','8'));})).detail,/the merge differs from the PR side's changes at src\/a\.mjs/,'The merge edited the path both sides changed alike');
+ assert.match(check(alike(w=>{w.compare[`${M1}...${MAIN}`].files.at(-1).status='removed';})).detail,/both sides changed src\/a\.mjs/,'Changed on one side, removed on the other');
+ // A rename GitHub pairs on one list and not on the other is the same change.
+ const renamed=check(make(w=>{
+  w.compare[`${MAIN}...${M1}`].files[1]={filename:'docs/new.md',previous_filename:'docs/old.md',sha:'2',status:'renamed'};
+  w.compare[`${MAIN}...${HEAD}`].files[1]=file('docs/old.md','7','removed');w.compare[`${MAIN}...${HEAD}`].files.push(file('docs/new.md','2','added'));}));
+ assert.equal(renamed.status,'pass',renamed.detail);
 });
 
 test('under a strict base the PR HEAD must contain the base; otherwise it is reported only',()=>{

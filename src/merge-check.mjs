@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {verifyEvidenceChain,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
+import {baseMergeVerdict} from './base-merge.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -196,29 +197,16 @@ function compare(gh,repo,from,to){
 
 /**
  * A clean merge of the base into the PR: the merge brings onto its base parent exactly the PR side's own changes
- * (same paths, status and blobs), and no path was changed on both sides since their merge base. A merge that
- * resolved or edited anything is not accepted here and needs review.
+ * (same content and mode), and no path was changed on both sides since their merge base unless both made the same
+ * change. A merge that resolved or edited anything is not accepted here and needs review. The judgement is
+ * baseMergeVerdict (base-merge.mjs), the one host-session uses when it launches the check of such a merge (#2306).
  */
 function cleanMerge(gh,repo,merge,prParent,baseParent){
  const prSide=compare(gh,repo,baseParent,prParent).files,baseSide=compare(gh,repo,prParent,baseParent).files;
  const applied=compare(gh,repo,baseParent,merge);
  if(applied.merge_base_commit?.sha!==baseParent)return `${baseParent} is not an ancestor of ${merge}`;
- const paths=f=>[f.filename,f.previous_filename].filter(Boolean);
- const changedOnBase=new Set(baseSide.flatMap(paths));
- const both=prSide.flatMap(paths).filter(p=>changedOnBase.has(p));
- if(both.length)return `both sides changed ${[...new Set(both)].slice(0,5).join(', ')}`;
- const key=f=>`${f.filename}\0${f.previous_filename??''}\0${f.status}\0${f.sha}`;
- const want=new Set(prSide.map(key)),got=new Set(applied.files.map(key));
- const extra=[...got].filter(k=>!want.has(k)),missing=[...want].filter(k=>!got.has(k));
- if(extra.length||missing.length)return `the merge differs from the PR side's changes at ${[...extra,...missing].map(k=>k.split('\0')[0]).slice(0,5).join(', ')}`;
- // compare lists no file mode: the merge must keep the PR side's mode of every path it brings.
- const brought=applied.files.filter(f=>f.status!=='removed').map(f=>f.filename);
- if(brought.length){
-  const mine=treeModes(gh,repo,merge),theirs=treeModes(gh,repo,prParent);
-  const changed=brought.filter(p=>mine.get(p)!==theirs.get(p));
-  if(changed.length)return `the merge changed the file mode of ${changed.slice(0,5).join(', ')}`;
- }
- return null;
+ const commits={merge,pr:prParent,base:baseParent};
+ return baseMergeVerdict({prSide,baseSide,applied:applied.files,modes:role=>treeModes(gh,repo,commits[role])}).reason;
 }
 
 function treeModes(gh,repo,sha){

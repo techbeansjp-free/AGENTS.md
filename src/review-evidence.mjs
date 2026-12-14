@@ -19,6 +19,24 @@ export const MAX_RECHECKS=2;
  * review (at most MAX_RECHECKS), and after it left none, only another check of base merges can follow.
  */
 export const MERGE_RESOLUTION_KIND='merge-resolution';
+/**
+ * #2306 (astra M2): what may follow a review, as one table for the launch (previousReviews) and for the evidence
+ * (verifyEvidenceChain), so the same history gets the same answer in both. `state` is the review just done: its kind,
+ * its round and `open`, the High and Medium it left.
+ * - recheck: the re-check of a remediation. It counts rounds, and it is refused after a review other than the first
+ *   that left none ('closed': there is nothing to remediate) and after MAX_RECHECKS ('limit').
+ * - mergeResolution: the check of base merge resolutions. It is not remediation and counts no round; it needs a review
+ *   that left none ('open' otherwise: a base merge does not pass over findings).
+ * A later kind of change after a closed review (astra §4) is one more entry here with its own condition, not a re-check.
+ */
+export function reviewTransitions({kind,round,open}){
+ const closed=open===0;
+ return {
+  recheck:closed&&kind!=='initial'?{refused:'closed'}:round>=MAX_RECHECKS?{refused:'limit'}:{kind:'remediation',round:round+1},
+  mergeResolution:closed?{kind:MERGE_RESOLUTION_KIND,round:0}:{refused:'open'},
+ };
+}
+const openOf=verdicts=>verdicts.reduce((sum,v)=>sum+v.high+v.medium,0);
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /**
@@ -183,20 +201,18 @@ export function previousReviews(dirs,{baseMerges=null}={}){
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
  const split=items.length>1||(first.status.review.kind==='initial'&&first.status.diff?.paths?.length)?coverage(items.map(item=>({file:item.outputDir,status:item.status}))):null;
  if(split)throw Error(split);
- const round=first.status.review.round;
- const verdicts=items.map(item=>item.status.review.verdict);
- const remaining=verdicts.reduce((sum,v)=>sum+v.high+v.medium,0);
- const base=first.status.review.base;
- // #2306: open findings are never passed over by a base merge, so the question is asked only for a review that left none.
- const since=remaining===0&&baseMerges?baseMerges(first.targetHead,base):null;
- if(since?.only)return {items,round:0,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
+ const kind=first.status.review.kind,base=first.status.review.base;
+ const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
+ // #2306: open findings are never passed over by a base merge, so Git is asked only where the table allows the check.
+ const since=!next.mergeResolution.refused&&baseMerges?baseMerges(first.targetHead,base):null;
+ if(since?.only)return {items,round:next.mergeResolution.round,base,resolution:{baseCommit:since.baseCommit,merges:since.merges}};
  // A first review that left none still gets one re-check (a fixed Low); a re-check or a check of base merges does not.
- if(first.status.review.kind!=='initial'&&remaining===0){
-  const what=first.status.review.kind===MERGE_RESOLUTION_KIND?'check of base merge resolutions':'re-check';
+ if(next.recheck.refused==='closed'){
+  const what=kind===MERGE_RESOLUTION_KIND?'check of base merge resolutions':'re-check';
   throw Error(`The previous ${what} left no High or Medium finding. Record its Low findings in the PR and do not fix them in this change; no further re-check is run (review.md). Only merges of the base may follow it${since?.why?`, and ${since.why}`:''}. Remove the commits that are not base merges; or report to the decision owner and, if they accept the change, start again with a new first review (--diff-base <base>). When only base merges follow the previous review's HEAD, this same command checks their hand-made resolutions alone`);
  }
- if(round>=MAX_RECHECKS)throw Error(`${MAX_RECHECKS} re-checks have been run. Stop and report the remaining High or Medium findings to the decision owner; a new full review without --previous-review starts over (review.md)`);
- return {items,round:round+1,base};
+ if(next.recheck.refused)throw Error(`${MAX_RECHECKS} re-checks have been run. Stop and report the remaining High or Medium findings to the decision owner; a new full review without --previous-review starts over (review.md)`);
+ return {items,round:next.recheck.round,base};
 }
 
 /** Parts of one review split with --diff-path must cover every changed path of the same change; the reason if not, else null. */
@@ -251,22 +267,24 @@ export function verifyEvidenceChain(entries){
   if(group.kind!=='initial'&&group.items.length>1)return fail(`${group.items.map(item=>item.file).join(', ')}: a re-check is one host-session run; pass each review once, in order`);
   if(!index)continue;
   const before=groups[index-1],want=new Set(before.items.map(item=>item.statusSha256));
-  const open=before.items.reduce((total,item)=>total+item.status.review.verdict.high+item.status.review.verdict.medium,0);
+  // The same table the launch uses (reviewTransitions): what may follow the review given before.
+  const open=openOf(before.items.map(item=>item.status.review.verdict)),next=reviewTransitions({kind:before.kind,round:before.round,open});
   for(const item of group.items){
    const previous=item.status.review.previous??[];
    // #2306: a check of base merge resolutions follows any review that left no High or Medium and starts at round 0
    // (merge-check reads from GitHub that only base merges lie between the two HEADs). A re-check follows only open
    // findings, or a first review (a fixed Low): host-session runs no other.
    if(group.kind===MERGE_RESOLUTION_KIND){
-    if(group.round!==0)return fail(`${item.file}: a check of base merge resolutions is not round 0`);
-    if(open)return fail(`${item.file}: a check of base merge resolutions follows only a review without High or Medium, and ${before.items[0].file} left ${open}; fix them and run the re-check of that review first`);
+    if(next.mergeResolution.refused)return fail(`${item.file}: a check of base merge resolutions follows only a review without High or Medium, and ${before.items[0].file} left ${open}; fix them and run the re-check of that review first`);
+    if(group.round!==next.mergeResolution.round)return fail(`${item.file}: a check of base merge resolutions is not round 0`);
    }else{
-    if(group.kind!=='remediation'||group.round!==before.round+1)return fail(`${item.file}: expected re-check ${before.round+1} after ${before.items[0].file}; pass every review in order, first to last`);
-    if(before.kind!=='initial'&&!open)return fail(`${item.file}: ${before.items[0].file} left no High or Medium, so no re-check follows it (only a check of base merge resolutions can)`);
+    if(group.kind!=='remediation')return fail(`${item.file}: expected re-check ${before.round+1} after ${before.items[0].file}; pass every review in order, first to last`);
+    if(next.recheck.refused==='closed')return fail(`${item.file}: ${before.items[0].file} left no High or Medium, so no re-check follows it (only a check of base merge resolutions can)`);
+    if(next.recheck.refused)return fail(`${item.file}: re-check ${group.round} is beyond the ${MAX_RECHECKS} re-checks host-session runs`);
+    if(group.round!==next.recheck.round)return fail(`${item.file}: expected re-check ${next.recheck.round} after ${before.items[0].file}; pass every review in order, first to last`);
    }
    // Each review given before is named once: [A, A] must not stand for {A, B}.
    if(previous.length!==want.size||new Set(previous.map(link=>link.statusSha256)).size!==previous.length||!previous.every(link=>want.has(link.statusSha256)&&link.targetHead===before.targetHead))return fail(`${item.file}: its --previous-review does not name the review given before it (status.json hash differs)`);
-   if(group.round>MAX_RECHECKS)return fail(`${item.file}: re-check ${group.round} is beyond the ${MAX_RECHECKS} re-checks host-session runs`);
    if(item.status.diff?.mergeBase!==before.targetHead)return fail(`${item.file}: its diff does not start at the previous review's HEAD ${before.targetHead}`);
   }
  }
