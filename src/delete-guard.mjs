@@ -18,7 +18,9 @@ const P=path.posix;
 const HINT=/\b(?:rm|find|xargs)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
 // A shell keyword is not looked up by path (/x/if is a command named if).
 const KEYWORDS=new Set(['!','{','}','do','then','else','elif','if','while','until']);
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','!','{','}','do','then','else','elif','if','while','until']);
+// #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
+// (bash has no such command); a cd after one is read as not known (commandWords: it runs cd in zsh, not in bash).
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','noglob','nocorrect','-','!','{','}','do','then','else','elif','if','while','until']);
 // Options of the wrappers that take the next word as their argument (sudo -u root, nice -n 10, env -u V, timeout -s KILL).
 const OPTION_ARG={sudo:/^-[ugpChDRTUr]$/,doas:/^-[uC]$/,nice:/^-n$/,env:/^-[uCS]$/,timeout:/^-[sk]$/,exec:/^-a$/};
 const SHELL=/^(?:ba|z|da|k)?sh$/;
@@ -347,7 +349,8 @@ function assign(cw,words,vars,ctx){
 // seen.program: a skipped word may run the command as a program, not in this shell (#2295 H1). Only a keyword written as
 // is and builtin surely run a cd here. env, sudo, doas, nohup, nice, timeout, exec, a wrapper named by its path and a
 // quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
-// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh).
+// `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh), and so do noglob,
+// nocorrect and - (zsh's cd; bash finds no such command).
 function commandWords(words,links,seen={}){
  let k=0;
  for(;;){

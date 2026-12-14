@@ -45,7 +45,9 @@ export function holds(re,s,b){
 const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
 const SHELL=/^(?:ba|z|da|k)?sh$/;
 const KEYWORDS=new Set(['!','{','}','then','else','elif','if','while','until']);
-const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx',...KEYWORDS]);
+// #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
+// (bash has no such command); a cd after one is not read as a move (shellMove).
+const WRAPPERS=new Set(['sudo','doas','command','builtin','exec','nohup','nice','time','env','timeout','xargs','npx','bunx','pnpx','noglob','nocorrect','-',...KEYWORDS]);
 // #2186 (review M1): the options of the wrappers, as their getopt reads them (sudo 1.9, GNU coreutils and findutils, the
 // BSD env, xargs and time; a letter that takes a value on one of them takes it here): a letter or a long name gives its
 // kind. a: takes a value (the rest of the word, or the next word: -iu root, -iC /w, -uroot); f: takes none; o: an
@@ -70,6 +72,9 @@ const WRAPPER_OPTIONS={
  time:{short:shortKinds({a:'fo',f:'ahlpqvV'}),long:kinds({a:'format output',f:'append portability quiet verbose help version'})},
  command:{strict:true,short:shortKinds({f:'pvV'}),long:{}},
  builtin:{strict:true,short:{},long:{}},
+ noglob:{strict:true,short:{},long:{}},
+ nocorrect:{strict:true,short:{},long:{}},
+ '-':{strict:true,short:{},long:{}},
  nohup:{strict:true,short:{},long:kinds({f:'help version'})},
 };
 // aws options before the service that take the next word.

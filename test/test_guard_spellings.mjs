@@ -121,6 +121,21 @@ test('#2295: a cd after a wrapper is not read as a move of the shell (relative d
  for(const c of allowed)assert.equal(del(c),'pass',JSON.stringify(c));
 });
 
+// #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
+// (bash has no such builtin and finds no command). The command after them is read; a cd after them is not read as a move.
+test('#2295: noglob, nocorrect and - run the next word (rm, gh pr merge); a cd after them leaves the directory not known',()=>{
+ for(const m of ['noglob','nocorrect','-']){
+  for(const [c,want] of [[`${m} rm -rf ~`,'deny'],[`${m} r'm' -rf /etc/x`,'ask'],[`${m} rm -rf ${REPO}/build`,'pass'],[`${m} cd /etc; rm -rf x`,'deny'],
+   [`${m} cd /tmp/w && rm -rf ../x`,'deny'],[`sudo ${m} rm -rf ~`,'deny'],[`${m} ls; rm -rf ${REPO}/build`,'pass']])
+   assert.equal(del(c),want,c);
+  for(const [c,want] of [[`${m} gh pr merge 1`,'deny'],[`${m} g'h' pr merge 1`,'deny'],[`${m} gh pr merge 1 --admin --match-head-commit ${H}`,'ask'],
+   [`${m} gh pr merge 1 --match-head-commit ${H}`,'pass'],[`${m} gh pr view 1`,'pass']])
+   assert.equal(merge(c),want,c);
+ }
+ // a modifier as data, or a cd that surely moves the shell, stays as before
+ for(const c of ['echo noglob rm -rf ~','cd /tmp/w; rm -rf x','builtin cd /tmp/w; rm -rf x'])assert.equal(del(c),'pass',c);
+});
+
 // #2295 (carried from PR #2304, 2): below the code that find -exec or xargs gives a shell (the entry, whose text is tested as
 // before), the arguments of echo and printf are data when their output goes nowhere that runs it (the Bash command has no
 // pipe, redirection, substitution or parenthesis); every other command is tested in its words, so the rm that xargs, env
