@@ -12,6 +12,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkExternal,externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
+import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
 
 const CWD='/r/repo';
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
@@ -974,4 +976,124 @@ test('#2186 (rev2186f H1, M1): cd across a line break, after a shell setting or 
  for(const [a,b] of [[`cd ${O}; false && cd ${S}; ${R}`,`cd ${O}; false &&\n cd ${S}; ${R}`],[`cd ${O}; ls | cd ${S}; ${R}`,`cd ${O}; ls |\n cd ${S}; ${R}`],
   [`cd ${S} && ${R}`,`cd ${S} &&\n ${R}`],[`cd ${S}; ${R}`,`cd ${S} >/dev/null; ${R}`],[`cd ${O}; cd ${S} && make & ${R}`,`cd ${O}; cd ${S} && make &\n${R}`]])
   assert.equal(decide(a,wt)?.decision??null,decide(b,wt)?.decision??null,`${a} / ${b}`);
+});
+
+// #2295 (carried from #2186, the five over-asks): words that the shell does not run no longer make the directory of
+// git reset --hard (or a kept npm call) not known: the one operand of cd (a directory named cd), the arguments of echo
+// and printf (without -v: they print, run nothing and set nothing), and set -o or set +o without a value (they list the
+// options). A startup variable (HOME=, BASH_ENV=) in the arguments of echo and printf is data only when their output goes
+// nowhere that may read it (no pipe, redirection, substitution or parenthesis in the Bash command). The same words where
+// they run, or may run, still ask.
+test('#2295: data words (cd operand, echo and printf arguments, set -o) keep the directory known; the forms that run them ask',t=>{
+ const {wt,other,src}=checkouts(t);
+ fs.mkdirSync(path.join(wt,'cd'));
+ const [O,S]=[other,src].map(sq),R='git reset --hard',K="export npm_config_call='git reset --hard'; ";
+ const pass=[
+  // a: a directory named cd (or pushd)
+  `cd cd && ${R}`,`cd cd; ${R}`,`cd -- cd; ${R}`,`cd -L cd; ${R}`,`pushd cd; ${R}`,`cd cd; ${K}npx`,
+  // b: a mover named in the arguments of echo or printf
+  `printf '%s\\n' cd; ${R}`,`echo pushd popd chdir; ${R}`,`echo cd && ${R}`,`printf cd; cd ${S}; ${R}`,
+  // c: set -o and set +o list the options
+  `set -o; ${R}`,`set +o; ${R}`,`set -o; cd ${S}; ${R}`,
+  // d: a closed stream named in data
+  `echo '>&-'; cd ${S} 2>&1; ${R}`,`printf '%s\\n' '>&-'; cd ${S} >&2; ${R}`,`echo '2>&-' && cd ${S} 2>&1 && ${R}`,
+  // e: a startup variable named in data
+  `echo HOME=/x; bash -c '${R}'`,`printf '%s\\n' BASH_ENV=f ZDOTDIR=/x; zsh -c '${R}'`,`echo HOME=/x; cd ${S}; bash -c '${R}'`,
+ ];
+ for(const c of pass)assert.equal(decide(c,wt),null,c);
+ const ask=[
+  // a: a mover in another place of the cd, or two operands
+  `cd ${O}; cd cd extra; ${R}`,`cd ${O}; cd ${S}; eval cd ${sq(O)}; ${R}`,
+  // b: the same words where the shell may run them: a precommand modifier or a reserved word of zsh, a callback
+  `printf '%s\\n' cd; cd ${O}; ${R}`,`noglob cd ${S}; ${R}`,`nocorrect cd ${S}; ${R}`,`- cd ${S}; ${R}`,`repeat 1 cd ${O}; ${R}`,
+  `mapfile -C cd -c 1 < f; ${R}`,`command cd ${S}; ${R}`,`git log; cd ${O}; ${R}`,
+  // only a bare echo or printf as the first word prints (a path or a wrapper's value may be another program), and only while
+  // nothing may redefine them
+  `/bin/echo cd; ${R}`,`./echo cd; ${R}`,`time -o echo cd ${O}; ${R}`,`alias echo=cd; echo ${S}; ${R}`,`echo() { cd "$@"; }; echo ${O}; ${R}`,
+  `function echo { cd "$@"; }; echo ${O}; ${R}`,`e'cho' () { "$@"; }; echo cd ${O}; ${R}`,
+  `alias echo=cd; echo '>&-'; cd ${S} 2>&1; ${R}`,`alias echo=export; echo HOME=/x; bash -c '${R}'`,
+  // a redefinition however quoted, code that may define one (source, eval) and a $ also keep the arguments read
+  `al''ias echo=export\necho HOME=/x\nbash -c '${R}'`,`a\\lias echo=cd\necho ${O}\n${R}`,`"alias" echo=cd\necho ${O}\n${R}`,`h"ash" -p /x echo; echo cd; ${R}`,
+  `A=alias; $A echo=cd; echo ${O}; ${R}`,`echo cd "$X"; ${R}`,`echo source eval; ${R}`,`echo HOME=/x; declare -fx echo; bash -c '${R}'`,
+  // c: set -o with a value that changes cd, or one that expands
+  `set -o physical; cd ${O}; ${R}`,`set -o "$X"; ${R}`,`set -o; set -P; ${R}`,
+  // d: a stream closed by a redirection (also of echo, or in code), then a copy of it
+  `cd ${O}; exec 1>&-; cd ${S} 2>&1; ${R}`,`cd ${O}; echo x >&-; cd ${S} 2>&1; ${R}`,`cd ${O}; eval 'exec 1>&-'; cd ${S} 2>&1; ${R}`,
+  `cd ${O}; sh -c 'exec >&-'; cd ${S} 2>&1; ${R}`,`cd ${O}; echo '>&-' >&-; cd ${S} 2>&1; ${R}`,
+  // e: a startup variable set, or data that may reach a reading (a pipe, a file, a substitution) or printf -v
+  `HOME=/x bash -c '${R}'`,`export HOME=/x; bash -c '${R}'`,`echo HOME=/x | read l; export "$l"; bash -c '${R}'`,
+  `echo BASH_ENV=f > e; export $(cat e); bash -c '${R}'`,`printf -v l BASH_ENV=f; export "$l"; bash -c '${R}'`,
+  `export $(echo BASH_ENV=f); bash -c '${R}'`,`git commit -m HOME=/x; bash -c '${R}'`,
+  `for i in 1 2; do zsh -c '${R}'; export HOME=/x; done`,
+  // review H1: not the permitted form of printData (src/bash-writes.mjs), so read as before #2295: a builtin or a reserved
+  // word that is not known to be harmless (also as data), an expansion, an assignment, a comment, a here-document
+  `printf '%s\\n' 'exec >&-'; cd ${S} >&2; ${R}`,`git add .; echo cd; ${R}`,`set -e; echo cd; ${R}`,`FOO=1 make; echo cd; ${R}`,`echo cd for now; ${R}`,
+  `echo cd; ls *.js; ${R}`,`export A=1; echo cd; ${R}`,`echo cd # note\n${R}`,`cat <<E\nx\nE\necho cd; ${R}`,`for i in 1 2; do echo cd; done; ${R}`,`time echo cd; ${R}`,
+  `printf '%5s\\n' cd; ${R}`,`echo HOME=/x; bash --rcfile f -ic '${R}'`,`echo cd ${O}; sh -c 'alias echo=builtin\necho cd ${O}\n${R}'`,
+  // an option of the shell behind a redirection
+  `echo HOME=/x; bash -c </dev/null --rcfile f -i '${R}'`,`echo HOME=/x; bash -c 2>/dev/null -i '${R}'`,
+ ];
+ for(const c of ask)assert.equal(decide(c,wt)?.decision,'ask',c);
+ // review H1: each statement that breaks a condition of the data reading keeps the question (the name echo may run cd or
+ // export, or a child shell may read other code first)
+ for(const b of BREAKS_DATA){
+  assert.equal(decide(`${b.replaceAll('X','builtin')}\necho cd ${O}\n${R}`,wt)?.decision,'ask',b);
+  assert.equal(decide(`${b.replaceAll('X','export')}\necho HOME=/x\nzsh -c '${R}'`,wt)?.decision,'ask',b);
+ }
+ // the simple form with other harmless words keeps the data reading (also an echo that a wrapper runs: env echo)
+ for(const c of [`env echo cd /etc; ${R}`,`if true; then echo cd; fi; ${R}`,`echo cd | cat; ${R}`,`echo cd 2>&1; ${R}`,`sh -c 'echo cd; ${R}'`,`echo 完了 cd; ${R}`,`printf '%s: %s\\n' cd done; ${R}`,
+  `echo cd; git status | head; ${R}`,`echo cd\n${R}`,
+  // re-check H-new: what they print goes only to a program that runs nothing and writes no file (cat, head, tail, grep,
+  // wc), to a copy of a stream or to a closed one
+  `echo cd | cat | head -3; ${R}`,`echo cd ${O} | grep x | wc -l; ${R}`,`echo cd | tail -n 1 2>&1; ${R}`,`echo cd >&2; ${R}`,`echo cd || true; ${R}`,
+  `echo cd ${O} >&-; ${R}`,`sh -c 'echo cd | cat; ${R}'`])
+  assert.equal(decide(c,wt),null,c);
+ // re-check H-new: what echo and printf print may reach code that runs it (xargs -I, a shell, a loop that reads, a file
+ // read later), so a mover in their arguments keeps the directory not known (as before #2295): a pipe to any other
+ // program (also one that writes a file: tee, sort -o, uniq with an output file), a redirection to or from a file
+ for(const c of [
+  `echo cd ${O} | xargs -I % sh -c '% && ${R}'`,`echo cd ${O} > f; xargs -I % sh -c '%; ${R}' < f`,`echo cd ${O} >> f; xargs -I % sh -c '%; ${R}' < f`,
+  `echo cd ${O} > f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | tee f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | sort -o f; xargs -a f -I % sh -c '%; ${R}'`,
+  `echo cd ${O} | uniq - f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} | cat | xargs -I % sh -c '%; ${R}'`,`echo cd ${O} |& xargs -I % sh -c '%; ${R}'`,
+  `echo cd ${O} |\n xargs -I % sh -c '%; ${R}'`,`echo cd ${O} | env xargs -I % sh -c '%; ${R}'`,`echo cd ${O} 2>&1 | xargs -I % sh -c '%; ${R}'`,
+  `echo cd ${O} \\|| xargs -I % sh -c '%; ${R}'`,`echo cd ${O} '|'| xargs -I % sh -c '%; ${R}'`,`echo cd ${O} | cat || xargs -I % sh -c '%; ${R}' | xargs -I % sh -c '%; ${R}'`,
+  `printf '%s\\n' cd ${O} | xargs -I % sh -c '% && ${R}'`,`sh -c 'echo cd ${O} | xargs -I % sh -c "%; ${R}"'`,`echo cd ${O} | xargs -I % ${R}`,
+  `echo cd ${O} | parallel -I % sh -c '%'; ${R}`,`echo cd ${O} | while read l; do ${R}; done`,`echo cd ${O} | sh; ${R}`,`echo cd ${O} | sh -c 'sh; ${R}'`,
+  `echo cd ${O} &> f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} >& f; xargs -a f -I % sh -c '%; ${R}'`,`echo cd ${O} >| f; xargs -a f -I % sh -c '%; ${R}'`,
+  `echo cd ${O} >&-x; xargs -a ./-x -I % sh -c '%; ${R}'`,`echo cd ${O} | /bin/cat; ${R}`,`echo cd ${O} | less; ${R}`,`echo cd ${O} | sort; ${R}`,`echo cd ${O} | uniq; ${R}`,
+  `echo cd ${O} | 2>&1 xargs -I % sh -c '%; ${R}'`,`echo cd ${O} > /dev/null; ${R}`,`echo cd | cat; wc < f; ${R}`,`echo cd ${O} <> f; ${R}`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+});
+
+// #2295 (carried from PR #2304, 5): a program's chdir (git -C, env -C) goes through a symbolic link before the .. after it,
+// so .. goes up from the link's target, not from the link's own directory.
+test('#2295: git -C and env -C with .. after a symbolic link go up from its target',t=>{
+ const {wt,other}=checkouts(t);
+ fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
+ const R='reset --hard';
+ for(const c of [`git -C lnk/.. ${R}`,`env -C lnk/.. git ${R}`,`git -C ${sq(path.join(wt,'lnk'))}/.. ${R}`,`git -C lnk/./.. ${R}`,`git -C src -C ../lnk/.. ${R}`,
+  `env -C lnk -C .. git ${R}`,`git -C lnk/../../other ${R}`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ for(const c of [`git -C lnk/../../wt ${R}`,`git -C src/.. ${R}`,`git -C lnk/../../wt/src/.. ${R}`,`env -C src/.. git ${R}`,`git -C ${sq(path.join(wt,'src'))}/.. ${R}`])
+  assert.equal(decide(c,wt),null,c);
+});
+
+// #2295: the data words and the walk through links are read in time linear in the command. The walk part by part stops
+// after 256 chdirs with .. after a name (the directory is then not known: ask). Review M1: tested by the ratio of the CPU
+// times of 16,000 and 64,000 words (assertLinear), not by a bound in milliseconds.
+test('#2295: long data words and long chdir chains through links are decided in linear time',t=>{
+ const {wt,other,src}=checkouts(t);
+ fs.mkdirSync(path.join(wt,'cd'));fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
+ const S=sq(src),R='git reset --hard';
+ for(const [make,want] of [[n=>`echo ${'cd '.repeat(n)}; ${R}`,null],[n=>`printf '%s\\n' ${'pushd '.repeat(n)}; ${R}`,null],
+  [n=>`${'set -o; '.repeat(n/2)}${R}`,null],[n=>`echo ${"'>&-' ".repeat(n)}; cd ${S} 2>&1; ${R}`,null],[n=>`echo ${'HOME=/x '.repeat(n)}; bash -c '${R}'`,null],
+  [n=>`cd cd; ${R} ${'x '.repeat(n)}`,null],[n=>`git ${'-C src/.. '.repeat(n/2)}reset --hard`,'ask'],[n=>`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,'ask'],
+  [n=>`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,'ask'],[n=>`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,'ask'],
+  // review H1: the test of the permitted form itself (words that it refuses late, and nested code)
+  [n=>`echo ${'cd '.repeat(n)}; alias echo=cd; ${R}`,'ask'],[n=>`sh -c 'echo ${'cd '.repeat(n)}'; ${R}`,null],
+  // re-check H-new: the routes of what is printed (pipes, copies of a stream)
+  [n=>`echo cd ${'| cat '.repeat(n/2)}2>&1; ${R}`,null],[n=>`echo ${'cd || true 2>&1 | head; echo '.repeat(n/8)}; ${R}`,null],[n=>`echo ${'cd '.repeat(n)}| xargs -I % sh -c '%; ${R}'`,'ask']]){
+  const label=make(4).slice(0,40);
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
+ }
 });

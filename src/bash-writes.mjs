@@ -55,6 +55,113 @@ export function substitutionsIn(raw,quotes=false){
 // src/merge-guard.mjs). Brace expansion, $'\NNN' escapes and variables are not read: lex does not expand them.
 export const QUOTED=/['"\\]/;
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
+// #2295 (carried from #2186 and PR #2304): the one contract of "these words are data, not run", for the three guards
+// (src/external-change-guard.mjs, src/delete-guard.mjs, src/merge-guard.mjs). The arguments of a bare echo or printf
+// print and run nothing only while (1) the names echo and printf are still the shell's own in every shell that reads a
+// part of the Bash command, (2) printf sets nothing (-v, or a numeric format: zsh and ksh evaluate its argument as
+// arithmetic, which assigns), (3) a shell started by the command reads no code before its own (BASH_ENV, ENV, ZDOTDIR,
+// HOME, --rcfile, -i) and (4) for sealed, nothing in the command can read what they print. Listing the ways to break one
+// of these and refusing them missed some (review H1: {ali,}as, BASH_ALIASES[echo]=, galiases[echo]=, a . after an
+// assignment), so the test is the other way round: printData gives the data reading only to a Bash command made of the
+// permitted simple form, and every other command is read as before #2295 (all its words may run). The form is tested on
+// the whole text with its quotes and backslashes removed, in no order and at no depth: a word is what the text holds
+// between blanks (space, tab, newline) and the operators ; & | < >, wherever it stands (the command of a nested sh -c is
+// made of the same characters; whether a character is quoted, and at which depth, is not asked, so a quoted blank or
+// operator ends a word here too, and no rule below relies on an operator to end a command). The permitted form:
+// - no $, backquote, <<, backslash before a newline (it joins two lines in one shell and not in the one that reads \\
+//   before it) or control character (but newline and tab) anywhere in the text as written;
+// - every word is {} or made only of letters, digits, _ . / : = @ % + , - and characters above ASCII (so no brace, glob,
+//   bracket, tilde, parenthesis, #, ! or ^: nothing expands into another word, defines a function or is a comment);
+// - no word holds "alias" or "function" (any case), and no word is a builtin or a reserved word of bash, zsh, ksh or dash
+//   (SHELL_WORDS) other than the ones that change no name and set no variable wherever they stand (HARMLESS; also : and
+//   zsh's -, which runs the word after it; not wait, whose -p sets a variable in bash 5.1). A lone . is permitted right
+//   after the word find (its starting point) only, with no < or > anywhere before it in the text (after a redirection
+//   whose target ends in find, the . is the command);
+// - the word after a shell (sh, bash, zsh, dash, ksh and the like: SHELL_NAME, also by a path or with a version) is -c,
+//   and the one after that is no option and starts no redirection (an option may follow the redirection);
+// - the word after printf does not start with - and starts no redirection, and with a printf anywhere every % is %s or %%;
+// - a word with = stands only among the arguments of a bare echo or printf of the Bash command itself (so no assignment,
+//   no env NAME=value).
+// sealed: the text also has no | or > (what is printed goes to the Bash tool's output only).
+// inert (re-check H-new): sealed, or what is printed can reach only programs that run nothing they read and write no file.
+// A pipe or a file may carry it to code that runs it (xargs -I % sh -c %, parallel, a shell, a loop that reads, xargs -a
+// f), so each | and each < or > of the text without quotes and backslashes (inertRoutes) is one of:
+// - a | whose next word is a bare name of INERT_READERS (not a path, not after a line break, a redirection or &);
+// - an || as written (not after a backslash; \|| and '|'| are a pipe after an argument | and are refused);
+// - a copy of a stream or a closed one: < or >, then &, then a word of digits only or - (2>&1, >&2, >&-). A target that
+//   is a file (> f, >> f, >& f, &> f, >| f, < f, <> f, also the null device) is refused.
+// INERT_READERS: cat, head, tail, grep, wc. None has an option or an operand that runs a command or writes a file
+// (checked: the manual pages of macOS 26 for the five, the GNU coreutils manual for cat, head, tail and wc, and the
+// options of GNU grep 3.11). Left out on purpose: tee and uniq (an output file), sort (-o, --compress-program), sed (w,
+// e), awk, less and more (a shell escape), xargs, env and every other name.
+// Not tested (the environment the command starts in is the user's own): an alias or a function for these names made
+// before the command, the startup files of the user's shells, and the files that a program of the command reads.
+export const PRINTS=new Set(['echo','printf']);
+const SHELL_WORDS=new Set(('alias autoload bg bind bindkey break builtin bye caller cap case cd chdir clone command compadd comparguments compcall compctl '
+ +'compdescribe compfiles compgen compgroups complete compopt compquote compset comptags comptry compvalues continue coproc declare dirs disable disown do '
+ +'done echo echotc echoti elif else emulate enable end enum esac eval exec exit export false fc fg fi float for foreach function functions getcap getln '
+ +'getopts hash help hist history if in integer jobs kill let limit local log login logout mapfile newgrp nocorrect noglob popd print printf private pushd '
+ +'pushln pwd r read readarray readonly rehash repeat return sched select set setcap setopt shift shopt sleep source stat strftime suspend syserror sysopen '
+ +'sysread sysseek syswrite test then time times trap true ttyctl type typeset ulimit umask unalias unfunction unhash unlimit unset unsetopt until vared '
+ +'vmap vpath wait whence where which while zcompile zcurses zformat zftp zgdbmpath zle zmodload zparseopts zprof zpty zregexparse zselect zsocket zstat '
+ +'zstyle zsystem ztcp ztie zuntie alarm pcre_compile pcre_match pcre_study').split(' '));
+const HARMLESS=new Set('echo printf cd chdir pushd popd dirs pwd true false exit kill sleep type which where whence if then else elif fi while until do done in'.split(' '));
+const DATA_WORD=/^[\w./:=@%+,\-\u0080-\u{10FFFF}]+$/u,NAME_FAMILY=/alias|function/,SHELL_NAME=/^(?:r?ba|r?z|da|a|m?k|pdk|c|tc|fi|ya)?sh[\d.-]*$/;
+const WORD_END=new Set(';&|<>\n');
+const INERT_READERS=new Set('cat head tail grep wc'.split(' '));
+const flat=s=>s.replace(/['"\\]/g,'');
+// the blanks of the shell only: another space (a no-break space) is a character of its word
+const flatWords=s=>flat(s).match(/[;&|<>\n]|[^ \t\n;&|<>]+/g)??[];
+// The shell takes a redirection and its target out before it reads the words of a command, so a word "after" another may
+// stand behind one (printf 2>f -v HOME x; <find . f and >'a b find' . f, where . is the command). optionAt: whether the
+// word at j may be an option: it starts with -, or a redirection starts there (<, >, a number or & before one), whatever
+// follows it.
+const REDIRECTS=new Set('<>');
+const optionAt=(words,j)=>{const t=words[j];return t!==undefined&&(t.startsWith('-')||REDIRECTS.has(t)||(t==='&'||/^\d+$/.test(t))&&REDIRECTS.has(words[j+1]));};
+// Whether every pipe and redirection of the text is one of the routes of inert (above).
+function inertRoutes(command){
+ const words=flatWords(command.replace(/(?<!\\)\|\|/g,';'));
+ for(let i=0;i<words.length;i++){
+  const t=words[i];
+  if(t==='|'&&!INERT_READERS.has(words[i+1]))return false;
+  if(REDIRECTS.has(t)&&(words[i+1]!=='&'||!/^(?:\d+|-)$/.test(words[i+2]??'')))return false;
+ }
+ return true;
+}
+/** null, or {sealed, inert} when the Bash command has the permitted form (above): then the arguments of each bare echo
+ * and printf in it (printsOnly), at any depth, are data. Time linear in the command. */
+export function printData(command){
+ if(/[$`\x00-\x08\x0b-\x1f\x7f]|<<|\\\n/.test(command))return null;
+ const words=flatWords(command);let printf=false,redirected=false;
+ for(let i=0;i<words.length;i++){
+  const t=words[i];
+  if(REDIRECTS.has(t))redirected=true;
+  if(WORD_END.has(t)||t==='{}')continue;
+  if(!DATA_WORD.test(t))return null;
+  const w=t.toLowerCase();
+  if(NAME_FAMILY.test(w))return null;
+  if(w==='.'){if(words[i-1]!=='find'||redirected)return null;continue;}
+  if(SHELL_WORDS.has(w)&&!HARMLESS.has(w))return null;
+  if(SHELL_NAME.test(w.slice(w.lastIndexOf('/')+1))&&(words[i+1]!=='-c'||optionAt(words,i+2)))return null;
+  if(w==='printf'){printf=true;if(optionAt(words,i+1))return null;}
+ }
+ if(printf&&/%(?![s%])/.test(flat(command).replace(/%%/g,'')))return null;
+ // The text without the arguments of its own bare echo and printf commands: a word with = may stand only among them.
+ let live='',at=0,head=null,target=false;
+ for(const t of lex(command)){
+  if(t.t==='op'){head=null;continue;}
+  if(t.t==='redir'){target=true;continue;}
+  if(target){target=false;continue;}
+  if(head===null){head=t.v;continue;}
+  if(PRINTS.has(head)&&t.start!==undefined){live+=command.slice(at,t.start)+' ';at=t.adjacent;}
+ }
+ if(flat(live+command.slice(at)).includes('='))return null;
+ const sealed=!/[|>]/.test(command);
+ return {sealed,inert:sealed||inertRoutes(command)};
+}
+/** Whether the first word of a command (lexed words, or their values) is a bare echo or printf (not a path, not after a
+ * wrapper or an assignment) without a -v among its words. Its arguments are data where printData says so. */
+export const printsOnly=words=>{const v=w=>typeof w==='string'?w:w.v;return words.length>0&&PRINTS.has(v(words[0]))&&!words.some(w=>v(w).startsWith('-v'));};
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
 // process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
