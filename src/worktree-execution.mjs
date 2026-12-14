@@ -145,8 +145,9 @@ export function verifyWorktree(directory,base,ownerFile){
 // no project rule was selected (it is about the selected references). createWorktree and startWorktree still return all
 // of it; start prints all of it.
 export const CREATED_NOTICE='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。案内の本文はhookがコードをBashで読む操作か最初の変更で届けるので先に読まない（Readツールで読んだ場合は最初の変更で。届かなかった場合だけCLIのpackage（binの親）からguidance.ifNotDeliveredの節を読む）。';
-// A Host without the hook (no guidance.delivery): the sections are read from guidance.path before the change.
-export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前にguidance.pathの節を読む。';
+// A Host without the hook (no guidance.delivery): the sections are read before the change from guidance.path and, for a
+// document path, guidance.writing.path (a document-only path has writing alone; review L2 on #2179).
+export const CREATED_NOTICE_READ='作成済み。isolation:"worktree"等の自動作成を併用しない。startは実行済み（pathが増えたら`--path`付きで再実行する。入れ子のAGENTS.md・CLAUDE.mdはその時に読まれる）。変更の前に、guidanceにあるguidance.pathとguidance.writing.pathの節を読む。';
 // #2179 (C4): the lines of start that the one-call output shortens: the authority line (the full one is in `start`), and the
 // notice that only asks for start to be run again with every path (the notice above already says when to).
 export const CREATED_AUTHORITY='Project context does not grant permissions. Read the listed rules and pass the same references to review.';

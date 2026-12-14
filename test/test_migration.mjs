@@ -174,7 +174,20 @@ test('worktree-create returns the start of the new worktree, with --path (#2116:
   assert.deepEqual(hooked.start.guidance,{ifNotDelivered:'skills/asc/references/implementation.md#変更前の確認、#実装と検証の実行 / skills/work-coordination/SKILL.md#人に読ませる文章を書く'});
   assert.match(hooked.notice,/先に読まない/);assert.match(hooked.notice,/届かなかった場合だけ/);
   const plain=createdView(made,{guidance:{...g,bytes:1},context:{references:[],digest:'d',notices:[]}},null,{});
-  assert.deepEqual(plain.start.guidance,{...g,bytes:1});assert.match(plain.notice,/変更の前にguidance\.pathの節を読む/);assert.doesNotMatch(plain.notice,/hook/); }
+  assert.deepEqual(plain.start.guidance,{...g,bytes:1});assert.match(plain.notice,/変更の前に、guidanceにあるguidance\.pathとguidance\.writing\.pathの節を読む/);assert.doesNotMatch(plain.notice,/hook/);
+  // Review L2 on #2179: every place of the output that holds a path to read is named by the notice, for each shape (code,
+  // code and document, document only; with and without the hook).
+  const writing={path:path.resolve('skills/work-coordination/SKILL.md'),sections:['人に読ませる文章を書く'],bytes:1};
+  const at=(o,key)=>key.split('.').reduce((v,k)=>v?.[k],o);
+  for(const [label,guidance] of [['code',{...g,bytes:1}],['code and document',{...g,bytes:1,writing}],['document only',{writing}],
+   ['hook, document only',{delivery:'d',writing}],['hook, code and document',{delivery:'d',...g,writing}]]){
+   const view=createdView(made,{guidance,context:{references:[],digest:'d',notices:[]}},null,{});
+   const named=[...view.notice.matchAll(/guidance\.([A-Za-z]+(?:\.[A-Za-z]+)?)/g)].map(m=>m[1]);
+   const held=['path','writing.path','ifNotDelivered'].filter(k=>typeof at(view.start.guidance,k)==='string');
+   assert(held.length,label);
+   for(const k of held)assert(named.includes(k),`${label}: the notice does not name guidance.${k}`);
+   assert(named.some(k=>held.includes(k)),`${label}: the notice names ${named}, the output holds ${held}`);
+  } }
  assert.throws(()=>execFileSync(process.execPath,[cli,'worktree-create',f.source,'44','fix','bad-flag',head,'--other','x'],{encoding:'utf8',stdio:'pipe'}));
  assert.equal(fs.existsSync(path.join(f.source,'.worktrees'))?fs.readdirSync(path.join(f.source,'.worktrees')).filter(n=>/-44-bad-flag/.test(n)).length:0,0);
  assert.equal(f.git('branch','--list','fix/44-bad-flag').trim(),'');

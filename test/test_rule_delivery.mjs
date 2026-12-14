@@ -73,15 +73,26 @@ test('the prompt hook gives the merge rule on merge as a word, not on merge insi
  const gives=(prompt,k)=>context(promptContext({session_id:`mw-${k}`,prompt},{stateDir,env:{}})).includes(blocks('merge-grant')[0]);
  const words=['mergeして','PRをmergeまで進めて','merge the PR','Merged?','MERGEして','マージして','auto-mergeを有効にして','merge-checkを実行して',
   'git merge main','`gh pr merge 3`を実行して','`merge`して','commit/push/mergeまで','src/mergeを直して','/merge','mergedの状態を見る','automergeを使う',
-  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して','MERGED?','MERGESの扱い','#12mergeして','PR#2179mergeまで'];
+  'mergeTagsを直したらmergeして','the merge. Then stop','merge-utilsを直して','MERGED?','MERGESの扱い','#12mergeして','PR#2179mergeまで',
+  // Review M1 (#2179): merge as a word just before `(`, an upper-case word, or a number gives the rule.
+  'PRをmerge(squash)してください','PRをmerge (squash)してください','レビューが通ったらmergeOKです','mergePRして','mergePRsを進めて',
+  'merge2件目を進めて','merge1回目','merge2を足して','merge(してよい)','merge(全部)して','1.mergeして','merge(','Please merge.Then stop','`a`とmerge(squash)して','手順の`merge(squash)して','merge(squash, ブランチ削除)して',
+  'v1.2mergeして','0.5.400mergeして','_merge_して','__merge__して'];
  const names=['mergeTagsを直して','merge-utils.jsのbugを直して','src/merge.tsを直して','auto_mergeの値を直して','mergeSort関数を追加して','deepMergeを追加して',
   'merge(a, b)の戻り値を直して','lodash.mergeを使って','./merge/index.tsを読んで','merge_utilsの名前を変えて','C:\\src\\merge\\a を開いて','`mergeTags`と`merge-utils.js`を直して',
-  '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで','merge2を足して'];
+  '~/x/mergeを読んで','/usr/lib/merge/aを読んで','MERGE_TOOLを設定して','$mergeを読んで',
+  'merge()を呼んで','`merge(x)`を直して','merge2(a, b)を直して','merge2.jsを直して','merge2_utilsを直して','merge_2を直して',
+  'v2merge.tsを直して','x__merge__の定義を読んで'];
  words.forEach((p,k)=>assert(gives(p,`w${k}`),`a word: ${p}`));
  names.forEach((p,k)=>assert(!gives(p,`n${k}`),`a name: ${p}`));
  // The table, without the hook: promptWants is what the hook asks.
  for(const p of words)assert(promptWants('merge-grant',p),p);
  for(const p of names)assert(!promptWants('merge-grant',p),p);
+ // Properties: a name beside a word never takes the rule away, and a space between merge and its note changes nothing.
+ // (A word with an unclosed backtick is left out: the next text's backtick closes it into a code span, as Markdown reads it.)
+ const balanced=s=>(s.match(/`/g)??[]).length%2===0;
+ for(const n of names)for(const w of words.filter(balanced))assert(promptWants('merge-grant',`${n}。${w}`)&&promptWants('merge-grant',`${w}。${n}`),`${n} / ${w}`);
+ for(const p of words.filter(w=>/merge\(/.test(w)))assert(promptWants('merge-grant',p.replace('merge(','merge (')),p);
  // Only merge is narrowed: the other words and the model rule are as before.
  assert(promptWants('merge-grant','releaseNotes.mdを直して')&&promptWants('model-selection','subagent.tsを直して'));
 });

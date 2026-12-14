@@ -36,15 +36,44 @@ function nameAround(text,from,to){
  while(b<text.length&&NAME_CHAR.test(text[b]))b++;
  return text.slice(a,b);
 }
+/** Whether the `(` at `at` of text opens a call: `merge()`, `merge(a, b)` (ASCII arguments), or any `(` inside a closed
+ * code span (`merge(x)`). Other words in parentheses (merge(squash)して, merge(squash, ブランチ削除)して, an unclosed `(`
+ * or code span) are a word with a note: they give the rule. */
+function callAt(text,at){
+ if((text.slice(0,at).match(/`/g)??[]).length%2===1&&text.includes('`',at))return true;
+ const close=text.indexOf(')',at);
+ if(close<0)return false;
+ const inner=text.slice(at+1,close);
+ return inner.trim()===''||inner.includes(',')&&/^[\x20-\x7e]*$/.test(inner);
+}
 /** Whether the `merge` at [from, to) of text is only a part of a name (a file, a path, an identifier). */
 export function mergeInName(text,from,to){
  const before=text[from-1]??'',after=text[to]??'',word=text.slice(from,to);
- // An identifier: merge_x, x_merge, merge2, $merge, mergeTags, xMerge (camelCase), merge(...) (a call).
- // An upper-case letter after it is a name only after a lower-case `merge` (mergeTags; MERGED is a word), and a digit
- // before it is not (#12mergeして).
- if(/[_$]/.test(before)||/[0-9_$(]/.test(after)||/[A-Z]/.test(after)&&/e$/.test(word))return true;
+ // An identifier: merge_x, x_merge, $merge, merge$, mergeTags, xMerge (camelCase), merge(...) (a call), merge2( and
+ // merge2_x. Each shape is narrow, and a doubtful one is a word that gives the rule:
+ // - an upper-case letter after a lower-case `merge` is a name only when a lower-case letter follows it (mergeTags);
+ //   mergeOK, mergePR, MERGED are words;
+ // - `(` is a name only as a call (callAt); merge(squash)して is a word;
+ // - a digit after it is a name only when the identifier goes on (merge2(, merge2_x, merge2.js by the file check below);
+ //   merge2件目, merge1回目, merge2を足して are words; a digit before it is not a name either (#12mergeして).
+ // Markdown emphasis (_merge_して, __merge__) is a word: `_` on both sides with no name character beyond them.
+ const lead=/_+$/.exec(text.slice(0,from))?.[0].length??0,trail=/^_+/.exec(text.slice(to))?.[0].length??0;
+ const emphasis=lead>0&&trail>0&&!/[A-Za-z0-9$]/.test(text[from-lead-1]??'')&&!/[A-Za-z0-9$]/.test(text[to+trail]??'');
+ if(!emphasis&&(/[_$]/.test(before)||/[_$]/.test(after)))return true;
+ // A number or version just before it (#12mergeして, v1.2mergeして) is not a name unless a file extension follows.
+ if(/[0-9]/.test(before))return after==='.'&&/[A-Za-z0-9]/.test(text[to+1]??'');
+ if(/[A-Z]/.test(after)&&/[a-z]/.test(text[to+1]??'')&&/e$/.test(word))return true;
+ if(after==='('&&callAt(text,to))return true;
+ const digits=/^[0-9]+/.exec(text.slice(to))?.[0];
+ if(digits){
+  const next=to+digits.length;
+  if(/[_$]/.test(text[next]??'')||text[next]==='('&&callAt(text,next))return true;
+ }
  if(/[a-z]/.test(before)&&/^M/.test(word))return true;
- const name=nameAround(text,from,to).replace(/[.-]+$/,'');
+ // A sentence that goes on after a period with no space (merge.Then) and a list number before it (1.mergeして) are not
+ // a file name.
+ if(after==='.'&&/[A-Z]/.test(text[to+1]??''))return false;
+ const name=nameAround(text,from,to).replace(/[.-]+$/,'').replace(/^[0-9]+\./,'');
  // A file (merge-utils.js, lodash.merge, src/merge/index.ts) or a path that says so by its start (./merge, /x/merge,
  // ~/merge, C:\x\merge) or by a backslash. A slash alone does not (commit/push/merge, src/merge, a /merge command): it
  // gives the rule.
