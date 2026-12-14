@@ -96,7 +96,7 @@
           "reference": ["skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "review-request-procedure", "summary": "依頼文の手順：Git管理の対象ではReviewer向けの規則はhost-sessionが依頼に入れ、review.mdを読む指示は書かない（入らない場合は節の所在を書く）",
           "delivery": [{"cli": "risk-check", "field": "review", "holds": "差分とReviewer向けの規則は`host-session`が付けるので貼らず、`review.md`を読む指示も書かない"}],
-          "machine": [{"file": "src/review-context.mjs", "export": "reviewContextSection", "does": "Claude Codeの初回のレビューの依頼に、Reviewerがどの道でも読む短い規約と変更file（長いfileは変更行の周辺だけ）を16,000字まで先に入れ、入らない規約・変更fileは名前を挙げる。再確認・subagent・Codex・差分なし・下位directoryの対象には付けず、5秒を超えるか作れなければ付けずに起動する。付けたか・字数・入れたfileと入れなかったfileはstatus.jsonのreviewContextに残る"}],
+          "machine": [{"file": "src/review-context.mjs", "export": "reviewContextSection", "does": "Claude Codeの初回のレビューの依頼に、Reviewerがどの道でも読む短い規約と変更file（長いfileは変更行の周辺だけ）を16,000字まで先に入れ、入らない規約・変更fileは名前を挙げる。linkを辿ってrepositoryの外へ解決されるfileは入れず、理由を記録に残す。再確認・subagent・Codex・差分なし・下位directoryの対象には付けず、5秒を超えるか作れなければ付けずに起動する。付けたか・字数・入れたfileと入れなかったfileはstatus.jsonのreviewContextに残る"}],
           "reference": ["skills/asc/references/review-request.md#依頼文と提出", "skills/asc/references/host-session.md"]},
         {"id": "review-request-requirement", "summary": "依頼文の要求：元要求の原文を要約せず貼る（長ければ該当節と所在）。食い違えば原文に従う",
           "delivery": [{"cli": "risk-check", "field": "review", "holds": "元要求の原文（Issue・依頼の本文を要約せずそのまま貼る。長ければ該当節と所在。受入条件・適用するproject規約の所在も。要約と原文が食い違えば原文に従うと添える）"}],

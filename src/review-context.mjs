@@ -38,12 +38,27 @@ const INSTALL=/^(?:\.agent-skill-chain|\.claude|\.agents|\.codex)\//;
 const DOCUMENT=/^(?:md|markdown|txt|rst|adoc|json|jsonl|ndjson|lock|ya?ml|toml|csv|tsv|log|svg|png|jpe?g|gif|webp|pdf)$/i;
 class OutOfTime extends Error{}
 
+const isRegularFile=file=>{try{return fs.lstatSync(file).isFile();}catch{return false;}};
 function readText(file){
- let buf;try{const st=fs.lstatSync(file);if(!st.isFile())return null;buf=fs.readFileSync(file);}catch{return null;}
+ let buf;try{if(!isRegularFile(file))return null;buf=fs.readFileSync(file);}catch{return null;}
  if(buf.includes(0))return null; // binary
  const text=buf.toString('utf8');
  return text.endsWith('\n')?text.slice(0,-1):text;
 }
+const OUTSIDE='outside the repository';
+/**
+ * Where `abs` resolves, every link on the way followed: {real, name}, name being the path under `top` or null when it
+ * resolves outside (a file there would hand the Reviewer what it cannot read itself); null when it does not resolve.
+ */
+function resolveInTop(top,abs){
+ let real;try{real=fs.realpathSync(abs);}catch{return null;}
+ const name=path.relative(top,real).split(path.sep).join('/');
+ return {real,name:!name||name==='..'||name.startsWith('../')||path.isAbsolute(name)?null:name};
+}
+// A path is written as it is unless it has a control or line-separator character, which could end the line and start a
+// heading of its own: such a path is written as a JSON string with those characters escaped.
+const CONTROL=/[\p{Cc}\p{Zl}\p{Zp}]/u;
+const shown=name=>CONTROL.test(name)?JSON.stringify(name).replace(new RegExp(CONTROL.source,'gu'),c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`):name;
 // Read's format: right-aligned line number, a tab, the line.
 const numbered=(lines,from=1)=>lines.map((line,i)=>`${String(from+i).padStart(6)}\t${line}`).join('\n');
 function block(title,body){const f='`'.repeat(Math.max(3,...(body.match(/`+/g)??[]).map(r=>r.length+1)));return `#### ${title}\n${f}\n${body}\n${f}\n`;}
@@ -128,28 +143,37 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   const parts=[],omitted=[],given=[],seen=new Set();let used=0;
   const add=(text,name,kind)=>{if(used+text.length>limits.max){omitted.push({path:name,kind,reason:'section limit'});return false;}parts.push(text);used+=text.length;given.push({path:name,kind});seen.add(name);return true;};
   const skip=(name,kind,reason)=>{omitted.push({path:name,kind,reason});seen.add(name);};
+  const covered=new Set(diff.record.coveredPathList);
   // 1. short rule files
   for(const rel of rulePaths){
-   const abs=path.join(targetDirectory,rel);let real;try{real=fs.realpathSync(abs);}catch{continue;}
-   // Only a file inside the target: a link to a file outside would hand the Reviewer what it cannot read itself.
-   const name=path.relative(top,real).split(path.sep).join('/');if(!name||name.startsWith('../')||path.isAbsolute(name)||seen.has(name))continue;
-   const text=readText(real);if(text===null)continue;
-   if(text.length>limits.rule){skip(name,'rule','long rule file');continue;}
-   const lines=text.split('\n');add(block(`${name} (rule file named in the instruction; whole, ${lines.length} lines)`,numbered(lines)),name,'rule');
+   // Only a file inside the target (a link to another file inside is read as that file).
+   const where=resolveInTop(top,path.join(targetDirectory,rel));if(!where)continue;
+   if(!where.name){skip(rel,'rule',OUTSIDE);continue;}
+   const name=where.name;if(seen.has(name))continue;
+   const text=readText(where.real);if(text===null)continue;
+   // A long rule file the diff changes is left to step 2, which gives its changed lines or leaves it out as changed.
+   if(text.length>limits.rule){if(!covered.has(name))skip(name,'rule','long rule file');continue;}
+   const lines=text.split('\n');add(block(`${shown(name)} (rule file named in the instruction; whole, ${lines.length} lines)`,numbered(lines)),name,'rule');
   }
   left();
   // 2. changed files: the line numbers of the working tree come from one diff of it against the merge base.
   const spans=hunkSpans(git(top,['-c','core.quotePath=false','diff','--no-color','--no-ext-diff','--no-textconv','--no-renames','-U0',diff.record.mergeBase,'--',...diff.record.coveredPathList]));
+  const givenNames=new Set(given.map(item=>item.path));
   for(const rel of diff.record.coveredPathList){
-   if(seen.has(rel))continue;
-   const text=readText(path.join(top,rel));if(text===null)continue; // deleted or binary: the diff shows it
+   if(givenNames.has(rel))continue;
+   const abs=path.join(top,rel);
+   if(!isRegularFile(abs))continue; // deleted, a link or not a file: the diff shows it
+   // A directory on the way that is a link: Git does not track a file through it, so what it reaches is not this file.
+   const where=resolveInTop(top,abs);if(!where)continue;
+   if(where.name!==rel){skip(rel,'changed',where.name?'reached through a linked directory':OUTSIDE);continue;}
+   const text=readText(abs);if(text===null)continue; // binary: the diff names it
    const lines=text.split('\n');
-   if(text.length<=limits.file){add(block(`${rel} (changed; whole, ${lines.length} lines)`,numbered(lines)),rel,'changed');continue;}
+   if(text.length<=limits.file){add(block(`${shown(rel)} (changed; whole, ${lines.length} lines)`,numbered(lines)),rel,'changed');continue;}
    // An untracked file has no hunk in the -U0 diff: it is new, so all of it is changed.
    const own=spans.get(rel)??[[1,lines.length]];
    const body=excerpt(lines,merge(own.map(([a,b])=>[a-limits.contextLines,b+limits.contextLines]),lines.length));
    if(body.length>limits.excerpt){skip(rel,'changed','long changed parts');continue;}
-   add(block(`${rel} (changed; ${lines.length} lines: only the changed lines +-${limits.contextLines})`,body),rel,'changed part');
+   add(block(`${shown(rel)} (changed; ${lines.length} lines: only the changed lines +-${limits.contextLines})`,body),rel,'changed part');
   }
   // 3 and 4 are not on every path: only a diff whose changed files all went in gets them. A larger one leaves the
   // Reviewer reading with tools anyway, where they would only add input.
@@ -173,17 +197,21 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
    for(const hit of hits)if((filesOf.get(hit.name)?.size??0)<=limits.refFiles)(byFile.get(hit.file)??byFile.set(hit.file,[]).get(hit.file)).push(hit.line);
    for(const [rel,useful] of byFile){
     if(seen.has(rel))continue;
-    const text=readText(path.join(top,rel));if(text===null)continue;const lines=text.split('\n');
-    if(text.length<=limits.file){add(block(`${rel} (mentions a changed name; whole, ${lines.length} lines)`,numbered(lines)),rel,'mentions');continue;}
-    add(block(`${rel} (mentions a changed name; ${lines.length} lines: only the hits +-${limits.refLines} lines)`,excerpt(lines,merge(useful.map(n=>[n-limits.refLines,n+limits.refLines]),lines.length))),rel,'mentions part');
+    const abs=path.join(top,rel);if(!isRegularFile(abs))continue;
+    const where=resolveInTop(top,abs);if(!where)continue;
+    if(where.name!==rel){skip(rel,'mentions',where.name?'reached through a linked directory':OUTSIDE);continue;}
+    const text=readText(abs);if(text===null)continue;const lines=text.split('\n');
+    if(text.length<=limits.file){add(block(`${shown(rel)} (mentions a changed name; whole, ${lines.length} lines)`,numbered(lines)),rel,'mentions');continue;}
+    add(block(`${shown(rel)} (mentions a changed name; ${lines.length} lines: only the hits +-${limits.refLines} lines)`,excerpt(lines,merge(useful.map(n=>[n-limits.refLines,n+limits.refLines]),lines.length))),rel,'mentions part');
    }
   }
   // 4. the tracked file list of a small repository
-  if(complete&&small)add(`#### Tracked files (${tracked.length}; the ASC install under .agent-skill-chain/, .claude/, .agents/, .codex/ is not listed)\n${tracked.join('\n')}\n`,'(tracked file list)','list');
+  if(complete&&small)add(`#### Tracked files (${tracked.length}; the ASC install under .agent-skill-chain/, .claude/, .agents/, .codex/ is not listed)\n${tracked.map(shown).join('\n')}\n`,'(tracked file list)','list');
   left();
   if(!given.some(item=>item.kind==='rule'||item.kind.startsWith('changed')))return none('nothing short enough');
-  // Only the files the Reviewer reads on every path are named as left out; a file that mentions a name is not one.
-  const named=omitted.filter(item=>item.kind==='rule'||item.kind.startsWith('changed')).map(item=>item.path);
+  // Only the files the Reviewer reads on every path are named as left out; a file that mentions a name is not one, and
+  // neither is one that resolves outside the repository (the record keeps it with its reason).
+  const named=omitted.filter(item=>(item.kind==='rule'||item.kind.startsWith('changed'))&&item.reason!==OUTSIDE).map(item=>item.path);
   const head=`\n\n## ASC review context\nGenerated by ASC from the files in targetDirectory when it wrote this request (HEAD ${targetHead}, with the uncommitted changes the diff shows), with line numbers as Read shows them; paths are relative to targetDirectory. A file marked "whole" is given in full: treat it as read, do not read it again, and cite file:line from it. A file marked "only" shows only those lines: read the rest of it yourself if you need it. Read anything else yourself as before${named.length?', including the files named at the end':''}.\n`;
   const tail=named.length?`\nNot included (read them yourself if you need them): ${named.map(item=>JSON.stringify(item)).join(', ')}\n`:'';
   const text=head+parts.join('\n')+tail;
