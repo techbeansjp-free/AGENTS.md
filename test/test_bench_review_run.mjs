@@ -22,6 +22,8 @@ const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'
  * A bench workspace <root>/R1-<run>/repo with a base `main` and a feature commit, and a fake claude that answers
  * review.txt and writes the claude ledger the bench shim writes (<id>.json with args, <id>.out with stdout).
  */
+// A test command that verifies something for review-run (a no-op such as `true` is refused: #2179, astra H4).
+const TEST_OK=`${JSON.stringify(process.execPath)} -e "process.exit(0)"`;
 function trial(t,run){
  const root=tempDir('asc-bench-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const id=`R1-${run}`,trialDir=path.join(root,id),repo=path.join(trialDir,'repo'),ledgerDir=path.join(trialDir,'claude-ledger');
@@ -46,7 +48,7 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
 });`,0o700);
  const requestFile=path.join(root,'request.txt');fs.writeFileSync(requestFile,'原文');
  const deps={runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('no gh');},sessionTexts:()=>({texts:null,reason:'test'})};
- const reviewRun=args=>runReviewRun([repo,'--base','main',...args,'--test-command','true'],deps);
+ const reviewRun=args=>runReviewRun([repo,'--base','main',...args,'--test-command',TEST_OK],deps);
  // The parent's trace, as the bench masks it (<root>): the review-run commands and only the last line of their output (a
  // parent that ran `| tail -1`), so the state directory is the only place that names the output directories.
  const calls=[];
@@ -112,10 +114,10 @@ test('review-run in a linked worktree (ASC\'s .worktrees/): its state under .git
  const x=trial(t,4);
  const wt=path.join(x.repo,'.worktrees','w1');git(x.repo,'worktree','add','-q','-b','fix/w1',wt,'feature');
  x.review(M1_OPEN);
- const first=await runReviewRun([wt,'--base','main','--request-file',path.join(x.root,'request.txt'),'--test-command','true'],x.deps);assert.equal(first.exitCode,0,first.stdout);
+ const first=await runReviewRun([wt,'--base','main','--request-file',path.join(x.root,'request.txt'),'--test-command',TEST_OK],x.deps);assert.equal(first.exitCode,0,first.stdout);
  const head=git(wt,'rev-parse','HEAD');
  fs.writeFileSync(path.join(wt,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');git(wt,'add','.');git(wt,'commit','-qm','fix');const fixed=git(wt,'rev-parse','HEAD');
- x.review(RESOLVED);const recheck=await runReviewRun([wt,'--test-command','true'],x.deps);assert.equal(recheck.exitCode,0,recheck.stdout);
+ x.review(RESOLVED);const recheck=await runReviewRun([wt,'--test-command',TEST_OK],x.deps);assert.equal(recheck.exitCode,0,recheck.stdout);
  x.calls.push({command:'node /pkg/bin/asc-v05.mjs review-run <root>/R1-4/repo/.worktrees/w1 … | tail -1',result:'ASC review-run: …'});x.writeTrace();
  assert.equal(reviewRunStatusDirs(x.repo).length,2,'the linked worktree\'s state is found from the repository');
  assert.deepEqual(reviewsOf({task:'R1',run:4},x.root).reviews.map(r=>[r.kind,r.targetHead]),[['initial',head],['remediation',fixed]]);

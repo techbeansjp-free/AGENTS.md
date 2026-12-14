@@ -796,8 +796,14 @@ test('worktree-create names the exact next command, through the project launcher
   const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
   const cli=path.join(root,'bin','asc-v05.mjs');
   // #2179 (integration): commit and review-run in one Bash call.
-  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main --request-file '<原文の絶対path>'（`));
-  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z' --request-file `),'POSIX: single quotes, so $ and backquotes are not expanded');
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux'}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。`));
+  // #2179: no request file to write (review-run takes the request from the record), and later commands name the worktree
+  // by its absolute path, never a `.worktrees/*` glob (a relative one matched nothing from inside the worktree).
+  const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux'});
+  assert(!next.includes('--request-file'),'the parent writes no request file');
+  assert.match(next,/以後の`cd`・`git -C`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
+  assert(!/(?:cd|git -C) [^\s]*\*/.test(next),'no command of the line holds a glob');
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux'}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z'（`),'POSIX: single quotes, so $ and backquotes are not expanded');
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');

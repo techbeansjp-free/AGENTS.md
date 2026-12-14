@@ -300,8 +300,8 @@ export const REVIEW_REQUEST_BRIEF='依頼（request.md）に書くのは、元�
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
  // #2179 (integration): review-run first: it builds the request (the original verbatim), runs the test, launches and summarizes in one call.
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは\`node ${cli} review-run ${wt} --base ${base} --request-file <依頼の原文を書いたworktree外のfile>\``+
-  '（Issueは--issue <N>。test・起動も行う）。使えなければ1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：'+
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは\`node ${cli} review-run ${wt} --base ${base}\``+
+  '（元要求の原文は会話の記録から取り込む。Issueは--issue <N>。test・起動も行う）。使えなければ1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：'+
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   REVIEW_REQUEST_BRIEF+
