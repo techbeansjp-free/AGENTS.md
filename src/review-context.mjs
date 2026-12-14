@@ -10,7 +10,18 @@
 //     that excerpt is short, else only its name);
 //  3. the files that mention a name the diff defines at the top level or exports (fixed-string word match; a name found
 //     in many files is too common to point anywhere), whole when short, else the hits +-REF_LINES lines;
-//  4. the tracked file list (the ASC install excluded) of a small repository.
+//  4. (#2179 one call) the files the change depends on without naming them: the tracked files a changed file imports or
+//     names by a relative or repository path, the test files that import a changed file, and the manifest (package.json
+//     and the like) nearest to a changed file, whole when short;
+//  5. the rest of a tiny repository, when all of it fits a small bound: the section then is the whole repository and
+//     says so;
+//  6. where each changed name is found (the word search of step 3, every hit by file:line, also the names found nowhere
+//     else), so the Reviewer does not search again for what ASC already searched;
+//  7. the tracked file list (the ASC install excluded) of a small repository.
+// Steps 4-6 exist because the Reviewer of a small change made three calls in every measured trial, each resending the
+// whole request: one to read the unchanged files of the list (an imported module, the manifest, the other tests), one
+// to search the names ASC had already searched, and the verdict. The implementer and the Reviewer share these facts;
+// only the judgment is the Reviewer's own. Its tools and its right to read anything else are unchanged.
 // What is left out is named at the end, for the Reviewer to read with a tool when it needs it. The prototype's bound of
 // 40k characters let three rule files and one changed file of a large diff (11 files, 81k characters) fill the section;
 // here a long file never goes in whole and the bound is small (the bench's sections were 3.2k-8.8k).
@@ -31,11 +42,18 @@ export const REVIEW_CONTEXT_LIMITS=Object.freeze({
  contextLines:20,refLines:3,
  refFiles:8, // a name found in more files than this is too common to point anywhere
  names:30,list:150,
+ related:12, // files of step 4 (imported, tests of a changed file, manifests)
+ rest:4000, // step 5: all the other tracked files together, or none of them
+ nameHits:12, // step 6: hits listed for one name; a name with more gives their number
  timeMs:5000, // the whole build, every Git call included
 });
 const INSTALL=/^(?:\.agent-skill-chain|\.claude|\.agents|\.codex)\//;
 // Changed files of these kinds are documents or data: their names are not searched in files of the same kind.
 const DOCUMENT=/^(?:md|markdown|txt|rst|adoc|json|jsonl|ndjson|lock|ya?ml|toml|csv|tsv|log|svg|png|jpe?g|gif|webp|pdf)$/i;
+// A file with one of these names, in the directory of a changed file or above it, says how the change is built and tested.
+const MANIFESTS=['package.json','pyproject.toml','go.mod','Cargo.toml','deno.json'];
+const TEST_FILE=/(?:^|\/)(?:tests?|__tests__|spec|e2e)\/|[._-](?:test|spec)\.[A-Za-z0-9]+$|(?:^|\/)test_[^/]+$/;
+const IMPORT_SUFFIXES=['','.mjs','.js','.cjs','.ts','.tsx','.jsx','.json','.py','/index.mjs','/index.js','/index.ts'];
 class OutOfTime extends Error{}
 
 const isRegularFile=file=>{try{return fs.lstatSync(file).isFile();}catch{return false;}};
@@ -118,6 +136,24 @@ export function changedNames(diffText){
 export const specificName=n=>n.length>=10||(n.length>=4&&/[a-z0-9][A-Z]|[A-Za-z0-9]_[A-Za-z0-9]|[A-Z]{2}/.test(n));
 
 /**
+ * The tracked files `text` (the file `rel`) names in a quoted string: a relative specifier (./x, ../x, resolved from the
+ * file's directory, with the usual suffixes) or a path from the repository top. Only a string that is a tracked file
+ * counts, so prose and URLs give nothing.
+ */
+export function referencedFiles(text,rel,tracked){
+ const out=new Set(),dir=path.posix.dirname(rel);
+ for(const m of text.matchAll(/['"`]([^'"`\s\\]{2,200})['"`]/g)){
+  const spec=m[1];
+  if(/^\.{1,2}\//.test(spec)){
+   const base=path.posix.normalize(path.posix.join(dir,spec));
+   if(base.startsWith('../')||base==='..')continue;
+   const found=IMPORT_SUFFIXES.map(suffix=>base+suffix).find(name=>tracked.has(name));if(found)out.add(found);
+  }else if(tracked.has(spec))out.add(spec);
+ }
+ out.delete(rel);return [...out];
+}
+
+/**
  * {text, record}: the section (or '' with record.attached false and the reason). `diff` is reviewDiff's {text,record}
  * (paths relative to the repository top level); `rulePaths` are relative to targetDirectory (the instruction's list).
  * `now` is for tests.
@@ -181,8 +217,13 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   const tracked=complete?git(top,['ls-files','-z']).split('\0').filter(f=>f&&!INSTALL.test(f)):[],small=tracked.length<=limits.list;
   // 3. files that mention a changed name, searched only in files of the changed code's kinds (in this repository the
   // evidence and documents are most of the 110 MB: all files took 3.8 s for 30 names, the .mjs files 0.8 s).
-  const names=complete?changedNames(diff.text).filter(n=>small||specificName(n)).slice(0,limits.names):[];
+  // #2179 one call: also the names a changed file given whole exports. A hunk inside such a function changes what its
+  // callers get without its name being on a changed line (the Reviewer searched these names itself in every trial).
+  const exported=new Set();
+  if(complete)for(const item of given)if(item.kind==='changed'){const text=readText(path.join(top,item.path));if(text!==null)for(const m of text.matchAll(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm))exported.add(m[1]);}
+  const names=complete?[...new Set([...changedNames(diff.text),...exported])].filter(n=>small||specificName(n)).slice(0,limits.names):[];
   const kinds=[...new Set(diff.record.coveredPathList.map(rel=>/(?<=[^/.])\.([A-Za-z0-9]+)$/.exec(rel)?.[1]).filter(ext=>ext&&!DOCUMENT.test(ext)))];
+  let nameHits=null;
   if(names.length&&kinds.length&&used<limits.max){
    // -o prints each match as path:line:name, so a name's files are counted without matching again.
    const args=['-c','core.quotePath=false','grep','-n','-o','-w','-F','-I','--full-name'];for(const n of names)args.push('-e',n);
@@ -191,7 +232,7 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
     const m=/^(.+):(\d+):([^:]*)$/.exec(line);if(!m||INSTALL.test(m[1]))continue;
     hits.push({file:m[1],line:Number(m[2]),name:m[3]});(filesOf.get(m[3])??filesOf.set(m[3],new Set()).get(m[3])).add(m[1]);
    }
-   left();
+   left();nameHits=hits;
    // A name found in many files is too common to point anywhere; the other hits, by file in the order Git lists them.
    const byFile=new Map();
    for(const hit of hits)if((filesOf.get(hit.name)?.size??0)<=limits.refFiles)(byFile.get(hit.file)??byFile.set(hit.file,[]).get(hit.file)).push(hit.line);
@@ -205,17 +246,85 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
     add(block(`${shown(rel)} (mentions a changed name; ${lines.length} lines: only the hits +-${limits.refLines} lines)`,excerpt(lines,merge(useful.map(n=>[n-limits.refLines,n+limits.refLines]),lines.length))),rel,'mentions part');
    }
   }
-  // 4. the tracked file list of a small repository
-  if(complete&&small)add(`#### Tracked files (${tracked.length}; the ASC install under .agent-skill-chain/, .claude/, .agents/, .codex/ is not listed)\n${tracked.map(shown).join('\n')}\n`,'(tracked file list)','list');
+  // Steps 4-6 are extras: when they run out of time, what steps 1-3 gave stays (the time is checked no more).
+  let everything=false,search=null,extrasLate=false;
+  try{
+  // 4. what the change depends on without naming it (see the head of this file). Not on every path of a large change,
+  // so nothing of it is named as left out.
+  const trackedSet=new Set(tracked),changedText=new Map();
+  const whole=(rel,kind,label)=>{
+   if(seen.has(rel)||!trackedSet.has(rel))return false;
+   const abs=path.join(top,rel);if(!isRegularFile(abs))return false;
+   const where=resolveInTop(top,abs);if(!where||where.name!==rel)return false;
+   const text=readText(abs);if(text===null||text.length>limits.file)return false;
+   const lines=text.split('\n');return add(block(`${shown(rel)} (${label}; whole, ${lines.length} lines)`,numbered(lines)),rel,kind);
+  };
+  if(complete){
+   let related=0;const more=(rel,kind,label)=>{if(related<limits.related&&whole(rel,kind,label))related++;};
+   for(const rel of diff.record.coveredPathList){const text=isRegularFile(path.join(top,rel))?readText(path.join(top,rel)):null;if(text!==null)changedText.set(rel,text);}
+   for(const [rel,text] of changedText)for(const name of referencedFiles(text,rel,trackedSet))more(name,'imported',`named by the changed file ${shown(rel)}`);
+   left();
+   // The test files that import a changed file: found by its file name in the files of the changed kinds (as step 3,
+   // all files are too slow in a large repository), kept when a quoted path resolves to it.
+   const bases=[...new Set([...changedText.keys()].filter(rel=>!TEST_FILE.test(rel)).map(rel=>path.posix.basename(rel)))];
+   if(bases.length){
+    const args=['-c','core.quotePath=false','grep','-l','-F','-I','--full-name','-z'];for(const b of bases)args.push('-e',b);
+    for(const rel of kinds.length?git(top,[...args,'--',...kinds.map(ext=>`*.${ext}`)],[0,1]).split('\0'):[]){
+     if(!rel||INSTALL.test(rel)||seen.has(rel)||!TEST_FILE.test(rel))continue;
+     const text=readText(path.join(top,rel));if(text===null)continue;
+     const target=referencedFiles(text,rel,trackedSet).find(name=>changedText.has(name));
+     if(target)more(rel,'test',`test that imports the changed file ${shown(target)}`);
+    }
+    left();
+   }
+   const manifests=new Set();
+   for(const rel of diff.record.coveredPathList)for(let dir=path.posix.dirname(rel);;dir=path.posix.dirname(dir)){
+    const found=MANIFESTS.map(name=>dir==='.'?name:`${dir}/${name}`).find(name=>trackedSet.has(name));
+    if(found){manifests.add(found);break;}
+    if(dir==='.')break;
+   }
+   for(const rel of manifests)more(rel,'manifest','manifest of the changed files');
+  }
+  // 5. the rest of a tiny repository: all of it or none, so that "whole repository" below is true.
+  if(complete&&small){
+   const rest=[];let size=0,fits=true;
+   for(const rel of tracked){
+    if(seen.has(rel))continue;
+    const abs=path.join(top,rel),where=isRegularFile(abs)?resolveInTop(top,abs):null,text=where?.name===rel?readText(abs):null;
+    if(text===null||text.length>limits.file||(size+=text.length)>limits.rest){fits=false;break;}
+    rest.push([rel,text]);
+   }
+   if(fits&&used+size+rest.length*80<=limits.max){
+    for(const [rel,text] of rest){const lines=text.split('\n');add(block(`${shown(rel)} (not changed and not named by the change; whole, ${lines.length} lines)`,numbered(lines)),rel,'rest');}
+    everything=tracked.every(rel=>seen.has(rel)&&given.some(item=>item.path===rel&&!item.kind.endsWith('part')));
+   }
+  }
   left();
+  // 6. where the changed names are: every hit of the search of step 3, also in the files given above.
+  if(nameHits){
+   const lines=[];
+   for(const name of names){
+    const hits=nameHits.filter(hit=>hit.name===name);
+    if(!hits.length){lines.push(`${name}: no hit`);continue;}
+    if(hits.length>limits.nameHits){lines.push(`${name}: ${hits.length} hits in ${new Set(hits.map(hit=>hit.file)).size} files (not listed)`);continue;}
+    const byFile=new Map();for(const hit of hits)(byFile.get(hit.file)??byFile.set(hit.file,[]).get(hit.file)).push(hit.line);
+    lines.push(`${name}: ${[...byFile].map(([file,at])=>`${shown(file)}:${[...new Set(at)].join(',')}`).join('; ')}`);
+   }
+   const text=`#### Where the changed names are found\nASC searched the tracked ${kinds.map(ext=>`*.${ext}`).join(', ')} files (the ASC install excluded; files of other kinds were not searched) for each name the diff defines and each name a changed file exports, as a whole word, and lists every hit as file:line. A name with "no hit" is in no searched file (only in removed lines, or in files of other kinds).\n${lines.join('\n')}\n`;
+   if(add(text,'(name search)','search'))search={names:names.length,kinds,hits:nameHits.length};
+  }
+  }catch(error){if(!(error instanceof OutOfTime))throw error;extrasLate=true;}
+  // 7. the tracked file list of a small repository
+  if(complete&&small)add(`#### Tracked files (${tracked.length}; the ASC install under .agent-skill-chain/, .claude/, .agents/, .codex/ is not listed)\n${everything?'Every one of them is given whole above: outside the ASC install, this section is the whole repository, and a search of it finds nothing that is not here.\n':''}${tracked.map(shown).join('\n')}\n`,'(tracked file list)','list');
+  if(!extrasLate)left();
   if(!given.some(item=>item.kind==='rule'||item.kind.startsWith('changed')))return none('nothing short enough');
   // Only the files the Reviewer reads on every path are named as left out; a file that mentions a name is not one, and
   // neither is one that resolves outside the repository (the record keeps it with its reason).
   const named=omitted.filter(item=>(item.kind==='rule'||item.kind.startsWith('changed'))&&item.reason!==OUTSIDE).map(item=>item.path);
-  const head=`\n\n## ASC review context\nGenerated by ASC from the files in targetDirectory when it wrote this request (HEAD ${targetHead}, with the uncommitted changes the diff shows), with line numbers as Read shows them; paths are relative to targetDirectory. A file marked "whole" is given in full: treat it as read, do not read it again, and cite file:line from it. A file marked "only" shows only those lines: read the rest of it yourself if you need it. Read anything else yourself as before${named.length?', including the files named at the end':''}.\n`;
+  const head=`\n\n## ASC review context\nGenerated by ASC from the files in targetDirectory when it wrote this request (HEAD ${targetHead}, with the uncommitted changes the diff shows), with line numbers as Read shows them; paths are relative to targetDirectory. A file marked "whole" is given in full: treat it as read, do not read it again, and cite file:line from it. A file marked "only" shows only those lines: read the rest of it yourself if you need it. Read anything else yourself as before${named.length?', including the files named at the end':''}.${complete?' Every tool call sends this whole request again: when what is given here is enough for a judgment, make it from here, and read or search only what is not given.':''}\n`;
   const tail=named.length?`\nNot included (read them yourself if you need them): ${named.map(item=>JSON.stringify(item)).join(', ')}\n`:'';
   const text=head+parts.join('\n')+tail;
-  return {text,record:{attached:true,chars:text.length,given,omitted,elapsedMs:now()-start}};
+  return {text,record:{attached:true,chars:text.length,given,omitted,...(search?{search}:{}),wholeRepository:everything,...(extrasLate?{extras:'time limit'}:{}),elapsedMs:now()-start}};
  }catch(error){return none(error instanceof OutOfTime?'time limit':'error');}
 }
 
