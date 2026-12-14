@@ -741,7 +741,7 @@ Claude Code（`--register-claude-skill`で登録した利用先）では、`proj
 このプロジェクトでASCを使う。実装・修正・ファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）は、最初のBashを`node .agent-skill-chain/bin/asc.mjs worktree-create . <Issue番号> <feature|fix|refactor|test|docs|chore> <slug> <base>`で始め（fileの読取りは同じBashの後ろに続ける）、出力の規則に従う（この時`asc` Skillは呼ばない）。出力が示した時と、Issue番号の無い変更・作業の再開・複数Issue・PR提出後の対応・merge・ASCの更新の依頼だけ、先に`asc` Skillを呼ぶ（Skillツールが無い環境では.agent-skill-chain/skills/asc/SKILL.md）。変更のレビュー・指摘の是正は`review-and-remediation` Skill、調査・見積は.agent-skill-chain/skills/README.mdの目的別一覧にある。通常の質問・翻訳等はASCの対象ではない。
 ```
 
-この文例（塊の版はv2）は、通常の変更の依頼を`asc` Skillの呼出しでなく`worktree-create`から始める（#2179。Skillを呼ぶだけの往復が毎回1つあり、読み込んだ本文がその後の全往復に残っていた）。`worktree-create`は、CLAUDE.mdかAGENTS.mdにv2の塊があるprojectで、結果のJSONの後のstderrに次のどちらかを出す。
+この文例（塊の版はv2）は、通常の変更の依頼を`asc` Skillの呼出しでなく`worktree-create`から始める（Skillを呼ぶだけの往復が毎回1つあり、読み込んだ本文がその後の全往復に残っていた）。`worktree-create`は、CLAUDE.mdかAGENTS.mdにv2の塊があるprojectで、結果のJSONの後のstderrに次のどちらかを出す。
 
 - Claude Code（環境変数`CLAUDECODE=1`）で、実装の案内とmerge・委譲の規則を届けるhook（`edit-context`と`prompt-context`）の登録を、main checkoutと作ったworktreeの`.claude/settings.json`・`settings.local.json`で確かめられた場合：「ASCの入口の規則」。`skills/asc/SKILL.md`の「進め方の原則」（許可の境界の段落を全部含む）・「複数IssueとContextの引継ぎ」の最初の段落・「独立レビューと提出」・「許可されたmerge」・「サブエージェントのモデル選択」の原文と、Skillを呼ぶ場面の1行。本文の他の節（作業場所の例外、秘密の値、仕様書、画面の部品、project規約の整備、配布版の更新）が要る場面では、その行に従ってSkillを呼ぶ。
 - それ以外（Claude Code以外のHost、`--no-edit-hook`・`--no-prompt-context-hook`の導入、`disableAllHooks`・`allowManagedHooksOnly`、`ASC_PROMPT_CONTEXT=0`、設定fileを読めない場合）：`asc` Skillを呼ぶよう示す1行。hookが届けない規則を本文で読むため。

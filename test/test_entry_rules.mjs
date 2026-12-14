@@ -9,7 +9,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
+import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -56,7 +56,7 @@ test('the entry rules hold every must-stay block of the Skill body, byte for byt
 });
 
 test('a missing section gives no partial rules: the Skill is named instead',t=>{
- const pkg=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-pkg-'));t.after(()=>fs.rmSync(pkg,{recursive:true,force:true}));
+ const pkg=tempDir('asc-entry-pkg-');t.after(()=>fs.rmSync(pkg,{recursive:true,force:true}));
  fs.mkdirSync(path.join(pkg,'skills/asc'),{recursive:true});
  fs.writeFileSync(path.join(pkg,'skills/asc/SKILL.md'),skill.replace('## 許可されたmerge','## 別の見出し'));
  assert.equal(entryRules(pkg),null);
@@ -69,7 +69,7 @@ const V1='# P\n\n<!-- asc:read-trigger v1 -->\nfileを探す・読む前に`asc`
 const HOOKS=()=>({hooks:{PreToolUse:[editHookEntry()],UserPromptSubmit:[promptHookEntry()]}});
 // A project directory with CLAUDE.md, settings and the launcher; home and managedDir are empty directories of the test.
 function project(t,{claude=V2(),settings=HOOKS(),local,launcher=true,user,managed}){
- const base=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const base=tempDir('asc-entry-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const dir=path.join(base,'p'),home=path.join(base,'home'),managedDir=path.join(base,'managed');
  fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.mkdirSync(path.join(home,'.claude'),{recursive:true});fs.mkdirSync(managedDir);
  if(claude!==null)fs.writeFileSync(path.join(dir,'CLAUDE.md'),claude);
@@ -142,7 +142,7 @@ test('a project with the v1 trigger or none gets nothing new',t=>{
 });
 
 test('worktree-create prints the rules on stderr after its one JSON line, and nothing new without the v2 trigger',t=>{
- const base=fs.mkdtempSync(path.join(os.tmpdir(),'asc-entry-cli-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const base=tempDir('asc-entry-cli-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const home=path.join(base,'home');fs.mkdirSync(home);
  const git=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
  const make=(name,claude)=>{

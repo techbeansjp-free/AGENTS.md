@@ -1,6 +1,6 @@
 ---
 name: asc
-description: CLAUDE.mdが変更の依頼を`worktree-create`から始めるよう示すprojectでは、その出力かCLAUDE.mdが示す場面（作業の再開・複数Issue・PR提出後の対応・merge・ASCの更新等）でだけ使い、変更の開始には呼ばない。それ以外のprojectでは、Issue・タスクの開発の開始・再開、実装・修正・画面やfileの作成など変更を伴う依頼、PR提出、許可されたmerge、ASCの更新の依頼で使う。
+description: Issue・タスクの再開、PR提出、merge、ASCの更新で使う。変更の開始はCLAUDE.mdが`worktree-create`で始めると示すprojectでは呼ばず、他では使う。
 ---
 
 # ASCの実行入口
