@@ -102,12 +102,16 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // the host-session launch of the Host in use.
  // #2179 (astra A-H3): no --base: review-run takes the base this worktree-create recorded.
  // #2179 (astra C-H1): the commit is part of a change request; a user who forbade commits is not overridden by this line.
+ // #2179 (x2179h): inside Claude Code the commit is review-run's own (--commit): the test, then `add -A` of this worktree
+ // and the commit, then the review, ended onto the edit's own Bash call (4 of 4 parents ran "edit + test" and then
+ // "commit + review" in two turns while the commit came before the test in the printed command).
  const commit=`git -C ${q(repo)} add -A && git -C ${q(repo)} commit -m '<msg>'`,rest='以後の`cd`・`git -C`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
  if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
   `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
- return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで必ず: ${commit} && node ${q(cli)} review-run ${q(repo)}${captured?'':" --request-file '<原文の絶対path>'"}`+
-  (captured?'（依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、引数も足さない。':'（このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
-  `risk-check・test・独立レビューはこの中で走るので先に別に走らせず、出力に従い再確認まで省かない。${rest}`;
+ return `編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: node ${q(cli)} review-run ${q(repo)} --commit '<msg>'${captured?'':" --request-file '<原文の絶対path>'"}`+
+  `（test→commit（このworktreeの変更をadd。fileの一覧を出す）→risk-check・独立レビューの順にこの中で走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
+  (captured?'依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。':'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
+  `出力に従い再確認まで省かない。${rest}`;
 }
 // The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare
 // repository, a common directory not named .git, any failure): then the hook is not taken as registered.

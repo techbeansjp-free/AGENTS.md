@@ -1754,7 +1754,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // #2179 (integration): a review review-run launched (<git-dir>/asc-review/<NNN>/review) is re-checked by review-run, after the commit in one Bash call.
  for(const [round,verdict] of [[0,M],[1,H],[0,'ASC-REVIEW high=0 medium=0 low=1']]){
   const note=remediationNote({...state(round,verdict),outputDir:'/g/asc-review/001/review'},'/cli.mjs');
-  assert(note.endsWith(": git -C /w add -A && git -C /w commit -m '<msg>' && node /cli.mjs review-run /w"),note);assert(!note.includes('/cli.mjs host-session'),note);
+  assert(note.endsWith(": node /cli.mjs review-run /w --commit '<msg>'"),note);assert(!note.includes('/cli.mjs host-session'),note);
  }
  assert.match(remediationNote({...state(2,M),outputDir:'/g/asc-review/003/review'},'/cli.mjs'),/判断者へ報告/);
  // #2179: Low only gets the line in the first review; Low only in a re-check and no finding get none.

@@ -346,6 +346,19 @@ const BODY_HEADER={
  money:{word:moneyWord,names:'金額の計算の語',then:'金額の計算を書いた・変えたなら、続く変更の前に下の点を確かめ、「書く前に」のscenarioをtestにする'},
  decision:{word:decisionWord,names:'判定・照合・解析の記述',then:'判定・照合・解析を書いた・変えたなら、続く変更の前に「書く前に」のscenarioをtestにする'},
 };
+// #2179 (x2179h): the BY_BODY sections a read of code chooses: by the paths read, and by their text (regular files under
+// cwd, together at most EDIT_TEXT_LIMIT characters; a file over it is not read). Any error chooses by the paths only.
+function readSections(cwd,paths){
+ let body='';
+ try{
+  if(typeof cwd==='string'&&path.isAbsolute(cwd))for(const p of paths){
+   const file=path.resolve(cwd,p),st=fs.statSync(file,{throwIfNoEntry:false});
+   if(!st?.isFile()||body.length+st.size>EDIT_TEXT_LIMIT)continue;
+   body+=fs.readFileSync(file,'utf8')+'\n';
+  }
+ }catch{body='';}
+ try{return sectionsFor(paths,[],false,{body:body||null}).filter(s=>BY_BODY.includes(s.id));}catch{return [];}
+}
 function editBody(input){
  try{
   const t=input?.tool_input??{},bash=input?.tool_name==='Bash',texts=bash?[t.command]:[t.old_string,t.new_string,t.content,t.new_source];
@@ -393,7 +406,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const work=()=>!READ_ONLY_AGENTS.has(input?.agent_type)&&(has(WORK)||(!has(DOCS)&&(target.create||target.worktree||has(CREATED))));
  // A read that gives no section of its own (outside ASC work, or both given already) still writes the text of a commit
  // or a PR of the same command: that text gets the writing sections as without the read (review: CodeRabbit).
- if(target.trigger==='read'&&(!work()||READ_SECTIONS.every(has))){
+ // #2179 (x2179h): a read also gives the sections chosen by what the code read is about (money, stored data, a decision:
+ // by its paths, and by the text of the files read), not given yet: they say what to decide before the change, so with
+ // the write's result they came after it. The text is read only while one of them is not given.
+ const readChosen=target.trigger==='read'&&work()&&BY_BODY.some(id=>!has(id))?readSections(input.cwd,target.paths).filter(s=>!has(s.id)):[];
+ if(target.trigger==='read'&&(!work()||(READ_SECTIONS.every(has)&&!readChosen.length))){
   if(!target.texts)return {output:'',section:null};
   target={trigger:'text',paths:[],unknown:false,texts:target.texts};
  }
@@ -412,7 +429,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if((target.trigger==='edit'||target.trigger==='write')&&BY_BODY.some(id=>!fs.existsSync(markerOf(sid,stateDir,id,aid))))facts={...facts,body:editBody(input)};
  // A read: the sections every change of code gets (READ_SECTIONS), whole as at a write; the sections of the paths
  // written (tests, stored data, boundaries, authorization) and the conditional paragraphs stay with the write.
- const matched=target.trigger==='create'?SECTIONS.filter(s=>s.id===CREATE_SECTION):target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
+ const matched=target.trigger==='create'?SECTIONS.filter(s=>s.id===CREATE_SECTION):target.trigger==='text'?textSectionsFor(target.texts):target.trigger==='read'?[...SECTIONS.filter(s=>READ_SECTIONS.includes(s.id)||readChosen.includes(s)),...(target.texts?textSectionsFor(target.texts):[])]:sectionsFor(target.paths,target.texts??[],target.unknown,facts);
  const byText=s=>s.id===AUTHZ&&!!authzWord&&!matched.includes(s);
  // Review L1: the word of a section that only the written text chose (the path alone would not give it), else null.
  // An error here leaves the plain header; it never drops a section.
@@ -634,17 +651,29 @@ export function bsdSedGuidance(input,options={}){
 }
 // #2179 (x2179all, N=5): 2 of 5 parents split the step after the edit (one ran the tests alone first, one committed in a
 // call of its own), each about 31k tokens more: the line of worktree-create that says "one Bash call" is two or three
-// turns back by then. So the hook says it where the choice is made: with the result of the first write in a worktree
-// this session made with worktree-create, when that call does not run review-run itself. Once per session; a note only
-// (no call is refused: a refusal would cost the same turn). Not after the commit: by then the turn is already spent.
+// turns back by then. So the hook says it in this worktree's work, when that call does not run review-run itself. Once
+// per session; a note only (no call is refused: a refusal would cost the same turn).
+// #2179 (x2179h): with the first Bash read of code in the worktree (hookTargets 'read'), so it comes before the call
+// that writes; given with the write's result (4 of 4 in x2179fix) the turn was already split. The first write still
+// gives it when no read came first (the Read tool has no hook). On macOS the note on `sed -i` comes with it (before the
+// first write, once: bsdSedGuidance then gives nothing more).
 // Only the Git directory's origin record is read (one `git rev-parse`, and none once the note was given).
 const WRITES=/(?:^|[^0-9&>])>{1,2}\s*[^&\s>]|\btee\b|\bsed\s+-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\bgit\s+apply\b|\bpatch\b/;
 export function reviewNextGuidance(input,options={}){
  const tool=input?.tool_name,command=tool==='Bash'?String(input.tool_input?.command??''):'';
- if(!(EDIT_TOOLS.has(tool)||(tool==='Bash'&&WRITES.test(command)))||/\breview-run\b/.test(command))return '';
+ if(tool==='Bash'&&/\breview-run\b/.test(command))return '';
  const sid=input?.session_id;if(typeof sid!=='string'||!sid||options.once?.given?.('review-next'))return '';
+ let read=null;
+ if(!(EDIT_TOOLS.has(tool)||(tool==='Bash'&&WRITES.test(command)))){
+  if(tool!=='Bash')return '';
+  let t;try{t=hookTargets(input,options.home?{home:options.home}:{});}catch{return '';}
+  if(t.trigger!=='read'||!t.paths.length)return '';
+  read=t.paths[0];
+ }
  const target=EDIT_TOOLS.has(tool)?input.tool_input?.file_path??input.tool_input?.notebook_path:null;
- const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):input.cwd;
+ // A read names its paths relative to cwd (a `cd <worktree> && cat src/x` from the repository's root): the worktree is
+ // the read file's, not cwd's.
+ const dir=typeof target==='string'&&path.isAbsolute(target)?path.dirname(target):read&&typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?path.dirname(path.resolve(input.cwd,read)):input.cwd;
  if(typeof dir!=='string'||!path.isAbsolute(dir))return '';
  const r=(options.git??((cwd,args)=>spawnSync('git',['-C',cwd,...args],{encoding:'utf8',timeout:3000})))(dir,['rev-parse','--absolute-git-dir','--show-toplevel']);
  if(r.error||r.status!==0)return '';
@@ -653,7 +682,8 @@ export function reviewNextGuidance(input,options={}){
  if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
  if(!(options.once?.('review-next')??true))return '';
  const q=x=>shellArg(x,options.platform);
- return `ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、次の1回のBashでcommitと独立レビューまで行う（testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${q(top)} add -A && git -C ${q(top)} commit -m '<msg>' && node ${q(ascCli(options.packageRoot))} review-run ${q(top)}`;
+ const sed=(options.platform??process.platform)==='darwin'&&(options.once?.('bsd-sed')??true)?`\n${BSD_SED_NOTE}`:'';
+ return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: node ${q(ascCli(options.packageRoot))} review-run ${q(top)} --commit '<msg>'（test→commit（このworktreeの変更）→レビューの順にこの中で走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
