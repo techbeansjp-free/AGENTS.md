@@ -735,7 +735,7 @@ export function hostSessionOutput(state){
  * findings. Route 2's --complete keeps the line whole: that parent read the Reviewer's answer from the Agent tool,
  * which has no such line, and may never open result.txt.
  */
-export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。是正・再確認（上限なら判断者への報告）はその行に従う（result.txtを読む）。';
+export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。直すか・再確認するか（上限なら判断者への報告）はその行に従う（result.txtを読む）。';
 function remediationPointer(state){
  const note=addedRemediationNote(state);
  return note&&state.host!=='claude-subagent'?REMEDIATION_POINTER:note;
@@ -778,8 +778,14 @@ export function remediationNote(state,cli=ascCli()){
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
  const lowOnly=Boolean(review)&&!review.round&&verdict?.high+verdict?.medium===0&&verdict.low>0;
- if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly))return null;
+ // #2179 (path B): a re-check that ends with Low only had no line, and 2 of 10 parents fixed a Low after it and committed
+ // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
+ const lastLow=Boolean(review)&&review.round>=1&&verdict?.high+verdict?.medium===0&&verdict.low>0;
+ if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly&&!lastLow))return null;
  const head=REMEDIATION_NOTE_MARK;
+ // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
+ // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
+ if(lastLow)return `${head}再確認でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
@@ -813,7 +819,8 @@ export function remediationNote(state,cli=ascCli()){
  // review.md: an over-permission finding of an authorization diff is fixed whatever its label, so that line says so.
  // Without a readable diff (codex without --diff-base) ASC cannot tell, so the line says so too (fail closed, #2179 review M2).
  let authz=true;if(lowOnly&&typeof state.diff?.file==='string'){try{fs.accessSync(path.join(state.outputDir,path.basename(state.diff.file)),fs.constants.R_OK);authz=reviewChangesAuthorization(state);}catch{authz=true;}}
- if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}既定は直さず記録する。直したら同じ検証を通してcommitしてから1回だけ再確認をする${splitNote('--previous-review')}: ${command}`;
+ // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
+ if(lowOnly)return `${head}Lowだけ。${authz?'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は':''}直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${pre}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
