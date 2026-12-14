@@ -96,12 +96,13 @@ function newRunDir(stateDir,runs){
  for(;;n++){const dir=path.join(stateDir,String(n).padStart(3,'0'));try{fs.mkdirSync(dir,{mode:0o700});return dir;}catch(error){if(error.code!=='EEXIST')throw error;}}
 }
 
-/** The Issue as `gh issue view` gives it (title, url, body unchanged), or throws a one-line reason. */
+/** The Issue as `gh issue view` gives it (title, url, body unchanged), or throws a one-line reason (the reason only:
+ * what to do next depends on what else the call has, and is said by runReviewRun). */
 export function ghIssue(worktree,number){
  const r=spawnSync('gh',['issue','view',String(number),'--json','title,body,url'],{cwd:worktree,encoding:'utf8',timeout:60000});
- if(r.error||r.status!==0)throw Error(`gh issue view ${number} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`}); write the original text to a file and pass --request-file`);
+ if(r.error||r.status!==0)throw Error(`gh issue view ${number} failed (${String(r.error?.message??r.stderr??'').trim().split('\n')[0].slice(0,200)||`exit ${r.status}`})`);
  const issue=JSON.parse(r.stdout);
- if(typeof issue?.body!=='string')throw Error(`gh issue view ${number} returned no body; pass --request-file`);
+ if(typeof issue?.body!=='string')throw Error(`gh issue view ${number} returned no body`);
  return issue;
 }
 
@@ -207,6 +208,18 @@ export function sessionRequest({origin,session,boundary=0}){
  return {ok:true,text:parts.join('\n'),start,startDigest:digest(start),additions,earlier,lastAt:Math.max(origin.createdAt,...additions.map(e=>e.at))};
 }
 /**
+ * #2179: whether review-run will take the request of this worktree from the conversation's record, asked by worktree-create
+ * right after it wrote the origin, to print the next command with or without a request argument. The same reading and
+ * the same rule as review-run's own (sessionRequest), so the line and the later call agree: a session id alone is not a
+ * record (a Host that sets none, a record file that is not there, no prompt of the user before this call).
+ */
+export function requestCaptured(worktree,{session=sessionEntries}={}){
+ try{
+  const stateDir=reviewStateDir(worktree),origin=stateDir?readOrigin(stateDir):null;
+  return Boolean(origin?.sessionId)&&sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin)}).ok;
+ }catch{return false;}
+}
+/**
  * A --request-file against the record. Where the start is identified, the file holds it in full (whitespace aside) or
  * the call stops as a mismatch (the sentences it lacks). Where it is not, the two cases stay apart: no record at all
  * (another Host) passes as unverified; a record without an identified start passes only when the file holds one of
@@ -300,12 +313,16 @@ export function runVerification({worktree,base,head,r,o,config=localConfig(workt
  return {ok:true,source:declared?'declared':'given',request:[`\`${shown}\`（${declared?'.agent-skill-chain/light-path.jsonのtestCommand':'親が--test-commandで指定'}）をASCがHEAD ${head}で実行：成功（exit 0。${summary}。log: ${logFile}）`],shown:`ASC review-run: test 成功（${oneLine(shown,120)}。${summary}）。`};
 }
 
+/** #2179: the one sentence for an Issue that was named and not read, where the request of the record carries the review. */
+export const issueUnreadNote=(number,reason)=>`Issue #${number} は読めなかった（${reason}）。会話の原文で依頼した。`;
 const bullets=(items,none)=>items.length?items.map(x=>`- ${x}`).join('\n'):none;
 /** The first review's request. The original text is inserted as given (not trimmed or reflowed). */
-export function reviewRequest({original,issue,issueNumber,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain}){
+export function reviewRequest({original,issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain}){
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
  if(issue)parts.push(`### Issue #${issueNumber}（gh issue viewの本文。commentは含まない）`,'',`title: ${issue.title??''}`,`url: ${issue.url??''}`,'',issue.body,'');
+ // #2179: an Issue the parent named and gh could not read is said, not dropped: the Reviewer knows what it was not given.
+ if(issueUnread)parts.push(`### Issue #${issueNumber}（本文なし）`,'',issueUnreadNote(issueNumber,issueUnread),'');
  parts.push('## 対象',`worktree: ${worktree}`,`base: ${base}（merge-base ${mergeBase}）`,`HEAD: ${head}`,'',
   '## risk-checkの判定（ASCの機械判定。独立レビューが要る理由。見る点の手掛かり）',bullets(reasons.map(r=>String(r).replace(/\s+/g,' ').slice(0,400)),'- （理由なし）'),'',
   '## 実行した検証（ASCがこの呼出しの中で実行した結果）',bullets(verified,'- （記載なし。検証の結果は未確認として扱う）'),'',
@@ -383,7 +400,11 @@ export const disputeLine=(dispute,commit="git add -A && git commit -m '<msg>'")=
 export function reviewRunCommands({cli,worktree,args}){
  const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a);
  const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
-  const all={next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
+  // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
+  // --restart kept), and this call with the one argument that gives a request (placeholders: the parent fills them in).
+  const rest=words.filter((a,i,list)=>a!=='--issue'&&list[i-1]!=='--issue'),bare=`node ${shellArg(cli)} review-run ${rest.map(a=>shellArg(a)).join(' ')}`;
+  const all={next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`,
+   bare,issue:`${bare} --issue <N>`,file:`${bare} --request-file '<原文の絶対path>'`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
 /** #2179 (integration, astra H8): the commit in front of a printed review-run names the worktree, so run from another
@@ -545,7 +566,7 @@ export async function runReviewRun(args,deps={}){
  // deps.sessionTexts (texts without times) is the older test seam: such a record has no start to identify.
  const session=()=>deps.session?deps.session():deps.sessionTexts?(t=>({sessionId:null,entries:t.texts?t.texts.map(text=>({text,at:NaN,uuid:null})):null,reason:t.reason}))(deps.sessionTexts()):sessionEntries();
  const originOf=()=>deps.origin?deps.origin():readOrigin(stateDir);
- let promptFile,original,originalLabel,issue,identified=null,additions=[];
+ let promptFile,original,originalLabel,issue,issueUnread=null,identified=null,additions=[];
  if(recheck){
   promptFile=last.status.promptFile;
   if(typeof promptFile!=='string'||!fs.existsSync(promptFile)){stdout.push(`ASC review-run: 前回のレビューの依頼file（${promptFile}）を読めない。再確認には同じ依頼が要る。Reviewerを起動していない。新しい初回からやり直すなら--restartと元要求（--request-file か --issue）を付ける。`);return done(2);}
@@ -571,10 +592,34 @@ export async function runReviewRun(args,deps={}){
    original=identified.text;originalLabel=CAPTURED;
    stdout.push(`ASC review-run: 元要求の原文を会話の記録から取り込んだ（作業開始の発話「${oneLine(identified.start,40)}」${identified.earlier.length?`、その前の発話${identified.earlier.length}件`:''}${identified.additions.length?`、追記${identified.additions.length}件`:''}）。`);
   }else if(o.issue===undefined){
-   stdout.push(`ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（${identified.reason}）。原文なしではReviewerを起動しない。元要求がIssueにあるなら同じ命令に--issue <N>を足す。無ければ、利用者の依頼の原文を一字も変えずにworktreeの外のfileへ書き、--request-file <file>を足す（要約しない。原文が手元に無ければ止めて利用者に求める）。`);
-   return stopped();
+   // Neither the record nor an Issue nor a file: never launched (a review without the request cannot find what is missing).
+   stdout.push(`ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（${identified.reason}）。原文なしではReviewerを起動しない。次のどちらかで元要求を渡す。`);
+   stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${cmd('issue')}`,`ASC review-run: 無ければ、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
+   return done(2);
   }
-  if(o.issue!==undefined)issue=issueOf(worktree,o.issue);
+  // #2179 (x2179all: 5 of 5 parents added --issue, gh was not there, the call threw and told them to write a file, and
+  // that file failed the check: 2 lost turns each). An Issue that cannot be read stops the call only where the review
+  // would go without the request it needs:
+  // - the request is in the record (taken from it, or a file that holds its start in full): go on, and say in the
+  //   request and the output that the Issue was not read;
+  // - the Issue is the only request: stop, with this call again as the command (gh has to read it);
+  // - a file nothing was checked against: stop (the Issue may hold what the file lacks), with the call without --issue.
+  if(o.issue!==undefined){
+   try{issue=issueOf(worktree,o.issue);}
+   catch(error){
+    const reason=oneLine(error?.message,300);
+    if(identified.ok){issueUnread=reason;stdout.push(`ASC review-run: ${issueUnreadNote(o.issue,reason)}`);}
+    else if(original!==undefined){
+     stdout.push(`ASC review-run: Issue #${o.issue} を読めない（${reason}）。--request-fileの内容は会話の記録と照合できていない（${identified.reason}）ので、Issueを黙って落とさない。Reviewerを起動していない。`,
+      `ASC review-run: fileが元要求の全文（Issueの本文を含む）なら、--issueを外した同じ命令を実行する: ${cmd('bare')}`);
+     return done(2);
+    }else{
+     stdout.push(`ASC review-run: Issue #${o.issue} を読めない（${reason}）。会話の記録からも元要求の原文を特定できない（${identified.reason}）ので、Reviewerを起動していない。ghを使えないHostでは、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを--issueの代わりに渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`,
+      `ASC review-run: ghでIssueを読める状態にして（ghのinstall・\`gh auth login\`・Issue番号とrepositoryの確認）同じ命令を実行する: ${cmd('retry')}`);
+     return done(2);
+    }
+   }
+  }
  }
  // The verification runs here (a first review), so the parent does not run the tests a turn before to write their result.
  // A re-check runs the declared test in host-session (recheckTestGate) before its launch; a test risk-check already ran
@@ -615,7 +660,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  fs.writeFileSync(promptFile,reviewRequest({original,issue,issueNumber:o.issue,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain}),{flag:'wx',mode:0o600});
+  fs.writeFileSync(promptFile,reviewRequest({original,issue,issueNumber:o.issue,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain}),{flag:'wx',mode:0o600});
  }
  if(o.authorizationRead&&shown)fs.writeFileSync(path.join(runDir,'authorization-read'),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});

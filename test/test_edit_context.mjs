@@ -799,20 +799,24 @@ test('worktree-create names the exact next command, through the project launcher
   const plain=root=>/^[\w@%+=:,./-]+$/.test(root);
   const cli=path.join(root,'bin','asc-v05.mjs');
   // #2179 (integration): commit and review-run in one Bash call.
-  // The environment is given: a Claude Code session (its Bash tool has CLAUDE_CODE_SESSION_ID) and a Host without a record.
-  const IN={CLAUDE_CODE_SESSION_ID:'0123abcd-session'},OUT={};
-  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:IN}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main（依頼の原文はこの命令が会話の記録から取り込む。fileに書かない。`));
+  // Whether the request can be taken from the conversation's record is decided by the CLI when it prints the line
+  // (worktree-create, below) and given here: a session whose record holds the start of the work, and a Host without one.
+  const IN={captured:true},OUT={captured:false};
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo} --base main（依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、引数も足さない。risk-check・test・`));
   // #2179: no request file to write (review-run takes the request from the record), and later commands name the worktree
   // by its absolute path, never a `.worktrees/*` glob (a relative one matched nothing from inside the worktree).
-  const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:IN});
+  const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN});
   assert(!next.includes('--request-file'),'the parent writes no request file');
+  // #2179 (x2179all: 5 of 5 parents added --issue as the line said, gh was not there, and 2 turns were lost): the line
+  // names no request argument at all where the record holds the request.
+  assert(!next.includes('--issue'),'no --issue: the request is in the record');
   // Without a session record to take it from, the request is still named by the parent.
-  const other=nextCommand(repo,'main',{packageRoot:root,platform:'linux',env:OUT});
-  assert(other.includes(` review-run ${repo} --base main --request-file '<原文の絶対path>'（<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。`),other);
+  const other=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...OUT});
+  assert(other.includes(` review-run ${repo} --base main --request-file '<原文の絶対path>'（このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。`),other);
   assert.match(other,/`\.worktrees\/\*`のglobを使わない）$/);
   assert.match(next,/以後の`cd`・`git -C`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
   assert(!/(?:cd|git -C) [^\s]*\*/.test(next),'no command of the line holds a glob');
-  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux',env:IN}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z'（`),'POSIX: single quotes, so $ and backquotes are not expanded');
+  assert(nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux',...IN}).includes(` review-run '/p/a b' --base 'x$(id)\`y\`'\\''z'（`),'POSIX: single quotes, so $ and backquotes are not expanded');
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');
@@ -822,16 +826,32 @@ test('worktree-create names the exact next command, through the project launcher
   const r=path.join(base,'repo');fs.mkdirSync(r);
   const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
    GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+  // The record of the test's own Host is never read: an empty config directory and no session id.
+  const config=path.join(base,'config');fs.mkdirSync(config);env.CLAUDE_CONFIG_DIR=config;delete env.CLAUDE_CODE_SESSION_ID;
   const git=(...x)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...x],{cwd:r,stdio:'pipe',env});
   git('init','-q','-b','main');fs.writeFileSync(path.join(r,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const out=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature','gcd','main'],{encoding:'utf8',env});
   assert.equal(out.status,0,out.stderr);
   const created=JSON.parse(out.stdout),keys=Object.keys(created);
-  assert.equal(created.next,nextCommand(created.repo,'main',{env}),'the CLI and the test see the same environment');
+  // The CLI decides by the record itself, not by the session id alone: without a session id, and with a session id whose
+  // record is not there (or holds no prompt before this call), the request is named by the parent.
+  assert.equal(created.next,nextCommand(created.repo,'main',{captured:false}),'no record of this session: the request is named by the parent');
   // worktree-create leaves where the work started (the session and the base) in the worktree's Git directory.
   const origin=JSON.parse(fs.readFileSync(path.join(execFileSync('git',['-C',created.repo,'rev-parse','--absolute-git-dir'],{encoding:'utf8',env}).trim(),'asc-review','origin.json'),'utf8'));
-  assert.deepEqual([origin.schema,origin.base,origin.issue,origin.sessionId],['asc-review-origin/v1','main',7,/^[A-Za-z0-9_-]{8,128}$/.test(env.CLAUDE_CODE_SESSION_ID??'')?env.CLAUDE_CODE_SESSION_ID:null]);
+  assert.deepEqual([origin.schema,origin.base,origin.issue,origin.sessionId],['asc-review-origin/v1','main',7,null]);
   assert(keys.indexOf('next')<keys.indexOf('start'),'before the long start result');
+  const sid='0123abcd-next-session',project=path.join(config,'projects','-repo');
+  const create=(slug,e)=>{const o=spawnSync(process.execPath,[cli,'worktree-create',r,'7','feature',slug,'main'],{encoding:'utf8',env:{...env,...e}});assert.equal(o.status,0,o.stderr);return JSON.parse(o.stdout);};
+  const noFile=create('norecord',{CLAUDE_CODE_SESSION_ID:sid});
+  assert.equal(noFile.next,nextCommand(noFile.repo,'main',{captured:false}),'a session id without a record file');
+  fs.mkdirSync(project,{recursive:true});
+  fs.writeFileSync(path.join(project,`${sid}.jsonl`),JSON.stringify({type:'user',uuid:'u1',timestamp:new Date(Date.now()+3600e3).toISOString(),origin:{kind:'human'},message:{content:'この後に書かれた発話。作業の開始ではない。'}})+'\n');
+  const later=create('later',{CLAUDE_CODE_SESSION_ID:sid});
+  assert.equal(later.next,nextCommand(later.repo,'main',{captured:false}),'no prompt before worktree-create in the record');
+  fs.writeFileSync(path.join(project,`${sid}.jsonl`),JSON.stringify({type:'user',uuid:'u1',timestamp:new Date(Date.now()-1000).toISOString(),origin:{kind:'human'},message:{content:'Issue #7 の最大公約数を足してください。'}})+'\n');
+  const inRecord=create('recorded',{CLAUDE_CODE_SESSION_ID:sid});
+  assert.equal(inRecord.next,nextCommand(inRecord.repo,'main',{captured:true}),'the start of the work is in the record');
+  assert(!/--issue|--request-file/.test(inRecord.next),inRecord.next);
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
 

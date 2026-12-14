@@ -5,7 +5,7 @@ import {localCheck} from '../src/local-check.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {loadReviewStatus} from '../src/review-evidence.mjs';
 import {riskCheck,verdictLine,saveResult} from '../src/risk-check.mjs';
-import {runReviewRun,recordOrigin} from '../src/review-run.mjs';
+import {runReviewRun,recordOrigin,requestCaptured} from '../src/review-run.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
@@ -356,7 +356,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // request from the conversation's record itself and the Stop hook knows the worktree of this session.
     recordOrigin(created.repo,{base:args[4],issue:Number(args[1])});
     // #2179: one line of what the model acts on (createdView); `start <worktree>` prints the whole start.
-    console.log(JSON.stringify(createdView(created,start,start.error?null:nextCommand(created.repo,args[4]))));
+    console.log(JSON.stringify(createdView(created,start,start.error?null:nextCommand(created.repo,args[4],{captured:requestCaptured(created.repo)}))));
     // #2179: where the read trigger starts with this command, the entry rules (or the note naming the Skill) follow on stderr.
     process.stderr.write(entryOutput([created.repositoryRoot,created.repo]));
   } else if(command==='goal-plan' && args.length===1){

@@ -200,7 +200,8 @@ test('without the original text, with uncommitted changes, or with bad arguments
  const f=setup(t);f.review(INITIAL);
  const none=await f.run([]);
  assert.equal(none.exitCode,2);assert.equal(f.launches().length,0);assert.equal(f.testRuns(),0,'stopped before the verification');
- assert.match(none.stdout,/^ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（test）。原文なしではReviewerを起動しない。.*--issue <N>.*--request-file <file>/m);
+ assert.match(none.stdout,/^ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（test）。原文なしではReviewerを起動しない。/m);
+ assert.match(none.stdout,/ --issue <N>$/m);assert.match(none.stdout,/ --request-file '<原文の絶対path>'$/m);
  fs.writeFileSync(f.requestFile,'  \n');await assert.rejects(f.run(['--request-file',f.requestFile]),/is empty/);
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'changed\n');
  const dirty=await f.run(['--request-file',f.requestFile]);
@@ -217,6 +218,77 @@ test('--issue: the Issue body from gh goes to the request unchanged',async t=>{
  assert.equal(result.exitCode,0,result.stdout);assert.deepEqual(asked,[f.repo,'42']);
  assert(f.launches()[0].input.includes(body));assert.match(f.launches()[0].input,/Issue #42/);
  assert.match(f.launches()[0].args[f.launches()[0].args.indexOf('-n')+1],/^自動: #42 独立レビュー$/);
+});
+
+// #2179 (x2179all, N=5): every parent added --issue, gh was not there, and the stop told it to write a file by hand, which
+// then failed the check against the record (2 lost turns, about 65k tokens). The request was in the record all along.
+const NO_GH={ghIssue:(cwd,n)=>{throw Error(`gh issue view ${n} failed (spawnSync gh ENOENT)`);}};
+test('--issue whose Issue cannot be read does not stop a review whose request is in the record; the request and the output say so',async t=>{
+ const s=recorded(t),captured={session:s.session,origin:()=>s.origin};
+ const f=setup(t);f.review(INITIAL);
+ const went=await f.run(['--issue','42'],{...captured,...NO_GH});
+ assert.equal(went.exitCode,0,went.stdout);assert.equal(f.launches().length,1);
+ assert.match(went.stdout,/^ASC review-run: Issue #42 は読めなかった（gh issue view 42 failed \(spawnSync gh ENOENT\)）。会話の原文で依頼した。$/m);
+ const input=f.launches()[0].input;
+ assert(input.includes(`### 作業開始の発話（worktree-createの直前の利用者の発話）\n\n${START}\n`),'the request of the record, whole');
+ assert(input.includes('Issue #42 は読めなかった（gh issue view 42 failed (spawnSync gh ENOENT)）。会話の原文で依頼した'),'the Reviewer is told what it was not given');
+ // The chain stays bound to the Issue the parent named: the same command again is its re-check, not another request.
+ assert.equal(JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'001','binding.json'),'utf8')).issue,'42');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const again=await f.run(['--issue','42'],{...captured,...NO_GH});
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（再確認1\/2）$/m);
+ // An Issue without a body is not read either.
+ const g=setup(t);g.review(INITIAL);
+ const empty=await g.run(['--issue','42'],{...captured,ghIssue:()=>{throw Error('gh issue view 42 returned no body');}});
+ assert.equal(empty.exitCode,0,empty.stdout);assert.match(empty.stdout,/Issue #42 は読めなかった（gh issue view 42 returned no body）。会話の原文で依頼した。/);
+ // A file that holds the start of the work in full is the request of the record too.
+ const h=setup(t);h.review(INITIAL);fs.writeFileSync(h.requestFile,`${START}\n補足\n`);
+ const file=await h.run(['--request-file',h.requestFile,'--issue','42'],{...captured,...NO_GH});
+ assert.equal(file.exitCode,0,file.stdout);assert.match(file.stdout,/Issue #42 は読めなかった/);assert(h.launches()[0].input.includes(`${START}\n補足\n`));
+ // An Issue that is read goes in beside the request of the record, without the note.
+ const k=setup(t);k.review(INITIAL);
+ const both=await k.run(['--issue','42'],{...captured,ghIssue:()=>({title:'t',url:'u',body:'Issueの本文'})});
+ assert.equal(both.exitCode,0,both.stdout);assert(!both.stdout.includes('読めなかった'));assert(k.launches()[0].input.includes('Issueの本文')&&k.launches()[0].input.includes(START));
+});
+
+test('an Issue that cannot be read stops the review that has nothing else; the stop names a command that runs, not a file to write by hand',async t=>{
+ const s=recorded(t);
+ const ok={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})};
+ // No record at all (another Host) and a record whose start cannot be told: the Issue was the only request.
+ for(const [name,deps] of [['no record',{}],['unidentified start',{session:s.session,origin:()=>null}]]){
+  const f=setup(t);f.review(INITIAL);
+  const stopped=await f.run(['--issue','42'],{...deps,...NO_GH});
+  assert.equal(stopped.exitCode,2,name);assert.equal(f.launches().length,0,name);assert.equal(f.testRuns(),0,name);
+  assert.match(stopped.stdout,/^ASC review-run: Issue #42 を読めない（gh issue view 42 failed \(spawnSync gh ENOENT\)）。会話の記録からも元要求の原文を特定できない（.+）ので、Reviewerを起動していない。/m,name);
+  assert(!/fileへ書/.test(stopped.stdout),`${name}: ${stopped.stdout}`);
+  // The last line is the command to run once gh reads the Issue: it runs as printed.
+  const last=stopped.stdout.split('\n').at(-1);assert.match(last,/^ASC review-run: ghでIssueを読める状態にして（.+）同じ命令を実行する: node /);
+  const launched=await runReviewRun(commandWords(last),{...f.deps,...deps,...ok});
+  assert.equal(launched.exitCode,0,launched.stdout);assert.equal(f.launches().length,1,name);
+ }
+ // A file that could not be checked against a record, with an Issue that cannot be read: the Issue is not dropped in
+ // silence. The command without --issue is printed, and it runs.
+ const g=setup(t);g.review(INITIAL);fs.writeFileSync(g.requestFile,'原文');
+ const unverified=await g.run(['--request-file',g.requestFile,'--issue','42'],NO_GH);
+ assert.equal(unverified.exitCode,2);assert.equal(g.launches().length,0);
+ assert.match(unverified.stdout,/^ASC review-run: Issue #42 を読めない（.+）。--request-fileの内容は会話の記録と照合できていない/m);
+ const last=unverified.stdout.split('\n').at(-1);assert.match(last,/--issueを外した同じ命令を実行する: node /);
+ const words=commandWords(last);assert(!words.includes('--issue')&&!words.includes('42')&&words.includes('--request-file'),last);
+ const launched=await runReviewRun(words,g.deps);assert.equal(launched.exitCode,0,launched.stdout);assert.equal(g.launches().length,1);
+});
+
+test('neither the record nor an Issue: always stopped, with the two commands that give the request',async t=>{
+ const s=recorded(t);
+ for(const [name,deps] of [['no record',{}],['unidentified start',{session:s.session,origin:()=>({...s.origin,sessionId:'ffff0000-other'})}]]){
+  const f=setup(t);f.review(INITIAL);
+  const none=await f.run([],deps);
+  assert.equal(none.exitCode,2,name);assert.equal(f.launches().length,0,name);assert.equal(f.testRuns(),0,name);
+  assert.match(none.stdout,/^ASC review-run: 特定できない：元要求の原文を会話の記録から特定できない（.+）。原文なしではReviewerを起動しない。/m,name);
+  const lines=none.stdout.split('\n');
+  assert.match(lines.at(-2),/^ASC review-run: 元要求がIssueの本文にあるなら: node .+ --issue <N>$/,name);
+  assert.match(lines.at(-1),/^ASC review-run: 無ければ、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: node .+ --request-file '<原文の絶対path>'$/,name);
+  for(const line of lines.slice(-2))assert.equal(commandWords(line)[0],f.repo,line);
+ }
 });
 
 test('a failed launch exits 2 with the cause and does not count as a review; the next call launches the first review again',async t=>{
@@ -438,15 +510,19 @@ test('a re-check whose diff became light: the test risk-check ran and passed lau
 test('every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)',async t=>{
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
  const kinds=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)/g)].map(m=>m[1]));
- assert.equal([...source.matchAll(/review-run \$\{/g)].length,2,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
+ assert.equal([...source.matchAll(/review-run \$\{/g)].length,3,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
  // The sites that print a command, counted in the source: cmd('…') 5 times (retryLine's retry, the line without a verdict,
  // dispute, next, authorization) and retryLine(cmd) 4 times (the stops before the run directory, before the launch, after
  // status.json was started, a failed launch). Each site has a route below; a new site fails here until it gets one.
  // #2179 (astra H5): two more in the refusal of --restart with a High or Medium open (next: the re-check to run instead;
  // retry: the approved form). Their route is the H5 test below, which runs the approved form's arguments.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,7,'the cmd(kind) sites');
+ // #2179: five more in the stops for the request (an Issue that cannot be read beside an unchecked file: bare; an Issue
+ // that is the only request: file and retry; no request at all: issue and file). Their commands hold a placeholder where
+ // the parent names the request (<N>, <原文の絶対path>); the rows below fill it in and run the rest as printed.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,12,'the cmd(kind) sites');
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,4,'the retryLine sites');
- const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed'];
+ const SITES=['next','dispute','authorization','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','noRequest'];
+ const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const RESOLVED='## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n',NO_VERDICT='Checked the change. The verdict line is missing.\n';
  const lineWith=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
  const printed=/: node \S+ review-run /;
@@ -470,13 +546,18 @@ test('every command the output prints, on every route, runs as printed: the tabl
    const r=await f.run(['--restart','--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.failTests(false);
    const line=lineWith(r.stdout,printed);assert(commandWords(line).includes('--restart'),line);return line;}},
   {kind:'retry',site:'beforeLaunch',route:'host-session stops before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Error('stopped before the launch (test)');}});assert.equal(r.exitCode,1,r.stdout);return lineWith(r.stdout,printed);}},
+  {kind:'bare',site:'issueUnreadFile',route:'an Issue that cannot be read beside a file nothing was checked against',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile,'--issue','42'],NO_GH);assert.equal(r.exitCode,2,r.stdout);return r.stdout.split('\n').at(-1);}},
+  {kind:'retry',site:'issueUnreadAlone',route:'an Issue that cannot be read and is the only request (once gh reads it)',launch:'initial',deps:GH,async make(f){f.review(INITIAL);const r=await f.run(['--issue','42'],NO_GH);assert.equal(r.exitCode,2,r.stdout);return r.stdout.split('\n').at(-1);}},
+  {kind:'file',site:'issueUnreadAlone',route:'an Issue that cannot be read and is the only request (the file instead)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--issue','42'],NO_GH);const line=r.stdout.split('\n').at(-2);assert(line.endsWith(FILE)&&!commandWords(line).includes('--issue'),line);return line.replace(FILE,f.requestFile);}},
+  {kind:'issue',site:'noRequest',route:'no request at all (the Issue)',launch:'initial',deps:GH,async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-2);assert(line.endsWith(' --issue <N>'),line);return line.replace('<N>','42');}},
+  {kind:'file',site:'noRequest',route:'no request at all (the file)',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run([]);const line=r.stdout.split('\n').at(-1);assert(line.endsWith(FILE),line);return line.replace(FILE,f.requestFile);}},
   {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
  for(const row of rows){
   const f=setup(t,row.fixture);fs.writeFileSync(f.requestFile,'原文');
   const line=await row.make(f),before=f.launches().length,words=commandWords(line);
   assert.equal(words[0],f.repo,line);
-  const r=await runReviewRun(words,f.deps);
+  const r=await runReviewRun(words,{...f.deps,...row.deps});
   assert.equal(r.exitCode,0,`${row.kind} (${row.route}): ${line}\n${r.stdout}`);
   assert.equal(f.launches().length,before+1,`${row.kind} (${row.route}) launches a review`);
   assert.equal(reviewRuns(reviewStateDir(f.repo)).at(-1).status.review.kind,row.launch,`${row.kind} (${row.route})`);
