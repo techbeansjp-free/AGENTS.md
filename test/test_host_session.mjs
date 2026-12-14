@@ -307,9 +307,20 @@ test('duplicate timeout option is rejected',()=>{
  assert.throws(()=>sessionOptions(['codex','.','--timeout-ms','100','--timeout-ms','200']),/duplicate/);
 });
 
+// The test identity and config for every git call, also one expected to fail (a conflicting merge): without them a runner
+// with no global identity (Linux CI: no email to detect) stops the merge before it starts, and the conflict never happens.
+function gitRun(cwd,...args){
+ return spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
+}
 function git(cwd,...args){
- const result=spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
+ const result=gitRun(cwd,...args);
  assert.equal(result.status,0,result.stderr);return result.stdout.trim();
+}
+// A merge that must stop on a conflict, not on anything else: MERGE_HEAD is there afterwards.
+function conflictingMerge(cwd,branch,message){
+ const result=gitRun(cwd,'merge','--no-edit',branch);
+ assert.notEqual(result.status,0,message);
+ assert.equal(gitRun(cwd,'rev-parse','-q','--verify','MERGE_HEAD').status,0,`${message}: the merge is in progress\n${result.stdout}${result.stderr}`);
 }
 function linkedTarget(root){
  const primary=path.join(root,'primary 日本語'),target=path.join(root,'outside worktree');fs.mkdirSync(primary);
@@ -2153,7 +2164,7 @@ const CLEAN='ok\nASC-REVIEW high=0 medium=0 low=0\n';
 function conflictMerge(f,baseText='BASE VERSION\n',resolved='PR AND BASE\n'){
  fs.writeFileSync(path.join(f.primary,'shared.txt'),baseText);fs.writeFileSync(path.join(f.primary,'base.txt'),`BASE ONLY ${baseText}`);
  git(f.primary,'add','shared.txt','base.txt');git(f.primary,'commit','-m','base');
- assert.notEqual(spawnSync('git',['merge','--no-edit',f.branch],{cwd:f.target,encoding:'utf8'}).status,0,'The merge conflicts on shared.txt');
+ conflictingMerge(f.target,f.branch,'The merge conflicts on shared.txt');
  fs.writeFileSync(path.join(f.target,'shared.txt'),resolved);git(f.target,'add','shared.txt','base.txt');git(f.target,'commit','--no-edit');
  return git(f.target,'rev-parse','HEAD');
 }
@@ -2310,7 +2321,7 @@ test('#2306: an authorization line that only the base-side diff shows still brin
  f.commit('guard.mjs','export function canEdit(doc){\n return true;\n}\n','pr change');
  const first=await f.review(CLEAN,{diffBase:f.branch});
  fs.writeFileSync(path.join(f.primary,'guard.mjs'),'export function canEdit(doc){\n if(!doc.owner)return false;\n return false;\n}\n');git(f.primary,'add','guard.mjs');git(f.primary,'commit','-m','base adds an owner check');
- assert.notEqual(spawnSync('git',['merge','--no-edit',f.branch],{cwd:f.target,encoding:'utf8'}).status,0,'The merge conflicts on guard.mjs');
+ conflictingMerge(f.target,f.branch,'The merge conflicts on guard.mjs');
  git(f.target,'checkout','--ours','guard.mjs');git(f.target,'add','guard.mjs');git(f.target,'commit','--no-edit');
  const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
  assert.equal(check.status.review.kind,'merge-resolution');
@@ -2326,7 +2337,7 @@ test('#2306: a hand resolution that adds its own file puts that file in the chec
  f.commit('shared.txt','PR VERSION\n','pr change');
  const first=await f.review(CLEAN,{diffBase:f.branch});
  fs.writeFileSync(path.join(f.primary,'shared.txt'),'BASE VERSION\n');git(f.primary,'add','shared.txt');git(f.primary,'commit','-m','base');
- assert.notEqual(spawnSync('git',['merge','--no-edit',f.branch],{cwd:f.target,encoding:'utf8'}).status,0);
+ conflictingMerge(f.target,f.branch,'The merge conflicts on shared.txt');
  fs.writeFileSync(path.join(f.target,'shared.txt'),'PR AND BASE\n');fs.writeFileSync(path.join(f.target,'caller.mjs'),'import "./shared.mjs";\n');
  git(f.target,'add','shared.txt','caller.mjs');git(f.target,'commit','--no-edit');
  const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
