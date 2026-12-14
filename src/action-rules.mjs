@@ -38,6 +38,11 @@ export const ACTION_RULES={
  submit:{when:'risk-check が light のときに示す',blocks:[
   {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
  ]},
+ // The same block after an independent review that leaves no High or Medium open (review-run): the heading names that
+ // moment, not the light path (astra: a normal verdict printed "risk-check が light のときに示す").
+ reviewed:{when:'独立レビューにHigh・Mediumが残らないときに示す',blocks:[
+  {file:REVIEW,heading:'独立レビューと提出',lead:'許可されたDraft PR提出とCI確認を行い'},
+ ]},
 };
 
 /** The text of one action's rules, with a heading line naming the source; a missing block is named, not dropped. */

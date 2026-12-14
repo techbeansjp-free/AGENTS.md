@@ -229,6 +229,7 @@ const DELIVERED_BLOCKS={
  'afterMerge:PRに関係するIssueの状態も確かめる':'53a2f6d54d399665',
  'review:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
  'submit:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
+ 'reviewed:許可されたDraft PR提出とCI確認を行い':'12076993d9566eb1',
 };
 // #2179: the merge section and the model-selection section left the entry and are given whole: the blocks merge-check
 // prints and the hooks give (RULES) are every top-level block of the reference section, in order, so a paragraph added to
