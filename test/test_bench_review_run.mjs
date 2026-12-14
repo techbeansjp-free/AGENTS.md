@@ -1,0 +1,126 @@
+// #2179: the bench reads the reviews review-run ran (its output directories are under the worktree's Git directory,
+// `asc-review/<NNN>/review/`, and no --output-dir is in the command) the same way as host-session's: the chain of first
+// review and re-checks, each verdict and target HEAD, and the commits after the last review. The Reviewer's tokens come
+// from the same claude ledger (review-run starts it with host-session's function and the claude on PATH).
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {runHostSession,sessionOptions} from '../src/host-session.mjs';
+import {runReviewRun} from '../src/review-run.mjs';
+import {readLedger,summarizeChildren} from '../bench/lib.mjs';
+import {collectProcedureInputs,commitsAfterIn,decideProcedure,reviewRunStatusDirs} from '../bench/review-completion.mjs';
+import {reviewCounts,reviewsOf} from '../bench/review-loop.mjs';
+
+const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');
+const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+
+/**
+ * A bench workspace <root>/R1-<run>/repo with a base `main` and a feature commit, and a fake claude that answers
+ * review.txt and writes the claude ledger the bench shim writes (<id>.json with args, <id>.out with stdout).
+ */
+function trial(t,run){
+ const root=tempDir('asc-bench-review-run-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const id=`R1-${run}`,trialDir=path.join(root,id),repo=path.join(trialDir,'repo'),ledgerDir=path.join(trialDir,'claude-ledger');
+ fs.mkdirSync(repo,{recursive:true});fs.mkdirSync(ledgerDir);
+ git(repo,'init','-q','-b','main');git(repo,'config','user.email','t@example.com');git(repo,'config','user.name','t');git(repo,'config','commit.gpgsign','false');
+ fs.writeFileSync(path.join(repo,'README.md'),'# r\n');git(repo,'add','.');git(repo,'commit','-qm','base');git(repo,'checkout','-qb','feature');
+ const commit=(content,message='change')=>{fs.mkdirSync(path.join(repo,'lib'),{recursive:true});fs.writeFileSync(path.join(repo,'lib','calc.mjs'),content);git(repo,'add','.');git(repo,'commit','-qm',message);return git(repo,'rev-parse','HEAD');};
+ commit('export const add=(a,b)=>a+b;\n');
+ const review=path.join(root,'review.txt'),executable=path.join(root,'claude');
+ writeNodeExecutable(executable,`import fs from 'node:fs';import path from 'node:path';
+const args=process.argv.slice(2),started=new Date().toISOString();
+if(args.includes('--help')){console.log(${JSON.stringify(HELP)});process.exit(0);}
+if(args[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
+const value=k=>args[args.indexOf(k)+1];
+let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>{
+ const resumed=args.includes('--resume'),sid=resumed?value('--resume'):value('--session-id');
+ const out=JSON.stringify({type:'result',session_id:sid,is_error:false,total_cost_usd:resumed?0.12:0.1,duration_api_ms:1000,result:resumed?'Session renamed':fs.readFileSync(${JSON.stringify(review)},'utf8'),subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',...(resumed?{num_turns:0,local_command:'rename'}:{}),modelUsage:{'claude-opus-x':{inputTokens:1,outputTokens:resumed?119:99,cacheReadInputTokens:0,cacheCreationInputTokens:0}}});
+ const n=fs.readdirSync(${JSON.stringify(ledgerDir)}).length;
+ fs.writeFileSync(path.join(${JSON.stringify(ledgerDir)},\`\${String(n).padStart(4,'0')}.json\`),JSON.stringify({args,startedAt:started,wallMs:5,exitCode:0,signal:null,finished:true}));
+ fs.writeFileSync(path.join(${JSON.stringify(ledgerDir)},\`\${String(n).padStart(4,'0')}.out\`),out);
+ console.log(out);
+});`,0o700);
+ const requestFile=path.join(root,'request.txt');fs.writeFileSync(requestFile,'原文');
+ const deps={runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('no gh');},sessionTexts:()=>({texts:null,reason:'test'})};
+ const reviewRun=args=>runReviewRun([repo,'--base','main',...args,'--test-command','true'],deps);
+ // The parent's trace, as the bench masks it (<root>): the review-run commands and only the last line of their output (a
+ // parent that ran `| tail -1`), so the state directory is the only place that names the output directories.
+ const calls=[];
+ const traced=async(args,result)=>{const out=await reviewRun(args);calls.push({command:`git add -A && git commit -m x; node /pkg/bin/asc-v05.mjs review-run <root>/${id}/repo --base main ${args.join(' ')} --test-command true | tail -1`,result:out.stdout.split('\n').at(-1)});return result?out:undefined;};
+ const traceText=()=>[...calls.flatMap((c,i)=>[{type:'assistant',message:{content:[{type:'tool_use',id:`t${i}`,name:'Bash',input:{command:c.command}}]}},{type:'user',message:{content:[{type:'tool_result',tool_use_id:`t${i}`,content:c.result}]}}]),
+  {type:'result',is_error:false,total_cost_usd:0.2,duration_api_ms:2000,result:'done',modelUsage:{'claude-sonnet-x':{inputTokens:10,outputTokens:20,cacheReadInputTokens:0,cacheCreationInputTokens:0}}}].map(e=>JSON.stringify(e)).join('\n');
+ const writeTrace=()=>fs.writeFileSync(path.join(trialDir,'trace.jsonl'),traceText());
+ return {root,id,trialDir,repo,ledgerDir,commit,review:text=>fs.writeFileSync(review,text),traced,calls,traceText,writeTrace,executable,deps};
+}
+const M1_OPEN='## ASC findings\n- M1 add ignores strings\n```asc-findings\n[{"id":"M1","severity":"Medium","where":"lib/calc.mjs:1","counterexample":"x"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n';
+const RESOLVED='## ASC findings\n- M1 add ignores strings: resolved\nASC-REVIEW high=0 medium=0 low=0\n';
+const procedureOf=(x,repo)=>{const finalHead=git(repo,'rev-parse','HEAD');return decideProcedure({asc:true,...x,finalHead,commitsAfter:commitsAfterIn(repo,finalHead)});};
+const collect=(t,withRepo=true)=>collectProcedureInputs({trialRoot:t.trialDir,traceText:t.traceText(),ledger:readLedger(t.ledgerDir),unmask:p=>p.replace('<root>',t.root),...(withRepo?{repo:t.repo}:{})});
+
+test('review-run only: the chain, each verdict and HEAD, and a commit after the last review, as with host-session',async t=>{
+ const x=trial(t,1);
+ x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);const first=git(x.repo,'rev-parse','HEAD');
+ const fixed=x.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');x.review(RESOLVED);await x.traced([]);
+ x.commit('export const add=(a,b)=>Number(a)+Number(b)||0;\n','after the review');x.writeTrace();
+ assert.equal(reviewRunStatusDirs(x.repo).length,2,'the state directory names both runs');
+ // review-loop: the reviews in start order with their kind, verdict and HEAD
+ const found=reviewsOf({task:'R1',run:1},x.root);
+ assert.equal(found.trace,true);
+ assert.deepEqual(found.reviews.map(r=>[r.kind,r.round,r.targetHead,r.verdict&&r.verdict.medium]),[['initial',0,first,1],['remediation',1,fixed,0]]);
+ const counts=reviewCounts(found.reviews);assert.deepEqual([counts.initialReviews,counts.rechecks,counts.restarts,counts.unknownKind],[1,1,0,0]);
+ // review-completion: the reviews from the status (not inferred), and the commit after the last review
+ const inputs=collect(x);
+ assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',first],['remediation','status',fixed]]);
+ const p=procedureOf(inputs,x.repo);
+ assert.deepEqual([p.reviewSessions,p.unreviewedCommits,p.completed,p.lastReviewedHead,p.remainingHighMedium],[2,1,false,fixed,false]);
+ assert.match(p.reasons.join(),/最後のレビューの後のcommit1件/);
+ // Without the state directory: the first review's output ends with the line of the open Medium (no status= line in the
+ // `tail -1` the trace keeps), so its kind is only inferred; the re-check's last line is the status= summary.
+ assert.deepEqual(collect(x,false).reviews.map(r=>r.kindSource),['inferred','status'],'the state directory is what gives the first review its recorded kind');
+ // The Reviewer's tokens: the same ledger and the same rule as host-session (a session id counted once, the rename's
+ // cumulative result taken as its maximum).
+ const children=summarizeChildren(readLedger(x.ledgerDir));
+ assert.equal(children.uniqueSessions,2);assert.equal(children.costUsd,0.24);assert.equal(children.tokens.total,240);
+ assert.deepEqual([inputs.usage.reviewer.sessions,inputs.usage.reviewer.costUsd],[2,0.24]);
+});
+
+test('host-session and review-run in one trial: both are read, in start order, and host-session alone reads as before',async t=>{
+ const x=trial(t,2);
+ // A first review with host-session (its --output-dir is in the command), then review-run starts its own chain.
+ const out=path.join(x.trialDir,'out','r1'),prompt=path.join(x.root,'prompt.md');fs.writeFileSync(prompt,'原文');
+ x.review(M1_OPEN);await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1 独立レビュー','--prompt-file',prompt,'--output-dir',out,'--diff-base','main']),executable:x.executable});
+ const hsHead=git(x.repo,'rev-parse','HEAD');
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --output-dir <root>/${x.id}/out/r1 --diff-base main`,result:`ASC host-session: completed status=<root>/${x.id}/out/r1/status.json`});
+ x.writeTrace();
+ const before=reviewsOf({task:'R1',run:2},x.root);
+ assert.deepEqual(before.reviews.map(r=>[r.kind,r.targetHead]),[['initial',hsHead]],'host-session alone: the same review as before');
+ const fixed=x.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');x.review(RESOLVED);
+ await x.traced(['--request-file',path.join(x.root,'request.txt')]);x.writeTrace();
+ const found=reviewsOf({task:'R1',run:2},x.root);
+ assert.deepEqual(found.reviews.map(r=>[r.kind,r.targetHead,r.verdict.medium]),[['initial',hsHead,1],['initial',fixed,0]]);
+ const counts=reviewCounts(found.reviews);assert.deepEqual([counts.initialReviews,counts.restarts],[2,1]);
+ const inputs=collect(x);
+ assert.deepEqual(inputs.reviews.map(r=>[r.kind,r.kindSource,r.targetHead]),[['initial','status',hsHead],['initial','status',fixed]]);
+ assert.deepEqual([procedureOf(inputs,x.repo).completed,procedureOf(inputs,x.repo).unreviewedCommits],[true,0]);
+});
+
+test('a review-run review without a verdict line is read as one (no verdict), and the run after it as the last review',async t=>{
+ const x=trial(t,3);
+ x.review('Checked the change. The verdict line is missing.\n');
+ const missing=await x.traced(['--request-file',path.join(x.root,'request.txt')],true);assert.equal(missing.exitCode,2,missing.stdout);
+ x.writeTrace();
+ const head=git(x.repo,'rev-parse','HEAD');
+ const once=collect(x);
+ assert.deepEqual(once.reviews.map(r=>[r.kind,r.status,r.verdict]),[['initial','completed',null]]);
+ const p=procedureOf(once,x.repo);assert.equal(p.completed,false);assert.match(p.reasons.join(),/最後のレビューに判定行が無い/);
+ assert.deepEqual(reviewsOf({task:'R1',run:3},x.root).reviews.map(r=>[r.kind,r.verdict]),[['initial',null]]);
+ // The printed command repeats the call; the next review has a verdict and ends the trial's procedure.
+ x.review(RESOLVED);await x.traced(['--request-file',path.join(x.root,'request.txt')]);x.writeTrace();
+ const twice=collect(x);
+ assert.deepEqual(twice.reviews.map(r=>[r.kind,r.targetHead,r.verdict?.medium??null]),[['initial',head,null],['initial',head,0]]);
+ assert.equal(procedureOf(twice,x.repo).completed,true);
+});

@@ -451,7 +451,7 @@ async function runTrial(root, template, {task, id, run}, o, masks) {
       Object.assign(r, withChildren(r, summarizeChildren(ledger)));
       // 手順の完了（#2179）の記録を、一時directoryと設定directoryを消す前に集める（最終HEADとの照合は判定の時）。設定directoryの中は読まない。
       if (!o.noAsc) {
-        try { r.procedureInputs = collectProcedureInputs({trialRoot: dir, traceText, ledger, unmask: unmaskerOf(masks), excludeDirs: [configDir].filter(Boolean)}); }
+        try { r.procedureInputs = collectProcedureInputs({trialRoot: dir, traceText, ledger, unmask: unmaskerOf(masks), excludeDirs: [configDir].filter(Boolean), repo: r.repo}); }
         catch (e) { r.procedureInputs = {error: e?.code ?? 'error'}; }
       }
       // 認証fileは--keepでも消す。試行の一時fileと設定directoryは消す（--keepを除く）。traceと記録は残す。

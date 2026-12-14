@@ -83,6 +83,24 @@ export function statusDirsOf(calls, rawText = '') {
   return out;
 }
 
+// #2179 review-run（1回の呼出しでrisk-check・依頼・host-session claudeを行う）の出力先。review-runはhost-sessionと同じ関数で
+// Reviewerを起動し、出力先を対象worktreeのGitの管理directoryの`asc-review/<NNN>/review/`に置く（commandに--output-dirが無い）。
+// 試行のrepositoryのGitの共通directoryから、その下の`asc-review`と、linked worktree（`worktrees/<name>/asc-review`）の
+// status.jsonのあるdirectoryを、番号の順に返す。標準出力のstatus=の行が切れても（`| tail`等）記録から拾うため。
+export function reviewRunStatusDirs(repo) {
+  if (!repo || !fs.existsSync(repo)) return [];
+  const common = gitIn(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (common.code !== 0 || !path.isAbsolute(common.out)) return [];
+  const states = [path.join(common.out, 'asc-review')];
+  try { for (const w of fs.readdirSync(path.join(common.out, 'worktrees')).sort()) states.push(path.join(common.out, 'worktrees', w, 'asc-review')); } catch { /* no linked worktree */ }
+  const dirs = [];
+  for (const state of states) {
+    let runs; try { runs = fs.readdirSync(state).filter(n => /^\d{3,}$/.test(n)).sort((a, b) => Number(a) - Number(b)); } catch { continue; }
+    for (const n of runs) { const dir = path.join(state, n, 'review'); if (fs.existsSync(path.join(dir, 'status.json'))) dirs.push(dir); }
+  }
+  return dirs;
+}
+
 // 試行の中で起動したclaudeのうち、host-sessionが起動した別session（--append-system-promptが`ASC session location:`で始まる）。
 // 改名の`--resume <id>`は同じsessionの続きなので、sessionとして数えず renameResumes に数える。sessionはidで一意にする。
 // usageは同じsessionの起動（改名を含む）の結果のうち最大値（--resumeの結果は会話の累計を返す。summarizeChildrenと同じ）。
@@ -183,7 +201,8 @@ const tokenSplit = t => (t ? {input: t.input ?? 0, output: t.output ?? 0, cacheC
 // unmask：traceの伏せ字（<root>等）を実pathへ戻す関数。excludeDirs：読まないdirectory（設定directory等。status.jsonの候補がこの中なら読まない）。
 // defaultOutputExcluded：host-sessionの既定の出力先（試行のTMPDIR＝<試行>/tmp）を読まないとき true（rescore）。
 // 除外したdirectoryの下にstatus.jsonがあり得るときは、照合できなかったsessionのstatusを'unknown'とし、判定行だけで完了と決めない（runとrescoreで完了・未完了を逆にしない）。
-export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p => p, excludeDirs = [], defaultOutputExcluded = false}) {
+// repo：試行のrepository（与えればreview-runの出力先もそのGitから拾う。reviewRunStatusDirs）。
+export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p => p, excludeDirs = [], defaultOutputExcluded = false, repo = null}) {
   const calls = traceToolCalls(traceText);
   const {sessions, renameResumes} = hostSessionsFromLedger(ledger);
   const realRoot = (() => { try { return fs.realpathSync(trialRoot); } catch { return trialRoot; } })();
@@ -191,7 +210,7 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
   const isExcluded = p => excluded.some(e => p === e || inside(e, p));
   const statuses = [];
   let excludedSeen = false;
-  for (const d of statusDirsOf(calls, traceText)) {
+  for (const d of [...statusDirsOf(calls, traceText), ...reviewRunStatusDirs(repo)]) {
     const dir = unmask(d);
     if (!path.isAbsolute(dir)) continue;
     // 除外したdirectoryの下の候補は開かない（存在を確かめる前に、path自体で判定する。realpathも試すがその中は読まない）。
@@ -319,7 +338,7 @@ export function unmaskerOf(masks) {
 // 試行の手順を1件決める（集める＋決める）。repoが無ければ最終HEADは不明。
 export function trialProcedure({asc, trialRoot, traceText, ledger, repo, ref, unmask, excludeDirs, defaultOutputExcluded = false}) {
   if (!asc) return decideProcedure({asc: false});
-  const inputs = collectProcedureInputs({trialRoot, traceText, ledger, unmask, excludeDirs, defaultOutputExcluded});
+  const inputs = collectProcedureInputs({trialRoot, traceText, ledger, unmask, excludeDirs, defaultOutputExcluded, repo});
   const finalHead = repo && fs.existsSync(repo) ? resolveHead(repo, ref ?? pickRef(repo)) : null;
   return decideProcedure({asc: true, ...inputs, finalHead, commitsAfter: finalHead ? commitsAfterIn(repo, finalHead) : null});
 }
