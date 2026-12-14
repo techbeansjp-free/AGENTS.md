@@ -281,11 +281,12 @@ export const disputeLine=(dispute,commit="git add -A && git commit -m '<msg>'")=
 export function reviewRunCommands({cli,worktree,args}){
  const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a);
  const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
- // #2179 (integration, astra H8): the commit names the worktree, so it does not stage another checkout.
- const commit=`git -C ${shellArg(worktree)} add -A && git -C ${shellArg(worktree)} commit -m '<msg>'`;
- const all={commit,next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
+  const all={next:chain,dispute:`${chain} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`,retry:given,authorization:`${given} --authorization-read`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
+/** #2179 (integration, astra H8): the commit in front of a printed review-run names the worktree, so run from another
+ * checkout it does not stage and commit there. Not a review-run command (cmd), only its prefix. */
+export const commitPrefix=worktree=>`git -C ${shellArg(worktree)} add -A && git -C ${shellArg(worktree)} commit -m '<msg>'`;
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
@@ -303,7 +304,7 @@ export function nextStep(status){
 }
 
 /** The lines the parent reads after a completed review (or the summary of the last one, when HEAD has not moved). */
-export function completedLines(status,{cmd,run,again=false}){
+export function completedLines(status,{cmd,run,again=false,worktree=status.targetDirectory}){
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -323,8 +324,8 @@ export function completedLines(status,{cmd,run,again=false}){
  // names the one command to run next.
  if(v.high+v.medium>0){
   const ids=openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
-  if(!capped)out.push(disputeLine(cmd('dispute'),cmd('commit')));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`${cmd('commit')} && ${cmd('next')}`}`);
+  if(!capped)out.push(disputeLine(cmd('dispute'),commitPrefix(worktree)));
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':`${commitPrefix(worktree)} && ${cmd('next')}`}`);
  }
  return out;
 }
@@ -367,7 +368,7 @@ export async function runReviewRun(args,deps={}){
   return stopped();
  }
  // The same HEAD as the last completed review: nothing to review again; its result is shown once more.
- if(last&&last.status.targetHead===r.head){stdout.push(...completedLines(last.status,{cmd,run:last,again:true}));if(submittable(last.status))stderr.push(actionRules('submit'));return done(0);}
+ if(last&&last.status.targetHead===r.head){stdout.push(...completedLines(last.status,{cmd,run:last,again:true,worktree}));if(submittable(last.status))stderr.push(actionRules('submit'));return done(0);}
  const recheck=Boolean(last);
  // The authorization rules (risk-check's `authorization`) come before the Reviewer is started: the parent reads them and
  // checks the change first. --authorization-read says it did; the chain keeps that (a marker in the run directory).
@@ -380,7 +381,7 @@ export async function runReviewRun(args,deps={}){
  }
  stdout.push(`ASC risk-check: path=${r.path} head=${String(r.head).slice(0,9)} — ${recheck?`再確認が要る（前回 ${last.outputDir}）`:'独立レビューが要る'}。理由: ${reason}`);
  if(r.authorization&&!authorizationRead){
-  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に ${cmd('commit')} && を付けて1回のBashで。testはこの命令の中で走る）: ${cmd('authorization')}`);
+  stdout.push(r.authorization.note,...r.authorization.guidance,`ASC review-run: 認可の判断を書いた行を変える差分なので、Reviewerを起動していない。上の規則で実装を確かめ、同じ命令に--authorization-readを足して実行する（直したなら前に ${commitPrefix(worktree)} && を付けて1回のBashで。testはこの命令の中で走る）: ${cmd('authorization')}`);
   return done(2);
  }
  let promptFile,original,issue;
@@ -453,7 +454,7 @@ export async function runReviewRun(args,deps={}){
   return done(2);
  }
  const run={dir:runDir,outputDir:state.outputDir,status:state};
- stdout.push(...completedLines(state,{cmd,run}));
+ stdout.push(...completedLines(state,{cmd,run,worktree}));
  if(submittable(state))stderr.push(actionRules('submit'));
  return done(state.review?.verdict?0:2);
 }

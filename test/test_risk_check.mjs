@@ -332,7 +332,9 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
   '起動が失敗したら独立レビューは未完了','自己確認や別Hostへの切替えで代えない','結果の判定行の直前の「ASCの是正」の行に従う'])assert(o.review.includes(words),words);
  // The command stays first and whole; the request points follow it.
  assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
- assert([...o.review].length<1600,`${[...o.review].length} characters`);
+ // #2179 (integration): the review-run launch comes first (about 100 characters); a parent on the review-run path never sees
+ // this field (review-run runs risk-check itself), so the bound grows by that much.
+ assert([...o.review].length<1700,`${[...o.review].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).

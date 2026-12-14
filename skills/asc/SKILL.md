@@ -1,6 +1,6 @@
 ---
 name: asc
-description: Issue・タスクの再開、PR提出、merge、ASCの更新で使う。変更の開始はCLAUDE.mdが`worktree-create`で始めると示すprojectでは呼ばず、他では使う。
+description: Issue・タスクの再開、実装・修正・画面やfileの作成など変更を伴う依頼（`worktree-create`で始めるprojectを除く）、PR提出、merge、ASCの更新で使う。
 ---
 
 # ASCの実行入口
@@ -33,7 +33,7 @@ ASCの作業は次の3原則で進める。この節を正本とし、他の手�
 
 ## 独立レビューと提出
 
-編集の後は必ず1回のBashで`git -C <worktree> add -A && git -C <worktree> commit -m '<msg>' && review-run <worktree> --base <base> --request-file <file>`を実行し（`<file>`は依頼の原文を書いたworktree外のpath。Issueは`--issue <N>`）、出力に従い再確認まで省かない。risk-check（[軽い道](references/light-path.md)）・testはこの中で走り、無いHostは`risk-check`に従う。
+編集後は必ず1回のBashで`git -C <worktree> add -A && git -C <worktree> commit -m '<msg>' && review-run <worktree> --base <base> --request-file <file>`を実行し（`<file>`は依頼原文を書いたworktree外のpath。Issueは`--issue <N>`）、出力に従い再確認まで省かない。risk-check（[軽い道](references/light-path.md)）・testはこの中で走り、無いHostは`risk-check`に従う。
 
 ## 専門作業の選択
 
