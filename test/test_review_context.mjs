@@ -63,6 +63,7 @@ test('a long changed file gives only its changed lines with line numbers; past t
  // The excerpt over its bound: named at the end, and no speculative extras (callers, file list).
  const small=build(r,c,{limits:{excerpt:100}});
  assert.equal(small.record.attached,true);
+ assert(!small.text.includes('Every tool call sends'),'no fact is added for a change that did not go in whole, so nothing is said about reading less');
  assert.deepEqual(small.record.omitted,[{path:'src/long.mjs',kind:'changed',reason:'long changed parts'}]);
  assert(small.text.endsWith('\nNot included (read them yourself if you need them): "src/long.mjs"\n')&&small.text.includes('including the files named at the end'),small.text);
  assert(!small.record.given.some(item=>item.kind==='list'||item.kind.startsWith('mentions')),'a diff that does not fit gets no callers or file list');
@@ -212,19 +213,19 @@ test('a tiny repository is given whole: what the change names, the tests of a ch
  write('package.json','{"type":"module","scripts":{"test":"node --test"}}\n');
  write('src/cart.mjs','export const subtotal=items=>items.length;\n');
  write('src/tax.mjs',"export const RATE=0.1;\nexport function taxOf(amount){\n return Math.round(amount*RATE);\n}\n");
- write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('config/shop.json','utf8')).fee;\n");
- write('config/shop.json','{"fee":1}\n');
+ write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('settings/fee.json','utf8')).fee;\n");
+ write('settings/fee.json','{"fee":1}\n');
  write('test/tax.test.mjs',"import {taxOf} from '../src/tax.mjs';\n");
  write('test/other.test.mjs',"import {subtotal} from '../src/cart.mjs';\n");
  write('README.md','# sample\n');
  git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
  write('src/tax.mjs',"export const RATE=0.1;\nexport function taxOf(amount){\n return Math.floor(amount*RATE);\n}\n");
- write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('config/shop.json','utf8')).fee+0;\n");
+ write('src/invoice.mjs',"import {subtotal} from './cart.mjs';\nimport {taxOf} from './tax.mjs';\nimport fs from 'node:fs';\nexport const invoice=items=>taxOf(subtotal(items))+JSON.parse(fs.readFileSync('settings/fee.json','utf8')).fee+0;\n");
  git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
  const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
  const {text,record}=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000}});
  const kinds=Object.fromEntries(record.given.map(item=>[item.path,item.kind]));
- assert.deepEqual(kinds,{'src/invoice.mjs':'changed','src/tax.mjs':'changed','test/tax.test.mjs':'mentions','src/cart.mjs':'imported','config/shop.json':'imported','package.json':'manifest','README.md':'rest','test/other.test.mjs':'rest','(name search)':'search','(tracked file list)':'list'},JSON.stringify(record.given));
+ assert.deepEqual(kinds,{'src/invoice.mjs':'changed','src/tax.mjs':'changed','test/tax.test.mjs':'mentions','src/cart.mjs':'imported','settings/fee.json':'imported','package.json':'manifest','README.md':'rest','test/other.test.mjs':'rest','(name search)':'search','(tracked file list)':'list'},JSON.stringify(record.given));
  assert.equal(record.wholeRepository,true);
  assert(text.includes('#### src/cart.mjs (named by the changed file src/invoice.mjs; whole, 1 lines)')&&text.includes('#### package.json (manifest of the changed files; whole, 1 lines)')&&text.includes('#### README.md (not changed and not named by the change; whole, 1 lines)'),text);
  assert(text.includes('Every one of them is given whole above: outside the ASC install, this section is the whole repository'),text);
@@ -235,6 +236,15 @@ test('a tiny repository is given whole: what the change names, the tests of a ch
  assert.equal(bounded.record.wholeRepository,false);assert(!bounded.record.given.some(item=>item.kind==='rest'),JSON.stringify(bounded.record.given));
  assert(!bounded.text.includes('whole repository')&&bounded.text.includes('\nREADME.md\n'),'the files not given stay in the list');
  assert(bounded.record.given.some(item=>item.path==='src/cart.mjs'&&item.kind==='imported'),'what the change names is given by the relation, not by the size of the repository');
+ // Out of time in the extras: what the first steps gave stays (before, the whole section was dropped), and the record says so.
+ const seenKinds=new Set();
+ for(let calls=1;calls<400;calls++){
+  let n=0;const late=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:1000},now:()=>++n>calls?10_000_000:0});
+  if(!late.record.attached){assert.equal(late.record.reason,'time limit');seenKinds.add('none');continue;}
+  assert(late.record.given.some(item=>item.kind==='changed'),JSON.stringify(late.record));
+  seenKinds.add(late.record.extras==='time limit'?'kept':'whole');
+ }
+ assert(seenKinds.has('none')&&seenKinds.has('kept'),[...seenKinds].join());
  // The related files have their own bound.
  const few=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,related:1,rest:5}});
  assert.equal(few.record.given.filter(item=>['imported','test','manifest'].includes(item.kind)).length,1);
