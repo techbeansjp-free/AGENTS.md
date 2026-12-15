@@ -13,13 +13,16 @@ import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
 const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
 const decide=(command,env={})=>mergeDecision(call(command),{env});
+// #2314: a passed merge-check of PR 12 at H, so a bound merge also passes the evidence check of the hook.
+const EVIDENCE=passedEvidence([[12,H]]);
 
 // All refusal messages now limit their variable advice to commands without remote reads.
-const VARIABLE_ADVICE=/完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、\${HEAD:\?} の形でも渡せる/;
+const VARIABLE_ADVICE=/完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:\?}の形を含む）では照合できず拒否する/;
 const DENY=[
  'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
  'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',
@@ -106,7 +109,7 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(asked?.decision,'ask');assert.match(asked.reason,/--admin/);
  assert.equal(decide(`gh pr merge 12 --admin=false --match-head-commit ${H}`),null);
  // L1: the asks of one call are combined (the merge ask does not hide the external-change ask).
- const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{}});
+ const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{},evidenceDir:EVIDENCE});
  assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
  // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
@@ -135,7 +138,7 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(mergeDecision));
  assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
  const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const denied=out('gh pr merge 12 --merge');
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(denied.permissionDecision,'deny');
@@ -212,7 +215,7 @@ test('a host-session launch that names a model gets the model paragraph once; a 
  // model; a plain host-session launch (ASC decides the model) gets none and leaves the rule for the next Agent launch.
  const stateDir=tempDir('asc-model-rule-');
  try{
-  const hook=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput.additionalContext??'':'';};
+  const hook=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{},evidenceDir:EVIDENCE}});return out?JSON.parse(out).hookSpecificOutput.additionalContext??'':'';};
   const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x'}};
   assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
   assert(hook(agent,'m1').includes(RULE),'the rule was not used up by the plain launch');
@@ -249,7 +252,7 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
  assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{}}),'');
  // Through the hook entry, with no decision.
  const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
+ const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{},evidenceDir:EVIDENCE}})).hookSpecificOutput;
  assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
  // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
  for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
@@ -308,7 +311,7 @@ test('the submission and review sections are whole blocks under the cap',()=>{
 
 test('hook: creation and launch sections join the edit guidance; the model paragraph once per session',t=>{
  const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const context=text=>text?JSON.parse(text).hookSpecificOutput.additionalContext??'':'';
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
@@ -334,7 +337,7 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
  // #2179: the merge-grant rule that cannot be read names the section to read instead (src/rule-delivery.mjs ruleText).
- const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{}}});
+ const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{},evidenceDir:EVIDENCE}});
  assert(!broken.includes(RECORD)&&!broken.includes('permissionDecision'));
  assert.equal(JSON.parse(broken).hookSpecificOutput.additionalContext.replace(/^ASCの規則（[^\n]*\n/,'').replace(/^ASC: 次の段落を読めなかった。fileで読む: [^\n]*$/,''),'');
 });
