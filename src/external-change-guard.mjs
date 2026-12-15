@@ -1242,15 +1242,20 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     if(!spend(r,cost(seg)))return CUT;
     // parallel joins its words and runs them as shell code (-q: as words, read below)
     if(it.code)put(seg.join(' '),LOST);
-    const rs=commandReadings(seg);
+    const rs=commandReadings(seg,true);
     if(rs.cut)return CUT;
     for(const rd of rs){
      // the strings of an xargs around it reach it too (xargs -I % find . -exec sh -c '%' \;)
      const cw=rd.cw,reps=[...v.reps,...it.reps,...rd.reps],fed=it.code||fedBy(reps,cw,rd.dirs),known=!fed&&it.known;
      const at=known?chdirTo(v.at,rd.dirs):null;
      for(const c of ownCode(cmd,cw))put(c,known&&!bound.startup&&shellOptsSafe(cw)?at:LOST);
+     // review (final HEAD) M1: the code that npm exec, npx -c and the like run (and an npm_config_call before them) is
+     // read as for the command's own; it starts where they run it, or nowhere known when the input may reach it
+     const n=cw.length?base(cw[0]):'',dir=known?execDir(cw,n,rs.runs,seg,at,bound.ws):null;
+     if(rd!==rs[0]&&!spend(r,cost(cw)))return CUT;
+     for(const c of [...rs.calls,...execCalls(cw,0,r),...rs.runs.flatMap(s=>execCalls(s,0,r))])put(c,dir===null||fedBy(reps,[c],[])?LOST:dir);
      const pre=v.pre+it.from+seg.length-cw.length;
-     items.push({cw,n:cw.length?base(cw[0]):'',at,pre,tok:i=>cmd.words[pre+i],reps,item:true});
+     items.push({cw,n,at,pre,tok:i=>cmd.words[pre+i],reps,item:true});
     }
    }
   }

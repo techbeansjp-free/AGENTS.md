@@ -1129,7 +1129,11 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   // review M2: the input in the place that chooses the directory of git (its name, an option before the subcommand, the
   // subcommand), also through find around it
   `xargs -I % git % reset --hard < f`,`xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
-  `xargs -I % find . -exec sh -c '%; ${R}' \\; < f`])
+  `xargs -I % find . -exec sh -c '%; ${R}' \\; < f`,
+  // review (final HEAD) M1: the code that npm exec -c and npx -c run for each item (as for the command's own; npm exec --
+  // git … is not read as git there either)
+  `find . -exec npm exec -c 'git -C ${O} reset --hard' \\;`,`find . -exec npx -c 'git -C ${O} reset --hard' \\;`,`fd . -x npx -c 'git -C ${O} reset --hard'`,
+  `xargs -I % find . -exec npm exec -c '% && ${R}' \\; < f`,`find . -execdir npx -c '${R}' \\;`,`find . -exec npx -c 'terraform apply' \\;`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // #2186: the forms that do not put the input where it may move (or that run nothing listed) keep passing
  for(const c of [`xargs -I % sh -c 'echo ok; ${R}' < f`,`ls | xargs -I % sh -c 'git status %'`,`ls | xargs -I % echo %; ${R}`,`git branch | xargs -I % git branch -d %`,
@@ -1138,7 +1142,8 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   `echo x | xargs -I % git -C ${sq(src)} log %`,
   // review M2: the input in an argument of git after the subcommand, or in the paths that find searches
   `git rev-parse HEAD~1 | xargs -I{} git reset --hard {}`,`xargs -I % git reset --hard % < f`,`find . -exec git reset --hard {} \\;`,
-  `xargs -I % find % -exec git reset --hard \\; < f`,`xargs -I % find . -exec sh -c '%' \\; -exec ${R} \\; < f`,`fd -e tmp -x rm {}`,`fd . -x git status`])
+  `xargs -I % find % -exec git reset --hard \\; < f`,`xargs -I % find . -exec sh -c '%' \\; -exec ${R} \\; < f`,`fd -e tmp -x rm {}`,`fd . -x git status`,
+  `find . -exec npm exec -- git status \\;`,`find . -exec npm exec -- ${R} \\;`,`find . -exec npx -c 'git status' \\;`])
   assert.equal(decide(c,wt),null,c);
 });
 
