@@ -9,7 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
-import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD} from '../src/host-session.mjs';
+import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,claudeRenameInput,claudeRenameRecord,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion,claudeResultRecord,claudeUnfinishedReason,claudeEffortRecord,sessionDisplayName,preparedNextStep,probeWorktree,remediationNote,reviewRulesNote,reviewRulesSection,targetRelativePaths,FAILED_LAUNCH_NOTE,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,failureLines,hostSessionOutput,hostSessionSummary,route2Rule,route2RecordLine,ROUTE2_LIMITS_LEAD,ROUTE2_RECORD_LEAD,baseMergesSince} from '../src/host-session.mjs';
+import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
@@ -2122,7 +2123,7 @@ test('remediationNote partition: round × verdict × authorization diff × route
     continue;
    }
    // Path B: record, add no commit, no command (a re-check after it is refused); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。'),cell);
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
   }
@@ -2292,7 +2293,9 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  conflictMerge(l);
  const low=await l.review('L1 wording\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[lFirst.outputDir]});
  const lowNote=noteOfResult(low.outputDir);
- assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('--previous-review'),lowNote);
+ assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('node '),lowNote);
+ // #2310: no command to run (a re-check after it is refused), but the way a hand-resolved base merge is still checked.
+ assert(lowNote.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる'),lowNote);
 });
 // #2306 (astra M1): both sides made the same change to a path. The launch and merge-check share one judgement
 // (base-merge.mjs): such a merge is clean on both sides, so the launch has nothing to check and merge-check accepts it
@@ -2344,6 +2347,29 @@ test('#2306: a hand resolution that adds its own file puts that file in the chec
  const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
  assert.deepEqual([check.status.review.kind,check.status.diff.coveredPathList],['merge-resolution',['caller.mjs','shared.txt']]);
  assert(check.sent.includes('+import "./shared.mjs";'),'The added caller is sent');
+});
+// #2310 (CodeRabbit on #2309): the launch takes a range as base merges only where merge-check does. merge-check walks the
+// first parents from the HEAD and must reach the previous review's HEAD within MAX_BASE_MERGES merges (baseMergesOnly).
+test('#2310: base merges since the reviewed HEAD count only on its first-parent line and up to the merges merge-check follows',t=>{
+ const root=tempDir('asc-base-merges-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const {primary,target}=linkedTarget(root),base=git(primary,'rev-parse','--abbrev-ref','HEAD');
+ const since=previousHead=>baseMergesSince({targetDirectory:target,targetHead:git(target,'rev-parse','HEAD'),previousHead,base});
+ const baseCommit=(file,text)=>{fs.writeFileSync(path.join(primary,file),text);git(primary,'add',file);git(primary,'commit','-m','base');};
+ fs.writeFileSync(path.join(target,'pr.txt'),'PR\n');git(target,'add','pr.txt');git(target,'commit','-m','pr');
+ const reviewed=git(target,'rev-parse','HEAD');
+ // The reviewed HEAD reached the PR only through the base: the base merged it, and the PR moved onto that merge. The
+ // commit is a merge whose second parent is on the base, but its first parent is the base, not the reviewed HEAD.
+ git(primary,'merge','--no-ff','--no-edit','review-target');git(target,'merge','--no-edit',base);
+ const sideways=since(reviewed);
+ assert.deepEqual(sideways,{only:false,why:sideways.why});assert.match(sideways.why,/is not the first parent of/);
+ // The same base merged into the reviewed HEAD as its first parent is a range of base merges.
+ git(target,'reset','--hard',reviewed);baseCommit('b1.txt','B1\n');git(target,'merge','--no-ff','--no-edit',base);
+ const {only:one,merges:oneMerge}=since(reviewed);assert.deepEqual([one,oneMerge.length],[true,1]);
+ // MAX_BASE_MERGES merges are a range; one more is refused before any launch, and the way on is a full review.
+ for(let n=2;n<=MAX_BASE_MERGES;n++){baseCommit(`b${n}.txt`,`B${n}\n`);git(target,'merge','--no-ff','--no-edit',base);}
+ const {only:most,merges:mostMerges}=since(reviewed);assert.deepEqual([most,mostMerges.length],[true,MAX_BASE_MERGES]);
+ baseCommit('last.txt','LAST\n');git(target,'merge','--no-ff','--no-edit',base);
+ assert.throws(()=>since(reviewed),new RegExp(`${MAX_BASE_MERGES+1} merges of ${base} follow .*more than the ${MAX_BASE_MERGES} .*--diff-base ${base}`,'s'));
 });
 test('host-session prints the summary once when stdout and stderr are one reader, and on both when they are apart',t=>{
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,'review\n');
