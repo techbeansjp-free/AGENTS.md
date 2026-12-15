@@ -38,6 +38,52 @@ export function reviewTransitions({kind,round,open}){
 }
 const openOf=verdicts=>verdicts.reduce((sum,v)=>sum+v.high+v.medium,0);
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
+/**
+ * #2315: a review host-session split into parts because its diff is over the limit of one request. Its output directory
+ * holds the parts (part-NN, each a host-session output) and the index SPLIT_INDEX_FILE, which names them; --previous-review
+ * and merge-check --review-status take that directory as all its parts (expandReviewDirs).
+ */
+export const SPLIT_REVIEW_SCHEMA='asc-host-session-split/v1';
+export const SPLIT_INDEX_FILE='split.json';
+const PART_DIR=/^part-\d{2,3}$/;
+/** Each given directory, or the parts of a split review in their order. A directory with its own status.json is one review. */
+export function expandReviewDirs(dirs){
+ return dirs.flatMap(dir=>{
+  if(fs.existsSync(path.join(dir,'status.json'))||!fs.existsSync(path.join(dir,SPLIT_INDEX_FILE)))return [dir];
+  let index;try{index=JSON.parse(fs.readFileSync(path.join(dir,SPLIT_INDEX_FILE),'utf8'));}catch{throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not JSON`);}
+  if(index?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(index.parts)||!index.parts.length||!index.parts.every(part=>PART_DIR.test(String(part?.dir))))throw Error(`${path.join(dir,SPLIT_INDEX_FILE)} is not the index of a split review`);
+  return index.parts.map(part=>path.join(dir,part.dir));
+ });
+}
+/**
+ * #2315: the parts of one split review (diff.split on each) must all be there: one id, every index from 1 to the count
+ * once, and together the path set the split recorded (its count and hash). Items without diff.split are not checked
+ * here. The reason if not, else null.
+ */
+export function splitProblem(group){
+ const ids=new Map();
+ for(const item of group){const split=item.status.diff?.split;if(!split)continue;if(!ids.has(split.id))ids.set(split.id,[]);ids.get(split.id).push(item);}
+ for(const items of ids.values()){
+  const files=items.map(item=>item.file).join(', '),[first]=items.map(item=>item.status.diff.split);
+  if(!Number.isSafeInteger(first.count)||first.count<1)return `${files}: the split record has no part count`;
+  const indices=items.map(item=>item.status.diff.split.index);
+  if(items.some(item=>item.status.diff.split.count!==first.count||item.status.diff.split.scopeSha256!==first.scopeSha256)||new Set(indices).size!==indices.length)return `${files}: the parts of one split review do not agree (count, path set or a part given twice)`;
+  if(indices.length!==first.count||indices.some(index=>!Number.isSafeInteger(index)||index<1||index>first.count))return `${files}: ${indices.length} of the ${first.count} parts of a split review are given; pass the review's output directory (all its parts)`;
+  const covered=[...new Set(items.flatMap(item=>item.status.diff.coveredPathList??[]))].sort();
+  if(covered.length!==first.scopePaths||sha256(covered.join('\0'))!==first.scopeSha256)return `${files}: the parts cover ${covered.length} paths, not the ${first.scopePaths} paths of the split review`;
+ }
+ return null;
+}
+/**
+ * The parts of one review, by its kind: a first review must cover the whole change (coverage) and its split parts must
+ * all be there; a re-check (or a check of base merges) in parts is only a split run of host-session, whose parts cover
+ * the paths ASC chose for it.
+ */
+function partsProblem(group,kind){
+ if(kind==='initial')return coverage(group)??splitProblem(group);
+ if(!group.every(item=>item.status.diff?.split)||new Set(group.map(item=>item.status.diff.split.id)).size!==1)return `${group.map(item=>item.file).join(', ')}: a re-check is one host-session run (or the parts of one run it split); pass each review once, in order`;
+ return splitProblem(group);
+}
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /**
  * The heading line under which a Reviewer writes its findings. A re-check gets the whole previous
@@ -180,7 +226,7 @@ const SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
  * the result is a check of base merge resolutions (`resolution`, round 0), which the end of the loop does not stop.
  */
 export function previousReviews(dirs,{baseMerges=null}={}){
- const items=dirs.map(dir=>{
+ const items=expandReviewDirs(dirs).map(dir=>{
   const real=fs.realpathSync(dir),{status,statusSha256,result}=readReviewOutput(real);
   if(status.schema!=='asc-host-session/v1'||status.status!=='completed')throw Error(`The previous review ${real} is not a completed host-session review (status ${status.status}); a re-check continues only a completed review`);
   if(!SHA.test(status.targetHead??''))throw Error(`The previous review ${real} has no Git target HEAD`);
@@ -199,7 +245,7 @@ export function previousReviews(dirs,{baseMerges=null}={}){
  const [first]=items,key=item=>`${item.status.review.kind}\0${item.status.review.round}\0${item.targetHead}`;
  if(items.some(item=>key(item)!==key(first)))throw Error('All --previous-review directories must be parts of one review (same kind, round and target HEAD)');
  // A first review in parts must cover the whole change even when one part is given (a re-check's paths are ASC's own).
- const split=items.length>1||(first.status.review.kind==='initial'&&first.status.diff?.paths?.length)?coverage(items.map(item=>({file:item.outputDir,status:item.status}))):null;
+ const split=items.length>1||(first.status.review.kind==='initial'&&first.status.diff?.paths?.length)||first.status.diff?.split?partsProblem(items.map(item=>({file:item.outputDir,status:item.status})),first.status.review.kind):null;
  if(split)throw Error(split);
  const kind=first.status.review.kind,base=first.status.review.base;
  const next=reviewTransitions({kind,round:first.status.review.round,open:openOf(items.map(item=>item.status.review.verdict))});
@@ -260,11 +306,11 @@ export function verifyEvidenceChain(entries){
  for(const [index,group] of groups.entries()){
   // A first review split with --diff-path must cover the whole change. A re-check is one run whose paths ASC limited
   // to the remediation (host-session refuses --diff-path with --previous-review), so it is not held to the whole change.
-  if(group.kind==='initial'&&(group.items.length>1||group.items.some(item=>item.status.diff?.paths?.length))){
-   const why=coverage(group.items);
+  // #2315: a review host-session split (diff.split) must have all its parts, whatever its kind.
+  if(group.items.length>1||group.items.some(item=>item.status.diff?.split)||(group.kind==='initial'&&group.items.some(item=>item.status.diff?.paths?.length))){
+   const why=partsProblem(group.items,group.kind);
    if(why)return fail(why);
   }
-  if(group.kind!=='initial'&&group.items.length>1)return fail(`${group.items.map(item=>item.file).join(', ')}: a re-check is one host-session run; pass each review once, in order`);
   if(!index)continue;
   const before=groups[index-1],want=new Set(before.items.map(item=>item.statusSha256));
   // The same table the launch uses (reviewTransitions): what may follow the review given before.
@@ -301,7 +347,9 @@ export function verifyEvidenceChain(entries){
 
 /** CLI loader: each --review-status path is a status.json (or its output directory); result.txt is read beside it. */
 export function loadReviewStatus(paths){
- return paths.map(given=>{
+ // #2315: the output directory of a split review stands for all its parts.
+ let expanded;try{expanded=expandReviewDirs(paths.map(given=>fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.basename(given)===SPLIT_INDEX_FILE?path.dirname(given):given));}catch(error){return [{file:paths.join(', '),error:error.message}];}
+ return expanded.map(given=>{
   const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
   // The evidence is the pair host-session wrote (status.json and result.txt in one directory): another file name would
   // be judged by the status.json beside it, not by the file given.

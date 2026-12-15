@@ -40,11 +40,11 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 - ASCの`git`は、user・systemの設定とattributes、外部diff・textconvを使わない。対象repository自身の設定と`.gitattributes`は効くため、`filter`の`clean`が設定されていれば作業treeとの比較で実行されうる。信頼できないrepositoryでは、実行前に`.git/config`と`.gitattributes`を確かめる。
 - binaryのfileや`-diff`属性のfileは中身が表示されない。そのpathを`diff.binary`に残し、依頼にもReviewerが直接読むよう書く。
 
-差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
+1回の依頼に付ける差分は256KiBまでとする（Reviewerのcontextに、規約・変更fileの読取りと応答の余地を残す量）。`claude`・`codex`は、差分がこれを超えると自動で組に分ける。変更pathを並びの順に組へ詰め、1fileの差分が上限を超えればその差分を行の範囲の断片に分ける。組ごとにReviewerを起動し（4組ずつ並列）、出力先の下に`part-01`等として保存する。出力先には組の一覧`split.json`と、各組の結果をつないで合計の判定行で終わる`result.txt`（読むためだけのfile）を置く。分けた組は、どれも同じ`diff.split`（組の番号・組の数・全組で覆うpathの数とhash）を記録する。`--previous-review`と`merge-check --review-status`には出力先を1つ渡せば全組として読み、全組が揃い全pathを覆う場合だけ受け付ける。判定は各組の件数を足したものである。差分が16組（4MiB）を超える変更は起動前に止まる。PRを分ける。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）は、範囲を手で分ける場合と`claude-subagent`で使う。`claude-subagent`は差分が上限を超えると起動前に止まり、全変更pathの一覧とそのhashを出力する。手で分けた範囲は、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになるまで未完了とし、PRに各範囲の結果とあわせて記録する。
 
 ## 再確認
 
-指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す。
+指摘を是正した後の再確認は、`--diff-base`の代わりに`--previous-review <前回の出力先>`を付けて起動する（手順の順序は[重要度別の是正と再レビュー](review.md#重要度別の是正と再レビュー)）。前回を`--diff-path`で分けた場合は、各範囲の出力先を繰り返して渡す（自動で分けた場合は出力先を1つ渡す）。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
@@ -60,7 +60,7 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 - HEADの`.agent-skill-chain/light-path.json`が`testCommand`を宣言していれば、ASCは起動の前にworktreeの根でそれを1回実行する（初回と`--complete`では実行しない）。失敗した場合と、testが追跡fileを変えた場合は、出力先を作らず起動せずに止まり（終了1）、再確認の回数は消費しない。直してcommitし、同じコマンドで起動する。宣言を読めない・commandを起動できない場合も同じく止まる。10分を超えた場合（仮置き）と、Windowsで起動できない場合（`npm`等の`.cmd`はshellなしで起動できない）は、標準エラーに警告を出して起動する。
 - 再確認の結果は`## ASC findings`の下に、前回の指摘ごとの「resolved」か「unresolved（file:line、理由）」と、新しい指摘だけを書く。判定行は、unresolvedの前回の指摘をその重要度で数え、新しい指摘を足す。
 - 完了したレビューがHigh・Mediumを報告すると（Lowだけの場合も）、ASCは`result.txt`の判定行の直前に、`ASCの是正`で始まる1行（Reviewerの文ではない）を足す。是正の規則（High・Mediumをすべて直す。初回がLowだけなら直さず記録して終え、直したならその後の再確認は必須）と、次の再確認のコマンド（同じHost・依頼file・既定と違う起動option（モデルはCodexと強い別名のときだけ`--model`で書き、Claudeの既定のopusでは省く。省いても再確認はopusで動く）、新しい`--output-dir`）をそのまま書く。初回と1回目の再確認でHigh・Mediumがあり、対象commitに`testCommand`があるときだけ、是正前にtestだけを足してcommitせずに`probe pre`、是正のcommit後に`probe post`を実行する手順も添える（回ごとにその回の出力先へ記録する。初回では、目録の`sameKind`の箇所ごとのtest（`--where`）か要求外の理由（`--not-applicable`）も求める）。`--diff-path`で分けた初回の範囲では、他の範囲の出力先も続けて渡すことを書く。2回目の再確認でHigh・Mediumが残れば、判断者への報告を書く。再確認がHigh・Mediumなし・Lowありで終われば、コマンドは書かず、残ったLowは直さずPRへ記録すること、この後のcommit（baseのclean mergeを除く）は未レビューで残り再確認はもう起動できないこと、認可の過剰な許可の指摘は記録で残さず判断者へ報告することを書く（再確認の差分では認可を変えるPRか分からないため常に添える）。次の出力先の候補（`-recheckN`と`-recheckN-2`〜`-99`）がすべて既にある場合は、行を足さず、理由を標準エラーに出す（レビューは完了のまま）。`--prompt-file`・`--output-dir`の改行を含むpathは起動前に止まる。この行も`result.txt`のhashに入り、行のsha256を`status.json`の`review.remediationNoteSha256`に残す。次の再確認の依頼には、判定行（fenceで囲んだ場合はその開始の行）の直前にあり、記録したsha256と一致するこの1行だけを前回の指摘から除いて入れる（記録が無ければ何も除かない）。
-- `--diff-base`を併せて渡すと、1行の注記を標準エラーに出して無視する（再確認の差分は前回のHEADからの是正差分）。`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、再確認を分けず、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
+- `--diff-base`を併せて渡すと、1行の注記を標準エラーに出して無視する（再確認の差分は前回のHEADからの是正差分）。`--diff-path`とは同時に使えない。是正差分が上限を超える場合は、初回と同じく自動で組に分ける。前回の指摘はどの組に属すか決められないので、各組が前回の指摘をすべて判定し、差分は組ごとに分ける（全組が解消と判定したときだけ合計が0になる）。`claude-subagent`の再確認は分けられないので、`--previous-review`を付けない初回のレビューを`--diff-path`で分けてやり直す。
 - 前回の結果に判定行が無い場合、前回が追跡fileの未commitの変更を含んで起動された（または作業treeの記録が無い）場合、同じ前回を2回渡した場合も、起動せずに止まる。初回のレビューも、変更をcommitしてから起動する（未commitの変更を含めたレビューは、`--previous-review`にも`merge-check --review-status`にも使えない）。
 
 ### baseの取込みの解消の確認
