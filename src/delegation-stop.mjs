@@ -138,7 +138,7 @@ export function reviewEvidence(stateDir){
 export function reviewedHead(evidence,head){
  return evidence.some(e=>e.status.targetHead===head);
 }
-/** Whether the newest run's review left a High or Medium open (a split review: any of its parts). A re-check is a run
+/** Whether the newest run's review left a High or Medium open (a split review: one of its parts or more). A re-check is a run
  * of its own, so the newest run is the review in force. */
 export function newestOpen(evidence){
  const newest=evidence.at(-1)?.run;

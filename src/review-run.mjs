@@ -203,7 +203,7 @@ export function owedRun(runs){
  for(let i=runs.length-1;i>=0;i--)if(usable(runs[i]))return runs[i];
  return null;
 }
-/** The records newer than the review in force (owedRun) that are there and cannot be trusted: any of them may be the one
+/** The records newer than the review in force (owedRun) that are there and cannot be trusted; each of them may be the one
  * that left a High or Medium open. A --restart mark does not clear them; only a completed review after them (split
  * review part-03 M1: the mark is written before the launch, so a failed --restart left it with no review). */
 export function untrustedRuns(runs){
