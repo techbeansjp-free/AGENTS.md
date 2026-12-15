@@ -16,16 +16,25 @@ export const withoutBlockComments=l=>{
  for(;;){const a=l.indexOf('/*',i);if(a<0)break;const b=l.indexOf('*/',a+2);if(b<0)break;out+=`${l.slice(i,a)} `;i=b+2;}
  return out+l.slice(i);
 };
-const codeOf=l=>{const code=withoutBlockComments(l);return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$|\/)|\/\*)/.test(code)?'':code;};
+// A line that only ends a comment (`*/`) is a comment line; code after the mark on its line is read (CodeRabbit on
+// b4a3c6497: `*/ export function canEdit(user, doc) {`).
+const codeOf=l=>{const code=withoutBlockComments(l);return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$|\/\s*$)|\/\*)/.test(code)?'':code;};
 // CodeRabbit on #2323: the lines inside a comment that a line starting with /* opens and a later line closes (text at
 // any indent, the closing mark alone at the start of a line) are comment lines: they enclose nothing and end no body.
-// Only a /* at the start of a line opens one, so a '/*' in a string or a glob never hides code.
+// Only a /* at the start of a line opens one, so a '/*' in a string or a glob never hides code; nor does one inside a
+// template literal over several lines (CodeRabbit on b4a3c6497): a backtick left open on a line, outside the strings
+// closed on it, starts one, and the next unescaped backtick ends it. The closing line is a comment line only when
+// nothing follows the mark on it.
+const STRING_MARKS=/\\.|`/g;
 function blockCommentLines(lines){
- const inside=new Uint8Array(lines.length);let open=false;
+ const inside=new Uint8Array(lines.length);let open=false,string=null;
  for(let i=0;i<lines.length;i++){
   const l=lines[i];
-  if(open){inside[i]=1;if(l.includes('*/'))open=false;continue;}
-  if(/^\s*\/\*/.test(l)&&withoutBlockComments(l).includes('/*')){inside[i]=1;open=true;}
+  if(open){const end=l.indexOf('*/');if(end<0){inside[i]=1;continue;}open=false;if(!l.slice(end+2).trim()){inside[i]=1;continue;}}
+  else if(!string&&/^\s*\/\*/.test(l)&&withoutBlockComments(l).includes('/*')){inside[i]=1;open=true;continue;}
+  // The strings that open on this line and do not close on it (a line over AUTHZ_LINE_MAX is not followed).
+  if(l.length>AUTHZ_LINE_MAX)continue;
+  for(const m of (string?l:noStrings(l)).matchAll(STRING_MARKS)){if(m[0][0]==='\\')continue;if(!string)string=m[0];else if(string===m[0])string=null;}
  }
  return inside;
 }

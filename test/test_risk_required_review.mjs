@@ -535,3 +535,24 @@ test('CodeRabbit: localAuthorizationPaths reads the repository of its directory 
   assert.deepEqual(localAuthorizationPaths(r.dir,'main',undefined,open),['src/documents.mjs'],'An inherited GIT_DIR is not used');
  }finally{if(saved===undefined)delete process.env.GIT_DIR;else process.env.GIT_DIR=saved;r.done();}
 });
+// CodeRabbit on b4a3c6497: code after the closing mark of a comment is read, a '/*' at the start of a line inside a
+// template literal opens no comment, and inherited Git config variables are not used.
+test('CodeRabbit: code after */ on its line and a /* inside a template literal still enclose the change',()=>{
+ const after='/*\nnote\n*/ export function canEdit(user, doc) {\n  return false;\n}\n';
+ assert.match(riskGate([changed('src/doc.mjs',after,after.replace('return false;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+ const template='const example = `\n/*\nexample\n`;\nexport function canEdit(user, doc) {\n  return false;\n}\n';
+ assert.match(riskGate([changed('src/doc.mjs',template,template.replace('return false;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+ // The other side: a real comment over several lines is still a comment (its text names authorization, the code not).
+ const real='export function titleOf(doc) {\n  /*\nthe owner and the admin role\n  */\n  return doc.title;\n}\n';
+ assert.equal(riskGate([changed('src/doc.mjs',real,real.replace('return doc.title;','return doc.name;'))],CFG).path,'light');
+});
+test('CodeRabbit: localAuthorizationPaths does not use inherited Git config variables',()=>{
+ const was=bench('tasks/T4/files/src/documents.mjs');
+ const r=repo({...FIXTURE,'src/documents.mjs':was});
+ const saved={...process.env};
+ try{
+  r.put('src/documents.mjs',was.replace("  return doc.visibility !== 'private';",'  return true;'));r.commit('open');
+  Object.assign(process.env,{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'diff.algorithm',GIT_CONFIG_VALUE_0:'not-an-algorithm'});
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main'),['src/documents.mjs']);
+ }finally{for(const k of ['GIT_CONFIG_COUNT','GIT_CONFIG_KEY_0','GIT_CONFIG_VALUE_0'])if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];r.done();}
+});

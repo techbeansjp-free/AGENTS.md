@@ -130,9 +130,10 @@ export function deployWorkflows(entries){
  return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
-// The repository is the one of cwd: variables that route git elsewhere (GIT_DIR=... inherited from a hook or a shell) are
-// not passed (CodeRabbit on #2323: host-session's git drops them, and the same detection must read the same repository).
-const GIT_ROUTING=/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/i;
+// The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
+// GIT_CONFIG_COUNT/KEY/VALUE, GIT_CONFIG_PARAMETERS) is passed (CodeRabbit on #2323: host-session's git drops them, and the
+// same detection must read the same repository with the same settings).
+const GIT_ROUTING=/^GIT_/i;
 function git(cwd,args,raw=false){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
  const p=spawnSync('git',args,{cwd,env,maxBuffer:256*1024*1024});
