@@ -347,8 +347,9 @@ export function verifyEvidenceChain(entries){
 
 /** CLI loader: each --review-status path is a status.json (or its output directory); result.txt is read beside it. */
 export function loadReviewStatus(paths){
- // #2315: the output directory of a split review stands for all its parts.
- let expanded;try{expanded=expandReviewDirs(paths.map(given=>fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.basename(given)===SPLIT_INDEX_FILE?path.dirname(given):given));}catch(error){return [{file:paths.join(', '),error:error.message}];}
+ // #2315: the output directory of a split review stands for all its parts, also named by its split.json or by the
+ // status.json the procedure names (a split review has none at its top).
+ let expanded;try{expanded=expandReviewDirs(paths.map(given=>fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.basename(given)===SPLIT_INDEX_FILE||(path.basename(given)==='status.json'&&!fs.existsSync(given)&&fs.existsSync(path.join(path.dirname(given),SPLIT_INDEX_FILE)))?path.dirname(given):given));}catch(error){return [{file:paths.join(', '),error:error.message}];}
  return expanded.map(given=>{
   const dir=fs.existsSync(given)&&fs.statSync(given).isDirectory()?given:path.dirname(given);
   // The evidence is the pair host-session wrote (status.json and result.txt in one directory): another file name would

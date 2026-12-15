@@ -2406,6 +2406,8 @@ for(const host of ['claude','codex'])test(`${host}: a first review over the limi
  assert.equal(fixedLow.result.status,'completed',fixedLow.result.error);
  assert.equal(fixedLow.status.review.previous.length,count,'The re-check names every part of the review');
  const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,fixedLow.outputDir]));assert(chain.ok,chain.reason);
+ // The procedure passes <output-dir>/status.json; a split review is read from its index all the same (review L1).
+ for(const given of [path.join(first.outputDir,'status.json'),path.join(first.outputDir,'split.json')])assert(verifyEvidenceChain([...loadReviewStatus([given]),...loadReviewStatus([fixedLow.outputDir])]).ok,given);
  const missing=verifyEvidenceChain([...entries.slice(1),...loadReviewStatus([fixedLow.outputDir])]);
  assert(!missing.ok&&/of the \d+ parts of a split review are given|cover \d+ of/.test(missing.reason),missing.reason);
  const twice=verifyEvidenceChain([entries[0],...entries,...loadReviewStatus([fixedLow.outputDir])]);assert(!twice.ok,'a part given twice');
