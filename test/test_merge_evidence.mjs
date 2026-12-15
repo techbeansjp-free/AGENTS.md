@@ -32,7 +32,7 @@ test('gh pr merge is refused without passed merge-check evidence, and the reason
  assert.match(d.reason,/merge-check <owner\/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status/);
  // Outside a Git checkout nothing can be read: refused too.
  const plain=tempDir('asc-merge-evidence-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
- assert.match(decide(plain,`gh pr merge 12 --match-head-commit ${H}`)?.reason??'',/Gitのcheckoutの中に無く/);
+ assert.match(decide(plain,`gh pr merge 12 --match-head-commit ${H}`)?.reason??'',/Gitのcheckoutの中に無く[\s\S]*checkoutへcdしてから/);
 });
 
 test('a passed merge-check lets the same repository, PR and HEAD through until it expires',t=>{
@@ -45,6 +45,8 @@ test('a passed merge-check lets the same repository, PR and HEAD through until i
   `gh pr merge --merge --match-head-commit ${H}`,
   `gh pr merge my-branch --match-head-commit ${H}`,
   `gh pr merge 12 -R github.com/o/r --match-head-commit ${H}`,
+  // --auto needs the same pass: merge-check passes only when the required checks have passed.
+  `gh pr merge 12 --auto --merge --match-head-commit ${H}`,
  ])assert.equal(decide(root,command),null,command);
  // The other decisions stay: --admin is still asked.
  assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`)?.decision,'ask');
@@ -63,6 +65,7 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
   [`gh pr merge https://github.com/o/other/pull/12 --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/r/pull/12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
   [`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
+  [`gh pr merge 13 --auto --merge --match-head-commit ${H}`,/別のrepository・PR/],
   // one passed merge does not cover a second one in the same command
   [`gh pr merge 12 --match-head-commit ${H} && gh pr merge 13 --match-head-commit ${OTHER}`,/記録が無い/],
  ])assert.match(decide(root,command)?.reason??'',why,command);
@@ -82,6 +85,8 @@ test('a failed or mistyped merge-check of the PR or HEAD removes the evidence',t
  assert.equal(revokeEvidence(['o/r','13','--head',OTHER],{cwd:root}).length,0);
  assert.equal(writeEvidence({...passed(),passed:false},{cwd:root}).written,false);
  assert.equal(writeEvidence({...passed(),mode:'after-merge'},{cwd:root}).written,false);
+ // A base SHA that was not read is no pass to bind (GitHub always answers baseRefOid).
+ assert.equal(writeEvidence({...passed(),baseSha:null},{cwd:root}).written,false);
 });
 
 test('a linked worktree and the main checkout share the evidence (git-common-dir)',t=>{

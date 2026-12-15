@@ -22,7 +22,7 @@ const decide=(command,env={})=>mergeDecision(call(command),{env});
 const EVIDENCE=passedEvidence([[12,H]]);
 
 // All refusal messages now limit their variable advice to commands without remote reads.
-const VARIABLE_ADVICE=/完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、\${HEAD:\?} の形でも渡せる/;
+const VARIABLE_ADVICE=/完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:\?}の形を含む）では照合できず拒否する/;
 const DENY=[
  'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
  'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',

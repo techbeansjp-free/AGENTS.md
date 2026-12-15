@@ -4,7 +4,8 @@
  *   checked HEAD, so the Agent goes on at once.
  * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
  *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
- * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs).
+ * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs),
+ *   and so is a variable HEAD (`${HEAD:?}`), which that check cannot compare.
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
@@ -200,7 +201,8 @@ const DENY_REASON={
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
  live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
-const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。同じ命令でremoteを読まないと確認できた場合だけ、${HEAD:?} の形でも渡せる'+SECTION_NOTE+'。';
+// #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
+const VARIABLE_NOTE='変数が空なら拘束されない。`merge-check`で照合した完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（${HEAD:?}の形を含む）では照合できず拒否する'+SECTION_NOTE+'。';
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with

@@ -7,6 +7,6 @@ export function passedEvidence(pairs){
  const root=tempDir('asc-merge-evidence-fixture-');
  process.on('exit',()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.mkdirSync(path.join(root,'.git'));
- for(const [pr,head] of pairs){const r=writeEvidence({mode:'before-merge',passed:true,repo:'o/r',pr,head,base:'main'},{cwd:root});if(!r.written)throw Error(r.reason);}
+ for(const [pr,head] of pairs){const r=writeEvidence({mode:'before-merge',passed:true,repo:'o/r',pr,head,base:'main',baseSha:'c'.repeat(40)},{cwd:root});if(!r.written)throw Error(r.reason);}
  return path.join(root,'.git',EVIDENCE_DIR);
 }

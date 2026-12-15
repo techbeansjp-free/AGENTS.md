@@ -78,6 +78,7 @@ export function revokeEvidence(args,{cwd=process.cwd()}={}){
 /** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */
 export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
  if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
+ if(!SHA.test(result.baseSha??''))return {written:false,reason:'the base SHA of the PR was not read'};
  const dir=dirOf(cwd);
  if(!dir)return {written:false,reason:`${cwd} is not in a Git checkout: run merge-check from a checkout of the repository the merge runs in`};
  try{
@@ -134,7 +135,7 @@ export function mergeEvidenceDecision(input,options={}){
   const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r));
   const live=bound.filter(({e})=>{const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
   if(live.length)continue;
-  const detail=!dir?'作業directoryがGitのcheckoutの中に無く、merge-checkの合格の記録を読めない'
+  const detail=!dir?'作業directory（hookが読むのはsessionの作業directoryで、命令の中のcdは見ない）がGitのcheckoutの中に無く、merge-checkの合格の記録を読めない。mergeするrepositoryのcheckoutへcdしてから、merge-checkとmergeを別の命令で実行する'
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>e.expiresAt).join('、')}）を過ぎている`
    :same.length?`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`
    :`HEAD ${c.sha}${pr!==null?`（PR ${repos[0]??''}#${pr}）`:''}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
