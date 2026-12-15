@@ -706,8 +706,12 @@ export const INNER_DEPTH=3;
 const substitutionCode=cmd=>[...cmd.words.flatMap(w=>w.subs??[]),...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
 export function innerCode(cmd,cw,depth=0){
  if(depth>=INNER_DEPTH)return [];
- const inner=substitutionCode(cmd);
- const n=cw.length?base(cw[0]):'';
+ return [...substitutionCode(cmd),...ownCode(cmd,cw)];
+}
+// The code of a shell or eval that the command words cw run (innerCode without the substitutions of the whole command:
+// #2311, the commands that find and parallel run read it without a pass over all the words each).
+function ownCode(cmd,cw){
+ const inner=[],n=cw.length?base(cw[0]):'';
  if(SHELL.test(n))inner.push(...shellCode(cw,cmd.redirs));
  // re-check N1: eval -- code (bash and zsh skip the --) is read without it too
  if(n==='eval'){inner.push(cw.slice(1).join(' '));if(cw[1]==='--'&&cw.length>2)inner.push(cw.slice(2).join(' '));}
@@ -1043,7 +1047,7 @@ function fedBy(reps,cw,dirs){
 }
 // #2311: the commands that find, fd and parallel run, as ranges [from, to) of their words: find -exec, -execdir, -ok and
 // -okdir up to ; or {} + ({}: the path of each file; -execdir and -okdir run in the file's directory, not known: known
-// false); fd (fdfind) -x, -X, --exec and --exec-batch up to ; ({}, {/}, {//}, {.}, {/.}: read as any {; with
+// false); fd (fdfind) -x, -X, --exec and --exec-batch up to ; ({}, {/}, {//}, {.}, {/.}: each holds a {; with
 // --base-directory it runs elsewhere: known false; review M1); parallel (sem and env_parallel are GNU parallel too),
 // its command up to ::: or :::: (any of the words after its options may start it, as an option not
 // known may take the next word: leadingPositionals). Its input reaches any of them (replacement strings, appended
@@ -1244,7 +1248,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      // the strings of an xargs around it reach it too (xargs -I % find . -exec sh -c '%' \;)
      const cw=rd.cw,reps=[...v.reps,...it.reps,...rd.reps],fed=it.code||fedBy(reps,cw,rd.dirs),known=!fed&&it.known;
      const at=known?chdirTo(v.at,rd.dirs):null;
-     for(const c of innerCode(cmd,cw,0).slice(subsCode.length))put(c,known&&!bound.startup&&shellOptsSafe(cw)?at:LOST);
+     for(const c of ownCode(cmd,cw))put(c,known&&!bound.startup&&shellOptsSafe(cw)?at:LOST);
      const pre=v.pre+it.from+seg.length-cw.length;
      items.push({cw,n:cw.length?base(cw[0]):'',at,pre,tok:i=>cmd.words[pre+i],reps,item:true});
     }
