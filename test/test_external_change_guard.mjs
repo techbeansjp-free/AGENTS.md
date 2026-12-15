@@ -1097,3 +1097,50 @@ test('#2295: long data words and long chdir chains through links are decided in 
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
 });
+
+// #2311: xargs (-I, -i, -J, --replace) and find (-exec, -execdir, -ok, -okdir with {}) put their input into the words
+// of the command they run, and parallel puts it into the shell code it runs. What the input holds is not read (a pipe, a
+// file, a quoted 'cd X', printf with cd\ X), so a command or code that holds the replacement string runs in a place not
+// known: git reset --hard in it asks. The commands that find and parallel run are read too (they were not read at all).
+test('#2311: a command or code that xargs, find or parallel fill with their input runs in a place not known',t=>{
+ const {wt,other,src}=checkouts(t);
+ const O=sq(other),R='git reset --hard';
+ for(const c of [
+  // the forms of the Issue, and upstreams with no word cd of their own
+  `printf '%s\\n' cd\\ ${O} | xargs -I % sh -c '% && ${R}'`,`sh -c "echo cd ${O}" | xargs -I % sh -c '% && ${R}'`,`echo cd ${O} | parallel -I % sh -c '%; ${R}'`,
+  `echo "cd ${O}" | xargs -I % sh -c '% && ${R}'`,`cat f | xargs -I % sh -c '% && ${R}'`,`xargs -I % sh -c '%; ${R}' < f`,`xargs -a f -I % sh -c '%; ${R}'`,
+  `ls | xargs -I % sh -c 'echo %; ${R}'`,`ls | xargs -I % sh -c 'echo "%"; ${R}'`,
+  // the spellings of the replacement options
+  `xargs -I% sh -c '%; ${R}' < f`,`xargs -0I % sh -c '%; ${R}' < f`,`xargs -i sh -c '{}; ${R}' < f`,`xargs -i% sh -c '%; ${R}' < f`,`xargs -J % sh -c '%; ${R}' < f`,
+  `xargs --replace sh -c '{}; ${R}' < f`,`xargs --replace=% sh -c '%; ${R}' < f`,`xargs --rep=% sh -c '%; ${R}' < f`,`xargs -n1 -I {} bash -c '{} && ${R}' < f`,
+  `sudo xargs -I % sh -c '%; ${R}' < f`,`env xargs -I % sh -c '%; ${R}' < f`,`xargs -I % xargs -I @ sh -c '@; ${R}' < f`,
+  // the replacement string in the words that choose the directory
+  `xargs -I % git -C % reset --hard < f`,`xargs -I % env -C % ${R} < f`,`xargs -I {} git -C {} reset --hard < f`,`xargs -I % sudo -D % ${R} < f`,
+  // find runs a command for each file ({}: its path; -execdir and -okdir in the file's directory)
+  `find . -exec git -C ${O} reset --hard \\;`,`find . -execdir ${R} \\;`,`find . -okdir ${R} \\;`,`find . -exec sh -c 'cd {}; ${R}' \\;`,
+  `find . -exec sh -c 'cd "$1"; ${R}' sh {} \\;`,`find . -name x -exec git -C {} reset --hard \\;`,`find . -type d -exec sh -c '{} && ${R}' {} +`,
+  `find . -exec terraform apply \\;`,`find . -exec gh pr close {} \\;`,`find . -exec echo {} \\; -exec git -C ${O} reset --hard \\;`,
+  // parallel runs its command (also joined as shell code) with its input, in a place not known
+  `parallel git -C ${O} reset --hard ::: 1`,`parallel ${R} ::: 1`,`ls | parallel sh -c '{}; ${R}'`,`parallel -j2 terraform apply ::: a`,
+  `parallel --tag kubectl delete pod {} ::: a`,`parallel 'cd {}; ${R}' ::: a`,`parallel -q sh -c '{}; ${R}' ::: a`,`parallel gh pr close {} ::: 1 2`])
+  assert.equal(decide(c,wt)?.decision,'ask',c);
+ // #2186: the forms that do not put the input where it may move (or that run nothing listed) keep passing
+ for(const c of [`xargs -I % sh -c 'echo ok; ${R}' < f`,`ls | xargs -I % sh -c 'git status %'`,`ls | xargs -I % echo %; ${R}`,`git branch | xargs -I % git branch -d %`,
+  `xargs -I % git reset --hard < f`,`cat f | xargs -n1 echo; ${R}`,`xargs -0 rm < f; ${R}`,`find . -name '*.tmp' -exec rm {} \\;`,`find src -type f -exec grep -l x {} +`,
+  `find . -exec ${R} \\;`,`parallel echo ::: a b; ${R}`,`parallel gzip ::: a b`,`cd ${sq(src)} && find . -exec git status \\;`,
+  `echo x | xargs -I % git -C ${sq(src)} log %`])
+  assert.equal(decide(c,wt),null,c);
+});
+
+// #2311: the replacement strings, the commands of find and parallel and their joined code are read in linear time.
+test('#2311: many replacement options, placeholders and runs of find and parallel are decided in linear time',t=>{
+ const {wt}=checkouts(t);
+ const R='git reset --hard';
+ for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,null],
+  [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,'ask'],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
+  [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
+  [n=>`parallel ${'-j 2 '.repeat(n/3)}echo ::: 1; ${R}`,'ask'],[n=>`parallel echo ${'{} '.repeat(n)}::: 1; ${R}`,null]]){
+  const label=make(4).slice(0,40);
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
+ }
+});
