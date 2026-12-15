@@ -4,7 +4,7 @@
 // (localFiles, riskCheck); merge-check --light reads the same table in test_merge_check.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {performance} from 'node:perf_hooks';
 import {riskGate,riskCheck,localFiles,docsOnlyLight,lightTextReasons,localAuthorizationPaths} from '../src/risk-check.mjs';
 import {CASES} from './helpers/light-cases.mjs';
 const CFG={enabled:true,testCommand:['node','-e','0']};

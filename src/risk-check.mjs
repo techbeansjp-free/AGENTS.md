@@ -140,7 +140,7 @@ function extendsImports(was,now,known){
  });
 }
 const TEST_DOUBLE=/\b(?:before|after)(?:Each|All)?\s*\(|\b(?:setUp|tearDown)\b|\b(?:mock|jest|vi|sinon|td)\s*\.|\bspyOn\b|\bstub\w*\s*\(|\bmonkeypatch\b|\bpatch(?:\.object)?\s*\(|@pytest\.fixture|@(?:Before|After)\w*\b/;
-const MUTATES=/(?:^|[^\w$.])[\w$]+(?:\s*(?:\.|\?\.)\s*[\w$]+|\s*\[[^\]]*\])+\s*(?:[-+*\/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\|)?=(?!=)|\bexpect\s*\.\s*extend\b|\b(?:Object|Reflect)\s*\.\s*(?:defineProperty|defineProperties|assign|setPrototypeOf|set)\b|\b(?:setattr|delattr)\s*\(|\bglobal(?:This)?\b|\bwindow\s*\.|\bprototype\b|\b__builtins__\b|\bbuiltins\b|^\s*(?:global|nonlocal)\s/;
+const MUTATES=/(?:^|[^\w$.])[\w$]+(?:\s*(?:\.|\?\.)\s*[\w$]+|\s*\[[^\]]*\])+\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\|)?=(?!=)|\bexpect\s*\.\s*extend\b|\b(?:Object|Reflect)\s*\.\s*(?:defineProperty|defineProperties|assign|setPrototypeOf|set)\b|\b(?:setattr|delattr)\s*\(|\bglobal(?:This)?\b|\bwindow\s*\.|\bprototype\b|\b__builtins__\b|\bbuiltins\b|^\s*(?:global|nonlocal)\s/;
 /** The names a line binds: imports, declarations, and plain assignments (x =, x += , a, b =). */
 function bindsOf(line){
  const out=[];
@@ -148,7 +148,7 @@ function bindsOf(line){
   const imp=importOf(st);if(imp){out.push(...imp.bindings.map(local));continue;}
   // A declaration at the start of a statement (a for(const s of …) inside a test binds nothing outside it).
   const decl=/^(?:export\s+)?(?:async\s+)?(?:function\*?|class|def|const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(st);if(decl)out.push(decl[1]);
-  const d=/^(?:(?:const|let|var)\s+)?[[{(]?\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*[\]})]?\s*(?:[-+*\/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\||:)?=(?!=)/.exec(st);
+  const d=/^(?:(?:const|let|var)\s+)?[[{(]?\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*[\]})]?\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\||:)?=(?!=)/.exec(st);
   if(d)out.push(...d[1].split(',').map(x=>x.trim()));
  }
  return out;
