@@ -2356,15 +2356,15 @@ test('#2310: base merges since the reviewed HEAD count only on its first-parent 
  const reviewed=git(target,'rev-parse','HEAD');
  // The reviewed HEAD reached the PR only through the base: the base merged it, and the PR moved onto that merge. The
  // commit is a merge whose second parent is on the base, but its first parent is the base, not the reviewed HEAD.
- git(primary,'merge','--no-ff','--no-edit','review-target');git(target,'merge','--ff-only',base);
+ git(primary,'merge','--no-ff','--no-edit','review-target');git(target,'merge','--no-edit',base);
  const sideways=since(reviewed);
- assert.equal(sideways.only,false,JSON.stringify(sideways));assert.match(sideways.why,/is not the first parent of/);
+ assert.deepEqual(sideways,{only:false,why:sideways.why});assert.match(sideways.why,/is not the first parent of/);
  // The same base merged into the reviewed HEAD as its first parent is a range of base merges.
  git(target,'reset','--hard',reviewed);baseCommit('b1.txt','B1\n');git(target,'merge','--no-ff','--no-edit',base);
- const one=since(reviewed);assert.deepEqual([one.only,one.merges.length],[true,1]);
+ const {only:one,merges:oneMerge}=since(reviewed);assert.deepEqual([one,oneMerge.length],[true,1]);
  // MAX_BASE_MERGES merges are a range; one more is refused before any launch, and the way on is a full review.
  for(let n=2;n<=MAX_BASE_MERGES;n++){baseCommit(`b${n}.txt`,`B${n}\n`);git(target,'merge','--no-ff','--no-edit',base);}
- const most=since(reviewed);assert.deepEqual([most.only,most.merges.length],[true,MAX_BASE_MERGES]);
+ const {only:most,merges:mostMerges}=since(reviewed);assert.deepEqual([most,mostMerges.length],[true,MAX_BASE_MERGES]);
  baseCommit('last.txt','LAST\n');git(target,'merge','--no-ff','--no-edit',base);
  assert.throws(()=>since(reviewed),new RegExp(`${MAX_BASE_MERGES+1} merges of ${base} follow .*more than the ${MAX_BASE_MERGES} .*--diff-base ${base}`,'s'));
 });
