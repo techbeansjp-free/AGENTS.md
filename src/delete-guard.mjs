@@ -545,7 +545,7 @@ function codeDeletes(code,depth,data){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
-  // #2186 (review M1): any other recursive deletion the shell runs (find -delete, find -exec rm, xargs rm, and the shells
+  // #2186 (review M1) every other recursive deletion the shell runs (find -delete, find -exec rm, xargs rm, and the shells
   // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
   // was looked for (find . -exec sh -c 'find / -delete' \;).
   if(cw.length&&deletion(cw,data))return true;
