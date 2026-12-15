@@ -223,7 +223,7 @@ test('review M2: the arguments of a call that saves, and a change inside a decla
  // Calls that save nothing by their shape stay light.
  for(const l of ['this.setState({open: true});','map.set(key, value);','fs.writeFileSync(out, text);','process.stdout.write(`${line}\\n`);','view.update();','const updated = merge(a, b);','console.log(JSON.stringify(o));','await page.goto(url, {wait: true});','onUpdate(() => {','app.put("/x", function (req, res) {','function updateTitle(el) {'])
   light('src/lines.mjs',[],[l]);
- // A function given to such a call is no saved object: a change inside it is read as any other code.
+ // A function given to such a call is no saved object: a change inside it is read like the rest of the code.
  assert.equal(inText('src/lines.mjs','onUpdate(() => {\n  render(view);\n});\n','render(view);','renderAll(view);').path,'light');
 });
 
