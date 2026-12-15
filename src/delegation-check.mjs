@@ -182,7 +182,9 @@ export function branchProtection({gh,host,repo,branch,commit}){
  const b=api(`${base}/branches/${name}`),info=b.data;
  if(!info)return {state:'unknown',reasons:[`GitHubのbranchの情報を読めない（gh api ${base}/branches/${name}${http(b.r)}）`]};
  if(info.commit?.sha!==commit)return {state:'unknown',reasons:['GitHubのbranchの先頭がfetchしたcommitと異なる（別のrepository、またはその間のpush）']};
- if(info.protected!==true)return {state:'denied',reasons:['既定branchが保護されていない']};
+ // #2273: a plan that cannot protect the branch (a free plan's private repository) lands here too. Nothing read-only
+ // stands in for the protection (the record must not be writable without review by the runner's token), so it says so.
+ if(info.protected!==true)return {state:'denied',reasons:['既定branchが保護されていない（GitHubのプランで保護を設定できないrepositoryも同じ。無料プランのprivate repository等では記録の起票の行は使えない）']};
  const r=api(`${base}/rules/branches/${name}?per_page=100`),rules=r.data;
  if(!Array.isArray(rules))return {state:'unknown',reasons:[`branchに適用されるrulesetの規則を読めない${ghStatus(r.r)?`（HTTP ${ghStatus(r.r)}）`:''}`]};
  const pullRequests=rules.filter(rule=>rule?.type==='pull_request');
