@@ -256,7 +256,9 @@ const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','
 const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
 // A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
 // A line over AUTHZ_LINE_MAX keeps its strings (the pattern is quadratic on a long line of unclosed quotes): read as is.
-const noStrings=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
+// An escape and the other characters do not both take a backslash (review r4 M1: `"` and 60 backslashes with no closing
+// quote backtracked exponentially).
+const noStrings=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g,'""');
 const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
 // Review M3: what else changes an amount, read by its form and not by more names: a sum or a difference (`a + b`,
 // `x -= y`), a number, and a comparison (`amount > limit`), outside string literals. Not the unit step of a counter
@@ -329,12 +331,14 @@ function saveCall(line){
  let whole=null;
  for(const m of code.matchAll(/([A-Za-z_$][\w$]*)[!?]?\s*\(/g)){
   const name=m[1],parts=words(name),saves=parts.some(w=>SAVE_VERB.test(w)),before=code.slice(Math.max(0,m.index-12),m.index);
-  const received=RECEIVER.test(before),creates=received&&RECEIVER_SAVE.test(name)&&!NOT_A_STORE.test(before)||NAMED_SAVE.test(name.replace(/_/g,'').toLowerCase());
+  // Review r4 M2: a name of its own (bulkCreate, createMany) is read like a save verb, with an object anywhere in its
+  // arguments (rows.map((r) => ({..}))); a receiver's create, add, set and values still need one where an argument starts.
+  const received=RECEIVER.test(before),named=NAMED_SAVE.test(name.replace(/_/g,'').toLowerCase()),creates=received&&RECEIVER_SAVE.test(name)&&!NOT_A_STORE.test(before)||named;
   if(!saves&&!creates&&!parts.includes('set'))continue;
   const after=code.slice(m.index+m[0].length),args=long?code:argumentsOf(after);
   // A declaration is no call (function SaveButton({onSave}) {, save({id}) {, def save(self, rec={}):).
   if(!long&&(/\b(?:function\*?|def|fn|func)\s*$/.test(before)||!received&&/^\)\s*(?::[^;{}=()]*)?\{/.test(after.slice(args.length))))continue;
-  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:saves&&WRITTEN.test(args)||(creates||saves&&received)&&ARGUMENT_LITERAL.test(args)};
+  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:(saves||named)&&WRITTEN.test(args)||(creates||saves&&received)&&ARGUMENT_LITERAL.test(args)};
   if(found.serialized||(saves||creates)&&found.written)return name;
  }
  // A save called on what a call returns: the arguments of that call (back to its opening bracket).

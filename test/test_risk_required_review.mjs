@@ -606,3 +606,35 @@ test('CodeRabbit: a save call opened by a changed line is joined past a block co
  const r=riskGate([changed('src/doc.mjs',was,was.replace('collection.add(','collection.create('))],CFG);
  assert.equal(r.path,'normal');
 });
+// Independent review r4 on 024784611 (M1): a line with an unclosed quote followed by backslashes is read in linear time
+// (the string pattern let `\\.` and `.` match the same backslash, so it backtracked exponentially).
+test('review r4 M1: an unclosed quote followed by many backslashes does not hang the gate',()=>{
+ // In a child process with a time limit: the old pattern does not return, so it cannot be timed in this process.
+ const script=`
+  import {riskGate} from ${JSON.stringify(new URL('../src/risk-check.mjs',import.meta.url).href)};
+  import {enclosingOf} from ${JSON.stringify(new URL('../src/authz-line.mjs',import.meta.url).href)};
+  const line='const re = "'+'\\\\'.repeat(60);
+  const was='export function canEdit(user, doc) {\\n  '+line+'\\n  return false;\\n}\\n';
+  const cfg={enabled:true,testCommand:['node','-e','0']};
+  const f=(p,a,b,no,was,now)=>{const x={path:p,status:'modified',additions:1,deletions:1,binary:false,submodule:false,removedLines:[was],addedLines:[now],removedAt:[no],addedAt:[no]};return Object.assign(x,enclosingOf(x,a,b));};
+  const r=riskGate([f('src/doc.mjs',was,was.replace('return false;','return true;'),3,'  return false;','  return true;')],cfg);
+  const at='export async function save(rec) {\\n  repo.save('+line.slice(11)+'(\\n    {title}\\n  );\\n}\\n';
+  riskGate([f('src/doc.mjs',at,at,2,'  repo.save(','  repo.save(')],cfg);
+  process.stdout.write(r.path);`;
+ const p=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:10000});
+ assert.equal(p.error?.code,undefined,'the gate did not finish within 10s');
+ assert.equal(p.status,0,p.stderr);
+ assert.equal(p.stdout,'normal');
+});
+// Independent review r4 (M2): a name of its own that creates records (bulkCreate, createMany) is read with an object
+// anywhere in its arguments, as insertMany is; a receiver's add stays light without one where an argument starts.
+test('review r4 M2: bulkCreate and createMany with records built by map are stored data',()=>{
+ const multi='export async function importRows(rows) {\n  await Post.bulkCreate(\n    rows.map((r) => ({\n      title: r.title,\n    })),\n  );\n}\n';
+ assert.equal(riskGate([changed('src/import.mjs',multi,multi.replace('title: r.title,','title: r.name,'))],CFG).path,'normal');
+ const one='export async function importRows(rows) {\n  await Post.bulkCreate(rows.map((r) => ({title: r.title})));\n}\n';
+ assert.equal(riskGate([changed('src/import.mjs',one,one.replace('title: r.title','title: r.name'))],CFG).path,'normal');
+ const many='export async function importRows(rows) {\n  await prisma.post.createMany(\n    rows.map((r) => ({title: r.title})),\n  );\n}\n';
+ assert.equal(riskGate([changed('src/import.mjs',many,many.replace('title: r.title','title: r.name'))],CFG).path,'normal');
+ const add='export function merge(list, a, b) {\n  const xs = list.add(a, b ?? {});\n  return xs;\n}\n';
+ assert.equal(riskGate([changed('src/list.mjs',add,add.replace('return xs;','return xs.length;'))],CFG).path,'light');
+});
