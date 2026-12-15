@@ -101,6 +101,7 @@ export function summarizeTrace(text) {
 // （拒否した道具の結果はis_errorのtool_resultとして返る）。結果が無い・項目の無い（旧い）結果は欠測（null）とし、0としない。
 // turnsAfterFirstは最初の拒否の結果の後のassistantのmessage（idの無いものは1件ずつ）の数で、拒否からの回復に使った往復を含む。
 // recoveredは最後の拒否の結果の後に、拒否されていない道具の結果（is_errorでない）があったか。拒否が無ければnull。
+// 拒否された操作そのもの（例：git commit）が後で成功したかは見ない（拒否の後に別の道具だけが成功してもtrue）。
 export function permissionDenialsOf(events, result) {
   if (!result || !Array.isArray(result.permission_denials)) return null;
   const list = result.permission_denials.filter(d => d && typeof d === 'object');
@@ -122,16 +123,19 @@ export function permissionDenialsOf(events, result) {
 }
 
 // 試行の集まりの拒否の合計。記録の無い試行（欠測）は件数に足さず、unmeasuredに数える（measuredは記録のある試行の数）。
+// 拒否はあるが往復を数えられない試行（拒否と道具の結果を対応付けられない）は、往復の合計に0として足さず、turnsUnmeasuredに数える（合計は下限）。
 export function denialTotals(rows) {
   const m = rows.filter(r => r.permissionDenials);
+  const turnsMissing = m.filter(r => r.permissionDenials.count > 0 && numOrNull(r.permissionDenials.turnsAfterFirst) === null);
   return {count: m.reduce((a, r) => a + num(r.permissionDenials.count), 0), trialsWith: m.filter(r => r.permissionDenials.count > 0).length,
-    turnsAfterFirst: m.reduce((a, r) => a + num(r.permissionDenials.turnsAfterFirst), 0), measured: m.length, unmeasured: rows.length - m.length};
+    turnsAfterFirst: m.reduce((a, r) => a + num(r.permissionDenials.turnsAfterFirst), 0), turnsUnmeasured: turnsMissing.length, measured: m.length, unmeasured: rows.length - m.length};
 }
 
 // 拒否の集計の表示。拒否も欠測も無ければ空。どの試行にも記録が無い（項目より前の結果）ときも空にし、旧い結果の表を変えない。
 export function denialText(t) {
   if (!t || (!t.count && !t.unmeasured) || !t.measured) return '';
-  return [t.count ? `拒否 ${t.count}件（${t.trialsWith}試行・拒否の後の往復${t.turnsAfterFirst}）` : '', t.unmeasured ? `拒否の記録の欠測${t.unmeasured}件` : ''].filter(Boolean).join('・');
+  const turns = t.turnsUnmeasured ? `≥${t.turnsAfterFirst}（往復を数えられない${t.turnsUnmeasured}試行）` : String(t.turnsAfterFirst);
+  return [t.count ? `拒否 ${t.count}件（${t.trialsWith}試行・拒否の後の往復${turns}）` : '', t.unmeasured ? `拒否の記録の欠測${t.unmeasured}件` : ''].filter(Boolean).join('・');
 }
 
 // 隠した受入testの出力：1行目が失敗した件のJSON配列。空配列かつ終了値0なら合格。
@@ -170,7 +174,8 @@ export function decidePass(x) {
 // （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消す。記録（transcript）は消す前に試行の結果dirへ写す（#2258。bench/transcripts.mjs）。
 // permissionModeは試行の本体のclaudeの確認の設定（--permission-mode）。既定のbypassPermissionsは、保存した基準値と同じ条件（確認なし）。
 // 確認ありの設定（acceptEdits等）では、確認の要る操作が拒否され、その件数をsummarizeTraceのpermissionDenialsに数える。
-export const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'dontAsk', 'manual'];
+// 値はClaude Code 2.1.347の`claude --help`の選択肢から、変更を行わないplanを除き、選択肢に出ないが受け付けるdefaultを足した。
+export const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'default', 'dontAsk', 'manual'];
 export const DEFAULT_PERMISSION_MODE = 'bypassPermissions';
 export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false, permissionMode = DEFAULT_PERMISSION_MODE}) {
   return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', permissionMode,

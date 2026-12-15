@@ -25,7 +25,7 @@ const PREMISE_TASKS = ['Q1P', 'Q1S', 'Q2P', 'Q2S', 'Q3P', 'Q3S'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
-const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--permission-mode bypassPermissions|acceptEdits|...] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
+const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--permission-mode bypassPermissions|acceptEdits|auto|default|dontAsk|manual] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] [--tasks-dir <未公開課題のdirectory> --tasks U<数字>,...] ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs premise [--tasks ${PREMISE_TASKS.join(',')}] [--runs 3] ${COMMON_FLAGS}\n` +

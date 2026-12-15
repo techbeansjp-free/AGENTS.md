@@ -87,7 +87,7 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 ### 確認ありの設定で測る（`--permission-mode`。#2179・#2192）
 
-`--permission-mode <mode>`で、試行の本体の`claude -p`に渡す確認の設定を選ぶ。値は`acceptEdits`・`auto`・`bypassPermissions`・`dontAsk`・`manual`のどれか（Claude Codeの`--permission-mode`の選択肢から、変更を行わない`plan`を除いた）。ASCあり・なし（`--no-asc`）の試行に同じ値を渡す。既定は`bypassPermissions`で、保存した基準値（4件とも`bypassPermissions`で測った）と同じ条件のまま比べられる。
+`--permission-mode <mode>`で、試行の本体の`claude -p`に渡す確認の設定を選ぶ。値は`acceptEdits`・`auto`・`bypassPermissions`・`default`・`dontAsk`・`manual`のどれか。Claude Code 2.1.347の`claude --help`の選択肢から、変更を行わない`plan`を除き、選択肢に出ないが受け付ける`default`を足した（`claude --permission-mode <値> --version`で、`default`・`manual`・`auto`を受け付け、知らない値を拒否することを確かめた）。ASCあり・なし（`--no-asc`）の試行に同じ値を渡す。既定は`bypassPermissions`で、保存した基準値（4件とも`bypassPermissions`で測った）と同じ条件のまま比べられる。
 
 **利用者の経路のtokenを測るときは、確認ありの設定（例：`acceptEdits`）で測る。** `bypassPermissions`ではClaude Code自身の確認（例：`cd`の後の`git commit`、変数を代入したBash）に当たらず、確認ありで使う利用者に起きる「拒否→回復」の往復とそのtokenが入らない（PR #2313の実Hostで、`acceptEdits`では拒否と回復の往復が見えた）。そのため**`bypassPermissions`の値は、確認ありの設定の値と比べられない**。比べる条件（`conditions.permissionMode`）が違う基準値・`--against`との比較は無効になり、差を出さず、その旨の警告を出す。確認ありの比較は、同じmodeで測ってsave-baselineで保存した基準値と行う。
 
@@ -95,9 +95,9 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 - `count`：拒否の件数（`permission_denials`の件数）。`byTool`：道具ごとの件数。
 - `turnsAfterFirst`：最初の拒否の結果の後のassistantのmessageの数（同じmessage idは1回）。拒否からの回復に使った往復を含む。
-- `recovered`：最後の拒否の結果の後に、拒否されていない道具の成功した結果があったか。拒否が無ければ`null`。
+- `recovered`：最後の拒否の結果の後に、拒否されていない道具の成功した結果があったか。拒否が無ければ`null`。拒否された操作そのもの（例：`git commit`）が後で成功したかは見ない。拒否の後に別の道具（`Read`等）だけが成功しても`true`になる。
 
-結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。
+結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・往復を数えられない試行の数（`turnsUnmeasured`。拒否を道具の結果と対応付けられない試行。往復の合計は下限で、表では`≥`）・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。
 
 - 合否の判定は変えない。判定は試行のrepositoryのcommitを使うため、拒否された`git commit`から回復しなければ、受入testの不合格として出る。
 - 許可の規則は試行のprojectの設定（`--setting-sources project`）から読むため、ASCあり・なしでは許可の規則が違う。同じmodeでも、拒否される操作は同じではない。

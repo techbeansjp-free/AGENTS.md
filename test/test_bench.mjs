@@ -11,6 +11,7 @@ import {STANDARD_SCHEMA, aggregateStandard, compareStandard, compareStandardCond
 import {DERIVED_TASKS, MAX_SEED, checkSeed, deriveTask, derivedRecord, newSeed, renderDerived} from '../bench/derived.mjs';
 import {premiseRecord, sha256} from '../bench/lib.mjs';
 import {SHIM_DRAIN_MS, childCell, darwinUserTempDir, userTempKeep, knownTmpLeftovers, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, claudeTrialArgs, claudeShimSource, isolatedCredentials, credFileRegistry, loadWarnings, maskLedger, readLedger, resolveExecutable, resultEventOf, summarizeChildren, withChildren, benchRootParent, rootLocationWarnings, underClaudeTemp} from '../bench/lib.mjs';
+import {denialText, denialTotals} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。
@@ -1676,13 +1677,20 @@ test('summarizeTrace: 拒否（permission_denials）の件数・道具・拒否�
   // 拒否の後に成功した道具の結果が無ければ回復していない。
   const stuck = deniedTrace.split('\n').filter(l => !l.includes('"t2"')).join('\n');
   assert.equal(summarizeTrace(stuck).permissionDenials.recovered, false);
+  // 拒否を道具の結果と対応付けられない（tool_use_idが無い）ときは、往復を0とせず欠測にし、合計では下限として示す（独立レビューM2）。
+  const unmatched = summarizeTrace(deniedTrace.replace('"tool_use_id":"t1","tool_input"', '"tool_input"')).permissionDenials;
+  assert.deepEqual(unmatched, {count: 1, byTool: {Bash: 1}, turnsAfterFirst: null, recovered: null});
+  const t = denialTotals([{permissionDenials: unmatched}, {permissionDenials: summarizeTrace(deniedTrace).permissionDenials}]);
+  assert.deepEqual(t, {count: 2, trialsWith: 2, turnsAfterFirst: 2, turnsUnmeasured: 1, measured: 2, unmeasured: 0});
+  assert.equal(denialText(t), '拒否 2件（2試行・拒否の後の往復≥2（往復を数えられない1試行））');
+  assert.equal(denialText(denialTotals([{permissionDenials: null}])), '', 'どの試行にも記録が無い旧い結果では示さない');
 });
 
 test('totals・aggregateStandard・baselineOf: 拒否の件数を集計と基準値に残す（記録の無い試行は欠測として数える）', () => {
   const pd = (count, turnsAfterFirst) => ({count, byTool: count ? {Bash: count} : {}, turnsAfterFirst, recovered: count ? true : null});
   const rows = [{...trial('T1', true, 1, 0.1, 10), permissionDenials: pd(2, 3)}, {...trial('T1', true, 1, 0.1, 10), permissionDenials: pd(0, 0)}, {...trial('T1', true, 1, 0.1, 10), permissionDenials: null}];
-  assert.deepEqual(totals(rows).permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, measured: 2, unmeasured: 1});
-  assert.deepEqual(aggregateStandard(rows.map((r, i) => ({...r, run: i + 1})), ['T1'])[0].permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, measured: 2, unmeasured: 1});
+  assert.deepEqual(totals(rows).permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, turnsUnmeasured: 0, measured: 2, unmeasured: 1});
+  assert.deepEqual(aggregateStandard(rows.map((r, i) => ({...r, run: i + 1})), ['T1'])[0].permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, turnsUnmeasured: 0, measured: 2, unmeasured: 1});
   assert.deepEqual(baselineOf(runOf(cond({permissionMode: 'acceptEdits'}), rows, 3), 'n', 's').trials.map(t => t.permissionDenials), [pd(2, 3), pd(0, 0), null]);
 });
 
@@ -1695,10 +1703,16 @@ test('compareRuns・renderComparison: permission modeの違う結果は比べず
 });
 
 test('run.mjs --permission-mode: 許した値だけを受け、試行の引数・条件・試行の結果に残し、modeの違う基準値とは比べない', {timeout: 120000}, () => {
-  for (const bad of ['plan', 'yolo']) {
+  for (const bad of ['plan', 'yolo', '']) {
     const r = runCli('quick', '--no-asc', '--permission-mode', bad);
     assert.equal(r.status, 2, bad);
-    assert.match(r.stderr, /--permission-mode は acceptEdits,auto,bypassPermissions,dontAsk,manual のどれか/);
+    assert.match(r.stderr, /--permission-mode は acceptEdits,auto,bypassPermissions,default,dontAsk,manual のどれか/);
+  }
+  // 受け付ける値は、permission modeの検査を通り、その後の引数の検査（--isolated-configと--skip-claudeの併用）で止まる（試行を始めない。独立レビューM1）。
+  for (const ok of ['default', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'auto', 'manual']) {
+    const r = runCli('standard', '--tasks', 'T1', '--no-asc', '--permission-mode', ok, '--isolated-config', '--skip-claude');
+    assert.equal(r.status, 2, ok);
+    assert.match(r.stderr, /--isolated-config と --skip-claude は同時に指定できない/, ok);
   }
   const d = tempDir('bench-permission-mode-');
   try {
@@ -1719,7 +1733,7 @@ process.stdout.write(${JSON.stringify(deniedTrace)} + '\\n');
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(result.conditions.permissionMode, 'acceptEdits');
     assert.deepEqual(result.trials.map(t => t.permissionDenials.count), [1, 1]);
-    assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, measured: 2, unmeasured: 0});
+    assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, turnsUnmeasured: 0, measured: 2, unmeasured: 0});
     const cmp = result.comparisons[0];
     assert.equal(cmp.valid, false);
     assert.ok(cmp.mismatches.some(m => m.field === 'permissionMode' && m.baseline === 'bypassPermissions' && m.current === 'acceptEdits'), JSON.stringify(cmp.mismatches));
