@@ -197,6 +197,22 @@ test('independent review F-M2: a trace with review-run calls and no review-run r
  assert.equal(reviewRunCalls([line('node cli review-run /w --pre-commit && git commit -m x && node cli review-run /w'),line('ls /tmp/asc-review-run-index')].join('\n')),1);
 });
 
+// Independent review (part-01 M1): only an option word excludes a call; "-h" inside a path does not.
+test('independent review part-01 M1: a review-run call on a path containing -h is counted; --help, -h and --pre-commit words are not',async()=>{
+ const {reviewRunCalls,reviewRunWorktrees}=await import('../bench/review-loop.mjs');
+ const line=command=>JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'t',name:'Bash',input:{command}}]}});
+ const count=command=>reviewRunCalls(line(command));
+ assert.equal(count('node /x/asc-v05.mjs review-run /r/.worktrees/20261215-1-h-fix'),1);
+ assert.equal(count("node /x/asc-v05.mjs review-run '/r/x-h-fix' --base main"),1);
+ assert.equal(count('node /x/asc-v05.mjs review-run /r/x --help-me-not'),1);
+ assert.equal(count('node /x/asc-v05.mjs review-run /r/x --help'),0);
+ assert.equal(count('node /x/asc-v05.mjs review-run /r/x -h'),0);
+ assert.equal(count("node /x/asc-v05.mjs review-run /r/x '-h'"),0);
+ assert.equal(count('node /x/asc-v05.mjs review-run /r/x --pre-commit'),0);
+ const wts=reviewRunWorktrees([line('node /x/asc-v05.mjs review-run /r/.worktrees/20261215-1-h-fix'),line("node /x/asc-v05.mjs review-run '/r/y-h-fix'"),line('node /x/asc-v05.mjs review-run /r/z -h')].join('\n'),'/r');
+ assert.deepEqual([...wts.keys()].sort(),['/r/.worktrees/20261215-1-h-fix','/r/y-h-fix']);
+});
+
 // --- CodeRabbit 5th on cddaf73c3 ---
 test('CodeRabbit 5th (bench): a row with a review it could not read is left out of the median of reviews, not counted as 0',async()=>{
  const {reviewSummary}=await import('../bench/review-loop.mjs');

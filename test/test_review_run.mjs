@@ -564,7 +564,9 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // #2179 (x2179i): three more: the chain with --authorization-read in the stop for authorization rules (authorized), the
  // chain of a --pre-commit call stopped with --restart (commit), and the plain call when --pre-commit finds nothing to
  // commit (retry, run as printed by the --pre-commit test below).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,24,'the cmd(kind) sites');
+ // (split review part-03 M1) one more restart: a record that cannot be trusted, moved out after checking it (A-H2 below
+ // runs it as printed: refused while the record is there, run once it is moved out).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,25,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
@@ -848,9 +850,14 @@ test('A-H2, B-M1, A-M9: a record that is there and cannot be trusted is neither 
  const stopped=await f.run([],{riskCheck:light});
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1);assert(!stopped.stdout.includes('path=light'),'not ended as light');
  const printed=/: (node \S+ review-run .*--restart)$/m.exec(stopped.stdout);assert(printed,stopped.stdout);
- // The printed command, as printed: a first review of the whole change, never light.
+ // (split review part-03 M1) The printed command, as printed, while the broken record is there: refused (it may hold the
+ // Medium), with no run directory and no --restart mark. The record moved out after checking it, the same command runs.
  const words=commandWords(`: ${printed[1]}`);
  f.review(CLEAN);
+ const kept2=await runReviewRun([...words,'--request-file',f.requestFile],{...f.deps,riskCheck:light});
+ assert.equal(kept2.exitCode,2,kept2.stdout);assert.equal(f.launches().length,1,'not launched');assert.equal(reviewRuns(stateOf(f)).length,1,'no new run');
+ assert.match(kept2.stdout,/そのままでは新しい初回からのやり直し（--restart）も受け付けない/);
+ fs.renameSync(path.join(stateOf(f),'001'),path.join(f.root,'moved-001'));
  const again=await runReviewRun([...words,'--request-file',f.requestFile],{...f.deps,riskCheck:light});
  assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（初回）$/m);
  // A-H2 (same kind): the binding of a chain this command made cannot be read: the re-check does not go on without it.
@@ -889,6 +896,47 @@ test('independent review M1: a broken newer record does not let --restart drop t
  const again=await runReviewRun(commandWords(printedNext[1]),f.deps);
  assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);
  assert.equal(reviewRuns(stateOf(f)).at(-1).status.review.kind,'remediation');
+});
+
+// Split review part-03 M1: --restart stops on a record that cannot be trusted, as openChain does, whatever way it broke;
+// the mark of a --restart that did not complete clears nothing; with no broken record and nothing open it restarts.
+test('split review part-03 M1: --restart refuses a chain with a broken record (not JSON, hash, EACCES) and after a failed --restart; a clean chain restarts',async t=>{
+ const unreadable=process.platform!=='win32'&&process.getuid?.()!==0;
+ const breaks={json:f=>fs.writeFileSync(statusFile(f),'{broken'),hash:f=>fs.appendFileSync(path.join(stateOf(f),'001','review','result.txt'),'\nedited after the fact\n'),...(unreadable?{eacces:f=>fs.chmodSync(path.join(stateOf(f),'001','review'),0o000)}:{})};
+ for(const [kind,breakIt] of Object.entries(breaks)){
+  // The first review left a Medium; its record breaks; nothing older is usable.
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+  breakIt(f);
+  try{
+   assert.equal(reviewRuns(stateOf(f))[0].state,'broken',kind);
+   assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN',kind);
+   f.review(CLEAN);
+   const restart=await f.run(['--request-file',f.requestFile,'--restart']);
+   assert.equal(restart.exitCode,2,`${kind}: ${restart.stdout}`);assert.equal(f.launches().length,1,`${kind}: not launched`);
+   assert.equal(reviewRuns(stateOf(f)).length,1,`${kind}: no run directory, no --restart mark`);
+   assert.match(restart.stdout,/そのままでは新しい初回からのやり直し（--restart）も受け付けない/,kind);
+   assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN',`${kind}: still stops merge-check`);
+  }finally{if(kind==='eacces')fs.chmodSync(path.join(stateOf(f),'001','review'),0o700);}
+ }
+ // A --restart whose launch failed left its run directory and mark (002); the record before it breaks afterwards (it may
+ // be the one that left a Medium open): the mark clears nothing, so openChain, the plain call and --restart all stop.
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);
+ g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ const failed=await g.run(['--restart','--request-file',g.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(g.root,'no-such-claude')})});
+ assert.equal(failed.exitCode,2,failed.stdout);
+ assert(fs.existsSync(path.join(stateOf(g),'002','restart')),'the failed --restart left its mark');assert.equal(openChain(g.repo),null,'nothing broken yet');
+ fs.writeFileSync(statusFile(g),'{broken');
+ assert.throws(()=>openChain(g.repo),e=>e.code==='ASC_CHAIN_BROKEN'&&e.message.includes(path.join(stateOf(g),'001')));
+ const plain=await g.run(['--request-file',g.requestFile]);assert.equal(plain.exitCode,2,plain.stdout);assert.match(plain.stdout,/001.*を使えない/);
+ const again=await g.run(['--restart','--request-file',g.requestFile]);assert.equal(again.exitCode,2,again.stdout);
+ assert.match(again.stdout,/そのままでは新しい初回からのやり直し（--restart）も受け付けない/);assert.equal(g.launches().length,1);
+ // allow: no broken record and nothing open: --restart launches a new first review.
+ const h=setup(t);fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);
+ assert.equal((await h.run(['--request-file',h.requestFile])).exitCode,0);
+ const ok=await h.run(['--request-file',h.requestFile,'--restart']);
+ assert.equal(ok.exitCode,0,ok.stdout);assert.equal(h.launches().length,2);assert.match(ok.stdout,/（初回）$/m);
 });
 
 test('A-M3: the chain for merge-check holds every link back to the first review, past the re-check limit, and ends on a cycle',t=>{

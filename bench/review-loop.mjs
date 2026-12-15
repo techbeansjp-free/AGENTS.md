@@ -56,7 +56,7 @@ export function reviewRunCalls(trace) {
     let event; try { event = JSON.parse(line); } catch { continue; }
     for (const c of event.message?.content ?? []) {
       const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
-      calls += [...command.matchAll(/(?:^|\s)review-run(?=\s|$)([^;&|\n]*)/g)].filter(m => !/--pre-commit|--help|-h\b/.test(m[1])).length;
+      calls += [...command.matchAll(/(?:^|\s)review-run(?=\s|$)([^;&|\n]*)/g)].filter(m => !notLaunching(m[1])).length;
     }
   }
   return calls;
@@ -73,9 +73,9 @@ export function reviewRunWorktrees(trace, workspace) {
     for (const c of event.message?.content ?? []) {
       const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
       for (const m of command.matchAll(/(?:^|\s)review-run(?=\s|$)([^;&|\n]*)/g)) {
-        if (/--pre-commit|--help|-h\b/.test(m[1])) continue;
-        const word = /^\s*((?:'[^']*'|"[^"]*"|[^\s'"])+)/.exec(m[1])?.[1];
-        const wt = word ? unquoted(word).replaceAll('<root>', workspace) : null;
+        if (notLaunching(m[1])) continue;
+        const word = shellWords(m[1])[0];
+        const wt = word ? word.replaceAll('<root>', workspace) : null;
         if (wt && path.isAbsolute(wt)) counts.set(path.resolve(wt), (counts.get(path.resolve(wt)) ?? 0) + 1);
       }
     }
@@ -84,6 +84,11 @@ export function reviewRunWorktrees(trace, workspace) {
 }
 // shellの連結した引用（/x/part-'1'）を1語に戻す。
 const unquoted = word => word.replace(/'([^']*)'|"([^"]*)"/g, (all, a, b) => a ?? b);
+// 引数の文字列をshellの語に分け、引用を外す（/x/part-'1'は1語）。
+const shellWords = args => [...String(args).matchAll(/(?:'[^']*'|"[^"]*"|[^\s'"])+/g)].map(m => unquoted(m[0]));
+// Reviewerを起動しない呼出し：語のどれかが --pre-commit・--help・-h と一致する。pathの中の -h（/r/x-h-fix）は当てない。
+const NOT_LAUNCHING = new Set(['--pre-commit', '--help', '-h']);
+const notLaunching = args => shellWords(args).some(w => NOT_LAUNCHING.has(w));
 
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
 function outputDirs(trace, id, workspace) {

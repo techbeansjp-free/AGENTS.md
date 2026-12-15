@@ -171,7 +171,9 @@ export function chainState(runs){
   // makes the record broken (its stop names the restore), not a submittable review merge-check would refuse.
   if(usable(runs[i])){const problem=linkProblem(runs[i]);return problem?{last:null,broken:{...runs[i],problem}}:{last:runs[i]};}
   if(runs[i].state==='broken')return {last:null,broken:runs[i]};
-  if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return {last:null};
+  // (split review part-03 M1) The mark of a --restart that did not complete clears nothing older: a broken record behind
+  // it still holds what nobody can read (untrustedRuns), so the chain stops on it as openChain does.
+  if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK))){const older=untrustedRuns(runs.slice(0,i));return older.length?{last:null,broken:older.at(-1)}:{last:null};}
  }
  return {last:null};
 }
@@ -195,13 +197,18 @@ function linkProblem(run){
 }
 /** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
  * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
- * newest. A --restart mark ends the older chain. */
+ * newest. A --restart ends the older chain once it completed (a usable run, returned here first); the mark of one that
+ * did not complete is no review and ends nothing (split review part-03 M1). */
 export function owedRun(runs){
- for(let i=runs.length-1;i>=0;i--){
-  if(usable(runs[i]))return runs[i];
-  if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return null;
- }
+ for(let i=runs.length-1;i>=0;i--)if(usable(runs[i]))return runs[i];
  return null;
+}
+/** The records newer than the review in force (owedRun) that are there and cannot be trusted: any of them may be the one
+ * that left a High or Medium open. A --restart mark does not clear them; only a completed review after them (split
+ * review part-03 M1: the mark is written before the launch, so a failed --restart left it with no review). */
+export function untrustedRuns(runs){
+ const owed=owedRun(runs);
+ return (owed?runs.slice(runs.indexOf(owed)+1):runs).filter(run=>run.state==='broken');
 }
 const RESTART_MARK='restart';
 /**
@@ -218,7 +225,7 @@ export function openChain(worktree){
  const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
  const runs=reviewRuns(stateDir),owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
- const after=owed?runs.slice(runs.indexOf(owed)+1):runs,broken=after.filter(run=>run.state==='broken'&&!after.slice(after.indexOf(run)+1).some(later=>fs.existsSync(path.join(later.dir,RESTART_MARK))));
+ const broken=untrustedRuns(runs);
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  if(!owed||openOf(owed)===0)return null;
  const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
@@ -912,13 +919,21 @@ export async function runReviewRun(args,deps={}){
  // #2179 (astra A-H2): a record that is there and cannot be trusted is neither "no review yet" (a light fix would end the
  // work with a Medium open) nor a pass. Nothing is concluded from it; the way on is a new first review of the whole
  // change (--restart), which is never the light path after a record.
- if(chain.broken&&!o.restart){
+ // (split review part-03 M1) A record that is there and cannot be trusted (not JSON, EACCES, a hash that differs) may be
+ // the one that left a High or Medium open: --restart stops on it too, as openChain does (merge-check, host-session), and
+ // its mark clears nothing (the mark of a --restart that did not complete is no review). The way on is the restored
+ // record, or the record moved out after checking that it left nothing open; then --restart runs as printed. A newest
+ // review that is usable and only lost a link back (linkProblem) is read as it is: --restart is judged by its verdict.
+ const untrusted=untrustedRuns(runs),owed0=owedRun(runs),v0=owed0?.status.review.verdict,open0=v0?v0.high+v0.medium>0:false;
+ if(chain.broken&&!o.restart||o.restart&&untrusted.length&&!open0){
+  const broken=chain.broken??untrusted.at(-1);
   // (independent review M1) An older usable run with a High or Medium open makes --restart refused below: the way on
   // printed here is then not that command (it would only be refused), but the restored record or the decision maker.
-  const owed=owedRun(runs),v=owed?.status.review.verdict,open=v?v.high+v.medium>0:false;
-  stdout.push(open
-   ?`ASC review-run: 前回のレビューの記録（${chain.broken.outputDir}）を使えない（${oneLine(chain.broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決なので、新しい初回からのやり直し（--restart）は受け付けない。使えない記録を元に戻して同じ命令を実行する。戻せなければ、未解決の指摘と使えない記録を判断者へ報告する。`
-   :`ASC review-run: 前回のレビューの記録（${chain.broken.outputDir}）を使えない（${oneLine(chain.broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。記録を元に戻せなければ、変更の全体を新しい初回からレビューする（未解決の指摘があった場合はそれも直してから）: ${cmd('restart')}`);
+  stdout.push(open0
+   ?`ASC review-run: 前回のレビューの記録（${broken.outputDir}）を使えない（${oneLine(broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。使える最後のレビュー（${owed0.outputDir}）にHigh ${v0.high}件・Medium ${v0.medium}件が未解決なので、新しい初回からのやり直し（--restart）は受け付けない。使えない記録を元に戻して同じ命令を実行する。戻せなければ、未解決の指摘と使えない記録を判断者へ報告する。`
+   :untrusted.length
+   ?`ASC review-run: 前回のレビューの記録（${broken.outputDir}）を使えない（${oneLine(broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。使えない記録（${untrusted.map(run=>run.dir).join('、')}）がHigh・Mediumを残したかは分からないので、そのままでは新しい初回からのやり直し（--restart）も受け付けない。記録を元に戻して同じ命令を実行する。戻せなければ、High・Mediumを残していないと確かめてから使えない記録を${stateDir}の外へ移し（確かめられなければ、使えない記録を判断者へ報告する）、変更の全体を新しい初回からレビューする: ${cmd('restart')}`
+   :`ASC review-run: 前回のレビューの記録（${broken.outputDir}）を使えない（${oneLine(broken.problem,200)}）。記録が無いものとして扱わず、合格とも扱わない。Reviewerを起動していない。記録を元に戻せなければ、変更の全体を新しい初回からレビューする（未解決の指摘があった場合はそれも直してから）: ${cmd('restart')}`);
   return done(2);
  }
  // #2179 (astra A-H1, B-H2): --restart drops the chain, and with it the re-check a High or Medium still owes. With one
@@ -985,9 +1000,10 @@ export async function runReviewRun(args,deps={}){
  // #2179 (x2179i): --pre-commit: the test on the working tree before the Host's own commit (commitChain); every stop
  // above this line ends the chain before the commit too (exit 2). The call after the commit takes the recorded test
  // when HEAD holds the tested tree.
- // A --restart after any record is a full first review (the record may have held an open finding nobody can read now):
- // the call after the commit cannot take light, so neither does the test plan before it.
- const forcedFull=Boolean(o.restart)&&runs.some(run=>run.state!=='empty');
+ // A --restart is a full first review (a record may have held an open finding nobody can read now; split review part-03
+ // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
+ // after the commit cannot take light, so neither does the test plan before it.
+ const forcedFull=Boolean(o.restart);
  if(o.preCommit){
   const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd,forced:forcedFull});
   stdout.push(...c.lines);

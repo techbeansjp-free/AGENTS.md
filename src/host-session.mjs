@@ -1343,6 +1343,9 @@ export async function runHostSession(options){
   options.onRecheckTest?.(gate);
   if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
   if(gate.ran){
+   // (#2179 split review part-02 M1) With --expect-clean the caller verified the committed HEAD only, so a file the test
+   // left stops the launch here, before any output, as each part of a split re-check stops at its first check.
+   if(options.expectClean){const after=worktreeState(targetDirectory);if(after.tracked+after.untracked>0)throw unclean(after,'after the declared test');}
    try{diff=makeDiff();}catch(error){if(error.splitReview)return split(true,gateNote);throw error;}
    worktree=worktreeState(targetDirectory);
   }
@@ -1389,7 +1392,7 @@ export async function runHostSession(options){
  // new, so an existing one (even empty) is refused and nothing is overwritten.
  // (CodeRabbit 5th on cddaf73c3) The tree the request was made from is the tree launched: with --expect-clean, a file
  // made since the diff was taken (after the re-check's test too) stops the launch before any output.
- if(options.expectClean){const now=worktreeState(targetDirectory);if(now.tracked!==worktree.tracked||now.untracked!==worktree.untracked||(diff&&makeDiff()?.record.sha256!==diff.record.sha256))throw unclean(now,'just before the launch (changed since the diff was taken)');}
+ if(options.expectClean){const now=worktreeState(targetDirectory);if(now.tracked+now.untracked>0||now.tracked!==worktree.tracked||now.untracked!==worktree.untracked||(diff&&makeDiff()?.record.sha256!==diff.record.sha256))throw unclean(now,'just before the launch (changed since the diff was taken)');}
  const parent=path.dirname(path.resolve(options.outputDir));
  try{fs.mkdirSync(parent,{recursive:true,mode:0o700});}
  catch(error){if(!['EEXIST','ENOTDIR'].includes(error.code))throw error;throw outputParentNotDirectory(options.outputDir,error);}

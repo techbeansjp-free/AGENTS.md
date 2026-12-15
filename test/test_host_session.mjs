@@ -2463,6 +2463,29 @@ test('CodeRabbit 5th (host-session:1142): --expect-clean launches only on a clea
  assert.equal(clean.status.gitDir,gitDir,'the status names the reviewed worktree\'s Git directory');
 });
 
+// Independent review (split part-02 M1): an unsplit re-check with --expect-clean stops when the declared test left a
+// file, as each part of a split re-check does; without --expect-clean it launches as before.
+test('independent review part-02 M1: --expect-clean refuses an unsplit re-check whose declared test left an untracked file',async t=>{
+ const f=gateFixture(t);
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ f.commit('mode.txt','untracked\n');
+ const launched=f.launches(),out=path.join(f.root,'dirty-recheck');
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir:out,expectClean:true}),/0 uncommitted tracked and 1 untracked file\(s\) after the declared test, and --expect-clean was given/);
+ assert.equal(f.runs(),1,'the test ran');assert.equal(f.launches(),launched,'not launched');assert.equal(fs.existsSync(out),false,'no output');
+ // The test is removed by the caller and the tree is clean again: the same re-check launches.
+ f.commit('mode.txt','pass\n');fs.rmSync(path.join(f.target,'report.out'));
+ const clean=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],expectClean:true});
+ assert.equal(clean.result.status,'completed',clean.result.error);
+ // Without --expect-clean the untracked file is reviewed with the tree, as before.
+ const g=gateFixture(t);
+ const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ g.commit('mode.txt','untracked\n');
+ const plain=await g.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[gFirst.outputDir]});
+ assert.equal(plain.result.status,'completed',plain.result.error);
+ assert.deepEqual(plain.status.review.worktree,{tracked:0,untracked:1});
+});
+
 test('CodeRabbit 5th (host-session:1222): a re-check whose test the gate could not confirm says so in the request',async t=>{
  const f=gateFixture(t);
  const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
