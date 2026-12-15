@@ -9,6 +9,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -254,7 +255,9 @@ test('a project with the v1 trigger or none gets nothing new',t=>{
 test('worktree-create prints the rules on stderr after its one JSON line, and nothing new without the v2 trigger',t=>{
  const base=tempDir('asc-entry-cli-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const home=path.join(base,'home');fs.mkdirSync(home);
- const git=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
+ // (CodeRabbit on 3fc827db8) The user's Git configuration and hooks are not inherited.
+ const gitEnv={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull};
+ const git=(dir,...a)=>{const r=spawnSync('git',['-C',dir,'-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath='+os.devNull,...a],{encoding:'utf8',env:gitEnv});assert.equal(r.status,0,r.stderr);return r.stdout;};
  const make=(name,claude)=>{
   const dir=path.join(base,name);fs.mkdirSync(path.join(dir,'.claude'),{recursive:true});fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});
   git(dir,'init','-q','-b','main');

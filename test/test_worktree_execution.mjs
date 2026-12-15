@@ -1,5 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {worktreeFixture as fixture} from './helpers/worktree-fixture.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -165,7 +166,9 @@ test('worktree-create without its recorded start keeps the worktree path, says t
 test('the worktree-create CLI that cannot write origin.json exits 2 with the worktree path, originError and no next',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-origin-cli-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
- const g=(...a)=>{const r=spawnSync('git',a,{cwd:repo,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ // (CodeRabbit on 3fc827db8) The fixture's commit does not inherit the user's Git configuration, signing or hooks.
+ const gitEnv={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull};
+ const g=(...a)=>{const r=spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath='+os.devNull,...a],{cwd:repo,encoding:'utf8',env:gitEnv});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');
  fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g('add','a.txt');g('commit','-q','-m','init');
  const realGit=spawnSync('which',['git'],{encoding:'utf8'}).stdout.trim(),tools=path.join(root,'tools');fs.mkdirSync(tools);

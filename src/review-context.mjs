@@ -292,7 +292,10 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   try{
   // 4. what the change depends on without naming it (see the head of this file). Not on every path of a large change,
   // so nothing of it is named as left out.
-  const trackedSet=new Set(tracked),changedText=new Map();
+  // (CodeRabbit on 3fc827db8) Only the paths of the changed files and the files they name are kept, not their text: each
+  // is read within the time bound and only up to 4 times limits.file in bytes, as steps 4 and 5 read (a larger one names
+  // no file here; it is a changed file still).
+  const trackedSet=new Set(tracked),changedFiles=new Set();
   // Each file is read only within the time bound and when its size does not already put it past limits.file.
   const whole=(rel,kind,label)=>{
    if(seen.has(rel)||!trackedSet.has(rel))return false;
@@ -303,13 +306,19 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   };
   if(complete){
    let related=0;const more=(rel,kind,label)=>{if(related<limits.related&&whole(rel,kind,label))related++;};
-   for(const rel of diff.record.coveredPathList){const text=isRegularFile(path.join(top,rel))?readText(path.join(top,rel)):null;if(text!==null)changedText.set(rel,text);}
-   for(const [rel,text] of changedText)for(const name of referencedFiles(text,rel,trackedSet))more(name,'imported',`named by the changed file ${shown(rel)}`);
+   const named=[];
+   for(const rel of diff.record.coveredPathList){
+    const abs=path.join(top,rel);if(!isRegularFile(abs))continue;
+    left();const text=readText(abs,limits.file);
+    if(text!==null)named.push([rel,referencedFiles(text,rel,trackedSet)]);
+    if(text!==null||pastBySize(sizeOf(abs)??0,limits.file))changedFiles.add(rel);
+   }
+   for(const [rel,names] of named)for(const name of names)more(name,'imported',`named by the changed file ${shown(rel)}`);
    left();
    // The test files that import a changed file: found by the words an import of it can end with (its file name, the
    // name without the extension, and for an index file the name of its directory) in the files of the changed kinds (as
    // step 3, all files are too slow in a large repository), kept when a quoted path resolves to it.
-   const bases=[...new Set([...changedText.keys()].filter(rel=>!TEST_FILE.test(rel)).flatMap(rel=>{
+   const bases=[...new Set([...changedFiles].filter(rel=>!TEST_FILE.test(rel)).flatMap(rel=>{
     const file=path.posix.basename(rel),stem=file.replace(/(?<=[^.])\.[^.]+$/,''),dir=path.posix.basename(path.posix.dirname(rel));
     return [file,stem,...(stem==='index'&&dir!=='.'?[dir]:[])];
    }))];
@@ -319,7 +328,7 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
      if(related>=limits.related)break;
      if(!rel||isInstall(rel)||seen.has(rel)||!TEST_FILE.test(rel))continue;
      left();const text=readText(path.join(top,rel),limits.file);if(text===null)continue;
-     const target=referencedFiles(text,rel,trackedSet).find(name=>changedText.has(name));
+     const target=referencedFiles(text,rel,trackedSet).find(name=>changedFiles.has(name));
      if(target)more(rel,'test',`test that imports the changed file ${shown(target)}`);
     }
     left();

@@ -35,7 +35,8 @@ export const kindOf = r => (r?.kind === 'initial' || r?.kind === 'remediation' ?
 const isPart = r => Array.isArray(r?.diffPaths) && r.diffPaths.length > 0 && typeof r.changedPathsSha256 === 'string' && r.changedPathsSha256 !== '';
 const addVerdicts = (a, b) => (a && b ? {high: a.high + b.high, medium: a.medium + b.medium, low: a.low + b.low,
   ...('question' in a || 'question' in b ? {question: Number.isInteger(a.question) && Number.isInteger(b.question) ? a.question + b.question : null} : {})} : null);
-const rangeOf = r => JSON.stringify([...r.diffPaths].map(String).sort());
+// 1fileの差分を断片に分けた組（diff.segment）は、同じpathでも断片ごとに別の範囲である（CodeRabbit、3fc827db8）。
+const rangeOf = r => JSON.stringify([[...r.diffPaths].map(String).sort(), Number.isInteger(r.segment?.index) ? r.segment.index : null]);
 const usable = r => !!r?.verdict && (r.status == null || r.status === 'completed');
 export function groupReviews(reviews) {
   const groups = [];
@@ -186,7 +187,7 @@ export function hostSessionsFromLedger(records) {
 // review.carried（host-sessionの新しい初回が引き継いだ、前の鎖の未解決の指摘のstatus.jsonのhash）。merge-check（carriedProblem）と同じに読む。
 const carriedOf = st => Array.isArray(st?.review?.carried?.statusSha256) && st.review.carried.statusSha256.length ? st.review.carried.statusSha256.map(String) : null;
 export const statusSha256Of = text => createHash('sha256').update(text).digest('hex');
-const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? null, diffPaths: Array.isArray(st?.diff?.paths) ? st.diff.paths : null, changedPathsSha256: typeof st?.diff?.changedPathsSha256 === 'string' ? st.diff.changedPathsSha256 : null});
+const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? null, diffPaths: Array.isArray(st?.diff?.paths) ? st.diff.paths : null, changedPathsSha256: typeof st?.diff?.changedPathsSha256 === 'string' ? st.diff.changedPathsSha256 : null, segment: st?.diff?.segment ?? null});
 
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };

@@ -451,3 +451,26 @@ test('the section never passes its bound: many short lines, and a bound one belo
  }
  for(let max=200;max<=L;max+=37){const s=build(r,d,{limits:{max}});assert(s.text.length<=max,`${max}: ${s.text.length}`);}
 });
+
+// (CodeRabbit on 3fc827db8) The files a changed file names are found without keeping its text: a changed file past 4 times
+// limits.file in bytes is not read for them (given only by its changed lines), one within it still names its imports.
+test('a changed file past 4 times limits.file is not read again for the files it names; one within it is',t=>{
+ const root=tempDir('asc-review-context-bigchanged-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(rel,text)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),text);};
+ git(root,'init','-q');
+ const pad=n=>Array.from({length:n},(_,i)=>`// filler line ${i}`).join('\n')+'\n';
+ write('src/cart.mjs','export const subtotal=items=>items.length;\n');
+ write('src/big.mjs',"import {subtotal} from './cart.mjs';\nexport const a=1;\n"+pad(80));
+ git(root,'add','-A');git(root,'commit','-q','-m','base');const base=git(root,'rev-parse','HEAD');
+ write('src/big.mjs',"import {subtotal} from './cart.mjs';\nexport const a=2;\n"+pad(80));
+ git(root,'add','-A');git(root,'commit','-q','-m','change');const head=git(root,'rev-parse','HEAD');
+ const diff=reviewDiff({targetDirectory:root,targetHead:head,base});
+ const size=fs.statSync(path.join(root,'src/big.mjs')).size;
+ const kindOf=limits=>Object.fromEntries(reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,...limits}}).record.given.map(item=>[item.path,item.kind]));
+ const past=kindOf({file:Math.floor(size/4)-1});
+ assert.equal(past['src/big.mjs'],'changed part',JSON.stringify(past));
+ assert.notEqual(past['src/cart.mjs'],'imported',JSON.stringify(past));
+ const within=kindOf({file:Math.ceil(size/4)+1});
+ assert.equal(within['src/big.mjs'],'changed part',JSON.stringify(within));
+ assert.equal(within['src/cart.mjs'],'imported',JSON.stringify(within));
+});

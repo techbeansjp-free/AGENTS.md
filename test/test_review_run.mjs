@@ -334,8 +334,15 @@ const reviewStatusLists=text=>text.split('\n').filter(line=>line.includes('--rev
 });
 /** The words of a printed command after `review-run` (single quotes as shellArg writes them). */
 const shellWords=text=>{const words=[];let rest=text;while((rest=rest.trimStart())){const m=/^'((?:[^']|'\\'')*)'|^(\S+)/.exec(rest);words.push(m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);rest=rest.slice(m[0].length);}return words;};
+/** (CodeRabbit on 3fc827db8) The parts of a printed chain: split at ` && ` outside single quotes (a quoted path may hold
+ * one; shellArg writes an apostrophe as '\\''). */
+const splitChain=text=>{const parts=[];let cur='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];
+ if(!quoted&&c==='\\'){cur+=c+(text[i+1]??'');i++;continue;}
+ if(c==="'"){quoted=!quoted;cur+=c;continue;}
+ if(!quoted&&text.startsWith(' && ',i)){parts.push(cur);cur='';i+=3;continue;}
+ cur+=c;}parts.push(cur);return parts;};
 /** #2179 (x2179i): the chain of commitChain as printed (from its first `node`, or the `cd` of another Host's form), its parts in order. */
-const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '));assert(at>=0,line);return line.slice(at+2).split(' && ');};
+const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '));assert(at>=0,line);return splitChain(line.slice(at+2));};
 /**
  * Runs a printed chain as a shell would (each part only after the one before exited 0): review-run with the shell's
  * directory (deps.cwd), and git (the `<msg>` placeholder filled in). Returns {exitCode, stdout, parts run}.
@@ -1606,7 +1613,7 @@ test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit c
  printed.push(reviewed.stdout.split('\n').at(-1),lineWith2(reviewed.stdout,/成立しない/),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true}),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true,claude:false}));
  // #2313: Claude Code's chain holds no `cd` (Claude Code asks before a git commit after cd); the other Host's line keeps it.
  for(const [i,line] of printed.entries()){
-  const other=i===printed.length-1,parts=line.slice(other?line.lastIndexOf(': cd ')+2:line.search(/(?<=: )node /)).split(' && ');
+  const other=i===printed.length-1,parts=splitChain(line.slice(other?line.lastIndexOf(': cd ')+2:line.search(/(?<=: )node /)));
   if(other)assert.equal(parts[0],`cd ${shellArg(g.repo)}`,line);else assert(parts.every(p=>!p.startsWith('cd ')),line);
   assert(parts.some(p=>p.startsWith("git commit -m '<msg>'")),line);
   assert(!/git -C \S+ (?:add|commit)/.test(line)&&!line.includes('--commit'),line);
@@ -1702,6 +1709,11 @@ test('--pre-commit: without a test to run it stops; with nothing to commit it st
 
 // #2179 (merge of feature/2179-review-run-commit into #2313): the commit is printed in one form only (commitChain), and
 // a route a later call refuses is never printed.
+test('splitChain splits a printed chain at && outside quotes only (CodeRabbit on 3fc827db8)',()=>{
+ assert.deepEqual(splitChain("node /c.mjs review-run '/t/a && b' --pre-commit && git add -A && git commit -m '<msg>'"),["node /c.mjs review-run '/t/a && b' --pre-commit",'git add -A',"git commit -m '<msg>'"]);
+ assert.deepEqual(splitChain("node /c.mjs review-run '/t/it'\\''s && x' && git add -A"),["node /c.mjs review-run '/t/it'\\''s && x'",'git add -A']);
+});
+
 test('one form of the commit: every printed commit command is commitChain (or the risk-check route of another Host), and no git -C commit form is left',async()=>{
  const {commitChain}=await import('../src/guidance-section.mjs');
  const dir=fileURLToPath(new URL('../src/',import.meta.url));
@@ -1862,6 +1874,12 @@ test('#2313 (CR4 review-run:177): two re-checks of the same review, the older le
  await recheck('003','## ASC findings\n- M1 add ignores strings: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
  assert.deepEqual(reviewRuns(stateOf(f)).map(run=>run.state),['ok','ok','ok'],'both re-checks completed');
  assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_AMBIGUOUS'&&/2 re-checks of the same review/.test(error.message));
+ // (CodeRabbit on 3fc827db8, merge-check:277) The state directory a caller found is the one read; a caller that knows
+ // the target is in Git gets a stop, not "nothing open", when the Git query fails.
+ const away=path.join(f.root,'not-git');fs.mkdirSync(away);
+ assert.throws(()=>openChain(away,{stateDir:stateOf(f)}),error=>error.code==='ASC_CHAIN_AMBIGUOUS');
+ assert.equal(openChain(away),null,'not in Git and not required: no record');
+ assert.throws(()=>openChain(away,{required:true}),error=>error.code==='ASC_CHAIN_UNREADABLE');
  const launched=f.launches().length;
  await assert.rejects(f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 新しい初回','--prompt-file',f.requestFile,'--diff-base','main','--output-dir',path.join(f.root,'fresh')])),/2 re-checks of the same review/);
  assert.equal(f.launches().length,launched,'no Reviewer launched');

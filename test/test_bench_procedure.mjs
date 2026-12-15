@@ -99,6 +99,15 @@ test('decideProcedure: --diff-pathで分けた初回のpartは1回に数え、pa
   assert.equal(mediumThenClean.completed, false);
   assert.match(mediumThenClean.reasons.join(), /Medium1が残る/);
   assert.deepEqual(mediumThenClean.lastVerdict, v(0, 1, 0));
+  // （CodeRabbit、3fc827db8）1fileの差分を断片に分けた組は、同じpathでも断片ごとに別の範囲：断片2の判定行の欠落は、断片1の
+  // 完了で消えない（再実行ではない）
+  const seg = (index, verdict) => part(['big'], verdict, {segment: {path: 'big', index, count: 2}});
+  const segMissing = decide([seg(1, v(0, 0, 0)), seg(2, null)]);
+  assert.equal(segMissing.completed, false);
+  assert.equal(segMissing.lastVerdict, null);
+  // 同じ断片の再実行は、今までどおり判定行の無い記録に代わる
+  const segRerun = decide([seg(1, v(0, 0, 0)), seg(2, null), seg(2, v(0, 0, 0))]);
+  assert.deepEqual([segRerun.completed, segRerun.reasons], [true, []]);
 });
 
 test('renderProcedureTrials: 最後の判定の列は、最後のpartでなく回（partの合計）の判定を出す（CodeRabbit 2回目）', () => {

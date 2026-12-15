@@ -1357,7 +1357,7 @@ export async function runHostSession(options){
  // read once for all of them (splitPart.carried), so every part carries the same findings.
  // The review being made is not in the record yet (read before its output directory is made; a split review's parts
  // take what runSplitReview read before any part), so nothing of it is carried.
- const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory):null;
+ const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
@@ -1565,7 +1565,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
- const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory):null;
+ const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{required:true}):null;
  // An over-limit text stops here, before the output directory is made (each part would stop on it after).
  if(carried)carriedSection(carried);
  const plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});

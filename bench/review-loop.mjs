@@ -137,7 +137,7 @@ export function reviewsOf(trial, workspace) {
   const reviews = dirs.flatMap(dir => {
     let status, raw; try { raw = fs.readFileSync(path.join(dir, 'status.json')); status = JSON.parse(raw.toString('utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
-    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, verdict: status.review?.verdict ?? null, statusSha256: statusSha256Of(raw), carried: Array.isArray(status.review?.carried?.statusSha256) ? status.review.carried.statusSha256.map(String) : null, text}];
+    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, segment: status.diff?.segment ?? null, verdict: status.review?.verdict ?? null, statusSha256: statusSha256Of(raw), carried: Array.isArray(status.review?.carried?.statusSha256) ? status.review.carried.statusSha256.map(String) : null, text}];
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return {trace: true, reviews, missing};
 }

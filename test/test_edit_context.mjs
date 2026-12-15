@@ -1162,15 +1162,17 @@ test('#2313: the next-command note has no cd in its chain, and names a cd of its
 // --test-command placeholder where the base (origin.json's) declares no testCommand, without it where it does.
 test('#2313: the next-command note gives the --test-command placeholder only where the base declares no testCommand',t=>{
  const root=tempDir('asc-note-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const run=(...a)=>spawnSync('git',['-C',root,...a],{encoding:'utf8'});
- run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');run('config','commit.gpgsign','false');
+ // (CodeRabbit on 3fc827db8) The user's Git configuration and hooks are not inherited, and each call must succeed.
+ const gitEnv={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull};
+ const run=(...a)=>{const r=spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath='+os.devNull,'-C',root,...a],{encoding:'utf8',env:gitEnv});assert.equal(r.status,0,r.stderr);return r;};
+ run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');
  fs.writeFileSync(path.join(root,'README.md'),'# r\n');run('add','.');run('commit','-qm','base');
  const gitDir=run('rev-parse','--absolute-git-dir').stdout.trim(),top=fs.realpathSync(root);
  fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});
  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'s1',createdAt:1,base:'main'}));
  const note=()=>{const full={session_id:'s1',cwd:top,tool_name:'Edit',tool_input:{file_path:path.join(top,'README.md')}},st=tempDir('asc-note-test-state-');t.after(()=>fs.rmSync(st,{recursive:true,force:true}));return reviewNextGuidance(full,{packageRoot:'/pkg',platform:'linux',captured:true,once:onceGiven(full,st)});};
  const without=note();
- assert(without.includes(`review-run ${top} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top} --test-command '<testの命令>'（`),without);
+ assert(without.includes(`review-run ${shellArg(top)} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(top)} --test-command '<testの命令>'（`),without);
  assert.match(without,/testCommandが無いので、<testの命令>はこのprojectのtestの命令/);
  fs.mkdirSync(path.join(root,'.agent-skill-chain'));fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:['npm','test']}));
  run('add','.');run('commit','-qm','declare');
@@ -1182,11 +1184,13 @@ test('#2313: the next-command note gives the --test-command placeholder only whe
 // stop for it after the edit); not when it does, and not when the base cannot be read.
 test('#2313: nextCommand gives the --test-command placeholder only where the base declares no testCommand',t=>{
  const root=tempDir('asc-next-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const run=(...a)=>spawnSync('git',['-C',root,...a],{encoding:'utf8'});
- run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');run('config','commit.gpgsign','false');
+ // (CodeRabbit on 3fc827db8) The user's Git configuration and hooks are not inherited, and each call must succeed.
+ const gitEnv={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull};
+ const run=(...a)=>{const r=spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath='+os.devNull,'-C',root,...a],{encoding:'utf8',env:gitEnv});assert.equal(r.status,0,r.stderr);return r;};
+ run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');
  fs.writeFileSync(path.join(root,'README.md'),'# r\n');run('add','.');run('commit','-qm','base');
  const without=nextCommand(root,'main',{packageRoot:'/pkg',platform:'linux',captured:true});
- assert(without.includes(`review-run ${root} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${root} --test-command '<testの命令>'（`),without);
+ assert(without.includes(`review-run ${shellArg(root)} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(root)} --test-command '<testの命令>'（`),without);
  assert.match(without,/testCommandが無いので、<testの命令>はこのprojectのtestの命令/);
  fs.mkdirSync(path.join(root,'.agent-skill-chain'));fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:['npm','test']}));
  run('add','.');run('commit','-qm','declare');

@@ -238,8 +238,10 @@ const RESTART_MARK='restart';
 // (CodeRabbit 4th on 4098d42f9) What the chain owes is not decided while the record says it two ways: the call stops
 // (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
-export function openChain(worktree){
- const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
+// (CodeRabbit on 3fc827db8) A caller that knows the worktree is in Git (merge-check after its own check, host-session with
+// a target HEAD) passes the state directory it found, or `required`: a Git query that fails here is not "no record".
+export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=false}={}){
+ if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  const runs=reviewRuns(stateDir),owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const twins=twinRechecks(runs);

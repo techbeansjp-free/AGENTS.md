@@ -264,17 +264,18 @@ export function openRecord(targets,statuses=[],notes=[]){
  const [target]=targets;
  if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
- if(!reviewStateDir(target))return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
+ const stateDir=reviewStateDir(target);
+ if(!stateDir)return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
  // (CodeRabbit 5th on cddaf73c3) The worktree at that path now is the one reviewed: its Git directory is the one the first
  // review recorded (status.gitDir), or the one its review-run record is under (an output directory in <git-dir>/asc-review/).
  // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
- const now=realOr(path.dirname(reviewStateDir(target)));
+ const now=realOr(path.dirname(stateDir));
  const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
  // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is
  // checked as above and its record read, but whether it is the worktree reviewed is not; the evidence says so.
  if(!recorded.length)notes.push(OLD_RECORD_NOTE);
  if(recorded.length&&recorded.some(dir=>dir!==now))return failRecord(`${target} is now the worktree of ${now}, not of ${recorded.join(', ')} where the first review ran (the reviewed worktree was moved or replaced), so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path (git worktree move), then run merge-check again`);
- try{return openChain(target);}
+ try{return openChain(target,{stateDir});}
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
 const failRecord=message=>{throw Error(message);};
