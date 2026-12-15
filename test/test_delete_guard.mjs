@@ -546,3 +546,13 @@ test('#2186: a backquote escaped inside backquotes is a nested substitution, rea
  // An unclosed backquote still reads to the end, as before.
  assert.deepEqual(lex('echo `ls')[1].subs,['ls']);
 });
+test('#2186 review M1: a find or xargs that deletes inside the shell code of find -exec or xargs is refused, at any depth',()=>{
+ for(const c of ["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
+  `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
+  "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
+  `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`]){
+  const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ // Shell code that only reads or lists still passes.
+ for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
+});

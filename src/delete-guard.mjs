@@ -492,7 +492,8 @@ function matchesGitName(test,pattern){
  const examples=SUFFIX_EXAMPLES.filter(n=>pattern.includes('*')||pattern.length>=n.length);
  return globMatches(test,pattern,[...GIT_NAMES,...examples]);
 }
-// Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
+// Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input): rm,
+// and find or xargs that delete (deletion; #2186 review M1).
 // #2295: the text is tested as before, and code that may hold rm once lexed (mayHold) is read as commands too: an rm with
 // a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (to INNER_DEPTH; below it, unread).
 // #2295 (carried from PR #2304, 2): the text test is made on the code given to the shell (depth 1) only. Below it, each
@@ -527,7 +528,7 @@ const rmRecursive=s=>{
 const shellDeletes=(cw,data)=>shellCode(cw.map(w=>w.v)).some(code=>codeDeletes(code,1,data));
 function codeDeletes(code,depth,data){
  if(depth===1&&rmRecursive(code))return true;
- if(!mayHold(/\brm\b/,code))return false;
+ if(!mayHold(HINT,code))return false;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
   const cw=commandWords(cmd.words);
@@ -544,8 +545,12 @@ function codeDeletes(code,depth,data){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
+  // #2186 (review M1): any other recursive deletion the shell runs (find -delete, find -exec rm, xargs rm, and the shells
+  // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
+  // was looked for (find . -exec sh -c 'find / -delete' \;).
+  if(cw.length&&deletion(cw,data))return true;
   const inner=innerCode(cmd,cw);
-  return depth>=INNER_DEPTH?unread(inner,/\brm\b/):inner.some(c=>codeDeletes(c,depth+1,data));
+  return depth>=INNER_DEPTH?unread(inner,HINT):inner.some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
