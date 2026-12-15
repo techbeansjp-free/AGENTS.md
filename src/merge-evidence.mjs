@@ -92,22 +92,23 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
  }catch(error){return {written:false,reason:error.message};}
 }
 
-// The PR and repository a `gh pr merge` names: -R/--repo (before or after the subcommand), a PR URL or number.
+// The PR and repositories a `gh pr merge` names: -R/--repo (before or after the subcommand; [HOST/]OWNER/REPO or a URL)
+// and a PR URL or number. Every repository named must match the evidence.
+const repoName=v=>String(v).replace(/^https?:\/\/[^/]+\//,'').replace(/\/+$/,'').replace(/^[^/]+\/([^/]+\/[^/]+)$/,'$1').toLowerCase();
 function target(cw){
- let repo=null,pr=null,arg=null;const pos=[];
+ const repos=[],pos=[];let pr=null;
  for(let i=1;i<cw.length;i++){
   const w=cw[i],eq=/^--repo=(.*)$/s.exec(w);
-  if(eq){repo=eq[1];continue;}
-  if(w==='-R'||w==='--repo'){repo=cw[++i]??null;continue;}
+  if(eq){repos.push(repoName(eq[1]));continue;}
+  if(w==='-R'||w==='--repo'){if(i+1<cw.length)repos.push(repoName(cw[++i]));continue;}
   if(/^(?:-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/.test(w)){i++;continue;}
   if(!w.startsWith('-'))pos.push(w);
  }
- arg=pos[2]??null;
- const url=/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(arg??'');
- if(url){repo??=url[1];pr=Number(url[2]);}
- else if(/^#?\d+$/.test(arg??''))pr=Number(arg.replace('#',''));
- if(repo)repo=repo.replace(/^https?:\/\/[^/]+\//,'').replace(/^[^/]+\/([^/]+\/[^/]+)$/,'$1');
- return {repo:repo||null,pr};
+ const arg=pos[2]??'';
+ const url=/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(arg);
+ if(url){repos.push(url[1].toLowerCase());pr=Number(url[2]);}
+ else if(/^#?\d+$/.test(arg))pr=Number(arg.replace('#',''));
+ return {repos,pr};
 }
 const COMMAND='`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）';
 const ADVICE=`このrepositoryのcheckout（worktreeでもよい）で${COMMAND}を実行し、exit 0を確かめてから、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
@@ -128,15 +129,15 @@ export function mergeEvidenceDecision(input,options={}){
  for(const c of calls){
   if(c.head!=='ok')continue; // mergeDecision refuses it
   if(!c.sha)return {decision:'deny',reason:REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く')};
-  const {repo,pr}=target(c.cw);
+  const {repos,pr}=target(c.cw);
   const same=found.filter(({e})=>String(e.head).toLowerCase()===c.sha.toLowerCase());
-  const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&(repo===null||String(e.repo).toLowerCase()===repo.toLowerCase()));
+  const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r));
   const live=bound.filter(({e})=>{const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
   if(live.length)continue;
   const detail=!dir?'作業directoryがGitのcheckoutの中に無く、merge-checkの合格の記録を読めない'
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>e.expiresAt).join('、')}）を過ぎている`
    :same.length?`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`
-   :`HEAD ${c.sha}${pr!==null?`（PR ${repo?`${repo}#`:'#'}${pr}）`:''}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
+   :`HEAD ${c.sha}${pr!==null?`（PR ${repos[0]??''}#${pr}）`:''}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
   return {decision:'deny',reason:REASON(detail)};
  }
  return null;

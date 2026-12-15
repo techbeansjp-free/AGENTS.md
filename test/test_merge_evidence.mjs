@@ -44,6 +44,7 @@ test('a passed merge-check lets the same repository, PR and HEAD through until i
   `gh -R O/R pr merge https://github.com/o/r/pull/12 --match-head-commit ${H}`,
   `gh pr merge --merge --match-head-commit ${H}`,
   `gh pr merge my-branch --match-head-commit ${H}`,
+  `gh pr merge 12 -R github.com/o/r --match-head-commit ${H}`,
  ])assert.equal(decide(root,command),null,command);
  // The other decisions stay: --admin is still asked.
  assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`)?.decision,'ask');
@@ -60,6 +61,7 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
   [`gh pr merge 13 --match-head-commit ${H}`,/別のrepository・PR（o\/r#12）/],
   [`gh pr merge 12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/other/pull/12 --match-head-commit ${H}`,/別のrepository・PR/],
+  [`gh pr merge https://github.com/o/r/pull/12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
   [`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
   // one passed merge does not cover a second one in the same command
   [`gh pr merge 12 --match-head-commit ${H} && gh pr merge 13 --match-head-commit ${OTHER}`,/記録が無い/],
