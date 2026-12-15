@@ -202,8 +202,8 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  // #2179: a launch that stops before it starts says, after its error, that no review ran and what must not stand in for it.
  const stopped=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude','.','--name','n','--prompt','x'],{encoding:'utf8'});
  assert.equal(stopped.status,1);assert(stopped.stderr.startsWith(`${STOPPED_LAUNCH_NOTE}\nInvalid host-session option "--prompt"`),stopped.stderr);
- // Review L1 on #2179: a re-check's diff over the limit is not split (the diagnosis of runHostSession says the same).
- assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*初回のレビューなら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す.*止めてmergeせず.*自己確認・別Hostへの切替え/);
+ // Review L1 on #2179: a re-check's diff over the limit is not split on route 2 (#2315: claude and codex split it themselves).
+ assert.match(STOPPED_LAUNCH_NOTE,/結果は記録されていない.*止まるのはclaude-subagentと16組を超える変更だけ。claude-subagentは初回なら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す.*止めてmergeせず.*自己確認・別Hostへの切替え/);
  const {options}=fixture(t,'claude');fs.writeFileSync(options.promptFile,' \n');
  await assert.rejects(runHostSession(options),/Empty session prompt: the request file .* is empty\. Write the review request/);
  fs.writeFileSync(options.promptFile,'review\n');
@@ -1132,7 +1132,8 @@ function recheckFixture(t,host='claude'){
   fs.writeFileSync(path.join(f.root,'review.txt'),text);
   const outputDir=path.join(f.root,`review-${++n}`);
   const result=await runHostSession({...f.options,cwd:linked.target,diffPaths:[],previousReviews:[],outputDir,...extra});
-  return {result,outputDir,status:JSON.parse(fs.readFileSync(path.join(outputDir,'status.json'),'utf8')),sent:host==='claude'?fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1):null};
+  // #2315: a review host-session split has its index (split.json) in place of status.json.
+  return {result,outputDir,status:JSON.parse(fs.readFileSync(path.join(outputDir,fs.existsSync(path.join(outputDir,'status.json'))?'status.json':'split.json'),'utf8')),sent:host==='claude'?fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').at(-1):null};
  };
  const commit=(file,text,message='fix')=>{fs.writeFileSync(path.join(linked.target,file),text);git(linked.target,'add',file);git(linked.target,'commit','-m',message);return git(linked.target,'rev-parse','HEAD');};
  return {...f,...linked,branch,review,commit};
@@ -2386,4 +2387,90 @@ test('host-session prints the summary once when stdout and stderr are one reader
  const noted=spawnSync('/bin/sh',['-c',`${cmd} --model m 2>&1`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
  assert.match(noted.stdout.trimEnd().split('\n').at(-1),/^ASC host-session: completed /);
  assert.match(noted.stdout,/ASC model: /);
+});
+
+// #2315: a diff over the limit of one request is split by host-session itself (owner, 2026-12-15: 「治してよ」), and the
+// safety of the limit stays: the parts pass --previous-review and merge-check only together, and their verdicts add up.
+const splitLines=(seed,n)=>Array.from({length:n},(_,i)=>`${seed} line ${i} ${'x'.repeat(40)}`).join('\n')+'\n';
+function bigChange(f,files){for(const [file,text] of Object.entries(files)){fs.writeFileSync(path.join(f.target,file),text);git(f.target,'add',file);}git(f.target,'commit','-m','big');return git(f.target,'rev-parse','HEAD');}
+const splitEntries=dir=>loadReviewStatus([dir]);
+for(const host of ['claude','codex'])test(`${host}: a first review over the limit runs as parts that cover every path; merge-check takes the output directory as all of them`,async t=>{
+ const f=recheckFixture(t,host);
+ // a.txt quotes the section lines of a review diff (as ASC's own source does): its size is still read whole.
+ bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,(file==='a.txt'?'### uncommitted: git diff x\n### untracked: 1 files\n':'')+splitLines(file,60)])));
+ const whole=reviewDiff({targetDirectory:f.target,targetHead:git(f.target,'rev-parse','HEAD'),base:f.branch,maxBytes:10*1024*1024});
+ const first=await f.review('H1 a.txt is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch,diffMaxBytes:12000,name:'2315 独立レビュー'});
+ assert.equal(first.result.schema,'asc-host-session-split/v1');assert.equal(first.result.status,'completed',JSON.stringify(first.result.failure));
+ const count=first.result.parts.length;assert(count>1,`${whole.record.bytes} bytes over 12000 must make parts`);
+ // Every part is a host-session output within the limit; together they cover the change; the verdicts add up.
+ const entries=splitEntries(first.outputDir);assert.equal(entries.length,count);
+ for(const entry of entries)assert(entry.status.diff.bytes<=12000&&entry.status.diff.split.count===count,JSON.stringify(entry.status.diff));
+ assert.deepEqual([...new Set(entries.flatMap(entry=>entry.status.diff.coveredPathList))].sort(),whole.record.coveredPathList);
+ assert.deepEqual(first.result.review.verdict,{high:count,medium:0,low:count});
+ const joined=fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8');
+ assert.equal(parseVerdict(joined).high,count);assert(joined.includes(`--previous-review ${shellArg(first.outputDir)}`),'The re-check line names the whole review');
+ assert(hostSessionSummary(first.result).includes(`parts=${count} status=${path.join(first.outputDir,'split.json')}`));
+ const sent=host==='claude'?fs.readFileSync(path.join(f.root,'input'),'utf8'):'';
+ if(host==='claude')assert(sent.includes(`ASC split this review into ${count} parts`),'Each Reviewer knows it has one part');
+ // Independent review M1: a part carries no re-check line of its own (a Low-only part would say none is needed while
+ // another part has a High); the joined result carries the one line, from the summed verdict.
+ for(const entry of entries)assert(!entry.result.includes('ASCの是正'),entry.file);
+ assert.equal(remediationNote({...entries[0].status,resultText:'L\nASC-REVIEW high=0 medium=0 low=1\n'}),null,'A part decides nothing');
+ // Independent review M2: --previous-review refuses an index with a part left out or given twice, and parts of two splits.
+ const tampered=(name,edit)=>{const dir=path.join(f.root,name);fs.cpSync(first.outputDir,dir,{recursive:true});const file=path.join(dir,'split.json'),index=JSON.parse(fs.readFileSync(file,'utf8'));edit(index);fs.writeFileSync(file,JSON.stringify(index));return dir;};
+ await assert.rejects(f.review('x',{previousReviews:[tampered('left-out',index=>index.parts.pop())]}),/of the \d+ parts of a split review are given|cover \d+ of/);
+ await assert.rejects(f.review('x',{previousReviews:[tampered('twice',index=>index.parts.push(index.parts[0]))]}),/given more than once/);
+ await assert.rejects(f.review('x',{previousReviews:[tampered('outside',index=>{index.parts[0].dir='../elsewhere';})]}),/not the index of a split review/);
+ const other=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch,diffMaxBytes:16000});
+ const otherEntries=splitEntries(other.outputDir);assert(otherEntries[0].status.diff.split.id!==entries[0].status.diff.split.id,'Another plan is another split');
+ const mixed=[entries[0],...otherEntries.slice(1)];
+ assert(!verifyEvidenceChain(mixed).ok,'merge-check refuses parts of two splits');
+ await assert.rejects(f.review('x',{previousReviews:mixed.map(entry=>path.dirname(entry.file))}),/parts of a split review are given|cover \d+ of/);
+ // merge-check's chain: the output directory stands for every part; a part left out or given twice is refused.
+ assert.equal(verifyEvidenceChain(entries).ok,false,'High left: not passed');
+ const fixedLow=await (async()=>{f.commit('a.txt','fixed\n');return f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],diffMaxBytes:12000});})();
+ assert.equal(fixedLow.result.status,'completed',fixedLow.result.error);
+ assert.equal(fixedLow.status.review.previous.length,count,'The re-check names every part of the review');
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,fixedLow.outputDir]));assert(chain.ok,chain.reason);
+ // The procedure passes <output-dir>/status.json; a split review is read from its index all the same (review L1).
+ for(const given of [path.join(first.outputDir,'status.json'),path.join(first.outputDir,'split.json')])assert(verifyEvidenceChain([...loadReviewStatus([given]),...loadReviewStatus([fixedLow.outputDir])]).ok,given);
+ const missing=verifyEvidenceChain([...entries.slice(1),...loadReviewStatus([fixedLow.outputDir])]);
+ assert(!missing.ok&&/of the \d+ parts of a split review are given|cover \d+ of/.test(missing.reason),missing.reason);
+ const twice=verifyEvidenceChain([entries[0],...entries,...loadReviewStatus([fixedLow.outputDir])]);assert(!twice.ok,'a part given twice');
+});
+test('claude: one file over the limit is reviewed in segments; every segment is needed',async t=>{
+ const f=recheckFixture(t);
+ bigChange(f,{'huge.txt':splitLines('huge',400),'small.txt':'small\n'});
+ const first=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch,diffMaxBytes:12000});
+ assert.equal(first.result.status,'completed',JSON.stringify(first.result.failure));
+ const entries=splitEntries(first.outputDir),segments=entries.filter(entry=>entry.status.diff.segment);
+ assert(segments.length>1&&segments.every(entry=>entry.status.diff.segment.path==='huge.txt'&&entry.status.diff.bytes<=12000));
+ // The segments join to the whole diff of the file.
+ const whole=reviewDiff({targetDirectory:f.target,targetHead:git(f.target,'rev-parse','HEAD'),base:f.branch,paths:[':(literal)huge.txt'],maxBytes:10*1024*1024});
+ const pieces=segments.map(entry=>fs.readFileSync(path.join(path.dirname(entry.file),'diff.patch'),'utf8').replace(/^### segment [^\n]*\n/,''));
+ assert.equal(pieces.join(''),whole.text);assert(segments.every(entry=>entry.status.diff.segment.wholeSha256===whole.record.sha256));
+ assert(verifyEvidenceChain(entries).ok);
+ const without=verifyEvidenceChain(entries.filter(entry=>entry!==segments[1]));
+ assert(!without.ok&&/parts of a split review are given/.test(without.reason),without.reason);
+});
+test('a re-check whose fix diff is over the limit is split too, and every part gets all previous findings',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('H1 marker; same kind: none.\nM1 other.\nASC-REVIEW high=1 medium=1 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed');
+ bigChange(f,Object.fromEntries(['p.txt','q.txt','r.txt','s.txt'].map(file=>[file,splitLines(file,60)])));
+ const recheck=await f.review('H1 resolved.\nM1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],diffMaxBytes:12000});
+ assert.equal(recheck.result.schema,'asc-host-session-split/v1');assert.equal(recheck.result.status,'completed',JSON.stringify(recheck.result.failure));
+ const inputs=fs.readFileSync(path.join(f.root,'input'),'utf8').split('Review the specified worktree.').slice(-recheck.result.parts.length);
+ for(const input of inputs)assert(input.includes('H1 marker; same kind: none.')&&input.includes('M1 other.')&&input.includes('Judge every previous finding'),'Each part judges every previous finding');
+ const chain=verifyEvidenceChain(loadReviewStatus([first.outputDir,recheck.outputDir]));assert(chain.ok,chain.reason);
+ // Before #2315 a re-check over the limit stopped and sent the caller back to a whole new first review.
+ const parts=loadReviewStatus([recheck.outputDir]);
+ assert(!verifyEvidenceChain([...loadReviewStatus([first.outputDir]),parts[0]]).ok,'One part of a split re-check is not the re-check');
+});
+test('segmentDiffText keeps every byte, stays within the limit, and cuts at a file or hunk start when it can',async()=>{
+ const {segmentDiffText}=await import('../src/host-session.mjs');
+ const text=['diff --git a/x b/x\n','@@ -1 +1 @@\n',...Array.from({length:50},(_,i)=>`+${'y'.repeat(30)}${i}\n`),'@@ -9 +9 @@\n','+tail\n',`+${'日本'.repeat(200)}\n`].join('');
+ for(const limit of [64,200,500,1500]){const pieces=segmentDiffText(text,limit);assert.equal(pieces.join(''),text,String(limit));assert(pieces.every(piece=>Buffer.byteLength(piece)<=limit&&piece.length),String(limit));}
+ assert(segmentDiffText(text,1000).slice(1).some(piece=>piece.startsWith('@@ ')),'A hunk start opens a piece');
+ assert.deepEqual(segmentDiffText(text,1e6),[text]);
 });
