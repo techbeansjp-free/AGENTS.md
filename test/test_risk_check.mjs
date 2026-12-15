@@ -224,6 +224,10 @@ test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>wit
 
 test('risk-check CLI help and capabilities list it',()=>{
  assert.match(spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,/risk-check <worktree> --base/);
+ // (PR #2313 final initial review part-01 L1) light writes the record the Stop hook reads: the help does not say read-only.
+ const help=spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,list=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8'}).stdout.split('\n').find(l=>l.includes('light path（独立レビュー省略）の対象か'));
+ assert.doesNotMatch(help,/読取り専用/);assert.match(help,/asc-review\//);
+ assert(list,'the risk-check line of the command list');assert.doesNotMatch(list,/読取り専用/);
  assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('risk-check'));
 });
 

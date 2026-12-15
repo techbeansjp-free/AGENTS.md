@@ -1729,6 +1729,11 @@ test('one form of the commit: every printed commit command is commitChain (or th
  // #2313 (real Host, headless, 4 of 4 refused): no `cd` in the chain; Claude Code asks before a git commit after `cd`.
  assert.equal(commitChain('/c.mjs','/w',{platform:'linux'}),"node /c.mjs review-run /w --pre-commit && git add -A && git commit -m '<msg>' && node /c.mjs review-run /w");
  for(const file of ['guidance-section.mjs','review-run.mjs','edit-context.mjs','host-session.mjs'])for(const line of code(file))assert.doesNotMatch(line,/cd \$\{[^}]*\} && [^`]*git commit|cd <w[a-z]*> && [^`]*git commit/,`${file}: a cd before the git commit in one call`);
+ // (PR #2313 final initial review part-05 L1) the documents that give the Claude Code chain do not print it with a cd
+ // either: no code span of skills/asc or v05/USAGE.md runs a cd and a git commit in one call.
+ const repo=path.dirname(dir),docs=['v05/USAGE.md',...fs.readdirSync(path.join(repo,'skills/asc'),{recursive:true}).filter(n=>n.endsWith('.md')).map(n=>path.join('skills/asc',n))];
+ assert(docs.includes(path.join('skills/asc','SKILL.md'))&&docs.includes(path.join('skills/asc','references','host-session.md')),docs.join(','));
+ for(const doc of docs)for(const span of fs.readFileSync(path.join(repo,doc),'utf8').match(/`[^`\n]+`/g)??[])assert.doesNotMatch(span,/\bcd [^`]*&& [^`]*git commit/,`${doc}: a cd before the git commit in one call: ${span}`);
  // (PR #2313 initial review part-05 L3) worktree-execution.mjs keeps `cd <wt> && git commit` for another Host only: the
  // Claude Code branch (its return from the line naming cdFirst) has no `cd` and does not use that other form.
  const we=code('worktree-execution.mjs'),from=we.findIndex(line=>/return `このworktreeにまだいなければ、\$\{cdFirst\(/.test(line));
