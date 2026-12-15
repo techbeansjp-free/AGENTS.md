@@ -923,7 +923,8 @@ function withAuthorizationRemediation(state){
 // The first review and re-check 1 (#2268: v0.5.408 had no steps after a re-check); after re-check 2 the loop stops. Each
 // round records in its own output directory (--review), so ids that repeat across rounds do not clash.
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
- if(!review||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
+ // #2268 criterion 1: a check of base merge resolutions (#2306) is round 0 but neither a first review nor a re-check.
+ if(!review||review.kind===MERGE_RESOLUTION_KIND||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
   const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
   if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
