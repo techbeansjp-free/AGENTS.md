@@ -93,7 +93,45 @@ export function summarizeTrace(text) {
     models: result?.modelUsage ? Object.keys(result.modelUsage).sort() : [],
     tokens: u.tokens,
     waits: retryWaits(events),
+    permissionDenials: permissionDenialsOf(events, result),
   };
+}
+
+// 確認が要る操作の拒否（#2179・#2192）。headlessのclaude -pは確認を出せず、確認の要る道具の呼出しを拒否して結果のpermission_denialsに残す
+// （拒否した道具の結果はis_errorのtool_resultとして返る）。結果が無い・項目の無い（旧い）結果は欠測（null）とし、0としない。
+// turnsAfterFirstは最初の拒否の結果の後のassistantのmessage（idの無いものは1件ずつ）の数で、拒否からの回復に使った往復を含む。
+// recoveredは最後の拒否の結果の後に、拒否されていない道具の結果（is_errorでない）があったか。拒否が無ければnull。
+export function permissionDenialsOf(events, result) {
+  if (!result || !Array.isArray(result.permission_denials)) return null;
+  const list = result.permission_denials.filter(d => d && typeof d === 'object');
+  const byTool = {};
+  for (const d of list) { const t = typeof d.tool_name === 'string' ? d.tool_name : '不明'; byTool[t] = (byTool[t] ?? 0) + 1; }
+  if (!list.length) return {count: 0, byTool, turnsAfterFirst: 0, recovered: null};
+  const denied = new Set(list.map(d => d.tool_use_id).filter(id => typeof id === 'string'));
+  const toolResults = e => (e?.type === 'user' && Array.isArray(e.message?.content) ? e.message.content.filter(c => c?.type === 'tool_result') : []);
+  const deniedAt = events.map((e, i) => (toolResults(e).some(c => denied.has(c.tool_use_id)) ? i : -1)).filter(i => i >= 0);
+  if (!deniedAt.length) return {count: list.length, byTool, turnsAfterFirst: null, recovered: null};
+  const ids = new Set();
+  let anonymous = 0;
+  for (const e of events.slice(deniedAt[0] + 1)) {
+    if (e?.type !== 'assistant') continue;
+    if (typeof e.message?.id === 'string') ids.add(e.message.id); else anonymous++;
+  }
+  const recovered = events.slice(deniedAt[deniedAt.length - 1] + 1).some(e => toolResults(e).some(c => !denied.has(c.tool_use_id) && c.is_error !== true));
+  return {count: list.length, byTool, turnsAfterFirst: ids.size + anonymous, recovered};
+}
+
+// 試行の集まりの拒否の合計。記録の無い試行（欠測）は件数に足さず、unmeasuredに数える（measuredは記録のある試行の数）。
+export function denialTotals(rows) {
+  const m = rows.filter(r => r.permissionDenials);
+  return {count: m.reduce((a, r) => a + num(r.permissionDenials.count), 0), trialsWith: m.filter(r => r.permissionDenials.count > 0).length,
+    turnsAfterFirst: m.reduce((a, r) => a + num(r.permissionDenials.turnsAfterFirst), 0), measured: m.length, unmeasured: rows.length - m.length};
+}
+
+// 拒否の集計の表示。拒否も欠測も無ければ空。どの試行にも記録が無い（項目より前の結果）ときも空にし、旧い結果の表を変えない。
+export function denialText(t) {
+  if (!t || (!t.count && !t.unmeasured) || !t.measured) return '';
+  return [t.count ? `拒否 ${t.count}件（${t.trialsWith}試行・拒否の後の往復${t.turnsAfterFirst}）` : '', t.unmeasured ? `拒否の記録の欠測${t.unmeasured}件` : ''].filter(Boolean).join('・');
 }
 
 // 隠した受入testの出力：1行目が失敗した件のJSON配列。空配列かつ終了値0なら合格。
@@ -130,8 +168,12 @@ export function decidePass(x) {
 
 // 試行のclaude -pの引数。--isolated-configでは--no-session-persistenceを付けない（#2179）：付けるとClaude Codeはサブエージェントの記録
 // （agent-<id>.jsonl）を書かず、試行の中のhost-session claude-subagent --completeが必ず失敗する。設定directoryは試行の後に消す。記録（transcript）は消す前に試行の結果dirへ写す（#2258。bench/transcripts.mjs）。
-export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false}) {
-  return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', 'bypassPermissions',
+// permissionModeは試行の本体のclaudeの確認の設定（--permission-mode）。既定のbypassPermissionsは、保存した基準値と同じ条件（確認なし）。
+// 確認ありの設定（acceptEdits等）では、確認の要る操作が拒否され、その件数をsummarizeTraceのpermissionDenialsに数える。
+export const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'dontAsk', 'manual'];
+export const DEFAULT_PERMISSION_MODE = 'bypassPermissions';
+export function claudeTrialArgs(prompt, {model, budgetUsd, isolatedConfig = false, permissionMode = DEFAULT_PERMISSION_MODE}) {
+  return ['-p', prompt, ...(isolatedConfig ? [] : ['--no-session-persistence']), '--model', model, '--setting-sources', 'project', '--permission-mode', permissionMode,
     '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budgetUsd)];
 }
 // 試行へ渡す環境変数の許可リスト。値は返すが、記録には名前（envNames）だけを使う。
@@ -471,6 +513,8 @@ export function totals(rows) {
       unmeasured: {cost: sum(r => r.children?.unmeasured?.cost), tokens: sum(r => r.children?.unmeasured?.tokens), apiMs: sum(r => r.children?.unmeasured?.apiMs)}},
     // 手順の完了（#2179。合否とは別）。手順の記録の無い（旧い）結果ではnull。費用・tokenの合計は上のまま全試行の値。
     procedure: procedureSummary(rows),
+    // 確認の要る操作の拒否（--permission-mode。#2179・#2192）。
+    permissionDenials: denialTotals(rows),
   };
 }
 
@@ -492,12 +536,12 @@ const secFloor = ms => (typeof ms === 'number' ? String(Math.floor(ms / 1000)) :
 export function renderTable(rows, runWallMs) {
   const head = '| 課題 | 合否 | 時間(s) | API(s) | 費用(USD) | token | 出力token | turn | 待ち(s) | 子session | 備考 |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |';
   const lbv = (flag, v) => (v === '-' || !flag ? v : `≥${v}`);
-  const line = r => `| ${r.task} | ${r.pass ? '合格' : '不合格'} | ${sec(r.wallMs)} | ${lbv(r.apiLowerBound, (r.apiLowerBound ? secFloor : sec)(r.apiMs ?? r.durationApiMs))} | ${lbv(r.costLowerBound, numOrNull(r.costUsd) === null ? '-' : r.costUsd.toFixed(3))} | ${lbv(r.tokensLowerBound, r.tokens?.total ?? '-')} | ${lbv(r.tokensLowerBound, r.tokens?.output ?? '-')} | ${r.numTurns ?? '-'} | ${sec(r.waits?.rateLimitWaitMs ?? 0)} | ${childCell(r.children)} | ${r.note || ''} |`;
+  const line = r => `| ${r.task} | ${r.pass ? '合格' : '不合格'} | ${sec(r.wallMs)} | ${lbv(r.apiLowerBound, (r.apiLowerBound ? secFloor : sec)(r.apiMs ?? r.durationApiMs))} | ${lbv(r.costLowerBound, numOrNull(r.costUsd) === null ? '-' : r.costUsd.toFixed(3))} | ${lbv(r.tokensLowerBound, r.tokens?.total ?? '-')} | ${lbv(r.tokensLowerBound, r.tokens?.output ?? '-')} | ${r.numTurns ?? '-'} | ${sec(r.waits?.rateLimitWaitMs ?? 0)} | ${childCell(r.children)} | ${[r.note, denialText(r.permissionDenials && denialTotals([r]))].filter(Boolean).join(' ')} |`;
   const t = totals(rows);
   const lb = (flag, v) => (flag ? `≥${v}` : `${v}`);
   const missing = [t.unmeasured.cost && `費用の欠測${t.unmeasured.cost}件`, t.unmeasured.tokens && `tokenの欠測${t.unmeasured.tokens}件`,
     t.unmeasured.childCost && `子sessionの費用の欠測${t.unmeasured.childCost}件`, t.unmeasured.childTokens && `子sessionのtokenの欠測${t.unmeasured.childTokens}件`].filter(Boolean);
-  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${lb(t.unmeasured.childApi > 0, (t.unmeasured.childApi > 0 ? secFloor : sec)(t.apiMsMedian))} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${childCell(t.children)} | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''} |`;
+  const foot = `| 計 | ${t.passed}/${t.trials} | 全体${sec(runWallMs)} | 中央値${lb(t.unmeasured.childApi > 0, (t.unmeasured.childApi > 0 ? secFloor : sec)(t.apiMsMedian))} | ${lb(t.lowerBound.cost, t.costUsd.toFixed(3))} | ${lb(t.lowerBound.tokens, t.tokens)} | ${lb(t.lowerBound.tokens, t.outputTokens)} | | ${sec(t.rateLimitWaitMs)} | ${childCell(t.children)} | 時間の中央値${sec(t.wallMsMedian)}s${missing.length ? `。${missing.join('・')}（合計は下限）` : ''}${denialText(t.permissionDenials) ? `。${denialText(t.permissionDenials)}` : ''} |`;
   return [head, ...rows.map(line), foot].join('\n');
 }
 
@@ -530,7 +574,9 @@ export function baselineOf(result, name, savedAt, problems = []) {
       children: r.children ? {sessions: r.children.sessions, costUsd: r.children.costUsd, tokens: r.children.tokens, apiMs: r.children.apiMs, unmeasured: r.children.unmeasured, models: r.children.models} : null,
       unmeasurable: unmeasurableTrial(r), timedOut: !!r.timedOut, isError: !!r.isError, exitCode: r.exitCode ?? null,
       // 手順の完了（#2179）。記録の無い結果ではnull。
-      procedure: r.procedure ?? null})),
+      procedure: r.procedure ?? null,
+      // 確認の要る操作の拒否（--permission-mode）。記録の無い結果ではnull。
+      permissionDenials: r.permissionDenials ?? null})),
   };
 }
 
@@ -664,6 +710,12 @@ export function compareRuns(baseline, current) {
   return {...head, tasks, total};
 }
 
+// permission modeが食い違う比較への注記。確認なし（bypassPermissions）では確認の拒否と回復の往復が起きず、確認ありの利用者の経路のtokenを表さない。
+function permissionModeNote(cmp) {
+  const m = cmp.mismatches?.find(x => x.field === 'permissionMode');
+  return m ? [`警告：permission mode（${m.baseline ?? '記録なし'} と ${m.current ?? '記録なし'}）が違う結果は比べない。確認なし（bypassPermissions）の値は、確認ありの利用者の経路の値と比べられない。同じmodeで測った基準値と比べる。`] : [];
+}
+
 const signed = (v, f = x => String(x)) => (v === null ? '-' : `${v > 0 ? '+' : ''}${f(v)}`);
 const passText = p => (p === null ? '-' : p ? '合格' : '不合格');
 const ascLabel = on => (on ? 'ASCあり' : 'ASCなし');
@@ -676,7 +728,7 @@ export function renderComparison(cmp) {
   if (!cmp.valid) {
     if (cmp.mismatches.length) {
       return [`${title}：無効。条件が基準値と一致しないため、差を出さない。測り直して基準値を保存し直す。`,
-        ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...warn].join('\n');
+        ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...permissionModeNote(cmp), ...warn].join('\n');
     }
     return [`${title}：無効。今回に測れない試行（${cmp.unmeasurable.join(',')}）があるため、時間・費用・tokenの差を出さない。測り直す。`, ...warn].join('\n');
   }
@@ -729,6 +781,8 @@ export function aggregateStandard(trials, tasks) {
         unmeasured: Object.fromEntries(['cost', 'tokens', 'apiMs'].map(k => [k, all.reduce((a, r) => a + num(r.children?.unmeasured?.[k]), 0)]))},
       // 手順の完了（#2179）。測れた試行だけで数える（合格数と同じ母数）。費用・tokenの中央値は手順を完了していない試行も含めたまま。
       procedure: procedureSummary(measured),
+      // 確認の要る操作の拒否（--permission-mode）。合格数と同じく測れた試行だけで数える。
+      permissionDenials: denialTotals(measured),
     };
   });
 }
@@ -748,7 +802,7 @@ const usd = v => v.toFixed(3);
 export function renderStandardTable(summary, runWallMs, runs) {
   const head = `| 課題 | 合格 | 時間(s) 中央値（最小〜最大） | API時間(s) | 費用(USD) | token | 子session（合計） | 備考 |\n| --- | --- | --- | --- | --- | --- | --- | --- |`;
   const lb = (n, v) => (n && v !== '-' ? `≥${v}` : v);
-  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), s.lowerBound?.apiMs ? secsFloor : secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${standardWarnings(s).join('・')} |`);
+  const lines = summary.map(s => `| ${s.task} | ${s.passed}/${s.measured}${s.measured === s.runs ? '' : `（実行${s.runs}）`} | ${range(s.wallMs, secs)} | ${lb(s.lowerBound?.apiMs, range(s.apiMs ?? stats([]), s.lowerBound?.apiMs ? secsFloor : secs))} | ${lb(s.lowerBound?.cost, range(s.costUsd, usd))} | ${lb(s.lowerBound?.tokens, range(s.tokens, String))} | ${childCell(s.children)} | ${[...standardWarnings(s), denialText(s.permissionDenials)].filter(Boolean).join('・')} |`);
   return [`Standard：各課題${runs}回、全体${secs(runWallMs)}s。中央値は測れた試行だけから求める。費用・token・API時間は試行の中で起動したclaude（子session）を含む。`, head, ...lines].join('\n');
 }
 
@@ -840,7 +894,7 @@ export function renderStandardComparison(cmp) {
   if (!cmp.valid) {
     if (cmp.quickBaseline) return `${title}：比べない。Quickの基準値（各課題1回）は中央値と合格率を比べられない。Standardの結果をsave-baselineで保存して比べる。`;
     return [`${title}：無効。条件が基準値と一致しないため、差を出さない。同じ課題・回数で測り直して基準値を保存し直す。`,
-      ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...warn].join('\n');
+      ...cmp.mismatches.map(m => `- ${m.field}: 基準値=${JSON.stringify(m.baseline)} 今回=${JSON.stringify(m.current)}`), ...permissionModeNote(cmp), ...warn].join('\n');
   }
   const s = ms => signed(ms === null ? null : Math.round(ms / 1000));
   const pct = v => signed(v === null ? null : Math.round(v * 100), x => `${x}pt`);

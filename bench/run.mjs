@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DERIVED_TASKS, checkSeed, deriveTask, derivedRecord, isDerived, newSeed, renderDerived} from './derived.mjs';
-import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, unmeasurableTrial, benchRootParent, premiseRecord} from './lib.mjs';
+import {STANDARD_BASELINE_SCHEMA, STANDARD_SCHEMA, standardBaselineOf, standardBaselineProblems, darwinUserTempDir, userTempKeep, aggregateStandard, ascSource, claudeTrialArgs, claudeShimSource, credFileRegistry, isolatedCredentials, loadWarnings, maskLedger, readLedger, resolveExecutable, summarizeChildren, withChildren, benchHashes, checkBaselineName, decidePass, envNames, hashEntries, hashTree, judgeHidden, knownTmpLeftovers, lineMasker, newTmpEntries, snapshotTmp, tmpLeftoverWarnings, tmpRoots, tmpWrittenWarnings, maskText, pool, renderComparison, renderStandardComparison, renderStandardTable, renderTable, safeCompare, safeCompareStandard, saveBaselineFile, saveStandardBaselineFile, secretMasks, sha256, summarizeTrace, totals, trialEnv, PERMISSION_MODES, DEFAULT_PERMISSION_MODE, unmeasurableTrial, benchRootParent, premiseRecord} from './lib.mjs';
 import {saveTranscripts, tokenValues} from './transcripts.mjs';
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, procedureOfTrial, renderProcedureSummary, renderProcedureTrials, resolveHead, unknownProcedure, unmaskerOf} from './review-completion.mjs';
 
@@ -25,7 +25,7 @@ const PREMISE_TASKS = ['Q1P', 'Q1S', 'Q2P', 'Q2S', 'Q3P', 'Q3S'];
 const BASELINES = path.join(BENCH, 'baselines');
 // Standardの基準値はQuickと別のdirectoryに置く（Quickは baselines/*.json だけを読むため、Quickの動作を変えない）。
 const STANDARD_BASELINES = path.join(BASELINES, 'standard');
-const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
+const COMMON_FLAGS = '[--no-asc | --asc <ASCのdirectory>] [--isolated-config [--no-transcripts]] [--out <file>] [--parallel 1-4] [--model sonnet] [--permission-mode bypassPermissions|acceptEdits|...] [--timeout-sec 600] [--budget-usd 1] [--baseline <名前>]... [--keep] [--skip-claude]';
 const USAGE = `使い方: node bench/run.mjs quick ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs standard --tasks T1,T3,T2d,T3d [--runs 3] [--seed <整数>] [--against <ASCなし等の結果.json>] [--tasks-dir <未公開課題のdirectory> --tasks U<数字>,...] ${COMMON_FLAGS}\n` +
   `        node bench/run.mjs premise [--tasks ${PREMISE_TASKS.join(',')}] [--runs 3] ${COMMON_FLAGS}\n` +
@@ -47,7 +47,7 @@ function parseArgs(argv) {
     if (pos.length !== 2 || pos.some(a => a.startsWith('--'))) throw new Error(USAGE);
     return {mode, result: path.resolve(pos[0]), name: checkBaselineName(pos[1]), overwrite: rest.includes('--overwrite'), allowIncomplete: rest.includes('--allow-incomplete')};
   }
-  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, isolatedConfig: false, out: null, baselines: [], tasks: null, runs: null, seed: null, against: null};
+  const o = {mode, asc: path.resolve(BENCH, '..'), noAsc: false, ascGiven: false, parallel: MAX_PARALLEL, model: 'sonnet', permissionMode: DEFAULT_PERMISSION_MODE, timeoutSec: 600, budgetUsd: 1, keep: false, skipClaude: false, isolatedConfig: false, out: null, baselines: [], tasks: null, runs: null, seed: null, against: null};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i], v = () => { if (i + 1 >= rest.length) throw new Error(`${a} に値がありません`); return rest[++i]; };
     if (a === '--asc') { o.asc = path.resolve(v()); o.ascGiven = true; }
@@ -56,6 +56,8 @@ function parseArgs(argv) {
     else if (a === '--out') o.out = path.resolve(v());
     else if (a === '--parallel') o.parallel = Number(v());
     else if (a === '--model') o.model = v();
+    // 試行の本体のclaudeの確認の設定（#2179・#2192）。ASCあり・なしの腕に同じ値を渡す。planは変更を行わないので受けない。
+    else if (a === '--permission-mode') { o.permissionMode = v(); if (!PERMISSION_MODES.includes(o.permissionMode)) throw new Error(`--permission-mode は ${PERMISSION_MODES.join(',')} のどれか: ${o.permissionMode}`); }
     else if (a === '--timeout-sec') o.timeoutSec = Number(v());
     else if (a === '--budget-usd') o.budgetUsd = Number(v());
     else if (a === '--keep') o.keep = true;
@@ -333,7 +335,7 @@ function runClaude(repo, prompt, o, tracePath, errPath, masks, env) {
   return new Promise(resolve => {
     const out = fs.openSync(tracePath, 'w'), err = fs.openSync(errPath, 'w');
     const mo = lineMasker(t => fs.writeSync(out, t), masks), me = lineMasker(t => fs.writeSync(err, t), masks);
-    const args = claudeTrialArgs(prompt, {model: o.model, budgetUsd: o.budgetUsd, isolatedConfig: o.isolatedConfig});
+    const args = claudeTrialArgs(prompt, {model: o.model, budgetUsd: o.budgetUsd, isolatedConfig: o.isolatedConfig, permissionMode: o.permissionMode});
     const start = Date.now();
     let timedOut = false, startFailed = false, exitCode = null, killTimer = null, finished = false;
     // 本体は本物のclaude（shimを足す前に決めたpath）で起動する。shimを通すのは試行の中で起動したclaudeだけ。
@@ -580,7 +582,7 @@ async function main() {
   const source = o.noAsc ? null : ascSource(o.asc);
   const dirty = source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'status', '--porcelain']).out !== '' : null;
   const conditions = {
-    benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: 'bypassPermissions', settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
+    benchmark: o.mode, ...(standard ? {runs: o.runs} : {}), model: o.model, permissionMode: o.permissionMode, settingSources: 'project', budgetUsdPerTrial: o.budgetUsd, timeoutSec: o.timeoutSec,
     claudeVersion,
     asc: {enabled: !o.noAsc, source: source?.kind ?? null, version: source?.version ?? null, commit: source?.kind === 'checkout' ? run('git', ['-C', o.asc, 'rev-parse', 'HEAD']).out || null : null,
       dirty, uncommittedHash: dirty ? uncommittedHash(o.asc) : null, packageHash: source?.kind === 'package' ? hashTree(o.asc, ['node_modules']) : null, templateHash: null},

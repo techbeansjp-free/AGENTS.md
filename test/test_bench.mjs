@@ -1644,3 +1644,89 @@ test('claudeTrialArgs: --isolated-configでは--no-session-persistenceを付け�
   assert.deepEqual(isolated.slice(0, 3), ['-p', 'p', '--model']);
   assert.equal(isolated[isolated.indexOf('--max-budget-usd') + 1], '1');
 });
+
+// #2179・#2192：確認ありの設定（--permission-mode）。既定はbypassPermissions（保存した基準値と比べられる形を保つ）。
+test('claudeTrialArgs: permission modeを試行の引数に渡し、指定が無ければ従来のbypassPermissions', () => {
+  const o = {model: 'sonnet', budgetUsd: 1};
+  const modeOf = a => a[a.indexOf('--permission-mode') + 1];
+  assert.equal(modeOf(claudeTrialArgs('p', o)), 'bypassPermissions');
+  assert.equal(modeOf(claudeTrialArgs('p', {...o, permissionMode: 'acceptEdits'})), 'acceptEdits');
+  assert.equal(claudeTrialArgs('p', {...o, permissionMode: 'acceptEdits'}).filter(a => a === '--permission-mode').length, 1);
+});
+
+// 確認が要る操作の拒否（permission_denials）と、拒否の後の往復を、traceから機械で数える。
+const deniedTrace = [
+  {type: 'system', subtype: 'init'},
+  {type: 'assistant', message: {id: 'm1', content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'git commit -m x'}}]}},
+  {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'Claude requested permissions to use Bash, but you haven\'t granted it yet.'}]}},
+  {type: 'assistant', message: {id: 'm2', content: [{type: 'text', text: 'retry'}]}},
+  {type: 'assistant', message: {id: 'm2', content: [{type: 'tool_use', id: 't2', name: 'Bash', input: {command: 'git commit -m x'}}]}},
+  {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't2', content: 'ok'}]}},
+  {type: 'assistant', message: {id: 'm3', content: [{type: 'text', text: 'done'}]}},
+  {type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01, usage: {input_tokens: 1, output_tokens: 1}, num_turns: 3,
+    permission_denials: [{tool_name: 'Bash', tool_use_id: 't1', tool_input: {command: 'git commit -m x'}}]},
+].map(e => JSON.stringify(e)).join('\n');
+
+test('summarizeTrace: 拒否（permission_denials）の件数・道具・拒否の後の往復・回復を数え、記録が無ければnull（0としない）', () => {
+  assert.deepEqual(summarizeTrace(deniedTrace).permissionDenials, {count: 1, byTool: {Bash: 1}, turnsAfterFirst: 2, recovered: true});
+  const none = deniedTrace.replace(/"permission_denials":\[[^\]]*\]/, '"permission_denials":[]');
+  assert.deepEqual(summarizeTrace(none).permissionDenials, {count: 0, byTool: {}, turnsAfterFirst: 0, recovered: null});
+  assert.equal(summarizeTrace('').permissionDenials, null, '結果が無ければ欠測');
+  assert.equal(summarizeTrace(JSON.stringify({type: 'result', total_cost_usd: 0})).permissionDenials, null, '項目の無い（旧い）結果は欠測');
+  // 拒否の後に成功した道具の結果が無ければ回復していない。
+  const stuck = deniedTrace.split('\n').filter(l => !l.includes('"t2"')).join('\n');
+  assert.equal(summarizeTrace(stuck).permissionDenials.recovered, false);
+});
+
+test('totals・aggregateStandard・baselineOf: 拒否の件数を集計と基準値に残す（記録の無い試行は欠測として数える）', () => {
+  const pd = (count, turnsAfterFirst) => ({count, byTool: count ? {Bash: count} : {}, turnsAfterFirst, recovered: count ? true : null});
+  const rows = [{...trial('T1', true, 1, 0.1, 10), permissionDenials: pd(2, 3)}, {...trial('T1', true, 1, 0.1, 10), permissionDenials: pd(0, 0)}, {...trial('T1', true, 1, 0.1, 10), permissionDenials: null}];
+  assert.deepEqual(totals(rows).permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, measured: 2, unmeasured: 1});
+  assert.deepEqual(aggregateStandard(rows.map((r, i) => ({...r, run: i + 1})), ['T1'])[0].permissionDenials, {count: 2, trialsWith: 1, turnsAfterFirst: 3, measured: 2, unmeasured: 1});
+  assert.deepEqual(baselineOf(runOf(cond({permissionMode: 'acceptEdits'}), rows, 3), 'n', 's').trials.map(t => t.permissionDenials), [pd(2, 3), pd(0, 0), null]);
+});
+
+test('compareRuns・renderComparison: permission modeの違う結果は比べず、bypassの値を確認ありの値と比べられないと示す', () => {
+  const b = baselineOf(runOf(cond(), [trial('T1', true, 1, 0.1, 10), trial('T2', true, 1, 0.1, 10)], 3), 'no-asc', 's');
+  const c = compareRuns(b, runOf(cond({permissionMode: 'acceptEdits'}), [trial('T1', true, 1, 0.1, 10), trial('T2', true, 1, 0.1, 10)], 3));
+  assert.equal(c.valid, false);
+  assert.deepEqual(c.mismatches.map(m => m.field), ['permissionMode']);
+  assert.match(renderComparison(c), /permission mode（bypassPermissions と acceptEdits）が違う結果は比べない/);
+});
+
+test('run.mjs --permission-mode: 許した値だけを受け、試行の引数・条件・試行の結果に残し、modeの違う基準値とは比べない', {timeout: 120000}, () => {
+  for (const bad of ['plan', 'yolo']) {
+    const r = runCli('quick', '--no-asc', '--permission-mode', bad);
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /--permission-mode は acceptEdits,auto,bypassPermissions,dontAsk,manual のどれか/);
+  }
+  const d = tempDir('bench-permission-mode-');
+  try {
+    const fakeBin = path.join(d, 'fakebin'), tmp = path.join(d, 'tmp'), out = path.join(d, 'result.json');
+    for (const x of [fakeBin, tmp]) fs.mkdirSync(x);
+    // 偽のclaude：受け取ったpermission modeをtraceへ出し、拒否1件のstream-jsonを返す（実際のclaudeは起動しない）。
+    fs.writeFileSync(path.join(fakeBin, 'claude'), `#!${process.execPath}
+const a = process.argv.slice(2);
+if (a[0] === '--version') { console.log('fake 0.0.0'); process.exit(0); }
+console.log(JSON.stringify({type: 'system', subtype: 'init', permissionModeArg: a[a.indexOf('--permission-mode') + 1]}));
+process.stdout.write(${JSON.stringify(deniedTrace)} + '\\n');
+`, {mode: 0o755});
+    const env = {...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, ASC_NOTIFY: '0'};
+    const r = spawnSync(process.execPath, [path.join(BENCH_DIR, 'run.mjs'), 'standard', '--tasks', 'T1', '--runs', '2', '--parallel', '2', '--no-asc', '--permission-mode', 'acceptEdits', '--baseline', 'no-asc', '--keep', '--out', out], {env, encoding: 'utf8', timeout: 110000});
+    assert.equal(r.status, 1, `受入testに落ちて終了値1（測れた）: ${r.stderr}`);
+    const root = /作業領域: (.+)\n/.exec(r.stderr)[1];
+    for (const id of ['T1-1', 'T1-2']) assert.match(fs.readFileSync(path.join(root, id, 'trace.jsonl'), 'utf8'), /"permissionModeArg":"acceptEdits"/, id);
+    const result = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(result.conditions.permissionMode, 'acceptEdits');
+    assert.deepEqual(result.trials.map(t => t.permissionDenials.count), [1, 1]);
+    assert.deepEqual(result.summary[0].permissionDenials, {count: 2, trialsWith: 2, turnsAfterFirst: 4, measured: 2, unmeasured: 0});
+    const cmp = result.comparisons[0];
+    assert.equal(cmp.valid, false);
+    assert.ok(cmp.mismatches.some(m => m.field === 'permissionMode' && m.baseline === 'bypassPermissions' && m.current === 'acceptEdits'), JSON.stringify(cmp.mismatches));
+    assert.match(r.stdout, /permission mode（bypassPermissions と acceptEdits）が違う結果は比べない/);
+    assert.match(r.stdout, /拒否 2件/);
+    fs.rmSync(root, {recursive: true, force: true});
+  } finally {
+    fs.rmSync(d, {recursive: true, force: true});
+  }
+});
