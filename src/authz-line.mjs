@@ -23,18 +23,22 @@ const codeOf=l=>{const code=withoutBlockComments(l);return /^\s*(?:\/\/|#(?:\s|$
 // any indent, the closing mark alone at the start of a line) are comment lines: they enclose nothing and end no body.
 // Only a /* at the start of a line opens one, so a '/*' in a string or a glob never hides code; nor does one inside a
 // template literal over several lines (CodeRabbit on b4a3c6497): a backtick left open on a line, outside the strings
-// closed on it, starts one, and the next unescaped backtick ends it. The closing line is a comment line only when
-// nothing follows the mark on it.
+// closed on it and outside a comment (CodeRabbit on d82d0e5a3: `// Format is \`name`), starts one, and the next
+// unescaped backtick ends it. A /* opens a comment only when a later line has the closing mark, so a '/*' that opens
+// nothing (in a string the tracking missed) never hides the rest of the file. The closing line is a comment line only
+// when nothing follows the mark on it.
 const STRING_MARKS=/\\.|`/g;
-function blockCommentLines(lines){
- const inside=new Uint8Array(lines.length);let open=false,string=null;
+function blockCommentLines(lines,strings=true){
+ const inside=new Uint8Array(lines.length);let open=false,string=false,lastClose=-1;
+ for(let i=lines.length-1;i>=0;i--)if(lines[i].includes('*/')){lastClose=i;break;}
  for(let i=0;i<lines.length;i++){
   const l=lines[i];
   if(open){const end=l.indexOf('*/');if(end<0){inside[i]=1;continue;}open=false;if(!l.slice(end+2).trim()){inside[i]=1;continue;}}
-  else if(!string&&/^\s*\/\*/.test(l)&&withoutBlockComments(l).includes('/*')){inside[i]=1;open=true;continue;}
-  // The strings that open on this line and do not close on it (a line over AUTHZ_LINE_MAX is not followed).
-  if(l.length>AUTHZ_LINE_MAX)continue;
-  for(const m of (string?l:noStrings(l)).matchAll(STRING_MARKS)){if(m[0][0]==='\\')continue;if(!string)string=m[0];else if(string===m[0])string=null;}
+  else if(!string&&i<lastClose&&/^\s*\/\*/.test(l)&&withoutBlockComments(l).includes('/*')){inside[i]=1;open=true;continue;}
+  // The template literals that open on this line and do not close on it (a line over AUTHZ_LINE_MAX is not followed).
+  if(!strings||l.length>AUTHZ_LINE_MAX)continue;
+  const text=string?l:codeOf(noStrings(l)).replace(/\/\/.*$/,'');
+  for(const m of text.matchAll(STRING_MARKS))if(m[0]==='`')string=!string;
  }
  return inside;
 }
@@ -68,13 +72,35 @@ const BRACKET_LINE=/^\s*(?:[)\]}]|[{([]\s*$)/;
  * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
  * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
 export const enclosingLines=(text,lineNumbers)=>[...new Set(enclosingAt(text,lineNumbers).map(j=>j.line))];
+/* CodeRabbit on #2323 found a new way to misread comments on each pass (a comment line at indent 0 closing canEdit, a
+ * '/*' in a template literal, a backtick in a line comment). Which lines are comments is a guess, and a wrong guess must
+ * never lose an enclosing line: the lines are read under three readings (no comment lines; block comments opened by a
+ * '/*' at the start of a line; the same, not inside a template literal), and the enclosing lines of all of them are
+ * taken. A reading that is the same as an earlier one is not read again. */
+const MASK_KINDS=[null,false,true];
+const sameMask=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+function commentReadings(lines){
+ const masks=[];
+ for(const kind of MASK_KINDS){const m=kind===null?new Uint8Array(lines.length):blockCommentLines(lines,kind);if(!masks.some(x=>sameMask(x,m)))masks.push(m);}
+ return masks;
+}
 function enclosingAt(text,lineNumbers){
+ const wanted=new Set(lineNumbers);if(!wanted.size)return [];
+ const lines=String(text).split('\n'),out=[];
+ // An entry keeps every reading that reached it, so its body and its call are read under each of them too.
+ const byAt=new Map();
+ for(const comment of commentReadings(lines))for(const j of enclosingPass(lines,comment,wanted,lineNumbers)){
+  const had=byAt.get(j.at);if(had){had.comments.push(comment);continue;}
+  const entry={line:j.line,at:j.at,lines,indent:j.indent,comments:[comment]};byAt.set(j.at,entry);out.push(entry);
+ }
+ return out;
+}
+function enclosingPass(lines,comment,wanted,lineNumbers){
  // One pass (review M6: a walk to the top per changed line was quadratic on a regenerated lockfile). `open` holds the
  // code lines that can still enclose a later line, with indents strictly rising: a line takes out the ones at its
  // indent or deeper. The line that encloses a line is the last of them with a smaller indent (found by bisection, so a
  // comment line, which encloses nothing, is looked up without changing `open`).
- const wanted=new Set(lineNumbers);if(!wanted.size)return [];
- const lines=String(text).split('\n'),comment=blockCommentLines(lines),indent=[],above=[],first=new Map(),open=[];
+ const indent=[],above=[],first=new Map(),open=[];
  const last=limit=>{let lo=0,hi=open.length;while(lo<hi){const mid=(lo+hi)>>1;if(indent[open[mid]]<limit)lo=mid+1;else hi=mid;}return lo?open[lo-1]:-1;};
  for(let i=0;i<lines.length;i++){
   const l=lines[i];if(!l.trim())continue;
@@ -92,13 +118,14 @@ function enclosingAt(text,lineNumbers){
  // One entry per line position (CodeRabbit on #2323: two calls that start with the same text have other arguments
  // below them); callers take out repeated texts where they give the lines.
  const out=[],seen=new Set();
- for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);out.push({line:lines[j],at:j,lines,indent,comment});}
+ for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);out.push({line:lines[j],at:j,indent});}
  return out;
 }
 // Review recheck N2: the body of an enclosing line that names saving (the lines below it with a larger indent, and the
 // closing brackets at its indent) is read for a write of data, so a change of a record inside writeState is seen when
 // fs.writeFileSync(F, JSON.stringify(rec)) is a line beside it. Only for those lines, each body once.
-function writesInBody({at,lines,indent,comment}){
+const writesInBody=({at,lines,indent,comments})=>comments.some(comment=>writesInBodyUnder(at,lines,indent,comment));
+function writesInBodyUnder(at,lines,indent,comment){
  for(let i=at+1;i<lines.length;i++){
   const l=lines[i];if(!l.trim()||comment[i])continue;
   const code=codeOf(l);
@@ -140,8 +167,9 @@ function openCall(lines,at,comment){
 export const enclosingOf=(f,oldText,newText)=>{
  const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
  const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
- const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]].filter(([,at])=>at.length).map(([lines,at])=>[lines,at,blockCommentLines(lines)]);
- const calls=[...all.map(j=>openCall(j.lines,j.at,j.comment)),...sides.flatMap(([lines,at,comment])=>at.map(no=>openCall(lines,no-1,comment)))].filter(Boolean);
+ // A changed line is read as code here (one of the readings has no comment lines).
+ const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]].filter(([,at])=>at.length).map(([lines,at])=>[lines,at,new Uint8Array(lines.length)]);
+ const calls=[...all.flatMap(j=>j.comments.map(comment=>openCall(j.lines,j.at,comment))),...sides.flatMap(([lines,at,comment])=>at.map(no=>openCall(lines,no-1,comment)))].filter(Boolean);
  return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes],enclosingCalls:[...new Set(calls)]};
 };
 // A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather

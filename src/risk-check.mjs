@@ -6,6 +6,7 @@ import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.m
 import {DOCS,changesAuthorization,insideAuthorization,changesVisibility,accessReasons,requiredReviewReasons,changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -131,17 +132,21 @@ export function deployWorkflows(entries){
 }
 
 // The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
-// GIT_CONFIG_COUNT/KEY/VALUE, GIT_CONFIG_PARAMETERS) is passed (CodeRabbit on #2323: host-session's git drops them, and the
-// same detection must read the same repository with the same settings).
+// GIT_CONFIG_COUNT/KEY/VALUE, GIT_CONFIG_PARAMETERS) is passed (CodeRabbit on #2323). The change itself (localFiles:
+// merge-base, diff, show) is read with the same isolated Git as host-session's review diff (ISOLATED_GIT_ARGS: no
+// config, attributes or excludes of the user or the system; CodeRabbit on d82d0e5a3: `*.mjs -diff` in the user's
+// attributes file made a text file binary and its lines unread), so both read the same change the same way. The state
+// of the working tree (status, untracked files) keeps the user's excludes, so a file the user ignores is not a change.
 const GIT_ROUTING=/^GIT_/i;
-function git(cwd,args,raw=false){
- const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
- const p=spawnSync('git',args,{cwd,env,maxBuffer:256*1024*1024});
+function git(cwd,args,raw=false,isolated=false){
+ const env=isolated?isolatedGitEnv():Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
+ const p=spawnSync('git',isolated?[...ISOLATED_GIT_ARGS,...args]:args,{cwd,env,maxBuffer:256*1024*1024});
  if(p.error||p.status!==0)return {ok:false,out:null,err:String(p.stderr??p.error?.message??'').trim()};
  return {ok:true,out:raw?p.stdout:p.stdout.toString('utf8')};
 }
-function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
-const mergeBaseOf=(wt,base,head='HEAD')=>must(wt,['merge-base',base,head]).trim();
+function must(cwd,args,raw,isolated=false){const r=git(cwd,args,raw,isolated);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
+const mergeBaseOf=(wt,base,head='HEAD')=>must(wt,['merge-base',base,head],false,true).trim();
+const mustIsolated=(cwd,args)=>must(cwd,args,false,true);
 
 /** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks.
  * With `maxLines` (riskCheck gives the limit of the config), the enclosing lines are not read for a file that is not a
@@ -153,13 +158,13 @@ export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD',paths}={
  // Limited to `paths` when given (a part of a split review reads its own paths only; independent review L1 on #2323).
  const only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
- const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,head,...only]).split('\0');
+ const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
+ const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,head,...only]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,head,...only]).split('\0');
+ const nu=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,head,...only]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -167,7 +172,7 @@ export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD',paths}={
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,head,...only]).split('\0');
+ const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,head,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -179,10 +184,10 @@ export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD',paths}={
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,head,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,head,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
   if(plain){
-   const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`${head}:${f.path}`]);
+   const was=f.status==='added'?'':mustIsolated(worktree,['show',`${mb}:${f.path}`]),now=mustIsolated(worktree,['show',`${head}:${f.path}`]);
    Object.assign(f,textDeltas(was,now),isTest(f.path)||f.additions+f.deletions<=maxLines||!changesAuthorization(f)?enclosingOf(changedLineNumbers(body),was,now):null);
   }
  }

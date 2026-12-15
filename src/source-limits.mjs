@@ -8,6 +8,14 @@ export const SOURCE_BATCH_BYTES=12_000_000;
 export const LOCAL_GIT_TIMEOUT_MILLISECONDS=20000;
 /* Null device for Git config, hooks and attributes paths given to local Git children (#1711). */
 export const GIT_NULL_DEVICE=process.platform==='win32'?'NUL':'/dev/null';
+/** Git without inherited routing/config overrides, hooks, global or system attributes or config, or the user's home:
+ * the environment and the leading options. Repository-local configuration and .gitattributes still apply. Shared by
+ * host-session (the review diff) and risk-check (localFiles), so both read the same change the same way (#2323). */
+export const ISOLATED_GIT_ARGS=['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`];
+export function isolatedGitEnv(){
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
+ return Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
+}
 /** A path Git printed on one line: strip only its line ending, since a path may end with a space (#1731). */
 export function gitPathOutput(output){return String(output).replace(/\r?\n$/,'');}
 

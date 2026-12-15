@@ -514,7 +514,8 @@ test('consultation M2: a save call whose arguments start on the next line is rea
 test('CodeRabbit: a block comment inside a function does not end it; calls with the same first line are each read',()=>{
  const fn='export function canEdit(user, doc) {\n  /*\nthe owner edits\n*/\n  return doc.ownerId === user.id;\n}\n';
  const f=changed('src/doc.mjs',fn,fn.replace('return doc.ownerId === user.id;','return true;'));
- assert.deepEqual(f.enclosingLines,['export function canEdit(user, doc) {']);
+ // canEdit encloses the change under the reading of block comments; the reading without them adds the text line.
+ assert(f.enclosingLines.includes('export function canEdit(user, doc) {'),JSON.stringify(f.enclosingLines));
  assert.match(riskGate([f],CFG).reasons.join(';'),/inside a declaration naming authorization/);
  // A '/*' in a string or a glob opens no comment: the code after it is still read.
  const glob="export function canEdit(user, doc) {\n  const g = 'src/**/*.js';\n  return doc.ownerId === user.id;\n}\n";
@@ -555,8 +556,11 @@ test('CodeRabbit: code after */ on its line and a /* inside a template literal s
  const template='const example = `\n/*\nexample\n`;\nexport function canEdit(user, doc) {\n  return false;\n}\n';
  assert.match(riskGate([changed('src/doc.mjs',template,template.replace('return false;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
  // The other side: a real comment over several lines is still a comment (its text names authorization, the code not).
- const real='export function titleOf(doc) {\n  /*\nthe owner and the admin role\n  */\n  return doc.title;\n}\n';
+ const real='export function titleOf(doc) {\n  /*\n   the owner and the admin role\n  */\n  return doc.title;\n}\n';
  assert.equal(riskGate([changed('src/doc.mjs',real,real.replace('return doc.title;','return doc.name;'))],CFG).path,'light');
+ // Decided (over-inclusive): comment text at indent 0 is also read as code by one of the readings, so a word in it counts.
+ const flat=real.replace('   the owner','the owner');
+ assert.equal(riskGate([changed('src/doc.mjs',flat,flat.replace('return doc.title;','return doc.name;'))],CFG).path,'normal');
 });
 test('CodeRabbit: localAuthorizationPaths does not use inherited Git config variables',()=>{
  const was=bench('tasks/T4/files/src/documents.mjs');
@@ -567,4 +571,31 @@ test('CodeRabbit: localAuthorizationPaths does not use inherited Git config vari
   Object.assign(process.env,{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'diff.algorithm',GIT_CONFIG_VALUE_0:'not-an-algorithm'});
   assert.deepEqual(localAuthorizationPaths(r.dir,'main'),['src/documents.mjs']);
  }finally{for(const k of ['GIT_CONFIG_COUNT','GIT_CONFIG_KEY_0','GIT_CONFIG_VALUE_0'])if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];r.done();}
+});
+// CodeRabbit on d82d0e5a3: a backtick in a line comment opens no template literal, and the local detection reads text
+// files as text whatever the user's attributes file says (as host-session's git does).
+test('CodeRabbit: a backtick in a line comment does not hide the block comment after it',()=>{
+ const fn='export function canEdit(doc) {\n  // Format is `name\n  /*\nexplanation\n  */\n  return false;\n}\n';
+ assert.match(riskGate([changed('src/doc.mjs',fn,fn.replace('return false;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+ // A '/*' at the start of a line with no closing mark after it opens no comment (a template literal, a glob list).
+ const open='const example = `\n/*\n// `;\nexport function canEdit(user, doc) {\n  return false;\n}\n';
+ assert.match(riskGate([changed('src/doc.mjs',open,open.replace('return false;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+});
+test('CodeRabbit: localAuthorizationPaths reads a text file as text whatever the user attributes file says',()=>{
+ const was=bench('tasks/T4/files/src/documents.mjs');
+ const r=repo({...FIXTURE,'src/documents.mjs':was});
+ const config=tempDir('asc-xdg-'),saved=process.env.XDG_CONFIG_HOME;
+ try{
+  fs.mkdirSync(path.join(config,'git'));fs.writeFileSync(path.join(config,'git','attributes'),'*.mjs -diff\n');
+  r.put('src/documents.mjs',was.replace("  return doc.visibility !== 'private';",'  return true;'));r.commit('open');
+  process.env.XDG_CONFIG_HOME=config;
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main'),['src/documents.mjs']);
+  // risk-check gives the same paths under that attributes file.
+  assert.deepEqual(riskCheck(r.dir,'main').authorization?.paths,['src/documents.mjs']);
+  // The user's global config is not read either (a setting that makes git diff fail). risk-check's other git calls
+  // (status) read it and refuse as normal, which is closed, so only the review request's detection is pinned here.
+  fs.writeFileSync(path.join(config,'git','config'),'[diff]\n\talgorithm = not-an-algorithm\n');
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main'),['src/documents.mjs']);
+  assert.equal(riskCheck(r.dir,'main').path,'normal');
+ }finally{if(saved===undefined)delete process.env.XDG_CONFIG_HOME;else process.env.XDG_CONFIG_HOME=saved;fs.rmSync(config,{recursive:true,force:true});r.done();}
 });
