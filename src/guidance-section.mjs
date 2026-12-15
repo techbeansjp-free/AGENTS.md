@@ -359,6 +359,19 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 // One argument of a shown command. POSIX shells expand $ and ` inside double quotes (a path or ref may hold them):
 // single quotes there, none for a plain word; Windows: double quotes.
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
+/**
+ * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
+ * Host's `git commit` in that call, after `cd` to the worktree, so the Host's permission rules and PreToolUse hooks judge
+ * it (measured in Claude Code: a deny or ask rule `Bash(git commit:*)` stops `cd <wt> && … git commit`, and does not stop
+ * `git -C <wt> commit` or a commit inside a child process such as an ASC CLI). `review-run --pre-commit` runs the test on
+ * the working tree before it (a failure, or a test that changes the tree, ends the && chain before the commit); the
+ * review-run after it does not run that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the
+ * two review-run calls after the worktree (each with a leading space).
+ */
+export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
+ const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`;
+ return `cd ${q(worktree)} && ${rr}${args} --pre-commit && git add -A && git commit -m '<msg>' && ${rr}${after}`;
+}
 // {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
 // already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of

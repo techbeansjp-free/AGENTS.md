@@ -106,17 +106,17 @@ function git(cwd,args,raw=false){
 function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
 const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
 
-/** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks. */
-export function localFiles(worktree,base){
+/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary and submodule marks. */
+export function localFiles(worktree,base,ref='HEAD'){
  const mb=mergeBaseOf(worktree,base),files=new Map();
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,'HEAD']).split('\0');
+ const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,'HEAD']).split('\0');
+ const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -124,7 +124,7 @@ export function localFiles(worktree,base){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,'HEAD']).split('\0');
+ const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -136,9 +136,9 @@ export function localFiles(worktree,base){
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`HEAD:${f.path}`])));
+  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`${ref}:${f.path}`])));
  }
  return [...files.values()];
 }
@@ -158,6 +158,14 @@ export function localConfig(worktree,base){
  return parseLightConfig(r.out);
 }
 
+/** #2179 (x2179h): whether risk-check would take the change from merge-base(base, HEAD) to `ref` (the tree review-run
+ * --pre-commit tests before the Host commits it) for a light docs-only change, the one path on which it runs no test and no review. */
+export function docsOnlyLight(worktree,base,ref){
+ try{
+  const gate=riskGate(localFiles(worktree,base,ref),localConfig(worktree,base));
+  return gate.path==='light'&&gate.stats.docsOnly&&!localDeployWorkflows(worktree,base).length;
+ }catch{return false;}
+}
 /** Reasons for the base's workflows that deploy on merge; a workflow that cannot be read counts as a deploy (fail closed). */
 function localDeployWorkflows(wt,base){
  const top=git(wt,['rev-parse','--show-toplevel']);
@@ -208,7 +216,9 @@ function pendingFiles(worktree,unread){
 }
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
-export function riskCheck(worktree,base){
+/** `tested` (#2179, review-run --pre-commit): {tree, command, logFile} of a declared test that already passed on the tree
+ * now committed at HEAD; the same testCommand is then not run a second time, and its log is the testLog. */
+export function riskCheck(worktree,base,{tested}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
@@ -231,7 +241,9 @@ export function riskCheck(worktree,base){
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
-  if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
+  const reused=!dirty&&tested&&JSON.stringify(tested.command)===JSON.stringify(cfg?.testCommand)&&git(worktree,['rev-parse','HEAD^{tree}']).out?.trim()===tested.tree;
+  if(reused&&!out.reasons.length&&!out.stats.docsOnly){out.testLog=tested.logFile;}
+  else if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
    const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');

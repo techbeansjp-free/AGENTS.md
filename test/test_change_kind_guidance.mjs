@@ -154,10 +154,15 @@ test('once per session, sharing one marker between the path and the text; a late
  const st=editContext(bash('node .agent-skill-chain/bin/asc.mjs start /w --path src/migrate.mjs --path src/tax.mjs','st'),opts);
  assert.deepEqual(st.sections,['precheck','method','storage','money','implementation']);
  assert.equal(editContext(edit('src/migrate.mjs','const tax = migrate(d);',{sid:'st'}),opts).output,'');
- // A read of code inside ASC work gives only the two general sections; the section of the path stays with the write.
+ // A read of code inside ASC work gives the general sections and (#2179 x2179h) the sections its paths choose (stored
+ // data, money: what to decide before the change); the write after it does not repeat them.
  const rd=editContext({session_id:'rd',cwd:'/w/.worktrees/x-1-a',tool_name:'Bash',tool_input:{command:'cat src/migrate.mjs src/tax.mjs'}},opts);
- assert.deepEqual(rd.sections,BASE);
- assert.deepEqual(ids(edit('src/migrate.mjs','const a = 1;',{sid:'rd',cwd:'/w/.worktrees/x-1-a'}),opts),['storage']);
+ assert.deepEqual(rd.sections,['precheck','method','storage','money','implementation']);
+ assert.equal(editContext(edit('src/migrate.mjs','const a = 1;',{sid:'rd',cwd:'/w/.worktrees/x-1-a'}),opts).output,'');
+ // A read whose paths choose nothing gives the general sections only; the section of the path then comes with the write.
+ const rp=editContext({session_id:'rp',cwd:'/w/.worktrees/x-1-a',tool_name:'Bash',tool_input:{command:'cat src/a.mjs'}},opts);
+ assert.deepEqual(rp.sections,BASE);
+ assert.deepEqual(ids(edit('src/migrate.mjs','const a = 1;',{sid:'rp',cwd:'/w/.worktrees/x-1-a'}),opts),['storage']);
 });
 
 test('names of directories do not count as what is written: the worktree, the project directory, an absolute path in a Bash command',t=>{

@@ -70,7 +70,7 @@ export const rulesNote=kind=>({stream:'stderr',sources:[...new Set(ACTION_RULES[
 // a change with worktree-create, and worktree-create prints, on stderr, the sections of the Skill body that no hook and no
 // other CLI gives at the moment they are needed: the principles with the permission boundaries (every block the ledger
 // marks mustStayInEntry; test/test_entry_rules.mjs holds this against docs/asc-rule-ledger.json), the pointer to the
-// coordination reference, the risk-check step, and the merge and model-selection paragraphs. The text is read from the
+// coordination reference and the risk-check step (#2179: the merge and model-selection paragraphs left it). The text is read from the
 // Skill file when the command runs (the body stays the one source and is not shortened). The rest of the body is named
 // by scene (ENTRY_SCENES): there the Skill is still called.
 // Printed only where the other rules do arrive without the Skill: Claude Code (CLAUDECODE=1) with the edit-context and
@@ -83,9 +83,12 @@ export const ENTRY_SKILL='skills/asc/SKILL.md';
 export const ENTRY_SECTIONS=[
  {heading:'進め方の原則'},
  {heading:'独立レビューと提出'},
- {heading:'許可されたmerge'},
- {heading:'サブエージェントのモデル選択'},
 ];
+// #2179 (owner decision 2026-12-15): the merge paragraph and the model-selection paragraph are no longer printed. The
+// edit-context hook refuses the first `gh pr merge` and the first subagent launch of a session once, with the whole rule
+// in the reason (ruleGate of src/merge-guard.mjs), so each rule comes right before its call; merge-check prints the merge
+// rule before every merge, and the prompt hook gives them on a prompt that speaks of them. This is why the rules are
+// printed only where the edit hook covers Agent and Task and the merge guard is on (hooksRegistered).
 // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
 // line below (so they still come before any operation, and the Skill is called there), and the project's read trigger
 // already sends a resumed work, several Issues and the work after a PR to the Skill.
@@ -113,7 +116,7 @@ const startsWithCli=dirs=>dirs.some(dir=>['CLAUDE.md','AGENTS.md'].some(name=>{
 // The hooks that give the rest of the rules, as project-assets registers and detects them (a command hook of the event
 // that runs `<name> --hook`, under matchers that cover the tools).
 export const ENTRY_HOOKS=[
- {event:'PreToolUse',name:'edit-context',tools:['Edit','Write','MultiEdit','Bash']},
+ {event:'PreToolUse',name:'edit-context',tools:['Edit','Write','MultiEdit','Bash','Agent','Task']},
  {event:'UserPromptSubmit',name:'prompt-context',tools:[]},
 ];
 export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};
@@ -237,11 +240,14 @@ function hooksOffOutside({env,home,managedDir}){
  * project settings of the directory it was started in). True only when, in each directory, settings.json and
  * settings.local.json (where present) are JSON objects, none sets disableAllHooks, each hook is registered by one of them
  * under matchers covering its tools, the launcher a registered command names exists, no user or managed settings turn
- * hooks off, and the person has not turned the prompt hook off (ASC_PROMPT_CONTEXT). Anything else, and any error: false. */
+ * hooks off, and the person has not turned the prompt hook or the merge guard off (ASC_PROMPT_CONTEXT, ASC_MERGE_GUARD).
+ * Anything else, and any error: false. */
 export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SETTINGS_DIRS[process.platform]}={}){
  try{
   if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
   if(/^(?:0|off|false|no)$/i.test(String(env.ASC_PROMPT_CONTEXT??'').trim()))return false;
+  // #2179: the merge rule comes before a merge from the merge guard's refusal (ruleGate); with the guard off it does not.
+  if(/^(?:0|off|false|no)$/i.test(String(env.ASC_MERGE_GUARD??'').trim()))return false;
   if(hooksOffOutside({env,home,managedDir}))return false;
   return [...new Set(dirs)].every(dir=>{
    const files=['.claude/settings.json','.claude/settings.local.json'].map(n=>settingsOf(path.join(dir,n)));

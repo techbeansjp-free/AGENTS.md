@@ -16,6 +16,7 @@ import {alreadyRead,bsdSedGuidance,editContext,forgetGiven,globbedPath,hookTarge
 import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 import {editHookEntry} from '../src/project-assets.mjs';
+import {readCommand} from '../src/bash-writes.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -721,8 +722,11 @@ test('after compaction or /clear the once-per-session sections are given again; 
  // The once-only guidance of the other hooks (the model paragraph at a host-session launch that names a model) comes again too.
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
+ // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
+ const refused=()=>JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision==='deny';
+ assert(refused(),'the first launch is refused with the rule');
  assert(request(launch()),'first launch');assert(!request(launch()),'second launch');
- assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction');
+ assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');
  // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
  if(process.platform!=='win32'){
   const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);
@@ -806,7 +810,10 @@ test('worktree-create names the exact next command, through the project launcher
   // Whether the request can be taken from the conversation's record is decided by the CLI when it prints the line
   // (worktree-create, below) and given here: a session whose record holds the start of the work, and a Host without one.
   const IN={captured:true},OUT={captured:false};
-  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN}).startsWith(`編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで必ず: git -C ${repo} add -A && git -C ${repo} commit -m '<msg>' && node ${plain(cli)?cli:`'${cli}'`} review-run ${repo}（依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、引数も足さない。risk-check・test・`));
+  // #2179 (x2179h, x2179i): the test (review-run --pre-commit), the Host's own `git commit` after `cd` to the worktree (its
+  // permission rules and hooks judge it), then review-run, ended onto the edit's Bash call.
+  const c=plain(cli)?cli:`'${cli}'`;
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN}).startsWith(`編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: cd ${repo} && node ${c} review-run ${repo} --pre-commit && git add -A && git commit -m '<msg>' && node ${c} review-run ${repo}（test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`));
   // #2179: no request file to write (review-run takes the request from the record), and later commands name the worktree
   // by its absolute path, never a `.worktrees/*` glob (a relative one matched nothing from inside the worktree).
   const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN});
@@ -816,15 +823,15 @@ test('worktree-create names the exact next command, through the project launcher
   assert(!next.includes('--issue'),'no --issue: the request is in the record');
   // Without a session record to take it from, the request is still named by the parent.
   const other=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...OUT});
-  assert(other.includes(` review-run ${repo} --request-file '<原文の絶対path>'（このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。`),other);
+  assert(other.includes(` review-run ${repo} --request-file '<原文の絶対path>' --pre-commit && git add -A && git commit -m '<msg>' && node ${c} review-run ${repo} --request-file '<原文の絶対path>'（`)&&other.includes('このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。'),other);
   assert.match(other,/`\.worktrees\/\*`のglobを使わない）$/);
-  assert.match(next,/以後の`cd`・`git -C`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
+  assert.match(next,/以後の`cd`もこの絶対pathで書き、`\.worktrees\/\*`のglobを使わない）$/);
   assert(!/(?:cd|git -C) [^\s]*\*/.test(next),'no command of the line holds a glob');
   // (astra A-H3) no --base in the Claude Code line: review-run takes the base worktree-create recorded.
   assert(!next.includes('--base'));assert(nextCommand('/p/a b$(id)','main',{packageRoot:root,platform:'linux',...IN}).includes(` review-run '/p/a b$(id)'（`),'POSIX: single quotes, so $ is not expanded');
   // (astra A-H5) another Host: its own route (risk-check names the host-session launch of the Host in use), never review-run.
   const codex=nextCommand('/p/a b',"x$(id)`y`'z",{packageRoot:root,platform:'linux',...IN,claude:false});
-  assert(codex.includes(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'（出力に従う：`),codex);assert(!codex.includes('review-run'));
+  assert(codex.includes(` risk-check '/p/a b' --base 'x$(id)\`y\`'\\''z'（出力に従う：`),codex);assert(!/ review-run /.test(codex),codex);
   assert(nextCommand('C:\\p\\x','main',{packageRoot:root,platform:'win32'}).includes('"C:\\p\\x"'),'Windows: double quotes');
   const managed=path.join(base,'.agent-skill-chain','managed-runtime');fs.mkdirSync(managed,{recursive:true});
   assert(nextCommand(repo,'main',{packageRoot:managed,platform:'linux'}).includes(path.join(managed,'bin','asc-v05.mjs')),'no launcher: the package CLI');
@@ -1022,24 +1029,25 @@ test('bsdSedGuidance: a bare sed -i with a script on darwin gets one note; the r
 });
 
 // #2179 (stabilization): the step after the edit is said where the parent chooses it, once, by the hook.
-test('the first write in a worktree this session made gets the one next command, once; other calls and other worktrees get nothing',t=>{
+test('the first read or write in a worktree this session made gets the one next command, once; other calls and other worktrees get nothing',t=>{
  const root=tempDir('asc-review-next-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const gitDir=path.join(root,'gitdir'),top=path.join(root,'wt'),state=path.join(root,'state');
  fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});fs.mkdirSync(top);
  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'sess-0001',createdAt:1,base:'main'}));
  let asked=0;const git=()=>{asked++;return {status:0,stdout:`${gitDir}\n${top}\n`};};
  const call=(input,sid='sess-0001')=>{const full={session_id:sid,cwd:top,...input};return reviewNextGuidance(full,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(full,state)});};
- // Reads, a test run alone and a call that already runs review-run get nothing (and ask Git nothing, or leave the note unused).
- assert.equal(call({tool_name:'Bash',tool_input:{command:'cat src/tax.mjs && npm test 2>&1 | tail -5'}}),'');assert.equal(asked,0);
+ // A test run alone and a call that already runs review-run get nothing (and ask Git nothing, or leave the note unused).
+ // (#2179 x2179h: a read of code gets it, before the write: see the test of the read below.)
+ assert.equal(call({tool_name:'Bash',tool_input:{command:'npm test 2>&1 | tail -5'}}),'');assert.equal(asked,0);
  // (independent review L2) Commands that only look like writes do not use up the note: a patch option, a redirect to the null device.
  for(const command of ['git diff --patch HEAD~1',`git -C ${top} status --short > ${os.devNull} 2>&1`])assert.equal(call({tool_name:'Bash',tool_input:{command}}),'',command);
  assert.equal(asked,0);
- assert.equal(call({tool_name:'Bash',tool_input:{command:`cat > src/a.mjs <<'E'\nx\nE\ngit -C ${top} add -A && git -C ${top} commit -m x && node /pkg/bin/asc-v05.mjs review-run ${top}`}}),'');
+ assert.equal(call({tool_name:'Bash',tool_input:{command:`cat > src/a.mjs <<'E'\nx\nE\ncd ${top} && node /pkg/bin/asc-v05.mjs review-run ${top} --pre-commit && git add -A && git commit -m x && node /pkg/bin/asc-v05.mjs review-run ${top}`}}),'');
  // Another session's worktree: nothing.
  assert.equal(call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}},'sess-9999'),'');
  // The first write: the one command, with the test inside it.
  const note=call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}});
- assert.equal(note,`ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、次の1回のBashでcommitと独立レビューまで行う（testはこの命令の中で走り、落ちればReviewerを起動せず落ちたtestを示す。testだけを先に別のBashで走らせない）: git -C ${top} add -A && git -C ${top} commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top}`);
+ assert.equal(note,`ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: cd ${top} && node /pkg/bin/asc-v05.mjs review-run ${top} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top}（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）`);
  // Once: the next write, by Bash or by the Edit tool, gets nothing, and Git is not asked again.
  const before=asked;
  assert.equal(call({tool_name:'Edit',tool_input:{file_path:path.join(top,'src','a.mjs')}}),'');assert.equal(call({tool_name:'Bash',tool_input:{command:'echo x >> src/a.mjs'}}),'');assert.equal(asked,before);
@@ -1052,14 +1060,45 @@ test('the first write in a worktree this session made gets the one next command,
  // The Edit tool's first write gets it too; a directory that is not a repository gets nothing.
  const other=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
  const edit={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','b.mjs')}};
- assert.match(reviewNextGuidance(edit,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(edit,other)}),/^ASCの案内：編集が済んだら、変更がこのworktreeの今回の変更だけと確かめ/);
+ assert.match(reviewNextGuidance(edit,{git,packageRoot:'/pkg',platform:'linux',once:onceGiven(edit,other)}),/^ASCの案内：このworktreeの編集は、同じBashの末尾に続けて/);
  // (CodeRabbit on 16956f325) A Write into a directory that is not there yet: Git is asked from the nearest one that is,
  // as for a Bash write (git -C on a missing directory fails and the note was lost).
  const other3=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other3,{recursive:true,force:true}));
  const deep={session_id:'sess-0001',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','new','b.mjs')}};
  seen.length=0;
- assert.match(reviewNextGuidance(deep,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(deep,other3)}),/^ASCの案内：編集が済んだら/);
+ assert.match(reviewNextGuidance(deep,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(deep,other3)}),/^ASCの案内：このworktreeの編集は/);
  assert.deepEqual(seen,[top],'src/new/ is not there yet: Git is asked from the worktree');
  const none={...edit,session_id:'sess-0002'};
  assert.equal(reviewNextGuidance(none,{git:()=>({status:128,stdout:''}),once:onceGiven(none,other)}),'');
+});
+
+// #2179 (x2179h): the guidance of "before the change" comes with the first Bash read of code in this session's worktree,
+// not with the first write's result (x2179fix: 4 of 4 parents had split the turn by then), and is not given again there.
+test('a read in this session\'s worktree gives the review-run --pre-commit chain note and the money section; the first write repeats neither',()=>{
+ const root=tempDir('asc-read-first-');
+ try{
+  const repo=path.join(root,'repo');fs.mkdirSync(path.join(repo,'src'),{recursive:true});
+  const g=(...a)=>{const r=spawnSync('git',['-C',repo,...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+  g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');
+  fs.writeFileSync(path.join(repo,'src/tax.mjs'),'export const taxOf=a=>Math.round(a*0.1);\n');g('add','.');g('commit','-qm','base');
+  const wt=path.join(repo,'.worktrees','20261215_000000-12-x');g('worktree','add','-q','-b','fix/12-x',wt);
+  const gitDir=spawnSync('git',['-C',wt,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();
+  fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});
+  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'s-read',createdAt:Date.now(),base:'main'}));
+  const stateDir=path.join(root,'state');
+  const call=command=>{const out=preToolUse({session_id:'s-read',cwd:repo,tool_name:'Bash',tool_input:{command}},{stateDir,platform:'darwin'});return out?JSON.parse(out).hookSpecificOutput.additionalContext:'';};
+  const read=call(`cd ${wt} && cat src/tax.mjs`);
+  assert.match(read,/: cd \S+ && node \S+ review-run \S+ --pre-commit && git add -A && git commit -m '<msg>' && node \S+ review-run \S+（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず/,read);
+  assert.match(read,/金額を計算するとき/,'the money section comes with the read');
+  assert.match(read,/sed -i ''/,'on macOS the sed note comes before the first write');
+  const write=call(`cd ${wt} && cat > src/tax.mjs <<'E'\nexport const taxOf=a=>Math.floor(a*0.1);\nE\nsed -i s/a/b/ src/tax.mjs`);
+  assert(!write.includes('review-run'),write);assert(!write.includes('金額を計算するとき'),write);assert(!write.includes("sed -i ''"),write);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+// #2179 (x2179i): the chain's commit is the Host's `git commit`, read as a commit message (the writing brief comes with it).
+test('the chain of review-run --pre-commit and git commit writes a commit message (the writing brief comes with it)',()=>{
+ assert.deepEqual(readCommand("cd /w && node /pkg/bin/asc-v05.mjs review-run /w --pre-commit && git add -A && git commit -m 'fix: x' && node /pkg/bin/asc-v05.mjs review-run /w").texts,['commit']);
+ assert.deepEqual(readCommand("node /pkg/bin/asc-v05.mjs review-run /w --pre-commit").texts,[]);
+ assert.deepEqual(readCommand('node /pkg/bin/asc-v05.mjs review-run /w').texts,[]);
 });

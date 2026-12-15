@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,grantGuidance,modelGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
-import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
+import {DECISIONS,editContext,preToolUse,toolDecision,onceGiven} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -212,13 +212,19 @@ test('a host-session launch that names a model gets the model paragraph once; a 
  // model; a plain host-session launch (ASC decides the model) gets none and leaves the rule for the next Agent launch.
  const stateDir=tempDir('asc-model-rule-');
  try{
-  const hook=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput.additionalContext??'':'';};
-  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x'}};
+  const full=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{}}});return out?JSON.parse(out).hookSpecificOutput:{};};
+  const hook=(input,sid)=>full(input,sid).additionalContext??'';
+  const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x',model:'opus'}};
   assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
-  assert(hook(agent,'m1').includes(RULE),'the rule was not used up by the plain launch');
-  const withModel=hook(bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p'),'m2');
-  assert(withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'a launch that names a model gets both');
-  assert(!hook(agent,'m2').includes(RULE),'once per session');
+  // #2179 (owner decision 2026-12-15): the rule comes before the launch, in the reason of a refusal of the first one.
+  const first=full(agent,'m1');
+  assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(RULE),'the rule was not used up by the plain launch');
+  const named=bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p');
+  const refused=full(named,'m2');
+  assert.equal(refused.permissionDecision,'deny');assert(refused.permissionDecisionReason.includes(RULE));
+  const withModel=hook(named,'m2');
+  assert(!withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'the retried launch gets the model paragraph, the rule once');
+  assert(!hook(agent,'m2').includes(RULE)&&full(agent,'m2').permissionDecision===undefined,'once per session');
  }finally{fs.rmSync(stateDir,{recursive:true,force:true});}
 });
 
@@ -249,6 +255,8 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
  assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{}}),'');
  // Through the hook entry, with no decision.
  const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
+ assert.equal(JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput.permissionDecision,'deny');
  const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{}}})).hookSpecificOutput;
  assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
  // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
@@ -309,6 +317,9 @@ test('the submission and review sections are whole blocks under the cap',()=>{
 test('hook: creation and launch sections join the edit guidance; the model paragraph once per session',t=>{
  const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ // #2179 (owner decision 2026-12-15): these sessions were shown the merge and model rules already (a first merge or
+ // launch is refused once with them: test/test_rule_gate.mjs); what is tested here is the guidance of the calls after.
+ for(const sid of ['s','fresh','other','ask'])for(const id of ['merge-grant','model-selection'])onceGiven({session_id:sid},o.stateDir)(id);
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const context=text=>text?JSON.parse(text).hookSpecificOutput.additionalContext??'':'';
  for(let i=0;i<2;i++){const h=out('gh pr create --draft --fill');assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes(RECORD));}
