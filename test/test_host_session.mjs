@@ -2386,6 +2386,20 @@ for(const host of ['claude','codex'])test(`${host}: a first review over the limi
  assert(hostSessionSummary(first.result).includes(`parts=${count} status=${path.join(first.outputDir,'split.json')}`));
  const sent=host==='claude'?fs.readFileSync(path.join(f.root,'input'),'utf8'):'';
  if(host==='claude')assert(sent.includes(`ASC split this review into ${count} parts`),'Each Reviewer knows it has one part');
+ // Independent review M1: a part carries no re-check line of its own (a Low-only part would say none is needed while
+ // another part has a High); the joined result carries the one line, from the summed verdict.
+ for(const entry of entries)assert(!entry.result.includes('ASCの是正'),entry.file);
+ assert.equal(remediationNote({...entries[0].status,resultText:'L\nASC-REVIEW high=0 medium=0 low=1\n'}),null,'A part decides nothing');
+ // Independent review M2: --previous-review refuses an index with a part left out or given twice, and parts of two splits.
+ const tampered=(name,edit)=>{const dir=path.join(f.root,name);fs.cpSync(first.outputDir,dir,{recursive:true});const file=path.join(dir,'split.json'),index=JSON.parse(fs.readFileSync(file,'utf8'));edit(index);fs.writeFileSync(file,JSON.stringify(index));return dir;};
+ await assert.rejects(f.review('x',{previousReviews:[tampered('left-out',index=>index.parts.pop())]}),/of the \d+ parts of a split review are given|cover \d+ of/);
+ await assert.rejects(f.review('x',{previousReviews:[tampered('twice',index=>index.parts.push(index.parts[0]))]}),/given more than once/);
+ await assert.rejects(f.review('x',{previousReviews:[tampered('outside',index=>{index.parts[0].dir='../elsewhere';})]}),/not the index of a split review/);
+ const other=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch,diffMaxBytes:16000});
+ const otherEntries=splitEntries(other.outputDir);assert(otherEntries[0].status.diff.split.id!==entries[0].status.diff.split.id,'Another plan is another split');
+ const mixed=[entries[0],...otherEntries.slice(1)];
+ assert(!verifyEvidenceChain(mixed).ok,'merge-check refuses parts of two splits');
+ await assert.rejects(f.review('x',{previousReviews:mixed.map(entry=>path.dirname(entry.file))}),/parts of a split review are given|cover \d+ of/);
  // merge-check's chain: the output directory stands for every part; a part left out or given twice is refused.
  assert.equal(verifyEvidenceChain(entries).ok,false,'High left: not passed');
  const fixedLow=await (async()=>{f.commit('a.txt','fixed\n');return f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],diffMaxBytes:12000});})();

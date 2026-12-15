@@ -37,7 +37,6 @@ export function reviewTransitions({kind,round,open}){
  };
 }
 const openOf=verdicts=>verdicts.reduce((sum,v)=>sum+v.high+v.medium,0);
-/** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
 /**
  * #2315: a review host-session split into parts because its diff is over the limit of one request. Its output directory
  * holds the parts (part-NN, each a host-session output) and the index SPLIT_INDEX_FILE, which names them; --previous-review
@@ -84,6 +83,7 @@ function partsProblem(group,kind){
  if(!group.every(item=>item.status.diff?.split)||new Set(group.map(item=>item.status.diff.split.id)).size!==1)return `${group.map(item=>item.file).join(', ')}: a re-check is one host-session run (or the parts of one run it split); pass each review once, in order`;
  return splitProblem(group);
 }
+/** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /**
  * The heading line under which a Reviewer writes its findings. A re-check gets the whole previous

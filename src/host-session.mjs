@@ -833,7 +833,7 @@ export function hostSessionSummary(state){
  if(state.status==='completed'){if(verdict)parts.push(`high=${verdict.high} medium=${verdict.medium} low=${verdict.low}`);parts.push(`result=${value(path.join(dir,'result.txt'))}`);}
  if(state.status==='prepared'&&state.request)parts.push(`request=${value(state.request)}`);
  if(state.failure)parts.push(`cause=${state.failure.cause}`);
- if(state.authorizationRemediation)parts.push('authorization-rules=status.json#authorizationRemediation');
+ if(state.authorizationRemediation)parts.push(`authorization-rules=${state.schema===SPLIT_REVIEW_SCHEMA?SPLIT_INDEX_FILE:'status.json'}#authorizationRemediation`);
  // #2315: a review host-session split: its parts, and the index that --previous-review and merge-check take.
  if(state.schema===SPLIT_REVIEW_SCHEMA)parts.push(`parts=${state.parts.length}`,`status=${value(path.join(dir,SPLIT_INDEX_FILE))}`);
  else parts.push(`status=${value(path.join(dir,'status.json'))}`);
@@ -943,6 +943,10 @@ export function remediationNote(state,cli=ascCli()){
  // without review. review.md (5): record them in the PR; a re-check after it is refused (review-evidence), so no command.
  const lastLow=Boolean(review)&&(review.round>=1||mergeCheck)&&verdict?.high+verdict?.medium===0&&verdict.low>0;
  if(!review||!verdict||(verdict.high+verdict.medium===0&&!lowOnly&&!lastLow))return null;
+ // #2315 (independent review M1): a part's own verdict is not the review's: a Low-only part of a review whose other part
+ // has a High would say no re-check is needed. Only the joined result of the split review (runSplitReview, index 0)
+ // carries the line, from the summed verdict.
+ if(state.split?.index)return null;
  const head=REMEDIATION_NOTE_MARK;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
@@ -1467,6 +1471,8 @@ function partTokens(dir){
  return null;
 }
 async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,maxBytes,testDone}){
+ // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
+ if(previous){const {tracked}=worktreeState(targetDirectory);if(tracked>0)throw Error(`${tracked} tracked file(s) have uncommitted changes; a re-check reviews committed remediation only. Commit or discard them, then run the re-check again with the same --previous-review`);}
  if(previous&&!testDone){
   if(options.outputDir!==undefined){
    let found;try{found=fs.lstatSync(path.resolve(options.outputDir),{throwIfNoEntry:false});}catch(error){if(error.code==='ENOTDIR')throw outputParentNotDirectory(options.outputDir,error);throw error;}
