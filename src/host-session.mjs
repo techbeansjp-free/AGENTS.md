@@ -260,8 +260,18 @@ export function planReviewParts({targetDirectory,targetHead,base,paths=[],maxByt
  const header=new Map(covered.map(file=>[`diff --git ${gitQuoted(`a/${file}`)} ${gitQuoted(`b/${file}`)}`,file]));
  const sizes=new Map(covered.map(file=>[file,0]));
  const blocks=whole.text.split(/(?=^diff --git )/m);
- for(const block of blocks){const file=header.get(block.split('\n',1)[0]);if(file!==undefined)sizes.set(file,sizes.get(file)+Buffer.byteLength(block.replace(/### (?:uncommitted|untracked)[^\n]*\n[\s\S]*$/,'')));}
- for(const file of covered)if(!sizes.get(file))sizes.set(file,Buffer.byteLength(reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total}).text));
+ // The section line that follows the last block of a section is not part of that block (only at a line start: a diff
+ // line that quotes it starts with +, - or a space).
+ for(const block of blocks){const file=header.get(block.split('\n',1)[0]);if(file!==undefined)sizes.set(file,sizes.get(file)+Buffer.byteLength(block.replace(/^### (?:uncommitted|untracked)[^\n]*\n[\s\S]*$/m,'')));}
+ const exact=file=>Buffer.byteLength(reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total}).text);
+ for(const file of covered)if(!sizes.get(file))sizes.set(file,exact(file));
+ let parts=pack(sizes);
+ // The sizes read from the headers are checked: a part over the limit is planned again from each path's own diff.
+ const over=parts.some(part=>!part.segment&&(()=>{try{reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:part.paths,maxBytes});return false;}catch(error){if(error.hostSessionDiagnostic)return true;throw error;}})());
+ if(over){for(const file of covered)sizes.set(file,exact(file));parts=pack(sizes);}
+ if(parts.length>maxParts)throw Error(`Review diff needs ${parts.length} parts of ${maxBytes} bytes, more than ${maxParts}: too large for one review. Split the change into smaller pull requests`);
+ return {base:whole.record.base,baseCommit:whole.record.baseCommit,mergeBase:whole.record.mergeBase,bytes:whole.record.bytes,scope:{paths:covered.length,sha256:pathSetHash(covered)},parts:parts.map(({paths,segment})=>segment?{paths,segment}:{paths})};
+ function pack(sizes){
  const parts=[];let current=null;
  for(const file of covered){
   const size=sizes.get(file);
@@ -275,8 +285,8 @@ export function planReviewParts({targetDirectory,targetHead,base,paths=[],maxByt
   if(!current||current.size+size>budget){current={paths:[],size:0};parts.push(current);}
   current.paths.push(`:(literal)${file}`);current.size+=size;
  }
- if(parts.length>maxParts)throw Error(`Review diff needs ${parts.length} parts of ${maxBytes} bytes, more than ${maxParts}: too large for one review. Split the change into smaller pull requests`);
- return {base:whole.record.base,baseCommit:whole.record.baseCommit,mergeBase:whole.record.mergeBase,bytes:whole.record.bytes,scope:{paths:covered.length,sha256:pathSetHash(covered)},parts:parts.map(({paths,segment})=>segment?{paths,segment}:{paths})};
+ return parts;
+ }
 }
 
 /**

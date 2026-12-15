@@ -2370,7 +2370,8 @@ function bigChange(f,files){for(const [file,text] of Object.entries(files)){fs.w
 const splitEntries=dir=>loadReviewStatus([dir]);
 for(const host of ['claude','codex'])test(`${host}: a first review over the limit runs as parts that cover every path; merge-check takes the output directory as all of them`,async t=>{
  const f=recheckFixture(t,host);
- bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,splitLines(file,60)])));
+ // a.txt quotes the section lines of a review diff (as ASC's own source does): its size is still read whole.
+ bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,(file==='a.txt'?'### uncommitted: git diff x\n### untracked: 1 files\n':'')+splitLines(file,60)])));
  const whole=reviewDiff({targetDirectory:f.target,targetHead:git(f.target,'rev-parse','HEAD'),base:f.branch,maxBytes:10*1024*1024});
  const first=await f.review('H1 a.txt is wrong; same kind: none.\nASC-REVIEW high=1 medium=0 low=1\n',{diffBase:f.branch,diffMaxBytes:12000,name:'2315 独立レビュー'});
  assert.equal(first.result.schema,'asc-host-session-split/v1');assert.equal(first.result.status,'completed',JSON.stringify(first.result.failure));
