@@ -1727,9 +1727,13 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  assert.equal(probeWorktree({...state,review:{kind:'remediation',round:1}},medium),f.target);
  assert.equal(probeWorktree({...state,review:{kind:'remediation',round:2}},medium),null);
  assert.equal(probeWorktree({...state,review:undefined},medium),null);
+ // #2268 criterion 1: a check of base merge resolutions (#2306) is round 0 but not a first review: no steps.
+ assert.equal(probeWorktree({...state,review:{kind:'merge-resolution',round:0}},medium),null);
  fs.writeFileSync(path.join(f.target,file),declared);
  const noteAt=(targetHead,resultText='ASC-REVIEW high=0 medium=1 low=0')=>remediationNote({...state,targetHead,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText});
  for(const low of [0,1])assert.equal(probeWorktree(state,{high:0,medium:0,low}),null);
+ { const note=remediationNote({...state,review:{kind:'merge-resolution',round:0},targetHead:plainScript,host:'claude',name:'7',model:'opus',outputDir:path.join(f.root,'out'),resultText:'ASC-REVIEW high=0 medium=1 low=0'});
+  assert(note.includes('--previous-review')&&!note.includes('probe '),note); }
  assert.equal(noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=0'),null);
  // #2179: a Low-only first review gets the re-check line for a fix, never the probe steps.
  const lowNote=noteAt(plainScript,'ASC-REVIEW high=0 medium=0 low=1');
