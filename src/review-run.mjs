@@ -105,7 +105,11 @@ export function reviewRuns(stateDir){
  catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
  return names.map(n=>{
   const dir=path.join(stateDir,n),outputDir=path.join(dir,'review'),run={dir,outputDir,status:null,state:'empty',problem:null};
-  if(!fs.existsSync(path.join(outputDir,'status.json')))return splitRun(run);
+  // (CodeRabbit 5th on cddaf73c3) Only a missing file is "no review here": one that cannot be read (EACCES) may hold the
+  // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
+  const there=presence(path.join(outputDir,'status.json'));
+  if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
+  if(!there)return splitRun(run);
   const [entry]=loadReviewStatus([outputDir]);
   run.status=entry.status??null;
   const problem=entryProblem(entry);
@@ -114,13 +118,17 @@ export function reviewRuns(stateDir){
  });
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
+const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
 const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
 /** #2179 (CodeRabbit on #2313): the parts of a split first review in a run directory, judged as merge-check judges them
  * (entryProblem for each, then one first review at one HEAD whose parts cover the change: coverage). No part: the run.
  * host-session writes the re-check of the parts beside them (`part-<n>-recheck<k>`, every part as --previous-review): a
  * usable one that names this directory's outputs carries the verdict (the newest round), and joins the chain's files. */
 function splitRun(run){
- let names;try{names=fs.readdirSync(run.dir).filter(n=>PART_NAME.test(n)&&fs.existsSync(path.join(run.dir,n,'status.json'))).sort();}catch{names=[];}
+ let names;try{names=fs.readdirSync(run.dir).filter(n=>PART_NAME.test(n));}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return run;return {...run,state:'broken',problem:`${run.dir}: cannot be read (${error.code??error.message})`};}
+ const unreadable=names.map(n=>[n,presence(path.join(run.dir,n,'status.json'))]).filter(([,there])=>there instanceof Error);
+ if(unreadable.length)return {...run,outputDir:path.join(run.dir,'part-*'),state:'broken',problem:unreadable.map(([n,error])=>`${path.join(run.dir,n)}: cannot be read (${error.code??error.message})`).join('; ')};
+ names=names.filter(n=>presence(path.join(run.dir,n,'status.json'))).sort();
  if(!names.length)return run;
  const entries=loadReviewStatus(names.map(n=>path.join(run.dir,n)));
  // (independent review of #2313, A-M2) A part or a re-check that is there and cannot be trusted (a hash or a verdict that
@@ -162,7 +170,10 @@ const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビュー�
  * older chain (independent review L1). A split first review (complete or not) ends the search too: {last:null, split}. */
 export function chainState(runs){
  for(let i=runs.length-1;i>=0;i--){
-  if(usable(runs[i]))return {last:runs[i]};
+  // (CodeRabbit 5th on cddaf73c3) A re-check is shown again and submitted with the reviews it links back to: the chain is
+  // judged as merge-check judges it (verifyEvidenceChain). A link that is lost or altered (an earlier result.txt gone)
+  // makes the record broken (its stop names the restore), not a submittable review merge-check would refuse.
+  if(usable(runs[i])){const problem=linkProblem(runs[i]);return problem?{last:null,broken:{...runs[i],problem}}:{last:runs[i]};}
   if(runs[i].state==='broken')return {last:null,broken:runs[i]};
   if(splitState(runs[i]))return {last:null,split:runs[i]};
   if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return {last:null};
@@ -170,6 +181,16 @@ export function chainState(runs){
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
+// Each review the run links back to is there, unchanged (entryProblem: its hashes and verdict line), and each link names
+// the review before it by its status hash, back to the first review. What is open is not judged here.
+function linkProblem(run){
+ if(run.status?.review?.kind==='initial')return null;
+ const entries=loadReviewStatus(chainStatusFiles(run)),why=reason=>`the chain of reviews it continues cannot be used: ${reason}`;
+ for(const entry of entries){const problem=entryProblem(entry);if(problem)return why(problem);}
+ if(entries[0]?.status?.review?.kind!=='initial')return why(`${entries[0]?.file??run.outputDir}: the links do not reach the first review (an earlier status.json is missing or unreadable)`);
+ for(let i=1;i<entries.length;i++)if(!(entries[i].status.review.previous??[]).some(link=>link?.statusSha256===entries[i-1].statusSha256))return why(`${entries[i].file} does not name ${entries[i-1].file} as it is now`);
+ return null;
+}
 /** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
  * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
  * newest. A --restart mark ends the older chain. A split first review counts as its parts (CodeRabbit on #2313): whole,
@@ -580,7 +601,7 @@ export function worktreeTree(worktree){
  * re-check the one host-session's gate runs at the new HEAD, else the base's or the chain's), read from that tree.
  * Returns {plan} (null: no test to run before the commit, a light docs-only change or --no-test) or {stop: line}.
  */
-export function testPlan({worktree,base,o,recheck,bound,tree}){
+export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const declaredAt=ref=>{const c=localConfig(worktree,ref);return hasTestCommand(c)?c.testCommand:null;};
  if(recheck){
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
@@ -590,7 +611,9 @@ export function testPlan({worktree,base,o,recheck,bound,tree}){
  }
  // A docs-only change risk-check takes light: it runs no test and no review, so none is required or run before its
  // commit either. A docs-only change that goes normal is verified at HEAD, so its test runs here, before the commit.
- if(docsOnlyLight(worktree,base,tree))return {plan:null};
+ // (CodeRabbit 5th on cddaf73c3) Not when the call after the commit cannot take light (forced: a --restart after a
+ // record is a full first review): its test runs here, so a failure stops before the commit, not after it.
+ if(!forced&&docsOnlyLight(worktree,base,tree))return {plan:null};
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
  if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
@@ -609,7 +632,7 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * the `git add -A` after this call stages the shell's checkout, which another checkout would make a commit there.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd}){
+export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd,forced=false}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const here=git(cwd,['rev-parse','--show-toplevel']),top=git(worktree,['rev-parse','--show-toplevel']);
  if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。命令の先頭で\`cd ${shellArg(top??worktree)}\`してから同じ命令を実行する。`);
@@ -622,7 +645,7 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd
  }
  const tree=worktreeTree(worktree);
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
- const p=testPlan({worktree,base,o,recheck,bound,tree});
+ const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
@@ -639,12 +662,12 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd
  * holds the tested tree, the working tree is clean, and the base, the chain and the test this call would run are the
  * recorded ones; else null (the review's own verification runs at HEAD).
  */
-export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last}){
+export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced=false}){
  const record=readJson(path.join(stateDir,PRE_COMMIT_FILE));
  if(record?.schema!==PRE_COMMIT_SCHEMA||!record.plan||!record.x)return null;
  const head=git(worktree,['rev-parse','HEAD']),tree=git(worktree,['rev-parse','HEAD^{tree}']);
  if(!head||tree!==record.tree||record.base!==base||record.chain!==(last?.outputDir??null)||git(worktree,['status','--porcelain'])!=='')return null;
- const p=testPlan({worktree,base,o,recheck,bound,tree});
+ const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop||JSON.stringify(p.plan)!==JSON.stringify(record.plan))return null;
  return {x:record.x,tree,gate:Boolean(record.plan.gate),head,command:record.plan.declared??null};
 }
@@ -753,7 +776,10 @@ export const disputeLine=dispute=>`ASC review-run: 指摘が成立しないと�
 export function reviewRunCommands({cli,worktree,args}){
  // --pre-commit is the first call of a chain (commitChain), never an argument of a printed review-run of its own.
  const words=[worktree,...args.slice(1)].map((a,i,all)=>i>0&&all[i-1]==='--request-file'?path.resolve(a):a).filter((a,i,all)=>a!=='--pre-commit'||all[i-1]==='--request-file'||all[i-1]==='--uncertain');
- const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
+ // (CodeRabbit 5th on cddaf73c3) The Host chosen with --host is kept in every command of the chain (next, fix, dispute):
+ // outside Claude Code a call without it stops (exit 2), the --pre-commit call before the commit too.
+ const hostArg=words.includes('--host')?' --host claude':'';
+ const chain=`node ${shellArg(cli)} review-run ${shellArg(worktree)}${hostArg}`,given=`node ${shellArg(cli)} review-run ${words.map(a=>shellArg(a)).join(' ')}`;
   // #2179: the commands of a stop for the request: this call without its --issue (the request stays, the test and
   // --restart kept), and this call with the one argument that gives a request (placeholders: the parent fills them in).
   // (CodeRabbit 2nd on #2313) A call that has --request-file gets the placeholder in its place for `file`, not a second flag.
@@ -763,7 +789,7 @@ export function reviewRunCommands({cli,worktree,args}){
   const plus=(line,flag,value)=>words.includes(flag)?line:`${line} ${flag}${value===undefined?'':` ${value}`}`;
   // #2179 (x2179i): fix, dispute and commit follow an edit: the chain of the test, the Host's own commit and this review.
   const own=words.slice(1).map(a=>shellArg(a)).join(' '),args1=own?` ${own}`:'';
-  const all={next:chain,fix:commitChain(cli,worktree),dispute:commitChain(cli,worktree,{after:" --uncertain '<id>: 成立しない。根拠: <test名と結果>'"}),retry:given,authorization:plus(given,'--authorization-read'),
+  const all={next:chain,fix:commitChain(cli,worktree,{args:hostArg}),dispute:commitChain(cli,worktree,{args:hostArg,after:`${hostArg} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
    restart:plus(given,'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
@@ -920,7 +946,11 @@ export async function runReviewRun(args,deps={}){
  // #2179 (astra H6): a chain is the review of one request. Its first run keeps what it was bound to (the Issue, the digest
  // of the request file, the digest of the start taken from the session); a later call that names another Issue or
  // another file is another work in the same worktree and is not re-checked against the old request.
- const binding=chainDir?readJson(path.join(chainDir,BINDING_FILE)):null,bound=binding?.schema===BINDING_SCHEMA?binding:null;
+ const binding=chainDir?readJson(path.join(chainDir,BINDING_FILE)):null;let bound=binding?.schema===BINDING_SCHEMA?binding:null;
+ // (CodeRabbit 5th on cddaf73c3) A chain begun without a command (--no-test) whose re-check took one (--test-command) runs
+ // that command before each later re-check: it is kept in that run's record (VERIFIED_FILE test), not in the binding of
+ // the first request, which stays as it was.
+ if(recheck&&bound&&!(typeof bound.test==='string'&&bound.test)){const adopted=runs.slice(Math.max(0,chainStart)).filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test).filter(t=>typeof t==='string'&&t).at(-1);if(adopted)bound={...bound,test:adopted};}
  // #2179 (astra A-H2, A-M2, B-H3): a chain this command started (its request.md is there) has its binding: what it was
  // asked against and how it was verified. Unreadable, the re-check would lose both in silence: it stops instead.
  if(recheck&&!bound&&chainDir&&fs.existsSync(path.join(chainDir,'request.md'))){
@@ -948,15 +978,18 @@ export async function runReviewRun(args,deps={}){
  // #2179 (x2179i): --pre-commit: the test on the working tree before the Host's own commit (commitChain); every stop
  // above this line ends the chain before the commit too (exit 2). The call after the commit takes the recorded test
  // when HEAD holds the tested tree.
+ // A --restart after any record is a full first review (the record may have held an open finding nobody can read now):
+ // the call after the commit cannot take light, so neither does the test plan before it.
+ const forcedFull=Boolean(o.restart)&&runs.some(run=>run.state!=='empty');
  if(o.preCommit){
-  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd});
+  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd,forced:forcedFull});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();
   if(c.record){try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,PRE_COMMIT_FILE),JSON.stringify(c.record)+'\n',{mode:0o600});}catch{/* not recorded: the review runs the test at HEAD */}}
   return done(0);
  }
- const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last});
+ const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced:forcedFull});
  const r=riskCheck(worktree,base,pre?.command?{tested:{tree:pre.tree,command:pre.command,logFile:pre.x.logFile}}:undefined);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
  if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
@@ -987,10 +1020,10 @@ export async function runReviewRun(args,deps={}){
  const shown=linesOf(path.join(stateDir,AUTHZ_SHOWN)).some(h=>h===r.head||isAncestor(worktree,h,r.head));
  const kept=recheck&&runs.slice(Math.max(0,chainStart)).some(run=>usable(run)&&linesOf(path.join(run.dir,'authorization-read')).some(h=>h===r.head||isAncestor(worktree,h,r.head)));
  const authorizationRead=(o.authorizationRead&&shown)||kept;
- // A --restart after any record is a full first review (the record may have held an open finding nobody can read now).
- if(!recheck&&r.path==='light'&&!(o.restart&&runs.some(run=>run.state!=='empty'))){
+ if(!recheck&&r.path==='light'&&!forcedFull){
   const saved=saveResult(r);
-  if(saved)recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved});
+  // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
+  if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved}))stderr.push(LIGHT_UNRECORDED(stateDir));
   stdout.push(verdictLine(r,saved));stderr.push(actionRules('submit'));
   return done(0);
  }
@@ -1097,7 +1130,9 @@ export async function runReviewRun(args,deps={}){
     // (CodeRabbit 2nd on #2313) A call that gave a file (it holds the start: it passed the check) appends the body to it.
     o.requestFile!==undefined
      ?`ASC review-run: ghを使えないHostでは、渡したfile（${path.resolve(o.requestFile)}）の末尾に「${BODY_HEADING(number)}」の行を足し、その下にIssue #${number} の本文を一字も変えずに追記して（開始の発話はそのまま残す。要約しない）、同じ命令を実行する: ${cmd('retry')}`
-     :`ASC review-run: ghを使えないHostでは、作業開始の発話の原文とIssue #${number} の本文を、どちらも一字も変えずに同じworktreeの外のfileへ書いて渡す（開始の発話は照合に使う。要約しない）: ${cmd('file')}`);
+     // (CodeRabbit 5th on cddaf73c3) The same heading as the branch above: a short body (「空欄を拒否する。」) is taken as
+     // the Issue's only under it, so the first way back names it too.
+     :`ASC review-run: ghを使えないHostでは、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(number)}」の行を置いて、その下にIssue #${number} の本文を一字も変えずに書いて渡す（開始の発話は照合に使う。要約しない）: ${cmd('file')}`);
    return done(2);
   };
   // The body is read unless the given file itself carries the request beside the start.
@@ -1177,7 +1212,8 @@ export async function runReviewRun(args,deps={}){
   verification:verification?.unrun?(verification.unrunWhy??'unrun'):'run',test:verification?.source==='given'?o.testCommand:null})+'\n',{flag:'wx',mode:0o600});
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
- fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified})+'\n',{flag:'wx',mode:0o600});
+ const adoptedTest=recheck&&!storedTest&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand}:{};
+ fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
  const heldAt=recheck?Math.max(since,...additions.map(e=>e.at)):seenAt;
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
@@ -1202,7 +1238,8 @@ export async function runReviewRun(args,deps={}){
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
  const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
   // (CodeRabbit 2nd on #2313) host-session starts only at the HEAD verified here (its own reading of HEAD is compared).
-  '--expect-head',r.head];
+  // (CodeRabbit 5th on cddaf73c3) and only on a clean tree: an untracked file made after the check below is not reviewed.
+  '--expect-head',r.head,'--expect-clean'];
  // #2179 (CodeRabbit on #2313): the HEAD launched is the HEAD verified. A commit made since risk-check and the test (by
  // another call, a hook, the parent) would be reviewed without them: no launch, the run removed (it is not a review), and
  // the same call again judges the new HEAD. Checked here and again by host-session where it reads HEAD (--expect-head).
@@ -1231,7 +1268,7 @@ export async function runReviewRun(args,deps={}){
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
   // (CodeRabbit 3rd on 970122229) What host-session's gate found is this run's verification: a declared test it could not
   // start (Windows) or that ran past its bound is not a passed one, in the completion and when the same HEAD is shown again.
-  options.onRecheckTest=gate=>{if(gate.unconfirmed&&verified==='run'){verified=HOST_UNCONFIRMED;fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,why:gate.unconfirmed})+'\n',{mode:0o600});}};
+  options.onRecheckTest=gate=>{if(gate.unconfirmed&&verified==='run'){verified=HOST_UNCONFIRMED;fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,why:gate.unconfirmed,...adoptedTest})+'\n',{mode:0o600});}};
   state=await runHostSession(options);
  }
  catch(error){
@@ -1245,7 +1282,7 @@ export async function runReviewRun(args,deps={}){
   const lowLast=recheck&&last.status.review.kind==='remediation'&&open===0,limit=recheck&&!lowLast&&(last.status.review.round??0)>=MAX_RECHECKS;
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
   if(split){
-   stdout.push(`次: 差分が1回のレビューの上限を超えた。review-runは分割できないので、同じ命令を繰り返さず、上の診断が挙げたpathを組に分け、組ごとにhost-sessionで起動する（依頼はこの呼出しが作ったfile。出力先はこの形のままにする：終了時のhookがここを読む。全部の組の結果をmerge-checkの--review-statusへ渡す。是正の後の再確認は各result.txtの「ASCの是正」の行に従う）: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${name} <組>`)} --prompt-file ${shellArg(promptFile)} --diff-base ${shellArg(base)} --expect-head ${r.head} --diff-path '<path>'... --output-dir ${shellArg(path.join(runDir,'part-'))}'<組の番号>'`);
+   stdout.push(`次: 差分が1回のレビューの上限を超えた。review-runは分割できないので、同じ命令を繰り返さず、上の診断が挙げたpathを組に分け、組ごとにhost-sessionで起動する（依頼はこの呼出しが作ったfile。出力先はこの形のままにする：終了時のhookがここを読む。全部の組の結果をmerge-checkの--review-statusへ渡す。是正の後の再確認は各result.txtの「ASCの是正」の行に従う）: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${name} <組>`)} --prompt-file ${shellArg(promptFile)} --diff-base ${shellArg(base)} --expect-head ${r.head} --expect-clean --diff-path '<path>'... --output-dir ${shellArg(path.join(runDir,'part-'))}'<組の番号>'`);
    return done(1);
   }
   stdout.push(limit?`次: ${LIMIT_REPORT}`
@@ -1271,6 +1308,8 @@ const HOST_UNCONFIRMED_NOTE='ASC review-run: 宣言されたtestを、再確認�
 const NO_EVIDENCE_NOTE='ASC review-run: 検証の命令はexit 0だが、testが走った証拠（件数の行）が出力に無い。このレビューは検証の結果を確かめていない。報告とPRには「検証未確認」と理由を書き、検証済み・合格と書かない。';
 const UNRUN_NOTE='ASC review-run: 検証は未実行（--no-test）。このレビューは検証の結果を確かめていない。報告とPRには「検証未実行」と理由を書き、検証済み・合格と書かない。';
 export const LIGHT_FILE='light.json',FAILED_FILE='launch-failed.json';
+/** (CodeRabbit 5th on cddaf73c3) The light verdict holds; only the Stop hook's record of it was not written. */
+export const LIGHT_UNRECORDED=stateDir=>`ASC: 判定はlight（独立レビュー不要）のまま。ただし終了時のhookが読む記録（${stateDir?path.join(stateDir,LIGHT_FILE):'Gitの管理directoryを読めない'}）を書けなかったので、hookが応答を一度止めることがある。その場所に書けるようにしてから、同じ命令をもう一度実行する。\n`;
 /** The light verdict of a HEAD, for the Stop hook: bound to the merge base it was judged from (astra A-H3). */
 export function recordLight(stateDir,{head,base,mergeBase,result=null}){
  try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,LIGHT_FILE),JSON.stringify({head,base,mergeBase:mergeBase??null,result})+'\n',{mode:0o600});return true;}catch{return false;/* the Stop hook then asks once more */}

@@ -34,6 +34,7 @@ import {spawnSync} from 'node:child_process';
 import {projectContext} from './project-context.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {ascInstallScope} from './project-assets.mjs';
+import {fenceOf} from './review-evidence.mjs';
 
 export const REVIEW_CONTEXT_LIMITS=Object.freeze({
  max:16000, // the whole section
@@ -97,7 +98,7 @@ const CONTROL=/[\p{Cc}\p{Zl}\p{Zp}]/u;
 const shown=name=>CONTROL.test(name)?JSON.stringify(name).replace(new RegExp(CONTROL.source,'gu'),c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`):name;
 // Read's format: right-aligned line number, a tab, the line.
 const numbered=(lines,from=1)=>lines.map((line,i)=>`${String(from+i).padStart(6)}\t${line}`).join('\n');
-function block(title,body){const f='`'.repeat(Math.max(3,...(body.match(/`+/g)??[]).map(r=>r.length+1)));return `#### ${title}\n${f}\n${body}\n${f}\n`;}
+function block(title,body){const f=fenceOf(body);return `#### ${title}\n${f}\n${body}\n${f}\n`;}
 function merge(spans,total){
  const merged=[];
  for(const [a,b] of spans.map(([a,b])=>[Math.max(1,a),Math.min(total,b)]).filter(([a,b])=>a<=b).sort((x,y)=>x[0]-y[0])){
@@ -380,7 +381,9 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
    const partial=missing.filter(partOnly),absent=missing.filter(rel=>!partOnly(rel));
    everything=sound&&!missing.length;
    // The few named files (restLeft) are the ones not given at all; a file given in part is marked as such, not counted.
-   const some=sound&&missing.length>0&&absent.length<=limits.restLeft&&(given.some(item=>item.kind==='rest')||!absent.length);
+   // (CodeRabbit 5th on cddaf73c3) Also when no other file of the rest was given (one long README.md is all that is left):
+   // the few left out are named all the same, as the request's rule says, so the list never hides an omission.
+   const some=sound&&missing.length>0&&absent.length<=limits.restLeft;
    if(!add(listText(everything||some,some?absent:[],some?partial:[]),'(tracked file list)','list'))everything=false;
    else if(some&&absent.length)notGiven=absent;
   }

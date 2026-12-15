@@ -196,3 +196,37 @@ test('independent review F-M2: a trace with review-run calls and no review-run r
  const line=command=>JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'t',name:'Bash',input:{command}}]}});
  assert.equal(reviewRunCalls([line('node cli review-run /w --pre-commit && git commit -m x && node cli review-run /w'),line('ls /tmp/asc-review-run-index')].join('\n')),1);
 });
+
+// --- CodeRabbit 5th on cddaf73c3 ---
+test('CodeRabbit 5th (bench): a row with a review it could not read is left out of the median of reviews, not counted as 0',async()=>{
+ const {reviewSummary}=await import('../bench/review-loop.mjs');
+ assert.deepEqual(reviewSummary([{reviews:2,reviewsMeasurable:true},{reviews:0,reviewsMeasurable:false},{reviews:4,reviewsMeasurable:true}]),{reviewsMeasurable:2,medianReviews:3});
+ assert.deepEqual(reviewSummary([{reviews:0,reviewsMeasurable:false}]),{reviewsMeasurable:0,medianReviews:null});
+});
+
+test('CodeRabbit 5th (bench): review-run calls on a worktree removed since are missing even when another worktree kept its records',async t=>{
+ const x=trial(t,8);
+ x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);
+ const gone=path.join(x.root,'gone-worktree');
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs review-run ${gone} --base main`,result:'ASC review-run: …'});
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs review-run '${gone}' --pre-commit && git commit -m x`,result:''});
+ x.writeTrace();
+ const found=reviewsOf({task:'R1',run:8},x.root);
+ assert.deepEqual([found.reviews.length,found.missing],[1,1],'the kept record, and the one call on the removed worktree (not its --pre-commit)');
+ const {reviewRunWorktrees}=await import('../bench/review-loop.mjs');
+ assert.equal(reviewRunWorktrees(x.traceText(),x.root).get(path.resolve(gone)),1);
+});
+
+test('CodeRabbit 5th (bench): the parts of a split first review are collected, from the record and from --output-dir as the shell reads it',async t=>{
+ const x=trial(t,9);
+ x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);
+ const state=path.join(git(x.repo,'rev-parse','--absolute-git-dir'),'asc-review'),part=path.join(state,'002','part-1');
+ fs.mkdirSync(path.join(state,'002'),{recursive:true});
+ const prompt=path.join(x.root,'prompt.md');fs.writeFileSync(prompt,'原文');
+ await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1 組1','--prompt-file',prompt,'--output-dir',part,'--diff-base','main']),executable:x.executable});
+ assert(reviewRunStatusDirs(x.repo).includes(part),reviewRunStatusDirs(x.repo).join());
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --diff-base main --output-dir ${state}/002/part-'1'`,result:''});
+ x.writeTrace();
+ const found=reviewsOf({task:'R1',run:9},x.root);
+ assert.equal(found.reviews.filter(r=>r.dir===part).length,1,found.reviews.map(r=>r.dir).join());assert.equal(found.missing,0);
+});

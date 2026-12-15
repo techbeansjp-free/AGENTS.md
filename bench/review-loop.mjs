@@ -62,6 +62,29 @@ export function reviewRunCalls(trace) {
   return calls;
 }
 
+// （CodeRabbit 5th on cddaf73c3）review-runの呼出しが対象にしたworktreeの絶対path（<root>は作業領域に戻す）ごとの呼出し数。
+// worktreeを消すとその記録（Gitの管理directoryのasc-review）も消えるので、今は無いworktreeへの呼出しは、他のworktreeの記録が
+// 残っていても読めなかったレビューに数える（起動前に止まった呼出しかは記録が無いと分からないので、測定済みにしない側に倒す）。
+export function reviewRunWorktrees(trace, workspace) {
+  const counts = new Map();
+  for (const line of trace.split('\n')) {
+    if (!line.includes('review-run')) continue;
+    let event; try { event = JSON.parse(line); } catch { continue; }
+    for (const c of event.message?.content ?? []) {
+      const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
+      for (const m of command.matchAll(/(?:^|\s)review-run(?=\s|$)([^;&|\n]*)/g)) {
+        if (/--pre-commit|--help|-h\b/.test(m[1])) continue;
+        const word = /^\s*((?:'[^']*'|"[^"]*"|[^\s'"])+)/.exec(m[1])?.[1];
+        const wt = word ? unquoted(word).replaceAll('<root>', workspace) : null;
+        if (wt && path.isAbsolute(wt)) counts.set(path.resolve(wt), (counts.get(path.resolve(wt)) ?? 0) + 1);
+      }
+    }
+  }
+  return counts;
+}
+// shellの連結した引用（/x/part-'1'）を1語に戻す。
+const unquoted = word => word.replace(/'([^']*)'|"([^"]*)"/g, (all, a, b) => a ?? b);
+
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
 function outputDirs(trace, id, workspace) {
   const dirs = [];
@@ -76,8 +99,9 @@ function outputDirs(trace, id, workspace) {
       for (const m of command.matchAll(/(?:^|[;&\n]\s*)([A-Za-z_]\w*)=("([^"]*)"|'([^']*)'|([^\s;&]+))/g)) vars[m[1]] = (m[3] ?? m[4] ?? m[5]).replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
       const expand = text => text.replace(/\$\{?(\w+)\}?/g, (all, n) => vars[n] ?? all);
       // An unquoted value ends at a shell separator (`--output-dir /x/r1; cat /x/r1/result.txt`); the masked `<root>` is kept.
-      for (const m of expand(command).matchAll(/--output-dir[\s=]+("([^"]+)"|'([^']+)'|((?:<root>|[^\s;&|()<>])+))/g)) {
-        let dir = (m[2] ?? m[3] ?? m[4]).replaceAll('<root>', workspace);
+      // （CodeRabbit 5th on cddaf73c3）引用を連結した1語（--output-dir /x/part-'1'：分割レビューの案内の形）はshellと同じく1つのpathにする。
+      for (const m of expand(command).matchAll(/--output-dir[\s=]+((?:'[^']*'|"[^"]*"|<root>|[^\s;&|()<>'"])+)/g)) {
+        let dir = unquoted(m[1]).replaceAll('<root>', workspace);
         if (!path.isAbsolute(dir)) {
           const cd = /cd\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(command);
           const base = cd ? (cd[2] ?? cd[3] ?? cd[4]).replaceAll('<root>', workspace) : path.join(workspace, id, 'repo');
@@ -103,6 +127,7 @@ export function reviewsOf(trial, workspace) {
   // （PR #2313の独立レビュー F-M2）review-runを実行したのに、試行のGitにその記録が1つも無い（worktreeを消した、status.jsonの前に
   // 止まった等）なら、レビューが無かったとは決めない：読めなかった出力先（missing）に数え、レビュー0件の測定済みにしない。
   if (!runDirs.length) missing += reviewRunCalls(trace);
+  else for (const [wt, n] of reviewRunWorktrees(trace, workspace)) if (!fs.existsSync(wt)) missing += n;
   const reviews = dirs.flatMap(dir => {
     let status, raw; try { raw = fs.readFileSync(path.join(dir, 'status.json')); status = JSON.parse(raw.toString('utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
@@ -110,6 +135,10 @@ export function reviewsOf(trial, workspace) {
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return {trace: true, reviews, missing};
 }
+
+const median = xs => { const v = xs.filter(x => typeof x === 'number').sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+// （CodeRabbit 5th on cddaf73c3）レビュー件数の中央値は、件数を測定できた行（reviewsMeasurable）だけから取る。
+export const reviewSummary = rows => ({reviewsMeasurable: rows.filter(r => r.reviewsMeasurable).length, medianReviews: median(rows.filter(r => r.reviewsMeasurable).map(r => r.reviews))});
 
 // 判定用のclone（--keepで残る）で、今のhidden.mjsを実行し直す。
 function rejudge(trial) {
@@ -133,9 +162,12 @@ for (const trial of result.trials.filter(t => t.task === 'R1')) {
   const f = judged.failures, has = prefix => f ? f.some(x => x.startsWith(prefix)) : null;
   const initial = firstInitialReview(reviews);
   const measurable = trial.hasResult && !trial.isError && !trial.timedOut && f !== null && found.trace;
+  // （CodeRabbit 5th on cddaf73c3）読めなかったレビューがある試行のレビュー件数は測定できない（0件として中央値に入れない）。
+  // 受入testの成否（measurable・hiddenPass）は別に保つ。
+  const reviewsMeasurable = measurable && found.missing === 0;
   const {regressionMentioned, ...counts} = reviewCounts(reviews);
   rows.push({
-    run: trial.run, measurable, outputDirsWithoutStatus: found.missing,
+    run: trial.run, measurable, reviewsMeasurable, outputDirsWithoutStatus: found.missing,
     reviews: reviews.length, ...counts,
     kinds: reviews.map(r => r.kind ? `${r.kind}${r.round ? r.round : ''}` : 'unrecorded'),
     lastVerdict: groupReviews(reviews).at(-1)?.verdict ?? null,
@@ -147,11 +179,10 @@ for (const trial of result.trials.filter(t => t.task === 'R1')) {
     costUsd: trial.costUsd, tokens: trial.tokens?.total ?? null, lowerBound: Boolean(trial.costLowerBound || trial.tokensLowerBound),
   });
 }
-const median = xs => { const v = xs.filter(x => typeof x === 'number').sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const summary = {
   trials: rows.length, measurable: rows.filter(r => r.measurable).length,
   hiddenPass: rows.filter(r => r.measurable && r.hiddenPass).length,
-  medianReviews: median(rows.map(r => r.reviews)), medianWallSec: median(rows.map(r => r.wallSec)), medianApiSec: median(rows.map(r => r.apiSec)),
+  ...reviewSummary(rows), medianWallSec: median(rows.map(r => r.wallSec)), medianApiSec: median(rows.map(r => r.apiSec)),
   medianCostUsd: median(rows.map(r => r.costUsd)), medianTokens: median(rows.map(r => r.tokens)), totalCostUsd: rows.reduce((s, r) => s + (r.costUsd ?? 0), 0),
 };
 console.log(JSON.stringify({asc: result.conditions?.asc ?? null, model: result.conditions?.model, rows, summary}, null, 1));

@@ -133,7 +133,12 @@ export function reviewRunStatusDirs(repo) {
   const dirs = [];
   for (const state of states) {
     let runs; try { runs = fs.readdirSync(state).filter(n => /^\d{3,}$/.test(n)).sort((a, b) => Number(a) - Number(b)); } catch { continue; }
-    for (const n of runs) { const dir = path.join(state, n, 'review'); if (fs.existsSync(path.join(dir, 'status.json'))) dirs.push(dir); }
+    for (const n of runs) {
+      const dir = path.join(state, n, 'review'); if (fs.existsSync(path.join(dir, 'status.json'))) dirs.push(dir);
+      // （CodeRabbit 5th on cddaf73c3）差分が上限を超えて分けた初回（review-runが案内する`part-<組>`）と、その再確認も拾う。
+      let parts; try { parts = fs.readdirSync(path.join(state, n)).filter(p => /^part-/.test(p)).sort(); } catch { parts = []; }
+      for (const p of parts) if (fs.existsSync(path.join(state, n, p, 'status.json'))) dirs.push(path.join(state, n, p));
+    }
   }
   return dirs;
 }

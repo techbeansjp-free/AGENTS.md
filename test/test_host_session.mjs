@@ -2441,3 +2441,39 @@ test('a Host executable that is not there is host-not-found also when its path h
   assert.equal(diagnoseFailure({error:`Cannot run the Host: spawnSync ${exe} ENOENT`,outputDir,environment:{}}).cause,'host-not-found',exe);
  }
 });
+
+// --- CodeRabbit 5th on cddaf73c3 ---
+test('CodeRabbit 5th (host-session:1142): --expect-clean launches only on a clean tree that did not change since the diff; the status names the Git directory',async t=>{
+ assert.equal(sessionOptions(['claude','/w','--name','n','--prompt-file','/p','--diff-base','main','--expect-clean']).expectClean,true);
+ assert.throws(()=>sessionOptions(['claude','/w','--name','n','--prompt-file','/p','--expect-clean','--expect-clean']),/--expect-clean is a duplicate/);
+ const f=recheckFixture(t);
+ // A file made after the caller's check (HEAD unchanged): not launched, no output directory.
+ fs.writeFileSync(path.join(f.target,'unverified.txt'),'x\n');
+ const out=path.join(f.root,'dirty');
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[],outputDir:out,diffBase:f.branch,expectClean:true}),/0 uncommitted tracked and 1 untracked file\(s\) when the diff was taken, and --expect-clean was given/);
+ assert.equal(fs.existsSync(out),false);
+ // Without it (a direct launch that reviews uncommitted changes on purpose) it runs as before.
+ const direct=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(direct.result.status,'completed',direct.result.error);
+ fs.rmSync(path.join(f.target,'unverified.txt'));
+ const clean=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch,expectClean:true});
+ assert.equal(clean.result.status,'completed',clean.result.error);
+ const gitDir=fs.realpathSync(git(f.target,'rev-parse','--absolute-git-dir'));
+ assert.equal(clean.status.gitDir,gitDir,'the status names the reviewed worktree\'s Git directory');
+});
+
+test('CodeRabbit 5th (host-session:1222): a re-check whose test the gate could not confirm says so in the request',async t=>{
+ const f=gateFixture(t);
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ f.commit('mode.txt','slow\n');
+ const write=process.stderr.write;process.stderr.write=()=>true;
+ let slow;try{slow=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300});}finally{process.stderr.write=write;}
+ assert.equal(slow.result.status,'completed',slow.result.error);
+ assert.match(slow.sent,/## ASC verification of this HEAD\nASC ran the declared test of HEAD [0-9a-f]{40} before this re-check, and its result is not confirmed \(300 msで終わらない\)\. .*treat the verification of this HEAD as unconfirmed\./);
+ // A gate that passed adds nothing.
+ const g=gateFixture(t);
+ const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ g.commit('fix.txt','fixed\n');
+ const passed=await g.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[gFirst.outputDir]});
+ assert.equal(passed.result.status,'completed',passed.result.error);assert(!passed.sent.includes('## ASC verification of this HEAD'));
+});

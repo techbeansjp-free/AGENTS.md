@@ -356,8 +356,13 @@ test('a tiny repository with one file too long for the rest gives the others and
  assert(!text.includes('this section is the whole repository'),text);
  assert(text.includes('Every one of them is given whole above except those marked "not given" (read those yourself if you need them).\n'),text);
  assert(text.includes('\n.claude/settings.json (not given)\n')&&text.includes('\nREADME.md\n'),text);
+ // (CodeRabbit 5th on cddaf73c3) No other file of the rest fits (one long README.md, say), and the few left out are still
+ // named: the list never hides an omission because nothing else of the rest was given.
+ const few=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5}});
+ assert.deepEqual([...few.record.notGiven].sort(),['.claude/settings.json','README.md','src/math.mjs'],JSON.stringify(few.record));
+ assert(few.text.includes('\nREADME.md (not given)\n')&&few.text.includes('marked "not given"'),few.text);
  // More files left out than the few that can be named: none of the rest and no claim, as before.
- const none=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5}});
+ const none=reviewContextSection({targetDirectory:root,targetHead:head,diff,limits:{timeMs:120000,rest:5,restLeft:2}});
  assert(!none.record.given.some(item=>item.kind==='rest')&&!('notGiven' in none.record),JSON.stringify(none.record));
  assert(!none.text.includes('(not given)')&&!none.text.includes('marked "not given"')&&!none.text.includes('whole repository'),none.text);
 });

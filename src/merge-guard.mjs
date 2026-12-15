@@ -509,8 +509,18 @@ function createCalls(command,depth=0,captured=false){
   // (CodeRabbit 2nd on #2313) A compound command (if … fi, for/while/until/select … done, case … esac) is a group too:
   // the pipe or redirect after its closing word cuts the calls inside it. The header of for, select and case is no command.
   if(CLOSES[words[0]]&&groups.at(-1)?.kind===CLOSES[words[0]]){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
-  if(OPENS[words[0]]){groups.push({kind:OPENS[words[0]],calls:[]});if(['for','select','case'].includes(words[0])){assign(known,cmd);continue;}words=words.slice(1);}
-  while(['do','then','else','elif','!'].includes(words[0]))words=words.slice(1);
+  // (CodeRabbit 5th on cddaf73c3) An opening word also right after then, else, do (`if a; then if b; then …; fi; fi`) or
+  // `{`: each opens its own group, so the inner fi closes the inner one and the outer redirect reaches the call.
+  let header=false;
+  for(;;){
+   while(['do','then','else','elif','!'].includes(words[0]))words=words.slice(1);
+   if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);continue;}
+   if(!OPENS[words[0]])break;
+   groups.push({kind:OPENS[words[0]],calls:[]});
+   if(['for','select','case'].includes(words[0])){header=true;break;}
+   words=words.slice(1);
+  }
+  if(header){assign(known,cmd);continue;}
   const rds=commandReadings(words),own=cutBy(cmd.end,cmd.redirs),add=c=>{found.push(c);groups.at(-1)?.calls.push(c);};
   if(rds.some(({cw})=>ascCall('worktree-create')(cw)))add({cut:captured||own});
   if(depth<INNER_DEPTH){

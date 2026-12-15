@@ -143,3 +143,17 @@ test('start on the main checkout names the worktree-create call for this reposit
  assert.equal(quotePath('C:\\a b\\repo','win32'),'"C:\\a b\\repo"');
  assert.equal(quotePath('/a b/repo','linux'),'"/a b/repo"');
 });
+
+// (CodeRabbit 5th on cddaf73c3) worktree-create whose start of the work could not be recorded: the worktree's path stays,
+// the failure and the way on are said, and no next command is given (it would take another base and no request).
+test('worktree-create without its recorded start keeps the worktree path, says the failure and gives no next command',async()=>{
+ const {createdWithOrigin}=await import('../src/worktree-execution.mjs');
+ const created={repo:'/r/.worktrees/20261215_000000-7-x',branch:'feature/7-x',base:'abc',issue:7,slug:'x',mode:'worktree',repositoryRoot:'/r',gitCommonDir:'/r/.git'};
+ const start={guidance:{path:'/p/implementation.md',sections:['a']},context:null};
+ let asked=0;const next=()=>{asked++;return 'NEXT';};
+ const failed=createdWithOrigin(created,start,null,next,{base:'release',issue:'7'});
+ assert.equal(failed.repo,created.repo);assert.equal(failed.next,undefined);assert.equal(asked,0,'next is not built');
+ assert.match(failed.originError,/^The start of this work \(base release, Issue 7\) could not be recorded in the Git directory of the worktree \/r\/\.worktrees\/20261215_000000-7-x: .*No next command is given\. .*remove this new worktree and its branch feature\/7-x/);
+ const ok=createdWithOrigin(created,start,{schema:'asc-review-origin/v1'},next,{base:'release',issue:'7'});
+ assert.equal(ok.next,'NEXT');assert.equal(ok.originError,undefined);
+});

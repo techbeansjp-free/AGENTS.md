@@ -76,7 +76,8 @@ test('the entry rules hold every must-stay block of the Skill body, byte for byt
  assert(fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8').includes('\n## テストを足すとき')||fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8').includes('# テストを足すとき'),'the linked section exists');
  // The rules still say these in the Skill body (the rules line restates them, it does not replace the body).
  for(const phrase of ['機能を消す前は同じfileの「テストを足すとき」','最終レビュー前には`start`を更新'])assert(skill.includes(phrase),phrase);
- assert.match(text,/^ASCの入口の規則（.*skills\/asc\/SKILL\.mdの次の節の原文。このsessionで`asc` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。/);
+ // (CodeRabbit 5th on cddaf73c3) skillFile gives a native path (\ on Windows): compared with / for every separator.
+ assert.match(text.replaceAll(path.sep,'/'),/^ASCの入口の規則（.*skills\/asc\/SKILL\.mdの次の節の原文。このsessionで`asc` Skillを呼んでいなければ、呼ぶ代わりにこれに従う。/);
  // Smaller than the Skill body it stands in for (the body with its heading paragraph is what a Skill call sends).
  assert(text.length<skill.length*0.8,`${text.length} of ${skill.length}`);
 });
@@ -129,6 +130,8 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
   'installed with --no-edit-hook':[{settings:{hooks:{UserPromptSubmit:[promptHookEntry()]}}}],
   'installed with --no-prompt-context-hook':[{settings:{hooks:{PreToolUse:[editHookEntry()]}}}],
   'the edit hook under a matcher without Bash':[{settings:{hooks:{PreToolUse:[{...editHookEntry(),matcher:'Edit|Write|MultiEdit'}],UserPromptSubmit:[promptHookEntry()]}}}],
+  // (CodeRabbit 5th on cddaf73c3) Every tool but NotebookEdit: a notebook edit would get no section, so the Skill is named.
+  'the edit hook under a matcher without NotebookEdit':[{settings:{hooks:{PreToolUse:[{...editHookEntry(),matcher:'Edit|Write|MultiEdit|Bash|Agent|Task'}],UserPromptSubmit:[promptHookEntry()]}}}],
   'disableAllHooks in the project settings':[{settings:{...HOOKS(),disableAllHooks:true}}],
   'disableAllHooks in settings.local.json':[{local:{disableAllHooks:true}}],
   'settings that are not JSON':[{settings:'{'}],
@@ -153,7 +156,7 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
 // one whose file is missing delivers nothing, and the entry then skips the Skill for nothing).
 const handLaunchers=(dir,files=['tools/asc-v05.mjs','bin/asc-v05.mjs'])=>{for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.writeFileSync(path.join(dir,f),'');}};
 test('the hooks registered by hand or in settings.local.json count',t=>{
- const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash|Agent|Task',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
+ const hand={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|NotebookEdit',hooks:[{type:'command',command:"node 'tools/asc-v05.mjs' edit-context --hook"}]},{matcher:'Bash|Agent|Task',hooks:[{type:'command',command:'node bin/asc-v05.mjs edit-context --hook 2>/dev/null'}]}],UserPromptSubmit:[{hooks:[{type:'command',command:'node bin/asc-v05.mjs prompt-context --hook'}]}]}};
  const byHand=project(t,{settings:hand,launcher:false});handLaunchers(byHand.dir);
  assert.equal(hooksRegistered([byHand.dir],project(t,{}).options),true);
  // The same registration where a launcher file is missing: the Skill is named instead.
@@ -163,7 +166,7 @@ test('the hooks registered by hand or in settings.local.json count',t=>{
   assert.equal(entryOutput([g.dir],g.options),entrySkillNote(root),missing);
  }
  // A launcher under $CLAUDE_PROJECT_DIR, or absolute, is resolved too; one under another variable or ~ cannot be.
- const at=(edit,prompt,files)=>{const h=project(t,{settings:{hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}},launcher:false});handLaunchers(h.dir,files);return hooksRegistered([h.dir],h.options);};
+ const at=(edit,prompt,files)=>{const h=project(t,{settings:{hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}},launcher:false});handLaunchers(h.dir,files);return hooksRegistered([h.dir],h.options);};
  assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "${CLAUDE_PROJECT_DIR}/bin/asc-v05.mjs" prompt-context --hook',['bin/asc-v05.mjs']),true);
  assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" prompt-context --hook',[]),false,'missing under $CLAUDE_PROJECT_DIR');
  assert.equal(at('node "$HOME/bin/asc-v05.mjs" edit-context --hook','node bin/asc-v05.mjs prompt-context --hook',['bin/asc-v05.mjs']),false,'another variable');
@@ -178,7 +181,7 @@ test('the hooks registered by hand or in settings.local.json count',t=>{
 // hook that start reads (editHookRegistered).
 test('a command that only mentions the hook, or whose launch cannot be told, is not counted as registered',async t=>{
  const {editHookRegistered}=await import('../src/project-assets.mjs');
- const settingsWith=(edit,prompt)=>({hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}});
+ const settingsWith=(edit,prompt)=>({hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}});
  const PROMPT=promptHookEntry().hooks[0].command,EDIT=editHookEntry().hooks[0].command;
  const rows=[
   // [label, edit command, prompt command, registered]
@@ -307,6 +310,12 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
   .forEach((command,i)=>assert.match(read(command,`c${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
  [`if true; then ${asc}; fi`,`for i in 1; do ${asc}; done 2>&1`,`if true; then ${asc}; fi; ls | tail -1`,`case x in x) ${asc};; esac`]
   .forEach((command,i)=>assert.equal(read(command,`cw${i}`),'',command));
+ // (CodeRabbit 5th on cddaf73c3) A compound command right after then, else or do opens its own group: the inner fi
+ // closes the inner one, and the cut after the outer fi reaches the call. Without a cut, still nothing.
+ [`if true; then if true; then ${asc}; fi; fi 2>/dev/null`,`if false; then :; else if true; then ${asc}; fi; fi | tail -1`,`for i in 1; do if true; then ${asc}; fi; done > out.txt`,`if true; then for i in 1; do ${asc}; done; fi | head -3`,`if true; then { ${asc}; }; fi 2>&1 | tail -1`]
+  .forEach((command,i)=>assert.match(read(command,`n${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));
+ [`if true; then if true; then ${asc}; fi; fi`,`for i in 1; do if true; then ${asc}; fi; done 2>&1`,`if true; then if true; then ${asc}; fi; fi; ls | tail -1`]
+  .forEach((command,i)=>assert.equal(read(command,`nw${i}`),'',command));
  // (CodeRabbit 3rd on 970122229) A word that is a property of every object (constructor, toString) is no keyword.
  [`{ constructor || :; ${asc}; } 2>&1 | tail -1`,`{ toString || :; ${asc}; } | tail -1`]
   .forEach((command,i)=>assert.match(read(command,`p${i}`),/^ASCの案内（この`worktree-create`の出力は絞られている/,command));

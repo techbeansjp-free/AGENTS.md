@@ -120,7 +120,9 @@ const startsWithCli=dirs=>dirs.some(dir=>['CLAUDE.md','AGENTS.md'].some(name=>{
 // The hooks that give the rest of the rules, as project-assets registers and detects them (a command hook of the event
 // that runs `<name> --hook`, under matchers that cover the tools).
 export const ENTRY_HOOKS=[
- {event:'PreToolUse',name:'edit-context',tools:['Edit','Write','MultiEdit','Bash','Agent','Task']},
+// (CodeRabbit 5th on cddaf73c3) NotebookEdit too: the hook gives it the change sections (EDIT_TOOLS of edit-context) and
+ // project-assets registers it, so a hand matcher without it would leave notebook edits without them.
+ {event:'PreToolUse',name:'edit-context',tools:['Edit','Write','MultiEdit','NotebookEdit','Bash','Agent','Task']},
  {event:'UserPromptSubmit',name:'prompt-context',tools:[]},
 ];
 export const MANAGED_SETTINGS_DIRS={darwin:'/Library/Application Support/ClaudeCode',linux:'/etc/claude-code',win32:'C:\\Program Files\\ClaudeCode'};

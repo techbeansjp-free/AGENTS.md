@@ -218,6 +218,16 @@ export function codexSandboxCommitNotice(root,common,platform=process.platform){
 }
 
 // #2254: under a parent Codex sandbox (CODEX_SANDBOX) the output also says how the user lets the Agent commit there.
+/**
+ * (CodeRabbit 5th on cddaf73c3) worktree-create's view when the start of the work (recordOrigin) may not have been
+ * recorded: the worktree is there (its path stays), the failure and the way on are said (originError), and no next
+ * command is given (it takes the recorded base and request). `next`: a function, called only when the origin is recorded.
+ */
+export function createdWithOrigin(created,start,origin,next,{base,issue}){
+ const view=createdView(created,start,start?.error||!origin?null:next());
+ if(!origin)view.originError=`The start of this work (base ${base}, Issue ${issue}) could not be recorded in the Git directory of the worktree ${created.repo}: review-run would take another base and would not find the request, and the Stop hook would not know this worktree. No next command is given. Make that Git directory writable, remove this new worktree and its branch ${created.branch} (nothing is committed there yet), then run the same worktree-create again`;
+ return view;
+}
 export function createdView(created,start,next,environment=process.env,platform=process.platform){
  const {indexStat,indexStatReason,worktreesExclude,worktreesExcludeFile,worktreesExcludeReason,repositoryRoot,gitCommonDir,...where}=created;delete where.issue;delete where.slug;delete where.mode;
  const c=start?.context;

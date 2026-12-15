@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
+import path from 'node:path';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -259,15 +260,24 @@ function baseMergesOnly(gh,repo,group,before,base){
  * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
-export function openRecord(targets){
+export function openRecord(targets,statuses=[]){
  const [target]=targets;
  if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
  if(!reviewStateDir(target))return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
+ // (CodeRabbit 5th on cddaf73c3) The worktree at that path now is the one reviewed: its Git directory is the one the first
+ // review recorded (status.gitDir), or the one its review-run record is under (an output directory in <git-dir>/asc-review/).
+ // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
+ const now=realOr(path.dirname(reviewStateDir(target)));
+ const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
+ if(recorded.length&&recorded.some(dir=>dir!==now))return failRecord(`${target} is now the worktree of ${now}, not of ${recorded.join(', ')} where the first review ran (the reviewed worktree was moved or replaced), so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path (git worktree move), then run merge-check again`);
  try{return openChain(target);}
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
 const failRecord=message=>{throw Error(message);};
+const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
+// The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
+const recordGitDir=outputDir=>{if(typeof outputDir!=='string')return null;const at=path.resolve(outputDir).split(path.sep),i=at.lastIndexOf('asc-review');if(i<1||!/^\d{3,9}$/.test(at[i+1]??''))return null;const dir=at.slice(0,i).join(path.sep)||path.sep;return fs.existsSync(path.join(dir,'HEAD'))?realOr(dir):null;};
 
 /**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
@@ -282,7 +292,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
  // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
  // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
  let open;
- try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory));}
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status));}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  const why=carriedProblem(chain.initial.items,entries,open);
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};

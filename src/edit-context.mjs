@@ -24,6 +24,7 @@ import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
 import {ascCli,commitChain} from './guidance-section.mjs';
+import {requestCaptured} from './review-run.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
@@ -118,7 +119,8 @@ export function hookTargets(input,{home=homeOf()}={}){
  // #2179: worktree-create marks the entry line (create); its start gives no section of the kind of work here (alone and
  // not of the type docs it gives the list before writing: see the end of this function).
  const create=starts.some(s=>s.create),createDocs=starts.some(s=>s.create&&s.docs);starts=starts.filter(s=>!s.create);
- const withCreate=r=>create?{...r,create:true}:r;
+ // (CodeRabbit 5th on cddaf73c3) The type docs goes with it, so a later read of code is not taken for work on code.
+ const withCreate=r=>create?{...r,create:true,...(createDocs?{createDocs:true}:{})}:r;
  const startPaths=[];let startUnknown=false;
  for(const s of starts){
   // --path is relative to the project directory given to start (a later worktree, also outside cwd).
@@ -393,7 +395,11 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  if(target.create&&!(typeof aid==='string'&&aid)){try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once */}}
  const mark=id=>{try{ownDir(stateDir);fs.closeSync(fs.openSync(markerOf(sid,stateDir,id,aid),'wx',0o600));}catch{/* there already, or unmarked: a read in a worktree still counts */}};
  // The mark of a worktree made (CREATED, below), also when the call does nothing else (review M-3).
+ // (CodeRabbit 5th on cddaf73c3) worktree-create of the type docs marks the work as documents (DOCS), as a start of
+ // documents only does: a read of code to check a document gives no code sections; a start of code (WORK) or an edit
+ // still gives them.
  if(target.create)mark(CREATED);
+ if(target.createDocs)mark(DOCS);
  if(!target.trigger)return {output:'',section:null};
  // #2179: a read of code gives the check before a change only inside ASC work on code: a start of code in this call or
  // before it (WORK; a start whose paths are not documents only), or, unless a start of documents only came before
@@ -754,7 +760,11 @@ export function reviewNextGuidance(input,options={}){
  if(origin?.schema!=='asc-review-origin/v1'||origin.sessionId!==sid||!top)return '';
  if(!(options.once?.('review-next')??true))return '';
  const sed=(options.platform??process.platform)==='darwin'&&(options.once?.('bsd-sed')??true)?`\n${BSD_SED_NOTE}`:'';
- return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform})}（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）${sed}`;
+ // (CodeRabbit 5th on cddaf73c3) The same branch as worktree-create's next: where review-run cannot take the request from
+ // the conversation's record, the command has the request file and says the Issue may stand in for it.
+ const captured=options.captured??requestCaptured(top);
+ const request=captured?'':'。このworktreeでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>';
+ return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:captured?'':" --request-file '<原文の絶対path>'"})}（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${request}）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.

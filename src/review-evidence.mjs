@@ -99,9 +99,15 @@ export function withoutRemediationNote(text,noteSha256){
  return String(text);
 }
 
+/** The backtick fence longer than any backtick run in `text` (at least 3). (CodeRabbit 5th on cddaf73c3) A loop, not
+ * Math.max(...runs): a text of some 130,000 short runs passed as arguments overflows the call stack. */
+export function fenceOf(text){
+ let n=3;for(const m of String(text).matchAll(/`+/g))if(m[0].length+1>n)n=m[0].length+1;
+ return '`'.repeat(n);
+}
 /** A fence longer than any backtick run in the text, as in the review diff section. */
 function fenced(text,info){
- const fence='`'.repeat(Math.max(3,...(String(text).match(/`+/g)??[]).map(run=>run.length+1)));
+ const fence=fenceOf(text);
  return `${fence}${info}\n${text}${String(text).endsWith('\n')?'':'\n'}${fence}`;
 }
 

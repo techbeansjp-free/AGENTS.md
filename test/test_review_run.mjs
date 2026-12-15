@@ -1244,7 +1244,7 @@ test('CodeRabbit 8: the file for a start that only points at an unreadable Issue
  const f=setup(t);f.review(CLEAN);
  const unread=await f.run([],{...only,...NO_GH});
  assert.equal(unread.exitCode,2,unread.stdout);
- const line=unread.stdout.split('\n').at(-1);assert.match(line,/作業開始の発話の原文とIssue #42 の本文を/,line);
+ const line=unread.stdout.split('\n').at(-1);assert.match(line,/作業開始の発話の原文を一字も変えずに書き、その後に「## Issue #42 の本文」の行を置いて、その下にIssue #42 の本文を/,line);
  const body='## 受入条件\n- 空欄はエラーにする。全角の数字も受け付ける。\n';
  // The Issue body alone (the old guidance) is a mismatch: the check is not loosened.
  fs.writeFileSync(f.requestFile,body);
@@ -1253,6 +1253,12 @@ test('CodeRabbit 8: the file for a start that only points at an unreadable Issue
  fs.writeFileSync(f.requestFile,`#42を実装して\n\n${body}`);
  const ran=await runReviewRun(words,{...f.deps,...only,...NO_GH});
  assert.equal(ran.exitCode,0,ran.stdout);assert(f.launches()[0].input.includes(body));
+ // (CodeRabbit 5th on cddaf73c3) A short body written as the first guidance says (under the heading) passes too.
+ const g=setup(t);g.review(CLEAN);
+ const gline=(await g.run([],{...only,...NO_GH})).stdout.split('\n').at(-1),gwords=commandWords(gline.replace("'<原文の絶対path>'",shellArg(g.requestFile)));
+ fs.writeFileSync(g.requestFile,'#42を実装して\n\n## Issue #42 の本文\n空欄を拒否する。\n');
+ const short=await runReviewRun(gwords,{...g.deps,...only,...NO_GH});
+ assert.equal(short.exitCode,0,short.stdout);assert(g.launches()[0].input.includes('空欄を拒否する。'));
 });
 
 test('CodeRabbit 9: outside Claude Code the printed risk-check names the base worktree-create recorded',async t=>{
@@ -1619,7 +1625,9 @@ test('CodeRabbit 3rd (review-run:1005): a file made after the test, before the l
 // #2179 (x2179h, x2179i): after an edit the parent ends its Bash call with one chain: review-run --pre-commit (the test on
 // the working tree), the Host's own `git add -A && git commit`, then review-run. The commit is never this CLI's: a commit
 // inside it passed neither the Host's permission rules (a deny or ask on `git commit`) nor its PreToolUse hooks.
-const chainFor=(f,{args='',after=args}={})=>`: cd ${f.repo} && node /pkg/bin/asc-v05.mjs review-run ${f.repo}${args} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${f.repo}${after}`;
+// (CodeRabbit 5th on cddaf73c3) The paths quoted as the product quotes them (TMPDIR=/tmp/asc space).
+const chainFor=(f,{args='',after=args}={})=>`: cd ${shellArg(f.repo)} && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${args} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}${after}`;
+const W="(?:'(?:[^']|'\\\\'')*'|\\S+)";
 test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit commits nothing, and every printed commit is a `git commit` after `cd <worktree>`',async t=>{
  assert.throws(()=>reviewRunArgs(['/w','--commit','fix']),/review-run has no --commit: the commit is the Host's own `git commit`/);
  assert.equal(reviewRunArgs(['/w','--pre-commit']).preCommit,true);assert.throws(()=>reviewRunArgs(['/w','--pre-commit','--pre-commit']),/duplicate/);
@@ -1630,7 +1638,7 @@ test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit c
  assert.match(pre.stdout,/^ASC review-run: commitの前のtest 成功（.*）。続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。$/m);assert.equal(f.launches().length,0);
  // From another checkout the `git add -A` after it would stage there: stopped before the test.
  const away=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.root});
- assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,/このshellの場所（.+）はこのworktreeではない。.*`cd \S+`してから同じ命令を実行する。/);
+ assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,new RegExp(`このshellの場所（.+）はこのworktreeではない。.*\`cd ${W}\`してから同じ命令を実行する。`));
  // Every printed command that commits: the chain, its commit `git commit` after `cd <worktree>` (a Host rule written as
  // `git commit` matches it; `git -C <dir> commit` it does not).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a+0;\n');
@@ -1640,7 +1648,7 @@ test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit c
  printed.push(reviewed.stdout.split('\n').at(-1),lineWith2(reviewed.stdout,/成立しない/),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true}),nextCommand(g.repo,'main',{packageRoot:'/pkg',captured:true,claude:false}));
  for(const line of printed){
   const parts=line.slice(line.lastIndexOf(': cd ')+2).split(' && ');
-  assert.equal(parts[0],`cd ${g.repo}`,line);assert(parts.some(p=>p.startsWith("git commit -m '<msg>'")),line);
+  assert.equal(parts[0],`cd ${shellArg(g.repo)}`,line);assert(parts.some(p=>p.startsWith("git commit -m '<msg>'")),line);
   assert(!/git -C \S+ (?:add|commit)/.test(line)&&!line.includes('--commit'),line);
  }
 });
@@ -1650,7 +1658,7 @@ test('--pre-commit chain: the test runs once before the Host\'s commit, the comm
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
  fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/api/new.mjs'),'export const n=1;\n');
- const result=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps,{msg:'fix: route 2'});
+ const result=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps,{msg:'fix: route 2'});
  assert.equal(result.exitCode,0,result.stdout);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before,'one commit on top of the old HEAD');
  assert.equal(git(f.repo,'log','-1','--format=%s'),'fix: route 2');
@@ -1672,7 +1680,7 @@ test('--pre-commit chain: a failing test or a test that changes the tree ends th
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
  fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');f.failTests(true);
- const failed=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps);
+ const failed=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
  assert.equal(failed.exitCode,2,failed.stdout);assert.deepEqual(failed.ran,['cd','review-run --pre-commit'],'the chain ended at the test');
  assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
  assert.match(git(f.repo,'status','--porcelain'),/src\/api\/route\.mjs/,'the change stays uncommitted');
@@ -1694,19 +1702,19 @@ test('--pre-commit chain: a light docs-only change needs and runs no test; a lig
   const f=setup(t,{testCommand});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
   const head=git(f.repo,'rev-parse','HEAD');git(f.repo,'reset','-q','--hard','main');
   fs.writeFileSync(path.join(f.repo,'README.md'),'# r\n\nmore\n');
-  const docs=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile}`}),f.deps,{msg:'docs: readme'});
+  const docs=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps,{msg:'docs: readme'});
   assert.equal(docs.exitCode,0,docs.stdout);assert.notEqual(git(f.repo,'rev-parse','HEAD'),head);
   assert.equal(git(f.repo,'log','-1','--format=%s'),'docs: readme');assert.match(docs.stdout,/^ASC risk-check: path=light/m);
   assert.equal(f.testRuns(),0,`docs only, declared test ${testCommand}: no test run`);assert.equal(f.launches().length,0);
  }
  const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
  fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
- const light=await runChain(chainFor(g,{args:` --base main --request-file ${g.requestFile}`}),g.deps);
+ const light=await runChain(chainFor(g,{args:` --base main --request-file ${shellArg(g.requestFile)}`}),g.deps);
  assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/^ASC risk-check: path=light/m);
  assert.equal(g.testRuns(),1,'the declared test ran once (before the commit), not again in risk-check');
  const h=setup(t,{testCommand:true});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);h.failTests(true);
  git(h.repo,'reset','-q','--hard','main');const head=git(h.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(h.repo,'README.md'),'# r\n'+'line\n'.repeat(60));
- const big=await runChain(chainFor(h,{args:` --base main --request-file ${h.requestFile}`}),h.deps);
+ const big=await runChain(chainFor(h,{args:` --base main --request-file ${shellArg(h.requestFile)}`}),h.deps);
  assert.equal(big.exitCode,2,big.stdout);assert.equal(git(h.repo,'rev-parse','HEAD'),head,'no commit');assert.equal(h.testRuns(),1);
  assert.match(big.stdout,/commitしていない。Reviewerを起動していない。落ちたtest/);assert.equal(h.launches().length,0);
 });
@@ -1718,7 +1726,7 @@ test('--pre-commit: without a test to run it stops; with nothing to commit it st
  assert.equal(none.exitCode,2,none.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
  assert.match(none.stdout,/--test-command '<testの命令>'を付ける.*commitしていない/);
  // The chain (M1 open), then the printed chain again with nothing to commit: the fix did not reach the tree.
- const first=await runChain(chainFor(f,{args:` --base main --request-file ${f.requestFile} --test-command ${shellArg(f.given)}`}),f.deps);assert.equal(first.exitCode,0,first.stdout);
+ const first=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)} --test-command ${shellArg(f.given)}`}),f.deps);assert.equal(first.exitCode,0,first.stdout);
  assert.equal(f.launches().length,1);
  const last=first.stdout.split('\n').at(-1);assert.equal(last,`ASC review-run: 未解決: M1。完了ではない。次の1つ${chainFor(f)}`);
  const again=await runChain(last,f.deps);
@@ -1755,12 +1763,124 @@ test('no refused route is printed: with a Medium open, no printed command carrie
  // Nothing to commit (--pre-commit), another --base, and --restart itself: each stop with the Medium open.
  outs.push((await runReviewRun([f.repo,'--pre-commit'],{...f.deps,cwd:f.repo})).stdout);
  outs.push((await runReviewRun([f.repo,'--base','feature','--test-command',f.given],f.deps)).stdout,(await f.run(['--restart','--request-file',f.requestFile])).stdout);
- const commands=outs.join('\n').split('\n').filter(line=>/node \S+ review-run /.test(line));
+ const commands=outs.join('\n').split('\n').filter(line=>new RegExp(`node ${W} review-run `).test(line));
  assert(commands.length>=2,outs.join('\n'));
  for(const line of commands){
   const printed=line.slice(line.indexOf('node '));
   assert.doesNotMatch(printed,/--restart|--commit\b/,line);
-  if(/git commit/.test(printed))assert.match(printed,/^node \S+ review-run|cd \S+ && node \S+ review-run \S+ --pre-commit && git add -A && git commit -m '<msg>' && node \S+ review-run /,line);
+  if(/git commit/.test(printed))assert.match(printed,new RegExp(`^node ${W} review-run|cd ${W} && node ${W} review-run ${W} --pre-commit && git add -A && git commit -m '<msg>' && node ${W} review-run `),line);
  }
- assert.match(outs[0].split('\n').at(-1),/次の1つ: cd \S+ && node \S+ review-run \S+ --pre-commit && git add -A && git commit -m '<msg>' && node \S+ review-run \S+$/);
+ assert.match(outs[0].split('\n').at(-1),new RegExp(`次の1つ: cd ${W} && node ${W} review-run ${W} --pre-commit && git add -A && git commit -m '<msg>' && node ${W} review-run ${W}$`));
+});
+
+// --- CodeRabbit 5th on cddaf73c3 ---
+const unreadableSkip=process.platform==='win32'||process.getuid?.()===0;
+test('CodeRabbit 5th (review-run:108): a run or a part that cannot be read is a broken record, not an empty run',{skip:unreadableSkip&&'permissions are not enforced here'},async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const review=path.join(stateOf(f),'001','review'),part=path.join(stateOf(f),'002','part-1');
+ try{
+ fs.chmodSync(review,0o000);
+ const [run]=reviewRuns(stateOf(f));
+ assert.equal(run.state,'broken',JSON.stringify(run));assert.match(run.problem,/cannot be read \(EACCES\)/);
+ // The Medium of 001 is not read as "nothing open": openChain stops (merge-check uses it too).
+ assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
+ fs.chmodSync(review,0o700);
+ // A part of a split first review that cannot be read: the same.
+ fs.mkdirSync(part,{recursive:true});fs.writeFileSync(path.join(part,'status.json'),'{}');fs.chmodSync(part,0o000);
+ const second=reviewRuns(stateOf(f))[1];
+ assert.equal(second.state,'broken',JSON.stringify(second));assert.match(second.problem,/part-1: cannot be read \(EACCES\)/);
+ }finally{fs.chmodSync(review,0o700);if(fs.existsSync(part))fs.chmodSync(part,0o700);}
+});
+
+test('CodeRabbit 5th (review-run:165): a re-check whose earlier link was lost is not shown again as submittable',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ f.review('## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const recheck=await runReviewRun([f.repo],f.deps);assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
+ const again=await runReviewRun([f.repo],f.deps);assert.equal(again.exitCode,0,again.stdout);
+ // The first review's result is lost: the re-check alone is not evidence merge-check takes.
+ fs.rmSync(path.join(stateOf(f),'001','review','result.txt'));
+ const lost=await runReviewRun([f.repo],f.deps);
+ assert.equal(lost.exitCode,2,lost.stdout);assert.equal(f.launches().length,2,'nothing launched');
+ assert.match(lost.stdout,/前回のレビューの記録（.*002.*）を使えない（the chain of reviews it continues cannot be used: .*001.*）/);
+ assert(!lost.stderr.includes('許可されたDraft PR提出'),'no submission rules');
+});
+
+test('CodeRabbit 5th (review-run:593): --restart --pre-commit after a record runs the test of the full review before the commit, also for a docs-only change',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ git(f.repo,'reset','-q','--hard','main');fs.writeFileSync(path.join(f.repo,'README.md'),'# r\n'+'line\n'.repeat(60));git(f.repo,'commit','-qam','docs: long');
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);assert.equal(f.launches().length,1);
+ // Back to a small docs change (light by itself), with the base's declared test failing now.
+ git(f.repo,'reset','-q','--hard','main');fs.writeFileSync(path.join(f.repo,'README.md'),'# r\n\nmore\n');f.failTests(true);
+ const head=git(f.repo,'rev-parse','HEAD'),runs=f.testRuns();
+ const pre=await runReviewRun([f.repo,'--base','main','--restart','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:f.repo});
+ assert.equal(pre.exitCode,2,pre.stdout);assert.match(pre.stdout,/失敗した/,pre.stdout);assert.equal(f.testRuns(),runs+1,'the test ran before the commit');
+ assert.match(pre.stdout,/commitしていない。Reviewerを起動していない。落ちたtest/);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
+ // (A docs-only change without a record still skips it: the light docs-only case of the --pre-commit chain test above.)
+});
+
+test('CodeRabbit 5th (asc-v05:289): a light verdict whose record cannot be written stays light and says so on stderr',{skip:unreadableSkip&&'permissions are not enforced here'},async t=>{
+ const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});
+ const state=stateOf(f);fs.mkdirSync(state,{recursive:true});fs.chmodSync(state,0o500);
+ try{
+ const result=await f.run([]);
+ assert.equal(result.exitCode,0,result.stdout);assert.match(result.stdout,/^ASC risk-check: path=light/);
+ assert.match(result.stderr,/判定はlight（独立レビュー不要）のまま。ただし終了時のhookが読む記録（.*light\.json）を書けなかった/);
+ const cli=spawnSync(process.execPath,[CLI,'risk-check',f.repo,'--base','main'],{encoding:'utf8'});
+ assert.equal(cli.status,0,cli.stderr);assert.match(cli.stdout,/path=light/);assert.match(cli.stderr,/終了時のhookが読む記録（.*light\.json）を書けなかった/);
+ }finally{fs.chmodSync(state,0o700);}
+ const ok=spawnSync(process.execPath,[CLI,'risk-check',f.repo,'--base','main'],{encoding:'utf8'});
+ assert.doesNotMatch(ok.stderr,/書けなかった/);assert(fs.existsSync(path.join(state,LIGHT_FILE)));
+});
+
+test('CodeRabbit 5th (host-session:877): a review started with --host claude keeps it in every command of the chain',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile,'--host','claude']);assert.equal(first.exitCode,0,first.stdout);
+ const lines=first.stdout.split('\n'),fix=lines.at(-1),dispute=lines.find(l=>l.includes('成立しない'));
+ for(const line of [fix,dispute]){const calls=chainOf(line).filter(p=>p.startsWith('node '));assert.equal(calls.length,2,line);for(const call of calls)assert(shellWords(call).includes('--host'),line);}
+ const result=fs.readFileSync(path.join(stateOf(f),'001','review','result.txt'),'utf8'),note=result.split('\n').find(l=>l.startsWith('ASCの是正'));
+ const calls=chainOf(note).filter(p=>p.startsWith('node '));assert.equal(calls.length,2,note);for(const call of calls)assert(call.includes(' --host claude'),note);
+ // Without --host the commands have none (inside Claude Code it is not needed).
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ assert(!(await g.run(['--request-file',g.requestFile])).stdout.includes('--host'));
+});
+
+test('CodeRabbit 5th (review-run:1173): a --test-command a re-check adopted runs before the next re-check, the first binding unchanged',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile,'--no-test','testが無い'])).exitCode,0);
+ fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// add keeps numbers\n');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix with a test');
+ const r1=await runReviewRun([f.repo,'--test-command',f.given],f.deps);assert.equal(r1.exitCode,0,r1.stdout);assert.equal(f.launches().length,2);
+ const runs=f.testRuns();
+ // The printed fix (no --test-command): the adopted command runs before the commit, and the re-check launches.
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)+0;\n');
+ f.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const r2=await runChain(r1.stdout.split('\n').at(-1),f.deps);
+ assert.equal(r2.exitCode,0,r2.stdout);assert.equal(f.testRuns(),runs+1,'the adopted test ran once');assert.equal(f.launches().length,3);
+ const binding=JSON.parse(fs.readFileSync(path.join(stateOf(f),'001','binding.json'),'utf8'));
+ assert.equal(binding.test,null,'the first binding is not changed');
+});
+
+test('CodeRabbit 5th (merge-check:266): the record of earlier reviews is read only from the worktree the first review ran in',async t=>{
+ const {openRecord}=await import('../src/merge-check.mjs');
+ const f=setup(t),wt=path.join(f.repo,'.worktrees','x'),moved=path.join(f.root,'moved');
+ git(f.repo,'worktree','add','-q','-b','x',wt);
+ const gitDir=fs.realpathSync(git(wt,'rev-parse','--absolute-git-dir'));
+ const statuses=[[{gitDir}],[{outputDir:path.join(gitDir,'asc-review','001','review')}]];
+ for(const s of statuses)assert.equal(openRecord([wt],s),null,'the same worktree: its record is read (nothing open)');
+ assert.equal(openRecord([wt],[{outputDir:path.join(f.root,'elsewhere','review')}]),null,'an output directory elsewhere names no Git directory: as before');
+ // Moved away, and an empty directory left at its path inside the parent: Git gives the parent's Git directory.
+ git(f.repo,'worktree','move',wt,moved);fs.mkdirSync(wt,{recursive:true});
+ assert.notEqual(fs.realpathSync(git(wt,'rev-parse','--absolute-git-dir')),gitDir);
+ for(const s of statuses)assert.throws(()=>openRecord([wt],s),/is now the worktree of .*, not of .* where the first review ran \(the reviewed worktree was moved or replaced\)/);
+});
+
+test('CodeRabbit 5th (host-session:1142): review-run asks host-session for a clean tree at the HEAD it verified',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const seen=[];
+ const r=await f.run(['--request-file',f.requestFile],{runHostSession:options=>{seen.push(options);return f.deps.runHostSession(options);}});
+ assert.equal(r.exitCode,0,r.stdout);assert.equal(seen.length,1);
+ assert.equal(seen[0].expectClean,true);assert.equal(seen[0].expectHead,git(f.repo,'rev-parse','HEAD'));
 });

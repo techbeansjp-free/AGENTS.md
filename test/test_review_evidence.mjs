@@ -143,3 +143,14 @@ test('splitChain follows every link that one review names, past four checks of b
  assert.deepEqual(chain.map(c=>c.statusSha256),['m1','m2','m3','m4','m5']);
  assert.equal(last[0].status.review.verdict.medium,1,'the fifth check is in force');
 });
+
+// (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000
+// short runs (within CARRIED_MAX) does not overflow the call stack, in the carried section and the other fenced blocks.
+test('fenceOf: a text of many short backtick runs gets its fence without a stack overflow',async()=>{
+ const m=await import('../src/review-evidence.mjs');
+ const result=`${'`a'.repeat(130000)}\nASC-REVIEW high=0 medium=1 low=0\n`;
+ const text=m.carriedSection({dir:'/w/.git/asc-review/001/review',high:0,medium:1,results:[result]});
+ assert(text.includes('```text\n'),text.slice(0,300));
+ assert.equal(m.fenceOf('no ticks'),'```');assert.equal(m.fenceOf('a ```` b ` c'),'`````');
+ assert.equal(m.fenceOf('`a'.repeat(130000)+'\n``````x'),'```````');
+});

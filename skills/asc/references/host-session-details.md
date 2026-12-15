@@ -94,7 +94,7 @@ Codexの`exec`には命名用フラグを仮定しない。App Serverの命名AP
 
 `--timeout-ms`は本体の待機上限（既定15分）。Codexの個別RPCとClaudeの改名は最大60秒。強制停止・プロセス障害で`running`が残ることがあり、未完了として元出力とHostの状態を確認する。親の終了から子孫プロセスの終了を推定せず、[復旧手順](../../execution-recovery/SKILL.md)に従う。
 
-`--expect-head <SHA>`は、検証したHEADを渡す任意の引数。起動準備で読んだ対象のHEADと違えば、何も出力せずに起動前に止まる（検証の後のcommitを、検証済みとしてレビューしない）。`review-run`は自分が検証したHEADを渡し、差分が上限を超えたときの分割の命令にも付ける。
+`--expect-head <SHA>`は、検証したHEADを渡す任意の引数。起動準備で読んだ対象のHEADと違えば、何も出力せずに起動前に止まる（検証の後のcommitを、検証済みとしてレビューしない）。`--expect-clean`は、作業treeに未commitの変更も未追跡のfileも無いことを求める任意の引数。差分を取る時点で変更があれば止まり、差分を取った後から起動の直前までに作業treeが変われば止まる（HEADを変えずに足したfileを、検証済みとしてレビューしない）。`review-run`は自分が検証したHEADと`--expect-clean`を渡し、差分が上限を超えたときの分割の命令にも付ける。未commitの差分を意図してレビューする直接の起動では付けない。
 
 対応手段の参照: [Claude Code CLI](https://code.claude.com/docs/en/cli-reference)、[Codex App Server](https://learn.chatgpt.com/docs/app-server)、[Codex CLI](https://learn.chatgpt.com/docs/cli/reference)。
 
