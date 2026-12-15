@@ -1,9 +1,10 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
@@ -13,7 +14,7 @@ function mergedLast(args,env){
  const dir=tempDir('asc-mc-');
  try{
   const file=path.join(dir,'out.txt'),fd=fs.openSync(file,'w');
-  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env});}finally{fs.closeSync(fd);}
+  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env,cwd:dir});}finally{fs.closeSync(fd);}
   const lines=fs.readFileSync(file,'utf8').trim().split('\n');
   return {status:r.status,lines,last:JSON.parse(lines.at(-1))};
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -25,7 +26,7 @@ const GRANT='2026-11-27T10:00:00+09:00';
 // A GitHub of one PR, answered by route. Tests change one field to make one item fail.
 function world(){
  return {
-  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,baseRefName:'main',mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
+  pr:{number:7,state:'OPEN',isDraft:false,merged:false,mergedAt:null,headRefOid:HEAD,baseRefName:'main',baseRefOid:MAIN,mergeStateStatus:'CLEAN',mergeCommit:null,body:'Relates to #1',
    closingIssuesReferences:{totalCount:0,nodes:[]}},
   threads:[{id:'t1',isResolved:true}],threadPage:100,
   rules:[{type:'pull_request'},{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'linux',integration_id:15368},{context:'mac',integration_id:15368}]}}],
@@ -421,7 +422,7 @@ else if(route.startsWith('repos/o/r/compare/'))out({status:'ahead'});
 else{process.stderr.write('HTTP 502');process.exit(1);}
 `,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--after-merge'],{encoding:'utf8',env});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--after-merge'],{encoding:'utf8',env,cwd:root});
  assert.equal(exec.status,0,exec.stdout+exec.stderr);
  // #2179: after the merge, the sync and cleanup rules of the packaged post-merge.md go to stderr.
  assert.match(exec.stderr,/^ASCの規則（skills\/asc\/references\/post-merge\.md#マージ後の同期と整理。[\s\S]*許可された提出PRのmergeが完了したら[\s\S]*対象remoteをfetchし/);assert.doesNotMatch(exec.stderr,/読めなかった/);
@@ -446,7 +447,7 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
  const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
- const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env});
+ const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env,cwd:root});
  const failed=exec([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD]);
  assert.equal(failed.status,2,failed.stderr);assert.equal(JSON.parse(failed.stdout).items[0].status,'fail');
  // #2179: before a merge, on a failure too, the stages, scope and the check of grants go to stderr (stdout stays JSON).
@@ -511,7 +512,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(status(run(w,{base:'release/v1+hotfix'}),'base'),'pass');
  const log=[];readOnlyGh(runner(world(),log))(['api','graphql','-f','query={repository(owner:"mutation",name:"r"){pullRequest(number:7){number}}}']);assert.equal(log.length,1);
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8'});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8',cwd:os.tmpdir()});
  assert.equal(exec.status,1);
 });
 
@@ -575,7 +576,7 @@ test('--light fails for a submodule patch, removed and renamed files, 4 files, a
 test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',()=>{
  assert.throws(()=>mergeCheck({...base,light:true},{runner:runner(world())}),/mutually exclusive/);
  assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main'},{runner:runner(world())}),/--reviewed/);
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8'});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--light','--reviewed',HEAD],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
  assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
 });
@@ -862,15 +863,15 @@ test('CLI: --review-status reads status.json and result.txt beside it, and --rev
  // Another file name is refused rather than judged by the status.json beside it.
  const copy=path.join(dir,'r1','copy.json');fs.copyFileSync(files[0],copy);
  assert.match(loadReviewStatus([copy])[0].error,/pass a host-session output directory or its status\.json/);
- const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8'});
+ const both=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--review-status',files[0]],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(both.status,0);assert.match(both.stderr,/mutually exclusive/);
  // #2179: the rules come first, so a check that ends in an error still gives them.
  assert.match(both.stderr,/^ASCの規則（skills\/asc\/references\/merge-grant\.md#許可の段階と範囲。/);
- const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8'});
+ const dangling=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--review-status','--light'],{encoding:'utf8',cwd:os.tmpdir()});
  assert.notEqual(dangling.status,0);assert.match(dangling.stderr,/Usage/);
  // Both forms reach the check (it then fails on gh, which this test does not fake): repeated flags and one flag with a list.
  for(const form of [['--review-status',files[0],'--review-status',files[1]],['--review-status',files[0],files[1]]]){
-  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir}});
+  const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main',...form],{encoding:'utf8',env:{...process.env,PATH:dir},cwd:dir});
   assert.equal(exec.status,2,exec.stderr);assert.equal(JSON.parse(exec.stdout).items[0].name,'pullRequest');
  }
 });
@@ -1019,11 +1020,44 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const opt=['--local-check',result.evidence],ok=exec('--reviewed',head,...opt);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
  for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
   assert.equal(exec(...args).status,1);
+});
+
+// #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
+// same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
+test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head}=localFixture(t);
+ const shim=world=>fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(world)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ shim(w);
+ const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const full=['--head',head,'--base','main','--reviewed',head,'--local-check',result.evidence];
+ const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`;
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+ assert.equal(hook()?.decision,'deny','no merge-check yet');
+ const ok=run(REPO,'7',...full);
+ assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).mergeEvidence.written,true);
+ const written=JSON.parse(fs.readFileSync(JSON.parse(ok.stdout).mergeEvidence.path,'utf8'));
+ assert.deepEqual([written.repo,written.pr,written.head,written.base,written.baseSha],[REPO,7,head,'main',MAIN]);
+ assert.equal(hook(),null);
+ // The repository name left out (the case seen on a real Host): an argument error, and the evidence of PR 7 is gone.
+ assert.equal(run('7',...full).status,1);
+ assert.match(hook()?.reason??'',/合格したmerge-checkの記録が無い[\s\S]*merge-check <owner\/repo> <PR>/);
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ // review L2: an argument error that names --after-merge removes it too.
+ assert.equal(run(REPO,'7','--head',head,'--base','main','--review-status','--after-merge').status,1);
+ assert.equal(hook()?.decision,'deny');
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ shim({...w,pr:{...w.pr,isDraft:true}});
+ const failed=run(REPO,'7',...full);
+ assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);
+ assert.equal(hook()?.decision,'deny');
 });
 
 // #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or
@@ -1092,7 +1126,7 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const ok=exec('--local-check',result.evidence);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);
  const none=exec();assert.equal(none.status,2,none.stderr);

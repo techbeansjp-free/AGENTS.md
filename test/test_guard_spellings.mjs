@@ -15,6 +15,7 @@ import {preToolUse} from '../src/edit-context.mjs';
 import {printData} from '../src/bash-writes.mjs';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {BREAKS_DATA} from './helpers/print-data-forms.mjs';
 
@@ -25,7 +26,8 @@ const LINEAR_RM={
 };
 
 const REPO='/r/repo',H='0123456789abcdef0123456789abcdef01234567';
-const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
+// #2314: a passed merge-check of PR 1 at H, so a bound merge also passes the evidence check of the hook.
+const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{},evidenceDir:passedEvidence([[1,H]])};
 const call=command=>({cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const del=c=>deleteDecision(call(c),options)?.decision??'pass';
 const merge=c=>mergeDecision(call(c),{env:{}})?.decision??'pass';

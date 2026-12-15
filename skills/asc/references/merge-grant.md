@@ -38,7 +38,13 @@ GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHub�
 
 baseとの差分から必要性を判断して取り込む。すべてのPRに無条件のbase更新を要求しない。競合解消だけでなく、migration head・共有契約・生成物・依存version等の意味的な不整合を確認する。HEADが変われば影響する検証を更新し、古いHEADのCIを新HEADの合格としない。有効な既存証拠まで形式的に再実行しない。
 
-確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。確認済みの完全なSHA（40桁または64桁の16進）を直接書くか、確認済みの値を入れた変数を、空なら止まる `"${HEAD:?}"` の形で渡す。空になり得るcommand置換（`$(git rev-parse HEAD)`やバッククォート等）は使わない。同じ命令にremoteを読む呼出し（`gh pr merge`以外の`gh`・`git ls-remote`・`git fetch`・`git pull`・`git remote update`・`git remote show <remote>`（`-n`を除く）・`git submodule update --remote`・`curl`・`wget`。置換の中も含む）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は、変数の由来にかかわらず確認済みの完全なSHAを直接書く。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
+確認後にHEADが変わる競合を防ぐため、forgeが提供する期待HEAD拘束を使う。GitHub CLIなら `gh pr merge <PR> --merge --match-head-commit <確認済み完全HEAD>` が例であり、merge方式は対象repoの規約に合わせる。確認済みの完全なSHA（40桁または64桁の16進）を直接書く。変数（空なら止まる`"${HEAD:?}"`の形を含む）やcommand置換（`$(git rev-parse HEAD)`やバッククォート等）は使わない（hookのあるHostでは拒否される）。hookのあるHost（Claude Code）は、`gh pr merge`の直前に、合格した`merge-check`の記録（同じrepository・PR・HEADで15分以内）を照合し、無ければ拒否する（[合格の記録の照合](#合格の記録の照合)）。このため`merge-check`とmergeは、mergeするrepositoryのcheckout（worktreeでもよい）を作業directoryにして実行する。チェックやbranch保護を迂回するオプションは追加しない。拒否されたら現在のHEADと理由を読み直す。依存PRは先行PRのmergeを確認してからbase・受入を更新する。操作応答だけで完了とせず、`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --after-merge`（GitHub以外では同じ項目）でMERGED状態・merge commit・マージ先を読み戻して[同期と整理](post-merge.md)へ進む。
+
+## 合格の記録の照合
+
+`merge-check`は、実行の前と、不合格・実行時の誤りで終わったときに、引数のPR・HEADの記録を消す。mergeの前の形が合格（exit 0）したときだけ、Gitのworktree共通の管理directory（git-common-dirの`asc-merge-check/`）に、repository・PR・HEAD・baseの名前とSHA・期限（15分）を書く。不合格（exit 2）・引数の誤り（exit 1）・実行時の誤りでは記録が残らない。Claude Codeのhookは`gh pr merge`の直前にこの記録を読み、HEADが一致し、命令や環境にrepository（`-R`・URL・`GH_REPO`）やPR番号があればそれも一致する、期限内の記録が無ければ拒否する。`--match-head-commit`が変数だとHEADを照合できないため拒否する。hookが読むのはsessionの作業directoryで、命令の中の`cd`は見ないため、作業directoryがcheckoutの外（複数repositoryの親等）なら拒否する。`--auto`も同じ記録を要する（必須checkの完了前には予約できない）。`ASC_MERGE_GUARD=0`はこの照合も外す。
+
+この照合は誤操作と規則の読み落としを止めるもので、偽造は止めない。同じ権限のAgentは記録を自分で書けるので、悪意ある・壊れたAgentのmergeを止めるには、GitHubの必須checkやbranch保護など、server側で必須にした検証が要る。hookは記録を読むだけで（processもnetworkも使わない）、期限内にbaseや必須checkが変わっても気づかない。hookの無いHost（Codex等）では照合されず、「exit 0以外はmergeしない」という[直前の規則](#許可されたmergeの直前)の文言だけが残る。
 
 ## 許可の段階と範囲
 

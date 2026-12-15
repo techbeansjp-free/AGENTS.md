@@ -1,0 +1,130 @@
+/**
+ * #2314: the merge hook lets `gh pr merge` through only with the evidence a passed merge-check wrote in the Git directory
+ * the worktrees share, bound to the repository, PR, HEAD and an expiry; every other command is judged as before (#2186).
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {toolDecision} from '../src/edit-context.mjs';
+import {commonGitDir,writeEvidence,revokeEvidence,EVIDENCE_TTL_MS,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
+const T0=Date.parse('2026-12-15T00:00:00Z');
+const passed=(over={})=>({schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:12,head:H,base:'main',baseSha:'c'.repeat(40),passed:true,...over});
+
+function repo(t){
+ const root=tempDir('asc-merge-evidence-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>{const p=spawnSync('git',args,{cwd:root,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','--template=');
+ git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
+ return {root,git};
+}
+const decide=(cwd,command,{now=T0+1000,env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
+
+test('gh pr merge is refused without passed merge-check evidence, and the reason names the check',t=>{
+ const {root}=repo(t);
+ const d=decide(root,`gh pr merge 12 --merge --match-head-commit ${H}`);
+ assert.equal(d?.decision,'deny');
+ assert.match(d.reason,/合格したmerge-checkの記録が無い/);
+ assert.match(d.reason,/merge-check <owner\/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status/);
+ // Outside a Git checkout nothing can be read: refused too.
+ const plain=tempDir('asc-merge-evidence-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ assert.match(decide(plain,`gh pr merge 12 --match-head-commit ${H}`)?.reason??'',/Gitのcheckoutの中に無く[\s\S]*checkoutへcdしてから/);
+});
+
+test('a passed merge-check lets the same repository, PR and HEAD through until it expires',t=>{
+ const {root}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const command of [
+  `gh pr merge 12 --merge --match-head-commit ${H}`,
+  `gh pr merge 12 --repo o/r --squash --match-head-commit=${H}`,
+  `gh -R O/R pr merge https://github.com/o/r/pull/12 --match-head-commit ${H}`,
+  `gh pr merge --merge --match-head-commit ${H}`,
+  `gh pr merge my-branch --match-head-commit ${H}`,
+  `gh pr merge 12 -R github.com/o/r --match-head-commit ${H}`,
+  `gh pr merge 12 -Ro/r --match-head-commit ${H}`,`GH_REPO=o/r gh pr merge 12 --match-head-commit ${H}`,
+  // --auto needs the same pass: merge-check passes only when the required checks have passed.
+  `gh pr merge 12 --auto --merge --match-head-commit ${H}`,
+ ])assert.equal(decide(root,command),null,command);
+ // The other decisions stay: --admin is still asked.
+ assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`)?.decision,'ask');
+ assert.match(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{now:T0+EVIDENCE_TTL_MS+1})?.reason??'',/期限/);
+ // A time before the check (a clock set back past a minute) is no pass either.
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{now:T0-120000})?.decision,'deny');
+});
+
+test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
+ const {root}=repo(t);
+ writeEvidence(passed(),{cwd:root,now:T0});
+ for(const [command,why] of [
+  [`gh pr merge 12 --match-head-commit ${OTHER}`,/記録が無い/],
+  [`gh pr merge 13 --match-head-commit ${H}`,/別のrepository・PR（o\/r#12）/],
+  [`gh pr merge 12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
+  // review M1: a value joined to -R, and GH_REPO in the command or in the environment
+  [`gh pr merge 12 -Ro/other --match-head-commit ${H}`,/別のrepository・PR/],
+  [`gh pr merge 12 -R=o/other --match-head-commit ${H}`,/別のrepository・PR/],
+  [`GH_REPO=o/other gh pr merge 12 --match-head-commit ${H}`,/別のrepository・PR/],
+  [`export GH_REPO='o/other'; gh pr merge 12 --match-head-commit ${H}`,/別のrepository・PR/],
+  [`gh pr merge https://github.com/o/other/pull/12 --match-head-commit ${H}`,/別のrepository・PR/],
+  [`gh pr merge https://github.com/o/r/pull/12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
+  [`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
+  [`gh pr merge 13 --auto --merge --match-head-commit ${H}`,/別のrepository・PR/],
+  // one passed merge does not cover a second one in the same command
+  [`gh pr merge 12 --match-head-commit ${H} && gh pr merge 13 --match-head-commit ${OTHER}`,/記録が無い/],
+ ])assert.match(decide(root,command)?.reason??'',why,command);
+});
+
+test('a failed or mistyped merge-check of the PR or HEAD removes the evidence',t=>{
+ const {root}=repo(t);
+ const merge=`gh pr merge 12 --match-head-commit ${H}`;
+ for(const args of [['o/r','12','--head',H,'--base','main'],['12','--head',H,'--base','main','--light'],['o/r','--head',H]]){
+  writeEvidence(passed(),{cwd:root,now:T0});
+  assert.equal(decide(root,merge),null);
+  assert.equal(revokeEvidence(args,{cwd:root}).length,1,args.join(' '));
+  assert.equal(decide(root,merge)?.decision,'deny',args.join(' '));
+ }
+ // review M2: a failed check of the same PR at another HEAD (a later push) removes it too, and so does one of the same
+ // HEAD under another PR number.
+ for(const args of [['o/r','12','--head',OTHER,'--base','main'],['o/r','99','--head',H]]){
+  writeEvidence(passed(),{cwd:root,now:T0});
+  assert.equal(revokeEvidence(args,{cwd:root}).length,1,args.join(' '));
+  assert.equal(decide(root,merge)?.decision,'deny',args.join(' '));
+ }
+ // A check of another PR and HEAD leaves it.
+ writeEvidence(passed(),{cwd:root,now:T0});
+ assert.equal(revokeEvidence(['o/r','13','--head',OTHER],{cwd:root}).length,0);
+ assert.equal(writeEvidence({...passed(),passed:false},{cwd:root}).written,false);
+ assert.equal(writeEvidence({...passed(),mode:'after-merge'},{cwd:root}).written,false);
+ // A base SHA that was not read is no pass to bind (GitHub always answers baseRefOid).
+ assert.equal(writeEvidence({...passed(),baseSha:null},{cwd:root}).written,false);
+});
+
+test('a linked worktree and the main checkout share the evidence (git-common-dir)',t=>{
+ const {root,git}=repo(t);
+ const wt=path.join(root,'.worktrees','w');git('worktree','add','-q','-b','w',wt);
+ assert.equal(commonGitDir(wt),fs.realpathSync(path.join(root,'.git')));
+ assert.equal(commonGitDir(path.join(wt,'sub','dir')),commonGitDir(root));
+ assert.equal(git('rev-parse','--path-format=absolute','--git-common-dir'),commonGitDir(wt));
+ writeEvidence(passed(),{cwd:wt,now:T0});
+ assert.ok(fs.existsSync(path.join(root,'.git',EVIDENCE_DIR)));
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`),null);
+ assert.equal(decide(wt,`gh pr merge 12 --match-head-commit ${H}`),null);
+});
+
+test('a broken evidence file is no evidence (refused, not asked) and other commands are not judged',t=>{
+ const {root}=repo(t);
+ const dir=path.join(root,'.git',EVIDENCE_DIR);fs.mkdirSync(dir);
+ fs.writeFileSync(path.join(dir,'o__r__12.json'),'{');
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');
+ for(const command of ['gh pr view 12','gh pr checks 12 --watch','git status','gh pr merge --help','gh pr merge 12 --disable-auto'])
+  assert.equal(decide(root,command),null,command);
+ // GH_REPO in the hook's environment names the repository too (review M1).
+ writeEvidence(passed(),{cwd:root,now:T0});
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/other'}})?.decision,'deny');
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/r'}}),null);
+ // ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'0'}}),null);
+});
