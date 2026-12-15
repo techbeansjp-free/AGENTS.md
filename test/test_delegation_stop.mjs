@@ -405,3 +405,15 @@ test('review stop: the registered command starts Node only where an origin recor
  const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{cwd:drive,input:JSON.stringify(f.stopInput()),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:win}});
  assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(mark),true,'a drive-letter gitdir line');
 });
+
+// (PR #2313 initial review part-01 L1) The help says what the hook and host-session do now: the Stop hook stops on a
+// commit left without a review (ASC_REVIEW_STOP switches it off) beside the filing stop, and host-session takes
+// --expect-head and --expect-clean.
+test('the help names the review stop of the Stop hook and the --expect-head / --expect-clean of host-session',()=>{
+ const cli=path.join(import.meta.dirname,'..','bin','asc-v05.mjs');
+ const help=(...a)=>spawnSync(process.execPath,[cli,...a],{encoding:'utf8'}).stdout;
+ const all=help('--help'),block=all.slice(all.indexOf('  delegation-stop --hook'),all.indexOf('  prompt-context --hook'));
+ assert.match(block,/独立レビューもlightの判定も無いcommit/);assert.match(block,/ASC_REVIEW_STOP=0/);
+ for(const text of [help('delegation-stop','--help'),help('project-assets','--help')])assert.match(text,/ASC_REVIEW_STOP=0/);
+ const hs=help('host-session','--help');assert.match(hs,/--expect-head/);assert.match(hs,/--expect-clean/);
+});

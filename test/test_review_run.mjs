@@ -334,11 +334,11 @@ const reviewStatusLists=text=>text.split('\n').filter(line=>line.includes('--rev
 });
 /** The words of a printed command after `review-run` (single quotes as shellArg writes them). */
 const shellWords=text=>{const words=[];let rest=text;while((rest=rest.trimStart())){const m=/^'((?:[^']|'\\'')*)'|^(\S+)/.exec(rest);words.push(m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);rest=rest.slice(m[0].length);}return words;};
-/** #2179 (x2179i): the chain of commitChain as printed (from its `cd`), its parts in order. */
+/** #2179 (x2179i): the chain of commitChain as printed (from its first `node`, or the `cd` of another Host's form), its parts in order. */
 const chainOf=line=>{const at=Math.max(line.lastIndexOf(': cd '),line.indexOf(': node '));assert(at>=0,line);return line.slice(at+2).split(' && ');};
 /**
- * Runs a printed chain as a shell would (each part only after the one before exited 0): `cd`, then review-run with the
- * shell's directory (deps.cwd), and git (the `<msg>` placeholder filled in). Returns {exitCode, stdout, parts run}.
+ * Runs a printed chain as a shell would (each part only after the one before exited 0): review-run with the shell's
+ * directory (deps.cwd), and git (the `<msg>` placeholder filled in). Returns {exitCode, stdout, parts run}.
  */
 // #2313: the chain has no `cd`; the shell is in the worktree already (the Host's `cd` of its own came before), so the
 // chain runs from the worktree its review-run names unless `cwd` says where the shell is.
@@ -1417,11 +1417,10 @@ test('CodeRabbit 3rd (review-run:447): the command recorded for risk-check\'s te
 });
 
 // ---- #2179 (astra・Fable on 970122229): M1, the way round the chain, and the tree at the launch ----
-const MEDIUM_AGAIN=INITIAL.replace('ASC-REVIEW high=0 medium=1 low=1','ASC-REVIEW high=0 medium=1 low=1');
 /** A chain of review-run whose second re-check still has a Medium (the limit). */
 async function chainAtLimit(f){
  fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);await f.run(['--request-file',f.requestFile]);
- for(let n=1;n<=2;n++){f.commit('lib/calc.mjs',`export const add=(a,b)=>a+b+${n}-${n};\n`,`fix ${n}`);f.review(MEDIUM_AGAIN);const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);}
+ for(let n=1;n<=2;n++){f.commit('lib/calc.mjs',`export const add=(a,b)=>a+b+${n}-${n};\n`,`fix ${n}`);f.review(INITIAL);const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);}
  assert.equal(reviewRuns(stateOf(f)).at(-1).status.review.round,2);
 }
 test('M1: the stops at the limit, of --restart behind it and of a lost request name no route that is refused',async t=>{
@@ -1598,8 +1597,8 @@ test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit c
  // From another checkout the `git add -A` after it would stage there: stopped before the test.
  const away=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.root});
  assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,new RegExp(`このshellの場所（.+）はこのworktreeではない。.*\`cd ${W}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する.*サブエージェント等.*親（依頼者）へこの停止を報告する。`));
- // Every printed command that commits: the chain, its commit `git commit` after `cd <worktree>` (a Host rule written as
- // `git commit` matches it; `git -C <dir> commit` it does not).
+ // Every printed command that commits: the chain, its commit the Host's own `git commit` in the worktree, with no `cd` in
+ // the same call (a Host rule written as `git commit` matches it; `git -C <dir> commit` it does not).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a+0;\n');
  const first=await g.run(['--request-file',g.requestFile]);
  assert.equal(first.exitCode,2,'uncommitted');const printed=[lineWith2(first.stdout,/uncommitted changes/)];
@@ -1718,6 +1717,12 @@ test('one form of the commit: every printed commit command is commitChain (or th
  // #2313 (real Host, headless, 4 of 4 refused): no `cd` in the chain; Claude Code asks before a git commit after `cd`.
  assert.equal(commitChain('/c.mjs','/w',{platform:'linux'}),"node /c.mjs review-run /w --pre-commit && git add -A && git commit -m '<msg>' && node /c.mjs review-run /w");
  for(const file of ['guidance-section.mjs','review-run.mjs','edit-context.mjs','host-session.mjs'])for(const line of code(file))assert.doesNotMatch(line,/cd \$\{[^}]*\} && [^`]*git commit|cd <w[a-z]*> && [^`]*git commit/,`${file}: a cd before the git commit in one call`);
+ // (PR #2313 initial review part-05 L3) worktree-execution.mjs keeps `cd <wt> && git commit` for another Host only: the
+ // Claude Code branch (its return from the line naming cdFirst) has no `cd` and does not use that other form.
+ const we=code('worktree-execution.mjs'),from=we.findIndex(line=>/return `このworktreeにまだいなければ、\$\{cdFirst\(/.test(line));
+ assert(from>=0,'the Claude Code branch of nextCommand');
+ const claudeBranch=we.slice(from,we.findIndex((line,i)=>i>from&&/^\}/.test(line))).join('\n');
+ assert.doesNotMatch(claudeBranch,/\$\{commit\}|cd \$\{|git commit -m|&& git /,'no cd and no git commit of its own in the Claude Code branch (commitChain writes the chain)');
 });
 
 test('no refused route is printed: with a Medium open, no printed command carries --restart or --commit, and the fix is the chain',async t=>{
@@ -1864,5 +1869,12 @@ test('#2313 (CR4 review-run:177): two re-checks of the same review, the older le
  assert.throws(()=>openRecord([f.repo]),/2 re-checks of the same review/);
  // The review-run chain itself does not continue from either one.
  const next=await f.run(['--request-file',f.requestFile]);
- assert.equal(next.exitCode,2,next.stdout);assert.match(next.stdout,/2 re-checks of the same review/);assert.equal(f.launches().length,launched);
+ assert.equal(next.exitCode,2,next.stdout);assert.match(next.stdout,/同じレビューへの再確認が2件/);assert.equal(f.launches().length,launched);
+ // (PR #2313 initial review part-03 L1) The stop names the way on that the next call takes: move one re-check out, not
+ // --restart (host-session's openChain refuses it with ASC_CHAIN_AMBIGUOUS). With --restart it stops the same way.
+ for(const args of [['--request-file',f.requestFile],['--request-file',f.requestFile,'--restart']]){
+  const r=await f.run(args);
+  assert.equal(r.exitCode,2,r.stdout);assert.doesNotMatch(r.stdout,/--restart/,args.join(' '));
+  assert.match(r.stdout,/同じレビューへの再確認が2件/);assert.match(r.stdout,/外へ移し/);assert.equal(f.launches().length,launched);
+ }
 });

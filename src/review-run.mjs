@@ -166,7 +166,7 @@ const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビュー�
  * older chain (independent review L1). */
 export function chainState(runs){
  const twins=twinRechecks(runs);
- if(twins)return {last:null,broken:{...twins[1],problem:twinProblem(twins)}};
+ if(twins)return {last:null,broken:{...twins[1],problem:twinProblem(twins),twins}};
  for(let i=runs.length-1;i>=0;i--){
   // (CodeRabbit 5th on cddaf73c3) A re-check is shown again and submitted with the reviews it links back to: the chain is
   // judged as merge-check judges it (verifyEvidenceChain). A link that is lost or altered (an earlier result.txt gone)
@@ -944,6 +944,12 @@ export async function runReviewRun(args,deps={}){
  // record, or the record moved out after checking that it left nothing open; then --restart runs as printed. A newest
  // review that is usable and only lost a link back (linkProblem) is read as it is: --restart is judged by its verdict.
  const untrusted=untrustedRuns(runs),owed0=owedRun(runs),v0=owed0?.status.review.verdict,open0=v0?v0.high+v0.medium>0:false;
+ // (PR #2313 initial review part-03 L1) Two re-checks of the same review: --restart is refused by openChain in host-session
+ // too, so the way on is one re-check moved out, never --restart (with or without it given).
+ if(chain.broken?.twins){
+  stdout.push(`ASC review-run: 同じレビューへの再確認が2件ある（${chain.broken.twins.map(run=>run.outputDir).join('、')}）。どちらが鎖を続けるか、もう一方が何を未解決に残したかが分からない。Reviewerを起動していない。この作業の一部でない方を、High・Mediumを残していないと確かめてから${stateDir}の外へ移し（確かめられなければ、両方の記録を判断者へ報告する）、同じ命令を実行する。`);
+  return done(2);
+ }
  if(chain.broken&&!o.restart||o.restart&&untrusted.length&&!open0){
   const broken=chain.broken??untrusted.at(-1);
   // (independent review M1) An older usable run with a High or Medium open makes --restart refused below: the way on

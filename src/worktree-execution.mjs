@@ -11,7 +11,7 @@ import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,cdFirst,NO_CD_IN_CHAIN,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,cdFirst,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -116,12 +116,12 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // chain now: review-run would stop for it after the edit and the parent would lose a turn. Not when the base cannot be read.
  const commit=`cd ${q(repo)} && git add -A && git commit -m '<msg>'`,rest='以後の`cd`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
  if(testDeclared===undefined){const c=localConfig(repo,base);testDeclared=c?.invalid?true:hasTestCommand(c);}
- const test=testDeclared?'':` --test-command '<testの命令>'`;
+ const test=testDeclared?'':TEST_PLACEHOLDER;
  if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
   `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
  return `このworktreeにまだいなければ、${cdFirst(repo,platform)}。編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}`+
   `（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
-  (test?"baseのlight-path.jsonにtestCommandが無いので、<testの命令>はこのprojectのtestの命令（testが無いprojectなら代わりに--no-test '<理由>'）。":'')+
+  (test?TEST_PLACEHOLDER_NOTE:'')+
   (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
   `出力に従い再確認まで省かない。${rest}`;
 }

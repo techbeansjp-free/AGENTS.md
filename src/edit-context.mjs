@@ -23,8 +23,10 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
-import {ascCli,commitChain,shellInside,cdFirst,NO_CD_IN_CHAIN} from './guidance-section.mjs';
+import {ascCli,commitChain,shellInside,cdFirst,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
 import {requestCaptured} from './review-run.mjs';
+import {localConfig} from './risk-check.mjs';
+import {hasTestCommand} from './probe.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
@@ -785,8 +787,13 @@ export function reviewNextGuidance(input,options={}){
  const captured=options.captured??requestCaptured(top);
  const request=captured?'':'。このworktreeでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>';
  // #2313: the chain has no `cd`; a shell outside the worktree after this call moves there in a call of its own first.
+ // (PR #2313 initial review part-02 L1) As worktree-create's next: the --test-command placeholder where the base the
+ // worktree was made from declares no testCommand (review-run would stop for it after the edit); none when it cannot be read.
+ let testDeclared=options.testDeclared;
+ if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?origin.base:'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
+ const test=testDeclared?'':TEST_PLACEHOLDER;
  const move=shellInWorktreeAfter(input,top)?'':`このshellはこのworktreeの外にある。編集の前に、${cdFirst(top,options.platform)}。`;
- return `ASCの案内：${move}このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:captured?'':" --request-file '<原文の絶対path>'"})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${request}）${sed}`;
+ return `ASCの案内：${move}このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.

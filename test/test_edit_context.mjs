@@ -1110,7 +1110,8 @@ test('a read in this session\'s worktree gives the review-run --pre-commit chain
   const call=command=>{const out=preToolUse({session_id:'s-read',cwd:repo,tool_name:'Bash',tool_input:{command}},{stateDir,platform:'darwin'});return out?JSON.parse(out).hookSpecificOutput.additionalContext:'';};
   const read=call(`cd ${shellArg(wt)} && cat src/tax.mjs`);
   // No record of this session's prompts here: the request file is in both calls (CodeRabbit 5th on cddaf73c3).
-  const rr=`review-run ${shellArg(wt)} --request-file '<原文の絶対path>'`;
+  // The fixture's base declares no testCommand: the chain carries the --test-command placeholder (PR #2313 part-02 L1).
+  const rr=`review-run ${shellArg(wt)} --request-file '<原文の絶対path>' --test-command '<testの命令>'`;
   assert(read.includes(`: node `)&&!read.includes(`: cd ${shellArg(wt)} && `)&&read.includes(` ${rr} --pre-commit && git add -A && git commit -m '<msg>' && node `)&&read.includes(` ${rr}（この命令と同じBashに\`cd\`と変数の代入（\`W=…;\`）を入れず、示した絶対pathのまま書く（\`cd\`の後の\`git commit\`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず`)&&!read.includes('外にある'),read);
   assert.match(read,/金額を計算するとき/,'the money section comes with the read');
   assert.match(read,/sed -i ''/,'on macOS the sed note comes before the first write');
@@ -1155,6 +1156,26 @@ test('#2313: the next-command note has no cd in its chain, and names a cd of its
   assert(!/(?:^|&& )cd /.test(chain.slice(0,chain.indexOf('（'))),`${name}: no cd in the chain: ${n}`);
   assert.match(n,/この命令と同じBashに`cd`と変数の代入（`W=…;`）を入れず/,name);
  }
+});
+
+// (PR #2313 initial review part-02 L1) The hook's note gives the chain as worktree-create's next does: with the
+// --test-command placeholder where the base (origin.json's) declares no testCommand, without it where it does.
+test('#2313: the next-command note gives the --test-command placeholder only where the base declares no testCommand',t=>{
+ const root=tempDir('asc-note-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const run=(...a)=>spawnSync('git',['-C',root,...a],{encoding:'utf8'});
+ run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');run('config','commit.gpgsign','false');
+ fs.writeFileSync(path.join(root,'README.md'),'# r\n');run('add','.');run('commit','-qm','base');
+ const gitDir=run('rev-parse','--absolute-git-dir').stdout.trim(),top=fs.realpathSync(root);
+ fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});
+ fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'s1',createdAt:1,base:'main'}));
+ const note=()=>{const full={session_id:'s1',cwd:top,tool_name:'Edit',tool_input:{file_path:path.join(top,'README.md')}},st=tempDir('asc-note-test-state-');t.after(()=>fs.rmSync(st,{recursive:true,force:true}));return reviewNextGuidance(full,{packageRoot:'/pkg',platform:'linux',captured:true,once:onceGiven(full,st)});};
+ const without=note();
+ assert(without.includes(`review-run ${top} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${top} --test-command '<testの命令>'（`),without);
+ assert.match(without,/testCommandが無いので、<testの命令>はこのprojectのtestの命令/);
+ fs.mkdirSync(path.join(root,'.agent-skill-chain'));fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:['npm','test']}));
+ run('add','.');run('commit','-qm','declare');
+ const declared=note();
+ assert(!declared.includes('--test-command')&&!declared.includes('<testの命令>'),declared);
 });
 
 // #2313: worktree-create's next names --test-command in the chain when the base declares no testCommand (review-run would

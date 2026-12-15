@@ -636,9 +636,9 @@ test('the rules are short, general, and add nothing to the entry: sizes, no word
  // migration is kept from saving the old shape (the coexistence period may write both shapes); every writer, the
  // migration and the add/update paths, normalizes or rejects a null the contract forbids and an unnormalized input.
  assert(Buffer.byteLength(added)<=680,`${Buffer.byteLength(added)} B`);
- // #2179: the inputs to test are no longer listed here (a list prevented only what it named): the migration and every
- // writer (the add and update paths) decide their behaviour by the scenarios and the techniques of「書く前に」. What is
- // particular to stored data stays: both shapes are there, a migration may run again, other readers of the same data.
+ // #2179: the migration and every writer (the add and update paths) decide their behaviour by the scenarios and the
+ // techniques of「書く前に」. What is particular to stored data stays: both shapes are there, a migration may run again,
+ // the inputs of a stored shape are scenarios, no writer saves a null the contract forbids, other readers of the data.
  for(const want of ['書込み口（追加・更新）','「書く前に」のscenarioと技法（partition・invariant・property・impact）','旧い形と新しい形が混じり','再び実行されうる','同じデータを読む他の処理'])assert(added.includes(want),want);
  assert(money.text.includes('「書く前に」のscenarioと技法（repr・partition・property）')&&money.text.includes('要求から読み取る')&&money.text.includes('式を写した箇所'));
  assert(!added.includes('書込みは新しい形だけ'),'not every write: the coexistence period may write both shapes');
@@ -655,6 +655,16 @@ test('the rules are short, general, and add nothing to the entry: sizes, no word
 
 // #2179: one list for every change of code, given once and before the first change; the sections of a kind of change keep
 // what is particular to the kind and do not list inputs or techniques again.
+// (PR #2313 initial review part-01 M1) What the kind's own section keeps beside the list: the inputs particular to the
+// kind are named as scenarios (a list of labels did not ask for them), a writer never saves a null the contract forbids,
+// and a fix is checked red first with its opposite side. Each is only in its kind's section (no other copy in skills/).
+test('the sections of a kind keep the inputs and the rules particular to the kind: stored data, money, a fix of a decision',()=>{
+ const text=id=>guidanceOf(SECTIONS.find(s=>s.id===id)).text;
+ for(const want of ['旧い形','版の印が無い','null・空','既に新しい形','知らない版','契約上無効なnull・正規化前の入力を保存せず','正規化か拒否'])assert(text('storage').includes(want),`storage: ${want}`);
+ for(const want of ['0・空の明細','端数の出る値と出ない値','上限・下限とその超過','率の両端（0%・100%）','対象が無い'])assert(text('money').includes(want),`money: ${want}`);
+ for(const want of ['反例のtestが修正前に落ちることを確かめてから直し','反対側の入力（通るべき入力・止めるべき入力）も同じtestに足す'])assert(text('decision').includes(want),`decision: ${want}`);
+});
+
 const METHOD='書く前に';
 test('the list before writing comes once with the first read or change of code of every kind, before the sections chosen by what an edit writes, and not with documents',t=>{
  const opts=state(t),text=sectionText(md,METHOD);
@@ -694,8 +704,9 @@ test('the sections of a kind of change do not list inputs or techniques again: t
   // No list of inputs to test, and no description of a technique (the names alone point to the list).
   for(const w of [/次の入力をテストにする/,/境界の値をテストにする：/,/入力の区分を1つのテストの表にする/,/性質を1つ以上/,/2度行って|往復で同じ|全書込み口|決定表|状態遷移/,/Given|When|Then/])assert(!w.test(text(id)),`${id}: ${w}`);
  }
- // Smaller than before the list (the bounds of the earlier tests still hold; these are the new sizes).
- assert(Buffer.byteLength(text('storage'))<=1200&&Buffer.byteLength(text('money'))<=720&&Buffer.byteLength(text('decision'))<=680);
+ // Within the bounds of the earlier tests. (PR #2313 initial review part-01 M1) +235 B storage, +165 B money, +236 B
+ // decision over the sizes with labels only: the inputs particular to the kind and the red-first fix are kept.
+ assert(Buffer.byteLength(text('storage'))<=1420&&Buffer.byteLength(text('money'))<=880&&Buffer.byteLength(text('decision'))<=900);
  // The check before a change no longer holds the unverified-premise rule: it is in the list (asked of every change).
  const pre=text('precheck'),list=sectionText(md,METHOD);
  assert(!pre.includes('未確認の前提')&&list.includes('結果を左右する前提は許可の範囲で最小の実行で先に確かめる'));

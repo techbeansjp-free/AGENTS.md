@@ -2601,11 +2601,16 @@ test('#2313: the model gate lets the prepared asc-independent-reviewer with the 
  assert.match(preparedNextStep(prepared),/経路1を起動していなければ opus/);
  const {preToolUse}=await import('../src/edit-context.mjs');
  const stateDir=path.join(f.root,'gate-state');
- const launch=(model,prompt,sid)=>{const s=preToolUse({session_id:sid,cwd:f.primary,tool_name:'Agent',tool_input:{description:'r',prompt,subagent_type:'asc-independent-reviewer',model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
+ const launch=(model,prompt,sid,type='asc-independent-reviewer',tool='Agent')=>{const s=preToolUse({session_id:sid,cwd:f.primary,tool_name:tool,tool_input:{description:'r',prompt,subagent_type:type,model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
  const given=`${prepared.request} を読んで従う`;
  assert.equal(launch('opus',given,'p1').permissionDecision,undefined,'the recorded model: not stopped');
  assert.equal(launch('fable',given,'p2').permissionDecision,'deny','another model: stopped');
  assert.equal(launch('opus','自作の依頼を読んで従う','p3').permissionDecision,'deny','no prepared request: stopped');
+ // (PR #2313 initial review part-04 M1) The prepared request and the recorded model with another subagent type: stopped;
+ // the Task tool with the same input keeps each result.
+ assert.equal(launch('opus',given,'p5','general-purpose').permissionDecision,'deny','another subagent_type: stopped');
+ assert.equal(launch('opus',given,'p6','general-purpose','Task').permissionDecision,'deny','Task, another subagent_type: stopped');
+ assert.equal(launch('opus',given,'p7','asc-independent-reviewer','Task').permissionDecision,undefined,'Task, the prepared reviewer: not stopped');
  const old=JSON.parse(fs.readFileSync(statusFile,'utf8'));delete old.agentModel;fs.writeFileSync(statusFile,JSON.stringify(old));
  assert.equal(launch('opus',given,'p4').permissionDecision,'deny','an older record without agentModel: stopped');
 });
