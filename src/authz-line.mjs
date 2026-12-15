@@ -8,7 +8,27 @@ const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ow
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
 export const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
 // The code of a line ('' for a comment line), and whether it names authorization by the given set of words.
-const codeOf=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)?'':code;};
+// A comment between /* and */ on one line is taken out in one pass (CodeRabbit on #2323: the pattern /\/\*.*?\*\// looked
+// for the end again from each /*, quadratic on a line of unclosed /*). A line that only ends a comment (`*/`) is one too.
+export const withoutBlockComments=l=>{
+ if(!l.includes('/*'))return l;
+ let out='',i=0;
+ for(;;){const a=l.indexOf('/*',i);if(a<0)break;const b=l.indexOf('*/',a+2);if(b<0)break;out+=`${l.slice(i,a)} `;i=b+2;}
+ return out+l.slice(i);
+};
+const codeOf=l=>{const code=withoutBlockComments(l);return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$|\/)|\/\*)/.test(code)?'':code;};
+// CodeRabbit on #2323: the lines inside a comment that a line starting with /* opens and a later line closes (text at
+// any indent, the closing mark alone at the start of a line) are comment lines: they enclose nothing and end no body.
+// Only a /* at the start of a line opens one, so a '/*' in a string or a glob never hides code.
+function blockCommentLines(lines){
+ const inside=new Uint8Array(lines.length);let open=false;
+ for(let i=0;i<lines.length;i++){
+  const l=lines[i];
+  if(open){inside[i]=1;if(l.includes('*/'))open=false;continue;}
+  if(/^\s*\/\*/.test(l)&&withoutBlockComments(l).includes('/*')){inside[i]=1;open=true;}
+ }
+ return inside;
+}
 const namesAuthz=(l,set)=>{const code=codeOf(l);if(!code)return false;
  return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>set.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
 const authzLine=l=>namesAuthz(l,AUTHZ_WORDS);
@@ -38,20 +58,20 @@ const BRACKET_LINE=/^\s*(?:[)\]}]|[{([]\s*$)/;
  * the top level (function canDelete(user, doc) {, class X, an if). A line that starts with a closing bracket (`) {`,
  * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
  * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
-export const enclosingLines=(text,lineNumbers)=>enclosingAt(text,lineNumbers).map(j=>j.line);
+export const enclosingLines=(text,lineNumbers)=>[...new Set(enclosingAt(text,lineNumbers).map(j=>j.line))];
 function enclosingAt(text,lineNumbers){
  // One pass (review M6: a walk to the top per changed line was quadratic on a regenerated lockfile). `open` holds the
  // code lines that can still enclose a later line, with indents strictly rising: a line takes out the ones at its
  // indent or deeper. The line that encloses a line is the last of them with a smaller indent (found by bisection, so a
  // comment line, which encloses nothing, is looked up without changing `open`).
  const wanted=new Set(lineNumbers);if(!wanted.size)return [];
- const lines=String(text).split('\n'),indent=[],above=[],first=new Map(),open=[];
+ const lines=String(text).split('\n'),comment=blockCommentLines(lines),indent=[],above=[],first=new Map(),open=[];
  const last=limit=>{let lo=0,hi=open.length;while(lo<hi){const mid=(lo+hi)>>1;if(indent[open[mid]]<limit)lo=mid+1;else hi=mid;}return lo?open[lo-1]:-1;};
  for(let i=0;i<lines.length;i++){
   const l=lines[i];if(!l.trim())continue;
   const k=indent[i]=indentOf(l);
   if(wanted.has(i+1))first.set(i+1,last(k));
-  if(!codeOf(l))continue;
+  if(comment[i]||!codeOf(l))continue;
   // A line that starts with a closing bracket (`) {`, `} else {`), and an opening bracket alone on its line (Allman,
   // PSR-12, C#: `public bool CanDelete(User u, Doc d)` then `{`; review M1), is followed up to the line before it at
   // its indent, the line that it continues.
@@ -60,16 +80,18 @@ function enclosingAt(text,lineNumbers){
   open.push(i);
  }
  // In the order of the given line numbers, as before; a line reached once has its own enclosing lines in already.
- const out=new Map(),seen=new Set();
- for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);if(!out.has(lines[j]))out.set(lines[j],{line:lines[j],at:j,lines,indent});}
- return [...out.values()];
+ // One entry per line position (CodeRabbit on #2323: two calls that start with the same text have other arguments
+ // below them); callers take out repeated texts where they give the lines.
+ const out=[],seen=new Set();
+ for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);out.push({line:lines[j],at:j,lines,indent,comment});}
+ return out;
 }
 // Review recheck N2: the body of an enclosing line that names saving (the lines below it with a larger indent, and the
 // closing brackets at its indent) is read for a write of data, so a change of a record inside writeState is seen when
 // fs.writeFileSync(F, JSON.stringify(rec)) is a line beside it. Only for those lines, each body once.
-function writesInBody({at,lines,indent}){
+function writesInBody({at,lines,indent,comment}){
  for(let i=at+1;i<lines.length;i++){
-  const l=lines[i];if(!l.trim())continue;
+  const l=lines[i];if(!l.trim()||comment[i])continue;
   const code=codeOf(l);
   if(indentOf(l)<=indent[at]){if(!code||BRACKET_LINE.test(l))continue;return false;}
   if(code&&writesData(code))return true;
@@ -85,13 +107,15 @@ function writesInBody({at,lines,indent}){
  * Bounded by MAX_CALL_LINES and AUTHZ_LINE_MAX. */
 const MAX_CALL_LINES=200,TRAILING_COMMENT=/\s*(?:\/\/|\s#\s).*$/;
 const parenDepth=s=>{let d=0;for(const c of s){if(c==='(')d++;else if(c===')')d--;}return d;};
-function openCall(lines,at){
+function openCall(lines,at,comment){
+ if(comment[at])return null;
  const first=codeOf(lines[at]??'');if(!first||first.length>AUTHZ_LINE_MAX)return null;
  const plain=noStrings(first).replace(TRAILING_COMMENT,'');
  if(!/[(,]\s*$/.test(plain)||OPENS_BODY.test(plain))return null;
  let depth=parenDepth(plain);if(depth<=0)return null;
  const parts=[plain.trim()];let size=first.length;
  for(let i=at+1;i<lines.length&&i<=at+MAX_CALL_LINES&&depth>0;i++){
+  if(comment[i])continue;
   const code=codeOf(lines[i]);if(!code||!code.trim())continue;
   if(size+code.length>AUTHZ_LINE_MAX)break;
   const rest=noStrings(code).replace(TRAILING_COMMENT,'');
@@ -107,8 +131,8 @@ function openCall(lines,at){
 export const enclosingOf=(f,oldText,newText)=>{
  const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
  const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
- const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]];
- const calls=[...all.map(j=>openCall(j.lines,j.at)),...sides.flatMap(([lines,at])=>at.map(no=>openCall(lines,no-1)))].filter(Boolean);
+ const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]].filter(([,at])=>at.length).map(([lines,at])=>[lines,at,blockCommentLines(lines)]);
+ const calls=[...all.map(j=>openCall(j.lines,j.at,j.comment)),...sides.flatMap(([lines,at,comment])=>at.map(no=>openCall(lines,no-1,comment)))].filter(Boolean);
  return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes],enclosingCalls:[...new Set(calls)]};
 };
 // A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
@@ -132,21 +156,24 @@ export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).s
  * expressions are taken out of a line (#2323 consultation M1: taking out the whole line left
  * `if (d.visibility === 'private') { row.style.opacity = '0.5'; ... }` light), so what is left is read: doc.visibility
  * === 'hidden' compares the property of a record, and so does post.visibility = Visibility.PRIVATE.
- * A display switch: the CSS property (el.style.visibility, el.style['visibility'], a style object's visibility:
- * 'hidden'), a style written on the line (row.style.opacity), Android (x.visibility = View.GONE, setVisibility(View.GONE)),
+ * A display switch: the CSS property (el.style.visibility, el.style['visibility']), a style written on the line
+ * (row.style.opacity), the CSS value in an object on a line that names a style (const css = { visibility: 'hidden' },
+ * style={{visibility: 'hidden'}}, StyleSheet.create; independent review on #2323: without a style word it may be a
+ * query or a type of records, Post.findAll({where: {visibility: 'visible'}}), and is read), Android (x.visibility = View.GONE, setVisibility(View.GONE)),
  * WPF (x.Visibility = Visibility.Collapsed; not Visibility.Hidden and Visibility.Visible, which a record's enum may
  * name: doc.Visibility == Visibility.Hidden is read), Flutter's Visibility(visible: ...) widget, and the Page Visibility
  * API (document.visibilityState). */
 const STYLE_SHEET=/\.(?:css|scss|sass|less|styl)$/i;
 const DISPLAY_VISIBILITY=new RegExp([
  String.raw`\bstyle\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*|\bstyle\s*\[\s*(?:'[^'\n]*'|"[^"\n]*")\s*\]`,
- String.raw`\bvisibility\s*:\s*['"]?(?:hidden|visible|collapse)\b`,
  String.raw`(?:[\w$]+\s*(?:\?\.|\.)\s*)*visibility\s*(?:[!=]==?|=)\s*View\s*\.\s*(?:GONE|VISIBLE|INVISIBLE)\b|\bsetVisibility\s*\(\s*View\s*\.\s*(?:GONE|VISIBLE|INVISIBLE)\b`,
  String.raw`(?:[\w$]+\s*(?:\?\.|\.)\s*)*Visibility\s*(?:[!=]==?|=)\s*Visibility\s*\.\s*Collapsed\b`,
  String.raw`(?<![\w$.])Visibility\s*\(\s*visible\s*:`,
  String.raw`\bdocument\s*(?:\?\.|\.)\s*visibilityState\b`,
 ].join('|'),'g');
-export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code.length>AUTHZ_LINE_MAX?code:code.replace(DISPLAY_VISIBILITY,' ')).includes('visibility');});
+const CSS_VALUE=/\bvisibility\s*:\s*['"](?:hidden|visible|collapse)['"]/g,STYLE_WORDS=new Set(['style','styles','styled','css','sx','stylesheet']);
+const displayFree=code=>{const rest=code.replace(DISPLAY_VISIBILITY,' ');return idWords(noStrings(code)).some(w=>STYLE_WORDS.has(w))?rest.replace(CSS_VALUE,' '):rest;};
+export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code.length>AUTHZ_LINE_MAX?code:displayFree(code)).includes('visibility');});
 
 /** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
 export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
@@ -355,7 +382,7 @@ export const AUTHZ_LINE_MAX=4000;
 export function authzEditWord(text){
  for(const line of String(text).split('\n')){
   if(line.length>AUTHZ_LINE_MAX)continue;
-  const code=line.replace(/\/\*.*?\*\//g,' ');
+  const code=withoutBlockComments(line);
   if(COMMENT_LINE.test(code))continue;
   const rest=code.replace(ROLE_ATTRIBUTE,'$1 ').replace(HEADER_NAME,' ');
   if(/\.can\s*\(/.test(rest))return '.can(';

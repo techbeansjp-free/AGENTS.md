@@ -130,29 +130,33 @@ export function deployWorkflows(entries){
  return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
+// The repository is the one of cwd: variables that route git elsewhere (GIT_DIR=... inherited from a hook or a shell) are
+// not passed (CodeRabbit on #2323: host-session's git drops them, and the same detection must read the same repository).
+const GIT_ROUTING=/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/i;
 function git(cwd,args,raw=false){
- const p=spawnSync('git',args,{cwd,maxBuffer:256*1024*1024});
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
+ const p=spawnSync('git',args,{cwd,env,maxBuffer:256*1024*1024});
  if(p.error||p.status!==0)return {ok:false,out:null,err:String(p.stderr??p.error?.message??'').trim()};
  return {ok:true,out:raw?p.stdout:p.stdout.toString('utf8')};
 }
 function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
-const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
+const mergeBaseOf=(wt,base,head='HEAD')=>must(wt,['merge-base',base,head]).trim();
 
 /** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks.
  * With `maxLines` (riskCheck gives the limit of the config), the enclosing lines are not read for a file that is not a
  * test, changes more lines than that and has a changed line naming authorization (review M6): the size already makes
  * the change normal and the file is already among the paths of the authorization rules, so no result changes. A large
  * file whose changed lines name none is still read (the rules reach a rewrite inside canDelete; one pass is cheap). */
-export function localFiles(worktree,base,{maxLines=Infinity}={}){
- const mb=mergeBaseOf(worktree,base),files=new Map();
+export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD'}={}){
+ const mb=mergeBaseOf(worktree,base,head),files=new Map();
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,'HEAD']).split('\0');
+ const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,head]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,'HEAD']).split('\0');
+ const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,head]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -160,7 +164,7 @@ export function localFiles(worktree,base,{maxLines=Infinity}={}){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,'HEAD']).split('\0');
+ const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,head]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -172,10 +176,10 @@ export function localFiles(worktree,base,{maxLines=Infinity}={}){
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,head,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
   if(plain){
-   const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`HEAD:${f.path}`]);
+   const was=f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),now=must(worktree,['show',`${head}:${f.path}`]);
    Object.assign(f,textDeltas(was,now),isTest(f.path)||f.additions+f.deletions<=maxLines||!changesAuthorization(f)?enclosingOf(changedLineNumbers(body),was,now):null);
   }
  }
@@ -183,11 +187,12 @@ export function localFiles(worktree,base,{maxLines=Infinity}={}){
 }
 
 /** #2323 consultation M3: the paths whose committed change (merge-base(base, HEAD)..HEAD) touches authorization by the
- * same detection as risk-check (localFiles: changed and enclosing lines), limited to `paths` when given. host-session
+ * same detection as risk-check (localFiles: changed and enclosing lines), limited to `paths` when given, at `head` (the
+ * commit host-session reviews, so the paths and the diff are of one commit). host-session
  * gives them to the review request and records them, so the Reviewer and the remediation rules get what risk-check
  * said. A failure gives [] (the diff text is still read, as before). */
-export function localAuthorizationPaths(worktree,base,paths){
- try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base).filter(f=>!only||only.has(f.path)));}catch{return [];}
+export function localAuthorizationPaths(worktree,base,paths,head='HEAD'){
+ try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,{head}).filter(f=>!only||only.has(f.path)));}catch{return [];}
 }
 
 export function parseLightConfig(text){

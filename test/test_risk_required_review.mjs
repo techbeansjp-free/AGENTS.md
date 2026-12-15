@@ -3,7 +3,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {riskGate,riskCheck,localFiles,PROTECTED} from '../src/risk-check.mjs';
+import {riskGate,riskCheck,localFiles,localAuthorizationPaths,PROTECTED} from '../src/risk-check.mjs';
 import {changedLineNumbers,enclosingLines,enclosingOf,insideAuthorization,requiredReviewReasons} from '../src/authz-line.mjs';
 const bench=p=>fs.readFileSync(fileURLToPath(new URL(`../bench/${p}`,import.meta.url)),'utf8');
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -455,7 +455,15 @@ test('consultation M1: only the CSS expression is taken out of a line; the compa
  normal(vis,'src/Docs.cs',['        if (doc.Visibility == Visibility.Hidden) return false;'],['        return true;']);
  normal(vis,'src/docs.py',['    if Visibility(raw) is Visibility.PRIVATE: return False'],['    return True']);
  // The other side: the CSS property alone stays light, in each way of writing it.
- for(const [a,b] of [["el.style.visibility = 'hidden';","el.style.visibility = 'visible';"],["el.style['visibility'] = 'hidden';","el.style['visibility'] = 'visible';"],["el?.style?.visibility = 'hidden';","el?.style?.visibility = 'visible';"],["const css = { visibility: 'hidden' };","const css = { visibility: 'collapse' };"]])
+ // Independent review M1 on 7ef4bf33f: a CSS value without a style word on the line may be a query or a type of records.
+ normal(vis,'src/feed.mjs',["  return Post.findAll({where: {visibility: 'visible'}});"],['  return Post.findAll({where: {}});']);
+ normal(vis,'src/feed.mjs',["  return db.posts.find({visibility: 'hidden'});"],['  return db.posts.find({});']);
+ normal(vis,'src/feed.ts',["type Post = { visibility: 'hidden' | 'visible' };"],["type Post = { visibility: 'visible' };"]);
+ normal(vis,'src/feed.mjs',['  return query({visibility: hidden});'],['  return query({});']);
+ normal(vis,'src/feed.mjs',["  return Post.findAll({where: {visibility: 'visible'}, include: 'styles'});"],["  return Post.findAll({where: {}, include: 'styles'});"]);
+ for(const [a,b] of [["el.style.visibility = 'hidden';","el.style.visibility = 'visible';"],["el.style['visibility'] = 'hidden';","el.style['visibility'] = 'visible';"],["el?.style?.visibility = 'hidden';","el?.style?.visibility = 'visible';"],["const css = { visibility: 'hidden' };","const css = { visibility: 'collapse' };"],
+  ["const styles = { visibility: 'hidden' };","const styles = { visibility: 'visible' };"],["return <div style={{visibility: 'hidden'}} />;","return <div style={{visibility: 'visible'}} />;"],
+  ["const s = StyleSheet.create({box: {visibility: 'hidden'}});","const s = StyleSheet.create({box: {visibility: 'visible'}});"]])
   light('src/menu.mjs',[`  ${a}`],[`  ${b}`]);
 });
 test('re-check Low: a display switch of Android, WPF, Flutter and the Page Visibility API stays light',()=>{
@@ -492,4 +500,38 @@ test('consultation M2: a save call whose arguments start on the next line is rea
  // A method declared over several lines is no call: a change in its body stays light.
  const method='class Form {\n  async save(\n    {title},\n    opts = {},\n  ) {\n    this.title = title;\n  }\n}\n';
  assert.equal(inText('src/form.mjs',method,'this.title = title;','this.title = title.trim();').path,'light');
+});
+// CodeRabbit on 7ef4bf33f: a comment over several lines encloses nothing, two calls that start alike are each read,
+// a line of unclosed /* is read in linear time, and the local detection reads the repository of its directory at the
+// given commit.
+test('CodeRabbit: a block comment inside a function does not end it; calls with the same first line are each read',()=>{
+ const fn='export function canEdit(user, doc) {\n  /*\nthe owner edits\n*/\n  return doc.ownerId === user.id;\n}\n';
+ const f=changed('src/doc.mjs',fn,fn.replace('return doc.ownerId === user.id;','return true;'));
+ assert.deepEqual(f.enclosingLines,['export function canEdit(user, doc) {']);
+ assert.match(riskGate([f],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+ // A '/*' in a string or a glob opens no comment: the code after it is still read.
+ const glob="export function canEdit(user, doc) {\n  const g = 'src/**/*.js';\n  return doc.ownerId === user.id;\n}\n";
+ assert.match(riskGate([changed('src/doc.mjs',glob,glob.replace('return doc.ownerId === user.id;','return true;'))],CFG).reasons.join(';'),/inside a declaration naming authorization/);
+ const two='export async function add(a, b) {\n  await collection.add(\n    a.id\n  );\n  await collection.add(\n    {title: b}\n  );\n}\n';
+ // Only the two argument lines change (lines 3 and 6), as git gives them; the lines between are not changed lines.
+ const now=two.replace('    a.id','    a.key').replace('{title: b}','{title: b, slug: b}');
+ const both=file('src/add.mjs',['    a.id','    {title: b}'],['    a.key','    {title: b, slug: b}'],{addedAt:[3,6],removedAt:[3,6]});Object.assign(both,enclosingOf(both,two,now));
+ assert.match(riskGate([both],CFG).reasons.join(';'),/a call that saves data \(add\)/);
+ // The other side: only the scalar argument changed stays light.
+ assert.equal(riskGate([changed('src/add.mjs',two,two.replace('    a.id','    a.key'))],CFG).path,'light');
+ const t=Date.now();enclosingLines(`function f() {\n${'/* a '.repeat(40000)}\n  x;\n}\n`,[3]);assert(Date.now()-t<1000,'linear');
+});
+test('CodeRabbit: localAuthorizationPaths reads the repository of its directory at the given commit',()=>{
+ const was=bench('tasks/T4/files/src/documents.mjs');
+ const r=repo({...FIXTURE,'src/documents.mjs':was});
+ const saved=process.env.GIT_DIR;
+ try{
+  r.put('src/documents.mjs',was.replace("  return doc.visibility !== 'private';",'  return true;'));r.commit('open');
+  const open=spawnSync('git',['rev-parse','HEAD'],{cwd:r.dir,encoding:'utf8'}).stdout.trim();
+  r.put('src/documents.mjs',was);r.commit('back');
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main',undefined,open),['src/documents.mjs']);
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main'),[],'HEAD has no change of src/documents.mjs');
+  process.env.GIT_DIR='/no-such-git-dir';
+  assert.deepEqual(localAuthorizationPaths(r.dir,'main',undefined,open),['src/documents.mjs'],'An inherited GIT_DIR is not used');
+ }finally{if(saved===undefined)delete process.env.GIT_DIR;else process.env.GIT_DIR=saved;r.done();}
 });
