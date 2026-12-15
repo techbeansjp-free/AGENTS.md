@@ -740,11 +740,11 @@ export function recheckLines(text){
  return {resolved,open:items.filter(l=>!resolved.includes(l))};
 }
 
-/** The parts of a split review ({status, text, label}; a part that cannot be read has status null), or null. */
+/** The parts of a split review ({status, text, label, result}: result is the path of the part's result.txt; a part that cannot be read has status null), or null. */
 function splitParts(status){
  if(status?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(status.parts))return null;
  return status.parts.map((part,i)=>{const dir=path.join(status.outputDir,String(part?.dir));let text='';try{text=fs.readFileSync(path.join(dir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
-  return {status:readJson(path.join(dir,'status.json')),text,label:`組${i+1}/${status.parts.length}`};});
+  return {status:readJson(path.join(dir,'status.json')),text,label:`組${i+1}/${status.parts.length}`,result:path.join(dir,'result.txt')};});
 }
 /** One line per finding, or a pointer to result.txt when the lines cannot be matched with the verdict (fail safe).
  * A split review: each part's lines, marked with its part (the ids of different parts may be the same). Provisional (仮置き). */
@@ -755,7 +755,7 @@ export function findingLines(status,resultText){
   const lines=[];
   for(const part of parts){
    const own=part.status?.review?.verdict?findingLines(part.status,part.text):null;
-   if(!own||own.some(l=>!l.startsWith('- ')))return [`ASC review-run: 指摘の1行の一覧を作れない（${part.label}の一覧を作れない）。指摘は${path.join(status.outputDir,'result.txt')}で読む。`];
+   if(!own||own.some(l=>!l.startsWith('- ')))return [`ASC review-run: 指摘の1行の一覧を作れない（${part.label}の一覧を作れない）。指摘は${part.result}で読む。`];
    lines.push(...own.map(l=>`- ${part.label} ${l.slice(2)}`));
   }
   return lines;

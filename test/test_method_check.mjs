@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
 /**
  * #2179: 「書く前に」(implementation.md) asks the implementer to decide the behaviour as scenarios, choose a design and
  * a verification technique, and leave the result in the tests added with the change (nothing in the commit message).
@@ -60,6 +61,10 @@ test('scenario names: the name of a test or scenario on an added line, in the co
   ["assert.deepEqual(ids,['precheck','test','implementation']);",null],
   ["if(/^a/.test('abc'))of('test/a.test.mjs','x');",null],
   ["for(const host of ['a','b'])test(`${host}: a missing file is refused`,()=>{",'${host}: a missing file is refused'],
+  // (review L) a word that ends a string, followed by its closing quote, is not a call: the line has no name.
+  [' r.put("a",`text for example`);git(repo,`add`);',null],
+  [' r.put("a","text for example");git(repo,"add");',null],
+  ["const s='see for example ';x('y');",null],
  ];
  for(const [line,name] of table)assert.deepEqual(scenarioNames([line]),name===null?[]:[name],line);
  // A name is one line of plain text of at most 80 characters (control characters and backticks removed).
@@ -130,11 +135,11 @@ test('risk-check records the tests added in merge-base..HEAD in its verdict line
  finally{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });
 
-// (CodeRabbit) Many spaces after a test call without a quoted name are read in linear time.
+// (CodeRabbit) Many spaces after a test call without a quoted name are read in linear time. (review L) Measured by
+// the CPU time of an input four times as long against the short one (assertLinear), not by the wall clock.
 test('scenarioNames: a long run of spaces before an unquoted argument does not take quadratic time',()=>{
- const started=Date.now();
- assert.deepEqual(scenarioNames(['test'+' '.repeat(65536)+'(caseName)','test'+' '.repeat(65536)+'.each(x)']),[]);
- assert(Date.now()-started<1000,`${Date.now()-started} ms`);
+ for(const [label,make] of [['spaces before (',n=>['test'+' '.repeat(n)+'(caseName)']],['spaces before .each',n=>['test'+' '.repeat(n)+'.each(x)']],['spaces after it',n=>['it'+' '.repeat(n)+'x']]])
+  assertLinear(lines=>assert.deepEqual(scenarioNames(lines),[]),make,label);
  assert.deepEqual(scenarioNames(['test  ( "a b",()=>{})','describe.each("y")']),['a b','y']);
 });
 

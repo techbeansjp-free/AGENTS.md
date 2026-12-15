@@ -174,6 +174,24 @@ test('a catalogue that does not match the verdict sends the parent to result.txt
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+// (review L) A split review whose part has no readable catalogue points to that part's result.txt (the split review's
+// own directory has none).
+test('a split review: a part whose catalogue cannot be read sends the parent to that part\'s result.txt',()=>{
+ const dir=tempDir('asc-review-run-split-lines-');
+ try{
+  const verdict={high:0,medium:1,low:0};
+  for(const [name,text] of [['p1',catalogue([{id:'M1',severity:'Medium',where:'a:1',counterexample:'x -> y'}])+'\nASC-REVIEW high=0 medium=1 low=0\n'],['p2','no block\nASC-REVIEW high=0 medium=1 low=0\n']]){
+   const d=path.join(dir,name);fs.mkdirSync(d);
+   fs.writeFileSync(path.join(d,'result.txt'),text);
+   fs.writeFileSync(path.join(d,'status.json'),JSON.stringify({outputDir:d,review:{kind:'initial',round:0,verdict}}));
+  }
+  const lines=findingLines({schema:'asc-host-session-split/v1',outputDir:dir,parts:[{dir:'p1'},{dir:'p2'}],review:{kind:'initial',round:0,verdict:{high:0,medium:2,low:0}}},'');
+  assert.equal(lines.length,1);
+  assert(lines[0].includes('組2/2の一覧を作れない')&&lines[0].includes(`指摘は${path.join(dir,'p2','result.txt')}で読む`),lines[0]);
+  assert(!fs.existsSync(path.join(dir,'result.txt')));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('light: risk-check says light, nothing is launched',async t=>{
  const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});
  const result=await f.run([]);

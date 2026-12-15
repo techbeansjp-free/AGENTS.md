@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {worktreeFixture as fixture} from './helpers/worktree-fixture.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
 import {startWorktree,verifyWorktree,quotePath} from '../src/worktree-execution.mjs';
 test('standard worktree verifies actual project with large pnpm-shaped dependencies without inventory or copies',t=>{
  const f=fixture(t),store=path.join(f.work,'node_modules/.pnpm/pkg/node_modules/pkg'),frontend=path.join(f.work,'src/frontend/node_modules');fs.mkdirSync(store,{recursive:true});fs.mkdirSync(frontend,{recursive:true});
@@ -156,4 +157,29 @@ test('worktree-create without its recorded start keeps the worktree path, says t
  assert.match(failed.originError,/^The start of this work \(base release, Issue 7\) could not be recorded in the Git directory of the worktree \/r\/\.worktrees\/20261215_000000-7-x: .*No next command is given\. .*remove this new worktree and its branch feature\/7-x/);
  const ok=createdWithOrigin(created,start,{schema:'asc-review-origin/v1'},next,{base:'release',issue:'7'});
  assert.equal(ok.next,'NEXT');assert.equal(ok.originError,undefined);
+});
+
+// (review L) The same through the CLI: bin/asc-v05.mjs worktree-create, whose new worktree's Git directory cannot hold
+// origin.json (a file stands where its state directory goes), ends with exit 2, keeps the path, says originError and
+// gives no next command.
+test('the worktree-create CLI that cannot write origin.json exits 2 with the worktree path, originError and no next',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-origin-cli-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const g=(...a)=>{const r=spawnSync('git',a,{cwd:repo,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');
+ fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g('add','a.txt');g('commit','-q','-m','init');
+ const realGit=spawnSync('which',['git'],{encoding:'utf8'}).stdout.trim(),tools=path.join(root,'tools');fs.mkdirSync(tools);
+ // The real Git, and after `worktree add` a file named asc-review in the new worktree's Git directory.
+ writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';import fs from 'node:fs';import path from 'node:path';
+const args=process.argv.slice(2),r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});
+const at=args.indexOf('worktree');
+if(r.status===0&&at>=0&&args[at+1]==='add'){const dest=args[args.indexOf('--')+1];const dir=spawnSync(${JSON.stringify(realGit)},['-C',dest,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim();fs.writeFileSync(path.join(dir,'asc-review'),'not a directory\\n');}
+process.exit(r.status??1);\n`,0o755);
+ const env={...process.env,PATH:tools+path.delimiter+process.env.PATH};delete env.CLAUDECODE;
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','worktree-create',repo,'7','feature','x','main'],{encoding:'utf8',env});
+ assert.equal(cli.status,2,cli.stdout+cli.stderr);
+ const view=JSON.parse(cli.stdout.trim().split('\n')[0]);
+ assert(view.repo.startsWith(path.join(repo,'.worktrees')+path.sep)&&fs.existsSync(view.repo),view.repo);
+ assert.match(view.originError,/^The start of this work \(base main, Issue 7\) could not be recorded .*No next command is given\./);
+ assert.equal(view.next,undefined);assert(!('next' in view));
 });

@@ -219,7 +219,7 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  assert(fs.realpathSync(un(m[1])).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
  // #2179: stdout alone is that one line too (it was the whole status JSON, which --json still prints).
  assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
- const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+ const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===un(m[1]),false,'each run has its own directory');
  // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
  for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
   const own=tempDir('asc-session-pipe-');t.after(()=>fs.rmSync(own,{recursive:true,force:true}));

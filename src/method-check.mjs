@@ -26,8 +26,11 @@ export const isTestFile=p=>TEST_PATH.test(p)||/(?:^|\/)[^/]*(?:Test|Tests|Spec)\
 // The name of a test or scenario on an added line: a quoted first argument of it/test/describe/context/scenario (also
 // Ruby's `it "..." do`), `def test_x`, `func TestX`, and Gherkin's `Scenario:`. Other forms (a row of a table, @Test on
 // the line above, #[test]) have no name on the line: they count as added lines only.
-// The word is a call of its own: not a string ('test'), a method (re.test('x')) or a part of another name.
-const NAME=[/(?<![\w.'"`$-])(?:it|test|describe|context|scenario|specify|example)(?:\s*\.\w+)?(?:\s*\()?\s*(['"`])((?:(?!\1).){1,400})\1/i,/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
+// The word is a call of its own: not a string ('test'), a method (re.test('x')) or a part of another name. The quote
+// comes after `(` (a call) or after spaces at the start of the line (Ruby's form): a word that ends a string and is
+// followed by its closing quote (`... for example`);x(`a`)`) is not a call, and a line without a readable name has none.
+const WORDS='(?:it|test|describe|context|scenario|specify|example)';
+const NAME=[new RegExp(`(?<![\\w.'"\`$-])${WORDS}(?:\\s*\\.\\w+)?\\s*\\(\\s*(['"\`])((?:(?!\\1).){1,400})\\1`,'i'),new RegExp(`^\\s*${WORDS}\\s+(['"\`])((?:(?!\\1).){1,400})\\1`,'i'),/\bdef\s+(?<n>test_\w+)/,/\bfunc\s+(?<n>Test\w+)/,/^\s*(?:Scenario(?: Outline)?|Example|シナリオ)\s*[:：]\s*(?<n>.+)$/];
 const SCENARIO_LIMIT=12,SCENARIO_CHARS=80;
 // A name that says a refusal, a failure or a boundary, by its words only (English and Japanese; a count for the record,
 // not a judgment: a name in another language or with other words is not counted).
