@@ -374,6 +374,19 @@ function commandWords(words,links,seen={}){
   if(v==='timeout')k++;
  }
 }
+// The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
+// value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
+function skipOperands(args,j){
+ if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
+  const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
+  return end>=0?end:j;
+ }
+ if(args[j].v==='-fprintf')return j+2;
+ if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v))return j+1;
+ return j;
+}
+// The words of find's expression that are primaries, operators or starting points (not an operand of a primary).
+function findActs(args){const out=[];for(let j=0;j<args.length;j++){const n=skipOperands(args,j);if(n===j)out.push(args[j]);j=n;}return out;}
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 // data: the arguments of echo and printf below a shell's code are data (codeDeletes).
 function deletion(cw,data=false){
@@ -387,7 +400,8 @@ function deletion(cw,data=false){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
   if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
-  const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
+  // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
@@ -397,13 +411,8 @@ function deletion(cw,data=false){
   for(let j=i;j<args.length;j++){
    // Skip predicate operands, including one that looks like another predicate.
    // The words of an -exec command are not predicates. Without a terminator find fails, so nothing is skipped.
-   if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
-    const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
-    if(end>=0)j=end;
-    continue;
-   }
-   if(args[j].v==='-fprintf'){j+=2;continue;}
-   if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v)){j++;continue;}
+   const k=skipOperands(args,j);
+   if(k!==j){j=k;continue;}
    if(args[j].v==='-follow'){followTest=true;break;}
   }
   const traverse=args[i-1]?.v==='-L'||followTest;

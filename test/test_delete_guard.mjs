@@ -556,3 +556,8 @@ test('#2186 review M1: a find or xargs that deletes inside the shell code of fin
  // Shell code that only reads or lists still passes.
  for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
 });
+test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not the action; the action still deletes',()=>{
+ const sh="find . -exec sh -c 'find /tmp -name -delete -print' \\;";
+ for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
+ for(const c of ['find / -name -delete -delete',"find . -exec sh -c 'find / -name x -delete' \\;"])assert.equal(decide(c)?.decision,'deny',c);
+});
