@@ -124,7 +124,7 @@ const emptyFlags = () => ({human: 0, a: false, aExt: false, b: false, bBroad: fa
 export async function scanSession(file, periods) {
   const flags = periods.map(emptyFlags);
   const seen = periods.map(() => new Set());
-  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false, automatedTitle = false, humanAnywhere = false;
+  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false, automatedTitle = false;
   const textPeriods = new Set();
   const stream = fs.createReadStream(file, {encoding: 'utf8'});
   const lines = readline.createInterface({input: stream, crlfDelay: Infinity});
@@ -143,7 +143,6 @@ export async function scanSession(file, periods) {
     if (Number.isNaN(time)) continue;
     const input = humanInputOf(record);
     const denials = input === null ? denialsOf(record) : [];
-    if (input !== null) humanAnywhere = true;
     // Periods may overlap (e.g. one from a merge and one from a local registration): a record counts in each.
     periods.forEach((period, index) => {
       if (time < period.fromMs || time >= period.untilMs) return;
@@ -151,7 +150,8 @@ export async function scanSession(file, periods) {
       const flag = flags[index];
       if (input !== null) {
         // The source is read from every typed record, before the text dedup: two separate terminal inputs of the same
-        // text are two inputs. A queued prompt's attachment carries no entrypoint, so its double record is not counted.
+        // text are two inputs. Only typed records count for the terminal, so a queued prompt recorded twice (attachment,
+        // then the typed record) is one. An input without an entrypoint is taken as not from an SDK (kept human).
         if (record.type === 'user') {
           if (record.entrypoint === IDE_ENTRYPOINT) flag.ide = true;
           if (record.entrypoint === 'cli') flag.cli++;
@@ -175,7 +175,9 @@ export async function scanSession(file, periods) {
   // Decided per period from that period's records only, so later input does not change an earlier period's count.
   // The title is a property of the session, read wherever it is recorded.
   const automated = flags.map((flag) => flag.human > 0 && (!flag.nonSdk || (automatedTitle && !flag.ide && flag.cli < 2)));
-  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods, humanAnywhere, automated};
+  // A session judged human in some period is not counted as automated in a period without its human input.
+  const humanJudged = flags.some((flag, index) => flag.human > 0 && !automated[index]);
+  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods, humanJudged, automated};
 }
 
 /** Top-level session files of every project directory (subagent files under <session>/subagents are not sessions). */
@@ -246,7 +248,7 @@ export async function recount({root, periods, now}) {
       // automated title) are counted apart, with their denials, and never mixed into (a)–(c).
       // A session with human input only in another period is neither in this period's population nor automated.
       if (!flag.human || result.automated[index]) {
-        if (!old && (result.automated[index] || !result.humanAnywhere) && (flag.human || result.textPeriods.has(index))) {
+        if (!old && (result.automated[index] || !result.humanJudged) && (flag.human || result.textPeriods.has(index))) {
           total.automated++;
           if (flag.human) total.automatedTitled++;
           if ([...flag.cBlock].some((source) => source !== 'ascHook')) total.automatedBlockNoAsc++;

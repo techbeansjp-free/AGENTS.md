@@ -128,6 +128,18 @@ test('a human session whose later period holds only non-human records is not cou
   assert.equal(p2.automated.sessions, 0);
 });
 
+test('an automated session that crosses into a period without input is still automated there', async () => {
+  const later = (t) => ({type: 'user', origin: {kind: 'task-notification'}, timestamp: t, message: {content: 'done'}});
+  const root = fixture({
+    sdk: [{...human('2026-11-30T00:00:00Z', 'run'), entrypoint: 'sdk-cli'}, later('2026-12-02T00:00:00Z')],
+    titled: [{type: 'custom-title', customTitle: '自動: y'}, {...human('2026-11-30T00:00:00Z', 'run'), entrypoint: 'cli'}, later('2026-12-02T00:00:00Z')],
+  });
+  const [p1, p2] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.automated.sessions, 2);
+  assert.equal(p2.automated.sessions, 2);
+  assert.equal(p2.humanSessions, 0);
+});
+
 test('overlapping periods: a record counts in every period that holds it', async () => {
   const root = fixture({s: [human('2026-11-20T00:00:00Z', '止まっていませんか')]});
   const periods = [{label: 'wide', from: '2026-11-01T00:00:00Z', until: '2026-12-31T00:00:00Z'}, {label: 'narrow', from: '2026-11-15T00:00:00Z', until: '2026-11-25T00:00:00Z'}];
