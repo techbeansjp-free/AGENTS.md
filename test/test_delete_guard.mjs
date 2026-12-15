@@ -521,7 +521,7 @@ const nest=(k,inner,f)=>{let s=inner;for(let i=0;i<k;i++)s=f(s);return s;};
 const SUB=s=>`echo $(${s})`,SH=s=>`sh -c ${sq(s)}`,BASH=s=>`bash -c ${sq(s)}`;
 test('#2186: code nested past the depth bound that may delete is refused, at 4 and 5 levels of every form',()=>{
  const deep=[];
- for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f));
+ for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f),nest(k,"r$'m' -rf ~",f),nest(k,'r$"m" -rf ~',f));
  deep.push('eval eval eval eval rm -rf ~','eval eval eval eval eval rm -rf ~','eval eval eval eval r\\\\m -rf \\~',
   // $(…) and `…` mixed; process substitution; a here-document into bash; wrappers before sh -c
   'echo $(echo `echo $(echo \\`rm -rf ~\\`)`)','diff <(echo $(echo $(echo $(rm -rf ~)))) x',
@@ -550,7 +550,7 @@ test('#2186 review M1: a find or xargs that deletes inside the shell code of fin
  for(const c of ["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
   `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
   "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
-  `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`]){
+  `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`,`find . -exec sh -c ${sq(nest(3,"r$'m' -rf \"$1\"",SH))} _ {} \\;`]){
   const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
  }
  // Shell code that only reads or lists still passes.

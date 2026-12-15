@@ -514,11 +514,12 @@ function matchesGitName(test,pattern){
 // #2186: the depth to which nested code (sh -c, eval, $(…), `…`, <(…), a here-document into a shell) is read as commands
 // (bounded: each level reads its code again). Code below it is not passed as "nothing found" (it was, so four levels of
 // $(…), eval or sh -c around rm -rf ~ passed): if its text, with every quote, backslash and line continuation removed
-// (any deeper level may spell r"m" or r\m), holds the word, the command is refused (fail-closed; a shallower rewrite
+// (any deeper level may spell r"m", r\m or r$'m'), holds the word, the command is refused (fail-closed; a shallower rewrite
 // always exists). Deep code without the word passes. A word made at run time ($X, $'\x72m', a decoded string) is not
 // read here, as at any depth: such a target is not shown by the text and is refused by its own test where it is read.
 const INNER_DEPTH=3;
-const unread=(codes,re)=>codes.some(c=>re.test(c.replace(/\\\n/g,'').replace(/['"\\]/g,'')));
+// The $ of $'…' and $"…" goes with the quotes (r$'m' is rm once read; review of the probe: it passed at 4 levels).
+const unread=(codes,re)=>codes.some(c=>re.test(c.replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'')));
 const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
