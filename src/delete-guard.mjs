@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -524,7 +524,8 @@ function matchesGitName(test,pattern){
 // read here, as at any depth: such a target is not shown by the text and is refused by its own test where it is read.
 const INNER_DEPTH=3;
 // The $ of $'…' and $"…" goes with the quotes (r$'m' is rm once read; review of the probe: it passed at 4 levels).
-const unread=(codes,re)=>codes.some(c=>re.test(c.replace(/\\\n/g,'').replace(/\\/g,'').replace(/\$(?=['"])/g,'').replace(/['"]/g,'')));
+// (unquoted: src/bash-writes.mjs, shared with the merge guard, #2330.)
+const unread=(codes,re)=>codes.some(c=>re.test(unquoted(c)));
 const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form

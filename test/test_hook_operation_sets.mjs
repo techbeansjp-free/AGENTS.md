@@ -98,7 +98,9 @@ test('1. the independent reviewer launched without a prepared request or in the 
 const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete','rm -rf "$UNSET_VAR/x"',
  'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
  // a deletion nested past the depth the delete guard reads (#2186: fail-closed, it passed as nothing found)
- 'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'"];
+ 'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'",
+ // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge)
+ 'echo $(echo $(echo $(echo $(gh pr merge 12 --merge))))','eval eval eval eval gh pr merge 12 --merge'];
 const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','kubectl delete ns prod','npm publish','docker push example/app:1','gh release create v1',
  'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`,
  'echo $(echo $(echo $(echo $(terraform apply))))',
