@@ -1186,7 +1186,12 @@ export async function runHostSession(options){
  // (astra・Fable on 970122229) A new first review of a worktree whose review-run record holds a chain with High or Medium
  // open takes those findings over (in the request and in review.carried), so a fresh review cannot drop them in silence;
  // merge-check refuses a first review that does not carry them. Not the parts of the run it belongs to (a split review).
- const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{except:options.outputDir===undefined?undefined:path.dirname(path.resolve(options.outputDir))}):null;
+ // (CodeRabbit 4th on 4098d42f9) Only a part (`<run>/part-<n>`) names the run left out; another output directory in a
+ // run (`<run>/fresh`) leaves the run's reviews in, and openChain keeps a single review of that run all the same.
+ const partOf=options.outputDir!==undefined&&/^part-[^/\\]+$/.test(path.basename(path.resolve(options.outputDir)))?path.dirname(path.resolve(options.outputDir)):undefined;
+ const carried=targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{except:partOf}):null;
+ // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
+ const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
@@ -1207,7 +1212,7 @@ export async function runHostSession(options){
  // test names) and where to look (src/method-check.mjs; '' when there is nothing to read).
  const methodNote=review&&!previous&&options.diffBase!==undefined?methodReviewSection(targetDirectory,options.diffBase):'';
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(carried?carriedSection(carried):'')+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ const body=prompt+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;

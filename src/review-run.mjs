@@ -171,13 +171,26 @@ const RESTART_MARK='restart';
  * first review that does not carry them only with that chain. `except` is a run directory left out (the run a part of a
  * split first review belongs to). A record that cannot be read throws (reviewRuns): it is not "nothing open".
  */
+// (CodeRabbit 4th on 4098d42f9) What the chain owes is not decided while the record says it two ways: the call stops
+// (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
+const chainStop=(code,message)=>Object.assign(Error(message),{code});
 export function openChain(worktree,{except}={}){
  const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
- const owed=owedRun(reviewRuns(stateDir).filter(run=>!except||path.resolve(run.dir)!==path.resolve(except)));
+ // (CodeRabbit 4th, host-session:1189) `except` leaves out only the split first review being made in that run (its
+ // parts): a single review kept in the same directory (`<run>/review`) is a review of the record and is carried.
+ const runs=reviewRuns(stateDir).filter(run=>!except||path.resolve(run.dir)!==path.resolve(except)||run.state==='ok');
+ const owed=owedRun(runs);
+ // (CodeRabbit 4th, review-run:177) Two re-checks of the same step: neither verdict is the chain's, so its open count is
+ // unknown (the parts' count may be 0 while one re-check left a Medium). Asked before the count, as review-run asks.
+ if(owed?.ambiguous?.length)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${owed.ambiguous.length} re-checks of the same step (${owed.ambiguous.join(', ')}), so which one the chain continues, and what it left open, is not known. Decide which re-check to use (report to the decision maker if you cannot), move the other output directory out of ${owed.dir}, then run the same command again`);
+ // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
+ const after=owed?runs.slice(runs.indexOf(owed)+1):runs,broken=after.filter(run=>run.state==='broken'&&!after.slice(after.indexOf(run)+1).some(later=>fs.existsSync(path.join(later.dir,RESTART_MARK))));
+ if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  if(!owed||openOf(owed)===0)return null;
  const files=owed.parts?(owed.rechecks?[owed.partFiles.at(-1)]:owed.partFiles):[path.join(owed.outputDir,'status.json')],v=owed.status.review.verdict;
+ // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
  return {dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
-  results:files.map(file=>{try{return fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8');}catch{return '';}})};
+  results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})};
 }
 
 /** The status.json files of the chain that ends at `run` (first review first), for merge-check --review-status: every

@@ -3,7 +3,7 @@ import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightC
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
-import {openChain} from './review-run.mjs';
+import {openChain,reviewStateDir} from './review-run.mjs';
 import {baseMergeVerdict} from './base-merge.mjs';
 
 /**
@@ -256,22 +256,36 @@ function baseMergesOnly(gh,repo,group,before,base){
 }
 
 /**
+ * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
+ * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
+ */
+export function openRecord(targets){
+ const [target]=targets;
+ if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
+ if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
+ if(!reviewStateDir(target))return failRecord(`${target}, where the first review ran, is not a Git worktree now, so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path, then run merge-check again`);
+ try{return openChain(target);}
+ catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
+}
+const failRecord=message=>{throw Error(message);};
+
+/**
  * The review evidence (--review-status): the chain of host-session reviews from the first full review to the last
  * re-check (review-evidence.mjs), the first review taken from the PR's merge base, and the PR HEAD at the last reviewed
  * HEAD plus only clean merges of the base. The reviewed HEAD is derived from the evidence, never given separately.
  */
-function checkEvidence(gh,repo,head,base,entries){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
  const chain=verifyEvidenceChain(entries);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
  // (astra・Fable on 970122229) The files given are not all the worktree recorded: a new first review given alone would
- // pass over a chain review-run left with High or Medium open. The worktree's record is read; one that cannot be read
- // fails, and a worktree that is not there is said in the result (not checked).
- const target=chain.initial.items[0].status.targetDirectory;let open,unchecked=null;
- if(typeof target==='string'&&fs.existsSync(target)){
-  try{open=openChain(target);}catch(error){return {evidence:item('reviewEvidence','fail',`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`),reviewed:null};}
-  const why=carriedProblem(chain.initial.items,entries,open);
-  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
- }else unchecked=`the worktree ${target} is not there, so its record of earlier reviews was not checked`;
+ // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
+ // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
+ // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
+ let open;
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory));}
+ catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
+ const why=carriedProblem(chain.initial.items,entries,open);
+ if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  const starts=chain.initial.items.map(entry=>entry.status.diff?.mergeBase);
  if(starts.some(start=>!start))return {evidence:item('reviewEvidence','fail',`${chain.initial.items[0].file}: the first review has no diff record, so its range is unknown; run it with host-session --diff-base <base>`),reviewed:null};
@@ -290,7 +304,7 @@ function checkEvidence(gh,repo,head,base,entries){
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${unchecked?`; ${unchecked}`:''}`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
 }
 
 /**
@@ -562,7 +576,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
  * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
-export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}={}){
+export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null}=options;
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -609,7 +623,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   else{
    let evidence=null;
    if(reviewStatus){
-    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(evidence);
    }else items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
