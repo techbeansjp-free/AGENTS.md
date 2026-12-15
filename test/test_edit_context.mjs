@@ -823,7 +823,7 @@ test('worktree-create names the exact next command, through the project launcher
   // permission rules and hooks judge it), then review-run, ended onto the edit's Bash call.
   const c=plain(cli)?cli:`'${cli}'`;
   // #2313: the `cd` is a Bash call of its own, before the edit (Claude Code asks before a git commit after cd in one call).
-  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN}).startsWith(`このworktreeにまだいなければ、先に\`cd ${repo}\`だけを単独のBashで実行する（gitを含まない読取りを続けてよい）。編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: node ${c} review-run ${repo} --pre-commit && git add -A && git commit -m '<msg>' && node ${c} review-run ${repo}（この命令と同じBashに\`cd\`を入れない（\`cd\`の後の\`git commit\`はClaude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`));
+  assert(nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN}).startsWith(`このworktreeにまだいなければ、先に\`cd ${repo}\`だけを単独のBashで実行する（gitを含まない読取りを続けてよい）。編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: node ${c} review-run ${repo} --pre-commit && git add -A && git commit -m '<msg>' && node ${c} review-run ${repo}（この命令と同じBashに\`cd\`と変数の代入（\`W=…;\`）を入れず、示した絶対pathのまま書く（\`cd\`の後の\`git commit\`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`));
   // #2179: no request file to write (review-run takes the request from the record), and later commands name the worktree
   // by its absolute path, never a `.worktrees/*` glob (a relative one matched nothing from inside the worktree).
   const next=nextCommand(repo,'main',{packageRoot:root,platform:'linux',...IN});
@@ -1059,7 +1059,7 @@ test('the first read or write in a worktree this session made gets the one next 
  assert.equal(call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}},'sess-9999'),'');
  // The first write: the one command, with the test inside it.
  const note=call({tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}});
- assert.equal(note,`ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: node /pkg/bin/asc-v05.mjs review-run ${q(top)} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${q(top)}（この命令と同じBashに\`cd\`を入れない（\`cd\`の後の\`git commit\`はClaude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）`);
+ assert.equal(note,`ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: node /pkg/bin/asc-v05.mjs review-run ${q(top)} --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${q(top)}（この命令と同じBashに\`cd\`と変数の代入（\`W=…;\`）を入れず、示した絶対pathのまま書く（\`cd\`の後の\`git commit\`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない）`);
  // (CodeRabbit 5th on cddaf73c3) Where the conversation's record cannot give the request, the same branch as
  // worktree-create's next: the request file in both calls, and the Issue in its place.
  const state2=path.join(root,'state2'),uncaptured={session_id:'sess-0001',cwd:top,tool_name:'Bash',tool_input:{command:"cat > src/a.mjs <<'E'\nx\nE"}};
@@ -1111,7 +1111,7 @@ test('a read in this session\'s worktree gives the review-run --pre-commit chain
   const read=call(`cd ${shellArg(wt)} && cat src/tax.mjs`);
   // No record of this session's prompts here: the request file is in both calls (CodeRabbit 5th on cddaf73c3).
   const rr=`review-run ${shellArg(wt)} --request-file '<原文の絶対path>'`;
-  assert(read.includes(`: node `)&&!read.includes(`: cd ${shellArg(wt)} && `)&&read.includes(` ${rr} --pre-commit && git add -A && git commit -m '<msg>' && node `)&&read.includes(` ${rr}（この命令と同じBashに\`cd\`を入れない（\`cd\`の後の\`git commit\`はClaude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず`)&&!read.includes('外にある'),read);
+  assert(read.includes(`: node `)&&!read.includes(`: cd ${shellArg(wt)} && `)&&read.includes(` ${rr} --pre-commit && git add -A && git commit -m '<msg>' && node `)&&read.includes(` ${rr}（この命令と同じBashに\`cd\`と変数の代入（\`W=…;\`）を入れず、示した絶対pathのまま書く（\`cd\`の後の\`git commit\`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず`)&&!read.includes('外にある'),read);
   assert.match(read,/金額を計算するとき/,'the money section comes with the read');
   assert.match(read,/sed -i ''/,'on macOS the sed note comes before the first write');
   const write=call(`cd ${shellArg(wt)} && cat > src/tax.mjs <<'E'\nexport const taxOf=a=>Math.floor(a*0.1);\nE\nsed -i s/a/b/ src/tax.mjs`);
@@ -1153,7 +1153,7 @@ test('#2313: the next-command note has no cd in its chain, and names a cd of its
   assert.equal(n.includes(MOVE),outside,`${name}: ${n}`);
   const chain=n.slice(n.indexOf('node /pkg/bin/asc-v05.mjs review-run'));
   assert(!/(?:^|&& )cd /.test(chain.slice(0,chain.indexOf('（'))),`${name}: no cd in the chain: ${n}`);
-  assert.match(n,/この命令と同じBashに`cd`を入れない/,name);
+  assert.match(n,/この命令と同じBashに`cd`と変数の代入（`W=…;`）を入れず/,name);
  }
 });
 

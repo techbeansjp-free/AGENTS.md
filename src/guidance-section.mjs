@@ -386,8 +386,10 @@ export function shellInside(cwd,dir){
  * (a read without git may follow it in that call). Claude Code asks before a version-control command that follows `cd`
  * in one call (headless: refused), so the chain itself never holds the `cd`. */
 export const cdFirst=(worktree,platform=process.platform)=>`先に\`cd ${shellArg(worktree,platform)}\`だけを単独のBashで実行する（gitを含まない読取りを続けてよい）`;
-/** The rule on `cd` every chain line carries: none in the chain's call (the Host's check would stop the commit). */
-export const NO_CD_IN_CHAIN='この命令と同じBashに`cd`を入れない（`cd`の後の`git commit`はClaude Codeが確認を求め、headlessでは拒否する）';
+/** The rule on `cd` every chain line carries: none in the chain's call (the Host's check would stop the commit). #2313
+ * (real Host, headless, 2 of 3 natural trials): a chain written with `A=…; W=$A/…` was refused too ("A variable set in
+ * this command can't be checked before it runs") and cost a turn: the printed absolute paths are kept as they are. */
+export const NO_CD_IN_CHAIN='この命令と同じBashに`cd`と変数の代入（`W=…;`）を入れず、示した絶対pathのまま書く（`cd`の後の`git commit`と代入した変数を使う命令は、Claude Codeが確認を求め、headlessでは拒否する）';
 // {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
 // already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of
