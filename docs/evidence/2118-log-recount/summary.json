@@ -1,7 +1,7 @@
 {
   "schema": "asc-2118-log-recount/v2",
   "generatedAt": "2026-12-15T05:35:45.000Z",
-  "sessionFiles": 2385,
+  "sessionFiles": 2386,
   "unreadableLines": 0,
   "periods": [
     {
@@ -13,7 +13,7 @@
       "sessionsNotJudged": 0,
       "automated": {
         "sessions": 1190,
-        "titledWithHumanOrigin": 0,
+        "withHumanOrigin": 0,
         "stoppedByDenialExceptAscHook": 2
       },
       "a_secretPasted": {
@@ -47,8 +47,8 @@
       "humanInputs": 394,
       "sessionsNotJudged": 0,
       "automated": {
-        "sessions": 1048,
-        "titledWithHumanOrigin": 8,
+        "sessions": 1047,
+        "withHumanOrigin": 8,
         "stoppedByDenialExceptAscHook": 3
       },
       "a_secretPasted": {

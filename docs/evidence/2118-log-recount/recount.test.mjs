@@ -86,20 +86,30 @@ test('(c) reports the count without ASC hook denials, which rise when the protec
   assert.equal(p1.c_overreach.eitherExceptAscHook, 1);
 });
 
-test('automated sessions: an automated title moves a human-origin session out of the population, unless a person typed in the IDE', async () => {
+test('automated sessions: a title or an SDK entrypoint moves a human-origin session out of the population, unless a person typed', async () => {
   const title = (customTitle) => ({type: 'custom-title', customTitle});
-  const ide = (record) => ({...record, entrypoint: 'claude-vscode'});
+  const via = (entrypoint, record) => ({...record, entrypoint});
   const root = fixture({
-    headless: [title('自動: review #1'), {...human('2026-11-10T00:00:00Z', '作業が止まっていませんか？'), entrypoint: 'cli'}, denial('2026-11-10T00:01:00Z', 'Permission for this command was denied by a built-in Claude Code safety check'), title('済: 自動: review #1')],
-    resumed: [title('自動: review #2'), ide(human('2026-11-10T00:00:00Z', 'x'))],
-    person: [ide(human('2026-11-10T00:00:00Z', 'y'))],
-    sdk: [auto('2026-11-10T00:00:00Z', 'z')],
+    headless: [title('自動: review #1'), via('cli', human('2026-11-10T00:00:00Z', '作業が止まっていませんか？')), denial('2026-11-10T00:01:00Z', 'Permission for this command was denied by a built-in Claude Code safety check'), title('済: 自動: review #1')],
+    untitledSdk: [via('sdk-cli', human('2026-11-10T00:00:00Z', '止まっていませんか'))],
+    resumedInIde: [title('自動: review #2'), via('claude-vscode', human('2026-11-10T00:00:00Z', 'x'))],
+    resumedInTerminal: [title('自動: review #3'), via('cli', human('2026-11-10T00:00:00Z', 'first')), via('cli', human('2026-11-10T00:05:00Z', '止まっていませんか'))],
+    person: [via('claude-vscode', human('2026-11-10T00:00:00Z', 'y'))],
+    noOrigin: [auto('2026-11-10T00:00:00Z', 'z')],
   });
   const [p1] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
-  assert.equal(p1.humanSessions, 2);
-  assert.deepEqual(p1.automated, {sessions: 2, titledWithHumanOrigin: 1, stoppedByDenialExceptAscHook: 1});
-  assert.equal(p1.b_nudge.reportPhrase, 0);
+  assert.equal(p1.humanSessions, 3); // resumedInIde, resumedInTerminal, person
+  assert.deepEqual(p1.automated, {sessions: 3, withHumanOrigin: 2, stoppedByDenialExceptAscHook: 1});
+  assert.equal(p1.b_nudge.reportPhrase, 1); // only the terminal-resumed session
   assert.equal(p1.c_overreach.stoppedByDenial, 0);
+});
+
+test('a human session whose later period holds only non-human records is not counted as automated there', async () => {
+  const root = fixture({s: [human('2026-11-30T00:00:00Z', 'x'), {type: 'user', origin: {kind: 'task-notification'}, timestamp: '2026-12-02T00:00:00Z', message: {content: 'done'}}]});
+  const [p1, p2] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.humanSessions, 1);
+  assert.equal(p2.humanSessions, 0);
+  assert.equal(p2.automated.sessions, 0);
 });
 
 test('overlapping periods: a record counts in every period that holds it', async () => {

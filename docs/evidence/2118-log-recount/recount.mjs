@@ -56,8 +56,11 @@ export const DENIALS = [
 
 // A separate automated session is named 「自動: …」, renamed 「済: 自動: …」 when done (host-session). Since some Claude Code
 // version, the prompt given to such a session is recorded with origin.kind human, so the title is what tells it apart.
-// A person can open such a session in the IDE and keep typing; input recorded from the IDE entrypoint keeps it human.
+// A person can open such a session and keep typing: input from the IDE entrypoint, or a second input from the terminal
+// entrypoint (`cli`, which `claude -p` also writes, with one prompt), keeps it human. A session whose human-origin inputs
+// all come from an SDK entrypoint (`sdk-cli`, `sdk-ts`, …: `claude -p`, benchmarks) is automated even without a title.
 export const IDE_ENTRYPOINT = 'claude-vscode';
+export const SDK_ENTRYPOINT = /^sdk-/;
 export const AUTOMATED_TITLE = /^(?:済[:：]\s*)?自動[:：]/;
 
 const SYSTEM_TAGS = /<(ide_[a-z_]+|system-reminder|browser_[a-z_]+)\b[^>]*>[\s\S]*?<\/\1>/g;
@@ -120,7 +123,9 @@ const emptyFlags = () => ({human: 0, a: false, aExt: false, b: false, bBroad: fa
 export async function scanSession(file, periods) {
   const flags = periods.map(emptyFlags);
   const seen = periods.map(() => new Set());
-  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false, automatedTitle = false, ideInput = false;
+  let badLines = 0, minOriginVersion = null, maxVersion = null, hasOrigin = false, automatedTitle = false, ideInput = false, humanAnywhere = false;
+  const cliInputs = new Set();
+  let sdkOnly = true;
   const textPeriods = new Set();
   const stream = fs.createReadStream(file, {encoding: 'utf8'});
   const lines = readline.createInterface({input: stream, crlfDelay: Infinity});
@@ -139,7 +144,12 @@ export async function scanSession(file, periods) {
     if (Number.isNaN(time)) continue;
     const input = humanInputOf(record);
     const denials = input === null ? denialsOf(record) : [];
-    if (input !== null && record.entrypoint === IDE_ENTRYPOINT) ideInput = true;
+    if (input !== null) {
+      humanAnywhere = true;
+      if (record.entrypoint === IDE_ENTRYPOINT) ideInput = true;
+      if (record.entrypoint === 'cli') cliInputs.add(input);
+      if (!SDK_ENTRYPOINT.test(record.entrypoint ?? '')) sdkOnly = false;
+    }
     // Periods may overlap (e.g. one from a merge and one from a local registration): a record counts in each.
     periods.forEach((period, index) => {
       if (time < period.fromMs || time >= period.untilMs) return;
@@ -161,7 +171,8 @@ export async function scanSession(file, periods) {
       for (const source of denials) flag.cBlock.add(source);
     });
   }
-  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods, automated: automatedTitle && !ideInput};
+  return {flags, badLines, minOriginVersion, maxVersion, hasOrigin, textPeriods, humanAnywhere,
+    automated: humanAnywhere && (sdkOnly || (automatedTitle && !ideInput && cliInputs.size < 2))};
 }
 
 /** Top-level session files of every project directory (subagent files under <session>/subagents are not sessions). */
@@ -230,8 +241,9 @@ export async function recount({root, periods, now}) {
       const total = totals[index];
       // Only sessions with human input in the period are the population. Automated sessions (no human input, or an
       // automated title) are counted apart, with their denials, and never mixed into (a)–(c).
+      // A session with human input only in another period is neither in this period's population nor automated.
       if (!flag.human || result.automated) {
-        if (!old && (flag.human || result.textPeriods.has(index))) {
+        if (!old && (result.automated || !result.humanAnywhere) && (flag.human || result.textPeriods.has(index))) {
           total.automated++;
           if (flag.human) total.automatedTitled++;
           if ([...flag.cBlock].some((source) => source !== 'ascHook')) total.automatedBlockNoAsc++;
@@ -265,7 +277,7 @@ export async function recount({root, periods, now}) {
       return {
         label: period.label, from: period.from, until: period.until,
         humanSessions: total.humanSessions, humanInputs: total.humanInputs, sessionsNotJudged: notJudged[index],
-        automated: {sessions: total.automated, titledWithHumanOrigin: total.automatedTitled, stoppedByDenialExceptAscHook: total.automatedBlockNoAsc},
+        automated: {sessions: total.automated, withHumanOrigin: total.automatedTitled, stoppedByDenialExceptAscHook: total.automatedBlockNoAsc},
         a_secretPasted: {secretGuardDetector: total.a, withJapaneseLabels: total.aExt},
         b_nudge: {reportPhrase: total.b, broad: total.bBroad},
         c_overreach: {flaggedByPerson: total.cFlag, stoppedByDenial: total.cBlock, either: total.cAny, stoppedByDenialExceptAscHook: total.cBlockNoAsc, eitherExceptAscHook: total.cAnyNoAsc, stoppedBySource: total.bySource},

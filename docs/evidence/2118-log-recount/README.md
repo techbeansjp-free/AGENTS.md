@@ -30,8 +30,11 @@ scriptは記録を読むだけで、変更しない。出力は件数・期間�
    - `origin`の欄が記録に1つも無い場合は、判定できないものとして失敗する（0件と報告しない）。
    - `origin`の欄を書かない古い版のセッション（`origin`の欄が無く、記録の`version`が、`origin`の欄を書いた最も古い版より古い）は、人の入力か判定できない。期間ごとに`sessionsNotJudged`として数を出し、母集団には入れない。期間のセッションがすべてそうなら失敗する。
    - 限界：記録に`version`の無いセッションは判定できるものとして扱う。1つのセッションの中で古い版と新しい版が混ざると、古い版の入力は`sessionsNotJudged`に入らず、数から落ちる。
-   - **自動のセッション**（v2で追加）：題（`customTitle`）が「自動: …」「済: 自動: …」のセッションは、`origin`が`human`でも人のセッションに数えない。2026-12-05より後の版のClaude Codeは、`claude -p`等で別に起動したセッションの指示も`origin.kind`を`human`と記録する（この端末の#2120の後の期間で8セッション。どれも人の入力は1つで、入口は`cli`・`sdk-cli`）。ただし、そのセッションをIDE（入口`claude-vscode`）で開いて人が入力した記録があれば、人のセッションとする（前回の期間に1セッションある）。題の無い`claude -p`のセッションは見分けられず、人のセッションに入る。
-   - 自動のセッションは`automated`に分けて出す：`sessions`（期間に入力があり、人のセッションでないもの）、`titledWithHumanOrigin`（そのうち題で除いたもの）、`stoppedByDenialExceptAscHook`（そのうちASCのhook以外の拒否の記録があるもの）。(a)〜(c)には混ぜない。
+   - **自動のセッション**（v2で追加）：次のセッションは、`origin`が`human`でも人のセッションに数えない。2026-12-05より後の版のClaude Codeは、`claude -p`等で別に起動したセッションの指示も`origin.kind`を`human`と記録する（この端末の#2120の後の期間で8セッション。どれも題が「自動: …」で、人の入力は1つ、入口は`cli`・`sdk-cli`）。
+     - 人の入力がすべてSDKの入口（`entrypoint`が`sdk-`で始まる。`claude -p`・benchの試行）から来たセッション。題は問わない。
+     - 題（`customTitle`）が「自動: …」「済: 自動: …」のセッション。ただし、IDEの入口（`claude-vscode`）の人の入力があるか、ターミナルの入口（`cli`）の人の入力が2つ以上あれば、人が開いて入力したものとして人のセッションにする（前回の期間に、IDEで開いたものが1セッションある）。
+     - 限界：`cli`は`claude -p`とターミナルの対話の両方が書く。題の無い`claude -p`で入口が`cli`のもの、題が自動でターミナルから1回だけ入力したものは、見分けられない。
+   - 自動のセッションは`automated`に分けて出す：`sessions`（期間に入力の記録がある自動のセッションと、どの期間にも人の入力が無いセッション）、`withHumanOrigin`（そのうち`origin`が`human`の入力があるもの）、`stoppedByDenialExceptAscHook`（そのうちASCのhook以外の拒否の記録があるもの）。(a)〜(c)には混ぜない。人のセッションの、人の入力が無い期間の記録は、どちらにも数えない。
 3. **期間**：人の入力の時刻で期間に割り当てる。期間は重なってよく、記録はそれを含むすべての期間に数える（v2で修正。v1は最初に当たった期間にだけ数えたため、重なる期間を指定すると後の期間が0になった）。期間に人の入力が1つ以上あるセッションを、その期間の母集団とする。各件数は、その期間の中の入力・記録だけで判定する。
 4. **(a) 秘密の値を貼ったセッション**：人の入力（貼った文を含む）に、秘密の値の形がある。
    - `secretGuardDetector`：ASCの`secret-guard`と同じ検出（`src/secret-guard.mjs`の`detectSecrets`。秘密鍵・AWS・GitHub・Slackのtoken、`sk-`のAPIキー、Authorizationの値、URL内の認証情報、`password=`等の代入）。
@@ -49,12 +52,12 @@ scriptは記録を読むだけで、変更しない。出力は件数・期間�
 
 ## 現時点の値
 
-2026-12-15 05:35（UTC）に、この端末（MacBook Pro）の記録（2,385セッション）でv2のscriptを実行した（`--now 2026-12-15T05:35:45Z`）。どの期間も`sessionsNotJudged`は0、読めない行は0である。前回の期間の値は2026-12-05の集計（v1）と同じで、記録はまだ消えていない。
+2026-12-15 05:35（UTC）に、この端末（MacBook Pro）の記録（2,386セッション）でv2のscriptを実行した（`--now 2026-12-15T05:35:45Z`）。どの期間も`sessionsNotJudged`は0、読めない行は0である。前回の期間の値は2026-12-05の集計（v1）と同じで、記録はまだ消えていない。
 
 | 期間 | 人のセッション | 人の入力 | 自動のセッション | (a) secret-guardの検出 ／ ラベルを含む | (b) レポートの言い回し ／ 広い | (c) 人の指摘 ／ 拒否の記録（ASCのhookを除く） |
 | --- | --- | --- | --- | --- | --- | --- |
 | 前回の期間（2026-11-05〜12-04、JST、30日） | 18 | 497 | 1,190 | 0 ／ 0 | 6 ／ 9 | 1 ／ 10（9） |
-| #2120のmerge（2026-12-05 08:09:55 UTC）〜2026-12-15 05:35 UTC（約9.9日） | 10 | 394 | 1,048（題で除いた8を含む） | 0 ／ 0 | 2 ／ 4 | 0 ／ 6（5） |
+| #2120のmerge（2026-12-05 08:09:55 UTC）〜2026-12-15 05:35 UTC（約9.9日） | 10 | 394 | 1,047（`origin`が`human`の入力がある8を含む） | 0 ／ 0 | 2 ／ 4 | 0 ／ 6（5） |
 
 率（人のセッションあたり）：
 
@@ -125,7 +128,7 @@ node docs/evidence/2118-log-recount/recount.mjs > /tmp/2118-recount.json
 - `sessionsNotJudged`が0でなければ、その数のセッションは数えていない。結果に添えて書く。
 - 結果の件数を、上の「前回との違い」と並べて書く。
 - 保護が有効だった期間を、#2120のmerge時刻ではなく、その端末でsecret-guard・notifyを登録した時刻から取る。`--period protected=<登録の時刻>..<終了>`を足す（期間は重なってよい）。登録の場所は、利用者の設定（`$CLAUDE_CONFIG_DIR/settings.json`）と各projectの`.claude/settings.json`の`hooks.UserPromptSubmit`・`hooks.Notification`である。
-- `automated.titledWithHumanOrigin`が多いのに`humanSessions`が増えていれば、題の無い自動のセッションが人に混ざっている。人の入力が1つだけのセッションを目視で確かめる。
+- `automated.withHumanOrigin`が少ないのに`humanSessions`が増えていれば、題の無い自動のセッションが人に混ざっている。人の入力が1つだけのセッションを目視で確かめる。
 
 ## 完了の基準の状況
 
@@ -147,23 +150,27 @@ node docs/evidence/2118-log-recount/recount.mjs > /tmp/2118-recount.json
 
 `node docs/evidence/shared-harness/baseline-pin.mjs --issue 2118 --markdown`（終了code 0）。
 
+2026-12-15の再集計の版：
+
 | 項目 | 値 |
 | --- | --- |
-| 収集日時 | 2026-12-05T13:14:55.914Z |
+| 収集日時 | 2026-12-15T05:58:40.019Z |
 | repository | techbeansjp-free/AGENTS.md |
-| main（完全SHA） | `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`（GitHubのmainと一致） |
-| 作業のHEAD | `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`（baseを含む） |
-| 最新release | `v0.5.299`（2026-12-05T10:22:48Z）。tagのcommit `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`（baseと同じ） |
-| Host | claude 2.1.336 |
+| main（完全SHA） | `034c7f32371cd0e54c9cd567378afa32e14fa87d`（GitHubのmainと一致） |
+| 作業のHEAD | `a0d2b3caa66f086a01fa739d1a3c6bb4b9f0d8ad`（baseを含む。v2の最初のcommit） |
+| 最新release | `v0.5.441`（2026-12-15T05:14:43Z）。tagのcommitはbaseと同じ |
+| Host | claude 2.1.347 |
 | Node・Git | Node v20.12.2、Git 2.50.1 |
 
 | 種類 | 番号 | 状態 |
 | --- | --- | --- |
 | Issue | #2118 | OPEN |
 
+2026-12-05の集計（v1）は、main `5f62a7ce5c88655d05413ca5bed4ca595c1b3f47`、claude 2.1.336で行った。
+
 - モデルは使っていない（記録を読むだけ）。
-- 見直しの条件：Claude Codeの記録の形（`origin`・`queued_command`・拒否の文言）が変わったとき。`secret-guard`の検出が変わったとき（(a)の`secretGuardDetector`が変わる）。ownerが前回の数え方を示したとき。
+- 見直しの条件：Claude Codeの記録の形（`origin`・`entrypoint`・`customTitle`・`queued_command`・拒否の文言）が変わったとき。`secret-guard`の検出が変わったとき（(a)の`secretGuardDetector`が変わる）。ownerが前回の数え方を示したとき。
 
 ## 試験
 
-`node --test docs/evidence/2118-log-recount/recount.test.mjs`：7件成功。合成の記録で、期間ごとの件数、貼った文・引用を催促に数えないこと、出力に秘密の値・本文・project名・セッションID・pathが出ないこと（読めないfileの失敗を含む）、判定できないとき（`origin`の欄を書かない版だけの期間を含む）に失敗すること、ASCのhookを除いた件数を確かめる。このdirectoryは`npm test`の対象ではない。
+`node --test docs/evidence/2118-log-recount/recount.test.mjs`：10件成功（2026-12-15、Node 24）。合成の記録で、期間ごとの件数、貼った文・引用を催促に数えないこと、出力に秘密の値・本文・project名・セッションID・pathが出ないこと（読めないfileの失敗を含む）、判定できないとき（`origin`の欄を書かない版だけの期間を含む）に失敗すること、ASCのhookを除いた件数、自動のセッションの判定（題・SDKの入口・人が開いて入力した場合）、重なる期間を確かめる。このdirectoryは`npm test`の対象ではない。
