@@ -62,12 +62,12 @@ const AUTHZ_NAMES=new Set([...AUTHZ_WORDS,'visible','visibility','visibilities',
 const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
 const LIGHT_NAMES=[
  {category:'authorization',part:(w,i,parts)=>AUTHZ_NAMES.has(w)||(w==='can'&&i<parts.length-1),pattern:/\.can\s*\(/,
-  ja:['権限','認可','管理者','所有者','作成者','投稿者','編集者','閲覧者','許可','拒否','公開範囲','非公開','限定公開','ロール','役割','アクセス','オーナー','メンバー','テナント']},
+  ja:['権限','認可','管理','所有者','作成者','投稿者','編集者','閲覧者','許可','拒否','禁止','付与','特権','公開範囲','非公開','限定公開','ロール','役割','アクセス','オーナー','メンバー','テナント','ユーザ','利用者','使用者','アカウント','本人','会員','担当者','職員','スタッフ','操作者','ポリシー']},
  {category:'a sign-in, a session, a token or a refusal',part:(w,i,parts)=>ACCESS_WORDS.has(w)||(SIGN.has(w)&&IN_OUT.has(parts[i+1])),pattern:/(?<![\w.#])(?:401|403)(?![\w.])/,
-  ja:['ログイン','ログアウト','サインイン','サインアウト','サインアップ','セッション','トークン','パスワード','認証','秘密','クッキー']},
+  ja:['ログイン','ログアウト','ログオン','サインイン','サインアウト','サインアップ','サインオン','セッション','トークン','パスワード','認証','資格情報','秘密','クッキー','APIキー']},
  {category:'an amount of money',part:w=>MONEY_WORDS.has(w),
-  ja:['税','価格','値段','料金','金額','合計','小計','割引','請求','支払','支払い','返金','円','通貨','手数料','送料','単価','売上','給与','残高','利率','見積','課金','決済']},
- {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,ja:['保存','永続','移行','マイグレーション','スキーマ','データベース','書き込','書込','登録','直列化'],pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
+  ja:['税','価格','値段','料金','金額','代金','合計','小計','総額','総計','割引','クーポン','請求','支払','返金','円','通貨','為替','手数料','送料','配送料','単価','原価','売上','収益','収入','利益','給与','賃金','報酬','手当','残高','差額','率','割合','パーセント','見積','課金','決済','入金','出金','送金','振込','預金','現金','購入','注文','受注','発注','カート','費用','予算','数量','個数','利息','金利']},
+ {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,ja:['保存','保管','格納','蓄積','永続','移行','マイグレーション','スキーマ','データベース','ストレージ','ストア','リポジトリ','トランザクション','書き込','書込','書き出','書出','挿入','更新','登録','直列化','シリアライズ'],pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
 ];
 export const LIGHT_TEXT_MAX=1024*1024;
 /** The first name of each kind in the text, as {category, name}. */
@@ -107,28 +107,59 @@ export function textFacts(was,now){
  return {...textDeltas(was,now),...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{oldText:was,newText:now})};
 }
 // #2179 (design C): an existing test that is changed is normal (its expectation or condition may be weakened, which the
-// testCommand cannot see). Read from the whole texts (review M1: a line inserted inside a test removes nothing): the
-// old text without its imports and blank lines must come first, unchanged, in the new text; every old import must still
-// import the same names from the same source (a stub must not take its place); and what is appended must set up no
-// hook or test double (beforeEach, mock, spyOn, stub, patch), which would change the tests above it.
-const IMPORT_FORMS=[[/^import\s+(?:type\s+)?(?:(.+?)\s+from\s*)?(['"])([^'"]+)\2$/,1,3],[/^from\s+([\w.]+)\s+import\s+(.+)$/,2,1],[/^import\s+([\w.]+(?:\s+as\s+\w+)?)$/,1,1],[/^(?:const|let|var)\s+(.+?)\s*=\s*require\((['"])([^'"]+)\2\)$/,1,3]];
-const importOf=statement=>{for(const [re,names,source] of IMPORT_FORMS){const m=re.exec(statement);if(m)return {source:m[source],names:new Set(String(m[names]??'').match(/[\w$*]+/g)??[])};}return null;};
-function testShape(text){
- const imports=[],body=[];
- for(const line of text.split('\n')){
-  const statements=line.split(';').map(x=>x.trim()).filter(Boolean);if(!statements.length)continue;
-  const parsed=statements.map(importOf);
-  if(parsed.every(Boolean))imports.push(...parsed);else body.push(line);
+// testCommand cannot see). Shown safe only in one shape (review M1, re-check M1): every old line stays, in its place,
+// unchanged; an old import line may only gain new names (the same source, every old binding kept as it was, each new
+// name unknown to the old text); and the lines appended after the old text bind no name the old text knows (no
+// import, declaration or assignment that rebinds it), change no object or global (X.y =, expect.extend,
+// Object.defineProperty, setattr) and set up no hook or test double (beforeEach, mock, spyOn, stub, patch). A line
+// inserted between old lines (a return, an import inside a test) is not this shape.
+const IMPORT_FORMS=[[/^import\s+(?:type\s+)?(?:(.+?)\s+from\s*)?(['"])([^'"]+)\2$/,1,3],[/^from\s+([\w.]+)\s+import\s+\(?(.+?)\)?$/,2,1],[/^import\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*)$/,1,1],[/^(?:const|let|var)\s+(.+?)\s*=\s*require\((['"])([^'"]+)\2\)$/,1,3]];
+/** An import statement as {source, bindings: ['imported>local', ...]}, or null. */
+function importOf(statement){
+ for(const [re,names,source] of IMPORT_FORMS){
+  const m=re.exec(statement.trim());if(!m)continue;
+  const bindings=String(m[names]??'').replace(/[{}]/g,'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
+   const p=x.split(/\s+as\s+|\s*:\s*/);return p.length===2?`${p[0].trim()}>${p[1].trim()}`:`${x}>${x}`;
+  });
+  return {source:m[source],bindings};
  }
- return {imports,body};
+ return null;
+}
+const statementsOf=line=>line.split(';').map(x=>x.trim()).filter(Boolean);
+const identifiers=text=>new Set(text.match(/[A-Za-z_$][\w$]*/g)??[]);
+const local=b=>b.split('>')[1];
+/** Whether line `now` is line `was` with names only added to its imports. */
+function extendsImports(was,now,known){
+ const a=statementsOf(was),b=statementsOf(now);
+ if(a.length!==b.length)return false;
+ return a.every((x,i)=>{
+  if(x===b[i])return true;
+  const p=importOf(x),q=importOf(b[i]);
+  if(!p||!q||p.source!==q.source||p.bindings.some(n=>!q.bindings.includes(n)))return false;
+  return q.bindings.filter(n=>!p.bindings.includes(n)).every(n=>!known.has(local(n)));
+ });
 }
 const TEST_DOUBLE=/\b(?:before|after)(?:Each|All)?\s*\(|\b(?:setUp|tearDown)\b|\b(?:mock|jest|vi|sinon|td)\s*\.|\bspyOn\b|\bstub\w*\s*\(|\bmonkeypatch\b|\bpatch(?:\.object)?\s*\(|@pytest\.fixture|@(?:Before|After)\w*\b/;
+const MUTATES=/(?:^|[^\w$.])[\w$]+(?:\s*(?:\.|\?\.)\s*[\w$]+|\s*\[[^\]]*\])+\s*(?:[-+*\/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\|)?=(?!=)|\bexpect\s*\.\s*extend\b|\b(?:Object|Reflect)\s*\.\s*(?:defineProperty|defineProperties|assign|setPrototypeOf|set)\b|\b(?:setattr|delattr)\s*\(|\bglobal(?:This)?\b|\bwindow\s*\.|\bprototype\b|\b__builtins__\b|\bbuiltins\b|^\s*(?:global|nonlocal)\s/;
+/** The names a line binds: imports, declarations, and plain assignments (x =, x += , a, b =). */
+function bindsOf(line){
+ const out=[];
+ for(const st of statementsOf(line)){
+  const imp=importOf(st);if(imp){out.push(...imp.bindings.map(local));continue;}
+  // A declaration at the start of a statement (a for(const s of …) inside a test binds nothing outside it).
+  const decl=/^(?:export\s+)?(?:async\s+)?(?:function\*?|class|def|const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(st);if(decl)out.push(decl[1]);
+  const d=/^(?:(?:const|let|var)\s+)?[[{(]?\s*([A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*)\s*[\]})]?\s*(?:[-+*\/%&|^]|\*\*|<<|>>>?|\?\?|&&|\|\||:)?=(?!=)/.exec(st);
+  if(d)out.push(...d[1].split(',').map(x=>x.trim()));
+ }
+ return out;
+}
 function changesExistingTest(f){
  if(typeof f.oldText!=='string'||typeof f.newText!=='string')return true;
- const was=testShape(f.oldText),now=testShape(f.newText);
- if(was.body.some((line,i)=>now.body[i]!==line))return true;
- if(was.imports.some(a=>!now.imports.some(b=>b.source===a.source&&[...a.names].every(n=>b.names.has(n)))))return true;
- return now.body.slice(was.body.length).some(line=>TEST_DOUBLE.test(line));
+ const was=f.oldText.replace(/\n+$/,'').split('\n'),now=f.newText.split('\n'),known=identifiers(f.oldText);
+ if(f.oldText.replace(/\n+$/,'')==='')return false;
+ if(now.length<was.length)return true;
+ if(was.some((line,i)=>line!==now[i]&&!extendsImports(line,now[i],known)))return true;
+ return now.slice(was.length).some(line=>TEST_DOUBLE.test(line)||MUTATES.test(line)||bindsOf(line).some(n=>known.has(n)));
 }
 // #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
 // stored form on the light path. Code only (a plain document such as docs/storage.md is not code; review L1). Added

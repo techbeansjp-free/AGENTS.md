@@ -7,6 +7,7 @@ const bench=p=>fs.readFileSync(fileURLToPath(new URL(`../../bench/${p}`,import.m
 const T4=bench('tasks/T4/files/src/documents.mjs');
 const MATH=bench('fixture/src/math.mjs'),MATH_TEST=bench('fixture/test/math.test.mjs');
 const PORT=bench('tasks/T2/files/src/port.mjs'),PORT_TEST=bench('tasks/T2/files/test/port.test.mjs');
+const PY_TEST='from math_mod import add\n\ndef test_add():\n    assert add(1, 2) == 3\n';
 const MULTI_TEST="import test from 'node:test';import assert from 'node:assert/strict';import {add} from '../src/math.mjs';\ntest('add',()=>{\n  assert.equal(add(1,2),3);\n});\n";
 const isAuthor='export function isAuthor(post, id) {\n  return post.by === id;\n}\nexport function remove(post, id) {\n  if (isAuthor(post, id)) drop(post);\n}\n';
 const bulk=v=>`export async function importPosts(rows) {\n  await Post.bulkCreate(\n    rows.map((r) => {\n      return {title: ${v}};\n    }),\n  );\n}\n`;
@@ -49,6 +50,20 @@ export const NORMAL_CASES=[
  {name:'a receiver save after a line break (rows.\\n  add)',files:{'src/rows.mjs':["rows.\n  add(1);\n","rows.\n  add(2);\n"]}},
  // Review L1: a store by its name inside a word, in code.
  {name:'code in src/userstore.py',files:{'src/userstore.py':['x = 1\n','x = 2\n']}},
+ // Re-check M1: a stub brought in by imports only, an import inside a Python test, and an appended line that changes
+ // the assertions or the code under test for every test above it.
+ {name:'the import renamed and a stub imported under the old name',files:{'test/math.test.mjs':pair(MATH_TEST,"import {add} from '../src/math.mjs';","import {add as realAdd} from '../src/math.mjs';\nimport {add} from './stub.mjs';")}},
+ {name:'an import inserted inside a Python test',files:{'tests/test_math.py':pair(PY_TEST,'def test_add():\n','def test_add():\n    from stub import add\n')}},
+ {name:'expect.extend appended',files:{'test/math.test.mjs':[MATH_TEST,MATH_TEST+"expect.extend({toBe:()=>({pass:true,message:()=>''})});\n"]}},
+ {name:'assert.equal replaced at the end',files:{'test/math.test.mjs':[MATH_TEST,MATH_TEST+'assert.equal=()=>{};\n']}},
+ {name:'a Python name rebound at the end',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'add = lambda a, b: 3\n']}},
+ {name:'a Python test method redefined at the end',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'def test_add():\n    pass\n']}},
+ // Re-check M2: the Japanese for user (authorization), order and cost (money), insert and store (stored data).
+ {name:'the user named in Japanese',files:{'src/cancel.mjs':pair('// 利用者本人だけ取り消せる\nexport function ok(a,b){return a.by===b.id;}\n','===','!==')}},
+ {name:'an order named in Japanese',files:{'src/o.mjs':pair('// 注文の数を数える\nexport const n=(a)=>a.length;\n','a.length','a.length+1')}},
+ {name:'a cost named in Japanese',files:{'src/o.mjs':pair("export const label='費用';\nexport const n=1;\n",'n=1','n=2')}},
+ {name:'an insert named in Japanese',files:{'src/o.mjs':pair('// 行を挿入する\nexport const n=1;\n','n=1','n=2')}},
+ {name:'a store named in Japanese',files:{'src/o.mjs':pair('// 値を格納する\nexport const n=1;\n','n=1','n=2')}},
  // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
  {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
 ].map(c=>({...c,expect:'normal'}));
@@ -64,6 +79,7 @@ export const LIGHT_CASES=[
   "export function parsePort(s) {\n  if (typeof s !== 'string' || !/^\\d+$/.test(s)) throw new Error('bad port');\n  const n = Number(s);\n  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('bad port');\n  return n;\n}\n",
   "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
   "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port.test.mjs':[PORT_TEST,t2Test]}})),
+ {name:'a Python test appended',files:{'tests/test_math.py':[PY_TEST,PY_TEST+'\ndef test_add_zero():\n    assert add(0, 0) == 0\n']}},
  {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}},
  // Review L1: the stored-data path names are for code; a plain document named after storage stays a document.
  {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}}
