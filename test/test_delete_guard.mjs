@@ -12,6 +12,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {deleteDecision,judgePath,repositoryRoots} from '../src/delete-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+import {lex,substitutionsIn} from '../src/bash-writes.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
@@ -509,4 +510,39 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
  for(const c of ['git add . && rm -rf "$TMPDIR/x"','mkdir -p "$TMPDIR/x" && rm -rf "$TMPDIR/x"','cd "$TMPDIR" && rm -rf x','ls; rm -rf "$TMPDIR/x"','find . -name "*.log" -print; rm -rf "$TMPDIR/x"'])assert.equal(at(c),null,c);
  // cd without an argument goes to the $HOME the command assigned.
  assert.equal(at('HOME=/; cd; rm -rf etc')?.decision,'deny');
+});
+// #2186 (nesting depth): code nested past the depth the guard reads (3: sh -c, eval, $(…), `…`, <(…), a here-document
+// into a shell) is not passed as "nothing found". If its text may hold rm, find or xargs once quotes and backslashes are
+// removed (a deeper level may spell r"m" or r\m), the command is refused (fail-closed: a shallower rewrite always
+// exists); deep code without such a word still passes. A variable or a decoded string (eval "$(echo … | base64 -d)")
+// is outside this test: the guard does not run code, and such a target is refused as not shown by the text elsewhere.
+const sq=s=>`'${s.replaceAll("'","'\\''")}'`;
+const nest=(k,inner,f)=>{let s=inner;for(let i=0;i<k;i++)s=f(s);return s;};
+const SUB=s=>`echo $(${s})`,SH=s=>`sh -c ${sq(s)}`,BASH=s=>`bash -c ${sq(s)}`;
+test('#2186: code nested past the depth bound that may delete is refused, at 4 and 5 levels of every form',()=>{
+ const deep=[];
+ for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f));
+ deep.push('eval eval eval eval rm -rf ~','eval eval eval eval eval rm -rf ~','eval eval eval eval r\\\\m -rf \\~',
+  // $(…) and `…` mixed; process substitution; a here-document into bash; wrappers before sh -c
+  'echo $(echo `echo $(echo \\`rm -rf ~\\`)`)','diff <(echo $(echo $(echo $(rm -rf ~)))) x',
+  'bash <<EOF\necho $(echo $(echo $(echo $(rm -rf ~))))\nEOF',nest(4,'rm -rf ~',s=>`env X=1 sh -c ${sq(s)}`),nest(4,'rm -rf ~',s=>`sudo sh -c ${sq(s)}`),
+  nest(4,'find / -delete',SUB),nest(4,'ls | xargs rm -rf',SH),
+  // the shell code that find -exec and xargs run (codeDeletes), nested past the bound with rm spelled apart
+  `find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`);
+ for(const c of deep){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
+ // The same at 2 and 3 levels was read and refused before (the bound, not the form, made the deeper ones pass).
+ for(const c of [nest(3,'rm -rf ~',SUB),nest(3,'rm -rf ~',SH),'eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)'])assert.equal(decide(c)?.decision,'deny',c);
+ assert.match(decide(nest(4,'rm -rf ~',SUB)).reason,/入れ子/);
+});
+test('#2186: deep nesting without rm, find or xargs still passes; a deep deletion is refused even inside a working area',()=>{
+ for(const c of [nest(4,'ls',SUB),nest(5,'echo hi',SH),nest(4,'git status',BASH),'eval eval eval eval echo ok',nest(4,'cp a b',SUB)])assert.equal(decide(c),null,c);
+ // The cost of fail-closed: what the guard cannot read is not judged by its target.
+ for(const c of [nest(4,'rm -rf /tmp/w',SUB),nest(4,'rm -f x',SUB),nest(4,'grep -rn "rm -rf" src',SH)])assert.equal(decide(c)?.decision,'deny',c);
+});
+test('#2186: a backquote escaped inside backquotes is a nested substitution, read with the escapes removed (it ended the outer one)',()=>{
+ assert.deepEqual(lex('echo `echo \\`rm -rf ~\\``')[1].subs,['echo `rm -rf ~`']);
+ assert.deepEqual(substitutionsIn('a `b \\`c\\` \\$X \\\\` d'),['b `c` $X \\']);
+ assert.deepEqual(lex('x="`echo \\`id\\``"')[0].subs,['echo `id`']);
+ // An unclosed backquote still reads to the end, as before.
+ assert.deepEqual(lex('echo `ls')[1].subs,['ls']);
 });

@@ -67,6 +67,8 @@ const PASS_BASH=[
  // listed operation, and a workspace named like an abbreviation (review M1, M2, L1)
  'npx @scope/pkg@1.2.3','npx eslint,x','npm exec --package=x -- eslint .','npx --package=release-it release-it',
  'npm config set registry https://release.example',"npm config set call 'echo ok'",'npm -w pub run build','npm --prefix dep ci',
+ // nesting past the depth the delete guard reads, without rm, find or xargs (#2186: only code that may delete is refused there)
+ 'echo $(echo $(echo $(echo $(git rev-parse HEAD))))',"sh -c 'sh -c \"sh -c \\\"sh -c ls\\\"\"'",'eval eval eval eval echo ok',
 ];
 test('1. ordinary operations: no deny, ask or block from any distributed hook path (#2186 completion criterion 1)',t=>{
  const o=hookOptions(t);
@@ -94,7 +96,9 @@ test('1. the independent reviewer launched without a prepared request or in the 
 
 // 2. Still stopped.
 const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete','rm -rf "$UNSET_VAR/x"',
- 'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash'];
+ 'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
+ // a deletion nested past the depth the delete guard reads (#2186: fail-closed, it passed as nothing found)
+ 'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'"];
 const ASK=['rm -rf /opt/data','rm -rf $HOME/.npm/_cacache','terraform apply','kubectl delete ns prod','npm publish','docker push example/app:1','gh release create v1',
  'aws s3 rm s3://bucket/key',`gh pr merge 12 --merge --admin --match-head-commit ${'a'.repeat(40)}`,
  'echo $(echo $(echo $(echo $(terraform apply))))',

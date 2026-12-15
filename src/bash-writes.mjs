@@ -27,12 +27,21 @@ function skipBalanced(s,i,open,close){
  }
  return s.length;
 }
+// #2186: a backquoted substitution whose text starts at i: the index of its closing ` (s.length if none) and its code. Inside
+// backquotes a backslash keeps $, ` and \ from their meaning (\` is a nested backquote, not the end), and the shell runs
+// the text with those backslashes removed, so `echo \`rm -rf ~\`` runs echo `rm -rf ~` (it ended at \` before).
+function backquote(s,i){
+ let j=i;
+ while(j<s.length&&s[j]!=='`'){if(s[j]==='\\')j++;j++;}
+ const end=Math.min(j,s.length);
+ return {end,code:s.slice(i,end).replace(/\\([$`\\])/g,'$1')};
+}
 function skipDouble(s,i){
  for(;i<s.length;i++){
   if(s[i]==='\\'){i++;continue;}
   if(s[i]==='"')return i;
   if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
-  if(s[i]==='`'){const j=s.indexOf('`',i+1);i=j<0?s.length:j;}
+  if(s[i]==='`')i=backquote(s,i+1).end;
  }
  return s.length;
 }
@@ -44,7 +53,7 @@ export function substitutionsIn(raw,quotes=false){
   if(raw[i]==='\\'){i++;continue;}
   if(quotes&&raw[i]==="'"){const j=raw.indexOf("'",i+1);i=j<0?raw.length:j;continue;}
   if(raw[i]==='$'&&raw[i+1]==='('&&raw[i+2]!=='('){const e=skipBalanced(raw,i+1,'(',')');subs.push(raw.slice(i+2,e));i=e;}
-  else if(raw[i]==='`'){let j=i+1;while(j<raw.length&&raw[j]!=='`'){if(raw[j]==='\\')j++;j++;}subs.push(raw.slice(i+1,j));i=j;}
+  else if(raw[i]==='`'){const b=backquote(raw,i+1);subs.push(b.code);i=b.end;}
  }
  return subs;
 }
@@ -190,7 +199,7 @@ export function lex(s){
     if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
     v+=c;i++;continue;
    }
-   if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;subs.push(s.slice(i+1,e));v+=s.slice(i,e+1);i=e+1;continue;}
+   if(c==='`'){expand=true;const b=backquote(s,i+1);subs.push(b.code);v+=s.slice(i,b.end+1);i=b.end+1;continue;}
    v+=c;i++;
   }
   return any?{t:'w',v,expand,subs,globs}:null;

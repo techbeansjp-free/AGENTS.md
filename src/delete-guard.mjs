@@ -494,13 +494,22 @@ function matchesGitName(test,pattern){
 }
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 // #2295: the text is tested as before, and code that may hold rm once lexed (mayHold) is read as commands too: an rm with
-// a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (below depth 3).
+// a recursive option among its words (r"m" -rf, r\m -rf), also in the code that it runs (to INNER_DEPTH; below it, unread).
 // #2295 (carried from PR #2304, 2): the text test is made on the code given to the shell (depth 1) only. Below it, each
 // command is tested in its words, redirections and here-documents (the words after quote removal: what that shell runs),
 // so an rm that the code only prints (sh -c 'sh -c echo\ r\m\ -rf') is data, and an rm that xargs, env or a pipe into a
 // shell runs is still found. The arguments of echo and printf (not printf -v, which sets a variable) are left out only
 // when data is set (deleteDecision: the Bash command has the permitted form of printData and no pipe or redirection, so
 // what they print goes to the Bash tool's output, where nothing runs it).
+// #2186: the depth to which nested code (sh -c, eval, $(…), `…`, <(…), a here-document into a shell) is read as commands
+// (bounded: each level reads its code again). Code below it is not passed as "nothing found" (it was, so four levels of
+// $(…), eval or sh -c around rm -rf ~ passed): if its text, with every quote, backslash and line continuation removed
+// (any deeper level may spell r"m" or r\m), holds the word, the command is refused (fail-closed; a shallower rewrite
+// always exists). Deep code without the word passes. A word made at run time ($X, $'\x72m', a decoded string) is not
+// read here, as at any depth: such a target is not shown by the text and is refused by its own test where it is read.
+const INNER_DEPTH=3;
+const unread=(codes,re)=>codes.some(c=>re.test(c.replace(/\\\n/g,'').replace(/['"\\]/g,'')));
+const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
  // tried every rm to the end of its part between ;, & and |. The first rm of a part has the longest tail, so each part is
@@ -525,23 +534,24 @@ function codeDeletes(code,depth,data){
   // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
   // looks like one: time -o echo rm -rf x)
   const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
-  // The code a shell or eval receives is read below by its own words (nestedCode), not as one text here; at the last
-  // depth nestedCode gives nothing, so there it stays in the text.
+  // The code a shell or eval receives is read below by its own words (innerCode), not as one text here; at the last
+  // depth it is not read below, so there it stays in the text (and its unread code is tested by unread).
   const n=cw.length?name(cw[0]):'';
-  const fed=depth<3?(n==='eval'?new Set(cw.slice(1).map(w=>w.v)):SHELL.test(n)?new Set(shellCode(cw.map(w=>w.v),cmd.redirs)):null):null;
+  const fed=depth<INNER_DEPTH?(n==='eval'?new Set(cw.slice(1).map(w=>w.v)):SHELL.test(n)?new Set(shellCode(cw.map(w=>w.v),cmd.redirs)):null):null;
   const runs=[...cmd.words.slice(0,k).filter(w=>!fed?.has(w.v)).map(w=>w.v),...cmd.words.slice(k).flatMap(w=>w.subs??[]),...cmd.redirs.map(r=>r.heredoc??r.target?.v??'')];
   if(rmRecursive(runs.join(' ')))return true;
   if(n==='rm'){
    const end=cw.findIndex(a=>a.v==='--');
    if((end<0?cw:cw.slice(0,end)).slice(1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return true;
   }
-  return nestedCode(cmd,cw,depth).some(c=>codeDeletes(c,depth+1,data));
+  const inner=innerCode(cmd,cw);
+  return depth>=INNER_DEPTH?unread(inner,/\brm\b/):inner.some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
-function nestedCode(cmd,cw,depth){
- if(depth>=3)return [];
+// #2186: the code is collected at every depth; the callers read it as commands only above INNER_DEPTH (unread below).
+function innerCode(cmd,cw){
  const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
   ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
  const n=cw.length?name(cw[0]):'';
@@ -616,13 +626,15 @@ function recordCopy(cw,base,ctx,links){
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!mayHold(HINT,command)&&!(depth&&LINKS.test(command)))return null;
- let ask=null,base=ctx.cwd;const scopes=[];
+ let ask=null,base=ctx.cwd,deep=false;const scopes=[];
  const list=commands(lex(command),links);
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const seen={},cw=commandWords(cmd.words,links,seen);
-  for(const code of nestedCode(cmd,cw,depth)){
+  const seen={},cw=commandWords(cmd.words,links,seen),inner=innerCode(cmd,cw);
+  // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
+  if(depth>=INNER_DEPTH){if(unread(inner,HINT))deep=true;}
+  else for(const code of inner){
    const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
    if(d?.decision==='deny')return d;
    ask??=d;
@@ -688,6 +700,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    }
   }
  }
+ if(deep)return deny(DEEP,'rewrite');
  if(links.targets&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
  // Recheck across nested code once all destinations are known, including later loop iterations.
  if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
