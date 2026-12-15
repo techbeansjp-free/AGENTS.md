@@ -1545,6 +1545,39 @@ test('CodeRabbit 4th (review-run:177): parts with Low only and two re-checks of 
  assert.throws(()=>openRecord([f.repo]),/^Error: the review record of .* has 2 re-checks of the same step/);
 });
 
+// Independent review of #2313 (A-M2): a part, or a re-check of the parts, that is there and cannot be trusted makes the run
+// broken: not "parts not complete" with the usable parts' 0 open, and not a re-check left out of the chain.
+test('independent review A-M2: a split review with a part or a re-check whose result no longer matches its status.json is broken, and openChain stops',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.commit('lib/b.mjs','export const b=1;\n','second file');
+ const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
+ await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
+ const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
+ const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
+ await part(1,'lib/calc.mjs',CLEAN);await part(2,'lib/b.mjs',CLEAN);
+ assert.equal(reviewRuns(stateOf(f))[0].state,'split');
+ // part-2's result edited after the fact (a Medium may be in it): the usable part-1 alone would read 0 open.
+ fs.appendFileSync(path.join(runDir,'part-2','result.txt'),'- M1 edited in\n');
+ const [run]=reviewRuns(stateOf(f));
+ assert.equal(run.state,'broken');assert.match(run.problem,/part-2/);
+ assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+ // Same kind: a re-check of the parts that cannot be trusted is not left out of the chain either.
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
+ g.commit('lib/b.mjs','export const b=1;\n','second file');
+ await g.run(['--request-file',g.requestFile],{runHostSession:async()=>{throw over;}});
+ const runG=path.join(stateOf(g),'001'),promptG=path.join(runG,'request.md');
+ const partG=async(n,file,review)=>{g.review(review);await g.deps.runHostSession(sessionOptions(['claude',g.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptG,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runG,`part-${n}`)]));};
+ await partG(1,'lib/calc.mjs',INITIAL);await partG(2,'lib/b.mjs',CLEAN);
+ g.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n','fix the Medium');
+ g.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ await g.deps.runHostSession(sessionOptions(['claude',g.repo,'--name','repo 再確認1','--previous-review',path.join(runG,'part-1'),'--previous-review',path.join(runG,'part-2'),'--prompt-file',promptG,'--output-dir',path.join(runG,'part-1-recheck1')]));
+ assert.equal(reviewRuns(stateOf(g))[0].state,'split');
+ fs.appendFileSync(path.join(runG,'part-1-recheck1','result.txt'),'- M2 edited in\n');
+ assert.equal(reviewRuns(stateOf(g))[0].state,'broken');
+ assert.throws(()=>openChain(g.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+});
+
 // Same kind: a record that cannot be trusted, newer than the review in force, and a result that cannot be read.
 test('CodeRabbit 4th (same kind): a broken record newer than the review in force, and an unreadable result.txt, stop openChain instead of reading "nothing open"',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);await f.run(['--request-file',f.requestFile]);

@@ -66,8 +66,8 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179 (astra・Fable on #2313): the short merge and model-selection paragraphs that hold these boundaries.
- 'merge-grant-explicit':'76ad34864d5d3a5b','merge-not-inferred':'76ad34864d5d3a5b','merge-grant-excludes-release':'76ad34864d5d3a5b',
- 'fable-astra-explicit':'57bcdde8b61a2f07','snapshot-explicit':'57bcdde8b61a2f07','controller-explicit':'57bcdde8b61a2f07',
+ 'merge-grant-explicit':'26dd5bf12df5cfd1','merge-not-inferred':'26dd5bf12df5cfd1','merge-grant-excludes-release':'26dd5bf12df5cfd1',
+ 'fable-astra-explicit':'61d0a225fa2519e4','snapshot-explicit':'61d0a225fa2519e4','controller-explicit':'61d0a225fa2519e4',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).

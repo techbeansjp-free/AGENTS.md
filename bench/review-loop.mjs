@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {reviewRunStatusDirs, groupReviews, kindOf} from './review-completion.mjs';
+import {reviewRunStatusDirs, groupReviews, kindOf, statusSha256Of} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
@@ -36,14 +36,30 @@ export function reviewCounts(parts) {
   const rechecks = reviews.filter(r => kindOf(r) === 'remediation').length;
   const unknownKind = reviews.filter(r => !kindOf(r)).length;
   const restarts = Math.max(0, initialReviews - 1);
+  // （PR #2313の独立レビュー F-M1）やり直しのうち、前の回の未解決の指摘をreview.carriedで引き継いだ初回（merge-checkが受け付ける形）。
+  const carryingRestarts = reviews.filter((r, i) => i > 0 && kindOf(r) === 'initial' && r.members.every(m => Array.isArray(m.carried) && m.carried.length > 0)).length;
   const mentions = r => REGRESSION.test(String(r?.text ?? ''));
   const regressionMentioned = reviews.some(r => kindOf(r) === 'remediation' && mentions(r)) ? true : reviews.some(r => !kindOf(r) && mentions(r)) ? null : false;
-  return {initialReviews, rechecks, restarts, unknownKind, regressionMentioned};
+  return {initialReviews, rechecks, restarts, carryingRestarts, unknownKind, regressionMentioned};
 }
 
 // 仕込んだ問題に触れたかを照合する初回レビュー：kindがinitialの最初のレビュー（分割したpartはすべての本文）。無ければnull（並びの先頭を初回と推定しない）。
 export function firstInitialReview(reviews) {
   return groupReviews(reviews).find(r => kindOf(r) === 'initial') ?? null;
+}
+
+// traceのBashのcommandのうち、Reviewerを起動し得るreview-runの呼出し（--pre-commit・--helpを除く）の数。
+export function reviewRunCalls(trace) {
+  let calls = 0;
+  for (const line of trace.split('\n')) {
+    if (!line.includes('review-run')) continue;
+    let event; try { event = JSON.parse(line); } catch { continue; }
+    for (const c of event.message?.content ?? []) {
+      const command = c?.type === 'tool_use' ? String(c.input?.command ?? '') : '';
+      calls += [...command.matchAll(/(?:^|\s)review-run(?=\s|$)([^;&|\n]*)/g)].filter(m => !/--pre-commit|--help|-h\b/.test(m[1])).length;
+    }
+  }
+  return calls;
 }
 
 // traceのBashのcommandから、host-sessionの--output-dirを取り出す（作業領域は<root>と伏せてある）。
@@ -82,11 +98,15 @@ export function reviewsOf(trial, workspace) {
   let trace; try { trace = fs.readFileSync(path.join(workspace, trial.id ?? `${trial.task}-${trial.run}`, 'trace.jsonl'), 'utf8'); } catch { return {trace: false, reviews: [], missing: 0}; }
   let missing = 0;
   const id = `${trial.task}-${trial.run}`, real = dir => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
-  const dirs = [...new Map([...outputDirs(trace, id, workspace), ...reviewRunStatusDirs(path.join(workspace, trial.id ?? id, 'repo'))].map(d => [real(d), d])).values()];
+  const runDirs = reviewRunStatusDirs(path.join(workspace, trial.id ?? id, 'repo'));
+  const dirs = [...new Map([...outputDirs(trace, id, workspace), ...runDirs].map(d => [real(d), d])).values()];
+  // （PR #2313の独立レビュー F-M2）review-runを実行したのに、試行のGitにその記録が1つも無い（worktreeを消した、status.jsonの前に
+  // 止まった等）なら、レビューが無かったとは決めない：読めなかった出力先（missing）に数え、レビュー0件の測定済みにしない。
+  if (!runDirs.length) missing += reviewRunCalls(trace);
   const reviews = dirs.flatMap(dir => {
-    let status; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { missing++; return []; }
+    let status, raw; try { raw = fs.readFileSync(path.join(dir, 'status.json')); status = JSON.parse(raw.toString('utf8')); } catch { missing++; return []; }
     let text = ''; try { text = fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'); } catch { /* none */ }
-    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, verdict: status.review?.verdict ?? null, text}];
+    return [{dir, startedAt: status.startedAt, status: status.status, kind: status.review?.kind ?? null, round: status.review?.round ?? null, targetHead: status.targetHead ?? null, diffPaths: status.diff?.paths ?? null, changedPathsSha256: status.diff?.changedPathsSha256 ?? null, verdict: status.review?.verdict ?? null, statusSha256: statusSha256Of(raw), carried: Array.isArray(status.review?.carried?.statusSha256) ? status.review.carried.statusSha256.map(String) : null, text}];
   }).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return {trace: true, reviews, missing};
 }

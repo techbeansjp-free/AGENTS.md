@@ -110,11 +110,11 @@ export function reviewRuns(stateDir){
   run.status=entry.status??null;
   const problem=entryProblem(entry);
   if(!problem)return {...run,state:'ok'};
-  // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
-  const s=entry.status,plain=s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));
-  return {...run,state:plain?'failed':'broken',problem};
+  return {...run,state:plainFailure(entry)?'failed':'broken',problem};
  });
 }
+// A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
+const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
 /** #2179 (CodeRabbit on #2313): the parts of a split first review in a run directory, judged as merge-check judges them
  * (entryProblem for each, then one first review at one HEAD whose parts cover the change: coverage). No part: the run.
  * host-session writes the re-check of the parts beside them (`part-<n>-recheck<k>`, every part as --previous-review): a
@@ -123,6 +123,11 @@ function splitRun(run){
  let names;try{names=fs.readdirSync(run.dir).filter(n=>PART_NAME.test(n)&&fs.existsSync(path.join(run.dir,n,'status.json'))).sort();}catch{names=[];}
  if(!names.length)return run;
  const entries=loadReviewStatus(names.map(n=>path.join(run.dir,n)));
+ // (independent review of #2313, A-M2) A part or a re-check that is there and cannot be trusted (a hash or a verdict that
+ // differs from its result.txt) may be the one that left a High or Medium open: the run is broken, as a single review's
+ // record is, not "parts not complete" (its usable parts' count would read 0) and not a re-check left out of the chain.
+ const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry));
+ if(untrusted.length)return {...run,outputDir:path.join(run.dir,'part-*'),state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
  const later=entry=>typeof entry.status?.review?.kind==='string'&&entry.status.review.kind!=='initial';
  const firsts=entries.filter(entry=>!later(entry)),problems=firsts.map(entryProblem),valid=firsts.filter((entry,i)=>!problems[i]);
  const key=entry=>`${entry.status.targetHead}\0${entry.status.review.round}\0${entry.status.review.base}`;

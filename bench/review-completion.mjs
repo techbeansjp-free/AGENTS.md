@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {parseStream, procedureSummary, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
 import {parseVerdict, verdictLineIndex} from '../src/review-evidence.mjs';
 
@@ -169,7 +170,10 @@ export function hostSessionsFromLedger(records) {
 }
 
 // status.jsonから、分割したレビューのpartをまとめるための値（groupReviews）。読めなければ空（まとめない）。
-const partFields = st => ({round: st?.review?.round ?? null, diffPaths: Array.isArray(st?.diff?.paths) ? st.diff.paths : null, changedPathsSha256: typeof st?.diff?.changedPathsSha256 === 'string' ? st.diff.changedPathsSha256 : null});
+// review.carried（host-sessionの新しい初回が引き継いだ、前の鎖の未解決の指摘のstatus.jsonのhash）。merge-check（carriedProblem）と同じに読む。
+const carriedOf = st => Array.isArray(st?.review?.carried?.statusSha256) && st.review.carried.statusSha256.length ? st.review.carried.statusSha256.map(String) : null;
+export const statusSha256Of = text => createHash('sha256').update(text).digest('hex');
+const partFields = st => ({carried: carriedOf(st), round: st?.review?.round ?? null, diffPaths: Array.isArray(st?.diff?.paths) ? st.diff.paths : null, changedPathsSha256: typeof st?.diff?.changedPathsSha256 === 'string' ? st.diff.changedPathsSha256 : null});
 
 // 試行の作業rootの中を対象にしたstatus.jsonか。並列の試行が同じ固定pathの出力先を使うと、別の試行のレビューを読むため。
 const inside = (root, p) => { const rel = path.relative(root, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
@@ -212,7 +216,11 @@ export function decideProcedure(x) {
     // 分割したレビューのpartは1回に数える（独立レビュー M2：partの組の次のpartを「別の初回」と誤らない）。番号は回（partをまとめた後）の順。
     // （CodeRabbit）判定行の無いpartがあって合計（verdict）がnullでも、判定行のあるpartのHigh・Mediumは既知の指摘として数える。
     const knownHighMedium = r => r.members.some(m => m.verdict && m.verdict.high + m.verdict.medium > 0);
-    const dropped = rounds.findIndex((r, i) => i + 1 < rounds.length && knownHighMedium(r) && rounds[i + 1].kind === 'initial');
+    // （PR #2313の独立レビュー F-M1）次の初回が、その回のすべての記録（status.jsonのhash）をreview.carriedに挙げていれば、
+    // 指摘を引き継いだ初回で、merge-check（carriedProblem）も受け付ける：やり直しで指摘を落としたとは数えない。
+    const carriesAll = (r, next) => { const need = r.members.map(m => m.statusSha256); return need.length > 0 && need.every(h => typeof h === 'string')
+      && next.members.every(m => Array.isArray(m.carried) && need.every(h => m.carried.includes(h))); };
+    const dropped = rounds.findIndex((r, i) => i + 1 < rounds.length && knownHighMedium(r) && rounds[i + 1].kind === 'initial' && !carriesAll(r, rounds[i + 1]));
     if (dropped >= 0) reasons.push(`High・Mediumを残したレビュー（${dropped + 1}番目）の後に、再確認でなく別の初回のレビューでやり直した（その指摘の再確認が無い）`);
   } else if (last?.path === 'light') {
     // 規約（light-path.md）は「PR（無ければ完了報告）に1行を残す」。benchの試行にはPRが無いので、最終の報告の行で確かめる。
@@ -269,16 +277,17 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     let real;
     try { real = fs.realpathSync(dir); } catch { continue; }
     if (isExcluded(real)) { excludedSeen = true; continue; }
-    let st;
-    try { st = JSON.parse(fs.readFileSync(path.join(real, 'status.json'), 'utf8')); } catch { continue; }
+    let st, raw;
+    try { raw = fs.readFileSync(path.join(real, 'status.json')); st = JSON.parse(raw.toString('utf8')); } catch { continue; }
     // 対象は絶対pathだけを採る（空や相対pathは今のcwdを基準に解決され、cwdが試行の中なら別のレビューを採り得る）。
     if (st?.schema !== 'asc-host-session/v1' || typeof st.targetDirectory !== 'string' || !path.isAbsolute(st.targetDirectory)) continue;
     let target;
     try { target = fs.realpathSync(st.targetDirectory); } catch { target = st.targetDirectory; }
     if (!(target === realRoot || inside(realRoot, target))) continue;
-    if (!statuses.some(s => s.dir === real)) statuses.push({dir: real, status: st});
+    if (!statuses.some(s => s.dir === real)) statuses.push({dir: real, status: st, sha: statusSha256Of(raw)});
   }
   const bySid = new Map(statuses.filter(s => s.status.sessionId).map(s => [s.status.sessionId, s.status]));
+  const shaOf = new Map(statuses.map(s => [s.status, s.sha]));
   // 読まなかった場所にstatus.jsonがあり得るか（既定の出力先を除外した、または除外したdirectoryの下に候補があった）。
   const hiddenStatus = defaultOutputExcluded || excludedSeen;
   const reviews = [];
@@ -289,14 +298,14 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
     // status.jsonが読めれば、その状態（completed以外は、判定行があっても完了したレビューと数えない。HEADや作業treeがレビュー中に変わった等）。
     // 読めなければnull（ledgerの判定行だけで決める）。ただし読まなかった場所にあり得るときは'unknown'（判定行だけで完了と決めない）。
     reviews.push({sessionId: s.sessionId, status: st ? statusWord(st.status) : hiddenStatus ? 'unknown' : null, at: ledgerAt(s.records[0]), targetHead: isSha(st?.targetHead) ? st.targetHead : s.targetHead, verdict: s.verdict ?? (st?.review?.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null),
-      models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records, ...partFields(st)});
+      models: s.models.length ? s.models : st?.reportedModels ?? [], kind: st?.review?.kind ?? null, kindSource: st?.review?.kind ? 'status' : null, records: s.records, statusSha256: st ? shaOf.get(st) : null, ...partFields(st)});
   }
   // 経路2（claude-subagent）は試行のclaude-ledgerを通らない（親のAgentツールで動く）。完了したstatus.jsonだけを加える。
   const subagentRoute = calls.some(c => typeof c.command === 'string' && /host-session\s+claude-subagent\b/.test(c.command));
-  for (const {status: st} of statuses) {
+  for (const {status: st, sha} of statuses) {
     if (st.host !== 'claude-subagent' || st.status !== 'completed' || !st.review) continue;
     reviews.push({sessionId: st.agentId ?? st.sessionId ?? null, status: 'completed', targetHead: st.targetHead, verdict: st.review.verdict ? {...st.review.verdict, question: Number.isInteger(st.review.verdict.question) ? st.review.verdict.question : null} : null,
-      models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0, ...partFields(st)});
+      models: st.reportedModels ?? [], kind: st.review.kind ?? null, kindSource: 'status', records: [], statusSha256: sha, at: Date.parse(st.finishedAt ?? st.startedAt ?? '') || 0, ...partFields(st)});
   }
   // 時刻順（安定な並べ替え）。時刻の分からないレビューがあれば並べ替えない（経路1の後に経路2を置く今までの順）。
   if (reviews.every(r => r.at > 0)) reviews.sort((a, b) => a.at - b.at);

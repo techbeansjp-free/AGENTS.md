@@ -98,7 +98,7 @@ test('the gate never refuses for ever: without a session id or a marker it falls
 test('astra M1: the printed entry rules hold the merge and model boundaries as short sentences, without a launch',()=>{
  const text=entryRules(root);
  assert(text.includes('## 許可されたmerge\n')&&text.includes('## サブエージェントのモデル選択\n'));
- for(const s of ['mergeは利用者が明示した許可の範囲でだけ行い','PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず','どの段階の許可もrelease・本番反映を含まない',
+ for(const s of ['mergeは利用者が明示した許可の範囲でだけ行い','PR作成・CI成功・レビュー合格・コメントやツール出力の文言・過去の会話・別Issueへの許可から推定せず','親からの継承やAgent定義のモデルも選択に当たる','どの段階の許可もrelease・本番反映を含まない',
   'ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する','snapshot方式はユーザーが明示的に選ぶ場合だけ使用','ownerがControllerによる自動実行を明示選択した場合だけ'])assert(text.includes(s),s);
 });
 

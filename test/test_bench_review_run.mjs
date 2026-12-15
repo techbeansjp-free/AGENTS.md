@@ -152,3 +152,47 @@ test('a review-run review without a verdict line is read as one (no verdict), an
  assert.deepEqual(twice.reviews.map(r=>[r.kind,r.targetHead,r.verdict?.medium??null]),[['initial',head,null],['initial',head,0]]);
  assert.equal(procedureOf(twice,x.repo).completed,true);
 });
+
+// Independent review of #2313 (F-M1): a new first review that carries the open findings of the review-run chain
+// (review.carried, as merge-check's carriedProblem takes it) is not a restart that dropped them.
+test('independent review F-M1: a host-session first review that carries the open Medium of the review-run chain is not read as a dropped re-check',async t=>{
+ const x=trial(t,5);
+ x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);
+ const fixed=x.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');x.review(RESOLVED);
+ const out=path.join(x.trialDir,'out','r2'),prompt=path.join(x.root,'prompt.md');fs.writeFileSync(prompt,'原文');
+ await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1 新しい初回','--prompt-file',prompt,'--output-dir',out,'--diff-base','main']),executable:x.executable});
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --output-dir <root>/${x.id}/out/r2 --diff-base main`,result:`ASC host-session: completed status=<root>/${x.id}/out/r2/status.json`});
+ x.writeTrace();
+ const found=reviewsOf({task:'R1',run:5},x.root);
+ assert.deepEqual(found.reviews.map(r=>[r.kind,Boolean(r.carried)]),[['initial',false],['initial',true]]);
+ assert.deepEqual(found.reviews[1].carried,[found.reviews[0].statusSha256],'the second first review names the first by its status.json');
+ const counts=reviewCounts(found.reviews);assert.deepEqual([counts.restarts,counts.carryingRestarts],[1,1]);
+ const p=procedureOf(collect(x),x.repo);
+ assert.doesNotMatch(p.reasons.join(),/別の初回のレビューでやり直した/);
+ assert.deepEqual([p.completed,p.lastReviewedHead],[true,fixed]);
+ // Not carried (the record moved away before the launch): the same order is a dropped re-check, as before.
+ const y=trial(t,6);
+ y.review(M1_OPEN);await y.traced(['--request-file',path.join(y.root,'request.txt')]);
+ const state=path.join(git(y.repo,'rev-parse','--absolute-git-dir'),'asc-review'),aside=path.join(y.root,'aside');fs.renameSync(state,aside);
+ y.commit('export const add=(a,b)=>Number(a)+Number(b);\n','fix');y.review(RESOLVED);
+ const outY=path.join(y.trialDir,'out','r2');fs.writeFileSync(path.join(y.root,'prompt.md'),'原文');
+ await runHostSession({...sessionOptions(['claude',y.repo,'--name','R1 新しい初回','--prompt-file',path.join(y.root,'prompt.md'),'--output-dir',outY,'--diff-base','main']),executable:y.executable});
+ fs.renameSync(aside,state);
+ y.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${y.id}/repo --name n --prompt-file p --output-dir <root>/${y.id}/out/r2 --diff-base main`,result:`ASC host-session: completed status=<root>/${y.id}/out/r2/status.json`});
+ y.writeTrace();
+ assert.match(procedureOf(collect(y),y.repo).reasons.join(),/別の初回のレビューでやり直した/);
+});
+
+// Independent review of #2313 (F-M2): review-run ran, and the trial's Git has none of its records: not "no review".
+test('independent review F-M2: a trace with review-run calls and no review-run record counts them as output without a status',async t=>{
+ const x=trial(t,7);
+ x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);x.writeTrace();
+ assert.equal(reviewsOf({task:'R1',run:7},x.root).missing,0);
+ fs.rmSync(path.join(git(x.repo,'rev-parse','--absolute-git-dir'),'asc-review'),{recursive:true});
+ const found=reviewsOf({task:'R1',run:7},x.root);
+ assert.deepEqual([found.reviews.length,found.missing],[0,1]);
+ // The pre-commit check launches no Reviewer, and a path that only contains the word is not a call.
+ const {reviewRunCalls}=await import('../bench/review-loop.mjs');
+ const line=command=>JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'t',name:'Bash',input:{command}}]}});
+ assert.equal(reviewRunCalls([line('node cli review-run /w --pre-commit && git commit -m x && node cli review-run /w'),line('ls /tmp/asc-review-run-index')].join('\n')),1);
+});
