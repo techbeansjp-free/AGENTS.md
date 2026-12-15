@@ -15,9 +15,12 @@
  * is stopped too (the reason tells the Agent to end as it is).
  */
 import path from 'node:path';
+import fs from 'node:fs';
+import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
+import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -74,15 +77,120 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
   ...(cut?[`省略した行・条件は、起票の前に\`${DELEGATION_CHECK_COMMAND}\`で全文を読み、その条件に従う。`]:[]),action(repo)].join('\n')};
 }
 
+// --- #2179 (astra H2): a work that ends with a commit nobody reviewed ---
+// The entry rules and worktree-create's `next` tell the parent to run review-run after its commit, and nothing held it to
+// that: a session could commit and end. The same Stop hook blocks that stop once. What it reads is the state the CLIs
+// leave under the Git directory of each worktree, judged by the rules merge-check uses (no risk-check here: it would run
+// the project's tests), and nothing of the conversation:
+// - `asc-review/origin.json` (worktree-create): the session that made the worktree, and its base. Only the worktrees
+//   this session made are looked at; a worktree without the record, or another session's, is never stopped.
+// - commits on HEAD that the base does not have, and for that HEAD none of:
+//   - a completed review whose files pass entryProblem (`<NNN>/review`: one review, or all the parts of a review
+//     host-session split, which make one review together: reviewGroupProblem);
+//   - `light.json` for this HEAD, judged from the merge base of the recorded base or an earlier one, with no High or
+//     Medium left open by the newest review (a fix that is light still owes its re-check);
+//   - `launch-failed.json` for this HEAD with a cause the parent cannot fix by running the command again.
+// (astra A-H7, B-H5, C-M3) The conversation is not read: words of the user's prompts (「レビューは省略しないでください」
+// was taken for a ban), "permission" in a failing test's name and a light line inside any tool result each exempted a
+// stop. A user who forbade the review, a Host that refused the call and a review made by other means cost one more
+// turn now (the reason says to end as it is then); ASC_REVIEW_STOP=0 switches the check off.
+// Every other path (an unreadable state, a failing Git call, the second stop) prints nothing: fail open.
+const REVIEW_STATE='asc-review',ORIGIN_SCHEMA='asc-review-origin/v1',MAX_WORKTREES=32,MAX_RUNS=200;
+export const REVIEW_STOP_FILES={light:'light.json',failed:'launch-failed.json',origin:'origin.json'};
+const NO_PERMISSION=new Set(['authentication','unsupported-version','host-not-found','permission-profile']);
+const json=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
+const SHA=/^[0-9a-f]{40,64}$/;
+/** The worktrees this session made, from the origin records under the common Git directory: [{worktree, stateDir, origin}].
+ * Every entry's origin record is read (a small file each; the order of readdir is not the order of creation), and the
+ * bound applies to the worktrees of this session only, whose HEADs are then read with Git (independent review M1: a cut
+ * of the directory listing dropped this session's newest worktree in a repository with many). */
+export function sessionWorktrees(dir,sid,git){
+ const c=git(dir,['rev-parse','--path-format=absolute','--git-common-dir']);
+ if(c.error||c.status!==0)return [];
+ const common=c.stdout.trim();let names=[];try{names=fs.readdirSync(path.join(common,'worktrees'));}catch{/* no linked worktree */}
+ const found=[];
+ for(const name of names){
+  if(found.length>=MAX_WORKTREES)break;
+  const admin=path.join(common,'worktrees',name),origin=json(path.join(admin,REVIEW_STATE,REVIEW_STOP_FILES.origin));
+  if(origin?.schema!==ORIGIN_SCHEMA||origin.sessionId!==sid||typeof origin.base!=='string'||!origin.base||origin.base.startsWith('-'))continue;
+  let gitdir;try{gitdir=fs.readFileSync(path.join(admin,'gitdir'),'utf8').trim();}catch{continue;}
+  // (CodeRabbit 2nd on #2313) With worktree.useRelativePaths Git writes this path relative to the admin directory.
+  gitdir=path.resolve(admin,gitdir);
+  if(gitdir&&path.basename(gitdir)==='.git')found.push({worktree:path.dirname(gitdir),stateDir:path.join(admin,REVIEW_STATE),origin});
+ }
+ return found;
+}
+/** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status, run}]. A
+ * review host-session split counts only with all its parts (one entry for each part), as merge-check takes it. */
+export function reviewEvidence(stateDir){
+ let runs;try{runs=fs.readdirSync(stateDir).filter(x=>/^\d{3,9}$/.test(x)).sort((a,b)=>Number(a)-Number(b)).slice(-MAX_RUNS);}catch{return [];}
+ const out=[];
+ for(const run of runs){
+  const dir=path.join(stateDir,run,'review');
+  if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
+  const group=loadReviewStatus([dir]);
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
+  out.push(...group.map(entry=>({...entry,run})));
+ }
+ return out;
+}
+/** Whether `head` is reviewed by that evidence (each run's review is whole: reviewEvidence). */
+export function reviewedHead(evidence,head){
+ return evidence.some(e=>e.status.targetHead===head);
+}
+/** Whether the newest run's review left a High or Medium open (a split review: one of its parts or more). A re-check is a run
+ * of its own, so the newest run is the review in force. */
+export function newestOpen(evidence){
+ const newest=evidence.at(-1)?.run;
+ return evidence.filter(e=>e.run===newest).some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
+}
+/** Whether HEAD of the worktree has commits past its base and no review, light verdict or permission failure for it. */
+function unreviewedHead({worktree,stateDir,origin},git){
+ const h=git(worktree,['rev-parse','HEAD']);if(h.error||h.status!==0)return null;
+ const head=h.stdout.trim();if(!SHA.test(head))return null;
+ const n=git(worktree,['rev-list','--count',`${origin.base}..HEAD`]);
+ if(n.error||n.status!==0||!(Number(n.stdout.trim())>0))return null;
+ const evidence=reviewEvidence(stateDir);
+ if(reviewedHead(evidence,head))return null;
+ const light=json(path.join(stateDir,REVIEW_STOP_FILES.light));
+ if(light?.head===head&&SHA.test(light.mergeBase??'')){
+  // The light verdict covers the work only when it was judged from where the work began (or before), and it does not
+  // close a High or Medium the newest review left open.
+  const mb=git(worktree,['merge-base',origin.base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
+  const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
+  if(whole&&!newestOpen(evidence))return null;
+ }
+ const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
+ if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;
+ return head;
+}
+/** The block for a stop that leaves a commit of this session's worktree without a review, or null. */
+export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=process.cwd(),cli=ascCli()}={}){
+ if(switchedOff(env.ASC_REVIEW_STOP))return null;
+ if(!input||typeof input!=='object'||input.stop_hook_active===true)return null;
+ const sid=input.session_id;if(typeof sid!=='string'||!sid)return null;
+ const dir=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:cwd;
+ const open=sessionWorktrees(dir,sid,git).map(w=>({...w,head:unreviewedHead(w,git)})).filter(w=>w.head);
+ if(!open.length)return null;
+ // (astra A-M7) The command stands alone, as it runs; the HEAD is said after it.
+ const lines=open.slice(0,3).map(w=>`node ${shellArg(cli)} review-run ${shellArg(w.worktree)} （このworktreeのHEAD ${w.head.slice(0,12)}が未レビュー）`);
+ return {decision:'block',reason:['ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた。完了ではない。',
+  `次を1回のBashで実行し、出力に従う（risk-check・test・独立レビューはこの命令の中で走る。再確認まで省かない）: ${lines.join(' ／ ')}${open.length>3?` ほか${open.length-3}件`:''}`,
+  '利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず、その事実（未レビューのcommitがあるならそのことと理由）を報告に書いて、そのまま終える（レビューしていないものをレビュー済み・完了と書かない）。'].join('\n')};
+}
+
 /** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */
-export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check}={}){
+export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision,filingStop=stopDecision}={}){
  try{
   // Read first: the Host never writes into a closed pipe.
   const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:MAX_STOP_INPUT,untilJson:true});
-  if(switchedOff(env.ASC_DELEGATION_STOP))return;
   let input;try{input=JSON.parse(raw);}catch{return;}
-  const decision=stopDecision(input,{env,check:check??stopCheck({started})});
-  if(decision)write(`${JSON.stringify(decision)}\n`);
+  // (CodeRabbit on 16956f325) Both are judged on the first stop, each failing open alone, and the reasons that hold go in
+  // one block: the Host's second stop (stop_hook_active) passes both, so a reason left for it would never be read.
+  const reasons=[];
+  try{const d=reviewStop(input,{env});if(d)reasons.push(d.reason);}catch{/* fail open */}
+  try{const d=switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started})});if(d)reasons.push(d.reason);}catch{/* fail open */}
+  if(reasons.length)write(`${JSON.stringify({decision:'block',reason:reasons.join('\n\n')})}\n`);
  }catch{/* fail open: the stop happens as without the hook */}
  finally{process.exitCode=0;}
 }

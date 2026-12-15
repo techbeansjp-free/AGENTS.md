@@ -164,18 +164,22 @@ test('merge-check prints the merge rules also when its arguments are wrong',()=>
  assert(!after.stderr.includes(first));
 });
 
-test('the first subagent launch gives the model rule once; a refused merge does not use the merge rule up',()=>{
+test('the first subagent launch is refused once with the model rule; a refused merge gives the merge rule in its reason',()=>{
  const stateDir=tmp(),model=blocks('model-selection')[0];
- const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'},cwd:'/w'});
- assert(context(preToolUse(agent('m1'),{stateDir})).includes(model));
- assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
+ const hook=input=>JSON.parse(preToolUse(input,{stateDir})||'{"hookSpecificOutput":{}}').hookSpecificOutput;
+ const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},cwd:'/w'});
+ // #2179 (owner decision 2026-12-15): before the launch, in the reason of a refusal; the same launch then runs, with no rule.
+ const first=hook(agent('m1'));
+ assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(model));
+ assert.equal(hook(agent('m1')).permissionDecision,undefined);assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
  // #2179: a host-session launch without --model chooses no model (ASC decides it): no rule, and the rule is not used up.
  assert.equal(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})),'');
- assert(context(preToolUse(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2'),{stateDir})).includes(model));
- // A gh pr merge without --match-head-commit is refused: the reason alone, the rule stays to be given.
- const denied=JSON.parse(preToolUse(bash('gh pr merge 12 --merge','m3'),{stateDir})).hookSpecificOutput;
+ assert(hook(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2')).permissionDecisionReason.includes(model));
+ // A gh pr merge without --match-head-commit is refused: both reasons at once, and the rule is given (not again later).
+ const denied=hook(bash('gh pr merge 12 --merge','m3'));
  assert.equal(denied.permissionDecision,'deny');assert.equal(denied.additionalContext,undefined);
- assert(context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
+ assert(denied.permissionDecisionReason.includes('--match-head-commit')&&denied.permissionDecisionReason.includes(blocks('merge-grant')[0]));
+ assert(!context(preToolUse(bash('gh pr view 12','m3'),{stateDir})).includes(blocks('merge-grant')[0]));
 });
 
 // Review (final HEAD) L2: the shell pre-filter (PROMPT_CANDIDATES of src/project-assets.mjs) and PROMPT_WORDS are two

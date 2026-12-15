@@ -67,7 +67,9 @@ export function repositoryRoots(cwd){
   let st=null;try{st=fs.lstatSync(P.join(dir,'.git'));}catch{/* not here */}
   if(st){
    roots.push(dir);
-   if(st.isFile()){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(dir,'.git'),'utf8'));const main=m&&/^(\/.+)\/\.git\/worktrees\/[^/]+$/.exec(P.normalize(m[1]));if(main)roots.push(main[1]);}
+   // A relative gitdir (worktree.useRelativePaths) is relative to the .git file's directory (CodeRabbit 2nd on #2313,
+   // the same cause as the Stop hook's reading of the admin gitdir).
+   if(st.isFile()){const m=/^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(P.join(dir,'.git'),'utf8'));const main=m&&/^(\/.+)\/\.git\/worktrees\/[^/]+$/.exec(P.resolve(dir,m[1]));if(main)roots.push(main[1]);}
    return roots;
   }
   // #2186: stop where the parent no longer changes. A cwd that is not a POSIX absolute path (Windows C:\...) reaches

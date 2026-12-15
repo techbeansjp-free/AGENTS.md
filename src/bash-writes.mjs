@@ -364,12 +364,13 @@ export function ascArgs(v){
 export function ascCommandAt(v){const a=ascArgs(v);return a?a[0]??v.length:-1;}
 // The ASC start command (ascArgs): {dir, paths of --path}, or null.
 // #2179: worktree-create runs the start of the worktree it makes ({create: true}). It names the Skill as start does, so the
-// edit-context hook marks the ASC entry line given; it gives no section (a document-only task would pay for the code
-// sections). The check before a change comes with the first read of code (reads below) or the first change.
+// edit-context hook marks the ASC entry line given; alone it gives only the list before writing, and nothing when its type
+// is docs (a document-only task would pay for the code sections). The check before a change comes with the first read of code (reads below) or the first change.
 function ascStart(cw){
  const a=ascArgs(cw.map(w=>w.v));
  const sub=a?cw[a[0]]?.v:null;
- if(sub==='worktree-create')return {dir:null,paths:[],create:true};
+ // #2179: its type (the third argument: feature, fix... or docs) says whether the work is on documents only.
+ if(sub==='worktree-create')return {dir:null,paths:[],create:true,docs:cw[a[3]]?.v==='docs'};
  if(sub!=='start')return null;
  const rest=a.slice(1).map(i=>cw[i]),paths=[];let dir=null;
  for(let j=0;j<rest.length;j++){
@@ -651,5 +652,6 @@ export function readCommand(command,depth=0){
    cdBase=typeof d==='string'&&cdBase!==null?(/^[/~]/.test(d)?d:`${cdBase}/${d}`):null;
   }
  }
- return {starts,writes,reads,texts:[...texts]};
+ // cd: the directory the shell is in after the command as written ('.' when no cd; null when it cannot be read).
+ return {starts,writes,reads,texts:[...texts],cd:cdBase};
 }

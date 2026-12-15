@@ -64,6 +64,60 @@ test('判定行の飾り：ledgerの判定行が飾り付きでも、runとresco
   assert.deepEqual(of('x\n判定行なし', false).reasons, ['最後のレビューに判定行が無い']);
 });
 
+test('decideProcedure: --diff-pathで分けた初回のpartは1回に数え、partのHigh・Mediumは合計で判定する（#2179 独立レビュー M2）', () => {
+  const part = (paths, verdict, patch = {}) => review(HEAD_A, verdict, {round: 0, diffPaths: paths, changedPathsSha256: 'c'.repeat(64), ...patch});
+  const recheck = review(HEAD_B, v(0, 0, 0), {kind: 'remediation', round: 1});
+  const decide = reviews => decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews, finalHead: HEAD_B, commitsAfter: () => 0});
+  // part1がMedium、part2が指摘なし、その後に再確認：partの組は1回で、再確認まで済んでいる
+  const done = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0)), recheck]);
+  assert.deepEqual([done.completed, done.reasons], [true, []]);
+  // 再確認が無ければ、最後のpartが指摘なしでもpartの合計にMediumが残る
+  const open = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0))]);
+  assert.equal(open.completed, false);
+  assert.match(open.reasons.join(), /Medium1が残る/);
+  // 変更の違うpart（changedPathsSha256が違う）はまとめない：Mediumの後の別の初回は、今までどおり再確認の欠落
+  const other = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0), {changedPathsSha256: 'd'.repeat(64)}), recheck]);
+  assert.match(other.reasons.join(), /別の初回のレビューでやり直した/);
+  // （CodeRabbit）判定行の無いpartを同じ範囲で再実行して判定行が出れば、前の記録に代わる（最後の回の合計がnullのまま残らない）
+  const rerun = decide([part(['a'], null), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 1))]);
+  assert.deepEqual([rerun.completed, rerun.reasons], [true, []]);
+  // 失敗したpartの再実行が完了すれば、古いfailedは残らない。再実行も失敗なら、その失敗は残る
+  const failedThenOk = decide([part(['a'], null, {status: 'failed'}), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 0), {status: 'completed'})]);
+  assert.deepEqual([failedThenOk.completed, failedThenOk.reasons], [true, []]);
+  const failedTwice = decide([part(['a'], null, {status: 'failed'}), part(['b'], v(0, 0, 0)), part(['a'], null, {status: 'failed'})]);
+  assert.equal(failedTwice.completed, false);
+  assert.match(failedTwice.reasons.join(), /status=failed/);
+  // 完了した記録は、後の失敗した再実行で置き換えない
+  const okThenFailed = decide([part(['a'], v(0, 0, 0)), part(['b'], v(0, 0, 0)), part(['a'], null, {status: 'failed'})]);
+  assert.deepEqual([okThenFailed.completed, okThenFailed.reasons], [true, []]);
+  // （CodeRabbit）partの1つにMedium、もう1つに判定行が無く合計がnullでも、そのMediumの後の別の初回は再確認の欠落
+  const unknownSum = decide([part(['a'], v(0, 1, 0)), part(['b'], null), review(HEAD_B, v(0, 0, 0))]);
+  assert.match(unknownSum.reasons.join(), /別の初回のレビューでやり直した/);
+  // （CodeRabbit 2回目）完了したpartのMediumは、同じ範囲の指摘なしの再実行で消えない（merge-checkの鎖も両方を合算して拒否する）。
+  // 失敗・判定行の欠落からの回復（上）は今までどおり置き換える
+  const mediumThenClean = decide([part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0)), part(['a'], v(0, 0, 0))]);
+  assert.equal(mediumThenClean.completed, false);
+  assert.match(mediumThenClean.reasons.join(), /Medium1が残る/);
+  assert.deepEqual(mediumThenClean.lastVerdict, v(0, 1, 0));
+  // （CodeRabbit、3fc827db8）1fileの差分を断片に分けた組は、同じpathでも断片ごとに別の範囲：断片2の判定行の欠落は、断片1の
+  // 完了で消えない（再実行ではない）
+  const seg = (index, verdict) => part(['big'], verdict, {segment: {path: 'big', index, count: 2}});
+  const segMissing = decide([seg(1, v(0, 0, 0)), seg(2, null)]);
+  assert.equal(segMissing.completed, false);
+  assert.equal(segMissing.lastVerdict, null);
+  // 同じ断片の再実行は、今までどおり判定行の無い記録に代わる
+  const segRerun = decide([seg(1, v(0, 0, 0)), seg(2, null), seg(2, v(0, 0, 0))]);
+  assert.deepEqual([segRerun.completed, segRerun.reasons], [true, []]);
+});
+
+test('renderProcedureTrials: 最後の判定の列は、最後のpartでなく回（partの合計）の判定を出す（CodeRabbit 2回目）', () => {
+  const part = (paths, verdict) => review(HEAD_A, verdict, {round: 0, diffPaths: paths, changedPathsSha256: 'c'.repeat(64)});
+  const procedure = decideProcedure({asc: true, riskChecks: [{path: 'normal'}], reviews: [part(['a'], v(0, 1, 0)), part(['b'], v(0, 0, 0))], finalHead: HEAD_A, commitsAfter: () => 0});
+  const row = renderProcedureTrials([{task: 'T1', run: 1, pass: true, procedure}]);
+  assert.match(row, /\| H0\/M1\/L0\/Q区分なし \|/);
+  assert.doesNotMatch(row, /\| H0\/M0\/L0\/Q区分なし \|/);
+});
+
 test('renderProcedureTrials: kindの無いレビューを初回と見せず不明と書く（#2179）', () => {
   const procedure = decideProcedure({asc: true, reviews: [review(HEAD_A, v(0, 0, 0)), review(HEAD_B, v(0, 0, 0), {kind: null, kindSource: null}), review(HEAD_B, v(0, 0, 0), {kind: 'remediation', kindSource: 'inferred'})], finalHead: HEAD_B, commitsAfter: () => 0});
   assert.match(renderProcedureTrials([{task: 'T1', run: 1, pass: true, procedure}]), /\| T1#1 \| 合格 \| none \| 3（初,不明,再\?） \|/);

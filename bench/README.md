@@ -245,8 +245,8 @@ node bench/review-loop.mjs <after.json> <作業領域>
 ```
 
 - 変更前は、最新releaseのtarball（GitHub Release）を展開した`package/`を使う。変更後は、対象commitで`npm pack`したtarballを展開して使う。2つは同時に動かさない（試行が`/tmp/asc<Issue番号>`のような固定のpathに出力先を作り、衝突することがある）。
-- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
-- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。1回のレビューを`--diff-path`で分けたpart（`kind`・`round`・`targetHead`が同じ記録が続き、どれも`diff.paths`を持ち、`diff.changedPathsSha256`が同じもの）は、`merge-check`と同じく1回に数える。同じHEADで全体のレビューをもう一度行った記録（`diff.paths`が空）は、まとめずにやり直しと数える。`reviews`は全件（partごと）、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビュー（分けたpartはすべての本文）で照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
+- `review-loop.mjs`は、試行のtraceから`host-session`の出力先を探し（`review-run`の出力先は試行のrepositoryのGitの管理directoryの`asc-review/`から拾う。手順の完了も同じ）、レビューの回数、初回のレビューが仕込んだ問題に触れたか、再確認が回帰（`README`・`feed.mjs`）に触れたか、受入testの結果、費用・token・API時間を出す。触れたかは語の照合で、重要度や指摘の正しさは判定しない。受入testは、残した判定用のcloneで今の`hidden.mjs`を実行し直す。
+- レビューの回数は、完了したレビューを`status.json`の`review.kind`で数える（推定しない）。1回のレビューを`--diff-path`で分けたpart（`kind`・`round`・`targetHead`が同じ記録が続き、どれも`diff.paths`を持ち、`diff.changedPathsSha256`が同じもの）は、`merge-check`と同じく1回に数える。同じ範囲のpartの再実行は、前の記録が失敗・判定行なしのときだけそれに代わり、前の記録が完了していれば両方の判定を合算する（完了したpartのHigh・Mediumを指摘なしの再実行で消さない）。同じHEADで全体のレビューをもう一度行った記録（`diff.paths`が空）は、まとめずにやり直しと数える。`reviews`は全件（partごと）、`initialReviews`は初回、`rechecks`は再確認（`remediation`）、`restarts`は2回目以降の初回（全体レビューのやり直し。再確認に数えない）、`unknownKind`は`kind`を読めないレビュー（ほかのどの数にも入れない）。`initialFound`は`kind`が初回の最初のレビュー（分けたpartはすべての本文。同じ範囲のpartを再実行した記録の本文も含む）で照合し、それが無ければ`null`。`regressionMentioned`は再確認だけを見る。回帰に触れたのが`kind`を読めないレビューだけなら`null`。以前の版は`rechecks`を「全件−1」とし、やり直しも数えていた。
 - 測れない試行（結果JSONが無い、`is_error`、時間切れ、受入testを実行できない）は失敗として数える。
 
 ### Q1P〜Q3S（前提・規則への疑義。premiseだけ、#2248）

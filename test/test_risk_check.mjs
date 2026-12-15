@@ -3,6 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
+import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
 const CFG={enabled:true,testCommand:['node','-e','0']};
@@ -223,6 +224,10 @@ test('riskCheck: a workflow that cannot be read at the base is a deploy',()=>wit
 
 test('risk-check CLI help and capabilities list it',()=>{
  assert.match(spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,/risk-check <worktree> --base/);
+ // (PR #2313 final initial review part-01 L1) light writes the record the Stop hook reads: the help does not say read-only.
+ const help=spawnSync(process.execPath,[cli,'risk-check','--help'],{encoding:'utf8'}).stdout,list=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8'}).stdout.split('\n').find(l=>l.includes('light path（独立レビュー省略）の対象か'));
+ assert.doesNotMatch(help,/読取り専用/);assert.match(help,/asc-review\//);
+ assert(list,'the risk-check line of the command list');assert.doesNotMatch(list,/読取り専用/);
  assert(JSON.parse(spawnSync(process.execPath,[cli,'capabilities'],{encoding:'utf8'}).stdout).commands.includes('risk-check'));
 });
 
@@ -332,7 +337,14 @@ test('riskCheck: normal names the review launch; light does not',()=>withRepo(en
   '起動が失敗したら独立レビューは未完了','自己確認や別Hostへの切替えで代えない','結果の判定行の直前の「ASCの是正」の行に従う'])assert(o.review.includes(words),words);
  // The command stays first and whole; the request points follow it.
  assert(o.review.indexOf('host-session claude')<o.review.indexOf(REVIEW_REQUEST_BRIEF));
- assert([...o.review].length<1600,`${[...o.review].length} characters`);
+ // #2179 (integration): the review-run launch comes first (about 100 characters); a parent on the review-run path never sees
+ // this field (review-run runs risk-check itself), so the bound grows by that much.
+ // (astra B-M6) The bound is on the text of the guidance: the worktree and the CLI are written as fixed short paths first,
+ // so a long temporary directory neither fails the test nor hides a longer text.
+ // (CodeRabbit) The known CLI path is quoted as reviewLaunch quotes it and replaced as written, so a path with spaces is replaced too.
+ const body=o.review.replaceAll(shellArg(ascCli()),'/cli').replaceAll(`'${path.resolve(r.dir)}'`,'/w').replaceAll(path.resolve(r.dir),'/w');
+ assert(!body.includes(path.resolve(r.dir))&&!body.includes('asc-v05.mjs'),body);
+ assert([...body].length<1400,`${[...body].length} characters`);
 }));
 // #2179: the review step names the CLI as nextCommand does (the managed runtime's launcher) and quotes the same way
 // (single quotes on POSIX, so $ and backquotes in a path or base are not expanded).
@@ -342,7 +354,7 @@ test('reviewLaunch: the CLI path and quoting match nextCommand',()=>{
   const managed=path.join(base,'.agent-skill-chain','managed-runtime'),launcher=path.join(base,'.agent-skill-chain','bin','asc.mjs');
   fs.mkdirSync(managed,{recursive:true});fs.mkdirSync(path.dirname(launcher));fs.writeFileSync(launcher,'');
   const wt='/p/a b$(id)',ref="x`y`'z";
-  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux'}).match(/^commit後: node (.+) risk-check (.+) --base (.+)$/);assert(head);
+  const head=nextCommand(wt,ref,{packageRoot:managed,platform:'linux',captured:true,claude:false}).match(/ && node (.+) risk-check (.+) --base (.+)（出力に従う：/);assert(head);
   const r=reviewLaunch(wt,ref,{packageRoot:managed,platform:'linux'});
   assert(r.includes(`node ${head[1]} host-session claude ${head[2]} --name`),r);assert(r.includes(` --diff-base ${head[3]} `),r);
   assert(head[1].includes(launcher),'the launcher');assert.equal(head[2],"'/p/a b$(id)'");assert.equal(head[3],"'x`y`'\\''z'");

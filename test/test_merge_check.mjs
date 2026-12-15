@@ -641,13 +641,16 @@ test('--light reads the old side at the merge base, not the base tip; no merge b
 
 // --review-status (review.md「重要度別の是正と再レビュー」): the chain of host-session reviews from the first full review to
 // the last re-check. Entries are built as host-session writes them; each re-check names the previous status.json by hash.
+// (CodeRabbit 4th on 4098d42f9) The worktree the reviews ran in: merge-check reads its record of earlier reviews and fails
+// when it cannot, so the evidence names a Git worktree that is there (an empty record: nothing left open).
+const TARGET=(()=>{const dir=tempDir('asc-mc-target-');spawnSync('git',['init','-q',dir]);process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;})();
 function reviewChain(specs){
  const entries=[];
  for(const [index,spec] of specs.entries()){
   const result=spec.result??`findings\nASC-REVIEW high=${spec.high??0} medium=${spec.medium??0} low=${spec.low??0}\n`;
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??'h',coveredPathList:spec.covered??['a','b']},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:'/o',statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -851,6 +854,22 @@ test('--review-status accepts a first review in parts only when the parts cover 
  assert.match(detail(withEvidence(evidenceWorld(),twice),'reviewEvidence'),/does not name the review given before it/);
  const missing=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],low:0}]);
  assert.match(detail(withEvidence(evidenceWorld(),missing),'reviewEvidence'),/cover 1 of 2 changed paths/);
+});
+// CodeRabbit 4th on 4098d42f9 (merge-check:274): a record of earlier reviews that cannot be checked does not pass.
+test('CodeRabbit 4th (merge-check:274): no worktree, not a Git worktree, no or differing targetDirectory, a record that says two things: reviewEvidence fails with the way on',t=>{
+ const w=()=>{const x=evidenceWorld();x.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};return x;};
+ assert.equal(withEvidence(w(),reviewChain([{low:1}])).passed,true,'the worktree is there: checked and passed');
+ const plain=tempDir('asc-mc-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ const gone=path.join(plain,'moved-away');
+ const fails=(entries,pattern)=>{const r=withEvidence(w(),entries);assert.equal(r.passed,false,JSON.stringify(r.items));assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),pattern);};
+ fails(reviewChain([{low:1,target:gone}]),/is not there, so whether an earlier review there left High or Medium open cannot be checked\. Run merge-check before that worktree is removed or moved/);
+ fails(reviewChain([{low:1,target:plain}]),/is not a Git worktree now/);
+ const none=reviewChain([{low:1}]);delete none[0].status.targetDirectory;fails(none,/does not name one worktree/);
+ const parts=reviewChain([{head:HEAD,paths:['a'],covered:['a'],low:0},{head:HEAD,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b'],target:plain}]);
+ fails(parts,/does not name one worktree/);
+ // The record's own stop (openChain: two re-checks of one step) is given as it is, not as "cannot be read".
+ const said=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{low:1}])},{runner:runner(w()),sleep:()=>{},readOpen:()=>{throw Error('the review record of /w has 2 re-checks of the same step');}});
+ assert.equal(said.passed,false);assert.match(detail(said,'reviewEvidence'),/^the review record of \/w has 2 re-checks of the same step$/);
 });
 test('CLI: --review-status reads status.json and result.txt beside it, and --reviewed with it is refused',()=>{
  const dir=tempDir('asc-review-status-');
@@ -1131,4 +1150,17 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  assert.equal(ok.status,0,ok.stderr+ok.stdout);
  const none=exec();assert.equal(none.status,2,none.stderr);
  assert.equal(JSON.parse(none.stdout).items.find(i=>i.name==='requiredChecks').status,'missing');
+});
+
+// #2313: a first review recorded before status.gitDir (and not under <git-dir>/asc-review/) names no Git directory: the
+// evidence still passes, and its detail says the worktree's identity was not checked; a record with gitDir says nothing.
+test('#2313 (merge-check:266): an older first review without gitDir passes with the note that the worktree identity is unchecked',()=>{
+ const old=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]));
+ assert.equal(status(old,'reviewEvidence'),'pass',detail(old,'reviewEvidence'));
+ assert.match(detail(old,'reviewEvidence'),/\n古い記録のため、worktreeの同一性は未照合（初回のstatus\.jsonにgitDirが無い）$/);
+ const entries=reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]);
+ entries[0].status.gitDir=fs.realpathSync(spawnSync('git',['-C',TARGET,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim());
+ const fresh=withEvidence(evidenceWorld(),entries);
+ assert.equal(status(fresh,'reviewEvidence'),'pass',detail(fresh,'reviewEvidence'));
+ assert.doesNotMatch(detail(fresh,'reviewEvidence'),/古い記録/);
 });

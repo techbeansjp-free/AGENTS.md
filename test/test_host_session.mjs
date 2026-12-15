@@ -13,6 +13,8 @@ import {reviewDiff,reviewDiffSection,claudeMissingOptions,diagnoseFailure,sessio
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
+// The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
+const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
 import {verifyEvidenceChain,loadReviewStatus,parseVerdict} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
@@ -211,12 +213,13 @@ test('CLI: errors name the argument and the working form; without --output-dir a
  const q=s=>`'${s.replace(/'/g,`'\\''`)}'`;
  const run=pipe=>spawnSync('/bin/sh',['-c',`${q(process.execPath)} bin/asc-v05.mjs host-session claude ${q(options.cwd)} --name n --model m --prompt-file ${q(options.promptFile)} --executable ${q(options.executable)} ${pipe}`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
  const last=run('2>&1 | tail -1').stdout.trim();
- const m=/^ASC host-session: completed result=(\S+) status=(\S+)$/.exec(last);assert(m,last);
- assert.equal(fs.readFileSync(m[1],'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(m[2],'utf8')).status,'completed');
- assert(fs.realpathSync(m[1]).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
+ const m=/^ASC host-session: completed result=("(?:[^"\\]|\\.)*"|\S+) status=("(?:[^"\\]|\\.)*"|\S+)$/.exec(last);assert(m,last);
+ const un=v=>(v.startsWith('"')?JSON.parse(v):v);
+ assert.equal(fs.readFileSync(un(m[1]),'utf8'),'ORIGINAL REVIEW\n');assert.equal(JSON.parse(fs.readFileSync(un(m[2]),'utf8')).status,'completed');
+ assert(fs.realpathSync(un(m[1])).startsWith(fs.realpathSync(tmp)+path.sep),'a new directory under the temporary area');
  // #2179: stdout alone is that one line too (it was the whole status JSON, which --json still prints).
- assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=\S+ status=\S+\n$/);
- const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===m[1],false,'each run has its own directory');
+ assert.match(run('2>/dev/null').stdout,/^ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
+ const other=run('--json 2>/dev/null');assert.equal(path.join(JSON.parse(other.stdout).outputDir,'result.txt')===un(m[1]),false,'each run has its own directory');
  // A reader that stops early (| head -1, also with 2>&1; | true closes before any output): exit 0 on completed, status saved.
  for(const pipe of ['| head -1','2>&1 | head -1','| true','2>&1 | true']){
   const own=tempDir('asc-session-pipe-');t.after(()=>fs.rmSync(own,{recursive:true,force:true}));
@@ -600,7 +603,7 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable,'--json'],{encoding:'utf8'});
  assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
  // #2179 (rv5 L3): a failed run ends with the cause and status.json, and no result path.
- assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=${cause} status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=${cause} status=${summaryValue(path.join(JSON.parse(cli.stdout).outputDir,'status.json'))}`);
  // #2179: the failed launch itself says that the review is not done and where the routes are (the launch hook no longer
  // gives the route section with every launch); on stderr after the action, and on stdout without --json.
  // Independent review M1: a cause that moves the parent to route 2 also carries route 2's limits, read from review.md,
@@ -614,7 +617,7 @@ for(const [mode,cause,source,excerpt,error] of [['not-logged-in','authentication
  // The route section is named by a path that exists (the project's shared copy in an installation, else the package's file).
  assert(fs.existsSync(/経路の順序は(.+review\.md)の「/.exec(FAILED_LAUNCH_NOTE)[1]),FAILED_LAUNCH_NOTE);
  const plain=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-plain','--executable',options.executable],{encoding:'utf8'});
- assert.equal(plain.status,2);assert.equal(plain.stdout,`${failed}ASC host-session: failed cause=${cause} status=${path.join(options.outputDir+'-plain','status.json')}\n`);
+ assert.equal(plain.status,2);assert.equal(plain.stdout,`${failed}ASC host-session: failed cause=${cause} status=${summaryValue(path.join(options.outputDir+'-plain','status.json'))}\n`);
 });
 test('claude: a Host with no login stops before launching and names the route 2 command (#2179); other providers still launch',async t=>{
  const {root,options}=fixture(t,'claude','logged-out');const result=await runHostSession(options);
@@ -674,7 +677,7 @@ test('claude: no login reported inside a parent Codex sandbox ends with host-san
  const {root,options}=fixture(t,'claude','logged-out');
  const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir,'--executable',options.executable,'--json'],{encoding:'utf8',env:{...process.env,CODEX_SANDBOX:'seatbelt'}});
  assert.equal(cli.status,2,cli.stderr);const result=JSON.parse(cli.stdout);assertHostSandbox(result.failure);
- assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=host-sandbox status=${path.join(result.outputDir,'status.json')}`);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=host-sandbox status=${summaryValue(path.join(result.outputDir,'status.json'))}`);
  assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
 });
 
@@ -710,7 +713,7 @@ test('claude-subagent: checks the distributed definition and prepares the reques
  const prepared=JSON.parse(cli.stdout);
  assert(cli.stderr.includes(`: ${prepared.request}\n`),cli.stderr);assert.match(cli.stderr,/一字も変えずに/);
  // #2179 (rv5 L3): the prepared form of the last line names the request to give the Agent tool and status.json.
- assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: prepared request=${prepared.request} status=${path.join(prepared.outputDir,'status.json')}`);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: prepared request=${summaryValue(prepared.request)} status=${summaryValue(path.join(prepared.outputDir,'status.json'))}`);
  assert(cli.stderr.includes(`node ${JSON.stringify(path.resolve('bin/asc-v05.mjs'))} host-session claude-subagent --complete ${JSON.stringify(prepared.outputDir)} --agent-id `),cli.stderr);
  // #2179: the reviewer's result carries the same --complete command, to run before a fix commit, as a line before the
  // verdict line; the verdict format stays the last instruction, and a result with both lines still has its verdict.
@@ -752,7 +755,7 @@ for(const mode of ['missing','edited','target-edited','symlink','parent-in-targe
  // #2179 (rv5 L3): a failed preparation ends with the cause and status.json, and names no request.
  const cli=spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli','--json'],{encoding:'utf8',cwd:f.primary,env:{...process.env,CLAUDE_CONFIG_DIR:f.configDirectory}});
  assert.equal(cli.status,2,cli.stderr);
- assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=review-agent-definition status=${path.join(JSON.parse(cli.stdout).outputDir,'status.json')}`);
+ assert.equal(cli.stderr.trimEnd().split('\n').at(-1),`ASC host-session: failed cause=review-agent-definition status=${summaryValue(path.join(JSON.parse(cli.stdout).outputDir,'status.json'))}`);
 });
 test('claude-subagent: the parent may run in the target when the definition is there too',async t=>{
  const f=subagentFixture(t);f.install(f.target);f.options.parentCwd=path.join(f.target);
@@ -879,7 +882,7 @@ test('claude-subagent --complete: an authorization diff with a Low finding ends 
  assert.deepEqual(outLines.slice(1,-2),done.authorizationRemediation.trimEnd().split('\n'));
  assert(out.stdout.length<JSON.stringify(done,null,2).length/2,'shorter than the status JSON');
  // #2179: the summary is the last line (stderr); the rules come again right before it.
- const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=\S+ authorization-rules=status\.json#authorizationRemediation status=\S+$/);
+ const errLines=out.stderr.trimEnd().split('\n');assert.match(errLines.at(-1),/^ASC host-session: completed high=0 medium=0 low=1 result=(?:"(?:[^"\\]|\\.)*"|\S+) authorization-rules=status\.json#authorizationRemediation status=(?:"(?:[^"\\]|\\.)*"|\S+)$/);
  const rule=done.authorizationRemediation.trimEnd().split('\n');
  assert.deepEqual(errLines.slice(-1-rule.length,-1),rule,'the rules end on the line right before the summary');
  assert.equal(JSON.parse(fs.readFileSync(path.join(low.outputDir,'status.json'),'utf8')).authorizationRemediation,done.authorizationRemediation,'Recorded');
@@ -1167,7 +1170,7 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  // #2268: the order (the test uncommitted at pre) and the places of the same kind (a test with --where, or a reason).
  assert.match(note,/testだけを足し[^「]*--where[^「]*--not-applicable "\$id:<箇所>" --reason[^「]*commitせずに[^「]*「node [^」]+ probe pre /,note);
  assert(!note.includes('--diff-path'),note);
- assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${fs.realpathSync(first.outputDir)} --prompt-file ${path.resolve(f.options.promptFile)} --output-dir ${next} && cat ${next}/result.txt`),note);
+ assert(note.endsWith(` host-session claude ${shellArg(f.target)} --name '12 再確認1' --executable ${shellArg(f.options.executable)} --timeout-ms 60000 --previous-review ${shellArg(fs.realpathSync(first.outputDir))} --prompt-file ${shellArg(path.resolve(f.options.promptFile))} --output-dir ${shellArg(next)} && cat ${shellArg(`${next}/result.txt`)}`),note);
  const runProbe=step=>{
   const command=note.match(new RegExp(`「(node [^」]+ probe ${step} [^」]+)」`))[1];
   const run=spawnSync('sh',['-c',command],{cwd:f.primary,encoding:'utf8',env:{...process.env,id:'H1',selector:'marker.test.mjs::marker fixed'}});
@@ -1210,7 +1213,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  // #2268: re-check 1 left a High, so its line carries the probe steps too, recorded in its own output directory.
  assert(last.at(-2).includes(`probe pre ${shellArg(f.target)} --review ${shellArg(next)} `)&&last.at(-2).includes(`probe post ${shellArg(f.target)} --review ${shellArg(next)}」`),last.at(-2));
  assert(!last.at(-2).includes('--not-applicable'),'no catalogue in a re-check result, so no sameKind steps');
- assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${next} `)&&last.at(-2).includes(`--output-dir ${fs.realpathSync(first.outputDir)}-recheck2`),last.at(-2));
+ assert(last.at(-2).includes('残ったHigh・Mediumを記録で残さず直し')&&last.at(-2).includes(`--previous-review ${shellArg(next)} `)&&last.at(-2).includes(`--output-dir ${shellArg(`${fs.realpathSync(first.outputDir)}-recheck2`)}`),last.at(-2));
  // #2247 CodeRabbit: a relative --executable is run from targetDirectory, so the printed command resolves it there too.
  const relative=path.relative(f.target,f.options.executable);assert(relative.includes('/'),relative);
  const relRun=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch,executable:relative});
@@ -1220,7 +1223,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  const medium=await f.review('M1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
  const mediumNote=fs.readFileSync(path.join(medium.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
  assert.match(mediumNote,/probe pre .*probe post /);
- assert(mediumNote.includes('1回だけ再確認をする: node ')&&mediumNote.includes(`--previous-review ${fs.realpathSync(medium.outputDir)} `),mediumNote);
+ assert(mediumNote.includes('1回だけ再確認をする: node ')&&mediumNote.includes(`--previous-review ${shellArg(fs.realpathSync(medium.outputDir))} `),mediumNote);
  // An asc-findings block just before the verdict line is not read or recorded; the note goes between its closing fence and the verdict.
  const inventory='## ASC findings\nM1 rounding.\n```asc-findings\n[{"id":"M1","severity":"Medium","basis":"requirement","where":"a.mjs:1","counterexample":"total(0.57) -> 57","expressible":"test"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n';
  const listed=await f.review(inventory,{diffBase:f.branch});
@@ -1232,7 +1235,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  const low=await f.review('L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{diffBase:f.branch});
  const lowLines=fs.readFileSync(path.join(low.outputDir,'result.txt'),'utf8').trimEnd().split('\n');
  assert.equal(lowLines.at(-1),'ASC-REVIEW high=0 medium=0 low=1');
- assert(lowLines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：Lowだけ。直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node ')&&lowLines.at(-2).includes(`--previous-review ${fs.realpathSync(low.outputDir)} `)&&!lowLines.at(-2).includes('probe '),lowLines.at(-2));
+ assert(lowLines.at(-2).startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：Lowだけ。直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node ')&&lowLines.at(-2).includes(`--previous-review ${shellArg(fs.realpathSync(low.outputDir))} `)&&!lowLines.at(-2).includes('probe '),lowLines.at(-2));
  assert.equal(low.status.review.remediationNoteSha256,sha(lowLines.at(-2)));
  const fenced=await f.review('H1\n```\nASC-REVIEW high=1 medium=0 low=0\n```\n',{diffBase:f.branch});
  assert.deepEqual(fenced.status.review.verdict,{high:1,medium:0,low:0});assert.match(fs.readFileSync(path.join(fenced.outputDir,'result.txt'),'utf8'),/\nASCの是正[^\n]*\n```\nASC-REVIEW/);
@@ -1252,7 +1255,7 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const c=recheckFixture(t,'codex');
  const codex=await c.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:c.branch});
  const codexNote=noteOf(codex.outputDir);
- assert(codexNote.startsWith(mark)&&codexNote.includes(` host-session codex ${shellArg(c.target)} `)&&codexNote.includes(" --model test-model ")&&codexNote.includes(`&& cat ${fs.realpathSync(codex.outputDir)}-recheck1/result.txt`),codexNote);
+ assert(codexNote.startsWith(mark)&&codexNote.includes(` host-session codex ${shellArg(c.target)} `)&&codexNote.includes(" --model test-model ")&&codexNote.includes(`&& cat ${shellArg(`${fs.realpathSync(codex.outputDir)}-recheck1/result.txt`)}`),codexNote);
  // A Reviewer line that starts with ASC's label (here, a finding about this very line) is a finding, not ASC's line.
  const f=recheckFixture(t);
  const own=`${mark}の文が長い（Reviewerの指摘）。`;
@@ -1281,7 +1284,7 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const splitMedium=await g.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:g.branch,diffPaths:['a.txt']});
  assert(noteOf(splitMedium.outputDir).includes('1回だけ再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),noteOf(splitMedium.outputDir));
  // #2247 CodeRabbit: the split note comes before the command, which ends the line with the quoted result.txt path.
- assert(splitNote.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node ')&&splitNote.endsWith(`-recheck1/result.txt`),splitNote);
+ assert(splitNote.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node ')&&/-recheck1\/result\.txt'?$/.test(splitNote),splitNote);
  const printed=/--name '([^']+)'/.exec(splitNote)[1];
  assert(printed.length<=200&&printed.endsWith(' 再確認1')&&printed.startsWith('長長'),printed);
 });
@@ -1378,7 +1381,10 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const f=gateFixture(t);
  const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
  f.commit('mode.txt','slow\n');
- const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300}));
+ // (CodeRabbit 3rd on 970122229) The gate's result reaches the in-process caller (review-run records it).
+ const gates=[];
+ const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300,onRecheckTest:gate=>gates.push(gate)}));
+ assert.deepEqual(gates,[{ran:true,unconfirmed:'300 msで終わらない'}]);
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('300 msで止めた')&&line.includes('provisional: #2179')),errors.join(''));
  // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
@@ -1395,7 +1401,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const runner=path.join(g.root,'no-such-runner'),gOut=path.join(g.root,'missing-recheck'),gRecheck={...g.options,cwd:g.target,diffPaths:[],previousReviews:[gFirst.outputDir],outputDir:gOut};
  g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));errors.length=0;
  for(const platform of ['linux','darwin']){
-  await assert.rejects(captured(()=>runHostSession({...gRecheck,recheckTestPlatform:platform})),new RegExp(`^Error: ASC host-session: 再確認を起動していない。宣言されたtest（${runner.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）を起動できない（.*ENOENT.*）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。$`));
+  await assert.rejects(captured(()=>runHostSession({...gRecheck,recheckTestPlatform:platform})),new RegExp(`^Error: ASC host-session: 再確認を起動していない。宣言されたtest（${shellArg(runner).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）を起動できない（.*ENOENT.*）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。$`));
   assert.equal(fs.existsSync(gOut),false,'No output directory, no status.json');
  }
  assert(!errors.some(line=>line.includes('宣言されたtest')),errors.join(''));
@@ -1404,7 +1410,9 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const gFixed=await runHostSession({...gRecheck,recheckTestPlatform:'linux'});
  assert.equal(gFixed.status,'completed',gFixed.error);assert.equal(gFixed.review.round,1);assert.equal(g.runs(),1);
  g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));
- const windows=await captured(()=>runHostSession({...gRecheck,previousReviews:[gOut],recheckTestPlatform:'win32',outputDir:path.join(g.root,'windows-recheck')}));
+ const winGates=[];
+ const windows=await captured(()=>runHostSession({...gRecheck,previousReviews:[gOut],recheckTestPlatform:'win32',outputDir:path.join(g.root,'windows-recheck'),onRecheckTest:gate=>winGates.push(gate)}));
+ assert.equal(winGates.length,1);assert.equal(winGates[0].ran,false);assert.match(winGates[0].unconfirmed,/^起動できない/);
  assert.equal(windows.status,'completed',windows.error);assert.equal(windows.review.round,2);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('を起動できない')&&line.includes('Windowsではこのcommandをshellなしで起動できず、testを確かめていない')),errors.join(''));
  // A test that writes a tracked file: stopped (its pass is not trusted, as in probe post), nothing written.
@@ -1757,6 +1765,26 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   const got=note.includes('判断者へ報告')?'stop':note.includes('--previous-review /o/review')?'command':'?';
   assert.equal(got,want,`${round} ${verdict}: ${note}`);
  }
+ // #2179 (integration): a review review-run launched (<git-dir>/asc-review/<NNN>/review) is re-checked by review-run, after the commit in one Bash call.
+ // (CodeRabbit on 16956f325) Only the directory review-run manages counts: under the Git directory of the target
+ // worktree. A manual --output-dir of the same shape elsewhere keeps the host-session command with --previous-review.
+ const rr=tempDir('asc-recheck-rr-');
+ try{
+  const w=path.join(rr,'w');fs.mkdirSync(w);assert.equal(spawnSync('git',['-C',w,'init','-q'],{encoding:'utf8'}).status,0);
+  const managed=path.join(w,'.git','asc-review','001','review'),manual=path.join(rr,'asc-review','001','review');
+  for(const d of [managed,manual,path.join(w,'.git','asc-review','003','review')])fs.mkdirSync(d,{recursive:true});
+  const at=(round,verdict,outputDir)=>remediationNote({...state(round,verdict),targetDirectory:w,outputDir},'/cli.mjs');
+  for(const [round,verdict] of [[0,M],[1,H],[0,'ASC-REVIEW high=0 medium=0 low=1']]){
+   const note=at(round,verdict,managed);
+   // (CodeRabbit 2nd on #2313) The paths are quoted as the note quotes them (a temporary directory may hold a space).
+   const q=shellArg(w);
+   const rr=`node ${shellArg('/cli.mjs')} review-run ${q}`;
+   assert(note.endsWith(`: ${rr} --host claude --pre-commit && git add -A && git commit -m '<msg>' && ${rr} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
+   const other=at(round,verdict,manual);
+   assert(other.includes(`${shellArg('/cli.mjs')} host-session claude ${q} `)&&other.includes(`--previous-review ${shellArg(manual)}`)&&!other.includes('review-run'),other);
+  }
+  assert.match(at(2,M,path.join(w,'.git','asc-review','003','review')),/判断者へ報告/);
+ }finally{fs.rmSync(rr,{recursive:true,force:true});}
  // #2179: Low only gets the line in the first review; Low only in a re-check and no finding get none.
  // #2179 review M2: without a diff ASC cannot tell whether authorization changed, so the line keeps the caveat (fail closed).
  assert(remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=2'),'/cli.mjs').includes('Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）: node /cli.mjs host-session claude /w '));
@@ -1789,7 +1817,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   for(const name of ['review-recheck1',...Array.from({length:98},(_,i)=>`review-recheck1-${i+2}`)])fs.mkdirSync(path.join(taken,name));
   assert.throws(()=>remediationNote({...state(0,M),outputDir:out},'/cli.mjs'),/already exists; pass a new --output-dir/);
   fs.rmdirSync(path.join(taken,'review-recheck1-99'));
-  assert(remediationNote({...state(0,M),outputDir:out},'/cli.mjs').includes(`--output-dir ${out}-recheck1-99 `));
+  assert(remediationNote({...state(0,M),outputDir:out},'/cli.mjs').includes(`--output-dir ${shellArg(`${out}-recheck1-99`)} `));
  }finally{fs.rmSync(taken,{recursive:true,force:true});}
  // A path with a line break would split the one-line note: the command is refused, and so is such a --prompt-file.
  assert.throws(()=>remediationNote({...state(0,M),promptFile:'/p\nq.md'},'/cli.mjs'),/contains a line break/);
@@ -2267,7 +2295,7 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  assert.deepEqual([check.status.review.kind,check.status.review.round],['merge-resolution',0]);
  // The line before the verdict gives the re-check command, as after a first review; the limited paths are not a split review.
  const note=noteOfResult(check.outputDir);
- assert(note.startsWith('ASCの是正')&&note.includes('1回だけ再確認をする: node ')&&note.includes(`--previous-review ${fs.realpathSync(check.outputDir)} `)&&!note.includes('--diff-pathで分けた'),note);
+ assert(note.startsWith('ASCの是正')&&note.includes('1回だけ再確認をする: node ')&&note.includes(`--previous-review ${shellArg(fs.realpathSync(check.outputDir))} `)&&!note.includes('--diff-pathで分けた'),note);
  assert.match(verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir])).reason,/reports high=0 medium=1; fix all findings together, then run one re-check/);
  f.commit('shared.txt','PR AND BASE FIXED\n');
  const one=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[check.outputDir]});
@@ -2383,16 +2411,100 @@ test('host-session prints the summary once when stdout and stderr are one reader
  assert.equal(merged.status,0,merged.stdout);
  const lines=merged.stdout.trimEnd().split('\n');
  assert.equal(lines.filter(l=>l.startsWith('ASC host-session: completed')).length,1,merged.stdout);
- assert.match(lines.at(-1),/^ASC host-session: completed result=\S+ status=\S+$/);
+ assert.match(lines.at(-1),/^ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)$/);
  const apart=spawnSync('/bin/sh',['-c',cmd],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
- assert.match(apart.stdout,/ASC host-session: completed result=\S+ status=\S+\n$/);
- assert.match(apart.stderr,/ASC host-session: completed result=\S+ status=\S+\n$/);
+ assert.match(apart.stdout,/ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
+ assert.match(apart.stderr,/ASC host-session: completed result=(?:"(?:[^"\\]|\\.)*"|\S+) status=(?:"(?:[^"\\]|\\.)*"|\S+)\n$/);
  // A note on stderr (a raised --model) keeps the summary last there too, also merged.
  const noted=spawnSync('/bin/sh',['-c',`${cmd} --model m 2>&1`],{encoding:'utf8',env:{...process.env,TMPDIR:tmp}});
  assert.match(noted.stdout.trimEnd().split('\n').at(-1),/^ASC host-session: completed /);
  assert.match(noted.stdout,/ASC model: /);
 });
 
+// #2179: a first review of a Git target carries the record of what the implementer decided before writing (the names of
+// the tests added with the change as the scenarios) with where to look; a re-check, whose scope
+// is the previous findings and the remediation, does not.
+test('claude: the first review carries the implementation record after the rules and before the diff; a re-check does not',async t=>{
+ const f=recheckFixture(t);
+ f.commit('a.mjs','export const a=1;\n','feat: a');
+ f.commit('a.test.mjs',"test('given nothing, when read, then a is 1',()=>{});\n",'test: a');
+ const first=await f.review('M1 a is wrong.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed');
+ const at=w=>first.sent.indexOf(w);
+ assert(at('\n\n## ASCの実装の記録\n')>at('\n\n## ASC review rules\n')&&at('\n\n## ASCの実装の記録\n')<at('diff --git'),'after the rules, before the diff');
+ assert(first.sent.includes('- 実装者が挙げたscenario：「given nothing, when read, then a is 1」')&&first.sent.includes('欠けているscenarioを探す'));
+ f.commit('a.mjs','export const a=2;\n','fix: a');
+ const recheck=await f.review('closed.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir]});
+ assert.equal(recheck.result.status,'completed');
+ assert(recheck.sent.includes('## ASC re-check after remediation')&&!recheck.sent.includes('## ASCの実装の記録'));
+});
+
+test('a Host executable that is not there is host-not-found also when its path has a space (C:\\Program Files, a spaced TMPDIR)',t=>{
+ const outputDir=tempDir('asc-hns-');t.after(()=>fs.rmSync(outputDir,{recursive:true,force:true}));
+ for(const exe of ['/tmp/no-such-claude','/tmp/sp ace/no-such-claude','C:\\Program Files\\Claude\\claude.exe']){
+  assert.equal(diagnoseFailure({error:`spawn ${exe} ENOENT`,outputDir,environment:{}}).cause,'host-not-found',exe);
+  assert.equal(diagnoseFailure({error:`Cannot run the Host: spawnSync ${exe} ENOENT`,outputDir,environment:{}}).cause,'host-not-found',exe);
+ }
+});
+
+// --- CodeRabbit 5th on cddaf73c3 ---
+test('CodeRabbit 5th (host-session:1142): --expect-clean launches only on a clean tree that did not change since the diff; the status names the Git directory',async t=>{
+ assert.equal(sessionOptions(['claude','/w','--name','n','--prompt-file','/p','--diff-base','main','--expect-clean']).expectClean,true);
+ assert.throws(()=>sessionOptions(['claude','/w','--name','n','--prompt-file','/p','--expect-clean','--expect-clean']),/--expect-clean is a duplicate/);
+ const f=recheckFixture(t);
+ // A file made after the caller's check (HEAD unchanged): not launched, no output directory.
+ fs.writeFileSync(path.join(f.target,'unverified.txt'),'x\n');
+ const out=path.join(f.root,'dirty');
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[],outputDir:out,diffBase:f.branch,expectClean:true}),/0 uncommitted tracked and 1 untracked file\(s\) when the diff was taken, and --expect-clean was given/);
+ assert.equal(fs.existsSync(out),false);
+ // Without it (a direct launch that reviews uncommitted changes on purpose) it runs as before.
+ const direct=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(direct.result.status,'completed',direct.result.error);
+ fs.rmSync(path.join(f.target,'unverified.txt'));
+ const clean=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{diffBase:f.branch,expectClean:true});
+ assert.equal(clean.result.status,'completed',clean.result.error);
+ const gitDir=fs.realpathSync(git(f.target,'rev-parse','--absolute-git-dir'));
+ assert.equal(clean.status.gitDir,gitDir,'the status names the reviewed worktree\'s Git directory');
+});
+
+// Independent review (split part-02 M1): an unsplit re-check with --expect-clean stops when the declared test left a
+// file, as each part of a split re-check does; without --expect-clean it launches as before.
+test('independent review part-02 M1: --expect-clean refuses an unsplit re-check whose declared test left an untracked file',async t=>{
+ const f=gateFixture(t);
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ f.commit('mode.txt','untracked\n');
+ const launched=f.launches(),out=path.join(f.root,'dirty-recheck');
+ await assert.rejects(runHostSession({...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir:out,expectClean:true}),/0 uncommitted tracked and 1 untracked file\(s\) after the declared test, and --expect-clean was given/);
+ assert.equal(f.runs(),1,'the test ran');assert.equal(f.launches(),launched,'not launched');assert.equal(fs.existsSync(out),false,'no output');
+ // The test is removed by the caller and the tree is clean again: the same re-check launches.
+ f.commit('mode.txt','pass\n');fs.rmSync(path.join(f.target,'report.out'));
+ const clean=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],expectClean:true});
+ assert.equal(clean.result.status,'completed',clean.result.error);
+ // Without --expect-clean the untracked file is reviewed with the tree, as before.
+ const g=gateFixture(t);
+ const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ g.commit('mode.txt','untracked\n');
+ const plain=await g.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[gFirst.outputDir]});
+ assert.equal(plain.result.status,'completed',plain.result.error);
+ assert.deepEqual(plain.status.review.worktree,{tracked:0,untracked:1});
+});
+
+test('CodeRabbit 5th (host-session:1222): a re-check whose test the gate could not confirm says so in the request',async t=>{
+ const f=gateFixture(t);
+ const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
+ f.commit('mode.txt','slow\n');
+ const write=process.stderr.write;process.stderr.write=()=>true;
+ let slow;try{slow=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300});}finally{process.stderr.write=write;}
+ assert.equal(slow.result.status,'completed',slow.result.error);
+ assert.match(slow.sent,/## ASC verification of this HEAD\nASC ran the declared test of HEAD [0-9a-f]{40} before this re-check, and its result is not confirmed \(300 msで終わらない\)\. .*treat the verification of this HEAD as unconfirmed\./);
+ // A gate that passed adds nothing.
+ const g=gateFixture(t);
+ const gFirst=await g.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
+ g.commit('fix.txt','fixed\n');
+ const passed=await g.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[gFirst.outputDir]});
+ assert.equal(passed.result.status,'completed',passed.result.error);assert(!passed.sent.includes('## ASC verification of this HEAD'));
+});
 // #2315: a diff over the limit of one request is split by host-session itself (owner, 2026-12-15: 「治してよ」), and the
 // safety of the limit stays: the parts pass --previous-review and merge-check only together, and their verdicts add up.
 const splitLines=(seed,n)=>Array.from({length:n},(_,i)=>`${seed} line ${i} ${'x'.repeat(40)}`).join('\n')+'\n';
@@ -2477,4 +2589,28 @@ test('segmentDiffText keeps every byte, stays within the limit, and cuts at a fi
  for(const limit of [64,200,500,1500]){const pieces=segmentDiffText(text,limit);assert.equal(pieces.join(''),text,String(limit));assert(pieces.every(piece=>Buffer.byteLength(piece)<=limit&&piece.length),String(limit));}
  assert(segmentDiffText(text,1000).slice(1).some(piece=>piece.startsWith('@@ ')),'A hunk start opens a piece');
  assert.deepEqual(segmentDiffText(text,1e6),[text]);
+});
+
+// #2313: the route-2 Reviewer launched with the model host-session recorded when it prepared the request is ASC's choice,
+// not the parent's: the model gate does not stop it. Another model, a prompt without the prepared request, and an older
+// record without agentModel are stopped as before (fail closed).
+test('#2313: the model gate lets the prepared asc-independent-reviewer with the recorded model through; fable, an unprepared prompt and an older record are stopped',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),statusFile=path.join(f.options.outputDir,'status.json');
+ assert.equal(JSON.parse(fs.readFileSync(statusFile,'utf8')).agentModel,'opus','the model the next step names is recorded');
+ assert.match(preparedNextStep(prepared),/経路1を起動していなければ opus/);
+ const {preToolUse}=await import('../src/edit-context.mjs');
+ const stateDir=path.join(f.root,'gate-state');
+ const launch=(model,prompt,sid,type='asc-independent-reviewer',tool='Agent')=>{const s=preToolUse({session_id:sid,cwd:f.primary,tool_name:tool,tool_input:{description:'r',prompt,subagent_type:type,model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
+ const given=`${prepared.request} を読んで従う`;
+ assert.equal(launch('opus',given,'p1').permissionDecision,undefined,'the recorded model: not stopped');
+ assert.equal(launch('fable',given,'p2').permissionDecision,'deny','another model: stopped');
+ assert.equal(launch('opus','自作の依頼を読んで従う','p3').permissionDecision,'deny','no prepared request: stopped');
+ // (PR #2313 initial review part-04 M1) The prepared request and the recorded model with another subagent type: stopped;
+ // the Task tool with the same input keeps each result.
+ assert.equal(launch('opus',given,'p5','general-purpose').permissionDecision,'deny','another subagent_type: stopped');
+ assert.equal(launch('opus',given,'p6','general-purpose','Task').permissionDecision,'deny','Task, another subagent_type: stopped');
+ assert.equal(launch('opus',given,'p7','asc-independent-reviewer','Task').permissionDecision,undefined,'Task, the prepared reviewer: not stopped');
+ const old=JSON.parse(fs.readFileSync(statusFile,'utf8'));delete old.agentModel;fs.writeFileSync(statusFile,JSON.stringify(old));
+ assert.equal(launch('opus',given,'p4').permissionDecision,'deny','an older record without agentModel: stopped');
 });

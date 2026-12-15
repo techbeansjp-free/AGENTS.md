@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 import {ruleText} from './rule-delivery.mjs';
+import {entryOutput} from './action-rules.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -425,4 +426,143 @@ export function modelGuidance(input,options={}){
  // and leaves it for the first launch that does choose: an Agent or Task, or a host-session that names a model.
  if(!agent&&!(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)))return '';
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
+}
+
+// --- #2179 (owner decision 2026-12-15): the rules before the call ---
+// The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
+// longer prints them). The guidance above reaches the model with the call's result: a `gh pr merge` that is the first
+// `gh pr` command, or a first subagent launch, in a session whose prompt held none of PROMPT_WORDS, ran before any
+// rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
+// whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
+// given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
+// Without a session id, or when the marker cannot be made, nothing is refused (a lost marker would refuse for ever):
+// the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
+const GATE={
+ 'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
+  lead:'ASC: この`gh pr merge`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、`merge-check`をまだ実行していなければ実行する。許可がある場合だけ同じ`gh pr merge`を再実行する（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。'},
+ 'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
+  lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
+};
+/** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
+ * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
+export function gatedRules(input,options={}){
+ const command=bash(input),ids=[];
+ if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
+ // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
+ // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
+ // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
+ // the request the prompt names (status.json agentModel; options.preparedModel reads it) chose nothing: ASC chose it.
+ // Any other model, an older record without it, or a record that cannot be read is gated as before.
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task'){
+  const t=input.tool_input,model=typeof t?.model==='string'?t.model.trim():'';
+  if(model&&!(t.subagent_type==='asc-independent-reviewer'&&typeof options.preparedModel==='function'&&options.preparedModel(t.prompt)===model))ids.push('model-selection');
+ }
+ else if(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true))ids.push('model-selection');
+ return ids;
+}
+/** The first of gatedRules, or null. */
+export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
+// A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
+// runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
+// fable). It is refused too, with this short reason; the call of a later response runs.
+const SIBLING={
+ 'merge-grant':'ASC: この`gh pr merge`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、許可がある場合だけ次の応答で同じ`gh pr merge`を再実行する（再実行は止めない）。',
+ 'model-selection':'ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則に沿うように見直して、次の応答で起動し直す（再実行は止めない）。',
+};
+/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same
+ * response as that one, or null. options.once: onceGiven of src/edit-context.mjs (marking; source(id) is the tool_use_id
+ * that set the marker); options.read: the block is already in the Context; options.sameResponse(toolUseId): whether
+ * that call is in the same response as this one. */
+export function ruleGate(input,options={}){
+ const once=options.once,sid=input?.session_id;
+ if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
+ // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
+ // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
+ const shown=[],siblings=[];
+ for(const id of gatedRules(input,options)){
+  if(once.given(id)){
+   const earlier=once.source?.(id);
+   if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
+   continue;
+  }
+  const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
+  // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
+  if(!once(id)||!once.given(id)||!text)continue;
+  shown.push(`${GATE[id].lead}\n${text}`);
+ }
+ return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
+}
+
+// --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
+// worktree-create prints the entry rules on stderr after its JSON (entryOutput of src/action-rules.mjs). Real-host runs
+// piped that call (`worktree-create … 2>&1 | tail -20`, `| head -60`): a tail keeps only the end of the rules and a
+// `2>/dev/null` none. A Bash command whose worktree-create call is piped, redirected or captured gets what the CLI
+// prints (the rules, or the note naming the Skill) whole from the hook, with the call's result. A call that shows its
+// whole output gets nothing here, and neither does a project whose read trigger does not start with worktree-create.
+// (CodeRabbit on 16956f325) The cut is read from the simple command that runs the call (lex and commands of
+// src/bash-writes.mjs, as anyCommand reads it): a line continuation does not end it, and the word in another command
+// (`echo worktree-create; …`) is not the call. A call's output is cut when its command, or a group ( … ) or { …; }
+// around it (or a compound command: if … fi, a loop … done, case … esac), pipes its stdout on (| or |&) or redirects an
+// output to a file; `2>&1` and `>&2` only join the two
+// streams, which the model still gets. A call inside a command substitution is captured (cut); one inside sh -c or eval
+// is cut as the command that runs it is.
+const ENTRY_DELIVERED='entry-rules';
+const OUTPUT_REDIRECT=new Set(['>','>>','>|','&>','&>>','>&']);
+const joins=r=>r.op==='>&'&&r.target&&!r.target.expand&&/^[12]$/.test(r.target.v);
+// (CodeRabbit 3rd on 970122229) Tables without a prototype: a word such as `constructor` is no keyword.
+const OPENS=Object.assign(Object.create(null),{if:'if',for:'loop',while:'loop',until:'loop',select:'loop',case:'case'}),CLOSES=Object.assign(Object.create(null),{fi:'if',done:'loop',esac:'case'});
+const cutBy=(end,redirs)=>end==='|'||end==='|&'||redirs.some(r=>OUTPUT_REDIRECT.has(r.op)&&!joins(r));
+/** The worktree-create calls of a Bash command: [{cut}] (also inside sh -c, eval and substitutions, below depth 3). */
+function createCalls(command,depth=0,captured=false){
+ let known=new Map();const scopes=[],groups=[],found=[];
+ const cmds=commands(lex(command));
+ const close=(g,cut)=>{if(!g)return;if(cut)for(const c of g.calls)c.cut=true;groups.at(-1)?.calls.push(...g.calls);};
+ for(let i=0;i<cmds.length;i++){
+  const cmd=cmds[i];
+  if(cmd.scope){
+   if(cmd.scope==='('){scopes.push(known);known=new Map(known);groups.push({kind:'(',calls:[]});continue;}
+   if(scopes.length)known=scopes.pop();
+   // A redirect after `)` comes as the next command without words.
+   const next=cmds[i+1],after=next&&!next.scope&&!next.words.length?next:null;
+   close(groups.at(-1)?.kind==='('?groups.pop():null,cutBy(after?after.end:cmd.end,after?after.redirs:[]));
+   continue;
+  }
+  let words=cmd.words.map(w=>resolved(w,command,known));
+  if(words[0]==='}'&&groups.at(-1)?.kind==='{'){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);}
+  // (CodeRabbit 2nd on #2313) A compound command (if … fi, for/while/until/select … done, case … esac) is a group too:
+  // the pipe or redirect after its closing word cuts the calls inside it. The header of for, select and case is no command.
+  if(CLOSES[words[0]]&&groups.at(-1)?.kind===CLOSES[words[0]]){close(groups.pop(),cutBy(cmd.end,cmd.redirs));continue;}
+  // (CodeRabbit 5th on cddaf73c3) An opening word also right after then, else, do (`if a; then if b; then …; fi; fi`) or
+  // `{`: each opens its own group, so the inner fi closes the inner one and the outer redirect reaches the call.
+  let header=false;
+  for(;;){
+   while(['do','then','else','elif','!'].includes(words[0]))words=words.slice(1);
+   if(words[0]==='{'){groups.push({kind:'{',calls:[]});words=words.slice(1);continue;}
+   if(!OPENS[words[0]])break;
+   groups.push({kind:OPENS[words[0]],calls:[]});
+   if(['for','select','case'].includes(words[0])){header=true;break;}
+   words=words.slice(1);
+  }
+  if(header){assign(known,cmd);continue;}
+  const rds=commandReadings(words),own=cutBy(cmd.end,cmd.redirs),add=c=>{found.push(c);groups.at(-1)?.calls.push(c);};
+  if(rds.some(({cw})=>ascCall('worktree-create')(cw)))add({cut:captured||own});
+  if(depth<INNER_DEPTH){
+   const subs=new Set(cmd.words.flatMap(w=>w.subs??[]));
+   for(const code of new Set(rds.flatMap(({cw})=>innerCode(cmd,cw,depth))))
+    for(const c of createCalls(code,depth+1,captured||subs.has(code)||own))add(c);
+  }
+  assign(known,cmd);
+ }
+ return found;
+}
+export function entryGuidance(input,options={}){
+ const command=bash(input);
+ if(command===null||!/\bworktree-create\b/.test(command))return '';
+ if(!createCalls(command).some(c=>c.cut)||options.once?.given?.(ENTRY_DELIVERED))return '';
+ const env=options.env??process.env,dir=typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR)?env.CLAUDE_PROJECT_DIR:input?.cwd;
+ // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.
+ const text=entryOutput([dir],{env:{...env,CLAUDECODE:'1'},...(options.packageRoot?{packageRoot:options.packageRoot}:{})});
+ if(!text)return '';
+ return (options.once?.(ENTRY_DELIVERED)??true)?`ASCの案内（この\`worktree-create\`の出力は絞られている（pipe・redirect等）ので、stderrに出る次の文をhookが全文で示す。このsessionで1回だけ）\n${text.trimEnd()}`:'';
 }

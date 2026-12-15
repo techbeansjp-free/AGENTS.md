@@ -6,6 +6,7 @@ import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -105,17 +106,17 @@ function git(cwd,args,raw=false){
 function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
 const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
 
-/** The files changed between merge-base(base, HEAD) and HEAD, with rename detection, binary and submodule marks. */
-export function localFiles(worktree,base){
+/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary and submodule marks. */
+export function localFiles(worktree,base,ref='HEAD'){
  const mb=mergeBaseOf(worktree,base),files=new Map();
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,'HEAD']).split('\0');
+ const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,'HEAD']).split('\0');
+ const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -123,7 +124,7 @@ export function localFiles(worktree,base){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,'HEAD']).split('\0');
+ const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -135,9 +136,9 @@ export function localFiles(worktree,base){
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,'HEAD','--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`HEAD:${f.path}`])));
+  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`${ref}:${f.path}`])));
  }
  return [...files.values()];
 }
@@ -157,6 +158,14 @@ export function localConfig(worktree,base){
  return parseLightConfig(r.out);
 }
 
+/** #2179 (x2179h): whether risk-check would take the change from merge-base(base, HEAD) to `ref` (the tree review-run
+ * --pre-commit tests before the Host commits it) for a light docs-only change, the one path on which it runs no test and no review. */
+export function docsOnlyLight(worktree,base,ref){
+ try{
+  const gate=riskGate(localFiles(worktree,base,ref),localConfig(worktree,base));
+  return gate.path==='light'&&gate.stats.docsOnly&&!localDeployWorkflows(worktree,base).length;
+ }catch{return false;}
+}
 /** Reasons for the base's workflows that deploy on merge; a workflow that cannot be read counts as a deploy (fail closed). */
 function localDeployWorkflows(wt,base){
  const top=git(wt,['rev-parse','--show-toplevel']);
@@ -207,7 +216,9 @@ function pendingFiles(worktree,unread){
 }
 
 /** Gate over the local diff, plus the clean-tree, deploy-on-merge and testCommand checks. */
-export function riskCheck(worktree,base){
+/** `tested` (#2179, review-run --pre-commit): {tree, command, logFile} of a declared test that already passed on the tree
+ * now committed at HEAD; the same testCommand is then not run a second time, and its log is the testLog. */
+export function riskCheck(worktree,base,{tested}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
@@ -227,12 +238,18 @@ export function riskCheck(worktree,base){
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
-  if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
+  // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
+  // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
+  if(!dirty)out.method=methodRecord(worktree,base)??undefined;
+  const reused=!dirty&&tested&&JSON.stringify(tested.command)===JSON.stringify(cfg?.testCommand)&&git(worktree,['rev-parse','HEAD^{tree}']).out?.trim()===tested.tree;
+  if(reused&&!out.reasons.length&&!out.stats.docsOnly){out.testLog=tested.logFile;}
+  else if(!dirty&&!out.reasons.length&&!out.stats.docsOnly&&Array.isArray(cfg?.testCommand)){
    // #2179: the test log goes to a file outside the worktree, not to the terminal: printed before the decision it was cut
    // off by `| head` or mixed into `2>&1`, and the decision was missed. The path is in `testLog`.
    const logDir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-risk-check-'))),logFile=path.join(logDir,'testCommand.log'),fd=fs.openSync(logFile,'w');
    let t;try{t=spawnSync(cfg.testCommand[0],cfg.testCommand.slice(1),{cwd:worktree,stdio:['ignore',fd,fd],timeout:30*60*1000});}finally{fs.closeSync(fd);}
-   out.testLog=logFile;
+   // (CodeRabbit 3rd on 970122229) The command that ran, as it ran: a caller does not read the declaration again.
+   out.testLog=logFile;out.testCommand=[...cfg.testCommand];
    if(t.status!==0)out.reasons.push(`testCommand failed (${t.error?t.error.message:`exit ${t.status??t.signal}`}); log: ${logFile}`);
    else{
     const h=git(worktree,['rev-parse','HEAD']),s=git(worktree,['status','--porcelain']);
@@ -244,6 +261,12 @@ export function riskCheck(worktree,base){
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;
 }
+/**
+ * #2179 (independent review M1): the outcome of the testCommand riskCheck ran, from its result: null when it did not run
+ * the test. riskCheck runs it only when no reason was found, and a failed or worktree-changing run adds a reason, so a
+ * result with testLog is light exactly when the test passed (testLog is kept on success too).
+ */
+export const riskTestOutcome=result=>result?.testLog?(result.path==='light'?'passed':'failed'):null;
 
 /** #2179 (C4): the whole result as a file beside the testCommand log (a new directory when there is none; not removed here,
  * like the log), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
@@ -257,9 +280,11 @@ export function saveResult(result){
 
 /** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
 export function verdictLine(r,jsonFile){
+ // #2179: the record comes before the pointer to the JSON: the path of the saved JSON stays the end of the line.
+ const method=r.method?`${methodLine(r.method)} `:'';
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
- if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
- return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。JSONは2行目以降。`;
+ if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
+ return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
 }
 
 // #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed
@@ -293,7 +318,9 @@ export const REVIEW_REQUEST_BRIEF='依頼（request.md）に書くのは、元�
 // The CLI, worktree and base as nextCommand shows them (#2179: the managed runtime's launcher; single quotes on POSIX).
 export function reviewLaunch(worktree,base,{packageRoot,platform=process.platform}={}){
  const q=x=>shellArg(x,platform),cli=q(ascCli(packageRoot)),wt=q(path.resolve(worktree));base=q(base);
- return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは、1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：`+
+ // #2179 (integration): review-run first: it builds the request (the original verbatim), runs the test, launches and summarizes in one call.
+ return `独立レビューが要る（経路：${skillFile('skills/asc/references/review.md',packageRoot)}#独立レビューの経路を選ぶ）。Claude Codeでは\`node ${cli} review-run ${wt} --base ${base}\``+
+  '（元要求の原文は会話の記録から取り込むので引数を足さない。本文が会話に無いIssueだけ--issue <N>。test・起動も行う）。使えなければ1回の呼出しで依頼を"$D/request.md"に書き、起動して結果を読む（固定の/tmp名を使わない）：'+
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   REVIEW_REQUEST_BRIEF+

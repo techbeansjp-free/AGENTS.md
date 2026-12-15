@@ -71,7 +71,9 @@ test('candidate cannot supply Host executable or operand; wrong invocation canno
  fs.writeFileSync(path.join(f.repo,'evil.mjs'),'');
  assert.throws(()=>hostExecution(f.c,{...f.configuration,command:[process.execPath,path.join(f.repo,'evil.mjs')]}),/Candidate/);
  fs.writeFileSync(f.script,`process.stdout.write(JSON.stringify({schema:'asc-host-execution/v1',id:'stale',operation:'agent',result:{}}))`);
- await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:1000}),/binding mismatch/);
+ // The bound only keeps a hung child from holding the test; the child answers at once, so it is not a timing check
+ // (a 1 s bound failed with "deadline exceeded" at a load average over 600, 2026-12-15).
+ await assert.rejects(hostExecution(f.c,f.configuration).agent({timeout:30000}),/binding mismatch/);
 });
 test('changing Host verification invalidates prior verification and review',async t=>{
  const f=fixture(t);fs.writeFileSync(path.join(f.repo,'code.txt'),'after');f.git('add','.');f.git('commit','-qm','change');

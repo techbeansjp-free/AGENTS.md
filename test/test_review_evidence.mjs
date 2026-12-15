@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {reviewGroupProblem} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -128,4 +130,28 @@ test('withoutRemediationNote: only the recorded line, before the verdict or befo
  assert.equal(withoutRemediationNote(reviewer,sha256(note)),reviewer,'A Reviewer line with the label but another text stays');
  const fenced=`H1\n${note}\n\`\`\`text\n\nASC-REVIEW high=1 medium=0 low=0\n\`\`\`\n`;
  assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
+});
+
+// #2179 (one shape for a split review): the reviews of one output directory are one review only when a split or a first
+// review limited to some paths has all its parts, as merge-check takes them.
+test('reviewGroupProblem: one review passes; the parts of a split pass only all together, at one HEAD',()=>{
+ const H='a'.repeat(40),scope=['p1','p2'],scopeSha256=createHash('sha256').update(scope.join('\0')).digest('hex');
+ const part=(i,{head=H,index=i}={})=>({file:`/r/part-0${i}/status.json`,status:{targetHead:head,review:{kind:'initial',round:0},diff:{paths:[`p${i}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[`p${i}`],changedPaths:2,split:{id:'s',index,count:2,scopePaths:2,scopeSha256}}}});
+ assert.equal(reviewGroupProblem([{file:'/r/status.json',status:{targetHead:H,review:{kind:'initial',round:0},diff:{paths:[]}}}]),null);
+ assert.equal(reviewGroupProblem([part(1),part(2)]),null);
+ assert.match(reviewGroupProblem([part(1)]),/cover 1 of 2|1 of the 2 parts/);
+ assert.match(reviewGroupProblem([part(1),part(2,{index:1})]),/do not agree/);
+ assert.match(reviewGroupProblem([part(1),part(2,{head:'b'.repeat(40)})]),/one review at one HEAD/);
+ assert.equal(reviewGroupProblem([]),'no review');
+});
+
+// (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000
+// short runs (within CARRIED_MAX) does not overflow the call stack, in the carried section and the other fenced blocks.
+test('fenceOf: a text of many short backtick runs gets its fence without a stack overflow',async()=>{
+ const m=await import('../src/review-evidence.mjs');
+ const result=`${'`a'.repeat(130000)}\nASC-REVIEW high=0 medium=1 low=0\n`;
+ const text=m.carriedSection({dir:'/w/.git/asc-review/001/review',high:0,medium:1,results:[result]});
+ assert(text.includes('```text\n'),text.slice(0,300));
+ assert.equal(m.fenceOf('no ticks'),'```');assert.equal(m.fenceOf('a ```` b ` c'),'`````');
+ assert.equal(m.fenceOf('`a'.repeat(130000)+'\n``````x'),'```````');
 });
