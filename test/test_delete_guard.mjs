@@ -561,3 +561,11 @@ test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not 
  for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
  for(const c of ['find / -name -delete -delete',"find . -exec sh -c 'find / -name x -delete' \\;"])assert.equal(decide(c)?.decision,'deny',c);
 });
+test('#2186 review H1, M1: a find run by find -exec or xargs that deletes is refused; $"…" is read as "…" at every depth',()=>{
+ for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
+  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
+  'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
+  const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+ }
+ for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);
+});

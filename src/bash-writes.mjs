@@ -185,6 +185,8 @@ export function lex(s){
    any=true;
    if(c==='\\'){if(s[i+1]==='\n'){i+=2;continue;}v+=s[i+1]??'';i+=2;continue;}
    if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
+   // #2186 (review M1): $"…" (a translated string) is read as "…": r$"m" is rm to the shell.
+   if(c==='$'&&s[i+1]==='"'){i++;continue;}
    if(c==='$'&&s[i+1]==="'"){let j=i+2;let t='';for(;j<s.length&&s[j]!=="'";j++){if(s[j]==='\\'){t+=({n:'\n',t:'\t'})[s[j+1]]??s[j+1]??'';j++;}else t+=s[j];}v+=t;i=j+1;continue;}
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
