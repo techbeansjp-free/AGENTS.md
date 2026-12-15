@@ -200,9 +200,10 @@ export function reviewDiffSection({text,record},{recheck=false}={}){
  * review-evidence (splitProblem) accepts the parts only when every index is there and they cover that set, so a part
  * left out or taken from another change is refused by --previous-review and merge-check. The verdicts are summed.
  * The limit itself is the size of one request (the Reviewer's context). #2315 measured a 256 KiB code diff (request 261 KB):
- * Claude Code opus took about 127k input tokens (2.1 bytes a token; context window 1M), Codex gpt-5.6-sol 84k at the
- * first turn and 140k at most after its reads (3.1 bytes a token; window 258k). The smaller window bounds it, so one
- * value serves both Hosts; a part repeats about 14 KB of request (5-6k tokens) besides its diff.
+ * Claude Code opus took about 127k input tokens (2.17 bytes a token; context window 1M), Codex gpt-5.6-sol 84k at the
+ * first turn and 140k at most after its reads (3.76 bytes a token; window 258k). The smaller window bounds it, so one
+ * value serves both Hosts. Each extra part repeats the Host's own instructions and about 14 KB of request: about 13k
+ * input tokens on Claude Code and 18k on Codex at the first turn.
  * The parts and their total have bounds of their own: past them the change is too large to review in one PR.
  */
 export const REVIEW_SPLIT_MAX_PARTS=16;
