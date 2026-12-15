@@ -260,7 +260,7 @@ function baseMergesOnly(gh,repo,group,before,base){
  * (CodeRabbit 4th on 4098d42f9) What the worktree's review-run record left open (openChain), read where the first review
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
-export function openRecord(targets,statuses=[]){
+export function openRecord(targets,statuses=[],notes=[]){
  const [target]=targets;
  if(typeof target!=='string'||!target||targets.some(other=>other!==target))return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify([...new Set(targets)])}), so its record of earlier reviews cannot be checked. Pass the status.json files host-session wrote, unchanged`);
  if(!fs.existsSync(target))return failRecord(`the worktree ${target} the first review ran in is not there, so whether an earlier review there left High or Medium open cannot be checked. Run merge-check before that worktree is removed or moved (put it back at that path, for example with git worktree move, then run merge-check again)`);
@@ -270,11 +270,15 @@ export function openRecord(targets,statuses=[]){
  // A worktree moved away and an empty directory left in its parent gives the parent's Git directory and record.
  const now=realOr(path.dirname(reviewStateDir(target)));
  const recorded=[...new Set(statuses.map(status=>typeof status?.gitDir==='string'?realOr(status.gitDir):recordGitDir(status?.outputDir)).filter(Boolean))];
+ // (#2313) A record older than status.gitDir, not written under <git-dir>/asc-review/, names no Git directory: the path is
+ // checked as above and its record read, but whether it is the worktree reviewed is not; the evidence says so.
+ if(!recorded.length)notes.push(OLD_RECORD_NOTE);
  if(recorded.length&&recorded.some(dir=>dir!==now))return failRecord(`${target} is now the worktree of ${now}, not of ${recorded.join(', ')} where the first review ran (the reviewed worktree was moved or replaced), so its record of earlier reviews cannot be checked. Put the reviewed worktree back at that path (git worktree move), then run merge-check again`);
  try{return openChain(target);}
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
 const failRecord=message=>{throw Error(message);};
+export const OLD_RECORD_NOTE='古い記録のため、worktreeの同一性は未照合（初回のstatus.jsonにgitDirが無い）';
 const realOr=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 // The Git directory an output directory of review-run is under (<git-dir>/asc-review/<run>/…), or null (another place).
 const recordGitDir=outputDir=>{if(typeof outputDir!=='string')return null;const at=path.resolve(outputDir).split(path.sep),i=at.lastIndexOf('asc-review');if(i<1||!/^\d{3,9}$/.test(at[i+1]??''))return null;const dir=at.slice(0,i).join(path.sep)||path.sep;return fs.existsSync(path.join(dir,'HEAD'))?realOr(dir):null;};
@@ -291,8 +295,8 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
  // pass over a chain review-run left with High or Medium open. The worktree's record is read (readOpen).
  // (CodeRabbit 4th on 4098d42f9) Fail closed: a record that cannot be checked (no worktree there, not a Git worktree, the
  // parts naming different worktrees, a record that cannot be read or says two things) fails, with the reason and the way.
- let open;
- try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status));}
+ let open;const notes=[];
+ try{open=readOpen(chain.initial.items.map(entry=>entry.status.targetDirectory),chain.initial.items.map(entry=>entry.status),notes);}
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
  const why=carriedProblem(chain.initial.items,entries,open);
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
@@ -314,7 +318,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord){
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=0 medium=0 low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,reviewed:chain.reviewed,low:chain.counts.low}),reviewed:chain.reviewed};
 }
 
 /**

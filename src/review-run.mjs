@@ -16,7 +16,7 @@
  * or a re-check's unresolved lines), the next step, and the paths; never the text of result.txt.
  *
  * #2179 (x2179h, x2179i): after an edit the parent ends its edit's own Bash call with one chain (commitChain of
- * src/guidance-section.mjs): `cd <wt> && review-run <wt> --pre-commit && git add -A && git commit -m <msg> && review-run
+ * src/guidance-section.mjs, run in the worktree: no `cd` in that call, #2313): `review-run <wt> --pre-commit && git add -A && git commit -m <msg> && review-run
  * <wt>`. --pre-commit runs the test on the working tree and stops the chain (exit 2) on a failure or a test that changed
  * the tree; the commit is the Host's own `git commit`, so the Host's permission rules and PreToolUse hooks judge it (a
  * commit made inside this CLI passed neither); the last call reuses the test when HEAD holds the tested tree. Measured
@@ -41,7 +41,7 @@ export const REVIEW_RUN_DEFAULT_BASE='origin/main';
 export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git add -A && git commit -m <msg> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
-const COMMIT_CHAIN_SHAPE="cd <worktree> && review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>";
+const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
 const LINE_MAX=320;
 const TEST_TIMEOUT_MS=30*60*1000;
@@ -54,7 +54,7 @@ export function reviewRunArgs(args){
  for(let i=1;i<args.length;i++){
   const a=args[i];
   // #2179 (x2179i): the commit is the Host's own `git commit` (commitChain), never this CLI's.
-  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git commit\` in the Bash call (its permission rules and hooks judge it): cd <worktree> && review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>. ${REVIEW_RUN_USAGE}`);
+  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git commit\` in the Bash call (its permission rules and hooks judge it), in the worktree (no cd in that call): review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
   if(!(a in once)&&a!=='--uncertain')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
@@ -165,6 +165,8 @@ const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビュー�
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
  * older chain (independent review L1). */
 export function chainState(runs){
+ const twins=twinRechecks(runs);
+ if(twins)return {last:null,broken:{...twins[1],problem:twinProblem(twins)}};
  for(let i=runs.length-1;i>=0;i--){
   // (CodeRabbit 5th on cddaf73c3) A re-check is shown again and submitted with the reviews it links back to: the chain is
   // judged as merge-check judges it (verifyEvidenceChain). A link that is lost or altered (an earlier result.txt gone)
@@ -178,6 +180,21 @@ export function chainState(runs){
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
+/** #2313 (CodeRabbit 4th on 4098d42f9, review-run:177; lost when the split reviews took one shape in 89b165340): two
+ * completed re-checks of the same review (the same links back) since the newest first review, or null. Which one the
+ * chain continues is not known, and the newer one being clean says nothing of what the older one left open: the chain
+ * (chainState) and what it owes (openChain) are not read from either one. */
+function twinRechecks(runs){
+ const done=runs.filter(usable),from=Math.max(0,done.map(run=>run.status?.review?.kind).lastIndexOf('initial')),seen=new Map();
+ for(const run of done.slice(from)){
+  const review=run.status?.review;if(!review||review.kind==='initial')continue;
+  const key=(review.previous??[]).map(link=>link?.statusSha256).sort().join(',');
+  if(seen.has(key))return [seen.get(key),run];
+  seen.set(key,run);
+ }
+ return null;
+}
+const twinProblem=([a,b])=>`2 re-checks of the same review (${a.outputDir}, ${b.outputDir}): which one the chain continues, and what the other left open, is not known`;
 // Each review the run links back to is there, unchanged (entryProblem and, for a split review, all its parts), and each
 // link names every review (every part) of the step before by its status hash, back to the first review. What is open is
 // not judged here.
@@ -225,6 +242,8 @@ export function openChain(worktree){
  const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
  const runs=reviewRuns(stateDir),owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
+ const twins=twinRechecks(runs);
+ if(twins)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${twinProblem(twins)}. Move the one that is not part of this work out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  const broken=untrustedRuns(runs);
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  if(!owed||openOf(owed)===0)return null;
@@ -643,14 +662,14 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * ends before the commit). A passed test is recorded (PRE_COMMIT_FILE: the tree, the plan, the chain it belongs to), so
  * the review-run after the commit does not run it again when HEAD holds that tree. Without changes: a stop as well (`git
  * commit` would fail with nothing to commit and end the chain): with a High or Medium open at the same HEAD the fix did
- * not reach the tree; else the command without the commit is named. The shell must be in this worktree (`cd <wt>` first):
+ * not reach the tree; else the command without the commit is named. The shell must be in this worktree (a `cd <wt>` of its own first):
  * the `git add -A` after this call stages the shell's checkout, which another checkout would make a commit there.
  * Returns {stop, lines} or {lines, record}.
  */
 export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd,forced=false}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const here=git(cwd,['rev-parse','--show-toplevel']),top=git(worktree,['rev-parse','--show-toplevel']);
- if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。命令の先頭で\`cd ${shellArg(top??worktree)}\`してから同じ命令を実行する。`);
+ if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。\`cd ${shellArg(top??worktree)}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する（同じBashで\`cd\`の後に\`git commit\`を続けると、Claude Codeが確認を求め、headlessでは拒否する）。単独の\`cd\`の後も同じ理由で止まるなら、このHostはBashの呼出しの間で場所を保たない（サブエージェント等）。commitせずに、親（依頼者）へこの停止を報告する。`);
  const status=git(worktree,['status','--porcelain']);
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){

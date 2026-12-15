@@ -911,7 +911,7 @@ function remediationPointer(state){
  return note&&state.host!=='claude-subagent'?REMEDIATION_POINTER:note;
 }
 export function preparedNextStep(state,cli=CLI){
- return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.model??'opus'}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
+ return `host-session prepared: 次にAgentツールでsubagent_type asc-independent-reviewerを起動し（run_in_background があれば false。model には経路1のstatus.jsonのmodel（経路1を起動していなければ ${state.agentModel??state.model??CLAUDE_REVIEW_DEFAULT_MODEL}）をAgentツールが受ける名前で。ASCが決めたモデル）、promptには次のpathを一字も変えずに書く（/tmpと/private/tmp等の別名や自作の依頼fileでは--completeが照合できない）: ${state.request}\n終わったら是正の編集より前に（未commitの編集でも差分が変わり照合に失敗する）、同じ親のdirectoryで: ${completeCommand(cli,state.outputDir)}\n${route2Rule(ROUTE2_LIMITS_LEAD)}`;
 }
 // #2179: in the v0.5.360 bench, 3 of 7 parents fixed a finding right after the Agent returned and never ran --complete,
 // and one ran it after the fix commit (target-changed; an uncommitted edit changes the diff and fails it the same way). The reviewer's result, which the parent reads at that moment,
@@ -1421,6 +1421,8 @@ export async function runHostSession(options){
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;
  if(modelChoice)state.modelChoice=modelChoice;
+ // #2313: the model route 2's Agent call is told to use (preparedNextStep), recorded so the model gate knows ASC chose it.
+ if(subagent)state.agentModel=CLAUDE_REVIEW_DEFAULT_MODEL;
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  // An error that leaves the try below (the catch or the finally: the last save, closing the connection) comes after

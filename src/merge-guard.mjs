@@ -450,7 +450,13 @@ export function gatedRules(input,options={}){
  if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
  // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
  // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
- if(input?.tool_name==='Agent'||input?.tool_name==='Task'){if(typeof input.tool_input?.model==='string'&&input.tool_input.model.trim())ids.push('model-selection');}
+ // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
+ // the request the prompt names (status.json agentModel; options.preparedModel reads it) chose nothing: ASC chose it.
+ // Any other model, an older record without it, or a record that cannot be read is gated as before.
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task'){
+  const t=input.tool_input,model=typeof t?.model==='string'?t.model.trim():'';
+  if(model&&!(t.subagent_type==='asc-independent-reviewer'&&typeof options.preparedModel==='function'&&options.preparedModel(t.prompt)===model))ids.push('model-selection');
+ }
  else if(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true))ids.push('model-selection');
  return ids;
 }

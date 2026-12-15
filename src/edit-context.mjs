@@ -23,7 +23,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
-import {ascCli,commitChain} from './guidance-section.mjs';
+import {ascCli,commitChain,shellInside,cdFirst,NO_CD_IN_CHAIN} from './guidance-section.mjs';
 import {requestCaptured} from './review-run.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
@@ -557,17 +557,21 @@ export function requestCandidates(prompt){
  }
  return found;
 }
-function preparedRequest(prompt){
+function preparedRequest(prompt){return Boolean(preparedStatus(prompt));}
+/** #2313: the Reviewer model host-session recorded when it prepared the request the prompt names (status.json agentModel),
+ * or null (no prepared request, an older record without it, anything unreadable). */
+export function preparedReviewerModel(prompt){const m=preparedStatus(prompt)?.agentModel;return typeof m==='string'&&m.trim()?m.trim():null;}
+function preparedStatus(prompt){
  for(const request of requestCandidates(prompt)){
   try{
    const file=path.join(path.dirname(request),'status.json'),st=fs.lstatSync(file);
    if(!st.isFile()||st.size>STATUS_LIMIT)continue;
    const s=JSON.parse(fs.readFileSync(file,'utf8'));
    if(s?.status!=='prepared'||typeof s.request!=='string')continue;
-   if(s.request===request||sameSeparators(s.request)===sameSeparators(request)||fs.realpathSync(s.request)===fs.realpathSync(request))return true;
+   if(s.request===request||sameSeparators(s.request)===sameSeparators(request)||fs.realpathSync(s.request)===fs.realpathSync(request))return s;
   }catch{/* not a prepared directory: try the next candidate */}
  }
- return false;
+ return null;
 }
 export function reviewWaitDecision(input,options={}){
  if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
@@ -730,6 +734,19 @@ export function bsdSedGuidance(input,options={}){
 // The directory a Bash write lands in, when the text shows it (an absolute target, or a relative one after an absolute
 // `cd`): a `cd <worktree> && cat > f` run from the main checkout writes in the worktree, not in its cwd.
 const bashWrites=command=>{try{return readCommand(command).writes;}catch{return [];}};
+// #2313: whether the shell is in the worktree `top` after this call (the next call's cwd): the hook's cwd moved by the
+// command's own `cd` when it is static (an absolute or relative directory, or a glob that can name `top`); a `cd` that
+// cannot be read is taken as outside (the note then names the `cd` of its own, which costs a turn at most).
+function shellInWorktreeAfter(input,top){
+ const cwd=input?.cwd;
+ if(input?.tool_name!=='Bash')return shellInside(cwd,top);
+ let cd;try{cd=readCommand(String(input.tool_input?.command??'')).cd;}catch{return false;}
+ if(cd==='.')return shellInside(cwd,top);
+ if(typeof cd!=='string'||/^[~$]/.test(cd))return false;
+ if(!path.isAbsolute(cd)&&!(typeof cwd==='string'&&path.isAbsolute(cwd)))return false;
+ const dir=path.resolve(typeof cwd==='string'?cwd:'/',cd);
+ return GLOB.test(cd)?globbedPath(top,dir,'x')==='x':shellInside(dir,top);
+}
 // A directory the write makes may not be there yet: the nearest one that is (Git is asked from it).
 const existingDir=dir=>{for(let d=dir;;d=path.dirname(d)){try{if(fs.statSync(d).isDirectory())return d;}catch{/* not yet */}if(path.dirname(d)===d)return null;}};
 const writeDir=w=>{
@@ -767,7 +784,9 @@ export function reviewNextGuidance(input,options={}){
  // the conversation's record, the command has the request file and says the Issue may stand in for it.
  const captured=options.captured??requestCaptured(top);
  const request=captured?'':'。このworktreeでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>';
- return `ASCの案内：このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:captured?'':" --request-file '<原文の絶対path>'"})}（test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${request}）${sed}`;
+ // #2313: the chain has no `cd`; a shell outside the worktree after this call moves there in a call of its own first.
+ const move=shellInWorktreeAfter(input,top)?'':`このshellはこのworktreeの外にある。編集の前に、${cdFirst(top,options.platform)}。`;
+ return `ASCの案内：${move}このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:captured?'':" --request-file '<原文の絶対path>'"})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${request}）${sed}`;
 }
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
@@ -795,7 +814,7 @@ function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{
   const stateDir=options.stateDir??defaultStateDir();let read=null;
-  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
  }catch{return null;}
 }
 export function preToolUse(input,options={}){

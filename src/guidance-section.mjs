@@ -361,17 +361,33 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
 /**
  * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
- * Host's `git commit` in that call, after `cd` to the worktree, so the Host's permission rules and PreToolUse hooks judge
- * it (measured in Claude Code: a deny or ask rule `Bash(git commit:*)` stops `cd <wt> && … git commit`, and does not stop
- * `git -C <wt> commit` or a commit inside a child process such as an ASC CLI). `review-run --pre-commit` runs the test on
- * the working tree before it (a failure, or a test that changes the tree, ends the && chain before the commit); the
- * review-run after it does not run that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the
- * two review-run calls after the worktree (each with a leading space).
+ * Host's `git commit` in that call, run where the shell already is (the worktree), so the Host's permission rules and
+ * PreToolUse hooks judge it (measured in Claude Code: a deny or ask rule `Bash(git commit:*)` stops it, and does not stop
+ * `git -C <wt> commit` or a commit inside a child process such as an ASC CLI). No `cd` in the chain (#2313, real Host,
+ * headless: Claude Code's own check of a version-control command after `cd` refused `cd <wt> && … git commit` 4 of 4
+ * times): the shell moves to the worktree once, in a call of its own (cdFirst), and review-run --pre-commit stops when
+ * it is not there. `review-run --pre-commit` runs the test on the working tree before it (a failure, or a test that
+ * changes the tree, ends the && chain before the commit); the review-run after it does not run that test again when HEAD
+ * holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the worktree (each with a
+ * leading space).
  */
 export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
  const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`;
- return `cd ${q(worktree)} && ${rr}${args} --pre-commit && git add -A && git commit -m '<msg>' && ${rr}${after}`;
+ return `${rr}${args} --pre-commit && git add -A && git commit -m '<msg>' && ${rr}${after}`;
 }
+/** Whether the directory `cwd` is `dir` or below it (both resolved through symbolic links where they exist). */
+export function shellInside(cwd,dir){
+ if(typeof cwd!=='string'||!path.isAbsolute(cwd)||typeof dir!=='string'||!path.isAbsolute(dir))return false;
+ const real=d=>{try{return fs.realpathSync(d);}catch{return path.resolve(d);}};
+ const r=path.relative(real(dir),real(cwd));
+ return r===''||(!r.startsWith('..')&&!path.isAbsolute(r));
+}
+/** #2313: what comes before commitChain when the shell is not in the worktree: the `cd` alone, in a Bash call of its own
+ * (a read without git may follow it in that call). Claude Code asks before a version-control command that follows `cd`
+ * in one call (headless: refused), so the chain itself never holds the `cd`. */
+export const cdFirst=(worktree,platform=process.platform)=>`先に\`cd ${shellArg(worktree,platform)}\`だけを単独のBashで実行する（gitを含まない読取りを続けてよい）`;
+/** The rule on `cd` every chain line carries: none in the chain's call (the Host's check would stop the commit). */
+export const NO_CD_IN_CHAIN='この命令と同じBashに`cd`を入れない（`cd`の後の`git commit`はClaude Codeが確認を求め、headlessでは拒否する）';
 // {source, text, parts, matches} of the section (matches: each block as written in the file, blank lines kept, for the
 // already-read match only; leads sections), or null when the reference or the heading is missing or the text is over the
 // limit. section.lead: only the block of the section that begins with it (blockText), e.g. one paragraph of

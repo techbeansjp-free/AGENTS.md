@@ -1151,3 +1151,16 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  const none=exec();assert.equal(none.status,2,none.stderr);
  assert.equal(JSON.parse(none.stdout).items.find(i=>i.name==='requiredChecks').status,'missing');
 });
+
+// #2313: a first review recorded before status.gitDir (and not under <git-dir>/asc-review/) names no Git directory: the
+// evidence still passes, and its detail says the worktree's identity was not checked; a record with gitDir says nothing.
+test('#2313 (merge-check:266): an older first review without gitDir passes with the note that the worktree identity is unchecked',()=>{
+ const old=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]));
+ assert.equal(status(old,'reviewEvidence'),'pass',detail(old,'reviewEvidence'));
+ assert.match(detail(old,'reviewEvidence'),/\n古い記録のため、worktreeの同一性は未照合（初回のstatus\.jsonにgitDirが無い）$/);
+ const entries=reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]);
+ entries[0].status.gitDir=fs.realpathSync(spawnSync('git',['-C',TARGET,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).stdout.trim());
+ const fresh=withEvidence(evidenceWorld(),entries);
+ assert.equal(status(fresh,'reviewEvidence'),'pass',detail(fresh,'reviewEvidence'));
+ assert.doesNotMatch(detail(fresh,'reviewEvidence'),/古い記録/);
+});

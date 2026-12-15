@@ -1779,7 +1779,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
    // (CodeRabbit 2nd on #2313) The paths are quoted as the note quotes them (a temporary directory may hold a space).
    const q=shellArg(w);
    const rr=`node ${shellArg('/cli.mjs')} review-run ${q}`;
-   assert(note.endsWith(`: cd ${q} && ${rr} --host claude --pre-commit && git add -A && git commit -m '<msg>' && ${rr} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
+   assert(note.endsWith(`: ${rr} --host claude --pre-commit && git add -A && git commit -m '<msg>' && ${rr} --host claude`),note);assert(!note.includes('/cli.mjs host-session'),note);
    const other=at(round,verdict,manual);
    assert(other.includes(`${shellArg('/cli.mjs')} host-session claude ${q} `)&&other.includes(`--previous-review ${shellArg(manual)}`)&&!other.includes('review-run'),other);
   }
@@ -2589,4 +2589,23 @@ test('segmentDiffText keeps every byte, stays within the limit, and cuts at a fi
  for(const limit of [64,200,500,1500]){const pieces=segmentDiffText(text,limit);assert.equal(pieces.join(''),text,String(limit));assert(pieces.every(piece=>Buffer.byteLength(piece)<=limit&&piece.length),String(limit));}
  assert(segmentDiffText(text,1000).slice(1).some(piece=>piece.startsWith('@@ ')),'A hunk start opens a piece');
  assert.deepEqual(segmentDiffText(text,1e6),[text]);
+});
+
+// #2313: the route-2 Reviewer launched with the model host-session recorded when it prepared the request is ASC's choice,
+// not the parent's: the model gate does not stop it. Another model, a prompt without the prepared request, and an older
+// record without agentModel are stopped as before (fail closed).
+test('#2313: the model gate lets the prepared asc-independent-reviewer with the recorded model through; fable, an unprepared prompt and an older record are stopped',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const prepared=await runHostSession(f.options),statusFile=path.join(f.options.outputDir,'status.json');
+ assert.equal(JSON.parse(fs.readFileSync(statusFile,'utf8')).agentModel,'opus','the model the next step names is recorded');
+ assert.match(preparedNextStep(prepared),/経路1を起動していなければ opus/);
+ const {preToolUse}=await import('../src/edit-context.mjs');
+ const stateDir=path.join(f.root,'gate-state');
+ const launch=(model,prompt,sid)=>{const s=preToolUse({session_id:sid,cwd:f.primary,tool_name:'Agent',tool_input:{description:'r',prompt,subagent_type:'asc-independent-reviewer',model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
+ const given=`${prepared.request} を読んで従う`;
+ assert.equal(launch('opus',given,'p1').permissionDecision,undefined,'the recorded model: not stopped');
+ assert.equal(launch('fable',given,'p2').permissionDecision,'deny','another model: stopped');
+ assert.equal(launch('opus','自作の依頼を読んで従う','p3').permissionDecision,'deny','no prepared request: stopped');
+ const old=JSON.parse(fs.readFileSync(statusFile,'utf8'));delete old.agentModel;fs.writeFileSync(statusFile,JSON.stringify(old));
+ assert.equal(launch('opus',given,'p4').permissionDecision,'deny','an older record without agentModel: stopped');
 });

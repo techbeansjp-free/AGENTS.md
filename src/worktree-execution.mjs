@@ -8,8 +8,10 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {editHookRegistered} from './project-assets.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
+import {localConfig} from './risk-check.mjs';
+import {hasTestCommand} from './probe.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
-import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,cdFirst,NO_CD_IN_CHAIN,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -82,7 +84,7 @@ export function guidanceView(g,{where=p=>p,delivery=true}={}){
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
  // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
@@ -105,14 +107,22 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
  // #2179 (x2179h, x2179i): inside Claude Code one chain (commitChain) ended onto the edit's own Bash call: the test,
  // then the Host's own `git add -A && git commit` in the worktree, then the review (4 of 4 parents ran "edit + test" and
  // then "commit + review" in two turns while the commit came before the test in the printed command). The commit is
- // `cd <wt> && … git commit`, not `git -C <wt> commit`: a Host rule written as `git commit` (Claude Code's deny and ask)
- // does not match the -C form, and a commit inside the CLI passed no rule or hook at all.
+ // the Host's own `git commit` in the worktree, not `git -C <wt> commit`: a Host rule written as `git commit` (Claude
+ // Code's deny and ask) does not match the -C form, and a commit inside the CLI passed no rule or hook at all.
+ // #2313 (real Host, headless, 4 of 4): Claude Code refused `cd <wt> && … git commit` (its own check of a version-control
+ // command after `cd`), so inside Claude Code the `cd` is a call of its own, before the edit (cdFirst), and the chain has
+ // none. Another Host keeps `cd <wt> && git add -A && git commit` (no such check measured; Codex keeps no cwd between calls).
+ // #2313: a project whose light-path.json at the base declares no testCommand gets the --test-command placeholder in the
+ // chain now: review-run would stop for it after the edit and the parent would lose a turn. Not when the base cannot be read.
  const commit=`cd ${q(repo)} && git add -A && git commit -m '<msg>'`,rest='以後の`cd`もこの絶対pathで書き、`.worktrees/*`のglobを使わない）';
+ if(testDeclared===undefined){const c=localConfig(repo,base);testDeclared=c?.invalid?true:hasTestCommand(c);}
+ const test=testDeclared?'':` --test-command '<testの命令>'`;
  if(!claude)return `編集の後、変更がこのworktreeの今回の変更だけと確かめ（利用者がcommitを禁じていれば実行せず報告する）、1回のBashで: ${commit} && node ${q(cli)} risk-check ${q(repo)} --base ${q(base)}`+
   `（出力に従う：lightなら提出へ、normalなら出力が示す今のHostのhost-sessionで独立レビューを起動し、再確認まで省かない。${rest}`;
- return `編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:captured?'':" --request-file '<原文の絶対path>'"})}`+
-  `（test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
-  (captured?'依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。':'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
+ return `このworktreeにまだいなければ、${cdFirst(repo,platform)}。編集と同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）必ず: ${commitChain(cli,repo,{platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}`+
+  `（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
+  (test?"baseのlight-path.jsonにtestCommandが無いので、<testの命令>はこのprojectのtestの命令（testが無いprojectなら代わりに--no-test '<理由>'）。":'')+
+  (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:'このHostでは会話の記録から依頼の原文を取り込めない。<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile。元要求が本文を読めるIssueなら代わりに--issue <N>。')+
   `出力に従い再確認まで省かない。${rest}`;
 }
 // The main checkout of the repository of a worktree (the directory holding its common Git directory), or null (a bare

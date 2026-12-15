@@ -652,5 +652,6 @@ export function readCommand(command,depth=0){
    cdBase=typeof d==='string'&&cdBase!==null?(/^[/~]/.test(d)?d:`${cdBase}/${d}`):null;
   }
  }
- return {starts,writes,reads,texts:[...texts]};
+ // cd: the directory the shell is in after the command as written ('.' when no cd; null when it cannot be read).
+ return {starts,writes,reads,texts:[...texts],cd:cdBase};
 }
