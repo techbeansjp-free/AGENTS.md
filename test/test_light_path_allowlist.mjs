@@ -49,6 +49,10 @@ test('the text of the whole file decides: a change far from the name is normal, 
  // Without both texts (a file object from a diff alone) the change is not shown safe: normal.
  assert.match(riskGate([f('src/a.mjs','x','y',{oldText:undefined})],CFG).reasons.join(';'),/full text is not read/);
  assert.match(riskGate([f('src/a.mjs','x','y',{newText:null})],CFG).reasons.join(';'),/full text is not read/);
+ // A long run of capitals is split in linear time (no backtracking): read in well under a second.
+ const caps='// '+'A'.repeat(64000)+'\n',t0=performance.now();
+ assert.equal(riskGate([f('src/a.mjs',caps+'export const n = 1;\n',caps+'export const n = 2;\n')],CFG).path,'light');
+ assert.ok(performance.now()-t0<1000,`${performance.now()-t0} ms`);
  // Too large to read is normal.
  assert.match(lightTextReasons({path:'src/a.mjs',oldText:'',newText:'a'.repeat(1024*1024+1)}).join(';'),/over 1048576 bytes/);
  // A plain document is not read for names; an executed one is code.
@@ -64,7 +68,7 @@ test('existing tests: appending a test and changing only imports stay eligible; 
  assert.equal(t(base,base+"test('g',()=>assert.equal(f(2),3));\n").path,'light');
  assert.equal(t(base,base.replace('import {f}','import {f, g}')).path,'light');
  for(const now of [base.replace('f(1),2','f(1),3'),base.replace("test('f',()=>assert.equal(f(1),2));\n",'')])
-  assert.match(t(base,now).reasons.join(';'),/changes or removes a line of an existing test/,now);
+  assert.match(t(base,now).reasons.join(';'),/changes an existing test/,now);
 });
 
 test('docsOnlyLight keeps the #2313 ref (a tree to test before the commit): a plain document only, read from that tree',()=>{

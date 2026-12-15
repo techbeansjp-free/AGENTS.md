@@ -7,6 +7,7 @@ const bench=p=>fs.readFileSync(fileURLToPath(new URL(`../../bench/${p}`,import.m
 const T4=bench('tasks/T4/files/src/documents.mjs');
 const MATH=bench('fixture/src/math.mjs'),MATH_TEST=bench('fixture/test/math.test.mjs');
 const PORT=bench('tasks/T2/files/src/port.mjs'),PORT_TEST=bench('tasks/T2/files/test/port.test.mjs');
+const MULTI_TEST="import test from 'node:test';import assert from 'node:assert/strict';import {add} from '../src/math.mjs';\ntest('add',()=>{\n  assert.equal(add(1,2),3);\n});\n";
 const isAuthor='export function isAuthor(post, id) {\n  return post.by === id;\n}\nexport function remove(post, id) {\n  if (isAuthor(post, id)) drop(post);\n}\n';
 const bulk=v=>`export async function importPosts(rows) {\n  await Post.bulkCreate(\n    rows.map((r) => {\n      return {title: ${v}};\n    }),\n  );\n}\n`;
 const helper=v=>`const row = (r) => {\n  return {title: ${v}};\n};\nexport async function imp(rows) {\n  await Post.bulkCreate(rows.map(row));\n}\n`;
@@ -32,6 +33,22 @@ export const NORMAL_CASES=[
  {name:'a block comment that names a session',files:{'src/view.mjs':[block('title'),block('session')]}},
  {name:'a block comment that names a role (astra M1)',files:{'src/view.mjs':[block('title'),block('role')]}},
  {name:'an expectation of an existing test changed',files:{'src/math.mjs':[MATH,MATH],'test/math.test.mjs':pair(MATH_TEST,'assert.equal(add(1,2),3)','assert.ok(add(1,2))')}},
+ // Review M1: a test weakened without removing a line, by a stub in place of an import, or by an appended test double.
+ {name:'a return inserted as the first line of an existing test',files:{'test/math.test.mjs':pair(MULTI_TEST,"test('add',()=>{\n","test('add',()=>{\n  return;\n")}},
+ {name:'an import replaced by a local stub',files:{'test/math.test.mjs':pair(MATH_TEST,"import {add} from '../src/math.mjs';","import '../src/math.mjs';\nconst add=(a,b)=>a+b;")}},
+ {name:'an import moved to a stub module',files:{'test/math.test.mjs':pair(MATH_TEST,"import {add} from '../src/math.mjs';","import {add} from './stub.mjs';")}},
+ {name:'a mock appended after the existing tests',files:{'test/math.test.mjs':[MATH_TEST,MATH_TEST+"beforeEach(()=>mock.method(Math,'random',()=>0));\n"]}},
+ // Review M2: Japanese names, found anywhere (no spaces between words).
+ {name:'rounding under a comment that names a tax in Japanese',files:{'src/calc.mjs':pair('// 消費税（10%）を加える\nexport function f(x){return Math.round(x*1.1);}\n','Math.round','Math.floor')}},
+ {name:'a condition under a comment that names an administrator in Japanese',files:{'src/rule.mjs':pair('// 管理者だけ削除できる\nexport function ok(u){return u.k===1;}\n','u.k===1','true')}},
+ {name:'a Japanese identifier of a rate',files:{'src/rate.mjs':pair('export const 税率=0.1;\n','0.1','0.08')}},
+ {name:'a session named in Japanese in a string',files:{'src/msg.mjs':pair("export const m='ログインしてください';\nexport const n=1;\n",'n=1','n=2')}},
+ {name:'saving named in Japanese',files:{'src/keep.mjs':pair('// 設定を保存する\nexport const k=1;\n','k=1','k=2')}},
+ // A receiver save split by spaces or a line break is still a save on a receiver.
+ {name:'a receiver save after spaces (prefs.    set)',files:{'src/theme.mjs':["prefs.    set('theme','dark');\n","prefs.    set('theme','light');\n"]}},
+ {name:'a receiver save after a line break (rows.\\n  add)',files:{'src/rows.mjs':["rows.\n  add(1);\n","rows.\n  add(2);\n"]}},
+ // Review L1: a store by its name inside a word, in code.
+ {name:'code in src/userstore.py',files:{'src/userstore.py':['x = 1\n','x = 2\n']}},
  // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
  {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
 ].map(c=>({...c,expect:'normal'}));
@@ -47,7 +64,9 @@ export const LIGHT_CASES=[
   "export function parsePort(s) {\n  if (typeof s !== 'string' || !/^\\d+$/.test(s)) throw new Error('bad port');\n  const n = Number(s);\n  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('bad port');\n  return n;\n}\n",
   "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
   "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port.test.mjs':[PORT_TEST,t2Test]}})),
- {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}}
+ {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}},
+ // Review L1: the stored-data path names are for code; a plain document named after storage stays a document.
+ {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}}
 ].map(c=>({...c,expect:'light'}));
 export const CASES=[...NORMAL_CASES,...LIGHT_CASES];
 

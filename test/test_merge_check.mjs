@@ -617,7 +617,8 @@ test('--light checks every file up to the configured maxFiles and reads the conf
 });
 
 test('#2265: --light checks every file, test files included, when only the non-test files are within maxFiles',()=>{
- const many=[['src/a.mjs'],['src/b.mjs'],...['a','b','c','d','e'].map(n=>[`test/${n}.test.mjs`])];
+ // The test files are new (#2179 design C: a changed existing test is normal by itself).
+ const many=[['src/a.mjs'],['src/b.mjs'],...['a','b','c','d','e'].map(n=>[`test/${n}.test.mjs`,'+x','added'])];
  assert.equal(status(light(lightWorld(many)),'lightPath'),'pass');
  assert.match(light(lightWorld(many)).items.find(i=>i.name==='lightPath').detail,/7 file\(s\) \(2 non-test\)/);
  // The 5th test file is a symlink, or turns a skip on in a value line: still read through the tree and the contents.

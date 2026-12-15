@@ -86,7 +86,7 @@ test('test weakening: more deletions, a removed declaration, skips anywhere, wid
  for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
   t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
  // #2179 (design C): a changed line of an existing test is normal (it may weaken an expectation or a condition).
- t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes or removes a line of an existing test/);
+ t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes an existing test/);
  for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
   t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
@@ -239,7 +239,7 @@ test('re-review: test-like production names count their lines; editing a test li
  }
  // Not a removed test (no declaration is lost), but a changed expectation: normal by #2179 (design C).
  const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
- assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes or removes a line of an existing test/));
+ assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes an existing test/));
  const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
  assert(has(gone,/removes a test declaration/));
  const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);

@@ -19,10 +19,6 @@ const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
- // #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
- // stored form on the light path. Added only: no term of the list above is narrowed (#2323's exceptions for author,
- // oracle or clock let src/author.mjs through, astra H1).
- ...rx('schema/migration/persistence','stor(?:e|age)','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]db([^a-z0-9]|$)','allowlist','denylist'),
  ...rx('public API/wire format','api','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
  ...rx('dependencies/lockfiles','(^|/)package\\.json$','lock','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
  ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc','(^|/)vercel\\.json$','(^|/)netlify\\.toml$','(^|/)fly\\.toml$','(^|/)Procfile','(^|/)wrangler\\.toml$','(^|/)serverless\\.ya?ml$','(^|/)app\\.ya?ml$','\\.platform\\.app'),
@@ -47,7 +43,8 @@ export const PLAIN_DOCS=/\.(md|txt|rst|adoc)$/i;
  * So the whole text of each changed file, before and after the change, raw (comments and strings included), and its
  * path are read for names; one name sends the change to the review, wherever it is in the file. Names are matched as
  * words of an identifier (split at _ - digits and camelCase, as authz-line does), so canvas is not can and scanner is not
- * scan; a save is counted by its name whatever its arguments are (create, bulkCreate, .add/.set/.put on a receiver). */
+ * scan; a save is counted by its name whatever its arguments are (create, bulkCreate, .add/.set/.put on a receiver).
+ * Japanese has no spaces between words, so its names (ja) are found anywhere in the text (消費税, 管理者だけ; review M2). */
 const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','signout','signup','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt','secret','secrets','password','passwords','passwd','credential','credentials','cookie','cookies','csrf','oauth','saml','sso','unauthorized','unauthorised','unauthenticated','apikey']);
 const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings',
  'amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping']);
@@ -55,14 +52,22 @@ const STORED_WORDS=new Set(['schema','schemas','migrate','migrates','migrated','
 // A save by the whole name (lower case, without _ and a trailing ! or ?): Post.create, objects.bulk_create, Post.create!.
 const SAVE_NAMES=new Set(['create','createmany','bulkcreate','bulkinsert','bulkupdate','bulkwrite','findorcreate','getorcreate','updateorcreate','firstorcreate','update','updateone','updatemany','updatedoc','setdoc','adddoc','replaceone','replacemany','findoneandreplace','findoneandupdate','findbyidandupdate','setitem','putitem','tojson','fromjson','todict','asdict','fromdict','dump','dumps','put']);
 // A save on a receiver only (collection.add, docRef.set, redis.set, knex.insert(..).values): Set#add and Map#set count too.
-const RECEIVER_SAVES=new Set(['add','set','values','put']),RECEIVER=/(?:\.|::|->)\s*$/;
+const RECEIVER_SAVES=new Set(['add','set','values','put']);
+/** Whether the name at `at` follows `.`, `::` or `->`, past any spaces or line breaks (`prefs.\n  set(`). */
+function onReceiver(text,at){
+ let i=at-1;while(i>=0&&/\s/.test(text[i]))i--;
+ return text[i]==='.'||(text[i-1]+text[i])==='::'||(text[i-1]+text[i])==='->';
+}
 const AUTHZ_NAMES=new Set([...AUTHZ_WORDS,'visible','visibility','visibilities','invisible','author','authors','authored','authorship','coauthor','coauthors']);
 const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
 const LIGHT_NAMES=[
- {category:'authorization',part:(w,i,parts)=>AUTHZ_NAMES.has(w)||(w==='can'&&i<parts.length-1),pattern:/\.can\s*\(/},
- {category:'a sign-in, a session, a token or a refusal',part:(w,i,parts)=>ACCESS_WORDS.has(w)||(SIGN.has(w)&&IN_OUT.has(parts[i+1])),pattern:/(?<![\w.#])(?:401|403)(?![\w.])/},
- {category:'an amount of money',part:w=>MONEY_WORDS.has(w)},
- {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
+ {category:'authorization',part:(w,i,parts)=>AUTHZ_NAMES.has(w)||(w==='can'&&i<parts.length-1),pattern:/\.can\s*\(/,
+  ja:['権限','認可','管理者','所有者','作成者','投稿者','編集者','閲覧者','許可','拒否','公開範囲','非公開','限定公開','ロール','役割','アクセス','オーナー','メンバー','テナント']},
+ {category:'a sign-in, a session, a token or a refusal',part:(w,i,parts)=>ACCESS_WORDS.has(w)||(SIGN.has(w)&&IN_OUT.has(parts[i+1])),pattern:/(?<![\w.#])(?:401|403)(?![\w.])/,
+  ja:['ログイン','ログアウト','サインイン','サインアウト','サインアップ','セッション','トークン','パスワード','認証','秘密','クッキー']},
+ {category:'an amount of money',part:w=>MONEY_WORDS.has(w),
+  ja:['税','価格','値段','料金','金額','合計','小計','割引','請求','支払','支払い','返金','円','通貨','手数料','送料','単価','売上','給与','残高','利率','見積','課金','決済']},
+ {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,ja:['保存','永続','移行','マイグレーション','スキーマ','データベース','書き込','書込','登録','直列化'],pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
 ];
 export const LIGHT_TEXT_MAX=1024*1024;
 /** The first name of each kind in the text, as {category, name}. */
@@ -74,11 +79,14 @@ function namesIn(text,found){
    if(found.has(k.category))continue;
    const at=parts.findIndex((w,i)=>k.part(w,i,parts));
    if(at>=0){found.set(k.category,id);continue;}
-   if(k.whole){const whole=id.toLowerCase().replace(/_/g,'');if(SAVE_NAMES.has(whole)||(RECEIVER_SAVES.has(whole)&&RECEIVER.test(text.slice(Math.max(0,m.index-4),m.index))))found.set(k.category,id);}
+   if(k.whole){const whole=id.toLowerCase().replace(/_/g,'');if(SAVE_NAMES.has(whole)||(RECEIVER_SAVES.has(whole)&&onReceiver(text,m.index)))found.set(k.category,id);}
   }
   if(found.size===LIGHT_NAMES.length)break;
  }
- for(const k of LIGHT_NAMES)if(!found.has(k.category)&&k.pattern?.test(text))found.set(k.category,k.pattern.exec(text)[0]);
+ for(const k of LIGHT_NAMES){
+  if(!found.has(k.category)&&k.pattern?.test(text))found.set(k.category,k.pattern.exec(text)[0]);
+  if(!found.has(k.category)){const w=k.ja.find(x=>text.includes(x));if(w)found.set(k.category,w);}
+ }
  return found;
 }
 /** #2179 (design C): why a changed file that is not a plain document cannot be light by its text: the text before or
@@ -98,11 +106,35 @@ export function textFacts(was,now){
  const over=[was,now].some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX);
  return {...textDeltas(was,now),...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{oldText:was,newText:now})};
 }
-// #2179 (design C): an existing test whose line is changed or removed is normal (its expectation or condition may be
-// weakened, which the testCommand cannot see). Appending tests, blank lines and a line of imports only are not.
-const IMPORT_STATEMENT=/^(?:import\s+(?:type\s+)?(?:[\w$*{}\s,]+?\s+from\s*)?(['"])[^'"]+\1|(?:from\s+[\w.]+\s+)?import\s+[\w.*, ()]+|(?:const|let|var)\s+[\w${}\s,:]+=\s*require\((['"])[^'"]+\2\))$/;
-const importsOnly=l=>l.split(';').map(x=>x.trim()).filter(Boolean).every(x=>IMPORT_STATEMENT.test(x));
-const changesExistingTest=f=>(f.removedLines??[]).some(l=>l.trim()!==''&&!importsOnly(l));
+// #2179 (design C): an existing test that is changed is normal (its expectation or condition may be weakened, which the
+// testCommand cannot see). Read from the whole texts (review M1: a line inserted inside a test removes nothing): the
+// old text without its imports and blank lines must come first, unchanged, in the new text; every old import must still
+// import the same names from the same source (a stub must not take its place); and what is appended must set up no
+// hook or test double (beforeEach, mock, spyOn, stub, patch), which would change the tests above it.
+const IMPORT_FORMS=[[/^import\s+(?:type\s+)?(?:(.+?)\s+from\s*)?(['"])([^'"]+)\2$/,1,3],[/^from\s+([\w.]+)\s+import\s+(.+)$/,2,1],[/^import\s+([\w.]+(?:\s+as\s+\w+)?)$/,1,1],[/^(?:const|let|var)\s+(.+?)\s*=\s*require\((['"])([^'"]+)\2\)$/,1,3]];
+const importOf=statement=>{for(const [re,names,source] of IMPORT_FORMS){const m=re.exec(statement);if(m)return {source:m[source],names:new Set(String(m[names]??'').match(/[\w$*]+/g)??[])};}return null;};
+function testShape(text){
+ const imports=[],body=[];
+ for(const line of text.split('\n')){
+  const statements=line.split(';').map(x=>x.trim()).filter(Boolean);if(!statements.length)continue;
+  const parsed=statements.map(importOf);
+  if(parsed.every(Boolean))imports.push(...parsed);else body.push(line);
+ }
+ return {imports,body};
+}
+const TEST_DOUBLE=/\b(?:before|after)(?:Each|All)?\s*\(|\b(?:setUp|tearDown)\b|\b(?:mock|jest|vi|sinon|td)\s*\.|\bspyOn\b|\bstub\w*\s*\(|\bmonkeypatch\b|\bpatch(?:\.object)?\s*\(|@pytest\.fixture|@(?:Before|After)\w*\b/;
+function changesExistingTest(f){
+ if(typeof f.oldText!=='string'||typeof f.newText!=='string')return true;
+ const was=testShape(f.oldText),now=testShape(f.newText);
+ if(was.body.some((line,i)=>now.body[i]!==line))return true;
+ if(was.imports.some(a=>!now.imports.some(b=>b.source===a.source&&[...a.names].every(n=>b.names.has(n)))))return true;
+ return now.body.slice(was.body.length).some(line=>TEST_DOUBLE.test(line));
+}
+// #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
+// stored form on the light path. Code only (a plain document such as docs/storage.md is not code; review L1). Added
+// only: no term of PROTECTED is narrowed (#2323's exceptions for author, oracle or clock let src/author.mjs through,
+// astra H1). The words of a path are read as names too (lightTextReasons); these catch a name inside a word (userstore).
+export const STORED_CODE_PATHS=rx('schema/migration/persistence','stor(?:e|age)','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]db([^a-z0-9]|$)','allowlist','denylist');
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
 /** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
  * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
@@ -152,9 +184,9 @@ export function riskGate(files,config){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
-   if(f.status==='modified'&&changesExistingTest(f))reasons.push(`${f.path}: changes or removes a line of an existing test (an expectation or a condition)`);
+   if(f.status==='modified'&&changesExistingTest(f))reasons.push(`${f.path}: changes an existing test (a changed, removed or inserted line, a changed import, or an appended hook or test double)`);
   }
-  const hit=PROTECTED.find(p=>p.pattern.test(f.path));
+  const hit=PROTECTED.find(p=>p.pattern.test(f.path))??(PLAIN_DOCS.test(f.path)?undefined:STORED_CODE_PATHS.find(p=>p.pattern.test(f.path)));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
  }
