@@ -42,7 +42,7 @@ baseとの差分から必要性を判断して取り込む。すべてのPRに�
 
 ## 合格の記録の照合
 
-mergeの前の`merge-check`は、実行の前に引数のPR・HEADの記録を消し、合格（exit 0）したときだけ、Gitのworktree共通の管理directory（git-common-dirの`asc-merge-check/`）に、repository・PR・HEAD・baseの名前とSHA・期限（15分）を書く。不合格（exit 2）・引数の誤り（exit 1）・実行時の誤りでは記録が残らない。Claude Codeのhookは`gh pr merge`の直前にこの記録を読み、HEADが一致し、命令にrepository（`-R`・URL）やPR番号があればそれも一致する、期限内の記録が無ければ拒否する。`--match-head-commit`が変数だとHEADを照合できないため拒否する。hookが読むのはsessionの作業directoryで、命令の中の`cd`は見ないため、作業directoryがcheckoutの外（複数repositoryの親等）なら拒否する。`--auto`も同じ記録を要する（必須checkの完了前には予約できない）。`ASC_MERGE_GUARD=0`はこの照合も外す。
+`merge-check`は、実行の前と、不合格・実行時の誤りで終わったときに、引数のPR・HEADの記録を消す。mergeの前の形が合格（exit 0）したときだけ、Gitのworktree共通の管理directory（git-common-dirの`asc-merge-check/`）に、repository・PR・HEAD・baseの名前とSHA・期限（15分）を書く。不合格（exit 2）・引数の誤り（exit 1）・実行時の誤りでは記録が残らない。Claude Codeのhookは`gh pr merge`の直前にこの記録を読み、HEADが一致し、命令や環境にrepository（`-R`・URL・`GH_REPO`）やPR番号があればそれも一致する、期限内の記録が無ければ拒否する。`--match-head-commit`が変数だとHEADを照合できないため拒否する。hookが読むのはsessionの作業directoryで、命令の中の`cd`は見ないため、作業directoryがcheckoutの外（複数repositoryの親等）なら拒否する。`--auto`も同じ記録を要する（必須checkの完了前には予約できない）。`ASC_MERGE_GUARD=0`はこの照合も外す。
 
 この照合は誤操作と規則の読み落としを止めるもので、偽造は止めない。同じ権限のAgentは記録を自分で書けるので、悪意ある・壊れたAgentのmergeを止めるには、GitHubの必須checkやbranch保護など、server側で必須にした検証が要る。hookは記録を読むだけで（processもnetworkも使わない）、期限内にbaseや必須checkが変わっても気づかない。hookの無いHost（Codex等）では照合されず、「exit 0以外はmergeしない」という[直前の規則](#許可されたmergeの直前)の文言だけが残る。
 

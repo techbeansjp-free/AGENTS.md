@@ -1028,6 +1028,10 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  assert.equal(run('7',...full).status,1);
  assert.match(hook()?.reason??'',/合格したmerge-checkの記録が無い[\s\S]*merge-check <owner\/repo> <PR>/);
  assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ // review L2: an argument error that names --after-merge removes it too.
+ assert.equal(run(REPO,'7','--head',head,'--base','main','--review-status','--after-merge').status,1);
+ assert.equal(hook()?.decision,'deny');
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
  shim({...w,pr:{...w.pr,isDraft:true}});
  const failed=run(REPO,'7',...full);
  assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);

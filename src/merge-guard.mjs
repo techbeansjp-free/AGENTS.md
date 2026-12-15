@@ -50,7 +50,7 @@ const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands.
-const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
+export const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
 const base=v=>v.split('/').at(-1);
 const headOf=(value,token,live,source)=>{
  if(value===undefined||value==='')return 'missing';

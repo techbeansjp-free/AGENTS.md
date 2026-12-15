@@ -14,7 +14,7 @@
  *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {mergeCalls} from './merge-guard.mjs';
+import {mergeCalls,VALUE_OPTION} from './merge-guard.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 export const EVIDENCE_DIR='asc-merge-check';
@@ -79,9 +79,9 @@ export function revokeEvidence(args,{cwd=process.cwd()}={}){
 export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
  if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
  if(!SHA.test(result.baseSha??''))return {written:false,reason:'the base SHA of the PR was not read'};
- const dir=dirOf(cwd);
- if(!dir)return {written:false,reason:`${cwd} is not in a Git checkout: run merge-check from a checkout of the repository the merge runs in`};
  try{
+  const dir=dirOf(cwd);
+  if(!dir)return {written:false,reason:`${cwd} is not in a Git checkout: run merge-check from a checkout of the repository the merge runs in`};
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const file=fileOf(dir,result.repo,result.pr),tmp=`${file}.${process.pid}.tmp`;
   const e={schema:EVIDENCE_SCHEMA,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha??null,
@@ -93,18 +93,21 @@ export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
  }catch(error){return {written:false,reason:error.message};}
 }
 
-// The PR and repositories a `gh pr merge` names: -R/--repo (before or after the subcommand; [HOST/]OWNER/REPO or a URL)
-// and a PR URL or number. Every repository named must match the evidence.
+// The PR and repositories a `gh pr merge` names: -R/--repo (before or after the subcommand, also -R<value>, -R=<value>
+// and --repo=<value>; [HOST/]OWNER/REPO or a URL), a PR URL or number, and GH_REPO (env): an assignment anywhere in the
+// command or the hook's environment. Every repository named must match the evidence.
 const repoName=v=>String(v).replace(/^https?:\/\/[^/]+\//,'').replace(/\/+$/,'').replace(/^[^/]+\/([^/]+\/[^/]+)$/,'$1').toLowerCase();
-function target(cw){
+function target(cw,command,env){
  const repos=[],pos=[];let pr=null;
  for(let i=1;i<cw.length;i++){
-  const w=cw[i],eq=/^--repo=(.*)$/s.exec(w);
-  if(eq){repos.push(repoName(eq[1]));continue;}
+  const w=cw[i],joined=/^(?:--repo=|-R=?)(.+)$/s.exec(w);
   if(w==='-R'||w==='--repo'){if(i+1<cw.length)repos.push(repoName(cw[++i]));continue;}
-  if(/^(?:-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/.test(w)){i++;continue;}
+  if(joined){repos.push(repoName(joined[1]));continue;}
+  if(VALUE_OPTION.test(w)){i++;continue;}
   if(!w.startsWith('-'))pos.push(w);
  }
+ for(const m of command.matchAll(/(?:^|[\s;&|(`'"])GH_REPO=(?:"([^"]*)"|'([^']*)'|([^\s;&|)`]*))/g))repos.push(repoName(m[1]??m[2]??m[3]));
+ if(typeof env.GH_REPO==='string'&&env.GH_REPO)repos.push(repoName(env.GH_REPO));
  const arg=pos[2]??'';
  const url=/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(arg);
  if(url){repos.push(url[1].toLowerCase());pr=Number(url[2]);}
@@ -130,7 +133,7 @@ export function mergeEvidenceDecision(input,options={}){
  for(const c of calls){
   if(c.head!=='ok')continue; // mergeDecision refuses it
   if(!c.sha)return {decision:'deny',reason:REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く')};
-  const {repos,pr}=target(c.cw);
+  const {repos,pr}=target(c.cw,command,options.env??process.env);
   const same=found.filter(({e})=>String(e.head).toLowerCase()===c.sha.toLowerCase());
   const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r));
   const live=bound.filter(({e})=>{const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});

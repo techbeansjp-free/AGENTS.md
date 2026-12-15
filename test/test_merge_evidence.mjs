@@ -45,6 +45,7 @@ test('a passed merge-check lets the same repository, PR and HEAD through until i
   `gh pr merge --merge --match-head-commit ${H}`,
   `gh pr merge my-branch --match-head-commit ${H}`,
   `gh pr merge 12 -R github.com/o/r --match-head-commit ${H}`,
+  `gh pr merge 12 -Ro/r --match-head-commit ${H}`,`GH_REPO=o/r gh pr merge 12 --match-head-commit ${H}`,
   // --auto needs the same pass: merge-check passes only when the required checks have passed.
   `gh pr merge 12 --auto --merge --match-head-commit ${H}`,
  ])assert.equal(decide(root,command),null,command);
@@ -62,6 +63,11 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
   [`gh pr merge 12 --match-head-commit ${OTHER}`,/記録が無い/],
   [`gh pr merge 13 --match-head-commit ${H}`,/別のrepository・PR（o\/r#12）/],
   [`gh pr merge 12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
+  // review M1: a value joined to -R, and GH_REPO in the command or in the environment
+  [`gh pr merge 12 -Ro/other --match-head-commit ${H}`,/別のrepository・PR/],
+  [`gh pr merge 12 -R=o/other --match-head-commit ${H}`,/別のrepository・PR/],
+  [`GH_REPO=o/other gh pr merge 12 --match-head-commit ${H}`,/別のrepository・PR/],
+  [`export GH_REPO='o/other'; gh pr merge 12 --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/other/pull/12 --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/r/pull/12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
   [`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
@@ -77,6 +83,13 @@ test('a failed or mistyped merge-check of the PR or HEAD removes the evidence',t
  for(const args of [['o/r','12','--head',H,'--base','main'],['12','--head',H,'--base','main','--light'],['o/r','--head',H]]){
   writeEvidence(passed(),{cwd:root,now:T0});
   assert.equal(decide(root,merge),null);
+  assert.equal(revokeEvidence(args,{cwd:root}).length,1,args.join(' '));
+  assert.equal(decide(root,merge)?.decision,'deny',args.join(' '));
+ }
+ // review M2: a failed check of the same PR at another HEAD (a later push) removes it too, and so does one of the same
+ // HEAD under another PR number.
+ for(const args of [['o/r','12','--head',OTHER,'--base','main'],['o/r','99','--head',H]]){
+  writeEvidence(passed(),{cwd:root,now:T0});
   assert.equal(revokeEvidence(args,{cwd:root}).length,1,args.join(' '));
   assert.equal(decide(root,merge)?.decision,'deny',args.join(' '));
  }
@@ -108,6 +121,10 @@ test('a broken evidence file is no evidence (refused, not asked) and other comma
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`)?.decision,'deny');
  for(const command of ['gh pr view 12','gh pr checks 12 --watch','git status','gh pr merge --help','gh pr merge 12 --disable-auto'])
   assert.equal(decide(root,command),null,command);
+ // GH_REPO in the hook's environment names the repository too (review M1).
+ writeEvidence(passed(),{cwd:root,now:T0});
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/other'}})?.decision,'deny');
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/r'}}),null);
  // ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'0'}}),null);
 });
