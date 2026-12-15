@@ -18,7 +18,7 @@ import {runSecretGuardHook} from '../src/secret-guard.mjs';
 import {runDelegationStopHook} from '../src/delegation-stop.mjs';
 import {runPromptContextHook} from '../src/prompt-context.mjs';
 import {checkSpecs,runSpecCheckHook} from '../src/spec-check.mjs';
-import {startWorktree,verifyWorktree,nextCommand,createdView,createdWithOrigin,guidanceView} from '../src/worktree-execution.mjs';
+import {startWorktree,verifyWorktree,nextCommand,createdWithOrigin,guidanceView} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
 // project-assets flags: each once; --adopt-read-trigger takes one value, requires --apply and excludes --no-read-trigger.
 // merge-check flags: value flags once except the repeatable ones; --after-merge and --light have no value.
