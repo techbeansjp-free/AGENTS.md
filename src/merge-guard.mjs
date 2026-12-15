@@ -425,15 +425,19 @@ const GATE={
  'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
   lead:'ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の規則に沿うようにモデル・起動の仕方を見直して起動し直す（再実行はこの理由では止めない）。'},
 };
-/** The id of the rule a call needs before it runs ('merge-grant', 'model-selection') or null. */
-export function gatedRule(input,options={}){
- const command=bash(input);
- if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)return 'merge-grant';
+/** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
+ * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
+export function gatedRules(input,options={}){
+ const command=bash(input),ids=[];
+ if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
  // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
  // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
- if(input?.tool_name==='Agent'||input?.tool_name==='Task')return typeof input.tool_input?.model==='string'&&input.tool_input.model.trim()?'model-selection':null;
- return command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true)?'model-selection':null;
+ if(input?.tool_name==='Agent'||input?.tool_name==='Task'){if(typeof input.tool_input?.model==='string'&&input.tool_input.model.trim())ids.push('model-selection');}
+ else if(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true))ids.push('model-selection');
+ return ids;
 }
+/** The first of gatedRules, or null. */
+export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
 // A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
 // runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
 // fable). It is refused too, with this short reason; the call of a later response runs.
@@ -448,16 +452,21 @@ const SIBLING={
 export function ruleGate(input,options={}){
  const once=options.once,sid=input?.session_id;
  if(typeof sid!=='string'||!sid||typeof once?.given!=='function')return null;
- const id=gatedRule(input,options);
- if(!id)return null;
- if(once.given(id)){
-  const earlier=once.source?.(id);
-  return earlier&&options.sameResponse?.(earlier)===true?{decision:'deny',reason:SIBLING[id]}:null;
+ // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
+ // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
+ const shown=[],siblings=[];
+ for(const id of gatedRules(input,options)){
+  if(once.given(id)){
+   const earlier=once.source?.(id);
+   if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
+   continue;
+  }
+  const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
+  // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
+  if(!once(id)||!once.given(id)||!text)continue;
+  shown.push(`${GATE[id].lead}\n${text}`);
  }
- const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
- // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
- if(!once(id)||!once.given(id)||!text)return null;
- return {decision:'deny',reason:`${GATE[id].lead}\n${text}`};
+ return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
 }
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---

@@ -73,6 +73,8 @@ test('after compaction or /clear the entry rules follow the state, whole and wit
  // #2179: the merge section left the entry; its wording is in merge-grant.md#許可の段階と範囲.
  const grant=fs.readFileSync(new URL('../skills/asc/references/merge-grant.md',import.meta.url),'utf8');
  for(const q of quoted)assert(skill.includes(q)||grant.includes(q),`「${q}」 is not in skills/asc/SKILL.md or merge-grant.md`);
+ // (Fable on #2313) The model boundary is re-sent too, in one sentence (the merge boundary is in the blocks).
+ assert(rules.includes('Fable・Astra・snapshot方式・Controllerは利用者が明示して選んだ場合だけ使う'),rules);
  for(const source of ['compact','clear']){const text=resumeContext('/w',{git,source,env:{}});assert(text.endsWith(`\n${rules}`),source);assert.match(text,/次の手順: /);}
  // Outside Git the state is one line, and the rules still follow.
  assert(resumeContext('/w',{git:()=>({status:128,stdout:''}),source:'compact',env:{}}).endsWith(rules));

@@ -633,6 +633,17 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true){
  return Object.assign(id=>{try{ownDir(stateDir);const fd=fs.openSync(at(id),'wx',0o600);try{if(tool)fs.writeSync(fd,tool);}finally{fs.closeSync(fd);}return true;}catch(e){return e?.code!=='EEXIST';}},{given,source});
 }
 const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
+/** (astra H2) The transcript that holds the calls of this hook's thread: a subagent's (agent_id in the hook input) is its
+ * own file, `<session>/subagents/agent-<agent_id>.jsonl` beside the session's transcript (as Claude Code 2.1.347 writes
+ * it; its assistant records are sidechain records, and its API requests are recorded there too), or the Host's
+ * agent_transcript_path when given. The main thread's is transcript_path. */
+export function responseTranscript(input){
+ const aid=input?.agent_id,main=input?.transcript_path;
+ if(typeof aid!=='string'||!aid)return {file:main,sidechain:false};
+ if(typeof input.agent_transcript_path==='string'&&path.isAbsolute(input.agent_transcript_path))return {file:input.agent_transcript_path,sidechain:true};
+ if(!/^[\w-]{1,200}$/.test(aid)||typeof main!=='string'||!path.isAbsolute(main)||!main.endsWith('.jsonl'))return {file:null,sidechain:true};
+ return {file:path.join(main.slice(0,-'.jsonl'.length),'subagents',`agent-${aid}.jsonl`),sidechain:true};
+}
 /** #2179: whether the tool_use `current` may be in the same assistant response as the tool_use `earlier` (so the model has
  * not read earlier's result yet), read from the end (RESPONSE_TAIL bytes) of the transcript.
  * - Where the Host records its API requests (Claude Code 2.1.339 writes a record of type `api-request` when it sends one,
@@ -643,11 +654,11 @@ const RESPONSE_TAIL=1<<20,RESPONSE_WAITS=[100,100,100,200];
  *   0.5 s at most), the last assistant record's (this may take the first call of the next response for one of the same:
  *   one more refusal, never a missed one).
  * Anything not found or not readable: false. */
-export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS}={}){
+export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS,sidechain=false}={}){
  try{
   if(typeof transcript!=='string'||!path.isAbsolute(transcript)||!earlier||!current||earlier===current)return false;
   for(let k=0;;k++){
-   const r=responseIds(transcript,earlier,current);
+   const r=responseIds(transcript,earlier,current,sidechain);
    if(!r.first)return false;
    if(r.requests)return !r.requestAfter;
    if(r.now||k>=waits.length)return (r.now??r.last)===r.first;
@@ -655,7 +666,7 @@ export function sameResponse(transcript,earlier,current,{waits=RESPONSE_WAITS}={
   }
  }catch{return false;}
 }
-function responseIds(transcript,earlier,current){
+function responseIds(transcript,earlier,current,sidechain=false){
  const fd=fs.openSync(transcript,'r');let raw;
  try{const size=fs.fstatSync(fd).size,from=Math.max(0,size-RESPONSE_TAIL),buf=Buffer.alloc(size-from);fs.readSync(fd,buf,0,buf.length,from);raw=buf.toString('utf8');}finally{fs.closeSync(fd);}
  let first,now,last,requests=false,requestAfter=false;
@@ -664,7 +675,8 @@ function responseIds(transcript,earlier,current){
   if(!request&&!line.includes('"assistant"'))continue;
   let r;try{r=JSON.parse(line);}catch{continue;}
   if(r?.type==='api-request'){requests=true;if(first)requestAfter=true;continue;}
-  if(r?.type!=='assistant'||r.isSidechain||typeof r.message?.id!=='string')continue;
+  // (astra H2) A subagent's own records are sidechain records of its own file: read those there, the main thread's elsewhere.
+  if(r?.type!=='assistant'||Boolean(r.isSidechain)!==sidechain||typeof r.message?.id!=='string')continue;
   last=r.message.id;
   for(const b of Array.isArray(r.message.content)?r.message.content:[]){
    if(b?.type!=='tool_use')continue;
@@ -770,7 +782,7 @@ function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{
   const stateDir=options.stateDir??defaultStateDir();let read=null;
-  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>sameResponse(input?.transcript_path,earlier,input?.tool_use_id)});
+  return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,once:onceGiven(input,stateDir),read:text=>(read??=alreadyRead(input,{stateDir}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
  }catch{return null;}
 }
 export function preToolUse(input,options={}){

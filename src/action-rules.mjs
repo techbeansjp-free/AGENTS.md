@@ -70,7 +70,7 @@ export const rulesNote=kind=>({stream:'stderr',sources:[...new Set(ACTION_RULES[
 // a change with worktree-create, and worktree-create prints, on stderr, the sections of the Skill body that no hook and no
 // other CLI gives at the moment they are needed: the principles with the permission boundaries (every block the ledger
 // marks mustStayInEntry; test/test_entry_rules.mjs holds this against docs/asc-rule-ledger.json), the pointer to the
-// coordination reference and the risk-check step (#2179: the merge and model-selection paragraphs left it). The text is read from the
+// coordination reference, the risk-check step, and the short merge and model-selection paragraphs. The text is read from the
 // Skill file when the command runs (the body stays the one source and is not shortened). The rest of the body is named
 // by scene (ENTRY_SCENES): there the Skill is still called.
 // Printed only where the other rules do arrive without the Skill: Claude Code (CLAUDECODE=1) with the edit-context and
@@ -83,12 +83,16 @@ export const ENTRY_SKILL='skills/asc/SKILL.md';
 export const ENTRY_SECTIONS=[
  {heading:'進め方の原則'},
  {heading:'独立レビューと提出'},
+ {heading:'許可されたmerge'},
+ {heading:'サブエージェントのモデル選択'},
 ];
-// #2179 (owner decision 2026-12-15): the merge paragraph and the model-selection paragraph are no longer printed. The
-// edit-context hook refuses the first `gh pr merge` and the first subagent launch of a session once, with the whole rule
-// in the reason (ruleGate of src/merge-guard.mjs), so each rule comes right before its call; merge-check prints the merge
-// rule before every merge, and the prompt hook gives them on a prompt that speaks of them. This is why the rules are
-// printed only where the edit hook covers Agent and Task and the merge guard is on (hooksRegistered).
+// #2179 (owner decision 2026-12-15, then astra・Fable on #2313): the merge and model-selection paragraphs are printed as
+// short sentences that hold the permission boundaries (explicit grant, nothing inferred, no release; Fable and Astra,
+// snapshot and the Controller only when the user chose them). Those boundaries are judged before any operation (a user
+// may choose the snapshot or the Controller route without a subagent launch), so they stay in the entry. The whole
+// rules still come right before the call: the edit hook refuses the first `gh pr merge` and the first model-naming launch
+// of a session once with the whole rule in the reason (ruleGate of src/merge-guard.mjs), merge-check prints the merge
+// rule before every merge, and the prompt hook gives them on a prompt that speaks of them.
 // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
 // line below (so they still come before any operation, and the Skill is called there), and the project's read trigger
 // already sends a resumed work, several Issues and the work after a PR to the Skill.

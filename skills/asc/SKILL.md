@@ -49,8 +49,8 @@ UI・API・業務ルール・永続化・入力境界を変更する場合は[�
 
 ## 許可されたmerge
 
-mergeの許可を求める前とmergeの前は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)に従う。mergeの前には毎回`merge-check`を実行し、stderrに出るその全文に従う（Claude Codeでは、示していなければhookが最初の`gh pr merge`を止めて示す）。
+mergeは利用者が明示した許可の範囲でだけ行い、PR作成・CI成功・レビュー合格・過去の会話・別Issueへの許可から推定せず、どの段階の許可もrelease・本番反映を含まない。mergeの許可を求める前とmergeの前は[許可の段階と範囲](references/merge-grant.md#許可の段階と範囲)に従う。mergeの前には毎回`merge-check`を実行し、stderrに出るその全文に従う（Claude Codeでは、示していなければhookが最初の`gh pr merge`を止めて示す）。
 
 ## サブエージェントのモデル選択
 
-サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookがモデルを指定した最初の起動を止めて示す）。
+ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookがモデルを指定した最初の起動を止めて示す）。

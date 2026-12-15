@@ -11,8 +11,9 @@ import fs from 'node:fs';import {fileURLToPath} from 'node:url';
 // Lowered 24600 -> 23500 by #2179 (the review and post-merge rules are printed by risk-check and merge-check).
 // Lowered 23500 -> 18500 by #2179 (the merge-grant and model-selection rules are given whole by hooks and merge-check).
 // Lowered 18500 -> 18000 by #2179 (duplicated links and the sentences risk-check prints left the entry).
-// Lowered 18000 -> 17000 by #2179 (owner decision 2026-12-15: the merge and model-selection paragraphs left the entry).
-const SKILL_MD_BYTE_CAP=17000;
+// (#2179, astra・Fable on #2313: the permission boundaries of the merge and model-selection paragraphs stay in the entry as
+// short sentences; the cap stays at 18000, the base's.)
+const SKILL_MD_BYTE_CAP=18000;
 test('skills/asc/SKILL.md whole-file UTF-8 size stays within the K5 cap (#1987)',()=>{
  const bytes=fs.statSync(fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url))).size;
  // ratchet: after a shrink the cap must be lowered in the same PR (ceil to 500 B of the current size).

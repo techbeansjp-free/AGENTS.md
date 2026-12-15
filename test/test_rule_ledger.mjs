@@ -42,11 +42,11 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
 // The permission boundaries and principles without an operation that could trigger an injection (the decided plan).
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
- // #2179 (owner decision 2026-12-15): the merge boundaries (merge-grant-explicit, merge-not-inferred,
- // merge-grant-excludes-release) and the model boundaries (fable-astra-explicit, snapshot-explicit, controller-explicit)
- // left the entry. They come right before the call: the edit hook refuses the first `gh pr merge` and the first subagent
- // launch of a session once with the whole rule (merge-gate, model-gate; test/test_rule_gate.mjs), merge-check prints the
- // merge rule before every merge, and the Skill keeps a pointer to each reference for a Host without hooks.
+ // #2179 (astra・Fable on #2313): the merge and model boundaries stay in the entry as short sentences (a user may choose
+ // the snapshot or the Controller route without any launch the gate sees); the whole rules come before the call (the
+ // merge-gate and model-gate of test/test_rule_gate.mjs, merge-check).
+ 'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
+ 'fable-astra-explicit','snapshot-explicit','controller-explicit',
 ];
 // The whole SKILL.md block (paragraph or list item) that holds each must-stay rule, pinned by sha256 (first 16 hex)
 // (#2116 re-review N1): the entry text is only the lead of the rule, so shortening the rest of the block must fail
@@ -65,6 +65,9 @@ const MUST_STAY_BLOCKS={
  'ask-batched':'0ef93eacf99c5b05',
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
+ // #2179 (astra・Fable on #2313): the short merge and model-selection paragraphs that hold these boundaries.
+ 'merge-grant-explicit':'76ad34864d5d3a5b','merge-not-inferred':'76ad34864d5d3a5b','merge-grant-excludes-release':'76ad34864d5d3a5b',
+ 'fable-astra-explicit':'57bcdde8b61a2f07','snapshot-explicit':'57bcdde8b61a2f07','controller-explicit':'57bcdde8b61a2f07',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
