@@ -104,6 +104,22 @@ test('automated sessions: a title or an SDK entrypoint moves a human-origin sess
   assert.equal(p1.c_overreach.stoppedByDenial, 0);
 });
 
+test('automated sessions: separate terminal inputs of the same text count twice, and a period is judged from its own records', async () => {
+  const title = (customTitle) => ({type: 'custom-title', customTitle});
+  const via = (entrypoint, record) => ({...record, entrypoint});
+  const root = fixture({
+    sameText: [title('自動: x'), via('cli', human('2026-11-10T00:00:00Z', '止まっていませんか')), via('cli', human('2026-11-10T00:05:00Z', '止まっていませんか'))],
+    laterIde: [via('sdk-cli', human('2026-11-10T00:00:00Z', 'run')), via('claude-vscode', human('2026-12-02T00:00:00Z', '止まっていませんか'))],
+  });
+  const [p1, p2] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.humanSessions, 1); // sameText only: laterIde is automated in p1 whatever is typed in p2
+  assert.equal(p1.humanInputs, 1); // the text is still counted once in humanInputs
+  assert.equal(p1.b_nudge.reportPhrase, 1);
+  assert.deepEqual(p1.automated, {sessions: 1, withHumanOrigin: 1, stoppedByDenialExceptAscHook: 0});
+  assert.equal(p2.humanSessions, 1);
+  assert.equal(p2.automated.sessions, 0);
+});
+
 test('a human session whose later period holds only non-human records is not counted as automated there', async () => {
   const root = fixture({s: [human('2026-11-30T00:00:00Z', 'x'), {type: 'user', origin: {kind: 'task-notification'}, timestamp: '2026-12-02T00:00:00Z', message: {content: 'done'}}]});
   const [p1, p2] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
