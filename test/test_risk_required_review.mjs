@@ -74,7 +74,7 @@ test('authorization: a change inside a function that names it is normal (T4: ret
  const removed=changed('src/documents.mjs',was,was.replace('  if (doc.archived) return false;\n',''));
  assert.deepEqual(removed.addedLines,[]);assert.equal(riskGate([removed],CFG).path,'normal');
  // Without the enclosing lines (the input before #2179) the same change was light.
- assert.equal(gate('src/documents.mjs',["  return doc.visibility !== 'private';"],['  return true;']).path,'light');
+ assert.equal(gate('src/documents.mjs',['  if (doc.archived) return false;'],['  if (doc.archived) return true;']).path,'light');
  // Other shapes: a signature over several lines, a method of a class, a Python def, a branch of a role.
  const texts={
   'src/a.ts':['export function isAllowed(\n  u: U,\n  d: D,\n): boolean {\n  if (d.open) {\n    return false;\n  }\n  return d.x;\n}\n','    return false;','    return true;'],
@@ -410,4 +410,35 @@ test('review M6: localFiles skips the enclosing lines only where no result chang
   assert.deepEqual(o.authorization?.paths,['src/named.mjs','src/silent.mjs']);
   assert(o.reasons.some(x=>/src\/silent\.mjs: changes code inside a declaration naming authorization/.test(x)),o.reasons.join('; '));
  }finally{r.done();}
+});
+
+// Review M1 (2nd PR): an opening bracket alone on its line (Allman, PSR-12, C#) continues the declaration above it, so
+// the declaration encloses the body as in K&R. The same function written either way gives the same path.
+test('second review M1: a body after a bracket on its own line is enclosed by the declaration above it (C#, PHP, Allman)',()=>{
+ const authz='public class Docs\n{\n    public bool CanDelete(User u, Doc d)\n    {\n        return d.Archived == false;\n    }\n}\n';
+ const f=changed('src/DocumentService.cs',authz,authz.replace('return d.Archived == false;','return true;'));
+ assert(f.enclosingLines.includes('    public bool CanDelete(User u, Doc d)'),JSON.stringify(f.enclosingLines));
+ assert.match(riskGate([f],CFG).reasons.join(';'),/changes code inside a declaration naming authorization/);
+ const tax='public decimal TaxFor(Order o)\n{\n    return Math.Round(o.Net * 0.1m);\n}\n';
+ assert.match(riskGate([changed('src/Calc.cs',tax,tax.replace('Math.Round','Math.Floor'))],CFG).reasons.join(';'),/amount of money \(tax\)/);
+ const save='void Save(Doc d)\n{\n    var rec = new { d.Id };\n    File.WriteAllText(F, JsonSerializer.Serialize(rec));\n}\n';
+ assert.match(riskGate([changed('src/DocFile.cs',save,save.replace('new { d.Id }','new { d.Id, d.Title }'))],CFG).reasons.join(';'),/stored data \(save\)/);
+ const php='<?php\nclass Policy\n{\n    public function canEdit($user, $doc)\n    {\n        return $doc->open;\n    }\n}\n';
+ assert.equal(riskGate([changed('src/Policy.php',php,php.replace('return $doc->open;','return true;'))],CFG).path,'normal');
+ // The other side: an Allman function that names nothing stays light, as in K&R.
+ const title='public string TitleOf(Doc d)\n{\n    return d.Title;\n}\n';
+ assert.equal(riskGate([changed('src/Titles.cs',title,title.replace('d.Title;','d.Name;'))],CFG).path,'light');
+ const kr='export function titleOf(doc) {\n  return doc.title;\n}\n';
+ assert.equal(riskGate([changed('src/titles.mjs',kr,kr.replace('doc.title;','doc.name;'))],CFG).path,'light');
+});
+
+// Review M2 (2nd PR): visibility on a changed line is the decision T4 is about, also where no line encloses it.
+test('second review M2: a changed line that reads visibility is normal; the CSS property is not',()=>{
+ normal(/changes a line naming visibility/,'src/docs.mjs',["  return doc.visibility === 'public';"],['  return true;']);
+ normal(/changes a line naming visibility/,'src/docs.mjs',["export const isVisible = d => d.visibility !== 'private';"],['export const isVisible = d => true;']);
+ normal(/changes a line naming visibility/,'src/docs.mjs',["  if (doc.visibility === 'hidden') return false;"],['  if (doc.archived) return false;']);
+ light('src/menu.mjs',["  el.style.visibility = 'hidden';"],["  el.style.visibility = 'visible';"]);
+ light('src/menu.mjs',["  const css = { visibility: 'hidden' };"],["  const css = { visibility: 'visible' };"]);
+ light('src/menu.css',['  visibility: hidden;'],['  visibility: visible;']);
+ light('src/menu.mjs',['  setVisible(false);'],['  setVisible(true);']);
 });

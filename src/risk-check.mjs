@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization,insideAuthorization,accessReasons,requiredReviewReasons,changedLineNumbers,enclosingOf} from './authz-line.mjs';
+import {DOCS,changesAuthorization,insideAuthorization,changesVisibility,accessReasons,requiredReviewReasons,changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
 
@@ -105,6 +105,7 @@ export function riskGate(files,config){
   // for the size limit: a changed test of a price is checked by the testCommand, and the code it tests is read here.
   if(!isTest(f.path)){
    if(insideAuthorization(f))reasons.push(`${f.path}: changes code inside a declaration naming authorization`);
+   else if(changesVisibility(f))reasons.push(`${f.path}: changes a line naming visibility`);
    for(const r of [...accessReasons(f),...requiredReviewReasons(f)])reasons.push(`${f.path}: ${r}`);
   }
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);

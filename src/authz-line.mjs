@@ -32,6 +32,8 @@ export function changedLineNumbers(patchLines){
  return {addedAt,removedAt};
 }
 const indentOf=l=>/^\s*/.exec(l)[0].length;
+// A line that continues the line before it at its indent: one that starts with a closing bracket, or an opening bracket alone.
+const BRACKET_LINE=/^\s*(?:[)\]}]|[{([]\s*$)/;
 /** The lines that enclose the given lines of a text, by indentation: each nearest line above with a smaller indent, up to
  * the top level (function canDelete(user, doc) {, class X, an if). A line that starts with a closing bracket (`) {`,
  * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
@@ -50,7 +52,10 @@ function enclosingAt(text,lineNumbers){
   const k=indent[i]=indentOf(l);
   if(wanted.has(i+1))first.set(i+1,last(k));
   if(!codeOf(l))continue;
-  above[i]=last(/^\s*[)\]}]/.test(l)?k+1:k);
+  // A line that starts with a closing bracket (`) {`, `} else {`), and an opening bracket alone on its line (Allman,
+  // PSR-12, C#: `public bool CanDelete(User u, Doc d)` then `{`; review M1), is followed up to the line before it at
+  // its indent, the line that it continues.
+  above[i]=last(BRACKET_LINE.test(l)?k+1:k);
   while(open.length&&indent[open.at(-1)]>=k)open.pop();
   open.push(i);
  }
@@ -66,7 +71,7 @@ function writesInBody({at,lines,indent}){
  for(let i=at+1;i<lines.length;i++){
   const l=lines[i];if(!l.trim())continue;
   const code=codeOf(l);
-  if(indentOf(l)<=indent[at]){if(!code||/^\s*[)\]}]/.test(l))continue;return false;}
+  if(indentOf(l)<=indent[at]){if(!code||BRACKET_LINE.test(l))continue;return false;}
   if(code&&writesData(code))return true;
  }
  return false;
@@ -92,6 +97,13 @@ const TAG=/<[A-Za-z][\w.-]*(?=[\s/>])[^<>]*/g,DISPLAY_ATTRIBUTE=/(\s)(?:href|src
 const enclosingCode=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(TAG,tag=>{const t=tag.replace(DISPLAY_ATTRIBUTE,'$1');return /^<[a-z]/.test(tag)?t.replace(HTML_ROLE,'$1'):t;});
 /** Whether a changed line of the file (not a document) is inside a declaration or block naming authorization. */
 export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).some(l=>namesAuthz(enclosingCode(l),INSIDE_WORDS));
+/* Review M2: a changed line that reads visibility (`return doc.visibility !== 'private'` -> `return true`, also in a
+ * one-line function at the top level, which has no enclosing line). Read by the light path gate only (riskGate): not in
+ * AUTHZ_WORDS, which also decides when the authorization rules are given. visible is not read (setVisible, isVisible
+ * of the UI). Not read: style sheets, and a line of the CSS property (el.style.visibility = 'hidden', a style object's
+ * visibility: 'hidden'). Still read: doc.visibility === 'hidden', which compares the property of a record. */
+const STYLE_SHEET=/\.(?:css|scss|sass|less|styl)$/i,CSS_VISIBILITY=/\bstyle\s*(?:\?\.|\.|\[)|\bvisibility\s*:\s*['"]?(?:hidden|visible|collapse)\b/;
+export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code).includes('visibility')&&!CSS_VISIBILITY.test(code);});
 
 /** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
 export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
@@ -225,8 +237,10 @@ function saveCall(line){
  return null;
 }
 const STORAGE_API=/\b(?:localStorage|sessionStorage|indexedDB|AsyncStorage)\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i;
-const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes)\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
-const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
+// Second review M1: the file writes and serializations of .NET and Java too (File.WriteAllText, JsonSerializer.Serialize,
+// JsonConvert.SerializeObject, Files.write, objectMapper.writeValue).
+const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes|(?:Write|Append)All(?:Text|Bytes|Lines)(?:Async)?|Files\.(?:write|writeString|newBufferedWriter))\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
+const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\bJsonSerializer\.(?:Serialize|Deserialize)\w*|\bJsonConvert\.(?:SerializeObject|DeserializeObject)\b|\.(?:writeValue(?:AsString|AsBytes)?|readValue)\s*\(|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
 /** Whether a line of code writes data: a file write, a serialization, a storage call or SQL, or a call that saves. */
 function writesData(code){return FILE_WRITE.test(code)||SERIALIZATION.test(code)||STORAGE_API.test(code)||Boolean(saveCall(code));}
 /* Review recheck N2: a word of saving on an enclosing line is also a word of display and of the DOM (writeUsage(out)
