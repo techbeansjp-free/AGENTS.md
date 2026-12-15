@@ -1122,13 +1122,23 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   `find . -exec terraform apply \\;`,`find . -exec gh pr close {} \\;`,`find . -exec echo {} \\; -exec git -C ${O} reset --hard \\;`,
   // parallel runs its command (also joined as shell code) with its input, in a place not known
   `parallel git -C ${O} reset --hard ::: 1`,`parallel ${R} ::: 1`,`ls | parallel sh -c '{}; ${R}'`,`parallel -j2 terraform apply ::: a`,
-  `parallel --tag kubectl delete pod {} ::: a`,`parallel 'cd {}; ${R}' ::: a`,`parallel -q sh -c '{}; ${R}' ::: a`,`parallel gh pr close {} ::: 1 2`])
+  `parallel --tag kubectl delete pod {} ::: a`,`parallel 'cd {}; ${R}' ::: a`,`parallel -q sh -c '{}; ${R}' ::: a`,`parallel gh pr close {} ::: 1 2`,
+  // review M1: fd -x and -X (like find -exec), and sem and env_parallel (GNU parallel)
+  `fd . -x git -C ${O} reset --hard`,`fd -t d . d -x sh -c 'cd {} && ${R}'`,`fdfind . --exec git -C {//} reset --hard`,`fd . -X git -C {} reset --hard`,
+  `fd . --base-directory ${O} -x ${R}`,`fd -e tf . -x terraform apply \\;`,`sem 'cd ${O} && ${R}'`,`env_parallel git -C ${O} reset --hard ::: 1`,
+  // review M2: the input in the place that chooses the directory of git (its name, an option before the subcommand, the
+  // subcommand), also through find around it
+  `xargs -I % git % reset --hard < f`,`xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
+  `xargs -I % find . -exec sh -c '%; ${R}' \\; < f`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
  // #2186: the forms that do not put the input where it may move (or that run nothing listed) keep passing
  for(const c of [`xargs -I % sh -c 'echo ok; ${R}' < f`,`ls | xargs -I % sh -c 'git status %'`,`ls | xargs -I % echo %; ${R}`,`git branch | xargs -I % git branch -d %`,
   `xargs -I % git reset --hard < f`,`cat f | xargs -n1 echo; ${R}`,`xargs -0 rm < f; ${R}`,`find . -name '*.tmp' -exec rm {} \\;`,`find src -type f -exec grep -l x {} +`,
   `find . -exec ${R} \\;`,`parallel echo ::: a b; ${R}`,`parallel gzip ::: a b`,`cd ${sq(src)} && find . -exec git status \\;`,
-  `echo x | xargs -I % git -C ${sq(src)} log %`])
+  `echo x | xargs -I % git -C ${sq(src)} log %`,
+  // review M2: the input in an argument of git after the subcommand, or in the paths that find searches
+  `git rev-parse HEAD~1 | xargs -I{} git reset --hard {}`,`xargs -I % git reset --hard % < f`,`find . -exec git reset --hard {} \\;`,
+  `xargs -I % find % -exec git reset --hard \\; < f`,`xargs -I % find . -exec sh -c '%' \\; -exec ${R} \\; < f`,`fd -e tmp -x rm {}`,`fd . -x git status`])
   assert.equal(decide(c,wt),null,c);
 });
 
@@ -1139,6 +1149,7 @@ test('#2311: many replacement options, placeholders and runs of find and paralle
  for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,null],
   [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,'ask'],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
   [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
+  [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}reset --hard % < f`,null],
   [n=>`parallel ${'-j 2 '.repeat(n/3)}echo ::: 1; ${R}`,'ask'],[n=>`parallel echo ${'{} '.repeat(n)}::: 1; ${R}`,null]]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);

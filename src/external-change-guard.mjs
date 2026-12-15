@@ -5,7 +5,7 @@
  * does not run it and gets the reason. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
- * such as env, sudo, time, xargs, npx, npm exec -c are read too, and the commands of find -exec and parallel (#2311: a
+ * such as env, sudo, time, xargs, npx, npm exec -c are read too, and the commands of find -exec, fd -x and parallel (#2311: a
  * command or code that their input or xargs -I fills runs in a place not known); also the first word that npm exec runs as shell code, an
  * npm_config_call set in its own statement or by npm config set, and npm's abbreviated command names) and, for git reset --hard only, stats
  * `.git` upwards: no process, no network. A command without a listed word and without a quote or a backslash gives null
@@ -1019,18 +1019,38 @@ function npmCallDir(cw,n,runs,words,at,ws,npx){
  const exec=n==='npx'||npx||runs.some(s=>s[0]==='npm')||n==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length>0;
  return exec?execDir(cw,n,runs,words,at,ws):null;
 }
-// #2311: whether a command reads the input of an xargs before it: one of its words or directories (env -C %) holds a
-// replacement string (reps; past REPS_MAX strings, held: their test would take time in their number times the words).
-const REPS_MAX=8;
-const fedBy=(reps,cw,dirs)=>reps.length>0&&(reps.length>REPS_MAX||reps.some(x=>cw.some(w=>w.includes(x))||dirs.some(w=>w.includes(x))));
-// #2311: the commands that find and parallel run, as ranges [from, to) of their words: find -exec, -execdir, -ok and
+// #2311: whether the input that fills the replacement strings reps (of xargs, find, fd) may choose where a command runs:
+// a string in its name or in a directory of its wrappers (env -C %); in git, in an option before the subcommand or its
+// value (-C %, --git-dir=%) or in the subcommand; in find, fd and parallel, nowhere (the commands that they run are read
+// as items, with these strings); in any other command (a shell's code, eval, npm exec -c), in any word. An argument of
+// git after the subcommand (git reset --hard %) does not move it (review M2). Past REPS_MAX strings: held (their test
+// would take time in their number times the words).
+const REPS_MAX=16,ITEM_RUNNERS=new Set(['find','fd','fdfind','parallel','sem','env_parallel']);
+function fedBy(reps,cw,dirs){
+ if(!reps.length)return false;
+ if(reps.length>REPS_MAX)return true;
+ const has=w=>reps.some(x=>w.includes(x));
+ if(dirs.some(has)||cw.length&&has(cw[0]))return true;
+ const n=cw.length?base(cw[0]):'';
+ if(ITEM_RUNNERS.has(n))return false;
+ if(n!=='git')return cw.some(has);
+ let k=1;
+ for(;k<cw.length&&cw[k].startsWith('-');k++){
+  if(has(cw[k]))return true;
+  if(/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env))$/.test(cw[k])&&has(cw[++k]??''))return true;
+ }
+ return k<cw.length&&has(cw[k]);
+}
+// #2311: the commands that find, fd and parallel run, as ranges [from, to) of their words: find -exec, -execdir, -ok and
 // -okdir up to ; or {} + ({}: the path of each file; -execdir and -okdir run in the file's directory, not known: known
-// false); parallel, its command up to ::: or :::: (any of the words after its options may start it, as an option not
+// false); fd (fdfind) -x, -X, --exec and --exec-batch up to ; ({}, {/}, {//}, {.}, {/.}: read as any {; with
+// --base-directory it runs elsewhere: known false; review M1); parallel (sem and env_parallel are GNU parallel too),
+// its command up to ::: or :::: (any of the words after its options may start it, as an option not
 // known may take the next word: leadingPositionals). Its input reaches any of them (replacement strings, appended
 // arguments, and its words are joined as shell code: code), so where they run is not known. GNU parallel is not installed
 // here: how it quotes its input is not read, only that the input reaches the command. Past ITEM_STARTS starts of the
 // command of one parallel it is not read (cut: each start reads the words after it). The ranges of find do not overlap.
-const FIND_RUNS=new Set(['-exec','-execdir','-ok','-okdir']),PARALLEL_END=new Set([':::','::::',':::+','::::+']),ITEM_STARTS=16;
+const FIND_RUNS=new Set(['-exec','-execdir','-ok','-okdir']),FD_RUNS=new Set(['-x','-X','--exec','--exec-batch']),PARALLEL_END=new Set([':::','::::',':::+','::::+']),ITEM_STARTS=16;
 function itemRuns(cw){
  const n=cw.length?base(cw[0]):'',out=[];
  if(n==='find'){
@@ -1041,7 +1061,16 @@ function itemRuns(cw){
    out.push({from:i+1,to:j,known:cw[i]==='-exec'||cw[i]==='-ok',reps:['{}']});
    i=j;
   }
- }else if(n==='parallel'){
+ }else if(n==='fd'||n==='fdfind'){
+  const moved=cw.some(v=>/^--base-directory(?:=|$)/.test(v));
+  for(let i=1;i<cw.length;i++){
+   if(!FD_RUNS.has(cw[i]))continue;
+   let j=i+1;
+   while(j<cw.length&&cw[j]!==';')j++;
+   out.push({from:i+1,to:j,known:!moved,reps:['{']});
+   i=j;
+  }
+ }else if(n==='parallel'||n==='sem'||n==='env_parallel'){
   let end=cw.findIndex((v,i)=>i>0&&PARALLEL_END.has(v));
   if(end<0)end=cw.length;
   const starts=leadingPositionals(cw.slice(1,end));
@@ -1192,11 +1221,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(r.call)for(const v of configCalls(cw,r))(bound.env??=new Set()).add(v);
    // The token of cw[i] (for its expand flag).
    const pre=words.length-cw.length;
-   views.push({cw,n,at,npmRead,pre,tok:i=>cmd.words[pre+i],fed});
+   views.push({cw,n,at,npmRead,pre,tok:i=>cmd.words[pre+i],reps:rd.reps});
   }
-  // #2311: the commands that find and parallel run for each item (and those that these run in turn: items), read like the
+  // #2311: the commands that find, fd and parallel run for each item (and those that these run in turn: items), read like the
   // command's own (listed operations, git reset --hard, their shell code), not as moves of the shell. A command that its
-  // input fills ({} of find, any command of parallel) runs in a place not known; so does one of find -execdir or -okdir.
+  // input fills where it may choose the place (fedBy; any command of parallel) runs in a place not known; so does one of
+  // find -execdir or -okdir.
   const items=[];
   for(let q=0;q<views.length+items.length;q++){
    const v=q<views.length?views[q]:items[q-views.length];
@@ -1211,11 +1241,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     const rs=commandReadings(seg);
     if(rs.cut)return CUT;
     for(const rd of rs){
-     const cw=rd.cw,fed=v.fed||it.code||fedBy([...it.reps,...rd.reps],cw,rd.dirs),known=!fed&&it.known;
+     // the strings of an xargs around it reach it too (xargs -I % find . -exec sh -c '%' \;)
+     const cw=rd.cw,reps=[...v.reps,...it.reps,...rd.reps],fed=it.code||fedBy(reps,cw,rd.dirs),known=!fed&&it.known;
      const at=known?chdirTo(v.at,rd.dirs):null;
      for(const c of innerCode(cmd,cw,0).slice(subsCode.length))put(c,known&&!bound.startup&&shellOptsSafe(cw)?at:LOST);
      const pre=v.pre+it.from+seg.length-cw.length;
-     items.push({cw,n:cw.length?base(cw[0]):'',at,pre,tok:i=>cmd.words[pre+i],fed,item:true});
+     items.push({cw,n:cw.length?base(cw[0]):'',at,pre,tok:i=>cmd.words[pre+i],reps,item:true});
     }
    }
   }
@@ -1255,7 +1286,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    for(const s of runs)op||=externalOperation(s,r,true);
    return op||DEEP;
   }
-  for(const {cw,n,at,tok,item} of [...views,...items]){
+  for(const {cw,n,at,tok,item,reps} of [...views,...items]){
    let op=externalOperation(cw,r);
    // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
    for(const s of runs)op||=externalOperation(s,r,true);
@@ -1270,7 +1301,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){w.lose();if(!cw[k].includes('='))k++;}
     }
     const d=w.value(),sub=cw[k],args=cw.slice(k+1);
-    if(sub==='reset'&&args.includes('--hard')){const why=resetWhy(d,ctx.cwd);if(why)return why;}
+    // #2311 (review M2): input in an option or in the subcommand (git % reset --hard; % may be --git-dir=…) may put
+    // reset further on: read as a reset in a place not known
+    const shifted=sub!=='reset'&&fedBy(reps??[],cw,[])&&cw.includes('reset')&&cw.includes('--hard');
+    if(sub==='reset'&&args.includes('--hard')||shifted){const why=resetWhy(shifted?null:d,ctx.cwd);if(why)return why;}
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
   }
