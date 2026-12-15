@@ -2292,7 +2292,9 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  conflictMerge(l);
  const low=await l.review('L1 wording\nASC-REVIEW high=0 medium=0 low=1\n',{previousReviews:[lFirst.outputDir]});
  const lowNote=noteOfResult(low.outputDir);
- assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('--previous-review'),lowNote);
+ assert(lowNote.startsWith('ASCの是正')&&lowNote.includes('直さずPRへ記録する')&&lowNote.includes('commitを足すと')&&!lowNote.includes('node '),lowNote);
+ // #2310: no command to run (a re-check after it is refused), but the way a hand-resolved base merge is still checked.
+ assert(lowNote.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる'),lowNote);
 });
 // #2306 (astra M1): both sides made the same change to a path. The launch and merge-check share one judgement
 // (base-merge.mjs): such a merge is clean on both sides, so the launch has nothing to check and merge-check accepts it
