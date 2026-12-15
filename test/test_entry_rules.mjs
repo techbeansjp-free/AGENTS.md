@@ -163,7 +163,7 @@ test('the hooks registered by hand or in settings.local.json count',t=>{
   assert.equal(entryOutput([g.dir],g.options),entrySkillNote(root),missing);
  }
  // A launcher under $CLAUDE_PROJECT_DIR, or absolute, is resolved too; one under another variable or ~ cannot be.
- const at=(edit,prompt,files)=>{const h=project(t,{settings:{hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}},launcher:false});handLaunchers(h.dir,files);return hooksRegistered([h.dir],h.options);};
+ const at=(edit,prompt,files)=>{const h=project(t,{settings:{hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash|Agent|Task',hooks:[{type:'command',command:edit}]}],UserPromptSubmit:[{hooks:[{type:'command',command:prompt}]}]}},launcher:false});handLaunchers(h.dir,files);return hooksRegistered([h.dir],h.options);};
  assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "${CLAUDE_PROJECT_DIR}/bin/asc-v05.mjs" prompt-context --hook',['bin/asc-v05.mjs']),true);
  assert.equal(at('node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" edit-context --hook','node "$CLAUDE_PROJECT_DIR/bin/asc-v05.mjs" prompt-context --hook',[]),false,'missing under $CLAUDE_PROJECT_DIR');
  assert.equal(at('node "$HOME/bin/asc-v05.mjs" edit-context --hook','node bin/asc-v05.mjs prompt-context --hook',['bin/asc-v05.mjs']),false,'another variable');

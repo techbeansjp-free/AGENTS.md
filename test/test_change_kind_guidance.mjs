@@ -54,9 +54,9 @@ test('money: words of a calculation hit alone; words of money only next to arith
  assert.equal(moneyWord('x'.repeat(KIND_LINE_MAX)+' tax()'),null,'a line over the cap is not read');
  // The word and the arithmetic may be on different lines of one edit.
  assert.equal(moneyWord('const fee = base;\nreturn Math.round(x);'),'fee');
- const t0=Date.now();
+ const c0=process.cpuUsage();
  for(const text of ['a*'.repeat(32768),('a /'.repeat(1300)+'\n').repeat(16),('/*'.repeat(1999)+'\n').repeat(16)]){moneyWord(text);storedDataWord(text);}
- assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+ const used=process.cpuUsage(c0),ms=(used.user+used.system)/1000;assert(ms<2000,`${ms} ms of CPU (wall time is stretched by other processes)`);
 });
 
 test('paths: a migration or money name in a code path (tests too) gives its own section and not the boundary section; other names and documents give nothing more',()=>{
@@ -225,9 +225,9 @@ test('a Bash command: a path is told by its position, in any spelling, and is no
  assert.equal(commandBody(`python3 -c "open('tax','w').write(tax_table)"`),"python3 open('','w').write(tax_table)");
  assert.equal(commandBody("ls | xargs -n 1 sed -i.bak 's/tax/levy/'"),"ls\nxargs sed -i.bak s/tax/levy/");
  // A long word of slashes does not slow the reading down (the cap of the text is 65,536 characters).
- const t0=Date.now();
+ const c0=process.cpuUsage();
  for(const word of ['/'.repeat(60000)+' x','a/'.repeat(30000)+'"','/a'.repeat(30000)+'!'])commandBody(`run '${word}' && git add '${word}'`);
- assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+ const used=process.cpuUsage(c0),ms=(used.user+used.system)/1000;assert(ms<2000,`${ms} ms of CPU (wall time is stretched by other processes)`);
  // A directory that is not known statically gives the general sections only, also when its name holds the words.
  assert.deepEqual(ids(at(`cd "$WT/tax-migrate-service" && ${here('src/a.mjs','const a = 1;')}`),opts),BASE);
 });
@@ -427,7 +427,9 @@ test('a decision: a declared function named for it, two or more pattern uses, or
  assert.equal(decisionWord('re.match(P, a)\nre.match( P, a )'),null);
  // The same name called, read or in a string is not a declaration.
  for(const use of ['parseX(s)','return parseX(s);','const v = parseX(s);','items.map(parseX)','const name = "parseX";','export {parseX};'])assert.equal(decisionWord(use),null,use);
- const t0=Date.now();
+ // The bound is on this process's CPU time (a backtracking pattern spends CPU), not on the wall clock, which other
+ // processes on a loaded machine stretch (2026-12-15: 4.9 s of wall time at a load average over 600).
+ const c0=process.cpuUsage();
  const lines=unit=>(unit.repeat(Math.floor((KIND_LINE_MAX-1)/unit.length))+'\n').repeat(16);
  for(const text of ['function ('.repeat(6000),('const a = ('.repeat(360)+'\n').repeat(16),('A'.repeat(3999)+'\n').repeat(16),'/a.test('.repeat(8000),('new Set(['.repeat(440)+'\n').repeat(16),'a.match( '.repeat(7000),
   // Lines under the cap that open what they do not close (a pattern, a string, an argument).
@@ -435,7 +437,8 @@ test('a decision: a declared function named for it, two or more pattern uses, or
    '/[[[[[[[[','/[\\]','a.match(/[','new RegExp("a" + \'','new RegExp(a + ','re.compile(r"a" + `','/a[^/]+',
    // Classes that close, in a literal that does not: each must be read one way only.
    '[a]','/[a]','[a][','a.match(/[a]','/[\\]]','/[[','/a\\','x.match(/a['].map(lines),`/${'[a]'.repeat(1300)}`,`x.match(/${'[a]'.repeat(1300)}`,`/${'[a]'.repeat(40)}\n`.repeat(400)])decisionWord(text);
- assert(Date.now()-t0<2000,`${Date.now()-t0} ms`);
+ const used=process.cpuUsage(c0),ms=(used.user+used.system)/1000;
+ assert(ms<2000,`${ms} ms of CPU`);
 });
 
 test('a decision by the path: code named parser, lexer, tokenizer, matcher, validator or classifier; not guard, tests, documents, other names or the worktree name',()=>{

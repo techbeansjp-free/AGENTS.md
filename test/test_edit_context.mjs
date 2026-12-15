@@ -1055,7 +1055,7 @@ test('the first read or write in a worktree this session made gets the one next 
  const seen=[];const gitAt=cwd=>{seen.push(cwd);return git();};
  const fromMain={session_id:'sess-0001',cwd:root,tool_name:'Bash',tool_input:{command:`cd ${top} && cat > src/c.mjs <<'E'\nx\nE`}};
  const other2=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other2,{recursive:true,force:true}));
- assert.match(reviewNextGuidance(fromMain,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(fromMain,other2)}),/^ASCの案内：編集が済んだら/);
+ assert.match(reviewNextGuidance(fromMain,{git:gitAt,packageRoot:'/pkg',platform:'linux',once:onceGiven(fromMain,other2)}),/^ASCの案内：このworktreeの編集は/);
  assert.deepEqual(seen,[top],'src/ is not there yet: Git is asked from the worktree');
  // The Edit tool's first write gets it too; a directory that is not a repository gets nothing.
  const other=tempDir('asc-review-next-state-');t.after(()=>fs.rmSync(other,{recursive:true,force:true}));
