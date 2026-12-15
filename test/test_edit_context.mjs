@@ -17,7 +17,7 @@ import {GUIDANCE_MAX_BYTES,IMPLEMENTATION,SECTIONS,guidanceOf,sectionFor,section
 import {HOOK_DELIVERY,nextCommand,startGuidance} from '../src/worktree-execution.mjs';
 import {editHookEntry} from '../src/project-assets.mjs';
 import {readCommand} from '../src/bash-writes.mjs';
-import {shellArg} from '../src/guidance-section.mjs';
+import {shellArg,ascCli} from '../src/guidance-section.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -1172,7 +1172,7 @@ test('#2313: the next-command note gives the --test-command placeholder only whe
  fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'s1',createdAt:1,base:'main'}));
  const note=()=>{const full={session_id:'s1',cwd:top,tool_name:'Edit',tool_input:{file_path:path.join(top,'README.md')}},st=tempDir('asc-note-test-state-');t.after(()=>fs.rmSync(st,{recursive:true,force:true}));return reviewNextGuidance(full,{packageRoot:'/pkg',platform:'linux',captured:true,once:onceGiven(full,st)});};
  const without=note();
- assert(without.includes(`review-run ${shellArg(top)} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(top)} --test-command '<testの命令>'（`),without);
+ assert(without.includes(`review-run ${shellArg(top,'linux')} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node ${shellArg(ascCli('/pkg'),'linux')} review-run ${shellArg(top,'linux')} --test-command '<testの命令>'（`),without);
  assert.match(without,/testCommandが無いので、<testの命令>はこのprojectのtestの命令/);
  fs.mkdirSync(path.join(root,'.agent-skill-chain'));fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:['npm','test']}));
  run('add','.');run('commit','-qm','declare');
@@ -1190,7 +1190,7 @@ test('#2313: nextCommand gives the --test-command placeholder only where the bas
  run('init','-q','-b','main');run('config','user.email','t@example.com');run('config','user.name','t');
  fs.writeFileSync(path.join(root,'README.md'),'# r\n');run('add','.');run('commit','-qm','base');
  const without=nextCommand(root,'main',{packageRoot:'/pkg',platform:'linux',captured:true});
- assert(without.includes(`review-run ${shellArg(root)} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(root)} --test-command '<testの命令>'（`),without);
+ assert(without.includes(`review-run ${shellArg(root,'linux')} --test-command '<testの命令>' --pre-commit && git add -A && git commit -m '<msg>' && node ${shellArg(ascCli('/pkg'),'linux')} review-run ${shellArg(root,'linux')} --test-command '<testの命令>'（`),without);
  assert.match(without,/testCommandが無いので、<testの命令>はこのprojectのtestの命令/);
  fs.mkdirSync(path.join(root,'.agent-skill-chain'));fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({testCommand:['npm','test']}));
  run('add','.');run('commit','-qm','declare');
