@@ -21,15 +21,18 @@ import {guidanceOf} from '../src/guidance-section.mjs';
 import {entryRules,hooksRegistered} from '../src/action-rules.mjs';
 import {editHookEntry,legacyEditHookEntry,promptHookEntry,readTriggerText} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const H='0123456789abcdef0123456789abcdef01234567';
+// The passed merge-check evidence the merge hook compares (src/merge-evidence.mjs), so a bound merge reaches the gate.
+const EVIDENCE=passedEvidence([[12,H]]);
 const CLI=JSON.stringify(path.resolve(root,'bin/asc-v05.mjs'));
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const out=(input,o)=>{const s=preToolUse(input,o);return s?JSON.parse(s).hookSpecificOutput:{};};
 const bash=(command,sid)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
 const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
-const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{}}};};
+const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
 
 test('the first bound gh pr merge of a session is refused once with the whole merge rule; the same call then runs',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
@@ -90,7 +93,7 @@ test('the gate never refuses for ever: without a session id or a marker it falls
  const lost={...o,stateDir:path.join(file,'state')};
  for(let i=0;i<2;i++)assert.equal(out(agent('m9'),lost).permissionDecision,undefined);
  // ASC_MERGE_GUARD=0 turns the merge gate off with the guard.
- assert.equal(out(bash(merge,'g9'),{...o,decision:{env:{ASC_MERGE_GUARD:'0'}}}).permissionDecision,undefined);
+ assert.equal(out(bash(merge,'g9'),{...o,decision:{env:{ASC_MERGE_GUARD:'0'},evidenceDir:EVIDENCE}}).permissionDecision,undefined);
 });
 
 // astra M1 (gate review): the snapshot and the Controller routes are chosen without any launch the gate sees, so the

@@ -42,6 +42,7 @@
   "src/risk-check.mjs",
   "src/method-check.mjs",
   "src/merge-guard.mjs",
+  "src/merge-evidence.mjs",
   "src/action-rules.mjs",
   "src/rule-delivery.mjs",
   "src/prompt-context.mjs",

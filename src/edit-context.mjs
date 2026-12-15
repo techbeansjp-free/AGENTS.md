@@ -29,6 +29,7 @@ import {readCommand,bareSedInPlaceScript,commandBody} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
+import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -588,7 +589,9 @@ export function reviewWaitDecision(input,options={}){
 // if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
 // --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process. A failure asks once, without hiding another deny.
-export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,reviewWaitDecision,externalChangeDecision];
+// #2314: after the merge guard, a `gh pr merge` bound to a HEAD without passed merge-check evidence is refused
+// (src/merge-evidence.mjs).
+export const DECISIONS=[deleteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,reviewWaitDecision,externalChangeDecision];
 const FAILED_CHECK={decision:'ask',reason:'ASCの安全判定ができなかった。操作を確かめてから許可する'};
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).

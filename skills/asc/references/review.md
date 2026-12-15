@@ -28,7 +28,7 @@ ASCでは次の契約を維持する。
 5. **最後の再確認のLow**：同じPRで直さず、PRへ記録する。直すと、独立レビューを受けていないcommitが最後の再確認の後に残り、`merge-check`が失敗する。`host-session`は、High・Mediumの無い再確認に続く再確認を起動しない。最後の再確認の後にcommitを足してしまった場合は、そのcommitを取り除くか、判断者へ報告し、認められれば新しい初回のレビューから鎖をやり直す（`merge-check`もこの手順を案内する）。
 
 - 認可の過剰な許可の指摘は、重要度の表記（Low、「型の契約」「記録のみ」を含む）によらずMedium以上として扱い、[認可を変える差分](#認可を変える差分)のとおり是正する。5の記録で残さない。
-- 最後の再確認より後のcommitは、baseのclean mergeだけにする。検証の失敗を後から直すcommitも対象になるため、1と3の前に通す。CI・外部の自動レビュー・threadの指摘は再確認の前に集め、同じ是正にまとめる。`merge-check --review-status`に初回から最後の再確認までの`status.json`を順に渡すと、各レビューの完了、判定行、前回への連結、PRのHEADを照合する（[直前確認](merge-grant.md#許可されたmergeの直前)）。
+- 最後の再確認より後のcommitは、baseのclean mergeだけにする。検証の失敗を後から直すcommitも対象になるため、1と3の前に通す。CI・外部の自動レビュー・threadの指摘は再確認の前に集め、同じ是正にまとめる。`merge-check --review-status`に初回から最後の再確認までの`status.json`（自動で組に分けたレビューは出力先か`split.json`）を順に渡すと、各レビューの完了、判定行、前回への連結、PRのHEADを照合する（[直前確認](merge-grant.md#許可されたmergeの直前)）。
 - **baseの取込みの解消の確認**：High・Mediumの無いレビュー（初回、最後の再確認、2回目の再確認、この確認）の後に、baseの取込みで衝突を手で解消した場合は、同じ`host-session … --previous-review <最後のレビューの出力先>`で解消だけを確認する（[手順](host-session.md#baseの取込みの解消の確認)）。取込みは是正ではないので、再確認の回数に数えず、5の後にも起動できる。条件は、最後のレビューのHEADの後のcommitがbaseのmergeだけであることで、ASCが機械で判定する。ほかのcommitが混じる場合は、これまでどおり起動しない。この確認でHigh・Mediumが出たら、2〜5と同じ順で是正し、再確認する（再確認は2回まで）。High・Mediumが無ければ、その後に続けられるのは、次のbaseの取込みの確認だけである。
 - Lowやblockingでない指摘の記録先は、同手順の記録先（既存のレビュー結果やPR）か、そのPRが閉じるIssueとする。新しいIssueは、そのPRで直せない実在の欠陥に限り、起票が許可されている場合に起票する。許可がなければ欠陥と根拠を報告に添える。残りの記録や後続作業の置き場のためだけに起票しない。
 - commitが許可されたGit作業では、1回の是正を1 commitにまとめる。Git未管理なら1変更単位にまとめ、Git導入を強制しない。
@@ -52,7 +52,7 @@ ASCでは次の契約を維持する。
 2. Claude Codeで1の`host-session claude`を実行し、`status.json`の`failure.cause`が`unsupported-version`か`authentication`だった場合（Hostの版や認証が起動の条件を満たさず、その場で直せないもの）に限り、配布したサブエージェント`asc-independent-reviewer`（[サブエージェントで行う](host-session-details.md#claude-codeのサブエージェントで行う)。用意→起動→`--complete`の順）。定義の`tools: Read, Glob, Grep`により、Hostが書込み・Bash等を拒否する。読取り範囲は対象worktreeに限られず、親の許可に従う。それ以外の原因（`unknown`・`timeout`・`target-changed`・`host-not-found`等）では、2を使わずに3にする。Codexのサブエージェントは読取り専用のsandboxを作れないため使わない。`host-session`は、2へ進める失敗の出力と用意の出力に次の「使わない場合」を、`--complete`の出力に「PRの記録」を出す。
    - **経路2を使わない場合**：プロジェクト契約が読取り範囲の限定を必須とする（経路2の読取り範囲は対象worktreeに限られず、親の許可に従う）、記録を保存しない親（`--no-session-persistence`）、managed設定・managed hook・`--agents`が読取り専用を崩す疑いがある（経路2にも同じ影響がある）場合は、経路2を使わず、未完了のまま止めて原因を利用者へ示す。fork・general-purpose・Explore等、配布した`asc-independent-reviewer`以外のサブエージェントで代えない。
    - **経路2のPRの記録**：PRには、経路1の`status.json`の`failure.cause`、経路2（`asc-independent-reviewer`）を使ったこと、読取り範囲が対象worktreeに限られないこと、`--complete`の`agentId`と`status`を記録する。
-3. どちらも使えなければ、独立レビューは未完了のまま止め、mergeしない。`status.json`の`failure`（原因と対処）と、[経路が使えないときに利用者がすること](host-session-details.md#経路が使えないときに利用者がすること)の表の「利用者がすること」をまとめて利用者へ示す。`status.json`より前に止まる失敗（`--diff-base`が不正、差分の上限超え等）では`failure`が無いので、コマンドの診断をそのまま利用者へ伝える。差分の上限超えは表の該当の行に従う（`failure.cause`では引けない）。初回は`--diff-path`で範囲を分け、再確認は分けずに`--previous-review`なしで全体を初回からやり直す。環境を直して再実行するか、未完了のまま扱うかは利用者が決める。進行役の自己確認で代えず、別Hostへの切替えや権限の拡大（1の承認を除く）で埋め合わせない。
+3. どちらも使えなければ、独立レビューは未完了のまま止め、mergeしない。`status.json`の`failure`（原因と対処）と、[経路が使えないときに利用者がすること](host-session-details.md#経路が使えないときに利用者がすること)の表の「利用者がすること」をまとめて利用者へ示す。`status.json`より前に止まる失敗（`--diff-base`が不正、差分の上限超え等）では`failure`が無いので、コマンドの診断をそのまま利用者へ伝える。差分の上限超えは表の該当の行に従う（`failure.cause`では引けない。`claude`・`codex`は自動で分けるので、止まるのは`claude-subagent`と16組を超える変更だけ）。環境を直して再実行するか、未完了のまま扱うかは利用者が決める。進行役の自己確認で代えず、別Hostへの切替えや権限の拡大（1の承認を除く）で埋め合わせない。
 
 ## 現在のHostで起動し、結果を回収する
 

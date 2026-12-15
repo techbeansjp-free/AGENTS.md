@@ -252,7 +252,10 @@
             {"file": "src/merge-check.mjs", "export": "mergeCheck", "does": "必須CI・レビューの対象HEAD・未解決thread・baseを照合する"},
             {"file": "src/local-check.mjs", "export": "localCheck", "does": "baseのtestCommandをPRのHEADのclean checkoutで実行し証拠を記録する"},
             {"file": "src/local-check.mjs", "export": "verifyLocalCheck", "does": "必須checkが無い場合の証拠とlogを照合する"},
-            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・git fetch・git pull・git remote update・git remote show <remote>（-nを除く）・git submodule update --remote・curl・wget）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は完全なSHAの直書きだけを許す。--adminは確認にする"}
+            {"file": "src/merge-guard.mjs", "export": "mergeDecision", "does": "gh pr mergeの--match-head-commitは完全なSHA（40桁または64桁）か${HEAD:?}の形（後段のmergeEvidenceDecisionが拒否する）だけを許し、command置換を拒否する。同じ命令にremoteを読む呼出し（gh pr merge以外のgh・git ls-remote・git fetch・git pull・git remote update・git remote show <remote>（-nを除く）・git submodule update --remote・curl・wget）がある場合や、入れ子の解析上限（3段）で未解析のコードが残る場合は完全なSHAの直書きだけを許す。--adminは確認にする"},
+            {"file": "src/merge-evidence.mjs", "export": "mergeEvidenceDecision", "does": "期待HEAD拘束を満たしたgh pr merge（--autoを含む）を、合格したmerge-checkの記録（同じHEAD、命令にあればrepository・PR、15分以内）と照合し、無ければ拒否する。変数のHEADと、作業directoryがGitのcheckoutの外の場合も拒否する"},
+            {"file": "src/merge-evidence.mjs", "export": "revokeEvidence", "does": "merge-checkの実行の前と、不合格・例外の後に、引数のPR番号・完全なSHAに一致する記録を消す"},
+            {"file": "src/merge-evidence.mjs", "export": "writeEvidence", "does": "mergeの前のmerge-checkが合格し、baseのSHAが読めたときだけ、git-common-dirにrepository・PR・HEAD・baseの名前とSHA・期限を書く"}
           ],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["merge-check <owner/repo> <PR> --head"]},

@@ -22,11 +22,13 @@ import {detectSecrets} from '../src/secret-guard.mjs';
 import {stopDecision} from '../src/delegation-stop.mjs';
 import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/h/u',TEMP='/tmp/user-temp';
-const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME}};
+// #2314: a passed merge-check of PR 12, so the --admin merge below is asked (not refused for want of evidence).
+const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME},evidenceDir:passedEvidence([[12,'a'.repeat(40)]])};
 function hookOptions(t){const dir=tempDir('asc-hook-sets-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {dir,stateDir:path.join(dir,'state'),decision};}
 const bash=command=>({session_id:'s',cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const permission=out=>out?JSON.parse(out).hookSpecificOutput?.permissionDecision??null:null;

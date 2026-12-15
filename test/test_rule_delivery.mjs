@@ -12,6 +12,10 @@ import {promptContext} from '../src/prompt-context.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import os from 'node:os';
+import {fileURLToPath} from 'node:url';
+// #2314: merge-check runs outside this repository, so it neither removes nor writes evidence in its shared Git directory.
+const MC_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 import {actionRules} from '../src/action-rules.mjs';
 import {SETTINGS_HOOKS,PROMPT_HOOK_COMMAND,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 
@@ -153,10 +157,10 @@ test('the first gh pr command gives the merge rule once, shared with the prompt 
 test('merge-check prints the merge rules also when its arguments are wrong',()=>{
  const first=blocks('merge-grant')[0];
  for(const args of [['o/r','1','--reveiw-status','s.json','--head','x','--base','main'],['o/r','x','--head','x','--base','main','--light'],['o/r','1','--head']]){
-  const r=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check',...args],{encoding:'utf8'});
+  const r=spawnSync(process.execPath,[MC_CLI,'merge-check',...args],{encoding:'utf8',cwd:os.tmpdir()});
   assert.notEqual(r.status,0,args.join(' '));assert(r.stderr.includes(first),args.join(' '));assert.match(r.stderr,/Usage:/);
  }
- const after=spawnSync(process.execPath,['bin/asc-v05.mjs','merge-check','o/r','1','--head','--after-merge'],{encoding:'utf8'});
+ const after=spawnSync(process.execPath,[MC_CLI,'merge-check','o/r','1','--head','--after-merge'],{encoding:'utf8',cwd:os.tmpdir()});
  assert(!after.stderr.includes(first));
 });
 
