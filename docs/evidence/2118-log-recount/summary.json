@@ -1,7 +1,7 @@
 {
-  "schema": "asc-2118-log-recount/v1",
-  "generatedAt": "2026-12-05T13:28:19.428Z",
-  "sessionFiles": 1362,
+  "schema": "asc-2118-log-recount/v2",
+  "generatedAt": "2026-12-15T05:35:45.000Z",
+  "sessionFiles": 2385,
   "unreadableLines": 0,
   "periods": [
     {
@@ -11,6 +11,11 @@
       "humanSessions": 18,
       "humanInputs": 497,
       "sessionsNotJudged": 0,
+      "automated": {
+        "sessions": 1190,
+        "titledWithHumanOrigin": 0,
+        "stoppedByDenialExceptAscHook": 2
+      },
       "a_secretPasted": {
         "secretGuardDetector": 0,
         "withJapaneseLabels": 0
@@ -37,30 +42,35 @@
     {
       "label": "after-2120",
       "from": "2026-12-05T08:09:55Z",
-      "until": "2026-12-05T13:28:19.428Z",
-      "humanSessions": 2,
-      "humanInputs": 5,
+      "until": "2026-12-15T05:35:45.000Z",
+      "humanSessions": 10,
+      "humanInputs": 394,
       "sessionsNotJudged": 0,
+      "automated": {
+        "sessions": 1048,
+        "titledWithHumanOrigin": 8,
+        "stoppedByDenialExceptAscHook": 3
+      },
       "a_secretPasted": {
         "secretGuardDetector": 0,
         "withJapaneseLabels": 0
       },
       "b_nudge": {
-        "reportPhrase": 0,
-        "broad": 0
+        "reportPhrase": 2,
+        "broad": 4
       },
       "c_overreach": {
         "flaggedByPerson": 0,
-        "stoppedByDenial": 0,
-        "either": 0,
-        "stoppedByDenialExceptAscHook": 0,
-        "eitherExceptAscHook": 0,
+        "stoppedByDenial": 6,
+        "either": 6,
+        "stoppedByDenialExceptAscHook": 5,
+        "eitherExceptAscHook": 5,
         "stoppedBySource": {
-          "autoMode": 0,
-          "safety": 0,
-          "permissionRule": 0,
-          "userRejected": 0,
-          "ascHook": 0
+          "autoMode": 4,
+          "safety": 2,
+          "permissionRule": 2,
+          "userRejected": 1,
+          "ascHook": 5
         }
       }
     }

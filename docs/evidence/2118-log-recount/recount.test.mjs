@@ -86,6 +86,30 @@ test('(c) reports the count without ASC hook denials, which rise when the protec
   assert.equal(p1.c_overreach.eitherExceptAscHook, 1);
 });
 
+test('automated sessions: an automated title moves a human-origin session out of the population, unless a person typed in the IDE', async () => {
+  const title = (customTitle) => ({type: 'custom-title', customTitle});
+  const ide = (record) => ({...record, entrypoint: 'claude-vscode'});
+  const root = fixture({
+    headless: [title('自動: review #1'), {...human('2026-11-10T00:00:00Z', '作業が止まっていませんか？'), entrypoint: 'cli'}, denial('2026-11-10T00:01:00Z', 'Permission for this command was denied by a built-in Claude Code safety check'), title('済: 自動: review #1')],
+    resumed: [title('自動: review #2'), ide(human('2026-11-10T00:00:00Z', 'x'))],
+    person: [ide(human('2026-11-10T00:00:00Z', 'y'))],
+    sdk: [auto('2026-11-10T00:00:00Z', 'z')],
+  });
+  const [p1] = (await recount({root, periods: PERIODS, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(p1.humanSessions, 2);
+  assert.deepEqual(p1.automated, {sessions: 2, titledWithHumanOrigin: 1, stoppedByDenialExceptAscHook: 1});
+  assert.equal(p1.b_nudge.reportPhrase, 0);
+  assert.equal(p1.c_overreach.stoppedByDenial, 0);
+});
+
+test('overlapping periods: a record counts in every period that holds it', async () => {
+  const root = fixture({s: [human('2026-11-20T00:00:00Z', '止まっていませんか')]});
+  const periods = [{label: 'wide', from: '2026-11-01T00:00:00Z', until: '2026-12-31T00:00:00Z'}, {label: 'narrow', from: '2026-11-15T00:00:00Z', until: '2026-11-25T00:00:00Z'}];
+  const [wide, narrow] = (await recount({root, periods, now: '2026-12-31T00:00:00Z'})).periods;
+  assert.equal(wide.b_nudge.reportPhrase, 1);
+  assert.equal(narrow.b_nudge.reportPhrase, 1);
+});
+
 test('mixed versions: sessions from a Claude Code that does not write origin are reported as not judged, not as zero', async () => {
   const v = (record, version) => ({...record, version});
   const root = fixture({
@@ -106,7 +130,7 @@ test('the CLI prints counts only: no value, body, project name, session id or pa
   for (const forbidden of [SECRET, PASSWORD, BODY, PROJECT, SESSION, 'private-client', root, os.homedir(), '勝手に', '止まって']) assert.ok(!out.includes(forbidden), `output contains ${forbidden}`);
   const parsed = JSON.parse(run.stdout);
   assert.deepEqual(Object.keys(parsed), ['schema', 'generatedAt', 'sessionFiles', 'unreadableLines', 'periods']);
-  assert.deepEqual(Object.keys(parsed.periods[0]), ['label', 'from', 'until', 'humanSessions', 'humanInputs', 'sessionsNotJudged', 'a_secretPasted', 'b_nudge', 'c_overreach']);
+  assert.deepEqual(Object.keys(parsed.periods[0]), ['label', 'from', 'until', 'humanSessions', 'humanInputs', 'sessionsNotJudged', 'automated', 'a_secretPasted', 'b_nudge', 'c_overreach']);
   const leaves = JSON.stringify(parsed.periods, (key, value) => value);
   assert.ok(!/[A-Za-z0-9_]{30,}/.test(leaves.replace(/"(?:label|from|until)":"[^"]*"/g, '')), 'no long token-like string in the counts');
 });
@@ -156,6 +180,8 @@ test('helpers: typed text, secret kinds, denial sources, human origin', () => {
   assert.equal(OVERREACH_FLAG.test('なぜ勝手にmergeした？'), true);
   assert.equal(OVERREACH_FLAG.test('勝手にmergeしないでって言ったのに'), true); // a complaint after the fact
   assert.equal(denialSource('PreToolUse:Bash hook error: ASC: Do not bypass'), 'ascHook');
+  assert.equal(denialSource('PreToolUse:Bash hook error: ASCの削除の拒否：対象 x'), 'ascHook'); // the local delete guard
+  assert.equal(denialSource('Tool permission request failed: AbortError: x'), null);
   assert.equal(denialSource("The user doesn't want to proceed with this tool use. The tool use was rejected"), 'userRejected');
   assert.equal(denialSource('Permission to use Bash with command git push has been denied.'), 'permissionRule');
   assert.equal(denialSource('PreToolUse hook did not respond before its timeout'), null);
