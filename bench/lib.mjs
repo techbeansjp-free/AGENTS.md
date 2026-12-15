@@ -111,7 +111,9 @@ export function permissionDenialsOf(events, result) {
   const denied = new Set(list.map(d => d.tool_use_id).filter(id => typeof id === 'string'));
   const toolResults = e => (e?.type === 'user' && Array.isArray(e.message?.content) ? e.message.content.filter(c => c?.type === 'tool_result') : []);
   const deniedAt = events.map((e, i) => (toolResults(e).some(c => denied.has(c.tool_use_id)) ? i : -1)).filter(i => i >= 0);
-  if (!deniedAt.length) return {count: list.length, byTool, turnsAfterFirst: null, recovered: null};
+  // 拒否を1件でも道具の結果と対応付けられなければ（idが無い・結果の行が無い・読めない）、最初と最後の拒否の位置が分からないので、往復と回復を欠測にする。
+  const matched = new Set(events.flatMap(e => toolResults(e).map(c => c.tool_use_id)).filter(id => denied.has(id)));
+  if (!deniedAt.length || list.some(d => typeof d.tool_use_id !== 'string' || !matched.has(d.tool_use_id))) return {count: list.length, byTool, turnsAfterFirst: null, recovered: null};
   const ids = new Set();
   let anonymous = 0;
   for (const e of events.slice(deniedAt[0] + 1)) {

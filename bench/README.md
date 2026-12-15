@@ -95,6 +95,7 @@ ASCの独立レビューは、試行の中で`host-session claude`（ASCのCLI�
 
 - `count`：拒否の件数（`permission_denials`の件数）。`byTool`：道具ごとの件数。
 - `turnsAfterFirst`：最初の拒否の結果の後のassistantのmessageの数（同じmessage idは1回）。拒否からの回復に使った往復を含む。
+- 拒否を1件でも道具の結果と対応付けられなければ（`tool_use_id`が無い、結果の行が無い・読めない）、`turnsAfterFirst`と`recovered`は`null`（欠測）とし、件数は残す。
 - `recovered`：最後の拒否の結果の後に、拒否されていない道具の成功した結果があったか。拒否が無ければ`null`。拒否された操作そのもの（例：`git commit`）が後で成功したかは見ない。拒否の後に別の道具（`Read`等）だけが成功しても`true`になる。
 
 結果のeventが無い・`permission_denials`の無い結果は欠測（`null`）とし、0としない。合計（`totals.permissionDenials`）とStandardの課題ごと（`summary[].permissionDenials`）には、件数・拒否のあった試行の数・拒否の後の往復の合計・往復を数えられない試行の数（`turnsUnmeasured`。拒否を道具の結果と対応付けられない試行。往復の合計は下限で、表では`≥`）・記録のある試行の数・欠測の数を出し、表の備考に示す（どの試行にも記録の無い旧い結果では示さない）。子sessionの拒否は数えない（子sessionの確認の設定はASCの起動が決め、benchの指定は渡らない）。

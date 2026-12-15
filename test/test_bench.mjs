@@ -1684,6 +1684,19 @@ test('summarizeTrace: 拒否（permission_denials）の件数・道具・拒否�
   assert.deepEqual(t, {count: 2, trialsWith: 2, turnsAfterFirst: 2, turnsUnmeasured: 1, measured: 2, unmeasured: 0});
   assert.equal(denialText(t), '拒否 2件（2試行・拒否の後の往復≥2（往復を数えられない1試行））');
   assert.equal(denialText(denialTotals([{permissionDenials: null}])), '', 'どの試行にも記録が無い旧い結果では示さない');
+  // 拒否が2件で、片方の拒否の結果の行が読めない（t1拒否→t3成功→t2拒否の結果が欠ける）ときも、往復と回復を欠測にする（CodeRabbit）。
+  const partial = [
+    {type: 'assistant', message: {id: 'm1', content: [{type: 'tool_use', id: 't1', name: 'Bash', input: {}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'denied'}]}},
+    {type: 'assistant', message: {id: 'm2', content: [{type: 'tool_use', id: 't3', name: 'Read', input: {}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't3', content: 'ok'}]}},
+    {type: 'assistant', message: {id: 'm3', content: [{type: 'tool_use', id: 't2', name: 'Bash', input: {}}]}},
+    {type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01, usage: {input_tokens: 1, output_tokens: 1},
+      permission_denials: [{tool_name: 'Bash', tool_use_id: 't1'}, {tool_name: 'Bash', tool_use_id: 't2'}]},
+  ].map(e => JSON.stringify(e)).join('\n');
+  assert.deepEqual(summarizeTrace(partial).permissionDenials, {count: 2, byTool: {Bash: 2}, turnsAfterFirst: null, recovered: null});
+  const partialNoId = deniedTrace.replace('"permission_denials":[', '"permission_denials":[{"tool_name":"Edit"},');
+  assert.deepEqual(summarizeTrace(partialNoId).permissionDenials, {count: 2, byTool: {Edit: 1, Bash: 1}, turnsAfterFirst: null, recovered: null}, 'idの無い拒否が混じるときも欠測');
 });
 
 test('totals・aggregateStandard・baselineOf: 拒否の件数を集計と基準値に残す（記録の無い試行は欠測として数える）', () => {
