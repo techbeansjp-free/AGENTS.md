@@ -217,16 +217,23 @@ test('CodeRabbit 5th (bench): review-run calls on a worktree removed since are m
  assert.equal(reviewRunWorktrees(x.traceText(),x.root).get(path.resolve(gone)),1);
 });
 
-test('CodeRabbit 5th (bench): the parts of a split first review are collected, from the record and from --output-dir as the shell reads it',async t=>{
+test('CodeRabbit 5th (bench): the parts of a review host-session split are collected, from the record and from --output-dir as the shell reads it',async t=>{
  const x=trial(t,9);
  x.review(M1_OPEN);await x.traced(['--request-file',path.join(x.root,'request.txt')]);
- const state=path.join(git(x.repo,'rev-parse','--absolute-git-dir'),'asc-review'),part=path.join(state,'002','part-1');
+ // A change over the limit of one request: host-session splits it into <output-dir>/split.json and part-NN.
+ for(const name of ['a','b','c','d','e'])fs.writeFileSync(path.join(x.repo,`${name}.txt`),Array.from({length:60},(_,i)=>`${name} ${i} ${'x'.repeat(40)}`).join('\n')+'\n');
+ git(x.repo,'add','.');git(x.repo,'commit','-qm','big');
+ const state=path.join(git(x.repo,'rev-parse','--absolute-git-dir'),'asc-review'),review=path.join(state,'002','review');
  fs.mkdirSync(path.join(state,'002'),{recursive:true});
  const prompt=path.join(x.root,'prompt.md');fs.writeFileSync(prompt,'原文');
- await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1 組1','--prompt-file',prompt,'--output-dir',part,'--diff-base','main']),executable:x.executable});
- assert(reviewRunStatusDirs(x.repo).includes(part),reviewRunStatusDirs(x.repo).join());
- x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --diff-base main --output-dir ${state}/002/part-'1'`,result:''});
+ const split=await runHostSession({...sessionOptions(['claude',x.repo,'--name','R1','--prompt-file',prompt,'--output-dir',review,'--diff-base','main']),executable:x.executable,diffMaxBytes:12000});
+ const parts=split.parts.map(p=>path.join(fs.realpathSync(review),p.dir));assert(parts.length>1,JSON.stringify(split.parts));
+ const dirs=reviewRunStatusDirs(x.repo).map(d=>fs.realpathSync(d));
+ for(const part of parts)assert(dirs.includes(part),dirs.join());
+ assert(!dirs.includes(fs.realpathSync(review)),'the split directory itself has no status.json');
+ x.calls.push({command:`node /pkg/bin/asc-v05.mjs host-session claude <root>/${x.id}/repo --name n --prompt-file p --diff-base main --output-dir ${state}/002/'review'`,result:''});
  x.writeTrace();
  const found=reviewsOf({task:'R1',run:9},x.root);
- assert.equal(found.reviews.filter(r=>r.dir===part).length,1,found.reviews.map(r=>r.dir).join());assert.equal(found.missing,0);
+ for(const part of parts)assert.equal(found.reviews.filter(r=>r.dir===part).length,1,found.reviews.map(r=>r.dir).join());
+ assert.equal(found.missing,0);
 });

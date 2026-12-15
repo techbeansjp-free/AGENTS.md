@@ -557,14 +557,14 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // #2179 (CodeRabbit 2nd on #2313): one more retry, a start that only points at an Issue, given as the file: the body is
  // appended to that file (pointedFile below; the test of review-run:875 checks the same line).
  // #2179 (CodeRabbit 3rd on #2313): one more bare, a start that points at one Issue beside --issue of another (issueOther).
- // #2179 (astra・Fable on 970122229, M1): one more restart, parts of a split review without High or Medium behind a commit;
- // its route is the test of that finding, which runs the printed command.
+ // #2179 (astra・Fable on 970122229, M1) added one restart for parts of a split review behind a commit; it went with the
+ // parts outside the run (host-session splits a review in its own output directory, which review-run continues).
  // #2179 (x2179h): the next command after an edit is fix (next with --commit) at the last line and in the refusal of
  // --restart, dispute carries --commit, and the stop for uncommitted changes prints commit (this call with --commit).
  // #2179 (x2179i): three more: the chain with --authorization-read in the stop for authorization rules (authorized), the
  // chain of a --pre-commit call stopped with --restart (commit), and the plain call when --pre-commit finds nothing to
  // commit (retry, run as printed by the --pre-commit test below).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,25,'the cmd(kind) sites');
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,24,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
@@ -823,18 +823,7 @@ test('M2: a declaration the fix removed from HEAD still runs from the base; a li
  assert.equal(g.testRuns(),2,'the test ran once in the re-check call (risk-check), not again in host-session');
 });
 
-test('M3: a diff over the limit names the host-session command to split it, with the request this call built',async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/a.mjs, lib/b.mjs');
- const stopped=await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- assert.equal(stopped.exitCode,1);
- const next=stopped.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/review-runは分割できないので、同じ命令を繰り返さず/);
- const m=/node \/pkg\/bin\/asc-v05\.mjs host-session claude ('(?:[^']|'\\'')*'|\S+) --name '.*' --prompt-file ('(?:[^']|'\\'')*'|\S+) --diff-base main --expect-head [0-9a-f]{40} --diff-path '<path>'\.\.\. --output-dir /.exec(next);
- const uq=v=>v.replace(/^'([\s\S]*)'$/,'$1').replaceAll("'\\''","'");assert(m,next);assert.equal(uq(m[1]),f.repo);
- assert.match(fs.readFileSync(uq(m[2]),'utf8'),/## 元要求の原文[\s\S]*原文/,'the request file the command names exists and holds the original');
- assert(!stopped.stdout.includes('同じ引数（--restartを含む）でこの命令を実行する'),'not the same command again');
- // Any other stop before the launch still removes the empty run and repeats the command.
+test('a stop before the launch removes the empty run and repeats the command',async t=>{
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
  const other=await g.run(['--request-file',g.requestFile],{runHostSession:async()=>{throw Error('claude is not installed');}});
  assert.equal(other.exitCode,1);assert.equal(reviewRuns(reviewStateDir(g.repo)).length,0);assert.match(other.stdout,/同じ引数（--restartを含む）でこの命令を実行する/);
@@ -1073,73 +1062,6 @@ function quietTest(f){
  return {command:`${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`,runs:()=>fs.existsSync(counter)?fs.readFileSync(counter,'utf8').length:0};
 }
 
-test('CodeRabbit 1: a first review split with --diff-path holds --restart while a part has a Medium open; an incomplete split is not "no review"',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- const stopped=await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- assert.equal(stopped.exitCode,1,stopped.stdout);
- const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
- // The parts as the printed command runs them (the real host-session, one path each).
- const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
- await part(1,'lib/calc.mjs',INITIAL);
- // One part of two: the split is not complete. Neither "no review" (a new first review, light perhaps) nor a pass.
- const incomplete=await f.run(['--request-file',f.requestFile]);
- assert.equal(incomplete.exitCode,2,incomplete.stdout);assert.equal(f.launches().length,1,'nothing launched');
- assert.match(incomplete.stdout,/--diff-pathで分けた組が揃っていない/);
- const early=await f.run(['--request-file',f.requestFile,'--restart']);
- assert.equal(early.exitCode,2,early.stdout);assert.match(early.stdout,/--restartを受け付けない。.*High 0件・Medium 1件が未解決/,'the Medium of the part that ran is owed');
- await part(2,'lib/b.mjs',CLEAN);
- assert.equal(reviewRuns(stateOf(f))[0].state,'split');
- // All parts: their Medium is owed; --restart is refused and the way on is the parts' own re-check.
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
- const restart=await f.run(['--request-file',f.requestFile,'--restart']);
- assert.equal(restart.exitCode,2,restart.stdout);assert.equal(f.launches().length,2,'nothing launched');
- assert.match(restart.stdout,/--restartを受け付けない。.*High 0件・Medium 1件が未解決/);
- const plain=await f.run([]);
- assert.equal(plain.exitCode,2,plain.stdout);assert.equal(f.launches().length,2,'not taken for "no review yet"');
- assert.match(plain.stdout,/--diff-pathで分けた2組.*High 0件・Medium 1件・Low 1件/);
- assert(reviewStatusLists(plain.stdout).some(w=>w[0]?.endsWith('/part-1/status.json')&&w[1]?.endsWith('/part-2/status.json')),plain.stdout);
- // The re-check of the parts, as each part's result.txt names it (host-session, every part as --previous-review; its
- // output beside the parts, part-1-recheck1): it resolves the Medium, so nothing is owed any more.
- f.review(RESOLVED_ALL);
- await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認1','--previous-review',path.join(runDir,'part-1'),'--previous-review',path.join(runDir,'part-2'),'--prompt-file',promptFile,'--output-dir',path.join(runDir,'part-1-recheck1')]));
- const after=reviewRuns(stateOf(f))[0];
- assert.equal(after.state,'split',after.problem);assert.deepEqual(after.status.review.verdict,{high:0,medium:0,low:0});
- const done=await f.run([]);
- assert.equal(done.exitCode,0,done.stdout);assert.equal(f.launches().length,3,'nothing launched');
- assert(reviewStatusLists(done.stdout).some(w=>w.length===3&&w[0].endsWith('/part-1/status.json')&&w[1].endsWith('/part-2/status.json')&&w[2].endsWith('/part-1-recheck1/status.json')),'the whole chain for merge-check');
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','more');f.review(CLEAN);
- const restarted=await f.run(['--request-file',f.requestFile,'--restart']);
- assert.equal(restarted.exitCode,0,restarted.stdout);assert.equal(f.launches().length,4,'a resolved split chain restarts');
-});
-
-test('CodeRabbit 2nd (review-run:123): two re-checks of the same parts in one run are not one chain; the call stops and asks which to use',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
- const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
- await part(1,'lib/calc.mjs',INITIAL);await part(2,'lib/b.mjs',CLEAN);
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
- // Re-check 1 of the parts, twice at the same HEAD with different output directories (host-session takes each call).
- const recheck=async out=>{f.review(RESOLVED_ALL);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認1','--previous-review',path.join(runDir,'part-1'),'--previous-review',path.join(runDir,'part-2'),'--prompt-file',promptFile,'--output-dir',path.join(runDir,out)]));};
- await recheck('part-1-recheck1');await recheck('part-2-recheck1');
- const run=reviewRuns(stateOf(f))[0];
- assert.equal(run.ambiguous?.length,2,'both re-checks follow the parts');
- assert.deepEqual(run.status.review.verdict,{high:0,medium:1,low:1},'the verdict is not taken from either: the parts\' stands');
- const launched=f.launches().length,out=await f.run([]);
- assert.equal(out.exitCode,2,out.stdout);assert.equal(f.launches().length,launched,'nothing launched');
- assert.match(out.stdout,/同じ回の再確認が2件/);
- assert(!reviewStatusLists(out.stdout).some(w=>w.some(x=>x.endsWith('/part-1-recheck1/status.json'))&&w.some(x=>x.includes('part-2-recheck1'))),'not both given to merge-check');
- // (CodeRabbit 3rd on 970122229) --restart stops on the same question before it judges a verdict.
- const restart=await f.run(['--restart','--request-file',f.requestFile]);
- assert.equal(restart.exitCode,2,restart.stdout);assert.equal(f.launches().length,launched);assert.match(restart.stdout,/同じ回の再確認が2件/);
-});
-
 test('CodeRabbit 2: a --request-file that holds the start alone gets the user\'s later prompts in a section of their own; the re-check does not lose them',async t=>{
  const s=recorded(t),deps={session:s.session,origin:()=>s.origin};
  const f=setup(t);f.review(INITIAL);fs.writeFileSync(f.requestFile,`${START}\n`);
@@ -1367,17 +1289,12 @@ test('CodeRabbit 2nd (review-run:434): the declared test this call ran at HEAD (
  assert.equal(other.exitCode,0,other.stdout);assert.deepEqual(seen2,[undefined]);
 });
 
-test('CodeRabbit 2nd (review-run:975): host-session starts only at the HEAD review-run verified; the split command carries it',async t=>{
+test('CodeRabbit 2nd (review-run:975): host-session starts only at the HEAD review-run verified',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  // A commit lands after review-run compared HEAD and before host-session reads it.
  const late=await f.run(['--request-file',f.requestFile],{runHostSession:options=>{f.commit('lib/late.mjs','export const late=1;\n','late commit');return f.deps.runHostSession(options);}});
  assert.notEqual(late.exitCode,0,late.stdout);assert.equal(f.launches().length,0,'nothing launched');
  assert.match(late.stdout,/--expect-head/);assert.equal(reviewRuns(stateOf(f)).length,0,'no run directory is left');
- // The split command names the HEAD that was verified.
- const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/calc.mjs');
- const split=await g.run(['--request-file',g.requestFile],{runHostSession:async()=>{throw over;}});
- assert.match(split.stdout,new RegExp(`host-session claude .* --expect-head ${git(g.repo,'rev-parse','HEAD')} `));
 });
 
 // ---- #2179 (CodeRabbit 3rd on PR #2313, 970122229): each test is the counterexample of one finding on src/review-run.mjs ----
@@ -1422,22 +1339,6 @@ test('CodeRabbit 3rd (review-run:980): a declared test host-session could not co
  const again=await f.run([]);assert.match(again.stdout,/host-sessionが確かめられなかった/,'the same HEAD again keeps the note');
 });
 
-test('CodeRabbit 3rd (review-run:1036): a split review whose parts are behind a commit says the parts cannot be completed and sends it to the decision maker',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- const runDir=path.join(stateOf(f),'001');f.review(INITIAL);
- await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 独立レビュー 1','--prompt-file',path.join(runDir,'request.md'),'--diff-base','main','--diff-path','lib/calc.mjs','--output-dir',path.join(runDir,'part-1')]));
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
- for(const args of [['--request-file',f.requestFile],['--request-file',f.requestFile,'--restart']]){
-  const r=await f.run(args);assert.equal(r.exitCode,2,r.stdout);assert.equal(f.launches().length,1);
-  assert.match(r.stdout,/残りの組はこのHEADでは実行できない.*判断者へ報告し/,args.join(' '));
-  assert.doesNotMatch(r.stdout,/残りの組を(?:同じ依頼|実行し)/,'not the remaining parts, which cannot run at this HEAD');
- }
-});
-
 test('CodeRabbit 3rd (review-run:447): the command recorded for risk-check\'s test is the one it ran, not the declaration read again',t=>{
  const f=setup(t,{testCommand:true}),head=spawnSync('git',['-C',f.repo,'rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim();
  const r=riskCheck(f.repo,'main');
@@ -1471,21 +1372,6 @@ test('M1: the stops at the limit, of --restart behind it and of a lost request n
  assert.match((await g.run(['--restart','--request-file',g.requestFile])).stdout,/--restartを受け付けない/,'the refusal the text avoids');
 });
 
-test('M1: parts without High or Medium behind a commit: the printed --restart runs (the remaining parts could not)',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- const runDir=path.join(stateOf(f),'001');f.review(CLEAN);
- await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 独立レビュー 1','--prompt-file',path.join(runDir,'request.md'),'--diff-base','main','--diff-path','lib/calc.mjs','--output-dir',path.join(runDir,'part-1')]));
- f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
- const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);
- assert.match(r.stdout,/残りの組はこのHEADでは実行できない/);assert.doesNotMatch(r.stdout,/残りの組を同じ依頼/);
- const line=r.stdout.split('\n').at(-1);assert(commandWords(line).includes('--restart'),line);
- const ran=await runReviewRun(commandWords(line),f.deps);assert.equal(ran.exitCode,0,ran.stdout);
-});
-
 test('the way round the chain: a new first review in a worktree whose record has a Medium open takes it over, and merge-check takes only that or the chain',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
  const f=setup(t);await chainAtLimit(f);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 3');
@@ -1503,7 +1389,7 @@ test('the way round the chain: a new first review in a worktree whose record has
 });
 
 // CodeRabbit 4th on 4098d42f9 (host-session:1189): only the parts of the split review being made leave their run out.
-test('CodeRabbit 4th (host-session:1189): a new first review beside a single review of a run carries its Medium; a part of a split review leaves only its own run out, and launch and merge-check agree',async t=>{
+test('CodeRabbit 4th (host-session:1189): a new first review beside a single review of a run carries its Medium; launch and merge-check agree',async t=>{
  const {sessionOptions}=await import('../src/host-session.mjs');
  const SECTION=/## ASC open findings of an earlier review of this work[\s\S]*M1 add ignores strings/;
  // 1. <run>/review holds a Medium; the new first review goes to <run>/fresh (not a part): carried.
@@ -1514,74 +1400,74 @@ test('CodeRabbit 4th (host-session:1189): a new first review beside a single rev
  const fresh=loadReviewStatus([path.join(run1,'fresh')]);
  assert.deepEqual(fresh[0].status.review.carried?.statusSha256,openChain(f.repo).statusSha256,'what merge-check reads is what the launch carried');
  assert.equal(carriedProblem(fresh,fresh,openChain(f.repo)),null);
- // 2. A split first review in run 002 whose part-1 left a Medium: part-2 does not carry its own run's part-1, and
- // 3. both parts carry the older run 001's Medium.
- const run2=path.join(stateOf(f),'002');fs.mkdirSync(run2);fs.writeFileSync(path.join(run2,'request.md'),'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',path.join(run2,'request.md'),'--diff-base','main','--diff-path',file,'--output-dir',path.join(run2,`part-${n}`)]));return f.launches().at(-1).input;};
- const one=await part(1,'lib/calc.mjs',INITIAL.replace('M1 add ignores strings','M7 part one'));
- const two=await part(2,'lib/b.mjs',CLEAN);
- for(const input of [one,two])assert.match(input,SECTION,'the older run is carried by every part');
- assert.doesNotMatch(two,/M7 part one/,'not the part of its own run');
- const parts=loadReviewStatus([path.join(run2,'part-1'),path.join(run2,'part-2')]);
- assert.deepEqual(parts[0].status.review.carried.statusSha256,parts[1].status.review.carried.statusSha256);
 });
 
-// CodeRabbit 4th on 4098d42f9 (review-run:177): an ambiguous chain is asked before its open count is read.
-test('CodeRabbit 4th (review-run:177): parts with Low only and two re-checks of them, one leaving a Medium: openChain stops, the launch and merge-check with it',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
- const LOW='## ASC findings\n- L1 naming\n'+catalogue([{id:'L1',severity:'Low',basis:'reviewer-judgment',where:'lib/calc.mjs:1',counterexample:'name add -> sum',expressible:'ai-only',sameKind:[]}])+'\nASC-REVIEW high=0 medium=0 low=1\n';
- const part=async(n,file)=>{f.review(LOW);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
- await part(1,'lib/calc.mjs');await part(2,'lib/b.mjs');
- f.commit('lib/calc.mjs','export const sum=(a,b)=>a+b;\n','fix the Low');
- const recheck=async(out,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 再確認1','--previous-review',path.join(runDir,'part-1'),'--previous-review',path.join(runDir,'part-2'),'--prompt-file',promptFile,'--output-dir',path.join(runDir,out)]));};
- await recheck('part-1-recheck1','## ASC findings\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
- await recheck('part-2-recheck1','## ASC findings\n- L1 naming: resolved\n- M9 sum breaks callers\nASC-REVIEW high=0 medium=1 low=0\n');
- assert.equal(reviewRuns(stateOf(f))[0].ambiguous?.length,2);
- assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_AMBIGUOUS'&&/2 re-checks of the same step/.test(error.message));
- const launched=f.launches().length;
- await assert.rejects(f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name','repo 新しい初回','--prompt-file',f.requestFile,'--diff-base','main','--output-dir',path.join(f.root,'fresh')])),/2 re-checks of the same step/);
- assert.equal(f.launches().length,launched,'no Reviewer launched');
- const {openRecord}=await import('../src/merge-check.mjs');
- assert.throws(()=>openRecord([f.repo]),/^Error: the review record of .* has 2 re-checks of the same step/);
+// ---- #2179 (one shape for a split review): a diff over the limit of one request is split by host-session in the run's
+// output directory (<NNN>/review: split.json and part-NN), and review-run, openChain, merge-check, the Stop hook and the
+// bench read that one shape. review-run prints no --diff-path route any more. ----
+const SPLIT_LINES=(seed,n)=>Array.from({length:n},(_,i)=>`export const ${seed}${i}='${'x'.repeat(40)}';`).join('\n')+'\n';
+/** setup whose host-session splits at 12000 bytes, with a change of five files over it (three parts). */
+function splitSetup(t,options){
+ const f=setup(t,options);const launch=f.deps.runHostSession;f.deps.runHostSession=o=>launch({...o,diffMaxBytes:12000});
+ for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);
+ return f;
+}
+test('given a diff over the limit, when review-run runs, then host-session splits it in the run and review-run reads it as one review (no --diff-path route)',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,0,first.stdout);
+ const review=path.join(stateOf(f),'001','review'),index=JSON.parse(fs.readFileSync(path.join(review,'split.json'),'utf8')),count=index.parts.length;
+ assert(count>1,'over the limit makes parts');assert.equal(f.launches().length,count,'one Reviewer per part');
+ assert(!fs.existsSync(path.join(review,'status.json')),'the split review is its index and parts');
+ assert.match(first.stdout,new RegExp(`ASC-REVIEW high=0 medium=${count} low=${count}`));
+ assert.doesNotMatch(first.stdout,/--diff-path|part-'|分割できない/);
+ // Each part's findings, marked with its part (the ids of the parts are the same).
+ const lines=stdoutFindings(first.stdout);assert.equal(lines.length,2*count,first.stdout);
+ assert(lines.some(l=>l.startsWith(`- 組1/${count} M1 Medium `))&&lines.some(l=>l.startsWith(`- 組${count}/${count} L1 Low `)),first.stdout);
+ assert.match(first.stdout.trim().split('\n').at(-1),new RegExp(`未解決: 組1/${count}:M1, 組2/${count}:M1`));
+ // The run is one usable review at the verified HEAD; merge-check is given its directory (all its parts).
+ const [run]=reviewRuns(stateOf(f));assert.equal(run.state,'ok',run.problem);assert.equal(run.parts.length,count);
+ assert.deepEqual(run.status.review.verdict,{high:0,medium:count,low:count});assert.equal(run.status.name,'自動: repo 独立レビュー','the name without the part');
+ const head=git(f.repo,'rev-parse','HEAD');for(const entry of loadReviewStatus([review]))assert.equal(entry.status.targetHead,head);
+ assert(reviewStatusLists(first.stdout).some(w=>w.length===1&&w[0]===review),first.stdout);
+ // What the chain owes is every part's Medium: --restart is refused, and a new first review elsewhere carries all parts.
+ const restart=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(restart.exitCode,2,restart.stdout);assert.match(restart.stdout,/--restartを受け付けない/);assert.equal(f.launches().length,count);
+ const open=openChain(f.repo);assert.equal(open.files.length,count);assert.equal(open.medium,count);assert.equal(open.dir,review);
+ // The same HEAD again: the result is shown again, not launched.
+ const again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert.match(again.stdout,/前回レビュー済み/);assert.equal(f.launches().length,count);
+ // Fixed and committed: the same command re-checks the whole split review (every part as --previous-review).
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix: add');
+ f.review(RESOLVED_ALL);
+ const recheck=await f.run([]);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,count+1,'the small fix diff is one Reviewer');
+ const [second]=loadReviewStatus([path.join(stateOf(f),'002','review')]);
+ assert.equal(second.status.review.kind,'remediation');assert.equal(second.status.review.previous.length,count,'the re-check names every part');
+ const files=reviewStatusLists(recheck.stdout).find(w=>w.length===2);
+ assert.deepEqual(files,[review,path.join(stateOf(f),'002','review','status.json')],recheck.stdout);
+ const chain=verifyEvidenceChain(loadReviewStatus(files));assert(chain.ok,chain.reason);
+ assert.equal(openChain(f.repo),null,'nothing open after the re-check');
 });
-
-// Independent review of #2313 (A-M2): a part, or a re-check of the parts, that is there and cannot be trusted makes the run
-// broken: not "parts not complete" with the usable parts' 0 open, and not a re-check left out of the chain.
-test('independent review A-M2: a split review with a part or a re-check whose result no longer matches its status.json is broken, and openChain stops',async t=>{
- const {sessionOptions}=await import('../src/host-session.mjs');
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
- f.commit('lib/b.mjs','export const b=1;\n','second file');
- const over=Error('The review diff is over 262144 bytes. Split it with --diff-path <path>... so that each part fits; changed paths: lib/b.mjs, lib/calc.mjs');
- await f.run(['--request-file',f.requestFile],{runHostSession:async()=>{throw over;}});
- const runDir=path.join(stateOf(f),'001'),promptFile=path.join(runDir,'request.md');
- const part=async(n,file,review)=>{f.review(review);await f.deps.runHostSession(sessionOptions(['claude',f.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptFile,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runDir,`part-${n}`)]));};
- await part(1,'lib/calc.mjs',CLEAN);await part(2,'lib/b.mjs',CLEAN);
- assert.equal(reviewRuns(stateOf(f))[0].state,'split');
- // part-2's result edited after the fact (a Medium may be in it): the usable part-1 alone would read 0 open.
- fs.appendFileSync(path.join(runDir,'part-2','result.txt'),'- M1 edited in\n');
- const [run]=reviewRuns(stateOf(f));
- assert.equal(run.state,'broken');assert.match(run.problem,/part-2/);
- assert.throws(()=>openChain(f.repo),error=>error.code==='ASC_CHAIN_BROKEN');
- // Same kind: a re-check of the parts that cannot be trusted is not left out of the chain either.
- const g=setup(t);fs.writeFileSync(g.requestFile,'原文');
- g.commit('lib/b.mjs','export const b=1;\n','second file');
- await g.run(['--request-file',g.requestFile],{runHostSession:async()=>{throw over;}});
- const runG=path.join(stateOf(g),'001'),promptG=path.join(runG,'request.md');
- const partG=async(n,file,review)=>{g.review(review);await g.deps.runHostSession(sessionOptions(['claude',g.repo,'--name',`repo 独立レビュー ${n}`,'--prompt-file',promptG,'--diff-base','main','--diff-path',file,'--output-dir',path.join(runG,`part-${n}`)]));};
- await partG(1,'lib/calc.mjs',INITIAL);await partG(2,'lib/b.mjs',CLEAN);
- g.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n','fix the Medium');
- g.review('## ASC findings\n- M1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
- await g.deps.runHostSession(sessionOptions(['claude',g.repo,'--name','repo 再確認1','--previous-review',path.join(runG,'part-1'),'--previous-review',path.join(runG,'part-2'),'--prompt-file',promptG,'--output-dir',path.join(runG,'part-1-recheck1')]));
- assert.equal(reviewRuns(stateOf(g))[0].state,'split');
- fs.appendFileSync(path.join(runG,'part-1-recheck1','result.txt'),'- M2 edited in\n');
- assert.equal(reviewRuns(stateOf(g))[0].state,'broken');
- assert.throws(()=>openChain(g.repo),error=>error.code==='ASC_CHAIN_BROKEN');
+test('given a split review whose part no longer matches its record, or whose part did not complete, then the run is broken or failed, never a pass',async t=>{
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ const review=path.join(stateOf(f),'001','review');
+ assert.equal(reviewRuns(stateOf(f))[0].state,'ok');
+ // A part's result edited after the fact (a Medium may be in it): broken, and openChain stops (merge-check with it).
+ const result=path.join(review,'part-02','result.txt'),kept=fs.readFileSync(result,'utf8');
+ fs.appendFileSync(result,'- M1 edited in\n');
+ const [broken]=reviewRuns(stateOf(f));assert.equal(broken.state,'broken');assert.match(broken.problem,/part-02/);
+ assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
+ fs.writeFileSync(result,kept);
+ // A part left out of the index: not one review.
+ const indexFile=path.join(review,'split.json'),index=JSON.parse(fs.readFileSync(indexFile,'utf8'));
+ fs.writeFileSync(indexFile,JSON.stringify({...index,parts:index.parts.slice(1)}));
+ assert.equal(reviewRuns(stateOf(f))[0].state,'broken');
+ // A split review that did not complete (a part failed): a failed launch, so the next call reviews again. Provisional (仮置き).
+ fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
+ const [failed]=reviewRuns(stateOf(f));assert.equal(failed.state,'failed');
+ const next=await f.run(['--request-file',f.requestFile]);assert.equal(next.exitCode,0,next.stdout);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(stateOf(f),'002','review','split.json'),'utf8')).review.kind,'initial','a new first review');
 });
 
 // Same kind: a record that cannot be trusted, newer than the review in force, and a result that cannot be read.
@@ -1775,22 +1661,17 @@ test('no refused route is printed: with a Medium open, no printed command carrie
 
 // --- CodeRabbit 5th on cddaf73c3 ---
 const unreadableSkip=process.platform==='win32'||process.getuid?.()===0;
-test('CodeRabbit 5th (review-run:108): a run or a part that cannot be read is a broken record, not an empty run',{skip:unreadableSkip&&'permissions are not enforced here'},async t=>{
+test('CodeRabbit 5th (review-run:108): a run that cannot be read is a broken record, not an empty run',{skip:unreadableSkip&&'permissions are not enforced here'},async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
- const review=path.join(stateOf(f),'001','review'),part=path.join(stateOf(f),'002','part-1');
+ const review=path.join(stateOf(f),'001','review');
  try{
  fs.chmodSync(review,0o000);
  const [run]=reviewRuns(stateOf(f));
  assert.equal(run.state,'broken',JSON.stringify(run));assert.match(run.problem,/cannot be read \(EACCES\)/);
  // The Medium of 001 is not read as "nothing open": openChain stops (merge-check uses it too).
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
- fs.chmodSync(review,0o700);
- // A part of a split first review that cannot be read: the same.
- fs.mkdirSync(part,{recursive:true});fs.writeFileSync(path.join(part,'status.json'),'{}');fs.chmodSync(part,0o000);
- const second=reviewRuns(stateOf(f))[1];
- assert.equal(second.state,'broken',JSON.stringify(second));assert.match(second.problem,/part-1: cannot be read \(EACCES\)/);
- }finally{fs.chmodSync(review,0o700);if(fs.existsSync(part))fs.chmodSync(part,0o700);}
+ }finally{fs.chmodSync(review,0o700);}
 });
 
 test('CodeRabbit 5th (review-run:165): a re-check whose earlier link was lost is not shown again as submittable',async t=>{

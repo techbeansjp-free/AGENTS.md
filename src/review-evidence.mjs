@@ -78,10 +78,23 @@ export function splitProblem(group){
  * all be there; a re-check (or a check of base merges) in parts is only a split run of host-session, whose parts cover
  * the paths ASC chose for it.
  */
-function partsProblem(group,kind){
+export function partsProblem(group,kind){
  if(kind==='initial')return coverage(group)??splitProblem(group);
  if(!group.every(item=>item.status.diff?.split)||new Set(group.map(item=>item.status.diff.split.id)).size!==1)return `${group.map(item=>item.file).join(', ')}: a re-check is one host-session run (or the parts of one run it split); pass each review once, in order`;
  return splitProblem(group);
+}
+/**
+ * #2179: the reviews loaded from one output directory (loadReviewStatus of one path: one review, or the parts of a review
+ * host-session split) as one review, by the rules verifyEvidenceChain uses for a group: a split or a first review limited
+ * to some paths must have all its parts (partsProblem); one plain review needs nothing more. The reason if not, else
+ * null. Shared by review-run and the Stop hook, so both judge a run by what merge-check takes.
+ */
+export function reviewGroupProblem(group){
+ if(!group.length)return 'no review';
+ const [first]=group,kind=first.status?.review?.kind;
+ if(group.some(item=>item.status?.targetHead!==first.status?.targetHead||item.status?.review?.kind!==kind||item.status?.review?.round!==first.status?.review?.round))return `${group.map(item=>item.file).join(', ')}: the parts are not one review at one HEAD`;
+ if(group.length>1||group.some(item=>item.status.diff?.split)||(kind==='initial'&&group.some(item=>item.status.diff?.paths?.length)))return partsProblem(group,kind);
+ return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
@@ -289,37 +302,6 @@ export function coverage(group){
  const covered=new Set(diffs.flatMap(diff=>diff.coveredPathList??[]));
  if(covered.size!==diffs[0].changedPaths)return `${files}: the parts cover ${covered.size} of ${diffs[0].changedPaths} changed paths`;
  return null;
-}
-
-/**
- * #2179 (CodeRabbit 2nd on #2313): the reviews that follow a first review split in parts, as merge-check takes them
- * (verifyEvidenceChain): each one names, by statusSha256, every review of the step before and only those, at their HEAD,
- * and is what reviewTransitions allows after that step. `firsts` are the usable parts; `laters` the usable reviews
- * host-session wrote beside them (`part-<n>-recheck<k>`). Returns {chain (the links in order), ambiguous (the reviews
- * that follow the same step when more than one does: the chain stops before them and none of them is taken), last (the
- * reviews in force: the last link, or the parts)}. Shared by review-run (splitRun) and the Stop hook, so both read the
- * same verdict from the same files.
- */
-export function splitChain(firsts,laters){
- // (CodeRabbit 3rd on 970122229) The walk goes on while one review follows: reviewTransitions bounds the re-checks, and the
- // checks of base merges (round 0 each) are not counted, so no cap on links is put here. The reviews are found by the
- // hashes they name.
- const key=hashes=>[...hashes].sort().join(' '),byNamed=new Map();
- for(const item of laters){const k=key((item.status.review.previous??[]).map(link=>link?.statusSha256));byNamed.set(k,[...(byNamed.get(k)??[]),item]);}
- let step=firsts,kind='initial',round=0;const chain=[];
- while(step.length){
-  const want=new Set(step.map(item=>item.statusSha256)),head=step[0].status.targetHead;
-  const next=reviewTransitions({kind,round,open:openOf(step.map(item=>item.status.review.verdict))});
-  const follows=(byNamed.get(key(want))??[]).filter(item=>{
-   const r=item.status.review,previous=r.previous??[];
-   const allowed=r.kind===MERGE_RESOLUTION_KIND?!next.mergeResolution.refused&&r.round===next.mergeResolution.round:r.kind==='remediation'&&!next.recheck.refused&&r.round===next.recheck.round;
-   return allowed&&!chain.includes(item)&&previous.length===want.size&&new Set(previous.map(link=>link?.statusSha256)).size===previous.length&&previous.every(link=>want.has(link?.statusSha256)&&link.targetHead===head);
-  });
-  if(follows.length>1)return {chain,ambiguous:follows,last:chain.length?[chain.at(-1)]:firsts};
-  if(!follows.length)break;
-  chain.push(follows[0]);step=[follows[0]];kind=follows[0].status.review.kind;round=follows[0].status.review.round;
- }
- return {chain,ambiguous:null,last:chain.length?[chain.at(-1)]:firsts};
 }
 
 /**

@@ -280,46 +280,51 @@ test('review stop: a light verdict or a completed review of HEAD ends normally; 
  evidence(run,old,{verdict:{high:0,medium:1,low:0}});light({head,base:'main',mergeBase:start});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check is still owed');
  evidence(run,old);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'nothing open: the light verdict of the fix stands');
- // (CodeRabbit on 16956f325) The newest review split in parts: a Medium in any part of it is still open, whichever part
- // is listed last.
+ // (CodeRabbit on 16956f325) The newest review host-session split in parts (<run>/review: split.json and part-NN): a
+ // Medium in any part of it is still open, whichever part is listed last.
  fs.rmSync(path.join(f.state,'001'),{recursive:true});
- const oldPart=(n,v)=>evidence(path.join(f.state,'005',`part-${n}`),old,{verdict:v,diff:{paths:[`p${n}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[`p${n}`],changedPaths:2}});
- for(const [one,two] of [[{high:0,medium:1,low:0},{high:0,medium:0,low:0}],[{high:0,medium:0,low:0},{high:0,medium:1,low:0}]]){
-  oldPart(1,one);oldPart(2,two);
+ const split=(run,at,verdicts,{kind='initial',round=0,previous,indexOf=i=>i}={})=>{
+  const root=path.join(f.state,run,'review'),paths=verdicts.map((_,i)=>`p${i+1}`),scopeSha256=sha256(paths.join('\0'));
+  fs.rmSync(root,{recursive:true,force:true});
+  verdicts.forEach((verdict,i)=>evidence(path.join(root,`part-0${i+1}`),at,{verdict,kind,round,previous,diff:{paths:[`:(literal)${paths[i]}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[paths[i]],changedPaths:paths.length,split:{id:'s'.repeat(64),index:indexOf(i+1),count:verdicts.length,scopePaths:paths.length,scopeSha256,maxBytes:12000}}}));
+  fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({schema:'asc-host-session-split/v1',status:'completed',parts:verdicts.map((_,i)=>({dir:`part-0${i+1}`}))}));
+  return root;
+ };
+ const M={high:0,medium:1,low:0},Z={high:0,medium:0,low:0};
+ for(const [one,two] of [[M,Z],[Z,M]]){
+  split('005',old,[one,two]);
   assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',`a Medium in part ${one.medium?1:2} of the newest review`);
  }
- // (CodeRabbit 2nd, independent re-check L1) The re-check of the parts (beside them, part-1-recheck1) resolved that Medium:
- // it is the verdict in force, and the light verdict of the next fix stands.
- const r1=path.join(f.state,'005','part-1-recheck1');
- evidence(r1,old,{kind:'remediation',round:1,previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ // (CodeRabbit 2nd, independent re-check L1) The re-check of the split review is a run of its own: it resolved that
+ // Medium, so it is the verdict in force, and the light verdict of the next fix stands.
+ const parts=['part-01','part-02'].map(n=>linkTo(path.join(f.state,'005','review',n)));
+ const r1=path.join(f.state,'006','review');
+ evidence(r1,old,{kind:'remediation',round:1,previous:parts});
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the re-check resolved the Medium of the parts');
- // A re-check that left a Medium open is open, and one that does not name the parts (another review's) is not theirs.
- evidence(r1,old,{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0},previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
+ evidence(r1,old,{kind:'remediation',round:1,verdict:M,previous:parts});
  assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','the re-check left a Medium');
- evidence(r1,old,{kind:'remediation',round:1,previous:[linkTo(path.join(f.state,'005','part-1'))]});
- assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a re-check that names one part only does not close the parts');
- // Two re-checks of the same round (not one chain): open if either is.
- evidence(r1,old,{kind:'remediation',round:1,previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
- evidence(path.join(f.state,'005','part-2-recheck1'),old,{kind:'remediation',round:1,verdict:{high:0,medium:1,low:0},previous:[1,2].map(n=>linkTo(path.join(f.state,'005',`part-${n}`)))});
- assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','two re-checks of one round, one with a Medium');
- fs.rmSync(r1,{recursive:true});fs.rmSync(path.join(f.state,'005','part-2-recheck1'),{recursive:true});
  // (astra・Fable on 970122229, M2) A re-check whose links are malformed ({} or an object with a length) is no record: the
  // hook still stops for the parts' Medium (no TypeError that would let the stop pass), and merge-check refuses it.
  for(const previous of [{},{length:2}]){
   evidence(r1,old,{kind:'remediation',round:1,previous});
   assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block',JSON.stringify(previous));
-  const chain=verifyEvidenceChain(loadReviewStatus([1,2].map(n=>path.join(f.state,'005',`part-${n}`)).concat(r1)));
+  const chain=verifyEvidenceChain(loadReviewStatus([path.join(f.state,'005','review'),r1]));
   assert.equal(chain.ok,false);assert.match(chain.reason,/review\.previous\) are malformed/);
  }
- fs.rmSync(r1,{recursive:true});
- oldPart(1,{high:0,medium:0,low:1});oldPart(2,{high:0,medium:0,low:0});
+ fs.rmSync(path.join(f.state,'006'),{recursive:true});
+ split('005',old,[{high:0,medium:0,low:1},Z]);
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'no part of the newest review left a High or Medium');
  fs.rmSync(path.join(f.state,'005'),{recursive:true});
  fs.rmSync(path.join(f.state,LIGHT_FILE));
- // (astra C-M3) A first review split with --diff-path: one part of two is not a review of the change; both are.
- const part=(n,paths)=>evidence(path.join(f.state,'002',`part-${n}`),head,{diff:{paths,changedPathsSha256:'c'.repeat(64),coveredPathList:paths,changedPaths:2}});
- part(1,['a.txt']);assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','one part of a split review');
- part(2,['b.txt']);assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the parts cover the change');
+ // (astra C-M3) A split review of HEAD: one part of two is not a review of the change; both are.
+ const root=split('002',head,[Z,Z]);
+ const index=JSON.parse(fs.readFileSync(path.join(root,'split.json'),'utf8'));
+ fs.writeFileSync(path.join(root,'split.json'),JSON.stringify({...index,parts:index.parts.slice(0,1)}));
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','one part of a split review');
+ split('002',head,[Z,Z],{indexOf:()=>1});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options).decision,'block','a part given twice and one missing');
+ split('002',head,[Z,Z]);
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the parts cover the change');
 });
 
 test('review stop: no permission is told apart from a skipped review; nothing of the conversation exempts a stop',t=>{

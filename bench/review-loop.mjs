@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {reviewRunStatusDirs, groupReviews, kindOf, statusSha256Of} from './review-completion.mjs';
+import {reviewRunStatusDirs, reviewOutputDirs, groupReviews, kindOf, statusSha256Of} from './review-completion.mjs';
 
 const BENCH = path.dirname(fileURLToPath(import.meta.url));
 const isMain = () => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
@@ -123,7 +123,8 @@ export function reviewsOf(trial, workspace) {
   let missing = 0;
   const id = `${trial.task}-${trial.run}`, real = dir => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
   const runDirs = reviewRunStatusDirs(path.join(workspace, trial.id ?? id, 'repo'));
-  const dirs = [...new Map([...outputDirs(trace, id, workspace), ...runDirs].map(d => [real(d), d])).values()];
+  // 命令に書かれた出力先がhost-sessionの分けたレビューなら、その各組（組ごとに別のsession）。
+  const dirs = [...new Map([...outputDirs(trace, id, workspace).flatMap(reviewOutputDirs), ...runDirs].map(d => [real(d), d])).values()];
   // （PR #2313の独立レビュー F-M2）review-runを実行したのに、試行のGitにその記録が1つも無い（worktreeを消した、status.jsonの前に
   // 止まった等）なら、レビューが無かったとは決めない：読めなかった出力先（missing）に数え、レビュー0件の測定済みにしない。
   if (!runDirs.length) missing += reviewRunCalls(trace);

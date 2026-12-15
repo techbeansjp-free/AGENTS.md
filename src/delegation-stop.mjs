@@ -20,7 +20,7 @@ import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff} from './external-change-guard.mjs';
-import {loadReviewStatus,entryProblem,coverage,splitChain} from './review-evidence.mjs';
+import {loadReviewStatus,entryProblem,reviewGroupProblem} from './review-evidence.mjs';
 
 // The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
 const MAX_STOP_INPUT=1024*1024;
@@ -85,8 +85,8 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
 // - `asc-review/origin.json` (worktree-create): the session that made the worktree, and its base. Only the worktrees
 //   this session made are looked at; a worktree without the record, or another session's, is never stopped.
 // - commits on HEAD that the base does not have, and for that HEAD none of:
-//   - a completed review whose files pass entryProblem (`<NNN>/review`, or the parts `<NNN>/part-*` of a split review
-//     that cover the whole change together);
+//   - a completed review whose files pass entryProblem (`<NNN>/review`: one review, or all the parts of a review
+//     host-session split, which make one review together: reviewGroupProblem);
 //   - `light.json` for this HEAD, judged from the merge base of the recorded base or an earlier one, with no High or
 //     Medium left open by the newest review (a fix that is light still owes its re-check);
 //   - `launch-failed.json` for this HEAD with a cause the parent cannot fix by running the command again.
@@ -120,34 +120,29 @@ export function sessionWorktrees(dir,sid,git){
  }
  return found;
 }
-/** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status, run}]. */
+/** The reviews under the state directory whose files are usable evidence, oldest run first: [{file, status, run}]. A
+ * review host-session split counts only with all its parts (one entry for each part), as merge-check takes it. */
 export function reviewEvidence(stateDir){
  let runs;try{runs=fs.readdirSync(stateDir).filter(x=>/^\d{3,9}$/.test(x)).sort((a,b)=>Number(a)-Number(b)).slice(-MAX_RUNS);}catch{return [];}
- const dirs=[],of=[];
+ const out=[];
  for(const run of runs){
-  let parts=[];try{parts=fs.readdirSync(path.join(stateDir,run)).filter(x=>x==='review'||/^part-[\w.-]+$/.test(x));}catch{/* not a run */}
-  for(const part of parts)if(fs.existsSync(path.join(stateDir,run,part,'status.json'))){dirs.push(path.join(stateDir,run,part));of.push(run);}
+  const dir=path.join(stateDir,run,'review');
+  if(!fs.existsSync(path.join(dir,'status.json'))&&!fs.existsSync(path.join(dir,'split.json')))continue;
+  const group=loadReviewStatus([dir]);
+  if(group.some(entry=>entryProblem(entry))||reviewGroupProblem(group))continue;
+  out.push(...group.map(entry=>({...entry,run})));
  }
- return loadReviewStatus(dirs).map((entry,k)=>({...entry,run:of[k]})).filter(entry=>!entryProblem(entry));
+ return out;
 }
-/** Whether `head` is reviewed by that evidence: one whole review, or the parts of a split first review that cover the change. */
+/** Whether `head` is reviewed by that evidence (each run's review is whole: reviewEvidence). */
 export function reviewedHead(evidence,head){
- const at=evidence.filter(e=>e.status.targetHead===head);
- const part=e=>e.status.review.kind==='initial'&&e.status.diff?.paths?.length>0;
- if(at.some(e=>!part(e)))return true;
- return at.length>0&&coverage(at)===null;
+ return evidence.some(e=>e.status.targetHead===head);
 }
-/** Whether the newest run's review in force left a High or Medium open. A run of one review: that review. A run of a first
- * review split in parts (CodeRabbit on 16956f325: its last part alone hid a Medium of another part): every part, or the
- * re-check that host-session wrote beside them when it links to them (CodeRabbit 2nd on #2313: a Medium that re-check
- * resolved is not open; splitChain, as review-run reads the run). Two re-checks of one step: open if either is. */
+/** Whether the newest run's review left a High or Medium open (a split review: any of its parts). A re-check is a run
+ * of its own, so the newest run is the review in force. */
 export function newestOpen(evidence){
- const newest=evidence.at(-1)?.run,run=evidence.filter(e=>e.run===newest);
- const open=list=>list.some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
- const parts=run.filter(e=>/^part-/.test(path.basename(path.dirname(e.file)))),firsts=parts.filter(e=>e.status.review.kind==='initial');
- if(!firsts.length)return open(run);
- const {last,ambiguous}=splitChain(firsts,parts.filter(e=>e.status.review.kind!=='initial'));
- return open(last)||open(ambiguous??[]);
+ const newest=evidence.at(-1)?.run;
+ return evidence.filter(e=>e.run===newest).some(e=>e.status.review.verdict?.high+e.status.review.verdict?.medium>0);
 }
 /** Whether HEAD of the worktree has commits past its base and no review, light verdict or permission failure for it. */
 function unreviewedHead({worktree,stateDir,origin},git){

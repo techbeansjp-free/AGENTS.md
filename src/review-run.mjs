@@ -32,7 +32,7 @@ import {riskCheck as defaultRiskCheck,docsOnlyLight,verdictLine,saveResult,local
 import {hasTestCommand} from './probe.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote} from './host-session.mjs';
-import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,coverage,splitChain,reviewTransitions} from './review-evidence.mjs';
+import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
@@ -84,81 +84,74 @@ export function reviewStateDir(worktree){const dir=git(worktree,['rev-parse','--
 const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 /**
  * #2179 (astra A-H2, A-M3, A-M9, B-M1): the runs of the state directory in order, each judged from its files by the rules
- * merge-check uses (entryProblem of review-evidence: the hashes and the verdict line recomputed), never by status.json
- * alone. `state`:
- * - 'empty': no status.json (a request kept for a split review, a directory left by a stop before the launch);
- * - 'failed': a launch that did not complete, or a completed review whose result has no verdict line (said by the files);
- * - 'ok': evidence a re-check can continue;
- * - 'broken': a record that is there and cannot be trusted (unreadable, a hash or a verdict that differs from result.txt);
- * - 'split': a first review split with --diff-path (host-session's outputs `part-*` beside the request, as the stop for a
- *   diff over the limit prints them), every part usable and the parts covering the whole change. `status` is the first
- *   part's with the verdict of all parts; `parts` the output directories. Its re-check is host-session's (each part's
- *   result.txt names it), not this command's;
- * - 'partial': such parts that do not make one whole review (a part missing, failed or unusable). Not "no review": the
- *   usable parts' findings are in `status` (null when there is none).
+ * merge-check uses (entryProblem and reviewGroupProblem of review-evidence: the hashes and the verdict line recomputed),
+ * never by status.json alone. The review of a run is `<NNN>/review`: one host-session output, or a review host-session
+ * split because its diff is over the limit of one request (split.json and its parts `part-NN`, which --previous-review
+ * and merge-check take as one review through that directory). `state`:
+ * - 'empty': no review there (a directory left by a stop before the launch);
+ * - 'failed': a launch that did not complete (a split review: a part that did not), or a completed review whose result
+ *   has no verdict line (said by the files);
+ * - 'ok': evidence a re-check can continue (a split review: every part usable and together the whole split);
+ * - 'broken': a record that is there and cannot be trusted (unreadable, a hash or a verdict that differs from result.txt,
+ *   a split whose parts do not make one review).
+ * A split review's `status` is its first part's record with the review's own directory, the summed verdict and the
+ * split (its index and parts), and `parts` its parts' output directories.
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
-const RUN_NAME=/^\d{3,9}$/,PART_NAME=/^part-[^/\\]+$/;
+const RUN_NAME=/^\d{3,9}$/;
 export function reviewRuns(stateDir){
  let names;
  try{names=fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
  catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
- return names.map(n=>{
-  const dir=path.join(stateDir,n),outputDir=path.join(dir,'review'),run={dir,outputDir,status:null,state:'empty',problem:null};
-  // (CodeRabbit 5th on cddaf73c3) Only a missing file is "no review here": one that cannot be read (EACCES) may hold the
-  // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
-  const there=presence(path.join(outputDir,'status.json'));
-  if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
-  if(!there)return splitRun(run);
-  const [entry]=loadReviewStatus([outputDir]);
-  run.status=entry.status??null;
-  const problem=entryProblem(entry);
-  if(!problem)return {...run,state:'ok'};
-  return {...run,state:plainFailure(entry)?'failed':'broken',problem};
- });
+ return names.map(n=>judgeRun(path.join(stateDir,n)));
+}
+/** One run directory judged as reviewRuns judges it (also the run this call just completed). */
+export function judgeRun(dir){
+ const outputDir=path.join(dir,'review'),run={dir,outputDir,status:null,state:'empty',problem:null};
+ // (CodeRabbit 5th on cddaf73c3) Only a missing file is "no review here": one that cannot be read (EACCES) may hold the
+ // High or Medium the chain owes, so it is a broken record (its stop names the restore), not an empty run.
+ const there=presence(path.join(outputDir,'status.json'));
+ if(there instanceof Error)return {...run,state:'broken',problem:`${outputDir}: cannot be read (${there.code??there.message})`};
+ if(!there)return splitReview(run);
+ const [entry]=loadReviewStatus([outputDir]);
+ run.status=entry.status??null;
+ const problem=entryProblem(entry);
+ if(!problem)return {...run,state:'ok'};
+ return {...run,state:plainFailure(entry)?'failed':'broken',problem};
 }
 // A launch that failed, and a result without a verdict line, are what the files themselves say: not a broken record.
 const presence=file=>{try{fs.statSync(file);return true;}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR'?false:error;}};
 const plainFailure=entry=>{const s=entry.status;return s?.schema==='asc-host-session/v1'&&(s.status!=='completed'||(s.review&&!s.review.verdict&&typeof entry.result==='string'&&sha256Of(entry.result)===s.review.resultSha256));};
-/** #2179 (CodeRabbit on #2313): the parts of a split first review in a run directory, judged as merge-check judges them
- * (entryProblem for each, then one first review at one HEAD whose parts cover the change: coverage). No part: the run.
- * host-session writes the re-check of the parts beside them (`part-<n>-recheck<k>`, every part as --previous-review): a
- * usable one that names this directory's outputs carries the verdict (the newest round), and joins the chain's files. */
-function splitRun(run){
- let names;try{names=fs.readdirSync(run.dir).filter(n=>PART_NAME.test(n));}catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')return run;return {...run,state:'broken',problem:`${run.dir}: cannot be read (${error.code??error.message})`};}
- const unreadable=names.map(n=>[n,presence(path.join(run.dir,n,'status.json'))]).filter(([,there])=>there instanceof Error);
- if(unreadable.length)return {...run,outputDir:path.join(run.dir,'part-*'),state:'broken',problem:unreadable.map(([n,error])=>`${path.join(run.dir,n)}: cannot be read (${error.code??error.message})`).join('; ')};
- names=names.filter(n=>presence(path.join(run.dir,n,'status.json'))).sort();
- if(!names.length)return run;
- const entries=loadReviewStatus(names.map(n=>path.join(run.dir,n)));
- // (independent review of #2313, A-M2) A part or a re-check that is there and cannot be trusted (a hash or a verdict that
- // differs from its result.txt) may be the one that left a High or Medium open: the run is broken, as a single review's
- // record is, not "parts not complete" (its usable parts' count would read 0) and not a re-check left out of the chain.
+/** A review host-session split (`<NNN>/review/split.json` and its parts), judged as merge-check judges its parts. No index: the run. */
+function splitReview(run){
+ const indexFile=path.join(run.outputDir,SPLIT_INDEX_FILE),there=presence(indexFile);
+ if(there instanceof Error)return {...run,state:'broken',problem:`${indexFile}: cannot be read (${there.code??there.message})`};
+ if(!there)return run;
+ const index=readJson(indexFile),entries=loadReviewStatus([run.outputDir]);
+ if(entries.length===1&&entries[0].error)return {...run,state:'broken',problem:entries[0].error};
+ const parts=entries.map(entry=>path.dirname(entry.file));
+ // (independent review of #2313, A-M2) A part that is there and cannot be trusted (a hash or a verdict that differs from
+ // its result.txt) may be the one that left a High or Medium open: the run is broken, not a failed launch.
  const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry));
- if(untrusted.length)return {...run,outputDir:path.join(run.dir,'part-*'),state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
- const later=entry=>typeof entry.status?.review?.kind==='string'&&entry.status.review.kind!=='initial';
- const firsts=entries.filter(entry=>!later(entry)),problems=firsts.map(entryProblem),valid=firsts.filter((entry,i)=>!problems[i]);
- const key=entry=>`${entry.status.targetHead}\0${entry.status.review.round}\0${entry.status.review.base}`;
- const problem=!firsts.length?`${run.dir}: no part of a first review`:problems.find(Boolean)??(new Set(firsts.map(key)).size!==1?`${firsts.map(e=>e.file).join(', ')}: the parts are not one first review at one HEAD`:coverage(firsts.map(entry=>({file:entry.file,status:entry.status}))));
- const sum=k=>valid.reduce((total,entry)=>total+entry.status.review.verdict[k],0);
- let status=valid.length?{...valid[0].status,review:{...valid[0].status.review,verdict:{high:sum('high'),medium:sum('medium'),low:sum('low')}}}:null;
- // (CodeRabbit 2nd on #2313) The re-checks are the chain merge-check takes (splitChain: each names the step before by its
- // statusSha256). Two that follow the same step are not one chain: neither verdict is taken, and the call asks which.
- const linked=problem?{chain:[],ambiguous:null}:splitChain(valid,entries.filter(entry=>later(entry)&&!entryProblem(entry)));
- const rechecks=linked.chain;
- if(rechecks.length)status=rechecks.at(-1).status;
- return {...run,outputDir:path.join(run.dir,'part-*'),parts:firsts.map(entry=>path.dirname(entry.file)),partFiles:[...valid,...rechecks].map(entry=>entry.file),rechecks:rechecks.length,
-  ambiguous:linked.ambiguous?.map(entry=>path.dirname(entry.file))??null,status,state:problem?'partial':'split',problem};
+ if(untrusted.length)return {...run,parts,state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
+ // A part that did not complete (the index says failed): the review is not complete. Provisional (仮置き): like a failed
+ // launch, the same command runs every part again; the findings of the completed parts are not owed on their own.
+ const failed=entries.find(entry=>entryProblem(entry));
+ if(index?.status!=='completed'||failed)return {...run,parts,state:'failed',problem:failed?`${path.dirname(failed.file)}: ${entryProblem(failed)}`:`${indexFile}: the split review did not complete (status ${index?.status})`};
+ const problem=reviewGroupProblem(entries);
+ if(problem)return {...run,parts,state:'broken',problem};
+ const sum=k=>entries.reduce((total,entry)=>total+entry.status.review.verdict[k],0),verdict={high:sum('high'),medium:sum('medium'),low:sum('low')};
+ if(JSON.stringify(verdict)!==JSON.stringify(index.review?.verdict))return {...run,parts,state:'broken',problem:`${indexFile}: its verdict does not match the parts' verdicts`};
+ return {...run,parts,state:'ok',status:splitStatus(entries[0].status,index,run.outputDir,verdict)};
+}
+/** The record of a split review that review-run reads: the first part's (request, base, links, name) for the whole. */
+function splitStatus(first,index,outputDir,verdict){
+ return {...first,schema:index.schema,status:index.status,outputDir,parts:index.parts,split:index.split,name:String(first.name??'').replace(/\s*組\d+\/\d+$/u,''),diff:null,
+  review:{...first.review,verdict,remediationNoteSha256:index.review?.remediationNoteSha256??null},authorizationRemediation:index.authorizationRemediation??null};
 }
 const sha256Of=text=>createHash('sha256').update(text).digest('hex');
 const usable=run=>run.state==='ok';
 const openOf=run=>{const v=run?.status?.review?.verdict;return v?v.high+v.medium:0;};
-const splitState=run=>run.state==='split'||run.state==='partial';
-// (CodeRabbit 3rd on 970122229) The parts of a split review are one HEAD (host-session takes --expect-head): after a commit
-// the remaining parts cannot run, and review-run has no route that keeps the open findings over the whole change at the
-// new HEAD. Provisional (仮置き): the stop says so and sends the case to the decision maker.
-const partsMoved=(run,worktree)=>Boolean(run.status?.targetHead)&&git(worktree,['rev-parse','HEAD'])!==run.status.targetHead;
-const MOVED_PARTS=run=>`組のHEAD ${String(run.status.targetHead).slice(0,12)}の後にcommitがあり、残りの組はこのHEADでは実行できない（分けた組は1つのHEADで揃える）。使える組のHigh・Mediumを残したまま変更の全体を今のHEADで見直す経路はreview-runに無い。未解決の指摘とこの状況を判断者へ報告し、認められた場合だけhost-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。`;
 // (astra・Fable on 970122229, M1) The way on that a stop names is one the next call takes: what follows a review is read
 // from the same table as the launch and merge-check (reviewTransitions), so a stop never names a refused re-check or --restart.
 const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.status.review.kind,round:run.status.review.round??0,open:openOf(run)}).recheck.refused==='limit'&&openOf(run)>0;
@@ -167,7 +160,7 @@ const restartAdvice=run=>!run||openOf(run)===0?'新しい初回のレビュー�
  :atLimit(run)?LIMIT_REPORT:'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
- * older chain (independent review L1). A split first review (complete or not) ends the search too: {last:null, split}. */
+ * older chain (independent review L1). */
 export function chainState(runs){
  for(let i=runs.length-1;i>=0;i--){
   // (CodeRabbit 5th on cddaf73c3) A re-check is shown again and submitted with the reviews it links back to: the chain is
@@ -175,29 +168,34 @@ export function chainState(runs){
   // makes the record broken (its stop names the restore), not a submittable review merge-check would refuse.
   if(usable(runs[i])){const problem=linkProblem(runs[i]);return problem?{last:null,broken:{...runs[i],problem}}:{last:runs[i]};}
   if(runs[i].state==='broken')return {last:null,broken:runs[i]};
-  if(splitState(runs[i]))return {last:null,split:runs[i]};
   if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return {last:null};
  }
  return {last:null};
 }
 export const lastUsableRun=runs=>chainState(runs).last;
-// Each review the run links back to is there, unchanged (entryProblem: its hashes and verdict line), and each link names
-// the review before it by its status hash, back to the first review. What is open is not judged here.
+// Each review the run links back to is there, unchanged (entryProblem and, for a split review, all its parts), and each
+// link names every review (every part) of the step before by its status hash, back to the first review. What is open is
+// not judged here.
 function linkProblem(run){
  if(run.status?.review?.kind==='initial')return null;
- const entries=loadReviewStatus(chainStatusFiles(run)),why=reason=>`the chain of reviews it continues cannot be used: ${reason}`;
- for(const entry of entries){const problem=entryProblem(entry);if(problem)return why(problem);}
- if(entries[0]?.status?.review?.kind!=='initial')return why(`${entries[0]?.file??run.outputDir}: the links do not reach the first review (an earlier status.json is missing or unreadable)`);
- for(let i=1;i<entries.length;i++)if(!(entries[i].status.review.previous??[]).some(link=>link?.statusSha256===entries[i-1].statusSha256))return why(`${entries[i].file} does not name ${entries[i-1].file} as it is now`);
+ const groups=chainStatusFiles(run).map(file=>loadReviewStatus([file])),why=reason=>`the chain of reviews it continues cannot be used: ${reason}`;
+ for(const group of groups){
+  for(const entry of group){const problem=entryProblem(entry);if(problem)return why(problem);}
+  const problem=reviewGroupProblem(group);if(problem)return why(problem);
+ }
+ if(groups[0]?.[0]?.status?.review?.kind!=='initial')return why(`${groups[0]?.[0]?.file??run.outputDir}: the links do not reach the first review (an earlier status.json is missing or unreadable)`);
+ for(let i=1;i<groups.length;i++){
+  const want=new Set(groups[i-1].map(entry=>entry.statusSha256));
+  for(const entry of groups[i]){const links=entry.status.review.previous??[];if(links.length!==want.size||!links.every(link=>want.has(link?.statusSha256)))return why(`${entry.file} does not name ${groups[i-1].map(e=>e.file).join(', ')} as it is now`);}
+ }
  return null;
 }
 /** The newest usable run of the current chain, past broken and failed records (independent review M1): a broken newer
  * record shows nothing about what the older run left open, so --restart is judged by the older run, as when it is the
- * newest. A --restart mark ends the older chain. A split first review counts as its parts (CodeRabbit on #2313): whole,
- * it is the chain's review; not whole, the High and Medium its usable parts left are owed all the same. */
+ * newest. A --restart mark ends the older chain. */
 export function owedRun(runs){
  for(let i=runs.length-1;i>=0;i--){
-  if(usable(runs[i])||runs[i].state==='split'||(runs[i].state==='partial'&&openOf(runs[i])>0))return runs[i];
+  if(usable(runs[i]))return runs[i];
   if(fs.existsSync(path.join(runs[i].dir,RESTART_MARK)))return null;
  }
  return null;
@@ -207,43 +205,50 @@ const RESTART_MARK='restart';
  * (astra・Fable on 970122229: the way round the chain) The review in force of the newest chain in the worktree's record
  * (owedRun) when it left a High or Medium open: {dir, files, statusSha256, high, medium, results}, else null. A new first
  * review that host-session starts there carries these findings (its request and review.carried), and merge-check takes a
- * first review that does not carry them only with that chain. `except` is a run directory left out (the run a part of a
- * split first review belongs to). A record that cannot be read throws (reviewRuns): it is not "nothing open".
+ * first review that does not carry them only with that chain. A split review counts as all its parts (their status.json
+ * and result.txt). A record that cannot be read throws (reviewRuns): it is not "nothing open".
  */
 // (CodeRabbit 4th on 4098d42f9) What the chain owes is not decided while the record says it two ways: the call stops
 // (fail closed) instead of reading "nothing open". `code` lets merge-check name the reason, not "cannot be read".
 const chainStop=(code,message)=>Object.assign(Error(message),{code});
-export function openChain(worktree,{except}={}){
+export function openChain(worktree){
  const stateDir=reviewStateDir(worktree);if(!stateDir)return null;
- // (CodeRabbit 4th, host-session:1189) `except` leaves out only the split first review being made in that run (its
- // parts): a single review kept in the same directory (`<run>/review`) is a review of the record and is carried.
- const runs=reviewRuns(stateDir).filter(run=>!except||path.resolve(run.dir)!==path.resolve(except)||run.state==='ok');
- const owed=owedRun(runs);
- // (CodeRabbit 4th, review-run:177) Two re-checks of the same step: neither verdict is the chain's, so its open count is
- // unknown (the parts' count may be 0 while one re-check left a Medium). Asked before the count, as review-run asks.
- if(owed?.ambiguous?.length)throw chainStop('ASC_CHAIN_AMBIGUOUS',`the review record of ${worktree} has ${owed.ambiguous.length} re-checks of the same step (${owed.ambiguous.join(', ')}), so which one the chain continues, and what it left open, is not known. Decide which re-check to use (report to the decision maker if you cannot), move the other output directory out of ${owed.dir}, then run the same command again`);
+ const runs=reviewRuns(stateDir),owed=owedRun(runs);
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const after=owed?runs.slice(runs.indexOf(owed)+1):runs,broken=after.filter(run=>run.state==='broken'&&!after.slice(after.indexOf(run)+1).some(later=>fs.existsSync(path.join(later.dir,RESTART_MARK))));
  if(broken.length)throw chainStop('ASC_CHAIN_BROKEN',`the review record of ${worktree} has a record that cannot be trusted (${broken.map(run=>`${run.dir}: ${run.problem}`).join('; ')}), so what it left open is not known. Restore it, or move it out of ${stateDir} after checking that it left no High or Medium open (report to the decision maker if you cannot tell), then run the same command again`);
  if(!owed||openOf(owed)===0)return null;
- const files=owed.parts?(owed.rechecks?[owed.partFiles.at(-1)]:owed.partFiles):[path.join(owed.outputDir,'status.json')],v=owed.status.review.verdict;
+ const files=(owed.parts??[owed.outputDir]).map(dir=>path.join(dir,'status.json')),v=owed.status.review.verdict;
  // (CodeRabbit 4th, review-evidence:122) A result that cannot be read is not an empty one: the findings would be dropped.
  return {dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
   results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})};
 }
 
-/** The status.json files of the chain that ends at `run` (first review first), for merge-check --review-status: every
- * link back to the first review (a check of base merge resolutions adds links past the re-check limit), each once. */
+/** The reviews of the chain that ends at `run` (first review first), for merge-check --review-status: every link back
+ * to the first review (a check of base merge resolutions adds links past the re-check limit), each once. A review is its
+ * status.json, or the output directory of a split review (merge-check takes it as all its parts); a link to one part of a
+ * split review is the split review. */
 const CHAIN_MAX=64;
 export function chainStatusFiles(run){
- const files=[],seen=new Set();let dir=run.outputDir,status=run.status;
- while(status&&!seen.has(dir)&&files.length<CHAIN_MAX){
-  seen.add(dir);files.unshift(path.join(dir,'status.json'));
-  const previous=status.review?.previous?.[0]?.outputDir;if(!previous)break;
-  dir=previous;status=readJson(path.join(dir,'status.json'));
+ const files=[],seen=new Set();let dir=run.outputDir;
+ while(dir&&files.length<CHAIN_MAX){
+  const at=reviewAt(dir);
+  if(!at||seen.has(at.root))break;
+  seen.add(at.root);files.unshift(at.file);
+  dir=at.status?.review?.previous?.[0]?.outputDir;
  }
  return files;
 }
+/** The review an output directory is (or is a part of): {root, file (what merge-check is given), status (whose links
+ * lead back)}, or null. */
+function reviewAt(dir){
+ const splitRoot=d=>!fs.existsSync(path.join(d,'status.json'))&&fs.existsSync(path.join(d,SPLIT_INDEX_FILE));
+ const root=PART_DIR.test(path.basename(dir))&&splitRoot(path.dirname(dir))?path.dirname(dir):dir;
+ if(!splitRoot(root)){const status=readJson(path.join(root,'status.json'));return status?{root,file:path.join(root,'status.json'),status}:null;}
+ const first=readJson(path.join(root,SPLIT_INDEX_FILE))?.parts?.[0]?.dir;
+ return {root,file:root,status:PART_DIR.test(String(first))?readJson(path.join(root,first,'status.json')):null};
+}
+const PART_DIR=/^part-\d{2,3}$/;
 
 const RUN_TRIES=100;
 function newRunDir(stateDir,runs){
@@ -725,8 +730,26 @@ export function recheckLines(text){
  return {resolved,open:items.filter(l=>!resolved.includes(l))};
 }
 
-/** One line per finding, or a pointer to result.txt when the lines cannot be matched with the verdict (fail safe). */
+/** The parts of a split review ({status, text, label}; a part that cannot be read has status null), or null. */
+function splitParts(status){
+ if(status?.schema!==SPLIT_REVIEW_SCHEMA||!Array.isArray(status.parts))return null;
+ return status.parts.map((part,i)=>{const dir=path.join(status.outputDir,String(part?.dir));let text='';try{text=fs.readFileSync(path.join(dir,'result.txt'),'utf8');}catch{/* the fallback names the file */}
+  return {status:readJson(path.join(dir,'status.json')),text,label:`組${i+1}/${status.parts.length}`};});
+}
+/** One line per finding, or a pointer to result.txt when the lines cannot be matched with the verdict (fail safe).
+ * A split review: each part's lines, marked with its part (the ids of different parts may be the same). Provisional (仮置き). */
 export function findingLines(status,resultText){
+ const parts=splitParts(status);
+ if(parts){
+  const v=status.review.verdict;if(!(v.high+v.medium+v.low))return [];
+  const lines=[];
+  for(const part of parts){
+   const own=part.status?.review?.verdict?findingLines(part.status,part.text):null;
+   if(!own||own.some(l=>!l.startsWith('- ')))return [`ASC review-run: 指摘の1行の一覧を作れない（${part.label}の一覧を作れない）。指摘は${path.join(status.outputDir,'result.txt')}で読む。`];
+   lines.push(...own.map(l=>`- ${part.label} ${l.slice(2)}`));
+  }
+  return lines;
+ }
  const v=status.review.verdict,total=v.high+v.medium+v.low,result=path.join(status.outputDir,'result.txt');
  if(!total)return [];
  const fallback=why=>[`ASC review-run: 指摘の1行の一覧を作れない（${why}）。指摘は${result}で読む。`];
@@ -750,6 +773,8 @@ export function findingLines(status,resultText){
 const roundLabel=review=>review.kind==='initial'?'初回':`再確認${review.round}/${MAX_RECHECKS}`;
 /** The authorization caveat of a Low-only first review (as remediationNote: true when the diff cannot be read). */
 function changesAuthorization(status){
+ // A split review: each part's own diff (one that cannot be told keeps the caveat).
+ const parts=splitParts(status);if(parts)return parts.some(part=>!part.status||changesAuthorization(part.status));
  if(typeof status.diff?.file!=='string')return true;
  try{fs.accessSync(path.join(status.outputDir,path.basename(status.diff.file)),fs.constants.R_OK);}catch{return true;}
  return reviewChangesAuthorization(status);
@@ -757,6 +782,11 @@ function changesAuthorization(status){
 /** The ids of the High and Medium findings left open (the catalogue's ids, a re-check line's leading id), or counts. */
 export function openIds(status,resultText){
  const v=status.review.verdict,counts=`High ${v.high}件・Medium ${v.medium}件`;
+ const parts=splitParts(status);
+ if(parts){
+  const ids=parts.flatMap(part=>{const pv=part.status?.review?.verdict;if(!pv)return [null];if(!(pv.high+pv.medium))return [];const own=openIds(part.status,part.text);return own.startsWith('High ')?[null]:own.split(', ').map(id=>`${part.label}:${id}`);});
+  return ids.length===v.high+v.medium&&ids.every(Boolean)?ids.join(', '):counts;
+ }
  if(status.review.kind==='initial'){
   const list=findingsCatalogue(resultText),ids=list?.filter(f=>f.severity!=='Low').map(f=>oneLine(f.id,12));
   return ids?.length===v.high+v.medium&&ids.every(Boolean)?ids.join(', '):counts;
@@ -894,42 +924,16 @@ export async function runReviewRun(args,deps={}){
  // (review.md), whose evidence merge-check judges. (astra・Fable on 970122229) That review takes the open findings over
  // (openChain; review.carried), and merge-check refuses a first review that does not. Provisional (仮置き).
  // (independent review M1) The run judged is the newest usable one, also behind a broken newer record.
- // (CodeRabbit 2nd on #2313) Two re-checks that follow the same step of a split review: neither verdict is taken. (CodeRabbit
- // 3rd on 970122229) --restart is judged on the chosen verdict too, so it stops here before its own check.
- const owed=o.restart?owedRun(runs):null,s=[chain.split,owed].find(run=>run?.ambiguous);
- if(s){
-  stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）には、同じ回の再確認が${s.ambiguous.length}件ある（${s.ambiguous.join(', ')}。どれも同じレビューを--previous-reviewに挙げている）。merge-checkは同じ回の再確認を1件しか受け付けないので、どちらかの判定で上書きしない。Reviewerを起動していない。使う再確認を1つ決め（決められなければ判断者へ報告する）、使わない方の出力先をこのrunのdirectoryの外へ移してから、同じ命令を実行する。`);
-  return done(2);
- }
+ const owed=o.restart?owedRun(runs):null;
  if(owed){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
-   stdout.push(owed.parts
-    ?`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}：--diff-pathで分けた組）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${owed.state==='partial'&&partsMoved(owed,worktree)?MOVED_PARTS(owed):atLimit(owed)?LIMIT_REPORT:`${owed.state==='partial'?`組が揃っていない（${oneLine(owed.problem,200)}）ので残りの組を実行し、`:''}指摘を直し、各組のresult.txtの「ASCの是正」の行に従って、全部の組を--previous-reviewに渡してhost-sessionで再確認する。`}`
-    :chain.broken
+   stdout.push(chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
     :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?LIMIT_REPORT:`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
     `ASC review-run: 再確認の上限に達した等で直せない場合は、残った指摘を判断者へ報告する。この命令は、未解決の指摘を残したやり直しを判断者の承認の有無によらず行わない（承認をこの命令から確かめられないため）。`);
    return done(2);
   }
- }
- // #2179 (CodeRabbit on #2313): a first review split with --diff-path is neither "no review yet" (a new first review, light
- // perhaps, would end the work with its Medium open) nor a chain this command continues (a re-check of parts takes every
- // part as --previous-review: each part's result.txt names that host-session command). --restart was judged above.
- if(chain.split&&!o.restart){
-  const s=chain.split,v=s.status?.review.verdict,counts=v?`High ${v.high}件・Medium ${v.medium}件・Low ${v.low}件`:'使える組なし';
-  if(s.state==='partial'){
-   if(partsMoved(s,worktree)){stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた組が揃っていない（${oneLine(s.problem,300)}。使える組: ${counts}）。Reviewerを起動していない。${v&&v.high+v.medium>0?MOVED_PARTS(s):`組のHEAD ${String(s.status.targetHead).slice(0,12)}の後にcommitがあり、残りの組はこのHEADでは実行できない（分けた組は1つのHEADで揃える）。使える組にHigh・Mediumは無いので、--restartで変更の全体を新しい初回からレビューする: ${cmd('restart')}`}`);return done(2);}
-   stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた組が揃っていない（${oneLine(s.problem,300)}。使える組: ${counts}）。「レビューなし」とも合格とも扱わない。Reviewerを起動していない。残りの組を同じ依頼（${path.join(s.dir,'request.md')}）でhost-sessionに実行して全範囲を揃えてから、同じ命令を実行する。揃えられず、使える組にHigh・Mediumが無い場合だけ、--restartで変更の全体を新しい初回からレビューする。`);
-   return done(2);
-  }
-  const files=s.partFiles.map(f=>shellArg(f)).join(' '),reviewed=v.high+v.medium===0&&git(worktree,['rev-parse','HEAD'])===s.status.targetHead,round=s.status.review.round??0;
-  stdout.push(`ASC review-run: 前回のレビュー（${s.outputDir}）は--diff-pathで分けた${s.parts.length}組の初回のレビュー${s.rechecks?`と、その再確認${round}回目`:''}で、${counts}。review-runはこの鎖を続けない。Reviewerを起動していない。`,
-   v.high+v.medium>0&&round>=MAX_RECHECKS?`次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（--restartは受け付けない）。`
-   :v.high+v.medium>0?`次: High・Mediumを記録で残さず直し、commitしてから、${s.rechecks?'最後の再確認':'各組'}のresult.txtの「ASCの是正」の行に従ってhost-sessionで再確認する（--restartは受け付けない）。merge-checkには再確認までの全部を渡す: --review-status ${files} <再確認のstatus.json>`
-   :reviewed?`次: High・Mediumは無い。Lowは直さず報告（PR）に残し、報告へ進む。merge-checkには --review-status ${files}`
-   :`次: 分けたレビュー${s.rechecks?'の再確認':''}の後にcommitがある（未レビュー）。${s.rechecks?'':'各組のresult.txtの「ASCの是正」の行に従ってhost-sessionで再確認するか、'}--restartで変更の全体を新しい初回からレビューする（判断者へ報告して認められた場合）。merge-checkには --review-status ${files}${s.rechecks?'':' <再確認のstatus.json>'}`);
-  return done(reviewed?0:2);
  }
  const last=o.restart?null:chainLast;
  // A stop before the run directory exists leaves no --restart mark: a --restart call names its own command, so the next
@@ -1273,18 +1277,13 @@ export async function runReviewRun(args,deps={}){
  }
  catch(error){
   if(error?.hostSessionOutputDir){stdout.push(stoppedAfterStartNote(error.hostSessionOutputDir),`ASC review-run: ${oneLine(error.message,600)}`,retryLine(cmd));return done(2);}
-  // #2179 (astra M3): a diff over host-session's limit is split with --diff-path, which review-run does not take: the
-  // same command again would stop the same way. The request of this run is kept and the host-session command is named.
-  const split=!recheck&&/--diff-path/.test(String(error?.message));
+  // A diff over the limit of one request is split by host-session itself (split.json and its parts in the output
+  // directory), so no stop here asks the parent to split it.
   // Stopped before the launch (no status.json): the run directory holds at most the request; remove it so it is not a run.
-  try{if(!split&&!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
+  try{if(!fs.existsSync(outputDir))fs.rmSync(runDir,{recursive:true,force:true});}catch{/* an empty run is ignored anyway */}
   const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0;
   const lowLast=recheck&&last.status.review.kind==='remediation'&&open===0,limit=recheck&&!lowLast&&(last.status.review.round??0)>=MAX_RECHECKS;
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
-  if(split){
-   stdout.push(`次: 差分が1回のレビューの上限を超えた。review-runは分割できないので、同じ命令を繰り返さず、上の診断が挙げたpathを組に分け、組ごとにhost-sessionで起動する（依頼はこの呼出しが作ったfile。出力先はこの形のままにする：終了時のhookがここを読む。全部の組の結果をmerge-checkの--review-statusへ渡す。是正の後の再確認は各result.txtの「ASCの是正」の行に従う）: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${name} <組>`)} --prompt-file ${shellArg(promptFile)} --diff-base ${shellArg(base)} --expect-head ${r.head} --expect-clean --diff-path '<path>'... --output-dir ${shellArg(path.join(runDir,'part-'))}'<組の番号>'`);
-   return done(1);
-  }
   stdout.push(limit?`次: ${LIMIT_REPORT}`
    :lowLast?'次: 最後の再確認の後にcommitを足した（未レビューのcommit）。そのcommitを取り除くか、判断者へ報告し、認められれば--restartと元要求を付けて新しい初回のレビューからやり直す。'
    :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
@@ -1297,8 +1296,9 @@ export async function runReviewRun(args,deps={}){
   stdout.push(failureLines(state),retryLine(cmd),hostSessionSummary(state));
   return done(2);
  }
- const run={dir:runDir,outputDir:state.outputDir,status:state};
- stdout.push(...completedLines(state,{cmd,run,notes:notesOf(verified)}));
+ // The run as the next call reads it (a split review: its parts' record with the summed verdict), for its chain.
+ const judged=judgeRun(runDir),run=judged.state==='ok'?judged:{dir:runDir,outputDir:state.outputDir,status:state};
+ stdout.push(...completedLines(run.status,{cmd,run,notes:notesOf(verified)}));
  if(submittable(state))stderr.push(actionRules('reviewed'));
  return done(state.review?.verdict?0:2);
 }

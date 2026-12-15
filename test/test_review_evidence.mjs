@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {splitChain} from '../src/review-evidence.mjs';
+import {reviewGroupProblem} from '../src/review-evidence.mjs';
 import {completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,sha256,withoutRemediationNote,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -131,17 +132,17 @@ test('withoutRemediationNote: only the recorded line, before the verdict or befo
  assert.equal(withoutRemediationNote(fenced,sha256(note)),'H1\n```text\n\nASC-REVIEW high=1 medium=0 low=0\n```\n');
 });
 
-// (CodeRabbit 3rd on 970122229) The chain of a split first review is not cut after a number of links: checks of base
-// merges are round 0 each, and a fifth one with a Medium is the verdict in force.
-test('splitChain follows every link that one review names, past four checks of base merges',()=>{
- const H='a'.repeat(40),item=(sha,kind,round,verdict,previous)=>({statusSha256:sha,status:{targetHead:H,review:{kind,round,verdict,previous:previous.map(p=>({statusSha256:p,targetHead:H}))}}});
- const clean={high:0,medium:0,low:0},parts=[item('p1','initial',0,clean,[]),item('p2','initial',0,clean,[])];
- const laters=[item('m1',MERGE_RESOLUTION_KIND,0,clean,['p1','p2'])];
- for(let n=2;n<=5;n++)laters.push(item(`m${n}`,MERGE_RESOLUTION_KIND,0,n===5?{high:0,medium:1,low:0}:clean,[`m${n-1}`]));
- const {chain,ambiguous,last}=splitChain(parts,laters.toReversed());
- assert.equal(ambiguous,null);
- assert.deepEqual(chain.map(c=>c.statusSha256),['m1','m2','m3','m4','m5']);
- assert.equal(last[0].status.review.verdict.medium,1,'the fifth check is in force');
+// #2179 (one shape for a split review): the reviews of one output directory are one review only when a split or a first
+// review limited to some paths has all its parts, as merge-check takes them.
+test('reviewGroupProblem: one review passes; the parts of a split pass only all together, at one HEAD',()=>{
+ const H='a'.repeat(40),scope=['p1','p2'],scopeSha256=createHash('sha256').update(scope.join('\0')).digest('hex');
+ const part=(i,{head=H,index=i}={})=>({file:`/r/part-0${i}/status.json`,status:{targetHead:head,review:{kind:'initial',round:0},diff:{paths:[`p${i}`],changedPathsSha256:'c'.repeat(64),coveredPathList:[`p${i}`],changedPaths:2,split:{id:'s',index,count:2,scopePaths:2,scopeSha256}}}});
+ assert.equal(reviewGroupProblem([{file:'/r/status.json',status:{targetHead:H,review:{kind:'initial',round:0},diff:{paths:[]}}}]),null);
+ assert.equal(reviewGroupProblem([part(1),part(2)]),null);
+ assert.match(reviewGroupProblem([part(1)]),/cover 1 of 2|1 of the 2 parts/);
+ assert.match(reviewGroupProblem([part(1),part(2,{index:1})]),/do not agree/);
+ assert.match(reviewGroupProblem([part(1),part(2,{head:'b'.repeat(40)})]),/one review at one HEAD/);
+ assert.equal(reviewGroupProblem([]),'no review');
 });
 
 // (CodeRabbit 5th on cddaf73c3) The fence is longer than every backtick run, counted in a loop: a result of some 130,000

@@ -1351,10 +1351,9 @@ export async function runHostSession(options){
  // open takes those findings over (in the request and in review.carried), so a fresh review cannot drop them in silence;
  // merge-check refuses a first review that does not carry them. The parts of a split review take what runSplitReview
  // read once for all of them (splitPart.carried), so every part carries the same findings.
- // (CodeRabbit 4th on 4098d42f9) Only a part (`<run>/part-<n>`) names the run left out; another output directory in a
- // run (`<run>/fresh`) leaves the run's reviews in, and openChain keeps a single review of that run all the same.
- const partOf=options.outputDir!==undefined&&/^part-[^/\\]+$/.test(path.basename(path.resolve(options.outputDir)))?path.dirname(path.resolve(options.outputDir)):undefined;
- const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory,{except:partOf}):null;
+ // The review being made is not in the record yet (read before its output directory is made; a split review's parts
+ // take what runSplitReview read before any part), so nothing of it is carried.
+ const carried=part?part.carried??null:targetHead&&!previous?(await import('./review-run.mjs')).openChain(targetDirectory):null;
  // (CodeRabbit 4th) The earlier results go whole into the request, or the launch stops here (carriedSection throws).
  const carriedText=carried?carriedSection(carried):'';
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,carried}):null;

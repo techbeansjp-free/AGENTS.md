@@ -9,7 +9,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {parseStream, procedureSummary, resultEventOf, summarizeChildren, usageOf} from './lib.mjs';
-import {parseVerdict, verdictLineIndex} from '../src/review-evidence.mjs';
+import {parseVerdict, verdictLineIndex, expandReviewDirs} from '../src/review-evidence.mjs';
 
 export const PROCEDURE_SCHEMA = 'asc-bench-procedure/v1';
 
@@ -124,6 +124,16 @@ export function statusDirsOf(calls, rawText = '') {
 // Reviewerを起動し、出力先を対象worktreeのGitの管理directoryの`asc-review/<NNN>/review/`に置く（commandに--output-dirが無い）。
 // 試行のrepositoryのGitの共通directoryから、その下の`asc-review`と、linked worktree（`worktrees/<name>/asc-review`）の
 // status.jsonのあるdirectoryを、番号の順に返す。標準出力のstatus=の行が切れても（`| tail`等）記録から拾うため。
+// 出力先が分けたレビュー（status.jsonが無くsplit.jsonがある）なら各組の出力先、それ以外はその出力先のまま（命令に書かれた出力先用）。
+export function reviewOutputDirs(dir) {
+  return !fs.existsSync(path.join(dir, 'status.json')) && fs.existsSync(path.join(dir, 'split.json')) ? splitParts(dir) : [dir];
+}
+// 出力先が分けたレビュー（status.jsonが無くsplit.jsonがある）なら各組の出力先、status.jsonがあればその出力先、どちらも無ければ空。
+function splitParts(dir) {
+  if (fs.existsSync(path.join(dir, 'status.json'))) return [dir];
+  if (!fs.existsSync(path.join(dir, 'split.json'))) return [];
+  try { return expandReviewDirs([dir]); } catch { return []; }
+}
 export function reviewRunStatusDirs(repo) {
   if (!repo || !fs.existsSync(repo)) return [];
   const common = gitIn(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -134,10 +144,8 @@ export function reviewRunStatusDirs(repo) {
   for (const state of states) {
     let runs; try { runs = fs.readdirSync(state).filter(n => /^\d{3,}$/.test(n)).sort((a, b) => Number(a) - Number(b)); } catch { continue; }
     for (const n of runs) {
-      const dir = path.join(state, n, 'review'); if (fs.existsSync(path.join(dir, 'status.json'))) dirs.push(dir);
-      // （CodeRabbit 5th on cddaf73c3）差分が上限を超えて分けた初回（review-runが案内する`part-<組>`）と、その再確認も拾う。
-      let parts; try { parts = fs.readdirSync(path.join(state, n)).filter(p => /^part-/.test(p)).sort(); } catch { parts = []; }
-      for (const p of parts) if (fs.existsSync(path.join(state, n, p, 'status.json'))) dirs.push(path.join(state, n, p));
+      // 差分が上限を超えてhost-sessionが分けたレビュー（`review/split.json`と`part-NN`）は、組ごとのsessionとして拾う（splitParts）。
+      dirs.push(...splitParts(path.join(state, n, 'review')));
     }
   }
   return dirs;
@@ -274,7 +282,9 @@ export function collectProcedureInputs({trialRoot, traceText, ledger, unmask = p
   const isExcluded = p => excluded.some(e => p === e || inside(e, p));
   const statuses = [];
   let excludedSeen = false;
-  for (const d of [...statusDirsOf(calls, traceText), ...reviewRunStatusDirs(repo)]) {
+  // 命令に書かれた出力先が分けたレビューなら、各組の出力先を読む（組ごとに別のsession）。
+  const given = statusDirsOf(calls, traceText).flatMap(d => { const dir = unmask(d); return path.isAbsolute(dir) && !isExcluded(path.resolve(dir)) && !fs.existsSync(path.join(dir, 'status.json')) && fs.existsSync(path.join(dir, 'split.json')) ? splitParts(dir) : [d]; });
+  for (const d of [...given, ...reviewRunStatusDirs(repo)]) {
     const dir = unmask(d);
     if (!path.isAbsolute(dir)) continue;
     // 除外したdirectoryの下の候補は開かない（存在を確かめる前に、path自体で判定する。realpathも試すがその中は読まない）。
