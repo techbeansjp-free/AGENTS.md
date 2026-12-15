@@ -148,7 +148,7 @@ Hostの許可は条件（必須CI・独立レビュー等）も対象のPR・rep
 - 範囲が無ければこのrepositoryとする。範囲は「、」「,」と空白で区切り、各要素が「このrepository」（`this repository`、`このrepository（owner/repo）`も可）か`owner/repo`と一致することを要する。このrepositoryを含まなければ`DENIED`、それ以外の書き方（「以外」「を除く」「組織の全repository」等）は`UNKNOWN`とする。
 - GitHubの既定branchの保護を`gh api`の読取りだけで確かめる（常に`--hostname`を渡し、環境変数の`GH_HOST`に左右されない）。originの設定のURL（`insteadOf`の書換え前）からrepositoryを決める。
   - `repos/<repo>`の`default_branch`が、remoteのHEADのbranchと一致することを要する。
-  - `branches/<branch>`の`protected`が真で、その先頭のcommitがfetchしたcommitと一致することを要する（別のrepository・その間のpushは`UNKNOWN`）。
+  - `branches/<branch>`の`protected`が真で、その先頭のcommitがfetchしたcommitと一致することを要する（別のrepository・その間のpushは`UNKNOWN`）。GitHubのプランで保護を設定できないrepository（無料プランのprivate repository等）では`protected`が偽になり、`DENIED`になる。読取りだけで保護の代わりになる確認は無いため、そのrepositoryでは記録の起票の行は使えず、起票は既定どおり利用者に聞く。
   - 「直接pushの禁止・レビュー必須」は、承認1件以上のPRの必須が、実行者（`gh`の利用者）にも効くこととする。Agentがその利用者のtokenで記録を書き換えられないようにするためである。
   - rulesetでは、`rules/branches/<branch>`の`pull_request`の規則（承認1件以上）と、そのruleset（`rulesets/<id>`）の`current_user_can_bypass`が`never`であることを要する。読取りの権限で読める。
   - 従来のbranchの保護では、`required_pull_request_reviews`（承認1件以上）と`enforce_admins.enabled`が真であることを要する。管理者だけが読める。

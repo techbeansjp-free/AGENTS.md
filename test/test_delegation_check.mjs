@@ -140,7 +140,8 @@ test('what the rules treat as no grant is DENIED',t=>{
  }
  const f=repository(t);
  for(const [name,options,reason] of [
-  ['not protected',{protectedBranch:false},/保護されていない/],
+  // #2273: a plan that cannot protect the branch (a free plan's private repository) is not protected either, and says so.
+  ['not protected',{protectedBranch:false},/保護されていない（GitHubのプランで保護を設定できないrepositoryも同じ/],
   ['pull request without approvals and no classic protection',{rules:[{type:'pull_request',ruleset_id:7,parameters:{required_approving_review_count:0}}]},/承認の必要数が0件/],
   ['the runner can bypass the ruleset',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'always'}}},/ruleset 7は承認1件以上を求めるが、実行者がbypassできる（always）/],
   ['bypass through pull requests only',{rulesets:{7:{id:7,enforcement:'active',current_user_can_bypass:'pull_requests_only'}}},/実行者がbypassできる（pull_requests_only）/],

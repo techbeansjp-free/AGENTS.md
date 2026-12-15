@@ -4,6 +4,7 @@ import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'n
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
+import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -699,6 +700,15 @@ test('--review-status fails an unfinished review, a review of another HEAD, miss
  // After a re-check without High or Medium, host-session runs no further re-check, so that is not the advice.
  assert.match(detail(late,'reviewedHead'),/is not a merge; review the new commits; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it .*new first review/);
  assert.doesNotMatch(detail(late,'reviewedHead'),/needs one re-check/);
+ // #2310: the advice names the way a hand-resolved base merge is still checked; and a check of base merge resolutions
+ // that left none is called that, not a re-check.
+ assert.match(detail(late,'reviewedHead'),/of this HEAD\. Merges of main resolved by hand may follow it: host-session \.\.\. --previous-review <the last review output-dir> checks their resolutions alone$/);
+ const afterCheck=evidenceWorld();afterCheck.commitInfo[HEAD]={parents:[{sha:MERGE}]};
+ afterCheck.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:MAIN}]};afterCheck.compare[`${MAIN}...main`]='identical';
+ afterCheck.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};
+ const closedCheck=withEvidence(afterCheck,reviewChain([{head:REVIEWED,low:1},{kind:'merge-resolution',round:0,follow:true,head:MERGE,mergeBase:REVIEWED,merges:[MERGE]}]));
+ assert.equal(status(closedCheck,'reviewEvidence'),'pass',detail(closedCheck,'reviewEvidence'));
+ assert.match(detail(closedCheck,'reviewedHead'),/is not a merge; review the new commits; the last review is a check of base merge resolutions without High or Medium, so host-session runs no further re-check/);
  // After a first review with Low only, one re-check can still run.
  const lowOnly=withEvidence(after,reviewChain([{head:REVIEWED,low:1}]));
  assert.match(detail(lowOnly,'reviewedHead'),/a commit after the last review needs one re-check with host-session --previous-review/);
@@ -819,6 +829,18 @@ test('#2306: --review-status accepts a check of base merge resolutions after a c
  // A re-check after a check (or a re-check) that left no High or Medium is not one host-session runs.
  assert.match(evidence(found,[first,{...open,medium:0},{follow:true,round:1,head:HEAD,mergeBase:MERGE}]),/left no High or Medium, so no re-check follows it/);
  assert.match(evidence(evidenceWorld(),[{head:REVIEWED,medium:1},{head:REVIEWED},{round:2}]),/left no High or Medium, so no re-check follows it/);
+});
+// #2310: a check of base merge resolutions covers at most MAX_BASE_MERGES merges from the previous review's HEAD, the
+// limit host-session refuses past (test_host_session "#2310"): the same bound on both sides.
+test('#2310: --review-status accepts a check of base merge resolutions over MAX_BASE_MERGES merges and refuses one more',()=>{
+ const range=n=>{
+  const w=evidenceWorld(),shas=Array.from({length:n},(_,i)=>i?`${(i+1).toString(16).padStart(4,'0')}${'f'.repeat(36)}`:HEAD);
+  for(const [i,sha] of shas.entries()){const side=`${(i+1).toString(16).padStart(4,'0')}${'9'.repeat(36)}`;w.commitInfo[sha]={parents:[{sha:shas[i+1]??REVIEWED},{sha:side}]};w.compare[`${side}...main`]='identical';}
+  return withEvidence(w,reviewChain([{head:REVIEWED,low:1},{kind:'merge-resolution',round:0,follow:true,head:HEAD,mergeBase:REVIEWED,merges:shas}]));
+ };
+ const most=range(MAX_BASE_MERGES);
+ assert.equal(status(most,'reviewEvidence'),'pass',detail(most,'reviewEvidence'));
+ assert.match(detail(range(MAX_BASE_MERGES+1),'reviewEvidence'),new RegExp(`is not reached within ${MAX_BASE_MERGES} merges from`));
 });
 test('--review-status accepts a first review in parts only when the parts cover every changed path',()=>{
  const parts=reviewChain([{head:REVIEWED,paths:['a'],covered:['a'],high:1},{head:REVIEWED,round:0,kind:'initial',previous:[],mergeBase:MB,paths:['b'],covered:['b']},{low:0,round:1}]);

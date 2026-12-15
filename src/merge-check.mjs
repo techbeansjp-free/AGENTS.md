@@ -4,7 +4,7 @@ import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import {verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {openChain,reviewStateDir} from './review-run.mjs';
-import {baseMergeVerdict} from './base-merge.mjs';
+import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -224,7 +224,7 @@ function checkReviewed(gh,repo,head,reviewed,base){
  if(reviewed===head)return item('reviewedHead','pass','the PR HEAD is the reviewed HEAD');
  const chain=[];let sha=head;
  for(let depth=0;sha!==reviewed;depth++){
-  if(depth>=20)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within 20 merges from ${head}`,{chain});
+  if(depth>=MAX_BASE_MERGES)return item('reviewedHead','fail',`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES} merges from ${head}`,{chain});
   const commit=gh(['api',`repos/${repo}/commits/${sha}`]);
   const parents=(commit.parents??[]).map(p=>p.sha);
   if(parents.length!==2)return item('reviewedHead','fail',`${sha} between the reviewed HEAD ${reviewed} and the PR HEAD is not a merge; review the new commits`,{chain});
@@ -244,7 +244,7 @@ function checkReviewed(gh,repo,head,reviewed,base){
 function baseMergesOnly(gh,repo,group,before,base){
  const merges=[];let sha=group.targetHead;
  for(let depth=0;sha!==before;depth++){
-  if(depth>=20)return `the previous review's HEAD ${before} is not reached within 20 merges from ${group.targetHead}`;
+  if(depth>=MAX_BASE_MERGES)return `the previous review's HEAD ${before} is not reached within ${MAX_BASE_MERGES} merges from ${group.targetHead}`;
   const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
   if(parents.length!==2)return `${sha} after the previous review's HEAD ${before} is not a merge of ${base} (${parents.length} parent(s)); a check of base merge resolutions covers base merges only, so that commit is unreviewed`;
   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
@@ -630,7 +630,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
    // A re-check runs only after a first review (Low only); after a re-check without High or Medium none runs (review.md).
    const lastReview=evidence?.chain?.at?.(-1);
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
-    :'; the last review is a re-check without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD';
+    :`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':'a re-check'} without High or Medium, so host-session runs no further re-check: remove the commits after it (record a Low in the PR instead of fixing it), or report to the decision owner and, if they accept the change, start the chain again with a new first review (host-session --diff-base <base>) of this HEAD. Merges of ${base} resolved by hand may follow it: host-session ... --previous-review <the last review output-dir> checks their resolutions alone`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review that command is refused and says why`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)}:r;}));

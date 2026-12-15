@@ -19,7 +19,7 @@ import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
 import {localConfig} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
-import {baseMergeVerdict} from './base-merge.mjs';
+import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -281,6 +281,12 @@ export function baseMergesSince({targetDirectory,targetHead,previousHead,base}){
   if(others.length!==1)return no(`${sha} is not a merge of ${base} (${others.length?'an octopus merge':'a commit of its own'})`);
   if(!ok(['merge-base','--is-ancestor',others[0],baseCommit]))return no(`${sha} merges a commit that is not on ${base} (if that commit is on the base and the local ${base} is behind, update ${base} and run this command again)`);
  }
+ // #2310: merge-check follows the first parents from the HEAD and must reach the previous HEAD: a HEAD that came in
+ // through the base (the second parent of a merge) is not a range of base merges there, however its merges look.
+ const [oldest,firstParent]=commits.at(-1);
+ if(firstParent!==previousHead)return no(`its HEAD ${previousHead} is not the first parent of ${oldest}, the oldest commit after it on the first-parent line (it came in from the base side)`);
+ // merge-check follows at most MAX_BASE_MERGES merges: a longer range would be checked and then refused.
+ if(commits.length>MAX_BASE_MERGES)throw Error(`${commits.length} merges of ${base} follow the previous review's HEAD ${previousHead}, more than the ${MAX_BASE_MERGES} merge-check follows back to a reviewed HEAD, so a check of their resolutions alone would not be accepted; run a full review with --diff-base ${base}`);
  return {only:true,why:null,baseCommit,merges:commits.map(([sha])=>sha)};
 }
 
@@ -837,7 +843,7 @@ export function remediationNote(state,cli=ascCli()){
  const head=REMEDIATION_NOTE_MARK;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。`;
+ if(lastLow)return `${head}${mergeCheck?'baseの取込みの解消の確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。残ったLowはこのPRで直さずPRへ記録する。この後にcommitを足すと（baseのclean mergeを除く）未レビューのcommitが残り、再確認はもう起動できず、merge-checkが止める。baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  const split=!mergeCheck&&!review.round&&state.diff&&state.diff.coveredPathList.length<state.diff.changedPaths;
  const rule=review.round?'残ったHigh・Mediumを記録で残さず直し':'High・Mediumを記録で残さず、この結果の指摘を、Lowと挙げられた同じ種類の箇所も含めてすべて直し';
