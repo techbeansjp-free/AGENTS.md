@@ -442,3 +442,54 @@ test('second review M2: a changed line that reads visibility is normal; the CSS 
  light('src/menu.css',['  visibility: hidden;'],['  visibility: visible;']);
  light('src/menu.mjs',['  setVisible(false);'],['  setVisible(true);']);
 });
+
+// The consultation on #2323 (M1-M3, with their same kind and partitions) and the visibility Low of the re-check.
+test('consultation M1: only the CSS expression is taken out of a line; the comparison of a record beside it is read',()=>{
+ const vis=/changes a line naming visibility/;
+ normal(vis,'src/list.mjs',["  if (d.visibility === 'private') { row.style.opacity='0.5'; return []; }"],["  if (d.visibility === 'public') { row.style.opacity='0.5'; return []; }"]);
+ normal(vis,'src/list.mjs',["  if (d.visibility === 'private') return {visibility: 'hidden'};"],["  if (d.visibility === 'internal') return {visibility: 'hidden'};"]);
+ normal(vis,'src/list.mjs',["  if (d.visibility === 'private') return []; // style.opacity"],["  if (d.visibility === 'public') return []; // style.opacity"]);
+ normal(vis,'src/list.mjs',["  el.style.visibility = d.visibility === 'private' ? 'hidden' : 'visible';"],["  el.style.visibility = 'visible';"]);
+ normal(vis,'src/list.mjs',['  post.visibility = Visibility.PRIVATE;'],['  post.visibility = Visibility.PUBLIC;']);
+ // A record's enum may share the names of WPF and Flutter: only the unambiguous display markers are taken out.
+ normal(vis,'src/Docs.cs',['        if (doc.Visibility == Visibility.Hidden) return false;'],['        return true;']);
+ normal(vis,'src/docs.py',['    if Visibility(raw) is Visibility.PRIVATE: return False'],['    return True']);
+ // The other side: the CSS property alone stays light, in each way of writing it.
+ for(const [a,b] of [["el.style.visibility = 'hidden';","el.style.visibility = 'visible';"],["el.style['visibility'] = 'hidden';","el.style['visibility'] = 'visible';"],["el?.style?.visibility = 'hidden';","el?.style?.visibility = 'visible';"],["const css = { visibility: 'hidden' };","const css = { visibility: 'collapse' };"]])
+  light('src/menu.mjs',[`  ${a}`],[`  ${b}`]);
+});
+test('re-check Low: a display switch of Android, WPF, Flutter and the Page Visibility API stays light',()=>{
+ for(const [a,b] of [['view.visibility = View.GONE','view.visibility = View.VISIBLE'],['binding.panel.visibility = View.INVISIBLE','binding.panel.visibility = View.GONE'],['panel.setVisibility(View.GONE);','panel.setVisibility(View.VISIBLE);'],
+  ['Panel.Opacity = 0;','Panel.Visibility = Visibility.Collapsed;'],["if (document.visibilityState === 'hidden') pause();","if (document.visibilityState === 'visible') resume();"],
+  ['return Visibility(visible: open, child: menu);','return Visibility(visible: !open, child: menu);']])
+  light('src/view.mjs',[`  ${a}`],[`  ${b}`]);
+});
+test('consultation M2: a save call whose arguments start on the next line is read with them; Map#set and array calls stay light',()=>{
+ const call=/a call that saves data/;
+ const fn=body=>`export async function publish(title, slug) {\n${body}\n}\n`;
+ for(const [body,from,to] of [
+  ['  await prisma.post.create(\n    {data: {title}}\n  );','{data: {title}}','{data: {title, slug}}'],
+  ['  await prisma.post.create(\n    {\n      data: {title},\n    }\n  );','data: {title},','data: {title, slug},'],
+  ['  await docRef.set(\n    {title}\n  );','    {title}','    {title, slug}'],
+  ['  await repo.save(\n    {title}\n  );','    {title}','    {title, slug}'],
+  ['  await db.insert(posts).values(\n    {title}\n  );','    {title}','    {title, slug}'],
+  ['  await redis.set(key,\n    JSON.stringify({title})\n  );','JSON.stringify({title})','JSON.stringify({title, slug})'],
+  ['  await prisma.post.create(\n    {data: {title}}\n  );','prisma.post.create(','prisma.post.upsert('],
+  ['  await prisma.post.create( // the post\n    {data: {title}}\n  );','{data: {title}}','{data: {title, slug}}'],
+  ['  await db\n    .insert(posts)\n    .values(\n      {title}\n    );','      {title}','      {title, slug}'],
+  ['  Post.objects.create(\n    title=title,\n  )','    title=title,','    title=title,\n    slug=slug,'],
+  ['  Post.create!(\n    title: title\n  )','    title: title','    title: title, slug: slug'],
+ ])assert.match(reasonsOf('src/publish.mjs',fn(body),from,to),call,body);
+ // The other side: a call that saves nothing keeps the light path over several lines too.
+ for(const [body,from,to] of [
+  ['  map.set(\n    key,\n    value\n  );','    value','    other'],
+  ['  rows.push(\n    {id: title}\n  );','{id: title}','{id: slug}'],
+  ['  const ids = items.map(\n    x => x.id\n  );','x => x.id','x => x.key'],
+  ['  const el = React.createElement(\n    Foo,\n    {title}\n  );','    {title}','    {title, slug}'],
+  ['  app.put("/x", (req, res) => {\n    res.json({a: 1, b: 2});\n  });','{a: 1, b: 2}','{a: 1, b: 3}'],
+  ['  app.put(\n    "/x",\n    (req, res) => {\n      res.json({a: 1, b: 2});\n    },\n  );','{a: 1, b: 2}','{a: 1, b: 3}'],
+ ])assert.equal(inText('src/publish.mjs',fn(body),from,to).path,'light',body);
+ // A method declared over several lines is no call: a change in its body stays light.
+ const method='class Form {\n  async save(\n    {title},\n    opts = {},\n  ) {\n    this.title = title;\n  }\n}\n';
+ assert.equal(inText('src/form.mjs',method,'this.title = title;','this.title = title.trim();').path,'light');
+});

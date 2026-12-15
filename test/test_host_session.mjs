@@ -732,6 +732,30 @@ test('claude-subagent: an authorization diff carries the authorization review ru
  assert(at>0&&at<request.indexOf('## ASC review diff'),'The rules come before the diff');
  assert(request.includes('["src/access.mjs"]')&&request.includes('Medium以上・blocking'));
 });
+// #2323 consultation M3: a change found only by its enclosing declaration (T4: `return true` inside canDelete) gets the
+// same detection as risk-check: the rules in the request, the paths in status.json, and the remediation rules after it.
+test('claude-subagent: a change inside canDelete whose lines name no authorization carries the rules as risk-check does',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const was=fs.readFileSync(fileURLToPath(new URL('../bench/tasks/T4/files/src/documents.mjs',import.meta.url)),'utf8')+'export function titleOf(doc) {\n  return doc.title;\n}\n';
+ fs.mkdirSync(path.join(f.target,'src'));fs.writeFileSync(path.join(f.target,'src','documents.mjs'),was);git(f.target,'add','src/documents.mjs');git(f.target,'commit','-m','base');
+ const base=git(f.target,'rev-parse','HEAD');
+ const run=async(text,dir)=>{fs.writeFileSync(path.join(f.target,'src','documents.mjs'),text);git(f.target,'commit','-qam',dir);
+  const r=await runHostSession({...f.options,diffBase:base,outputDir:f.options.outputDir+dir});return {r,request:fs.readFileSync(r.request,'utf8'),state:JSON.parse(fs.readFileSync(path.join(r.outputDir,'status.json'),'utf8'))};};
+ // The other side first: a change in titleOf of the same file gets no rules.
+ const plain=await run(was.replace('return doc.title;','return doc.title.trim();'),'-plain');
+ assert(!plain.request.includes('## ASC authorization review'));assert.equal('authorizationPaths' in plain.state,false);
+ const open=await run(was.replace('return doc.title;','return doc.title.trim();').replace("  return doc.visibility !== 'private';",'  return true;'),'-open');
+ const at=open.request.indexOf('## ASC authorization review');
+ assert(at>0&&at<open.request.indexOf('## ASC review diff')&&open.request.includes('["src/documents.mjs"]'),'The rules come before the diff');
+ assert.deepEqual(open.state.authorizationPaths,['src/documents.mjs']);
+ const {reviewChangesAuthorization,authorizationRemediation,authorizationRemediationText}=await import('../src/authz-guidance.mjs');
+ assert.equal(reviewChangesAuthorization(open.state),true,'The remediation rules use the same detection');
+ assert.equal(reviewChangesAuthorization(plain.state),false);
+ // A completed initial review of it with a finding gets the remediation rules; the plain change does not.
+ const done=s=>({...s,status:'completed',review:{...s.review,verdict:{high:0,medium:0,low:1}}});
+ assert.equal(authorizationRemediation(done(open.state)),authorizationRemediationText());
+ assert.equal(authorizationRemediation(done(plain.state)),undefined);
+});
 for(const mode of ['missing','edited','target-edited','symlink','parent-in-target','user-definition','user-renamed','project-duplicate'])test(`claude-subagent: a ${mode} definition stops the route`,async t=>{
  const f=subagentFixture(t);
  if(mode!=='missing')f.install(f.primary);

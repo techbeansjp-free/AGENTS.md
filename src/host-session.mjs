@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {hasTestCommand,probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig} from './risk-check.mjs';
+import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
 import {previousReviews,recheckSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
@@ -1319,7 +1319,10 @@ export async function runHostSession(options){
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
  // A Git review ends with the verdict format; a re-check also carries the previous findings and its limited scope.
  // The context goes before the diff, so the diff block stays just before the verdict format.
- const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:'')):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
+ // #2323 consultation M3: the paths risk-check finds from the enclosing lines of the committed change (`return true`
+ // inside canDelete), so the rules reach the Reviewer, and are recorded for the remediation rules after the review.
+ const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.coveredPathList):[];
+ const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1349,7 +1352,7 @@ export async function runHostSession(options){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
- if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
+ if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  if(review)state.review=review;
  // Whether the request carried the context section, its size, and the files given and left out (or why there was none).
  if(context)state.reviewContext=context.record;

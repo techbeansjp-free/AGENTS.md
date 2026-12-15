@@ -13,9 +13,13 @@ export const AUTHZ_REVIEW_SECTION={heading:'認可を変える差分',file:'skil
 export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',file:'skills/asc/references/implementation.md'};
 
 /** Paths of the files whose changed lines name authorization (files as risk-check's localFiles or diffFiles give them),
- * or are inside a declaration that names it (#2179: only localFiles gives the enclosing lines, so risk-check's rules
- * reach `return true` inside canDelete; a diff text has no such lines, and the review request is as before). */
+ * or are inside a declaration that names it (#2179: only localFiles gives the enclosing lines; a diff text has none).
+ * #2323 consultation M3: a review of a diff text adds the paths risk-check found from the enclosing lines of the same
+ * committed change (host-session records them as authorizationPaths), so the request, risk-check's note and the
+ * remediation rules share one detection. */
 export const authorizationPaths=files=>files.filter(f=>changesAuthorization(f)||insideAuthorization(f)).map(f=>f.path);
+/** The paths of a diff text that touch authorization, with the paths found from enclosing lines (`enclosed`). */
+export const reviewAuthorizationPaths=(diffText,enclosed=[])=>[...new Set([...authorizationPaths(diffFiles(diffText)),...enclosed])];
 
 // A path as git prints it in a diff header (core.quotePath): a name with a byte that needs it is in double quotes, with C
 // escapes (\" \\ \t \n ...) and every other byte (non-ASCII UTF-8 included) as a 3-digit octal escape. The escapes are
@@ -71,12 +75,12 @@ export function diffFiles(text){
 const given=(sections,packageRoot)=>sections.map(s=>guidanceOf(s,packageRoot)).filter(Boolean);
 
 /** The block appended to a review request for a diff that touches authorization, or ''. */
-export function reviewAuthorizationSection(diffText,packageRoot=defaultPackageRoot()){
- const paths=authorizationPaths(diffFiles(diffText));
+export function reviewAuthorizationSection(diffText,packageRoot=defaultPackageRoot(),enclosed=[]){
+ const paths=reviewAuthorizationPaths(diffText,enclosed);
  if(!paths.length)return '';
  const g=given([AUTHZ_REVIEW_SECTION],packageRoot);
  if(!g.length)return '';
- return `\n\n## ASC authorization review\nThe diff changes lines that name authorization in ${JSON.stringify(paths)}. Apply these rules (${g[0].source}) to every authorization function the diff changes, and report each path that returns allow with its verdict.\n\n${g[0].text}\n`;
+ return `\n\n## ASC authorization review\nThe diff changes lines that name authorization, or lines inside a declaration that names it, in ${JSON.stringify(paths)}. Apply these rules (${g[0].source}) to every authorization function the diff changes, and report each path that returns allow with its verdict.\n\n${g[0].text}\n`;
 }
 
 /** risk-check's authorization field for files that touch authorization, or undefined. */
@@ -102,9 +106,11 @@ export function authorizationRemediationText(packageRoot=defaultPackageRoot()){
  const g=guidanceOf(AUTHZ_REMEDIATION_SECTION,packageRoot);
  return g?`ASCの案内（認可を変える差分の独立レビューの記録に示す。${g.source}）\n${g.text}`:'';
 }
-/** Whether the diff a host-session output directory recorded (status.json's diff.file) changes authorization lines. */
+/** Whether the diff a host-session output directory recorded (status.json's diff.file) changes authorization lines, or
+ * the review recorded paths found inside a declaration naming authorization (status.json's authorizationPaths). */
 export function reviewChangesAuthorization(state){
  if(typeof state?.outputDir!=='string'||typeof state.diff?.file!=='string')return false;
+ if(Array.isArray(state.authorizationPaths)&&state.authorizationPaths.length)return true;
  let text;try{text=fs.readFileSync(path.join(state.outputDir,path.basename(state.diff.file)),'utf8');}catch{return false;}
  return authorizationPaths(diffFiles(text)).length>0;
 }

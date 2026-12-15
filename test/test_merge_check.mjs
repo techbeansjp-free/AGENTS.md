@@ -655,6 +655,14 @@ test('--light is not eligible for a change inside an authorization function, of 
  assert.match(lightDetail(lightWorld([['src/tax.mjs','@@ -2 +2 @@\n-  return Math.round(v);\n+  return Math.floor(v);']])),/amount of money \(tax\)/);
  assert.match(lightDetail(lightWorld([['src/store.mjs']])),/protected path \(schema\/migration\/persistence\)/);
  assert.equal(status(light(lightWorld([['src/clock.mjs']])),'lightPath'),'pass');
+ // #2323 consultation M1 and M2, through the same gate: a comparison of a record beside a style, and a save call whose
+ // arguments start on the next line.
+ const list="export function rows(d, row) {\n  if (d.visibility === 'private') { row.style.opacity = '0.5'; return []; }\n  return [d];\n}\n";
+ const m1=lightWorld([['src/list.mjs',"@@ -2 +2 @@ export function rows(d, row) {\n-  if (d.visibility === 'private') { row.style.opacity = '0.5'; return []; }\n+  if (d.visibility === 'public') { row.style.opacity = '0.5'; return []; }"]]);m1.texts={base:{'src/list.mjs':list},head:{'src/list.mjs':list.replace("'private'","'public'")}};
+ assert.match(lightDetail(m1),/changes a line naming visibility/);
+ const pub='export async function publish(title, slug) {\n  await prisma.post.create(\n    {data: {title}}\n  );\n}\n';
+ const m2=lightWorld([['src/publish.mjs','@@ -3 +3 @@ export async function publish(title, slug) {\n-    {data: {title}}\n+    {data: {title, slug}}']]);m2.texts={base:{'src/publish.mjs':pub},head:{'src/publish.mjs':pub.replace('{data: {title}}','{data: {title, slug}}')}};
+ assert.match(lightDetail(m2),/a call that saves data \(create\)/);
 });
 
 // --review-status (review.md「重要度別の是正と再レビュー」): the chain of host-session reviews from the first full review to

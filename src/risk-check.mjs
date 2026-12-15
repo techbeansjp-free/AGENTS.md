@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
+import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization,insideAuthorization,changesVisibility,accessReasons,requiredReviewReasons,changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
@@ -180,6 +180,14 @@ export function localFiles(worktree,base,{maxLines=Infinity}={}){
   }
  }
  return [...files.values()];
+}
+
+/** #2323 consultation M3: the paths whose committed change (merge-base(base, HEAD)..HEAD) touches authorization by the
+ * same detection as risk-check (localFiles: changed and enclosing lines), limited to `paths` when given. host-session
+ * gives them to the review request and records them, so the Reviewer and the remediation rules get what risk-check
+ * said. A failure gives [] (the diff text is still read, as before). */
+export function localAuthorizationPaths(worktree,base,paths){
+ try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base).filter(f=>!only||only.has(f.path)));}catch{return [];}
 }
 
 export function parseLightConfig(text){

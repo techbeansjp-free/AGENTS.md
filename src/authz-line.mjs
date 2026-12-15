@@ -76,12 +76,40 @@ function writesInBody({at,lines,indent}){
  }
  return false;
 }
+/* #2323 consultation M2: a call whose arguments start on the next lines (`await prisma.post.create(` then `{data: {..}}`,
+ * `redis.set(key,` then `JSON.stringify(v)`) is read as one line with them, so a changed field is linked to the save.
+ * Joined: a line (an enclosing line, or a changed line) whose code ends with `(` or `,` inside an unclosed call, with the
+ * code lines below it until the call closes. Not joined past a line that opens a body (`(req, res) => {`, function):
+ * the code of a handler given as an argument is no argument of the save (that line is the last one joined, so `) {`
+ * still tells a declaration). Strings are taken out and a comment at the end of a line (`create( // c`) is left out.
+ * Bounded by MAX_CALL_LINES and AUTHZ_LINE_MAX. */
+const MAX_CALL_LINES=200,TRAILING_COMMENT=/\s*(?:\/\/|\s#\s).*$/;
+const parenDepth=s=>{let d=0;for(const c of s){if(c==='(')d++;else if(c===')')d--;}return d;};
+function openCall(lines,at){
+ const first=codeOf(lines[at]??'');if(!first||first.length>AUTHZ_LINE_MAX)return null;
+ const plain=noStrings(first).replace(TRAILING_COMMENT,'');
+ if(!/[(,]\s*$/.test(plain)||OPENS_BODY.test(plain))return null;
+ let depth=parenDepth(plain);if(depth<=0)return null;
+ const parts=[plain.trim()];let size=first.length;
+ for(let i=at+1;i<lines.length&&i<=at+MAX_CALL_LINES&&depth>0;i++){
+  const code=codeOf(lines[i]);if(!code||!code.trim())continue;
+  if(size+code.length>AUTHZ_LINE_MAX)break;
+  const rest=noStrings(code).replace(TRAILING_COMMENT,'');
+  parts.push(rest.trim());size+=code.length+1;depth+=parenDepth(rest);
+  // The line that opens a body ends the join with it, so `) {` still tells a declaration (async save(\n {title},\n) {).
+  if(OPENS_BODY.test(rest))break;
+ }
+ return parts.length>1?parts.join(' '):null;
+}
 /** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text.
- * enclosingWrites: those of them that name saving and whose body writes data (a file, a serialization, a save call). */
+ * enclosingWrites: those of them that name saving and whose body writes data (a file, a serialization, a save call).
+ * enclosingCalls: the calls over several lines that an enclosing line or a changed line opens, each as one line. */
 export const enclosingOf=(f,oldText,newText)=>{
  const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
  const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
- return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes]};
+ const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]];
+ const calls=[...all.map(j=>openCall(j.lines,j.at)),...sides.flatMap(([lines,at])=>at.map(no=>openCall(lines,no-1)))].filter(Boolean);
+ return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes],enclosingCalls:[...new Set(calls)]};
 };
 // A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
 // than a decision (function renderProfile(user), class AccountView, openEditor), and with visibility.
@@ -100,10 +128,25 @@ export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).s
 /* Review M2: a changed line that reads visibility (`return doc.visibility !== 'private'` -> `return true`, also in a
  * one-line function at the top level, which has no enclosing line). Read by the light path gate only (riskGate): not in
  * AUTHZ_WORDS, which also decides when the authorization rules are given. visible is not read (setVisible, isVisible
- * of the UI). Not read: style sheets, and a line of the CSS property (el.style.visibility = 'hidden', a style object's
- * visibility: 'hidden'). Still read: doc.visibility === 'hidden', which compares the property of a record. */
-const STYLE_SHEET=/\.(?:css|scss|sass|less|styl)$/i,CSS_VISIBILITY=/\bstyle\s*(?:\?\.|\.|\[)|\bvisibility\s*:\s*['"]?(?:hidden|visible|collapse)\b/;
-export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code).includes('visibility')&&!CSS_VISIBILITY.test(code);});
+ * of the UI). Not read: style sheets, and the expressions of a display switch (DISPLAY_VISIBILITY). Only those
+ * expressions are taken out of a line (#2323 consultation M1: taking out the whole line left
+ * `if (d.visibility === 'private') { row.style.opacity = '0.5'; ... }` light), so what is left is read: doc.visibility
+ * === 'hidden' compares the property of a record, and so does post.visibility = Visibility.PRIVATE.
+ * A display switch: the CSS property (el.style.visibility, el.style['visibility'], a style object's visibility:
+ * 'hidden'), a style written on the line (row.style.opacity), Android (x.visibility = View.GONE, setVisibility(View.GONE)),
+ * WPF (x.Visibility = Visibility.Collapsed; not Visibility.Hidden and Visibility.Visible, which a record's enum may
+ * name: doc.Visibility == Visibility.Hidden is read), Flutter's Visibility(visible: ...) widget, and the Page Visibility
+ * API (document.visibilityState). */
+const STYLE_SHEET=/\.(?:css|scss|sass|less|styl)$/i;
+const DISPLAY_VISIBILITY=new RegExp([
+ String.raw`\bstyle\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*|\bstyle\s*\[\s*(?:'[^'\n]*'|"[^"\n]*")\s*\]`,
+ String.raw`\bvisibility\s*:\s*['"]?(?:hidden|visible|collapse)\b`,
+ String.raw`(?:[\w$]+\s*(?:\?\.|\.)\s*)*visibility\s*(?:[!=]==?|=)\s*View\s*\.\s*(?:GONE|VISIBLE|INVISIBLE)\b|\bsetVisibility\s*\(\s*View\s*\.\s*(?:GONE|VISIBLE|INVISIBLE)\b`,
+ String.raw`(?:[\w$]+\s*(?:\?\.|\.)\s*)*Visibility\s*(?:[!=]==?|=)\s*Visibility\s*\.\s*Collapsed\b`,
+ String.raw`(?<![\w$.])Visibility\s*\(\s*visible\s*:`,
+ String.raw`\bdocument\s*(?:\?\.|\.)\s*visibilityState\b`,
+].join('|'),'g');
+export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code.length>AUTHZ_LINE_MAX?code:code.replace(DISPLAY_VISIBILITY,' ')).includes('visibility');});
 
 /** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
 export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
@@ -261,12 +304,12 @@ function savingWordOf(line){
 const LITERAL=/(?:[=:(,[?]|\breturn)\s*[{[]|^\s*(?!(?:else|try|finally|default|case)\s*:)(?:""|[A-Za-z_$][\w$]*)\s*:(?!:)/;
 const OPENS_BODY=/(?:\)|=>)\s*\{\s*$|\b(?:function|def|fn|func)\b/;
 const writesOut=code=>LITERAL.test(noStrings(code.length>AUTHZ_LINE_MAX?code:code.replace(TAG,' ')).replace(/(?<![=!<>])=>|[=!<>]=+/g,' '));
-function storedReason(changed,around,writes){
+function storedReason(changed,around,writes,calls=[]){
  const word=changed.flatMap(idWords).find(w=>STORED_WORD.test(w));
  if(word)return `changes code that names stored data or its form (${word})`;
  if(changed.some(l=>STORAGE_API.test(l)))return 'changes a storage call or an SQL statement';
  if(changed.some(l=>FILE_WRITE.test(l))&&changed.some(l=>SERIALIZATION.test(l)))return 'changes serialized data written to a file';
- for(const l of changed){const call=saveCall(l);if(call)return `changes the arguments of a call that saves data (${call})`;}
+ for(const l of [...changed,...calls]){const call=saveCall(l);if(call)return `changes the arguments of a call that saves data (${call})`;}
  const form=around.flatMap(idWords).find(w=>SAVING_WORD.test(w)&&!GATED_SAVING.test(w))??around.map(l=>FORM_NAME.exec(l)?.[0]).find(Boolean);
  if(form)return `changes code inside a declaration naming stored data (${form})`;
  // A declaration or a block that encloses the change is read for a write of data, not for an object: its parameters
@@ -286,7 +329,7 @@ export function requiredReviewReasons(f){
  const aroundOf=lines=>lines.map(l=>codeOf(enclosingCode(l))).filter(Boolean);
  const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=aroundOf(f.enclosingLines??[]);
  const writes=f.enclosingWrites?new Set(aroundOf(f.enclosingWrites)):null;
- return [moneyReason(f.path,changed,around),storedReason(changed,around,writes)].filter(Boolean);
+ return [moneyReason(f.path,changed,around),storedReason(changed,around,writes,f.enclosingCalls??[])].filter(Boolean);
 }
 
 /* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context
