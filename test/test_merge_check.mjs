@@ -6,6 +6,7 @@ import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
+import {CASES,hunk} from './helpers/light-cases.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -580,6 +581,17 @@ test('--light and --reviewed are mutually exclusive, and --light is a CLI flag',
  assert.notEqual(exec.status,0);assert.match(exec.stderr,/mutually exclusive/);
  assert.match(spawnSync(process.execPath,[cli,'merge-check','--help'],{encoding:'utf8'}).stdout,/--light/);
 });
+
+// #2179 (design C): the same table as risk-check (test_light_path_allowlist), through the compare and contents of GitHub.
+for(const c of CASES){
+ test(`--light: ${c.name} is ${c.expect==='light'?'eligible':'not eligible'} (the same decision as risk-check)`,()=>{
+  const w=lightWorld(Object.entries(c.files).map(([p,[was,now]])=>[p,hunk(was,now).patch,was===''?'added':'modified']));
+  for(const f of w.prFiles){const [was,now]=c.files[f.filename],h=hunk(was,now);Object.assign(f,{additions:h.additions,deletions:h.deletions,changes:h.additions+h.deletions});}
+  w.texts={base:{},head:{}};for(const [p,[was,now]] of Object.entries(c.files)){if(was!=='')w.texts.base[p]=was;w.texts.head[p]=now;}
+  const r=light(w);
+  assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',r.items.find(i=>i.name==='lightPath')?.detail);
+ });
+}
 
 const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
 test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{

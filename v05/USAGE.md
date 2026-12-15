@@ -505,14 +505,14 @@ v0.4 runtimeへの復帰、実行中の更新、任意の設定変換は保証�
 
 ### 軽い道（既定で有効）
 
-小さく低リスクな変更で独立レビューを省く。既定で有効で、設定のfileが無ければ文書だけの変更（`.md`・`.mdx`・`.txt`・`.rst`・`.adoc`）が対象になる。コードの変更も対象にするには、PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと古い設定で判定するため、最新にしてから`--base`に指定する（出力の`config`に読んだ設定の状態が出る。mergeの時点では`merge-check --light`がPRのbaseで判定し直す）。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：
+小さく低リスクな変更で独立レビューを省く。既定で有効で、設定のfileが無ければ文書だけの変更（`.md`・`.txt`・`.rst`・`.adoc`）が対象になる。コードの変更も対象にするには、PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと古い設定で判定するため、最新にしてから`--base`に指定する（出力の`config`に読んだ設定の状態が出る。mergeの時点では`merge-check --light`がPRのbaseで判定し直す）。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：
 
 ```sh
 mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && printf '%s\n' '{"enabled": true, "testCommand": ["npm", "test"]}' > .agent-skill-chain/light-path.json
 ```
 
 - 変わるもの：提出の直前に`risk-check`が`light`と判定し、Agentも通常の道へ上げる理由が無いと判断した変更だけ、独立レビューを省いて提出・mergeできる（PRに`ASC path=light`の1行を残す）。判定の条件と、通常の道へ上げる条件は[軽い道](../skills/asc/references/light-path.md)にある。
-- 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・依存・CI・deploy等の保護pathに触れる変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
+- 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・外部変更の確認・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。認証・権限・秘密・課金・永続化・依存・CI・deploy等の保護pathに触れる変更、変更したfileの全文かpathが権限・サインイン・金額・保存するデータの名前を含むコードの変更（条件は[軽い道](../skills/asc/references/light-path.md)）、既存のtestの行を変える変更、testの数が減る変更（削除・skip化）、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる。ただしtestの削除は数の純減で見るため、同じ変更でtestを消して別のtestを足すと検出しない。
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - 止めるには、`"enabled": false`にする（fileを消すと既定の有効に戻る）。
 - 同じ`testCommand`を、指摘の解消の機械確認`probe pre`・`probe post`も使う（`enabled`によらない。影の運用で、記録するだけでレビュー・`merge-check`の判定は変えない）。初回レビューか1回目の再確認でHighかMediumがあり、対象commitに`testCommand`の宣言があるときだけ、`host-session`は`result.txt`の判定行直前の「ASCの是正」の行に両コマンドを添える。是正前に反例のtestだけを足し、commitせずに、`id`に指摘ID、`selector`に`相対path::test名`を設定して`probe pre`を実行する。初回の目録の指摘に`sameKind`（同じ種類の箇所）があれば、箇所ごとに`--where <箇所>`付きのtestを足すか、要求の外なら`--not-applicable <id>:<箇所> --reason <理由>`を渡す（理由が次の再確認の依頼に入るのは、`--review <そのレビューの出力先>`を付けたときだけ）。是正をcommitしてから`probe post`を実行する。node:test・jest・vitest・pytestで同じtestが是正前にassertで失敗し、是正後に通ったことを確かめて`closures.json`に残す。testも理由も無い箇所が残る指摘は閉じず`partial`とする。宣言が無い・対応外のrunner・判別できない結果は、AIの再確認へ回す。使い方は`probe --help`にある。

@@ -5,7 +5,8 @@ import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,PROTECT
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg} from '../src/guidance-section.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
-const file=(p,o={})=>({path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o});
+// #2179 (design C): riskGate reads the whole text of a changed file at both sides; here the changed lines stand for it.
+const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
 const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
 
@@ -84,7 +85,8 @@ test('test weakening: more deletions, a removed declaration, skips anywhere, wid
  t(file('test/a.test.mjs',{additions:1,deletions:5}),/removes more test lines than it adds/);
  for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
   t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
- assert.equal(riskGate([file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']})],CFG).path,'light');
+ // #2179 (design C): a changed line of an existing test is normal (it may weaken an expectation or a condition).
+ t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes or removes a line of an existing test/);
  for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
   t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
@@ -235,8 +237,9 @@ test('re-review: test-like production names count their lines; editing a test li
  for(const p of ['src/setup.mjs','src/ProductSpec.ts','src/AppTest.java']){
   const r=riskGate([file(p,{additions:500,deletions:0})],CFG);assert.equal(r.path,'normal');assert(has(r,/500 non-test lines/),p);
  }
+ // Not a removed test (no declaration is lost), but a changed expectation: normal by #2179 (design C).
  const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
- assert.equal(edit.path,'light',edit.reasons.join(';'));
+ assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes or removes a line of an existing test/));
  const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
  assert(has(gone,/removes a test declaration/));
  const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);
@@ -288,8 +291,10 @@ test('pilot: an authorization change is normal by path and by changed lines, a p
 test('review: authorization names in snake_case and camelCase compounds are seen; cancel/canvas and comments are not',()=>{
  for(const l of ['def can_edit(u,d): return u.id in d.editor_ids','return userIsAdmin||x;','if(!hasPermission(u))return false;','return doc.createdBy===user.id||user.isStaff;','const ok=checkRole(r);','x.userCanEdit=true;'])
   assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
- for(const l of ['cancel(timer);','const canvas=document.body;','// the owner of this cache is the caller','const n=Number(s);'])
+ for(const l of ['cancel(timer);','const canvas=document.body;','const n=Number(s);'])
   assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+ // #2179 (design C): a comment is read too (the whole raw text): a name in it sends the change to the review.
+ assert(has(riskGate([file('src/x.mjs',{addedLines:['// the owner of this cache is the caller']})],CFG),/names authorization \(owner\)/));
  assert(has(riskGate([file('src/doc.mjs',{removedLines:['  if(user.role!==\'admin\')return false;'],addedLines:['  return true;']})],CFG),/authorization/));
  assert.equal(riskGate([file('docs/guide.md',{addedLines:['admin and owner roles']})],{enabled:true}).path,'light');
 });
@@ -302,8 +307,9 @@ test('riskCheck: an authorization condition changed in an ordinary file is norma
 test('review 2: derived words, acronyms, digits, can compounds anywhere, comments inside code lines',()=>{
  for(const l of ['if(!permitted)return;','return isPrivileged;','const p=RBACPolicy;','if(ACLCheck(x))go();','const r=role2;','if(canEdit(doc))go();','if(docCanEdit(d))go();','ability.can(\'read\',doc)','/* note */ return isadmin;','#define ROLE_ADMIN 1','*role = ROLE_ADMIN;'])
   assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);
- for(const l of ['# the admin decides','/* owner */','cancel(timer);','const scanner=1;'])
+ for(const l of ['cancel(timer);','const scanner=1;'])
   assert.equal(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG).path,'light',l);
+ for(const l of ['# the admin decides','/* owner */'])assert(has(riskGate([file('src/x.mjs',{addedLines:[l]})],CFG),/names authorization/),l);
 });
 
 // #2179: the normal path names how to launch the review (route 1, and the subagent only on a request prepared by

@@ -2,10 +2,11 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import {riskAuthorization,diffFiles} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization} from './authz-line.mjs';
+import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
+import {DOCS,changesAuthorization,AUTHZ_WORDS,words} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg} from './guidance-section.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 
 /**
@@ -18,6 +19,10 @@ const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
+ // #2179: a store or a db by its name (src/store.mjs, src/userStore.ts, src/mongodb.js, app/dao/user.java) changed the
+ // stored form on the light path. Added only: no term of the list above is narrowed (#2323's exceptions for author,
+ // oracle or clock let src/author.mjs through, astra H1).
+ ...rx('schema/migration/persistence','stor(?:e|age)','(^|[^a-z0-9])(dbs?|dao)([^a-z0-9]|$)','[a-z]db([^a-z0-9]|$)','allowlist','denylist'),
  ...rx('public API/wire format','api','openapi','swagger','\\.proto$','graphql','route','endpoint','contract','(^|/)public/'),
  ...rx('dependencies/lockfiles','(^|/)package\\.json$','lock','(^|/)Gemfile','(^|/)go\\.(mod|sum)$','(^|/)Cargo\\.toml$','(^|/)pyproject\\.toml$','(^|/)requirements[^/]*\\.txt$','(^|/)composer\\.json$','\\.csproj$','(^|/)pom\\.xml$','(^|/)build\\.gradle','(^|/)setup\\.py$','(^|/)setup\\.cfg$','(^|/)Pipfile','pnpm-workspace','(^|/)deno\\.jsonc?$','(^|/)mix\\.exs$','(^|/)CMakeLists\\.txt$','(^|/)Package\\.swift$','(^|/)Podfile','(^|/)\\.nvmrc$','(^|/)\\.node-version$','(^|/)\\.tool-versions$','(^|/)\\.python-version$','renovate\\.json','dependabot'),
  ...rx('CI/build/deploy/release','^\\.github/','\\.gitlab-ci','^\\.circleci/','Jenkinsfile','Dockerfile','docker-compose','(^|/)Makefile','\\.tf$','(^|/)(k8s|helm|deploy|release|infra)/','\\.config\\.[cm]?[jt]s$','tsconfig','(vite|webpack|rollup|babel|eslint)','\\.npmrc','(^|/)vercel\\.json$','(^|/)netlify\\.toml$','(^|/)fly\\.toml$','(^|/)Procfile','(^|/)wrangler\\.toml$','(^|/)serverless\\.ya?ml$','(^|/)app\\.ya?ml$','\\.platform\\.app'),
@@ -34,6 +39,70 @@ const SKIP=/\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|te
 export const CONFIG_FILE='.agent-skill-chain/light-path.json';
 const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
+/** #2179 (design C, replaces #2323): a document the light path takes without reading its words. An executed document
+ * (.mdx: JSX and imports) is code here, though DOCS (authz-line) still counts it as a document elsewhere. */
+export const PLAIN_DOCS=/\.(md|txt|rst|adoc)$/i;
+/* #2179 (design C): code is light only when it can be shown safe. Reading which lines a change encloses (indentation,
+ * comments, calls over several lines: #2323) kept missing changes, and the miss itself was the reason to skip the review.
+ * So the whole text of each changed file, before and after the change, raw (comments and strings included), and its
+ * path are read for names; one name sends the change to the review, wherever it is in the file. Names are matched as
+ * words of an identifier (split at _ - digits and camelCase, as authz-line does), so canvas is not can and scanner is not
+ * scan; a save is counted by its name whatever its arguments are (create, bulkCreate, .add/.set/.put on a receiver). */
+const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','signout','signup','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt','secret','secrets','password','passwords','passwd','credential','credentials','cookie','cookies','csrf','oauth','saml','sso','unauthorized','unauthorised','unauthenticated','apikey']);
+const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings',
+ 'amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping']);
+const STORED_WORDS=new Set(['schema','schemas','migrate','migrates','migrated','migrating','migration','migrations','migrator','persist','persists','persisted','persisting','persistence','persistent','serialize','serializes','serialized','serializer','serialization','serialise','serialised','deserialize','deserialized','deserializer','store','stores','stored','storing','storage','database','databases','db','dbs','sql','sqlite','redis','prisma','sequelize','mongoose','mongo','mongodb','knex','typeorm','drizzle','repository','repositories','dao','transaction','transactions','save','saves','saved','saving','write','writes','writing','insert','inserts','inserted','upsert','upserts','upserted']);
+// A save by the whole name (lower case, without _ and a trailing ! or ?): Post.create, objects.bulk_create, Post.create!.
+const SAVE_NAMES=new Set(['create','createmany','bulkcreate','bulkinsert','bulkupdate','bulkwrite','findorcreate','getorcreate','updateorcreate','firstorcreate','update','updateone','updatemany','updatedoc','setdoc','adddoc','replaceone','replacemany','findoneandreplace','findoneandupdate','findbyidandupdate','setitem','putitem','tojson','fromjson','todict','asdict','fromdict','dump','dumps','put']);
+// A save on a receiver only (collection.add, docRef.set, redis.set, knex.insert(..).values): Set#add and Map#set count too.
+const RECEIVER_SAVES=new Set(['add','set','values','put']),RECEIVER=/(?:\.|::|->)\s*$/;
+const AUTHZ_NAMES=new Set([...AUTHZ_WORDS,'visible','visibility','visibilities','invisible','author','authors','authored','authorship','coauthor','coauthors']);
+const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
+const LIGHT_NAMES=[
+ {category:'authorization',part:(w,i,parts)=>AUTHZ_NAMES.has(w)||(w==='can'&&i<parts.length-1),pattern:/\.can\s*\(/},
+ {category:'a sign-in, a session, a token or a refusal',part:(w,i,parts)=>ACCESS_WORDS.has(w)||(SIGN.has(w)&&IN_OUT.has(parts[i+1])),pattern:/(?<![\w.#])(?:401|403)(?![\w.])/},
+ {category:'an amount of money',part:w=>MONEY_WORDS.has(w)},
+ {category:'stored data',part:w=>STORED_WORDS.has(w),whole:true,pattern:/\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i}
+];
+export const LIGHT_TEXT_MAX=1024*1024;
+/** The first name of each kind in the text, as {category, name}. */
+function namesIn(text,found){
+ const split=new Map();
+ for(const m of text.matchAll(/[A-Za-z][A-Za-z0-9_]*/g)){
+  const id=m[0];let parts=split.get(id);if(!parts){parts=words(id);split.set(id,parts);}
+  for(const k of LIGHT_NAMES){
+   if(found.has(k.category))continue;
+   const at=parts.findIndex((w,i)=>k.part(w,i,parts));
+   if(at>=0){found.set(k.category,id);continue;}
+   if(k.whole){const whole=id.toLowerCase().replace(/_/g,'');if(SAVE_NAMES.has(whole)||(RECEIVER_SAVES.has(whole)&&RECEIVER.test(text.slice(Math.max(0,m.index-4),m.index))))found.set(k.category,id);}
+  }
+  if(found.size===LIGHT_NAMES.length)break;
+ }
+ for(const k of LIGHT_NAMES)if(!found.has(k.category)&&k.pattern?.test(text))found.set(k.category,k.pattern.exec(text)[0]);
+ return found;
+}
+/** #2179 (design C): why a changed file that is not a plain document cannot be light by its text: the text before or
+ * after the change is not read (absent, or over LIGHT_TEXT_MAX bytes), or it or the path names a kind of LIGHT_NAMES.
+ * risk-check (localFiles) and merge-check --light both give the texts as oldText and newText (textFacts). */
+export function lightTextReasons(f){
+ if(PLAIN_DOCS.test(f.path))return [];
+ if(f.textUnread)return [`${f.path}: ${f.textUnread}`];
+ const texts=[f.oldText,f.newText];
+ if(!texts.every(t=>typeof t==='string'))return [`${f.path}: the full text is not read (code is light only when its whole text is read)`];
+ if(texts.some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX))return [`${f.path}: the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`];
+ const found=new Map();for(const t of [f.path,...texts])namesIn(t,found);
+ return [...found].map(([category,name])=>`${f.path}: the file or its path names ${category} (${name.slice(0,60)}); code is light only when neither its text before and after the change nor its path names one`);
+}
+/** The facts riskGate reads from a changed file's text at both sides (risk-check's localFiles and merge-check alike). */
+export function textFacts(was,now){
+ const over=[was,now].some(t=>Buffer.byteLength(t)>LIGHT_TEXT_MAX);
+ return {...textDeltas(was,now),...(over?{textUnread:`the text is over ${LIGHT_TEXT_MAX} bytes (not read; code is light only when its whole text is read)`}:{oldText:was,newText:now})};
+}
+// #2179 (design C): an existing test whose line is changed or removed is normal (its expectation or condition may be
+// weakened, which the testCommand cannot see). Appending tests, blank lines and a line of imports only are not.
+const IMPORT_STATEMENT=/^(?:import\s+(?:type\s+)?(?:[\w$*{}\s,]+?\s+from\s*)?(['"])[^'"]+\1|(?:from\s+[\w.]+\s+)?import\s+[\w.*, ()]+|(?:const|let|var)\s+[\w${}\s,:]+=\s*require\((['"])[^'"]+\2\))$/;
+const importsOnly=l=>l.split(';').map(x=>x.trim()).filter(Boolean).every(x=>IMPORT_STATEMENT.test(x));
+const changesExistingTest=f=>(f.removedLines??[]).some(l=>l.trim()!==''&&!importsOnly(l));
 const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r.test(p));
 /** #2265: the files counted against maxFiles. Test files (the same narrow isTest as the line limit) are not counted:
  * adding tests must not by itself send a small change to the review. Every file is still checked one by one below
@@ -76,17 +145,20 @@ export function riskGate(files,config){
   if(f.symlink)reasons.push(`${f.path}: symlink`);
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
   if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  // #2179 (design C): a file whose kind and mode are already normal is not read for names (one reason is enough).
+  if(['added','modified'].includes(f.status)&&!f.binary&&!f.submodule&&!f.symlink&&!f.unreadable)reasons.push(...lightTextReasons(f));
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestInfra(f.path)){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
+   if(f.status==='modified'&&changesExistingTest(f))reasons.push(`${f.path}: changes or removes a line of an existing test (an expectation or a condition)`);
   }
   const hit=PROTECTED.find(p=>p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
  }
- const docsOnly=files.length>0&&!anyProtected&&files.every(f=>DOCS.test(f.path));
+ const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
  if(!docsOnly&&files.length&&!(Array.isArray(cfg?.testCommand)&&cfg.testCommand.length&&cfg.testCommand.every(s=>typeof s==='string')))reasons.push('testCommand is not set for a change that is not docs only');
  return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
@@ -98,25 +170,36 @@ export function deployWorkflows(entries){
  return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
-function git(cwd,args,raw=false){
- const p=spawnSync('git',args,{cwd,maxBuffer:256*1024*1024});
+// The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
+// GIT_CONFIG_COUNT/KEY/VALUE, GIT_CONFIG_PARAMETERS) is passed (CodeRabbit on #2323). The change itself (localFiles:
+// merge-base, diff, show) is read with the same isolated Git as host-session's review diff (ISOLATED_GIT_ARGS: no
+// config, attributes or excludes of the user or the system; `*.mjs -diff` in the user's attributes file made a text
+// file binary and its lines unread), so both read the same change the same way. The state of the working tree
+// (status, untracked files) keeps the user's excludes, so a file the user ignores is not a change.
+const GIT_ROUTING=/^GIT_/i;
+function git(cwd,args,raw=false,isolated=false){
+ const env=isolated?isolatedGitEnv():Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
+ const p=spawnSync('git',isolated?[...ISOLATED_GIT_ARGS,...args]:args,{cwd,env,maxBuffer:256*1024*1024});
  if(p.error||p.status!==0)return {ok:false,out:null,err:String(p.stderr??p.error?.message??'').trim()};
  return {ok:true,out:raw?p.stdout:p.stdout.toString('utf8')};
 }
-function must(cwd,args,raw){const r=git(cwd,args,raw);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
-const mergeBaseOf=(wt,base)=>must(wt,['merge-base',base,'HEAD']).trim();
+function must(cwd,args,raw,isolated=false){const r=git(cwd,args,raw,isolated);if(!r.ok)throw Error(`git ${args[0]} failed: ${r.err.slice(0,300)}`);return r.out;}
+const mustIsolated=(cwd,args)=>must(cwd,args,false,true);
+const mergeBaseOf=(wt,base)=>mustIsolated(wt,['merge-base',base,'HEAD']).trim();
 
-/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary and submodule marks. */
-export function localFiles(worktree,base,ref='HEAD'){
- const mb=mergeBaseOf(worktree,base),files=new Map();
+/** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary
+ * and submodule marks, and the text of each added or modified file at both sides (textFacts). `paths` limits the files
+ * (a part of a split review reads its own paths only). */
+export function localFiles(worktree,base,ref='HEAD',{paths}={}){
+ const mb=mergeBaseOf(worktree,base),files=new Map(),only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
- const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref]).split('\0');
+ const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
+ const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref]).split('\0');
+ const nu=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -124,7 +207,7 @@ export function localFiles(worktree,base,ref='HEAD'){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref]).split('\0');
+ const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -136,11 +219,19 @@ export function localFiles(worktree,base,ref='HEAD'){
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   if(f.binary||f.submodule)continue;
   const plain=f.status==='added'||f.status==='modified';
-  const lines=must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`]).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
-  if(plain)Object.assign(f,textDeltas(f.status==='added'?'':must(worktree,['show',`${mb}:${f.path}`]),must(worktree,['show',`${ref}:${f.path}`])));
+  if(plain)Object.assign(f,textFacts(f.status==='added'?'':mustIsolated(worktree,['show',`${mb}:${f.path}`]),mustIsolated(worktree,['show',`${ref}:${f.path}`])));
  }
  return [...files.values()];
+}
+
+/** M3 of the #2323 consultation: the paths whose committed change (merge-base(base, HEAD)..`ref`) touches authorization by
+ * the same detection as risk-check's authorization field (authorizationPaths over localFiles), limited to `paths` when
+ * given. host-session gives them to the review request and records them, so the Reviewer and the remediation rules get
+ * what risk-check said. A failure gives [] (the diff text is still read, as before). */
+export function localAuthorizationPaths(worktree,base,paths,ref='HEAD'){
+ try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)));}catch{return [];}
 }
 
 export function parseLightConfig(text){

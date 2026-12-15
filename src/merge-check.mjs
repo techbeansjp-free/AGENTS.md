@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -404,7 +404,7 @@ function checkLight(gh,repo,head,base){
    }
    if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
    const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
-   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now));
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textFacts(was,now)); // #2179: the texts riskGate reads for names, as risk-check's localFiles gives them
   }
  }
  const gate=riskGate(files,config),reasons=[...gate.reasons];

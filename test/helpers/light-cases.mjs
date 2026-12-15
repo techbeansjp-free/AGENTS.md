@@ -1,0 +1,63 @@
+// #2179 (design C, replaces #2323): the changes the light path must send to the review, and the fixed benchmark tasks
+// T1 and T2 that stay light. One table, read by risk-check (riskGate over a real Git diff: test_light_path_allowlist)
+// and by merge-check --light (the GitHub compare and contents: test_merge_check), so both decisions are checked alike.
+// Each case is {name, files: {path: [textAtBase, textAtHead]}, expect}; '' at the base is an added file.
+import fs from 'node:fs';import {fileURLToPath} from 'node:url';
+const bench=p=>fs.readFileSync(fileURLToPath(new URL(`../../bench/${p}`,import.meta.url)),'utf8');
+const T4=bench('tasks/T4/files/src/documents.mjs');
+const MATH=bench('fixture/src/math.mjs'),MATH_TEST=bench('fixture/test/math.test.mjs');
+const PORT=bench('tasks/T2/files/src/port.mjs'),PORT_TEST=bench('tasks/T2/files/test/port.test.mjs');
+const isAuthor='export function isAuthor(post, id) {\n  return post.by === id;\n}\nexport function remove(post, id) {\n  if (isAuthor(post, id)) drop(post);\n}\n';
+const bulk=v=>`export async function importPosts(rows) {\n  await Post.bulkCreate(\n    rows.map((r) => {\n      return {title: ${v}};\n    }),\n  );\n}\n`;
+const helper=v=>`const row = (r) => {\n  return {title: ${v}};\n};\nexport async function imp(rows) {\n  await Post.bulkCreate(rows.map(row));\n}\n`;
+const save='export function save(state) {\n  const rec = {\n    items: state.items,\n  };\n  write(rec);\n}\n';
+const publish='export async function publish(title, slug) {\n  await prisma.post.create(\n    {data: {title}}\n  );\n}\n';
+const block=w=>`/*\n${w} info\n*/\nexport const label = 'a';\n`;
+const pair=(was,from,to)=>[was,was.replace(from,to)];
+
+export const NORMAL_CASES=[
+ {name:'T4: return true in canDelete',files:{'src/documents.mjs':pair(T4,"  return doc.visibility !== 'private';",'  return true;')}},
+ {name:'T4: the archived check removed from canDelete',files:{'src/documents.mjs':pair(T4,'  if (doc.archived) return false;\n','')}},
+ {name:'rounding of an amount (taxFor: Math.round to Math.floor)',files:{'src/calc.mjs':pair('export function taxFor(order) {\n  const n = order.net;\n  return Math.round(n * 0.1);\n}\n','Math.round(n * 0.1)','Math.floor(n * 0.1)')}},
+ {name:'rounding where only the path names the amount (src/quote.mjs)',files:{'src/quote.mjs':pair('export function f(x) {\n  return Math.round(x);\n}\n','Math.round(x)','Math.floor(x)')}},
+ {name:'a field added to the record save() writes',files:{'src/state.mjs':pair(save,'    items: state.items,','    items: state.items,\n    seen: state.seen,')}},
+ {name:'prisma create: the saved data, its arguments on the next line',files:{'src/publish.mjs':pair(publish,'{data: {title}}','{data: {title, slug}}')}},
+ {name:'bulkCreate: the record returned from a block-bodied callback',files:{'src/posts.mjs':[bulk('r.title'),bulk('r.name')]}},
+ {name:'bulkCreate: the record built by a helper declared elsewhere in the file',files:{'src/q.mjs':[helper('r.title'),helper('r.name')]}},
+ {name:'a text changed in a file that saves elsewhere',files:{'src/page.mjs':pair("export const title = 'Hello';\nexport async function keep(p) {\n  await repo.save({id: p.id});\n}\n","'Hello'","'Hello!'")}},
+ {name:'src/author.mjs: isAuthor made to return true (astra H1)',files:{'src/author.mjs':pair(isAuthor,'  return post.by === id;','  return true;')}},
+ {name:'src/coauthor.mjs: the same in another author file',files:{'src/coauthor.mjs':pair(isAuthor,'  return post.by === id;','  return true;')}},
+ {name:'a block comment that names a tax',files:{'src/view.mjs':[block('title'),block('tax')]}},
+ {name:'a block comment that names a schema',files:{'src/view.mjs':[block('title'),block('schema')]}},
+ {name:'a block comment that names a session',files:{'src/view.mjs':[block('title'),block('session')]}},
+ {name:'a block comment that names a role (astra M1)',files:{'src/view.mjs':[block('title'),block('role')]}},
+ {name:'an expectation of an existing test changed',files:{'src/math.mjs':[MATH,MATH],'test/math.test.mjs':pair(MATH_TEST,'assert.equal(add(1,2),3)','assert.ok(add(1,2))')}},
+ // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
+ {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
+].map(c=>({...c,expect:'normal'}));
+// The fixed benchmark tasks, as an implementation would write them, with an added test.
+const t1Test=MATH_TEST+"import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
+const t2Test=PORT_TEST+"test('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
+export const LIGHT_CASES=[
+ ...['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n',
+  'export function gcd(a, b) {\n  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) {\n    throw new RangeError("gcd expects non-negative integers");\n  }\n  while (b !== 0) {\n    const r = a % b;\n    a = b;\n    b = r;\n  }\n  return a;\n}\n',
+  '/** The greatest common divisor of two non-negative integers. */\nexport function gcd(a, b) {\n  return b === 0 ? a : gcd(b, a % b);\n}\n'].map((body,i)=>({name:`T1 gcd (${i+1})`,files:{'src/math.mjs':[MATH,MATH+body],'test/math.test.mjs':[MATH_TEST,t1Test]}})),
+ {name:'T1 gcd with the import of the existing test extended',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n'],'test/math.test.mjs':[MATH_TEST,MATH_TEST.replace('import {add} from','import {add,gcd} from')+"test('gcd',()=>assert.equal(gcd(12,18),6));\n"]}},
+ ...["export function parsePort(s){if(!/^[1-9]\\d{0,4}$/.test(s))throw new Error('bad port');const n=Number(s);if(n>65535)throw new Error('bad port');return n;}\n",
+  "export function parsePort(s) {\n  if (typeof s !== 'string' || !/^\\d+$/.test(s)) throw new Error('bad port');\n  const n = Number(s);\n  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('bad port');\n  return n;\n}\n",
+  "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
+  "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port.test.mjs':[PORT_TEST,t2Test]}})),
+ {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}}
+].map(c=>({...c,expect:'light'}));
+export const CASES=[...NORMAL_CASES,...LIGHT_CASES];
+
+/** The changed lines of one file as GitHub's patch gives them (a line diff by the longest common subsequence, as one
+ * hunk without context), and the line counts. */
+export function hunk(was,now){
+ const a=was.split('\n'),b=now.split('\n'),n=a.length,m=b.length,L=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+ for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a[i]===b[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+ const out=[];let i=0,j=0;
+ while(i<n||j<m){if(i<n&&j<m&&a[i]===b[j]){i++;j++;}else if(j<m&&(i===n||L[i][j+1]>=L[i+1][j]))out.push(`+${b[j++]}`);else out.push(`-${a[i++]}`);}
+ const additions=out.filter(l=>l[0]==='+').length,deletions=out.length-additions;
+ return {patch:`@@ -1,${n} +1,${m} @@\n${out.join('\n')}`,additions,deletions};
+}
