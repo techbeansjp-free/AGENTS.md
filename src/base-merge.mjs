@@ -55,3 +55,9 @@ export function baseMergeVerdict({prSide,baseSide,applied,modes=null}){
  }
  return {clean:true,reason:null,paths:[],identical:identical.sort()};
 }
+
+/**
+ * #2310: the most merges of the base that merge-check follows from a HEAD back to the reviewed HEAD (first parents
+ * only). The launch of a check of base merge resolutions refuses a longer range, which merge-check would not accept.
+ */
+export const MAX_BASE_MERGES=20;
