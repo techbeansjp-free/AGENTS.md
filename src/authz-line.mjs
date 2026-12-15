@@ -6,11 +6,274 @@ export const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
-const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
-const authzLine=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code))return false;
- return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
+export const words=id=>id.replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
+// The code of a line ('' for a comment line), and whether it names authorization by the given set of words.
+const codeOf=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');return /^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)?'':code;};
+const namesAuthz=(l,set)=>{const code=codeOf(l);if(!code)return false;
+ return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>set.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
+const authzLine=l=>namesAuthz(l,AUTHZ_WORDS);
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine);
+
+/* #2179: changes that need the independent review (authorization, amounts, stored data) and were light because the
+ * changed lines and the path did not name them: `return doc.visibility !== 'private'` -> `return true` inside canDelete,
+ * a rounding changed in src/quote.mjs, a record's fields changed inside save(). The lines that enclose a changed line
+ * (the declarations and blocks it is nested in) are read as well. Detection is by words, over-inclusive, and never
+ * decides that a change is safe. Not read: comment lines, and identifiers that are not ASCII (a Japanese name). */
+/** The 1-based line numbers a unified diff changes (any context size): added lines on the new side, removed on the old. */
+export function changedLineNumbers(patchLines){
+ const addedAt=[],removedAt=[];let o=0,n=0,inHunk=false;
+ for(const l of patchLines){
+  const m=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+  if(m){o=Number(m[1]);n=Number(m[2]);inHunk=true;continue;}
+  if(!inHunk||l.startsWith('\\'))continue;
+  if(l.startsWith('+'))addedAt.push(n++);else if(l.startsWith('-'))removedAt.push(o++);else{o++;n++;}
+ }
+ return {addedAt,removedAt};
+}
+const indentOf=l=>/^\s*/.exec(l)[0].length;
+/** The lines that enclose the given lines of a text, by indentation: each nearest line above with a smaller indent, up to
+ * the top level (function canDelete(user, doc) {, class X, an if). A line that starts with a closing bracket (`) {`,
+ * `} else {`) is followed up to the line that opened it, so a signature over several lines is found. Comment lines
+ * and empty lines enclose nothing. Code without indentation (minified, one-line functions) gives nothing. */
+export const enclosingLines=(text,lineNumbers)=>enclosingAt(text,lineNumbers).map(j=>j.line);
+function enclosingAt(text,lineNumbers){
+ // One pass (review M6: a walk to the top per changed line was quadratic on a regenerated lockfile). `open` holds the
+ // code lines that can still enclose a later line, with indents strictly rising: a line takes out the ones at its
+ // indent or deeper. The line that encloses a line is the last of them with a smaller indent (found by bisection, so a
+ // comment line, which encloses nothing, is looked up without changing `open`).
+ const wanted=new Set(lineNumbers);if(!wanted.size)return [];
+ const lines=String(text).split('\n'),indent=[],above=[],first=new Map(),open=[];
+ const last=limit=>{let lo=0,hi=open.length;while(lo<hi){const mid=(lo+hi)>>1;if(indent[open[mid]]<limit)lo=mid+1;else hi=mid;}return lo?open[lo-1]:-1;};
+ for(let i=0;i<lines.length;i++){
+  const l=lines[i];if(!l.trim())continue;
+  const k=indent[i]=indentOf(l);
+  if(wanted.has(i+1))first.set(i+1,last(k));
+  if(!codeOf(l))continue;
+  above[i]=last(/^\s*[)\]}]/.test(l)?k+1:k);
+  while(open.length&&indent[open.at(-1)]>=k)open.pop();
+  open.push(i);
+ }
+ // In the order of the given line numbers, as before; a line reached once has its own enclosing lines in already.
+ const out=new Map(),seen=new Set();
+ for(const no of lineNumbers)for(let j=first.get(no)??-1;j>=0&&!seen.has(j);j=above[j]){seen.add(j);if(!out.has(lines[j]))out.set(lines[j],{line:lines[j],at:j,lines,indent});}
+ return [...out.values()];
+}
+// Review recheck N2: the body of an enclosing line that names saving (the lines below it with a larger indent, and the
+// closing brackets at its indent) is read for a write of data, so a change of a record inside writeState is seen when
+// fs.writeFileSync(F, JSON.stringify(rec)) is a line beside it. Only for those lines, each body once.
+function writesInBody({at,lines,indent}){
+ for(let i=at+1;i<lines.length;i++){
+  const l=lines[i];if(!l.trim())continue;
+  const code=codeOf(l);
+  if(indentOf(l)<=indent[at]){if(!code||/^\s*[)\]}]/.test(l))continue;return false;}
+  if(code&&writesData(code))return true;
+ }
+ return false;
+}
+/** The enclosing lines of a changed file: of its added lines in the new text and of its removed lines in the old text.
+ * enclosingWrites: those of them that name saving and whose body writes data (a file, a serialization, a save call). */
+export const enclosingOf=(f,oldText,newText)=>{
+ const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
+ const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
+ return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes]};
+};
+// A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
+// than a decision (function renderProfile(user), class AccountView, openEditor), and with visibility.
+const NOT_A_DECISION=new Set(['user','users','account','actor','principal','editor','editors','viewer','viewers','collaborator','collaborators','staff']);
+const INSIDE_WORDS=new Set([...[...AUTHZ_WORDS].filter(w=>!NOT_A_DECISION.has(w)),'visible','visibility']);
+// Review M5: an enclosing line that opens an HTML or JSX element is read without what only describes the element, so a
+// text changed inside <div role="alert"> or <a href="/privacy-policy"> stays light. Taken out, inside a tag only: the
+// string value of an attribute that holds an address, a text or a style name (href, src, alt, title, class, className,
+// id, placeholder, aria-*, data-*), and role="..." of an element whose name is in lower case (an HTML element; the
+// ARIA role). Still read: a component's role (<Gate role="admin">), an expression ({!canEdit}), every other attribute.
+// A tag is `<name` followed by a space, `/` or `>` (`return <div role="alert">`; not `i<n;`).
+const TAG=/<[A-Za-z][\w.-]*(?=[\s/>])[^<>]*/g,DISPLAY_ATTRIBUTE=/(\s)(?:href|src|alt|title|class|className|id|placeholder|aria-[\w-]+|data-[\w-]+)\s*=\s*(?:"[^"\n]*"|'[^'\n]*')/g,HTML_ROLE=/(\s)role\s*=\s*(?:"[^"\n]*"|'[^'\n]*')/g;
+const enclosingCode=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(TAG,tag=>{const t=tag.replace(DISPLAY_ATTRIBUTE,'$1');return /^<[a-z]/.test(tag)?t.replace(HTML_ROLE,'$1'):t;});
+/** Whether a changed line of the file (not a document) is inside a declaration or block naming authorization. */
+export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).some(l=>namesAuthz(enclosingCode(l),INSIDE_WORDS));
+
+/** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */
+export const pathWords=p=>String(p).split(/[^A-Za-z0-9]+/).flatMap(words);
+const idWords=l=>(l.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).flatMap(words);
+
+/* Review M4: a sign-in, a session, a token and a refusal are read by the light path gate only (riskGate), on the changed
+ * lines and the lines that enclose them. They are not in AUTHZ_WORDS: that set also decides when the authorization
+ * rules are given (authz-guidance: the review request, the edit-context hook), and token and session are in much code
+ * that decides no access (a lexer, a chat session). On the gate a word alone cannot tell, so the change is normal.
+ * A word with un- is read as the word (Unauthorized, unauthenticated, unprivileged). A sign-in written as two words of
+ * one identifier is read as a pair (signIn, sign_in, logIn, isLoggedIn, signedOut, signUp; not logInfo). 401 and 403
+ * as numbers of their own (not 4030, 1.403, #403). */
+const ACCESS_WORDS=new Set(['session','sessions','login','logins','logout','signin','signout','signup','token','tokens','authenticate','authenticated','authenticates','authentication','authn','jwt']);
+const SIGN=new Set(['sign','signed','log','logged']),IN_OUT=new Set(['in','out','up']);
+const REFUSAL_STATUS=/(?<![\w.#])(?:401|403)(?![\w.])/;
+const accessWord=l=>{
+ const code=codeOf(l);if(!code)return null;
+ for(const id of code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]){
+  const parts=words(id);
+  const w=parts.find((w,i)=>ACCESS_WORDS.has(w)||w.startsWith('un')&&(ACCESS_WORDS.has(w.slice(2))||AUTHZ_WORDS.has(w.slice(2)))||SIGN.has(w)&&IN_OUT.has(parts[i+1]));
+  if(w)return SIGN.has(w)?id:w;
+ }
+ return REFUSAL_STATUS.exec(code)?.[0]??null;
+};
+/** The reasons a changed file (not a document) needs the independent review for a sign-in, a session, a token or a
+ * refusal, on its changed lines or the lines that enclose them. The caller leaves test files out. */
+export function accessReasons(f){
+ if(DOCS.test(f.path))return [];
+ const find=lines=>{for(const l of lines){const w=accessWord(l);if(w)return w;}return null;};
+ // The address or text of an HTML attribute names no check (<a href="/login">), on a changed line too.
+ const on=find([...(f.addedLines??[]),...(f.removedLines??[])].map(enclosingCode)),inside=on?null:find((f.enclosingLines??[]).map(enclosingCode));
+ return on?[`changes a line naming a sign-in, a session, a token or a refusal (${on})`]:inside?[`changes code inside a block naming a sign-in, a session, a token or a refusal (${inside})`]:[];
+}
+// Words that name an amount of money wherever they are, and words that do so only with a calculation (total, rate, cost
+// and round are in most code: a total of files, a rate limit, a review round).
+const MONEY_WORDS=new Set(['tax','taxes','taxed','taxable','vat','gst','price','prices','priced','pricing','discount','discounts','discounted','coupon','coupons','currency','currencies','money','monetary','fee','fees','invoice','invoices','invoiced','billing','billed','payment','payments','pay','paid','unpaid','payable','payout','payouts','refund','refunds','refunded','cents','subtotal','salary','salaries','payroll','wage','wages','ledger','revenue','surcharge','rebate','tariff','usd','jpy','eur','yen','dollar','dollars','purchase','purchases','royalty','deposit','withdraw','withdrawal','cash','cashback','profit','earnings']);
+const AMOUNT_WORDS=new Set(['amount','amounts','total','totals','rate','rates','cost','costs','balance','balances','charge','charges','charged','credit','credits','debit','debits','budget','commission','interest','quote','quotes','cart','basket','order','orders','percent','percentage','pct','qty','quantity','sum','gross','shipping']);
+const ROUNDING=/\bMath\.(?:round|floor|ceil|trunc)\b|\.toFixed\s*\(|\b(?:round|floor|ceil|trunc|truncate|number_format|setScale|quantize|intdiv)\s*\(|\bROUND_[A-Z_]+\b|\bRoundingMode\b|\b(?:Big)?Decimal\b/;
+// A multiplication, division or remainder, or a decimal number, outside string literals ('src/a', "1.2").
+// A line over AUTHZ_LINE_MAX keeps its strings (the pattern is quadratic on a long line of unclosed quotes): read as is.
+const noStrings=l=>l.length>AUTHZ_LINE_MAX?l:l.replace(/(['"`])(?:\\.|(?!\1).)*\1/g,'""');
+const ARITHMETIC=/[\w)\]]\s*[*/%]\s*[\w(.]|\d\.\d/;
+// Review M3: what else changes an amount, read by its form and not by more names: a sum or a difference (`a + b`,
+// `x -= y`), a number, and a comparison (`amount > limit`), outside string literals. Not the unit step of a counter
+// (`total += 1`, `total++`), and not the numbers 0 and 1. Read on a line that names an amount, and on every changed
+// line when the path or an enclosing line names one (`return 500` inside shippingFor(cart)).
+// Taken out first, with the strings, as no sum and no comparison: the unit step, a whole HTML or JSX tag (<p>, </p>,
+// <i aria-label="x" />: only a name and attributes, so `i<n&&j>m` is kept), an attribute name with hyphens before `=`
+// (aria-label=), and a keyword before a sign (`return -x`).
+// A line over AUTHZ_LINE_MAX only loses the unit step (the other patterns are slow on a long line of a-a-a-).
+const UNIT_STEP=/\+\+|--|[+-]=\s*1(?![\w.])/g,NO_SUM=new RegExp(`${UNIT_STEP.source}|<\\/?[A-Za-z][\\w.-]*(?:\\s+[\\w:-]+(?:=(?:""|\\{[^{}]*\\}))?)*\\s*\\/?>|\\b[a-z]+(?:-[a-z]+)+(?==)|\\b(?:return|case|yield|await|typeof|in|of)\\b`,'g');
+const SUM_NUMBER_COMPARISON=/[\w)\]]\s*[+-]=?\s*[\w(.]|(?<![\w.])(?![01](?![\w.]))\d|[\w)\]]\s*[<>]=?\s*[\w(.-]/;
+function moneyReason(path,changed,around){
+ const outside=[...pathWords(path),...around.flatMap(idWords)],all=[...outside,...changed.flatMap(idWords)];
+ const word=all.find(w=>MONEY_WORDS.has(w));
+ if(word)return `changes code that names an amount of money (${word})`;
+ const amount=all.find(w=>AMOUNT_WORDS.has(w));
+ if(!amount)return null;
+ if(changed.some(l=>ROUNDING.test(l)))return `changes a rounding in code that names an amount (${amount})`;
+ // The word may be in the path or an enclosing line only (src/quote.mjs: `return net * 0.1` -> `return net * 0.08`).
+ if(changed.some(l=>ARITHMETIC.test(noStrings(l))))return `changes a calculation of an amount (${amount})`;
+ const everywhere=outside.find(w=>AMOUNT_WORDS.has(w));
+ for(const l of changed){
+  const named=everywhere??idWords(l).find(w=>AMOUNT_WORDS.has(w));
+  if(named&&SUM_NUMBER_COMPARISON.test(noStrings(l).replace(l.length>AUTHZ_LINE_MAX?UNIT_STEP:NO_SUM,';')))return `changes a sum, a number or a comparison of an amount (${named})`;
+ }
+ return null;
+}
+// Stored data: words of a stored form and its conversion, storage APIs and SQL statements on a changed line, a file
+// write together with a serialization among the changed lines, and a change inside a declaration that names saving.
+const STORED_WORD=/^(?:schemas?|migrat\w*|persist\w*|(?:de)?seriali[sz]\w*)$/,SAVING_WORD=/^(?:sav(?:e|es|ed|ing)|writ(?:e|es|ing)|insert\w*|upsert\w*|persist\w*|(?:de)?seriali[sz]\w*|migrat\w*|stor(?:e|es|ed|ing|age)|schemas?)$/;
+// Review M2: a call that saves, read by its form: the name has a word of saving (repo.save, prisma.user.update,
+// insertOne, writeState, put) and its arguments hold an object or a list written out (`{`, or `[` at the start of an
+// argument), or a serialization; a name with set counts only with a serialization (redis.set(k, JSON.stringify(v)),
+// not setState({open}) or map.set(k, v)). A plain call (view.update(), fs.writeFileSync(out, text)) is not one, and
+// the `{` of a function given as an argument (onUpdate(() => {, put('/x', function (req) {) is no object.
+const SAVE_VERB=/^(?:sav(?:e|es|ed|ing)|insert\w*|upsert\w*|updat(?:e|es|ed|ing)|writ(?:e|es|ing)|persist\w*|put)$/;
+// A declaration that gives the stored form by its name (toJSON, fromJSON, to_json, to_dict).
+const FORM_NAME=/\b(?:to|from)_?(?:JSON|Json|json|dict)\b/;
+// The arguments are the text up to the bracket that closes the call (to the end of the line when it is closed later):
+// the `{` of a body is outside them (function updateTitle(el) {). A line over AUTHZ_LINE_MAX is read as one whole.
+function argumentsOf(rest){
+ let depth=1;
+ for(let i=0;i<rest.length;i++){if(rest[i]==='(')depth++;else if(rest[i]===')'&&--depth===0)return rest.slice(0,i);}
+ return rest;
+}
+/* Review recheck N1: the calls of an ORM or a document store that create or add a record, read by their form too.
+ * - create, add, set and values as the whole name, after a receiver (. ?. :: ->), with an argument that starts with an
+ *   object or a list, or a keyword argument: prisma.post.create({data}), Post.create!(title: t),
+ *   Post.objects.create(title=t), docRef.set({title}), batch.set(ref, {title}), collection.add({title}),
+ *   db.update(t).set({a}), db.insert(t).values({a}). Not: React.createElement, document.createElement, createTheme({}),
+ *   setState({}) (not the whole name), map.set(k, v), set.add(x), classList.add('x') (no argument that starts with an
+ *   object), Object.values(x ?? {}) (the object is not where an argument starts), and the receivers StyleSheet, axios,
+ *   Object and Reflect (a style sheet, an HTTP client, a prototype). Accepted as normal (the same form as a record):
+ *   map.set(k, {v}), cache.set(k, {v}), res.set({header}), moment().add({days}).
+ * - Names of their own without a receiver: createMany, bulkCreate (bulk_create), findOrCreate, getOrCreate, setDoc,
+ *   addDoc, replaceOne, replaceMany, findOneAndReplace, findByIdAndReplace. insertOne, insertMany, updateOne, updateDoc,
+ *   bulkWrite and putItem are read by SAVE_VERB.
+ * - A save called on a record built on the same line: new Post({title}).save(), Post.build({a}).save(),
+ *   Post(title=t).save(), Post.new(title: t).save!, db.get('posts').push({id}).write().
+ * Not read (decided): push (arr.push({id}), router.push({path}), errors.push({..}) are everywhere; Firebase's
+ * ref.push({..}) is missed), a record built on one line and saved on another (const p = new Post({..}); then
+ * await p.save();), and a save that is a call of another library's own name. */
+const RECEIVER_SAVE=/^(?:create|add|set|values)$/,NAMED_SAVE=/^(?:createmany|bulkcreate|findorcreate|getorcreate|setdoc|adddoc|replaceone|replacemany|findoneandreplace|findbyidandreplace)$/;
+const RECEIVER=/(?:\.|::|->)\s*$/,NOT_A_STORE=/\b(?:StyleSheet|axios|Object|Reflect)\s*(?:\?\.|\.)\s*$/;
+// An argument that starts with an object or a list, or a keyword argument (title=t, title: t; not == or ::).
+const ARGUMENT_LITERAL=/(?:^|,)\s*(?:[{[]|[A-Za-z_]\w*\s*(?:=(?![=>])|:(?!:)))/;
+const WRITTEN=/(?<!(?:=>|\))\s*)\{|(?:^|,)\s*\[/;
+function saveCall(line){
+ const code=noStrings(line),long=line.length>AUTHZ_LINE_MAX;
+ let whole=null;
+ for(const m of code.matchAll(/([A-Za-z_$][\w$]*)[!?]?\s*\(/g)){
+  const name=m[1],parts=words(name),saves=parts.some(w=>SAVE_VERB.test(w)),before=code.slice(Math.max(0,m.index-12),m.index);
+  const received=RECEIVER.test(before),creates=received&&RECEIVER_SAVE.test(name)&&!NOT_A_STORE.test(before)||NAMED_SAVE.test(name.replace(/_/g,'').toLowerCase());
+  if(!saves&&!creates&&!parts.includes('set'))continue;
+  const after=code.slice(m.index+m[0].length),args=long?code:argumentsOf(after);
+  // A declaration is no call (function SaveButton({onSave}) {, save({id}) {, def save(self, rec={}):).
+  if(!long&&(/\b(?:function\*?|def|fn|func)\s*$/.test(before)||!received&&/^\)\s*(?::[^;{}=()]*)?\{/.test(after.slice(args.length))))continue;
+  const found=long?whole??={serialized:SERIALIZATION.test(code),written:/[{[]/.test(code)}:{serialized:SERIALIZATION.test(args),written:saves&&WRITTEN.test(args)||(creates||saves&&received)&&ARGUMENT_LITERAL.test(args)};
+  if(found.serialized||(saves||creates)&&found.written)return name;
+ }
+ // A save called on what a call returns: the arguments of that call (back to its opening bracket).
+ for(const m of code.matchAll(/\)\s*(?:\?\.|\.|::|->)\s*([A-Za-z_$][\w$]*)/g)){
+  if(!words(m[1]).some(w=>SAVE_VERB.test(w)))continue;
+  if(long)return /[{[]/.test(code)?m[1]:null;
+  let depth=0,i=m.index;
+  for(;i>=0;i--){if(code[i]===')')depth++;else if(code[i]==='('&&--depth===0)break;}
+  const args=i<0?'':code.slice(i+1,m.index);
+  if(WRITTEN.test(args)||ARGUMENT_LITERAL.test(args))return m[1];
+ }
+ return null;
+}
+const STORAGE_API=/\b(?:localStorage|sessionStorage|indexedDB|AsyncStorage)\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|UNIQUE\s+INDEX)|DROP\s+(?:TABLE|COLUMN|INDEX))\b|\bUPDATE\s+\S+\s+SET\b/i;
+const FILE_WRITE=/\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|writeSync|write_text|write_bytes)\b|\b(?:json|pickle|yaml|toml)\.(?:safe_)?dump\b|\.to_(?:csv|json|parquet)\s*\(/;
+const SERIALIZATION=/\bJSON\.(?:stringify|parse)\b|\b(?:json|pickle|yaml|toml|csv)\.(?:safe_)?(?:dumps?|loads?)\b/;
+/** Whether a line of code writes data: a file write, a serialization, a storage call or SQL, or a call that saves. */
+function writesData(code){return FILE_WRITE.test(code)||SERIALIZATION.test(code)||STORAGE_API.test(code)||Boolean(saveCall(code));}
+/* Review recheck N2: a word of saving on an enclosing line is also a word of display and of the DOM (writeUsage(out)
+ * with out.write('Usage: ...'), insertBanner(el), SaveButton, renderStoreHours, PersistentHeader, isSaving), so it counts
+ * only with a sign of stored data in the same declaration: a changed or enclosing line that writes data (writesData) or
+ * writes out an object or a list (`const rec = {`, `items: state.items,`, `[a, b]`), or a body that writes data
+ * (enclosingWrites, from enclosingOf). Text, a tag and a condition changed inside it stay light. Without enclosingWrites
+ * (an input that did not read the body) the word counts as before. Counted with no such sign, as they name the stored
+ * form itself: schema, migrat*, (de)serializ* and toJSON/fromJSON/to_dict (FORM_NAME). */
+const GATED_SAVING=/^(?:sav(?:e|es|ed|ing)|writ(?:e|es|ing)|insert\w*|upsert\w*|persist\w*|stor(?:e|es|ed|ing|age))$/;
+function savingWordOf(line){
+ const code=codeOf(enclosingCode(line));
+ return code?idWords(code).find(w=>GATED_SAVING.test(w))??null:null;
+}
+// An object or a list written out: `{` or `[` after =, :, (, ',', [, ?, or return, or a line that is a field
+// (`seen: state.seen,`, `"a": 1,`; not else:, default:). Strings, HTML/JSX tags (onClick={save}), => and the comparisons
+// are taken out first: the body of `(x) => {`, `if (a) {` and `} else {` is no object.
+const LITERAL=/(?:[=:(,[?]|\breturn)\s*[{[]|^\s*(?!(?:else|try|finally|default|case)\s*:)(?:""|[A-Za-z_$][\w$]*)\s*:(?!:)/;
+const OPENS_BODY=/(?:\)|=>)\s*\{\s*$|\b(?:function|def|fn|func)\b/;
+const writesOut=code=>LITERAL.test(noStrings(code.length>AUTHZ_LINE_MAX?code:code.replace(TAG,' ')).replace(/(?<![=!<>])=>|[=!<>]=+/g,' '));
+function storedReason(changed,around,writes){
+ const word=changed.flatMap(idWords).find(w=>STORED_WORD.test(w));
+ if(word)return `changes code that names stored data or its form (${word})`;
+ if(changed.some(l=>STORAGE_API.test(l)))return 'changes a storage call or an SQL statement';
+ if(changed.some(l=>FILE_WRITE.test(l))&&changed.some(l=>SERIALIZATION.test(l)))return 'changes serialized data written to a file';
+ for(const l of changed){const call=saveCall(l);if(call)return `changes the arguments of a call that saves data (${call})`;}
+ const form=around.flatMap(idWords).find(w=>SAVING_WORD.test(w)&&!GATED_SAVING.test(w))??around.map(l=>FORM_NAME.exec(l)?.[0]).find(Boolean);
+ if(form)return `changes code inside a declaration naming stored data (${form})`;
+ // A declaration or a block that encloses the change is read for a write of data, not for an object: its parameters
+ // (function SaveButton({onSave}) {, items.map(({id}) => {) are no record.
+ const sign=!writes||changed.some(l=>writesData(l)||writesOut(l))||around.some(l=>writesData(l)||!OPENS_BODY.test(l)&&writesOut(l));
+ for(const l of around){
+  const saving=idWords(l).find(w=>GATED_SAVING.test(w));
+  if(saving&&(sign||writes.has(l)))return `changes code inside a declaration naming stored data (${saving})`;
+ }
+ for(const l of around){const call=saveCall(l);if(call)return `changes code inside a call that saves data (${call})`;}
+ return null;
+}
+/** The reasons a changed file (not a document) needs the independent review for amounts of money or stored data, read
+ * from its path, its changed lines and the lines that enclose them. The caller leaves test files out. */
+export function requiredReviewReasons(f){
+ if(DOCS.test(f.path))return [];
+ const aroundOf=lines=>lines.map(l=>codeOf(enclosingCode(l))).filter(Boolean);
+ const changed=[...(f.addedLines??[]),...(f.removedLines??[])].map(codeOf).filter(Boolean),around=aroundOf(f.enclosingLines??[]);
+ const writes=f.enclosingWrites?new Set(aroundOf(f.enclosingWrites)):null;
+ return [moneyReason(f.path,changed,around),storedReason(changed,around,writes)].filter(Boolean);
+}
 
 /* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context
  * hook while authorization is being written, and for paths that name it. Not authzLine's set: user, account, access,

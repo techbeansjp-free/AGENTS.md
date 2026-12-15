@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {riskGate,deployWorkflows,textDeltas,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {changedLineNumbers,enclosingOf} from './authz-line.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {verifyEvidenceChain,MERGE_RESOLUTION_KIND} from './review-evidence.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -347,7 +348,7 @@ function checkLight(gh,repo,head,base){
  const mb=cmp.merge_base_commit?.sha;if(!/^[0-9a-f]{40}$/.test(mb??''))throw Error(`compare ${base}...${head} gives no merge base`);
  // The compare API has no file mode. A change without changed lines is a mode-only change (not light); a small change
  // is read through Git tree modes at the HEAD and at the base (a Contents API type follows symlinks, so it cannot be used).
- const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
+ const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1)),...changedLineNumbers(ls)};});
  const config=lightConfig(gh,repo,ref);
  // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked, test files included (#2265:
  // they are not counted against maxFiles, so the count here is the one riskGate uses, never files.length).
@@ -364,7 +365,7 @@ function checkLight(gh,repo,head,base){
    }
    if(f.binary||f.submodule||f.symlink||f.unreadable)continue;
    const now=fileText(gh,repo,f.path,head),was=f.status==='added'?'':fileText(gh,repo,f.path,mb);
-   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now));
+   if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textDeltas(was,now),enclosingOf(f,was,now)); // #2179: the same enclosing lines as risk-check's localFiles
   }
  }
  const gate=riskGate(files,config),reasons=[...gate.reasons];
