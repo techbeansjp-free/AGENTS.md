@@ -599,3 +599,10 @@ test('CodeRabbit: localAuthorizationPaths reads a text file as text whatever the
   assert.equal(riskCheck(r.dir,'main').path,'normal');
  }finally{if(saved===undefined)delete process.env.XDG_CONFIG_HOME;else process.env.XDG_CONFIG_HOME=saved;fs.rmSync(config,{recursive:true,force:true});r.done();}
 });
+// CodeRabbit on ab0959633: a call that a changed line opens is read under each comment reading too, so a block comment
+// between its arguments that holds `function example() {}` does not end the join before the saved record.
+test('CodeRabbit: a save call opened by a changed line is joined past a block comment between its arguments',()=>{
+ const was='export async function publish(title) {\n  await collection.add(\n    /*\nfunction example() {}\n    */\n    {title}\n  );\n}\n';
+ const r=riskGate([changed('src/doc.mjs',was,was.replace('collection.add(','collection.create('))],CFG);
+ assert.equal(r.path,'normal');
+});

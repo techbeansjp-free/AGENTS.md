@@ -167,9 +167,11 @@ function openCall(lines,at,comment){
 export const enclosingOf=(f,oldText,newText)=>{
  const all=[...enclosingAt(newText,f.addedAt??[]),...enclosingAt(oldText,f.removedAt??[])];
  const writes=new Set(all.filter(j=>savingWordOf(j.line)&&writesInBody(j)).map(j=>j.line));
- // A changed line is read as code here (one of the readings has no comment lines).
- const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]].filter(([,at])=>at.length).map(([lines,at])=>[lines,at,new Uint8Array(lines.length)]);
- const calls=[...all.flatMap(j=>j.comments.map(comment=>openCall(j.lines,j.at,comment))),...sides.flatMap(([lines,at,comment])=>at.map(no=>openCall(lines,no-1,comment)))].filter(Boolean);
+ // A call that a changed line opens is read under every comment reading (CodeRabbit on #2323: a block comment between
+ // its arguments that holds `function x() {}` ended the join under the reading without comment lines); that reading
+ // is one of them, so a changed line is still read as code.
+ const sides=[[String(newText).split('\n'),f.addedAt??[]],[String(oldText).split('\n'),f.removedAt??[]]].filter(([,at])=>at.length).map(([lines,at])=>[lines,at,commentReadings(lines)]);
+ const calls=[...all.flatMap(j=>j.comments.map(comment=>openCall(j.lines,j.at,comment))),...sides.flatMap(([lines,at,readings])=>readings.flatMap(comment=>at.map(no=>openCall(lines,no-1,comment))))].filter(Boolean);
  return {enclosingLines:[...new Set(all.map(j=>j.line))],enclosingWrites:[...writes],enclosingCalls:[...new Set(calls)]};
 };
 // A name that encloses a change: the words of a changed line, without the ones that name whom the code is about rather
