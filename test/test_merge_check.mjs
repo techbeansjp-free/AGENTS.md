@@ -4,6 +4,7 @@ import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'n
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256} from '../src/review-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -12,7 +13,7 @@ function mergedLast(args,env){
  const dir=tempDir('asc-mc-');
  try{
   const file=path.join(dir,'out.txt'),fd=fs.openSync(file,'w');
-  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env});}finally{fs.closeSync(fd);}
+  let r;try{r=spawnSync(process.execPath,[cli,'merge-check',...args],{stdio:['ignore',fd,fd],env,cwd:dir});}finally{fs.closeSync(fd);}
   const lines=fs.readFileSync(file,'utf8').trim().split('\n');
   return {status:r.status,lines,last:JSON.parse(lines.at(-1))};
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -445,7 +446,7 @@ test('the CLI exits 2 on a failed item and 1 on bad arguments',{skip:process.pla
  const root=tempDir('asc-merge-check-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({data:{repository:{pullRequest:{state:'OPEN',isDraft:false,headRefOid:'${MAIN}',baseRefName:'main',mergeStateStatus:'CLEAN',body:'',closingIssuesReferences:{totalCount:0,nodes:[]},reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}}));\n`,{mode:0o755});
  const env={...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`};
- const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env});
+ const exec=args=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env,cwd:root});
  const failed=exec([REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD]);
  assert.equal(failed.status,2,failed.stderr);assert.equal(JSON.parse(failed.stdout).items[0].status,'fail');
  // #2179: before a merge, on a failure too, the stages, scope and the check of grants go to stderr (stdout stays JSON).
@@ -997,11 +998,38 @@ test('CLI: --local-check works before merge only, with a single evidence path',{
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const opt=['--local-check',result.evidence],ok=exec('--reviewed',head,...opt);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).passed,true);
  for(const args of [['--after-merge',...opt],['--reviewed',head,...opt,...opt],['--reviewed',head,'--local-check'],['--reviewed',head,...opt,'--require-check','ci']])
   assert.equal(exec(...args).status,1);
+});
+
+// #2314: a pass writes the evidence the merge hook compares; a later failure (exit 2) or argument error (exit 1) of the
+// same PR removes it, and then the hook refuses `gh pr merge` bound to the same HEAD.
+test('CLI: only a passed merge-check leaves the evidence that lets the merge hook through',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head}=localFixture(t);
+ const shim=world=>fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify(world)})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ shim(w);
+ const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
+ const full=['--head',head,'--base','main','--reviewed',head,'--local-check',result.evidence];
+ const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`;
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+ assert.equal(hook()?.decision,'deny','no merge-check yet');
+ const ok=run(REPO,'7',...full);
+ assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).mergeEvidence.written,true);
+ assert.equal(hook(),null);
+ // The repository name left out (the case seen on a real Host): an argument error, and the evidence of PR 7 is gone.
+ assert.equal(run('7',...full).status,1);
+ assert.match(hook()?.reason??'',/合格したmerge-checkの記録が無い[\s\S]*merge-check <owner\/repo> <PR>/);
+ assert.equal(run(REPO,'7',...full).status,0);assert.equal(hook(),null);
+ shim({...w,pr:{...w.pr,isDraft:true}});
+ const failed=run(REPO,'7',...full);
+ assert.equal(failed.status,2,failed.stdout);assert.equal(JSON.parse(failed.stdout).mergeEvidence.written,false);
+ assert.equal(hook()?.decision,'deny');
 });
 
 // #2273: GitHub's free plan answers the rulesets API of a private repository with this 403 (gh prints it with or
@@ -1070,7 +1098,7 @@ test('CLI: a plan-limited base exits 0 only with matching local evidence',{skip:
  const REPO='o/r',MB='${MB}',HEAD='${head}';
  const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));
  process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
- const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root}});
+ const exec=(...args)=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--reviewed',head,...args],{encoding:'utf8',env:{...process.env,PATH:root},cwd:root});
  const ok=exec('--local-check',result.evidence);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);
  const none=exec();assert.equal(none.status,2,none.stderr);

@@ -1,0 +1,143 @@
+/** #2314: the evidence that `merge-check` (before a merge) passed, and its check at the moment of `gh pr merge`.
+ * - The CLI's merge-check first removes the evidence of the PRs and HEADs named in its arguments (also when they do not
+ *   parse: an argument error, exit 1), then writes one only when the check passed (exit 0). A failure (exit 2) or an
+ *   error leaves none.
+ * - The evidence lives in the Git directory the worktrees share (git-common-dir: asc-merge-check/), so a check run in a
+ *   linked worktree covers a merge run from the main checkout. It binds the repository, the PR, the HEAD, the base name and
+ *   SHA, and an expiry (EVIDENCE_TTL_MS).
+ * - The PreToolUse hook (mergeEvidenceDecision, after mergeDecision in src/edit-context.mjs DECISIONS) refuses a
+ *   `gh pr merge` whose --match-head-commit has no evidence: missing, expired, another HEAD, or another repository or PR
+ *   where the command names them (-R/--repo, a PR URL or number). The HEAD must be written as a full SHA to be compared.
+ *   Only `gh pr merge` is checked (#2186); ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
+ * - Limits: an Agent with the same rights can write the file itself. This stops a mistaken merge or a rule not read, not a
+ *   forgery: that needs a check the server requires. A Host without the hook keeps only the written rule (merge-grant.md).
+ *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen. */
+import fs from 'node:fs';
+import path from 'node:path';
+import {mergeCalls} from './merge-guard.mjs';
+
+export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
+export const EVIDENCE_DIR='asc-merge-check';
+// Long enough to run the merge right after the check; short, since the base and the checks may change after it.
+export const EVIDENCE_TTL_MS=15*60*1000;
+const FILE_LIMIT=64*1024;
+const SHA=/^[0-9a-f]{40}$/i;
+const OFF=/^(?:0|off|false|no)$/i;
+
+function readSmall(file){
+ const st=fs.lstatSync(file);
+ if(!st.isFile()||st.size>FILE_LIMIT)throw Error(`not a small regular file: ${file}`);
+ return fs.readFileSync(file,'utf8');
+}
+/** The Git directory shared by the worktrees of the checkout holding dir, found by reading files only (as
+ * `git rev-parse --git-common-dir`: a .git directory, or a .git file naming a worktree's directory and its commondir), or
+ * null outside a checkout. */
+export function commonGitDir(dir){
+ let at=path.resolve(dir);
+ for(;;){
+  const dot=path.join(at,'.git');
+  let st=null;try{st=fs.statSync(dot);}catch{/* not here: go up */}
+  if(st?.isDirectory())return fs.realpathSync(dot);
+  if(st?.isFile()){
+   const m=/^gitdir:\s*(.+?)\s*$/m.exec(readSmall(dot));
+   if(!m)return null;
+   const gitDir=path.resolve(at,m[1]);
+   let common=gitDir;
+   try{common=path.resolve(gitDir,readSmall(path.join(gitDir,'commondir')).trim());}catch{/* a separate git dir without commondir */}
+   try{return fs.realpathSync(common);}catch{return null;}
+  }
+  const up=path.dirname(at);
+  if(up===at)return null;
+  at=up;
+ }
+}
+const fileOf=(dir,repo,pr)=>path.join(dir,`${repo.toLowerCase().replace('/','__')}__${pr}.json`);
+function entries(dir){
+ let names;try{names=fs.readdirSync(dir);}catch{return [];}
+ const out=[];
+ for(const name of names){
+  if(!name.endsWith('.json'))continue;
+  const file=path.join(dir,name);
+  try{const e=JSON.parse(readSmall(file));if(e?.schema===EVIDENCE_SCHEMA)out.push({file,e});}catch{/* unreadable or broken: no evidence */}
+ }
+ return out;
+}
+const dirOf=cwd=>{const c=commonGitDir(cwd);return c?path.join(c,EVIDENCE_DIR):null;};
+
+/** Removes the evidence of every PR number and full SHA among the raw merge-check arguments (whatever their order or
+ * validity), before the check runs. Returns the removed files. */
+export function revokeEvidence(args,{cwd=process.cwd()}={}){
+ const dir=dirOf(cwd);if(!dir)return [];
+ const prs=new Set(args.filter(a=>/^\d+$/.test(a)).map(Number)),heads=new Set(args.filter(a=>SHA.test(a)).map(a=>a.toLowerCase()));
+ const removed=[];
+ for(const {file,e} of entries(dir)){
+  if(prs.has(e.pr)||heads.has(String(e.head).toLowerCase())){try{fs.rmSync(file,{force:true});removed.push(file);}catch{/* left: the hook still compares HEAD and expiry */}}
+ }
+ return removed;
+}
+/** Writes the evidence of a passed before-merge result; returns {written, path?|reason}. */
+export function writeEvidence(result,{cwd=process.cwd(),now=Date.now()}={}){
+ if(result?.passed!==true||result.mode!=='before-merge')return {written:false,reason:'merge-check did not pass'};
+ const dir=dirOf(cwd);
+ if(!dir)return {written:false,reason:`${cwd} is not in a Git checkout: run merge-check from a checkout of the repository the merge runs in`};
+ try{
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const file=fileOf(dir,result.repo,result.pr),tmp=`${file}.${process.pid}.tmp`;
+  const e={schema:EVIDENCE_SCHEMA,repo:result.repo,pr:result.pr,head:result.head,base:result.base,baseSha:result.baseSha??null,
+   passedAt:new Date(now).toISOString(),expiresAt:new Date(now+EVIDENCE_TTL_MS).toISOString(),
+   note:'Written by merge-check when it passed. Not a merge permission; the merge hook compares it with gh pr merge.'};
+  fs.writeFileSync(tmp,JSON.stringify(e,null,1)+'\n',{mode:0o600});
+  fs.renameSync(tmp,file);
+  return {written:true,path:file,expiresAt:e.expiresAt};
+ }catch(error){return {written:false,reason:error.message};}
+}
+
+// The PR and repository a `gh pr merge` names: -R/--repo (before or after the subcommand), a PR URL or number.
+function target(cw){
+ let repo=null,pr=null,arg=null;const pos=[];
+ for(let i=1;i<cw.length;i++){
+  const w=cw[i],eq=/^--repo=(.*)$/s.exec(w);
+  if(eq){repo=eq[1];continue;}
+  if(w==='-R'||w==='--repo'){repo=cw[++i]??null;continue;}
+  if(/^(?:-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/.test(w)){i++;continue;}
+  if(!w.startsWith('-'))pos.push(w);
+ }
+ arg=pos[2]??null;
+ const url=/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(arg??'');
+ if(url){repo??=url[1];pr=Number(url[2]);}
+ else if(/^#?\d+$/.test(arg??''))pr=Number(arg.replace('#',''));
+ if(repo)repo=repo.replace(/^https?:\/\/[^/]+\//,'').replace(/^[^/]+\/([^/]+\/[^/]+)$/,'$1');
+ return {repo:repo||null,pr};
+}
+const COMMAND='`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）';
+const ADVICE=`このrepositoryのcheckout（worktreeでもよい）で${COMMAND}を実行し、exit 0を確かめてから、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
+const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
+
+/** The hook decision: a deny for a `gh pr merge` without passed merge-check evidence, else null. options.env, options.now
+ * (ms), options.evidenceDir (tests: the directory read instead of the one under the cwd's git-common-dir; the hook entry
+ * never sets it). Called after mergeDecision, which refuses an unbound HEAD first. */
+export function mergeEvidenceDecision(input,options={}){
+ if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string')return null;
+ if(OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
+ const command=input.tool_input.command;
+ const calls=mergeCalls(command,0,{detail:true});
+ if(!calls.length)return null;
+ const dir=options.evidenceDir??dirOf(typeof input.cwd==='string'?input.cwd:process.cwd());
+ const now=options.now??Date.now();
+ const found=dir?entries(dir):[];
+ for(const c of calls){
+  if(c.head!=='ok')continue; // mergeDecision refuses it
+  if(!c.sha)return {decision:'deny',reason:REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く')};
+  const {repo,pr}=target(c.cw);
+  const same=found.filter(({e})=>String(e.head).toLowerCase()===c.sha.toLowerCase());
+  const bound=same.filter(({e})=>(pr===null||e.pr===pr)&&(repo===null||String(e.repo).toLowerCase()===repo.toLowerCase()));
+  const live=bound.filter(({e})=>{const t=Date.parse(e.expiresAt),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
+  if(live.length)continue;
+  const detail=!dir?'作業directoryがGitのcheckoutの中に無く、merge-checkの合格の記録を読めない'
+   :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>e.expiresAt).join('、')}）を過ぎている`
+   :same.length?`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`
+   :`HEAD ${c.sha}${pr!==null?`（PR ${repo?`${repo}#`:'#'}${pr}）`:''}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
+  return {decision:'deny',reason:REASON(detail)};
+ }
+ return null;
+}

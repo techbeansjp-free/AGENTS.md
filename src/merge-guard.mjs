@@ -4,6 +4,7 @@
  *   checked HEAD, so the Agent goes on at once.
  * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
  *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
+ * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs).
  * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
  * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
@@ -133,8 +134,20 @@ function liveParts(command){
  return parts;
 }
 
-/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3). */
-export function mergeCalls(command,depth=0){
+// #2314: the literal full SHA of the last --match-head-commit of a call whose head is 'ok', or null (a checked variable).
+function literalHead(cw,tokens){
+ let sha=null;
+ for(let i=1;i<cw.length;i++){
+  const eq=/^--match-head-commit=(.*)$/s.exec(cw[i]);
+  if(cw[i]!=='--match-head-commit'&&!eq){if(VALUE_OPTION.test(cw[i]))i++;continue;}
+  const k=eq?i:i+1;sha=tokens[k]?.expand?null:(eq?eq[1]:cw[k]);
+  if(!eq)i++;
+ }
+ return sha;
+}
+/** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, below depth 3).
+ * options.detail (#2314): each call also carries its words (cw) and the literal HEAD (sha, null for a variable). */
+export function mergeCalls(command,depth=0,{detail=false}={}){
  if(typeof command!=='string'||!HINT.test(command))return [];
  const merges=[];
  let live=false;
@@ -174,7 +187,10 @@ export function mergeCalls(command,depth=0){
   }
  }
  visit(command,depth);
- return merges.map(({cut,cw,tokens,code,flags})=>cut?{admin:false,head:'live'}:mergeCall(cw,tokens,live,code,flags)).filter(Boolean);
+ return merges.map(({cut,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:mergeCall(cw,tokens,live,code,flags);
+  return c&&detail&&!cut?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
+ }).filter(Boolean);
 }
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
