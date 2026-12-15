@@ -132,7 +132,10 @@ function splitReview(run){
  const parts=entries.map(entry=>path.dirname(entry.file));
  // (independent review of #2313, A-M2) A part that is there and cannot be trusted (a hash or a verdict that differs from
  // its result.txt) may be the one that left a High or Medium open: the run is broken, not a failed launch.
- const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry));
+ // A split review that did not complete may have parts that never wrote a status.json (a part stopped before its output,
+ // or not started): those are not records, as a launch stopped before its output is not one.
+ const done=index?.status==='completed',unwritten=entry=>!done&&!entry.status&&presence(path.basename(entry.file)==='status.json'?entry.file:path.join(entry.file,'status.json'))===false;
+ const untrusted=entries.map(entry=>[entry,entryProblem(entry)]).filter(([entry,problem])=>problem&&!plainFailure(entry)&&!unwritten(entry));
  if(untrusted.length)return {...run,parts,state:'broken',problem:untrusted.map(([entry,problem])=>`${path.dirname(entry.file)}: ${problem}`).join('; ')};
  // A part that did not complete (the index says failed): the review is not complete. Provisional (仮置き): like a failed
  // launch, the same command runs every part again; the findings of the completed parts are not owed on their own.

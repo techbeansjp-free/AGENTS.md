@@ -1466,6 +1466,10 @@ test('given a split review whose part no longer matches its record, or whose par
  // A split review that did not complete (a part failed): a failed launch, so the next call reviews again. Provisional (仮置き).
  fs.writeFileSync(indexFile,JSON.stringify({...index,status:'failed'}));
  const [failed]=reviewRuns(stateOf(f));assert.equal(failed.state,'failed');
+ // The shape a stopped part leaves: no status.json in its directory (or no directory). Still a failed launch, not broken.
+ fs.rmSync(path.join(review,'part-02','status.json'));fs.rmSync(path.join(review,'part-03'),{recursive:true,force:true});
+ assert.equal(reviewRuns(stateOf(f))[0].state,'failed',reviewRuns(stateOf(f))[0].problem);
+ assert.equal(openChain(f.repo),null,'a failed split review owes nothing and stops nothing');
  const next=await f.run(['--request-file',f.requestFile]);assert.equal(next.exitCode,0,next.stdout);
  assert.equal(JSON.parse(fs.readFileSync(path.join(stateOf(f),'002','review','split.json'),'utf8')).review.kind,'initial','a new first review');
 });
