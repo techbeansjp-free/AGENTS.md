@@ -438,7 +438,6 @@ test('second review M2: a changed line that reads visibility is normal; the CSS 
  normal(/changes a line naming visibility/,'src/docs.mjs',["export const isVisible = d => d.visibility !== 'private';"],['export const isVisible = d => true;']);
  normal(/changes a line naming visibility/,'src/docs.mjs',["  if (doc.visibility === 'hidden') return false;"],['  if (doc.archived) return false;']);
  light('src/menu.mjs',["  el.style.visibility = 'hidden';"],["  el.style.visibility = 'visible';"]);
- light('src/menu.mjs',["  const css = { visibility: 'hidden' };"],["  const css = { visibility: 'visible' };"]);
  light('src/menu.css',['  visibility: hidden;'],['  visibility: visible;']);
  light('src/menu.mjs',['  setVisible(false);'],['  setVisible(true);']);
 });
@@ -461,9 +460,17 @@ test('consultation M1: only the CSS expression is taken out of a line; the compa
  normal(vis,'src/feed.ts',["type Post = { visibility: 'hidden' | 'visible' };"],["type Post = { visibility: 'visible' };"]);
  normal(vis,'src/feed.mjs',['  return query({visibility: hidden});'],['  return query({});']);
  normal(vis,'src/feed.mjs',["  return Post.findAll({where: {visibility: 'visible'}, include: 'styles'});"],["  return Post.findAll({where: {}, include: 'styles'});"]);
- for(const [a,b] of [["el.style.visibility = 'hidden';","el.style.visibility = 'visible';"],["el.style['visibility'] = 'hidden';","el.style['visibility'] = 'visible';"],["el?.style?.visibility = 'hidden';","el?.style?.visibility = 'visible';"],["const css = { visibility: 'hidden' };","const css = { visibility: 'collapse' };"],
-  ["const styles = { visibility: 'hidden' };","const styles = { visibility: 'visible' };"],["return <div style={{visibility: 'hidden'}} />;","return <div style={{visibility: 'visible'}} />;"],
-  ["const s = StyleSheet.create({box: {visibility: 'hidden'}});","const s = StyleSheet.create({box: {visibility: 'visible'}});"]])
+ // Independent review M1 on e95c082b1 (the second counterexample of the same judgment): a style word elsewhere on the
+ // line (a collection, a comment, an included model) does not make the object a style. Decided: an object that holds
+ // visibility is read unless it is the value of a JSX style or sx attribute, so a style object is normal too.
+ normal(vis,'src/feed.mjs',["  return db.styles.find({visibility: 'hidden'});"],['  return db.styles.find({});']);
+ normal(vis,'src/feed.mjs',["  return Post.findAll({where: {visibility: 'visible'}}); // not a css rule"],['  return Post.findAll({where: {}}); // not a css rule']);
+ normal(vis,'src/feed.mjs',["  return Theme.findAll({where: {visibility: 'visible'}, include: [Style]});"],['  return Theme.findAll({where: {}, include: [Style]});']);
+ for(const [a,b] of [["const css = { visibility: 'hidden' };","const css = { visibility: 'collapse' };"],["const styles = { visibility: 'hidden' };","const styles = { visibility: 'visible' };"],
+  ["const s = StyleSheet.create({box: {visibility: 'hidden'}});","const s = StyleSheet.create({box: {visibility: 'visible'}});"],["return <Box sx={{visibility: d.visibility}} />;","return <Box sx={{visibility: 'visible'}} />;"]])
+  normal(vis,'src/menu.mjs',[`  ${a}`],[`  ${b}`]);
+ for(const [a,b] of [["el.style.visibility = 'hidden';","el.style.visibility = 'visible';"],["el.style['visibility'] = 'hidden';","el.style['visibility'] = 'visible';"],["el?.style?.visibility = 'hidden';","el?.style?.visibility = 'visible';"],
+  ["return <div style={{visibility: 'hidden'}} />;","return <div style={{visibility: 'visible'}} />;"],["return <Box sx={{ visibility: 'hidden', p: 1 }} />;","return <Box sx={{ visibility: 'visible', p: 1 }} />;"]])
   light('src/menu.mjs',[`  ${a}`],[`  ${b}`]);
 });
 test('re-check Low: a display switch of Android, WPF, Flutter and the Page Visibility API stays light',()=>{
@@ -531,6 +538,11 @@ test('CodeRabbit: localAuthorizationPaths reads the repository of its directory 
   r.put('src/documents.mjs',was);r.commit('back');
   assert.deepEqual(localAuthorizationPaths(r.dir,'main',undefined,open),['src/documents.mjs']);
   assert.deepEqual(localAuthorizationPaths(r.dir,'main'),[],'HEAD has no change of src/documents.mjs');
+  // Independent review L1 on e95c082b1: with paths, only those files are read (a part of a split review).
+  r.put('src/other.mjs','export const x = 1;\n');r.commit('other');
+  assert.deepEqual(localFiles(r.dir,'main',{paths:['src/other.mjs'],head:open}).map(f=>f.path),[]);
+  assert.deepEqual(localFiles(r.dir,'main',{paths:['src/other.mjs']}).map(f=>f.path),['src/other.mjs']);
+  assert.deepEqual(localFiles(r.dir,'main',{paths:['src/documents.mjs'],head:open}).map(f=>f.path),['src/documents.mjs']);
   process.env.GIT_DIR='/no-such-git-dir';
   assert.deepEqual(localAuthorizationPaths(r.dir,'main',undefined,open),['src/documents.mjs'],'An inherited GIT_DIR is not used');
  }finally{if(saved===undefined)delete process.env.GIT_DIR;else process.env.GIT_DIR=saved;r.done();}

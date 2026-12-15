@@ -1321,7 +1321,8 @@ export async function runHostSession(options){
  // The context goes before the diff, so the diff block stays just before the verdict format.
  // #2323 consultation M3: the paths risk-check finds from the enclosing lines of the committed change (`return true`
  // inside canDelete), so the rules reach the Reviewer, and are recorded for the remediation rules after the review.
- const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.coveredPathList,targetHead):[];
+ // A part of a split review (--diff-path) reads its own paths only.
+ const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
  const body=prompt+reviewRules+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):'')+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial'):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).

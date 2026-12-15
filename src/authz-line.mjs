@@ -166,12 +166,15 @@ export const insideAuthorization=f=>!DOCS.test(f.path)&&(f.enclosingLines??[]).s
  * `if (d.visibility === 'private') { row.style.opacity = '0.5'; ... }` light), so what is left is read: doc.visibility
  * === 'hidden' compares the property of a record, and so does post.visibility = Visibility.PRIVATE.
  * A display switch: the CSS property (el.style.visibility, el.style['visibility']), a style written on the line
- * (row.style.opacity), the CSS value in an object on a line that names a style (const css = { visibility: 'hidden' },
- * style={{visibility: 'hidden'}}, StyleSheet.create; independent review on #2323: without a style word it may be a
- * query or a type of records, Post.findAll({where: {visibility: 'visible'}}), and is read), Android (x.visibility = View.GONE, setVisibility(View.GONE)),
+ * (row.style.opacity), the CSS value written in a JSX style or sx attribute (style={{visibility: 'hidden'}}),
+ * Android (x.visibility = View.GONE, setVisibility(View.GONE)),
  * WPF (x.Visibility = Visibility.Collapsed; not Visibility.Hidden and Visibility.Visible, which a record's enum may
  * name: doc.Visibility == Visibility.Hidden is read), Flutter's Visibility(visible: ...) widget, and the Page Visibility
- * API (document.visibilityState). */
+ * API (document.visibilityState).
+ * Read (independent reviews on #2323, two counterexamples of a style word on the line): an object that holds visibility
+ * anywhere else, as it may be a query or a type of records (Post.findAll({where: {visibility: 'visible'}}),
+ * db.styles.find({visibility: 'hidden'})); a style object (const css = { visibility: 'hidden' }, StyleSheet.create)
+ * is read too, and goes the normal way. */
 const STYLE_SHEET=/\.(?:css|scss|sass|less|styl)$/i;
 const DISPLAY_VISIBILITY=new RegExp([
  String.raw`\bstyle\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*|\bstyle\s*\[\s*(?:'[^'\n]*'|"[^"\n]*")\s*\]`,
@@ -180,8 +183,8 @@ const DISPLAY_VISIBILITY=new RegExp([
  String.raw`(?<![\w$.])Visibility\s*\(\s*visible\s*:`,
  String.raw`\bdocument\s*(?:\?\.|\.)\s*visibilityState\b`,
 ].join('|'),'g');
-const CSS_VALUE=/\bvisibility\s*:\s*['"](?:hidden|visible|collapse)['"]/g,STYLE_WORDS=new Set(['style','styles','styled','css','sx','stylesheet']);
-const displayFree=code=>{const rest=code.replace(DISPLAY_VISIBILITY,' ');return idWords(noStrings(code)).some(w=>STYLE_WORDS.has(w))?rest.replace(CSS_VALUE,' '):rest;};
+const CSS_VALUE=/\bvisibility\s*:\s*['"](?:hidden|visible|collapse)['"]/g,STYLE_ATTRIBUTE=/\b(?:style|sx)\s*=\s*\{\{[^{}]*\}\}/g;
+const displayFree=code=>code.replace(STYLE_ATTRIBUTE,a=>a.replace(CSS_VALUE,' ')).replace(DISPLAY_VISIBILITY,' ');
 export const changesVisibility=f=>!DOCS.test(f.path)&&!STYLE_SHEET.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(l=>{const code=codeOf(l);return Boolean(code)&&idWords(code.length>AUTHZ_LINE_MAX?code:displayFree(code)).includes('visibility');});
 
 /** The words of a path: its segments split like identifiers (src/userApi.ts -> src user api ts). */

@@ -148,16 +148,18 @@ const mergeBaseOf=(wt,base,head='HEAD')=>must(wt,['merge-base',base,head]).trim(
  * test, changes more lines than that and has a changed line naming authorization (review M6): the size already makes
  * the change normal and the file is already among the paths of the authorization rules, so no result changes. A large
  * file whose changed lines name none is still read (the rules reach a rewrite inside canDelete; one pass is cheap). */
-export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD'}={}){
+export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD',paths}={}){
  const mb=mergeBaseOf(worktree,base,head),files=new Map();
+ // Limited to `paths` when given (a part of a split review reads its own paths only; independent review L1 on #2323).
+ const only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,head]).split('\0');
+ const ns=must(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,head,...only]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,head]).split('\0');
+ const nu=must(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,head,...only]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -165,7 +167,7 @@ export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD'}={}){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,head]).split('\0');
+ const raw=must(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,head,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -193,7 +195,7 @@ export function localFiles(worktree,base,{maxLines=Infinity,head='HEAD'}={}){
  * gives them to the review request and records them, so the Reviewer and the remediation rules get what risk-check
  * said. A failure gives [] (the diff text is still read, as before). */
 export function localAuthorizationPaths(worktree,base,paths,head='HEAD'){
- try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,{head}).filter(f=>!only||only.has(f.path)));}catch{return [];}
+ try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,{head,paths}).filter(f=>!only||only.has(f.path)));}catch{return [];}
 }
 
 export function parseLightConfig(text){
