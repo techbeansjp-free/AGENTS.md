@@ -766,8 +766,20 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
 /** Why a start that points at Issue `number` cannot be read as the worktree's Issue: a reference that names another
  * repository, or a repository named where the worktree's cannot be told (repository() throws). null when every reference
  * to `number` is the worktree's. */
-export function foreignIssue(start,number,repository){
- const named=issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null);
+/** The repositories a text names apart from an Issue reference: a URL host/owner/repo (false with a port) and an
+ * owner/repo word standing alone. A path (src/foo) is read as one too: where a repository may be named, the safe side. */
+const REPO_URL=new RegExp(`https?:\\/\\/(?:[^@\\s/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:\\d+)?\\/(${NAME})\\/(${NAME})`,'gi');
+const REPO_WORD=new RegExp(`(?<![^\\s(（「『、。,])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
+export const detachedRepositories=text=>{
+ const t=String(text),urls=[...t.matchAll(REPO_URL)];
+ const rest=t.replace(/https?:\/\/\S+/gi,' ');
+ return [...urls.map(m=>m[2]||!m[1].includes('.')?false:{host:m[1].toLowerCase(),repo:`${m[3]}/${m[4].replace(/\.git$/i,'')}`}),
+  ...[...rest.matchAll(REPO_WORD)].map(m=>({host:null,repo:`${m[1]}/${m[2]}`}))];
+};
+export function foreignIssue(start,number,repository,{detached=false}={}){
+ // A start that only points at the Issue (detached): a repository named anywhere in it (「acme/lib の #42」) is the Issue's.
+ const named=[...issueRefs(start).filter(r=>r.number===String(number)&&r.repository!==null),
+  ...(detached?detachedRepositories(start).map(repository=>({text:String(start),number:String(number),repository})):[])];
  if(!named.length)return null;
  let own;try{own=repository();}catch(error){return `「${oneLine(named[0].text,120)}」 names a repository, and ${oneLine(error?.message,200)}`;}
  const other=named.find(r=>!sameRepository(r.repository,own));
@@ -1204,7 +1216,7 @@ export async function runReviewRun(args,deps={}){
   let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
   // A longer start that names --issue's number in another repository is checked the same way (not only a start that only points).
   const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
-  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository):null;
+  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository,{detached:pointed!==null}):null;
   if(foreign!==null&&o.issue!==undefined){
    stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
     `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(named)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);
@@ -1228,7 +1240,7 @@ export async function runReviewRun(args,deps={}){
   // A prompt that names another repository's Issue of the same number is not about this one (nor one whose repository
   // cannot be told).
   const ownOrNull=()=>{try{return ownRepository();}catch{return null;}};
-  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)):[];
+  const related=pointed!==null?identified.earlier.filter(text=>ownRequest(text)&&mentionsIssue(text,pointed,issueRefs(text).some(r=>r.repository)?ownOrNull():null)&&detachedRepositories(text).every(r=>sameRepository(r,ownOrNull()))):[];
   const elsewhere=pointed!==null&&(givenBody||[...related,...identified.additions.filter(e=>!e.unsure).map(e=>e.text),fileRest].some(ownRequest));
   if(elsewhere&&original!==undefined&&originalLabel!==CAPTURED){
    const held=flat(original),missing=related.filter(text=>!held.includes(flat(text)));

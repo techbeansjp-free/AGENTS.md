@@ -2089,6 +2089,12 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  const own={host:'github.com',repo:'own/proj'};
  assert.deepEqual(reviewRunModule.issueRefs('acme/lib#42 と #43 と https://github.com/o/r/issues/44').map(r=>[r.number,r.repository]),[['42',{host:null,repo:'acme/lib'}],['43',null],['44',{host:'github.com',repo:'o/r'}]]);
  assert.equal(reviewRunModule.issueRefs('https://github.com:8443/own/proj/issues/42')[0].repository,false,'a URL with a port is no reference of this repository');
+ // A start that only points at an Issue names its repository anywhere in it, not only right before #N.
+ const ownRepo=()=>({host:'github.com',repo:'own/proj'});
+ for(const start of ['https://github.com/acme/lib の #42を実装して','acme/lib #42 を実装して','acme/libの #42','https://github.com:8443/own/proj の #42'])
+  assert.match(String(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true})),/another repository/,start);
+ for(const start of ['#42を実装して','own/proj #42 を実装して','https://github.com/own/proj の #42'])
+  assert.equal(reviewRunModule.foreignIssue(start,'42',ownRepo,{detached:true}),null,start);
  assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
  assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);
  assert.equal(mentionsIssue('https://github.com/acme/lib/issues/42 の件で',42,own),false);

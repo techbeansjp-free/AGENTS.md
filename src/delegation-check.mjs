@@ -105,8 +105,8 @@ export function originRepository(read,{remote='origin',sshHostname=defaultSshHos
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
- // The user information of a URL (user:token@, up to its last @) and its query and fragment are never shown.
- const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/[?#].*$/,'').replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/i,'$1').slice(0,120)}」`;
+ // The user information of a URL (user:token@, up to its last @, removed first: it may hold ? or #) and its query and fragment are never shown.
+ const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/i,'$1').replace(/[?#].*$/,'').slice(0,120)}」`;
  if(!found.length)return {reason:`remote.${remote}.url ${configured?`${shown(configured)} is not a GitHub repository URL`:'is not set'}`};
  if(found.length>1)return {reason:`remote.${remote}.url ${shown(configured)} names ${found.map(f=>`${f.host}/${f.repo}`).join(' and git reaches ')}`};
  return found[0];
@@ -281,7 +281,7 @@ export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.
  Object.assign(result,{host:target.host,repo:target.repo});
  // ssh must not ask for a passphrase or a host key: BatchMode fails instead. A configured core.sshCommand, or
  // GIT_SSH_COMMAND / GIT_SSH in the environment, is the user's own choice and is kept.
- const sshConfigured=runGit(root,['config','--get','core.sshCommand']).status===0||!!process.env.GIT_SSH_COMMAND||!!process.env.GIT_SSH;
+ const sshConfigured=runGit(root,['config','--get','core.sshCommand']).status===0||!!env.GIT_SSH_COMMAND||!!env.GIT_SSH;
  const network=sshConfigured?[]:['-c','core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=10'];
  const head=runGit(root,[...network,'ls-remote','--symref',REMOTE,'HEAD'],LS_REMOTE_TIMEOUT);
  const branch=head.status===0?/^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head.stdout)?.[1]:undefined;
