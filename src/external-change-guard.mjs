@@ -1130,7 +1130,7 @@ const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
 // The commands known to take a standard input from outside the Bash command as data only (they never run it as code),
 // and the shell's builtins and file commands that do not read it. Any other command that gets such an input (a pipe, a
 // stream, a group or a loop with one, exec) may run it, so it asks (unknownCode): the table says what passes, not what
-// asks. sed passes without its e command or the e flag of s, awk without system, getline and a pipe from print, sort
+// asks. sed passes without its e command or the e flag of s, awk when awkRuns passes, sort
 // without a compress program; their script from a variable or a stream asks with or without an input (scriptWords). git
 // reads its input as data (a patch, a message) when no setting runs a shell (gitSettings); what it does is in its words,
 // read as before.
@@ -1140,76 +1140,25 @@ const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc ca
  'sleep wait cd pushd popd exit return break continue shift set unset export local declare typeset readonly let ls rm mv cp mkdir rmdir touch ln '+
  'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
 const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
-const AWK_RUNS=/\bsystem\s*\(|\bgetline\b|\|\s*&|\bprintf?\b[^;}\n]*\|/;
-// The text of an awk program with the body of each string, regular expression (/…/ where an operand goes: after an
-// operator, a separator, an open parenthesis or a keyword such as print; not after a name, a number, ) or ]) and comment
-// masked (same places), so a |, a > or a name there is not read as code. null: the words do not read as awk (a string or
-// a regular expression is not closed on its line, or a / after ++ or -- that may be either), and the text as written is
-// read instead.
-const AWK_REGEX_AFTER=/^(?:print|printf|return|case|do|else|in|delete|getline|exit|BEGIN|END|BEGINFILE|ENDFILE)$/;
-const AWK_WORD=/[A-Za-z_]\w*|\d+(?:\.\d*)?(?:e[+-]?\d+)?|\+\+|--/iy;
-function awkCode(t){
- let code='',prev='';
- for(let i=0;i<t.length;){
-  const c=t[i];
-  if(c==='/'&&(prev==='++'||prev==='--'))return null;
-  if(c==='"'||c==='/'&&(prev===''||/^[A-Za-z_]/.test(prev)?prev===''||AWK_REGEX_AFTER.test(prev):!/^[\w)\]$"/]$/.test(prev))){
-   let j=i+1,bracket=false;
-   for(;j<t.length;j++){
-    const d=t[j];
-    if(d==='\n')return null;
-    if(d==='\\'){j++;continue;}
-    if(c==='/'&&bracket){if(d===']')bracket=false;continue;}
-    if(c==='/'&&d==='['){bracket=true;if(t[j+1]==='^')j++;if(t[j+1]===']')j++;continue;}
-    if(d===c)break;
-   }
-   if(j>=t.length)return null;
-   code+=`${c}${'\x01'.repeat(j-i-1)}${c}`;i=j+1;prev=c;continue;
-  }
-  if(c==='#'){let j=t.indexOf('\n',i);if(j<0)j=t.length;code+='\x01'.repeat(j-i);i=j;continue;}
-  AWK_WORD.lastIndex=i;
-  const w=AWK_WORD.exec(t);
-  if(w){code+=w[0];i+=w[0].length;prev=/^\d/.test(w[0])?'0':w[0];continue;}
-  code+=c;i++;
-  if(!/[ \t]/.test(c))prev=c==='\\'&&t[i]==='\n'?prev:c;
- }
- return code;
-}
-// Whether a sed or awk script runs a command that is not a written constant (with or without a standard input): awk's
-// system(), a command piped to getline and print or printf to a command (|, |&) whose command is not one written string,
-// and an indirect call of gawk (@f(…)); sed's e command without a command and the e flag of s (they run what is read).
-const STR='"\x01*"';
+// awk runs or writes something not known when the text of its program holds system, getline, a | (|| is an or; |& and
+// print … | are pipes), an @ (an indirect call of gawk, @include, @load) or print or printf before a > (a file). The
+// text is not read as awk (its strings, regular expressions and comments are not told apart), so one of them anywhere
+// asks. A program that is only system("text") (alone, in a block or in BEGIN) is read as before (the text is the command).
+const AWK_SYSTEM_ONLY=/^\s*(?:BEGIN\s*)?(?:\{\s*)?system\s*\(\s*"[^"\\\n]*"\s*\)\s*;?\s*(?:\}\s*)?$/;
+const awkPrints=t=>{const p=t.search(/\bprintf?\b/);return p>=0&&t.includes('>',p);};
+const awkRuns=t=>!AWK_SYSTEM_ONLY.test(t)&&(/system|getline|@/.test(t)||t.replaceAll('||','').includes('|')||awkPrints(t));
+// Whether a sed or awk script runs a command that is not a written constant (with or without a standard input): sed's e
+// command without a command and the e flag of s (they run what is read); for awk, awkRuns.
 function scriptRunsUnknown(n,t){
  if(/^g?sed$/.test(n))return /(?:^|[;\n{}!]|[\d$/]\s*)\s*e\s*(?:[;\n}]|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/.test(t);
- const code=awkCode(t);
- if(code===null)return AWK_RUNS.test(t);
- if(/@\s*[A-Za-z_]\w*\s*\(/.test(code))return true;
- for(const m of code.matchAll(/\bsystem\s*\(/g))if(!new RegExp(`^\\s*${STR}\\s*\\)`).test(code.slice(m.index+m[0].length)))return true;
- for(const m of code.matchAll(/\|&?/g)){
-  const at=m.index,before=code.slice(0,at),after=code.slice(at+m[0].length);
-  // || is an or
-  if(code[at-1]==='|'||m[0]==='|'&&code[at+1]==='|')continue;
-  // "cmd" | getline: the command is one string after a separator
-  if(/^\s*getline\b/.test(after)){if(!new RegExp(`(?:^|[({;,\\n!]|&&|\\|\\|)\\s*${STR}\\s*$`).test(before))return true;continue;}
-  // print … | "cmd": the command is one string that ends the statement
-  if(/\bprintf?\b[^;}\n]*$/.test(before)&&!new RegExp(`^\\s*${STR}\\s*(?:[;}\\n)]|$)`).test(after))return true;
- }
- return false;
+ return awkRuns(t);
 }
-// The files that a sed or awk script writes (sed w and W and the w flag of s, to the end of the line; awk print or
-// printf > and >>): the name of each, '*' for one that is not one written string. The standard streams are not files.
+// The files that a sed or awk script writes (sed w and W and the w flag of s, to the end of the line; '*' for awk with
+// print or printf before a >, whose names are not read). The standard streams are not files.
 function scriptWrites(n,t){
  const out=[];
  if(/^g?sed$/.test(n))for(const m of t.matchAll(/(?:^|[;\n{}!\d$/]|[gpIiMme]\s*)\s*[wW][ \t]+([^\n]+)/g))out.push(m[1].trim());
- else{
-  const code=awkCode(t);
-  if(code===null)return /\bprintf?\b[^;}\n]*>/.test(t)?['*']:[];
-  for(const m of code.matchAll(/\bprintf?\b[^;}\n]*?>>?\s*/g)){
-   const at=m.index+m[0].length,s=new RegExp(`^${STR}(?=\\s*(?:[;}\\n)]|$))`).exec(code.slice(at));
-   const name=s?t.slice(at+1,at+s[0].length-1):'*';
-   out.push(/[$`\\]/.test(name)?'*':name);
-  }
- }
+ else if(awkPrints(t))out.push('*');
  return out.filter(x=>!/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x));
 }
 // The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
@@ -1292,7 +1241,7 @@ function consumes(cw,filled,fns,text){
  if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
  if(/awk$/.test(n)){
   // a script file named by a literal path is not read (a stream or a variable asks: unknownCode)
-  return scriptWords(n,cw).every(s=>s.file||!filled(s.i)&&!AWK_RUNS.test(s.value));
+  return scriptWords(n,cw).every(s=>s.file||!filled(s.i)&&!awkRuns(s.value));
  }
  if(n==='sort')return !cw.some(v=>/^--compress(?:-p(?:r(?:o(?:g(?:r(?:a(?:m)?)?)?)?)?)?)?(?:=|$)/.test(v));
  return true;
@@ -1409,9 +1358,21 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
 const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
-// The commands that take code or a command in an option (find -exec, fd -x, tar -I and --to-command, rsync -e, ssh -o
-// ProxyCommand, sort --compress-program): the input that xargs or parallel appends comes where their options are read.
-const CODE_BY_OPTION=new Set([...ITEM_RUNNERS,...Object.keys(CODE_SHORT),'gtar','bsdtar','ssh','sort']);
+// The commands that may take the input that xargs or parallel append (no replacement string): those known to take no
+// code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
+// -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
+// command in an option; sed with a script in its words without e; awk with a script word that awkRuns passes and no
+// option that gives code or a file of it (the input after the script is not read as an option).
+const APPEND_SAFE=new Set('rm ls cat grep egrep fgrep wc head tail stat file du chmod chown touch mkdir rmdir echo printf prettier eslint jq gzip gunzip bzip2 xz'.split(' '));
+const APPEND_GIT=new Set('add rm mv restore checkout branch ls-files status diff log show blame'.split(' '));
+function appendSafe(n,cw){
+ if(APPEND_SAFE.has(n))return true;
+ if(n==='git')return APPEND_GIT.has(cw[1]??'');
+ if(!/^(?:g?sed|[gmn]?awk)$/.test(n))return false;
+ const s=scriptWords(n,cw);
+ if(!s.length||s.some(x=>x.file||scriptRunsUnknown(n,x.value)))return false;
+ return /sed$/.test(n)||!cw.slice(1).some(w=>/^-(?:-(?:so|fi|ex|in|lo)|[^-=]*[efEil])/.test(w));
+}
 const SSH_LIKE=new Set(['ssh','scp','sftp']),SSH_CODE=/^(?:Proxy|Local|KnownHosts|Remote)Command(?:=|\s)/i;
 const GENERIC_CODE=/^(?:-[ce]|--(?:eval|command|exec|execute))$/;
 // The programs whose -c or -e takes no code (a flag, a file of settings, a count): compilers, build and test tools.
@@ -1744,16 +1705,17 @@ function shellOption(w,lead,k,seen=new Set()){
 }
 // Whether the token t (a word of text) is only $NAME or ${NAME} whose value is set before it in text by statements that
 // only assign it fixed text (A=/p/x.mjs; node $A): one word with no expansion, glob or space that is not an option, every
-// use of NAME before t being such an assignment, and no parenthesis between the first of them and t (a subshell's
-// assignment does not stay). A statement that may set a variable whose name is not written there (declare, local,
-// export other than NAME=text, printf -v, read, eval, ${!x}, source and the like) after the first of them, or IFS set
-// anywhere before t (it splits the value), leaves the value not known.
-const INDIRECT_SET=/(?:^|[\s;&|({}!`])(?:declare|typeset|local|readonly|export|printf|eval|read|mapfile|readarray|getopts|let|source|unset|select|wait|function|alias|builtin|command|enable)(?=$|[\s;&|)}'"\\])|(?:^|[;&|\n]\s*)\.(?=\s)|\$\{!/;
+// use of NAME before t being such an assignment and every one after it $NAME, and no parenthesis between the first of
+// them and t (a subshell's assignment does not stay). The value is not known when the Bash command holds, besides the
+// assignments and the uses, a word that may set a variable (VAR_SETTERS, also quoted or with a \: 'read', \read), a loop,
+// IFS (it splits the value), or another expansion or a backquote between the first assignment and t (a command named by
+// one: $C$D "$B").
+const VAR_SETTERS=/(?:^|[^\w-])(?:read|declare|typeset|local|readonly|export|eval|mapfile|readarray|source|unset|let|getopts|select|wait|while|until|for)(?![\w-])|(?:^|[\s;&|({!`])\.(?=\s|$)|\$\{!/;
 function fixedRef(t,text){
  if(t?.start===undefined)return false;
  const m=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(text.slice(t.start,t.adjacent));
  if(!m)return false;
- const name=m[1]??m[2],before=text.slice(0,t.start);
+ const name=m[1]??m[2],before=text.slice(0,t.start),after=text.slice(t.adjacent);
  let first=-1;
  for(const x of before.matchAll(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`,'g'))){
   const lead=before.slice(0,x.index),rest=before.slice(x.index+name.length);
@@ -1762,9 +1724,12 @@ function fixedRef(t,text){
   if(!value||value.startsWith('-')||!/(?:^|[;&|\n]\s*|(?:^|[;&|\n]\s*)export\s+)$/.test(lead))return false;
   if(first<0)first=x.index;
  }
- if(first<0||/[()]/.test(before.slice(first))||/\bIFS\b/.test(before))return false;
- const rest=before.slice(first).replace(new RegExp(`(?:^|(?<=[;&|\\n]\\s*))export\\s+${name}=`,'g'),`${name}=`);
- return !INDIRECT_SET.test(rest);
+ if(first<0||/[()]/.test(before.slice(first))||/\bIFS\b/.test(text))return false;
+ if(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`).test(after))return false;
+ const uses=new RegExp(`\\$(?:${name}(?!\\w)|\\{${name}\\})`,'g');
+ if(/[$`]/.test(before.slice(first).replace(uses,'')))return false;
+ const words=text.replace(new RegExp(`(^|[;&|\\n])(\\s*)export\\s+${name}=`,'g'),`$1$2${name}=`).replace(/['"\\]/g,'');
+ return !VAR_SETTERS.test(words)&&!(/\bprintf\b/.test(words)&&/(?:^|\s)-[A-Za-z]*v/.test(words));
 }
 // Why the command (one reading, v: cw; tok(i): the token of cw[i]; lead: the wrapper words before cw) runs code that is
 // not known, or null. reps: the strings that the input of xargs, find or parallel fills; xa: xargs or parallel appends
@@ -1877,10 +1842,12 @@ function unknownCode(v,cmd,io,bound,text){
     for(let i=1;i<cw.length;i++)if((cw[i]==='-'||!cw[i].startsWith('-'))&&whole(i))return UNKNOWN_CODE(`${n} の引数が変数・コマンド置換・入力で決まる語で、起動するcommand・shellのcodeになり得る`);
    }
   }
-  // The input that xargs or parallel appends (no replacement string) comes where the options and the script are read: the
-  // script of sed or awk that has none in its words, and an option of a command that takes code there (CODE_BY_OPTION).
+  // The input that xargs or parallel appends (no replacement string) comes where the options and the script are read: it
+  // passes only to a command known to take no code there (appendSafe) when it comes from outside the Bash command (a
+  // pipe, a stream, a file of arguments) or from a variable or a substitution in the words of parallel.
   const appended=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
-  if(appended&&!bound.fns?.has(cw[0])&&(/^(?:g?sed|[gmn]?awk)$/.test(n)?!scriptWords(n,cw).length:CODE_BY_OPTION.has(n)))
+  const outside=()=>stdin()||cmd.words.some(t=>/^(?:-a|--arg-file(?:=|$)|::::)/.test(word(t)))||v.par&&cw.some((x,i)=>i>0&&filled(i));
+  if(appended&&!bound.fns?.has(cw[0])&&!appendSafe(n,cw)&&outside())
    return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のscript・codeを受け取るoptionになり得る`);
   // A command that gets a standard input from outside the Bash command asks unless it is known to read it as data only
   // (consumes). The command that xargs or parallel runs does not get their input on its standard input.

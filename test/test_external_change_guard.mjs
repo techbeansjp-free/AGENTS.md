@@ -1583,8 +1583,8 @@ test('a call through a value, a command named after a path or as shell code, and
 });
 // An awk program whose system(), getline from a command or print to a command takes a value that is not a written
 // string (a -v value, ARGV, ENVIRON, a field), the e command or the e flag of sed on what it reads, and a file that sed or
-// awk writes and the Bash command then runs ask with or without a standard input; a written string there and a plain
-// program do not.
+// awk writes and the Bash command then runs ask with or without a standard input; a plain program and awk that is only
+// system("text") do not.
 test('the code that awk or sed runs from a value that is not written, and the files they write, ask',()=>{
  const UNKNOWN=/実行内容が静的に決まらない/;
  for(const c of [`awk -v c="$c" 'BEGIN{system(c)}'`,`awk 'BEGIN{system(ARGV[1])}' "$c"`,`C="$c" awk 'BEGIN{system(ENVIRON["C"])}'`,
@@ -1595,9 +1595,8 @@ test('the code that awk or sed runs from a value that is not written, and the fi
   assert.equal(d?.decision,'ask',c);
   assert.match(d.reason,UNKNOWN,c);
  }
- for(const c of [`awk '{print $1}' "$f"`,`awk 'BEGIN{system("ls")}' "$f"`,`awk '{print $1 | "sort"}' "$f"`,
-  `awk 'BEGIN{while(("ls" | getline l)>0)print l}' "$f"`,`awk '{getline line < "x"; print line}' "$f"`,`awk -v n="$n" '$1>n{print $2}' "$f"`,
-  `sed '1e date' "$f"`,`sed 's/a/b/' "$f"`,`sed 'w /dev/stdout' "$f"`,`awk '{print > "out.txt"}' "$f"; cat out.txt`])
+ for(const c of [`awk '{print $1}' "$f"`,`awk 'BEGIN{system("ls")}' "$f"`,`awk -v n="$n" '$1>n{print $2}' "$f"`,
+  `sed '1e date' "$f"`,`sed 's/a/b/' "$f"`,`sed 'w /dev/stdout' "$f"`])
   assert.equal(decide(c),null,c);
 });
 // Words that may become an option of a shell or an interpreter (the input that xargs or parallel appends, an expansion
@@ -1694,4 +1693,27 @@ test('a variable that may be set by a name not written there is not a fixed scri
  }
  for(const c of ['A=/p/x.mjs; node $A x','export A=/p/x.mjs; node $A x','A=/p/x.mjs; export A=/p/y.mjs; node $A x','A=/p/x.mjs; ls; node ${A} x'])
   assert.equal(decide(c),null,c);
+});
+// awk: a script whose text holds system, getline, a | (not ||), @ or print > asks whatever its words are (one constant
+// system("…") alone is read as before). xargs or parallel that append their input pass only to a command known to take
+// no code or command in an option. The script named by $NAME is not fixed when a word that may set a variable is in the
+// Bash command (quoted or escaped too), and the text after many spaces is read in linear time.
+test('awk with a command or a write, xargs to a program not known, and a variable set by a quoted read ask',t=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of [`awk '{if(1)/"/;system($0);if(1)/"/}' cmds.txt`,`awk '{x=$/"/;system($0);y=$/"/}' cmds.txt`,`awk '{print $1 | "sort"}' "$f"`,
+  `awk 'BEGIN{while(("ls" | getline l)>0)print l}' "$f"`,`awk '{getline line < "x"; print line}' "$f"`,`awk '{print > "out.txt"}' "$f"; cat out.txt`,
+  `awk '{print "}" > "run.sh"}' f`,`gawk '@load "x"' f`,
+  'xargs zip out.zip < list.txt','xargs emacs --batch < f','xargs vim < f','ls | xargs nvim','xargs sqlite3 db < f','xargs make < f',
+  'xargs wget < urls.txt','ls | xargs rg foo','ls | xargs git','xargs git grep x < f',
+  `A=/p/x.mjs; B=$'\\x41'; 'read' "$B" < f; node $A x`,`A=/p/x.mjs; B=$'\\x41'; \\read "$B" < f; node $A x`,`A=/p/x.mjs; r""ead B < f; node $A x`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ for(const c of [`awk '{print (a+b)/2}' f`,`awk 'BEGIN{system("ls")}' "$f"`,`awk '$1>2 || $2<1 {print $3}' f`,`ls | xargs awk '{print}'`,
+  'git ls-files | xargs rm','ls | xargs grep foo','xargs jq . < f','git ls-files | xargs eslint','git ls-files | xargs git add','ls | xargs chmod +x',
+  `git ls-files | xargs sed -i 's/a/b/'`,'ls | xargs wc -l','ls | xargs -I{} tar -xf {}'])
+  assert.equal(decide(c),null,c);
+ const {wt}=checkouts(t);
+ assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,null),n=>`A=/p/x.mjs;${' '.repeat(n)}node $A x`,'spaces after an assignment');
 });
