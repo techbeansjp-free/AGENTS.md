@@ -20,7 +20,7 @@ import {localConfig,localAuthorizationPaths} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,MAX_BASE_MERGES} from './base-merge.mjs';
-import {recordReview,supersededBy,currentBranch} from './review-ledger.mjs';
+import {recordReview,removeSuperseded,supersededBy,currentBranch} from './review-ledger.mjs';
 import {fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,MERGE_RESOLUTION_KIND,verdictSection,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
@@ -1057,7 +1057,9 @@ function finalStatusText(state){
  if(state.status!=='completed'||!verdict||!state.branch||!state.gitCommonDir)return text;
  try{
   const file=path.join(state.outputDir,'status.json');
-  recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:supersededBy(state.review),review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
+  // (review N1) A part adds its own record only: what the split review continued or carried is removed by runSplitReview
+  // once every part completed, so a part that failed leaves the earlier record in place.
+  recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:state.split?[]:supersededBy(state.review),review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
    statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')]}});
   return text;
  }catch(error){
@@ -1636,6 +1638,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   text+=`\n${line}\n`;
  }
  fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
+ // #2324 (review N1): every part completed, so the split review now replaces what it continued or carried. A failure here
+ // leaves more owed, never less: the review stays usable and the stop is said.
+ if(completed&&verdict){try{removeSuperseded({commonDir:first.gitCommonDir,branch:first.branch,supersedes:supersededBy(first.review)});}catch(error){process.stderr.write(`ASC: the records of the reviews this split review replaces were not removed (${error.code??error.message}); a new first review of this branch carries them again\n`);}}
  fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
  return state;
 }

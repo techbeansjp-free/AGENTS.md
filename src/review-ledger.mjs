@@ -80,7 +80,7 @@ export function readLedger(worktree,branches){
 
 /**
  * After a review of `branch` completed: adds its record when it left High or Medium open, then removes the records of the
- * reviews it continued or carried (`supersedes`, their status hashes). The new record is written first (renamed into
+ * reviews it continued or carried (`supersedes`, their status hashes; none for a part of a split review). The new record is written first (renamed into
  * place), so a stop between the two leaves more open, never less. A record that cannot be read is left as it is.
  */
 export function recordReview({commonDir,branch,review,supersedes=[]}){
@@ -96,13 +96,21 @@ export function recordReview({commonDir,branch,review,supersedes=[]}){
   fs.writeFileSync(tmp,JSON.stringify(entry,null,2)+'\n',{flag:'wx',mode:0o600});
   fs.renameSync(tmp,file);
  }
+ removeSuperseded({commonDir,branch,supersedes,keep:own});
+ return file;
+}
+/** Removes the records of the reviews named by `supersedes` (each wholly named), except `keep`. A record that cannot be
+ * read is left as it is. A split review calls this once, after every part completed (a part records only itself). */
+export function removeSuperseded({commonDir,branch,supersedes=[],keep=null}){
  const covered=new Set(supersedes.filter(h=>HEX.test(String(h))));
- if(covered.size)for(const name of fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)&&n!==own)){
+ if(!commonDir||!branch||!covered.size)return;
+ const dir=ledgerBranchDir(commonDir,branch);let names;
+ try{names=fs.readdirSync(dir).filter(n=>ENTRY_NAME.test(n)&&n!==keep);}catch(error){if(error.code==='ENOENT')return;throw error;}
+ for(const name of names){
   let entry;try{entry=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   if(entryProblem(entry,branch,name))continue;
   if(entry.statusSha256.every(h=>covered.has(h)))fs.rmSync(path.join(dir,name),{force:true});
  }
- return file;
 }
 /** The status hashes a review continued or carried (review.previous and review.carried of its record). */
 export const supersededBy=review=>[...(review?.previous??[]).map(link=>link?.statusSha256),...(review?.carried?.statusSha256??[])].filter(Boolean);

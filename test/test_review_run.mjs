@@ -2068,5 +2068,35 @@ test('#2324 review M1: when the record of open findings cannot be written, the r
  const split=await hostReview(g,g.repo,path.join(g.root,'blocked-split'));
  assert.equal(split.status,'failed');
  for(const part of split.parts)assert.equal(JSON.parse(fs.readFileSync(path.join(g.root,'blocked-split',part.dir,'status.json'),'utf8')).status,'failed',part.dir);
- assert.doesNotMatch(String(verifyEvidenceChain(loadReviewStatus([path.join(g.root,'blocked-split')])).ok),/true/,'not usable evidence');
+ assert.notEqual(verifyEvidenceChain(loadReviewStatus([path.join(g.root,'blocked-split')])).ok,true,'not usable evidence');
+});
+// #2324 review N1: a part of a split review records only itself; what the split review continued or carried is removed
+// once every part completed, so a split review with a failed part leaves the earlier record in place.
+test('#2324 review N1: a split re-check whose part failed leaves the earlier record; one whose parts all completed replaces it',async t=>{
+ const {sessionOptions}=await import('../src/host-session.mjs');
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=path.join(f.root,'outside','first');
+ assert.equal((await hostReview(f,f.repo,first)).status,'completed');
+ const before=openChain(f.repo);assert.equal(before.medium,1);
+ for(const name of ['a','b','c','d','e'])f.commit(`lib/${name}.mjs`,SPLIT_LINES(name,60),`add ${name}`);
+ // A Reviewer that fails for the part holding lib/b.mjs; the other parts complete.
+ const flaky=path.join(f.root,'claude-flaky');
+ writeNodeExecutable(flaky,`import fs from 'node:fs';
+const args=process.argv.slice(2);
+if(args.includes('--help')){console.log(${JSON.stringify(HELP)});process.exit(0);}
+if(args[0]==='auth'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'}));process.exit(0);}
+const value=k=>args[args.indexOf(k)+1];
+let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>{
+ if(args.includes('--resume')){console.log(JSON.stringify({type:'result',is_error:false,num_turns:0,local_command:'rename',result:'Session renamed'}));process.exit(0);}
+ const failing=input.includes("export const b0=");
+ console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:failing,result:failing?'error':${JSON.stringify(RESOLVED_ALL)},subtype:'success',stop_reason:'end_turn',terminal_reason:'completed',modelUsage:{}}));
+});`,0o700);
+ const recheck=(out,executable)=>runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',out]),executable,diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
+ const bad=await recheck(path.join(f.root,'outside','recheck-bad'),flaky);
+ assert.equal(bad.status,'failed');assert(bad.parts.some(part=>part.status==='completed'),'a part completed');
+ assert.deepEqual(openChain(f.repo)?.statusSha256,before.statusSha256,'the earlier record is still owed');
+ f.review(RESOLVED_ALL);
+ const good=await f.deps.runHostSession({...sessionOptions(['claude',f.repo,'--name','repo 再確認','--prompt-file',f.requestFile,'--previous-review',first,'--output-dir',path.join(f.root,'outside','recheck-good')]),diffMaxBytes:12000,recheckTestDone:git(f.repo,'rev-parse','HEAD')});
+ assert.equal(good.status,'completed',JSON.stringify(good.failure));assert(good.parts.length>1,'split');
+ assert.equal(openChain(f.repo),null,'replaced once every part completed');
 });
