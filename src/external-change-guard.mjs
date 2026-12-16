@@ -1082,7 +1082,8 @@ function itemRuns(cw){
   if(end<0)end=cw.length;
   const starts=leadingPositionals(cw.slice(1,end));
   if(starts.length>ITEM_STARTS)out.cut=true;
-  else for(const s of starts)out.push({from:s+1,to:end,known:false,reps:[],code:true});
+  // its replacement strings ({}, {.}, {/}, {1} …) hold a { (as for fd): the input fills them (M4)
+  else for(const s of starts)out.push({from:s+1,to:end,known:false,reps:['{'],code:true});
  }
  return out;
 }
@@ -1109,9 +1110,66 @@ const UNKNOWN_CODE=n=>`実行内容が静的に決まらないcommand（${n}）`
 // and script may run a shell that reads its standard input.
 // Code below the depth bound is tested for the words only (a $ there is common and asks only where it names a command).
 const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHELL_NAMES)}|${alt(INTERP_NAMES)}|${[...STRING_RUNNERS,...APPLETS].join('|')}|xargs|parallel|sem|env_parallel|sudo|doas)\\b|(?:^|[\\s;&|(!{])\\.\\s`);
-const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`]`);
+// A pipe, an input redirection, a glob or a brace may give a command a standard input or a name that is not written in
+// the Bash command (unknownCode reads them), so a command with one is read too.
+const RUNS_CODE=new RegExp(`${RUNS_WORDS.source}|[$\`|<*?[{]`);
 const PROGRAMS=/\b(?:terraform|tofu|terragrunt|pulumi|cdk|sam|serverless|sls|aws|gcloud|az|kubectl|oc|helm|ansible-playbook|firebase|vercel|netlify|flyctl|fly|wrangler|npm|npx|pnpm|pnpx|yarn|bun|bunx|docker|podman|gh|git)\b/;
 const LISTED_PROGRAM=new RegExp(`^(?:${PROGRAMS.source.slice(5,-3)})$`);
+// The commands known to take a standard input from outside the Bash command as data only (they never run it as code),
+// and the shell's builtins and file commands that do not read it. Any other command that gets such an input (a pipe, a
+// stream, a group or a loop with one, exec) may run it, so it asks (unknownCode): the table says what passes, not what
+// asks. sed passes without its e command or the e flag of s, awk without system, getline and a pipe from print, sort
+// without a compress program; their script from a variable asks. git reads its input as data (a patch, a message); what it
+// does is in its words, read as before.
+const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc cat tac less more cut tr uniq tee diff cmp comm paste column fold fmt nl od '+
+ 'hexdump xxd base64 base32 sha1sum sha224sum sha256sum sha384sum sha512sum shasum md5sum md5 cksum b2sum gzip gunzip zcat bzip2 bunzip2 xz unxz zstd '+
+ 'iconv rev expand unexpand strings pbcopy xclip xsel wl-copy sed gsed awk gawk mawk nawk git echo printf true false : read mapfile readarray test [ '+
+ 'sleep wait cd pushd popd exit return break continue shift set unset export local declare typeset readonly let ls rm mv cp mkdir rmdir touch ln '+
+ 'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
+const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
+const AWK_RUNS=/\bsystem\s*\(|\bgetline\b|\|\s*&|\bprintf?\b[^;}\n]*\|/;
+// Whether the command cw (one reading; filled: its word i is filled by a variable or the input) only reads its standard
+// input as data (DATA_CONSUMERS with the conditions above). fns: the functions and aliases defined in the Bash command
+// (a function named grep runs its body).
+function consumes(cw,filled,fns){
+ const n=base(cw[0]);
+ if(fns?.has(cw[0])||!DATA_CONSUMERS.has(n))return false;
+ if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
+ if(/awk$/.test(n)){
+  for(let i=1;i<cw.length;i++){
+   const v=cw[i];
+   if(v==='-f'||v==='--file'||/^-f./.test(v))return true;
+   if(v==='-F'||v==='-v'){i++;continue;}
+   if(v.startsWith('-')&&v.length>1&&v!=='--')continue;
+   const k=v==='--'?i+1:i;
+   return k<cw.length&&!filled(k)&&!AWK_RUNS.test(cw[k]);
+  }
+  return true;
+ }
+ if(n==='sort')return !cw.some(v=>/^--compress(?:-p(?:r(?:o(?:g(?:r(?:a(?:m)?)?)?)?)?)?)?(?:=|$)/.test(v));
+ return true;
+}
+// A program that may run the words after it as a command (a wrapper or a runner not in WRAPPERS: setsid, stdbuf,
+// caffeinate, ionice, chrt, taskset, unbuffer, ssh, uv run, mise exec …): the first of its arguments that names a shell,
+// an interpreter, a command that runs a string, a wrapper or a listed program is read as the command it starts (also its
+// arguments). The programs whose words are read otherwise (themselves such a command, the listed programs, the data
+// commands, echo) and the commands that name a program without running it are not.
+const NAMES_ONLY=new Set(['which','type','whence','hash','man','info','help','where','whereis','apropos','command']);
+const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||INTERP.test(b)||STRING_RUNNERS.has(b)||APPLETS.has(b)||LISTED_PROGRAM.test(b)||
+ ITEM_RUNNERS.has(b)||b==='eval'||b==='source'||b==='xargs'||WRAPPERS.has(b)&&!KEYWORDS.has(b)&&b!=='-';};
+function launchAt(cw){
+ if(!cw.length)return -1;
+ const n=base(cw[0]);
+ // flock file command, BSD script file command: the command after the file (L1: its arguments are read as its own)
+ if(n==='flock'||n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?s.code[0].i:-1;}
+ if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return -1;
+ for(let k=1;k<cw.length;k++)if(launches(cw[k]))return k;
+ return -1;
+}
+// Whether a word as written (raw) has a brace expansion outside quotes ({a,b}, {1..3}).
+const unquotedBrace=raw=>/\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(raw.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_'));
+// The functions (name ( ), function name) and aliases that a Bash command defines.
+const DEFINES=/(?:^|[\s;&|(){}])(?:function\s+)?([^\s;&|(){}<>'"$`=]+)\s*\(\s*\)|\bfunction\s+([^\s;&|(){}<>'"$`]+)|\balias\s+([^\s;&|=]+)=/g;
 // A process substitution as a path, and a path to a stream: the standard input, a descriptor or a process's file
 // (/dev/stdin, //dev/fd/3, /proc/self/fd/0; not the null device, which is empty: a shell path, not a Git one), as written (a relative path only with dev/stdin,
 // dev/fd/ or proc/<process>/).
@@ -1142,7 +1200,7 @@ const interpKind=n=>/^(?:node|nodejs)$/.test(n)?'node':/^(?:python|pypy)/.test(n
 // Where the code of an interpreter comes from: {code: index} (-1: missing), {stdin: true} or {file: word, at}.
 function interpSource(n,cw){
  if(n==='deno')return denoSource(cw);
- const o=INTERP_OPTIONS[interpKind(n)]??{code:NEVER,value:NEVER};
+ const kind=interpKind(n),o=INTERP_OPTIONS[kind]??{code:NEVER,value:NEVER};
  for(let i=1;i<cw.length;i++){
   const v=cw[i];
   if(v==='-')return {stdin:true};
@@ -1150,7 +1208,7 @@ function interpSource(n,cw){
   if(o.glued?.test(v))return {code:i,glued:true};
   if(o.code.test(v))return {code:i+1<cw.length?i+1:-1};
   // python -m runs a module, php -f a file (like a file)
-  if(o.file?.test(v))return {file:cw[i+1]??'',at:i+1};
+  if(o.file?.test(v))return {file:cw[i+1]??'',at:i+1,module:kind==='python'};
   if(o.value.test(v)){i++;continue;}
   if(v.length>1&&v.startsWith('-'))continue;
   return {file:v,at:i};
@@ -1254,9 +1312,16 @@ function splitStrings(lead){
     if(v.includes('='))out.push({i:k,v:v.slice(v.indexOf('=')+1)});else if(k+1<lead.length)out.push({i:++k,v:lead[k]});
     continue;
    }
-   const s=v.indexOf('S');
-   if(s<0)continue;
-   if(s+1<v.length)out.push({i:k,v:v.slice(s+1)});else if(k+1<lead.length)out.push({i:++k,v:lead[k]});
+   // the letters before a letter that takes a value (-C dir, -u name; also glued: -C/a/S) are options; S among them
+   // takes the rest or the next word as its string
+   let at=-1,value=false;
+   for(let j=1;j<v.length;j++){
+    if(v[j]==='S'){at=j;break;}
+    const kind=WRAPPER_OPTIONS.env.short[v[j]];
+    if(kind!==undefined&&kind!=='f'){value=j+1===v.length;break;}
+   }
+   if(at<0){if(value)k++;continue;}
+   if(at+1<v.length)out.push({i:k,v:v.slice(at+1)});else if(k+1<lead.length)out.push({i:++k,v:lead[k]});
   }
  }
  return out;
@@ -1332,18 +1397,42 @@ const filler=(v,text)=>{
   filled:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r)||(v.reps??[]).some(x=>v.cw[i].includes(x));},
   // the name of the command: an expansion after its last / (H1: ${C:-/bin/sh} and $(cat /tmp/cmd) have none after them)
   name:()=>{
-   const r=raw(v.tok(0));
+   const t=v.tok(0);
+   // [[ … ]] and (( … )) are the shell's tests, not a command (the code of their substitutions is read)
+   if(t?.start===undefined&&/^(?:\[\[|\(\()/.test(t?.v??''))return false;
+   // a glob or a brace expansion in the name (/bin/ba?h, {bash,}): the shell chooses the command
+   if(t&&t.v!=='['&&(t.globs??[]).some(k=>'*?[]'.includes(t.v[k]))||t?.start!==undefined&&unquotedBrace(text.slice(t.start,t.adjacent)))return true;
+   const r=raw(t);
    if(r===null||r!==undefined&&expands(r,{tail:true}))return true;
    const w=v.cw[0],at=[];
    for(const x of v.reps??[])for(let k=w.indexOf(x);x&&k>=0;k=w.indexOf(x,k+1))at.push([k,k+x.length]);
    let slash=-1;
    for(let k=0;k<w.length;k++)if(w[k]==='/'&&!at.some(([a,b])=>k>=a&&k<b))slash=k;
-   return at.some(([a,b])=>b-1>slash);
+   return at.some(([,b])=>b-1>slash);
   },
   split:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r,{split:true});},
+  expanded:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r);},
   bare:i=>{const r=raw(v.tok(i));if(r===null)return true;if(r===undefined)return (v.reps??[]).some(x=>v.cw[i].startsWith(x));return /^"?(?:\$|`)/.test(r);},
  };
 };
+// H3: whether the options of sudo or doas from lead[k] hold -s or -i (--shell, --login): the values of their options
+// (-u root) are read by their kinds (WRAPPER_OPTIONS; an option not known may take the next word or not: both).
+function shellOption(w,lead,k,seen=new Set()){
+ const spec=WRAPPER_OPTIONS[w];
+ if(seen.has(k))return false;
+ seen.add(k);
+ const o=lead[k];
+ if(o===undefined||o==='--'||!o.startsWith('-')||o.length<2)return false;
+ if(o.startsWith('--')){
+  const name=o.slice(2).split('=')[0],m=Object.keys(spec.long).filter(x=>x.startsWith(name));
+  if(name&&(m.includes('shell')||m.includes('login'))&&(m.length===1||m.includes(name)))return true;
+ }else for(const c of o.slice(1)){
+  const kind=spec.short[c];
+  if((c==='s'||c==='i')&&(kind==='f'||kind==='h'))return true;
+  if(kind!=='f'&&kind!=='h')break;
+ }
+ return optionWays(spec,o,lead[k+1]).some(x=>shellOption(w,lead,k+1+x.take,seen));
+}
 // Why the command (one reading, v: cw; tok(i): the token of cw[i]; lead: the wrapper words before cw) runs code that is
 // not known, or null. reps: the strings that the input of xargs, find or parallel fills; xa: xargs or parallel appends
 // its input; par: parallel runs it with its input. io: {piped, fds}: what its standard input gets from outside its own
@@ -1355,7 +1444,16 @@ function unknownCode(v,cmd,io,bound,text){
  const fromStdin=n=>{const s=stdinCode(cmd,piped);return s?.unknown?UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`):null;};
  // a stream other than a pipe or a here-document may be open (a path that a variable names may be one: /dev/fd/3)
  const streams=()=>piped!=null||io.fds||cmd.redirs.some(r=>r.op.startsWith('<'));
- const pathUnknown=(p,i)=>streamPath(p)||filled(i)&&streams();
+ // M2: a relative path is resolved where the command runs (v.at); where that is not known, it may be a stream while one
+ // is open. A module name (python -m) is not a path.
+ const pathUnknown=(p,i,module=false)=>{
+  if(streamPath(p))return true;
+  if(filled(i))return streams();
+  if(module||/^[/~]/.test(p))return false;
+  if(typeof v.at==='string')return streamPath(P.resolve(v.at,p));
+  // not known where: a path that may name a stream from /dev or /proc (stdin, fd/3, 0, self/fd/0, or one going up)
+  return streams()&&p.split('/').some(x=>/^(?:stdin|fd|\d+|self|thread-self|dev|proc|\.\.)$/.test(x));
+ };
  // env -S runs its string as the command
  const lt=i=>v.leadTok?.(i);
  for(const s of splitStrings(lead)){
@@ -1370,8 +1468,7 @@ function unknownCode(v,cmd,io,bound,text){
   if(v.par)return UNKNOWN_CODE('parallel の入力がcommandとして実行される');
   for(let j=0;j<lead.length;j++){
    const w=base(lead[j]);
-   if(w!=='sudo'&&w!=='doas')continue;
-   for(let k=j+1;k<lead.length&&lead[k].startsWith('-');k++)if(/^-[A-Za-z]*[si]/.test(lead[k])||/^--(?:shell|login)$/.test(lead[k]))return fromStdin(w);
+   if((w==='sudo'||w==='doas')&&shellOption(w,lead,j+1))return fromStdin(w);
   }
   return null;
  }
@@ -1390,11 +1487,20 @@ function unknownCode(v,cmd,io,bound,text){
   const s=stringSource(n,cw);
   if(!s)return null;
   if(s.stdin)return fromStdin(n);
+  // flock file command, BSD script file command: the command is read as a command (launchAt), its arguments as its own
+  if(s.argv)return null;
   const at=s.from!==undefined?cw.slice(s.from).map((x,k)=>s.from+k):s.code.map(x=>x.i);
   return at.some(filled)?UNKNOWN_CODE(`${n} の実行する文字列が変数・コマンド置換・入力で決まる`):null;
  }
  const shell=SHELL.test(n)||OTHER_SHELL.test(n);
- if(!shell&&!INTERP.test(n))return null;
+ if(!shell&&!INTERP.test(n)){
+  // A command that gets a standard input from outside the Bash command asks unless it is known to read it as data only
+  // (consumes). The command that xargs or parallel runs does not get their input on its standard input.
+  if(v.xa||v.par)return null;
+  const s=stdinCode(cmd,piped);
+  if(!s?.unknown||consumes(cw,filled,bound.fns))return null;
+  return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
+ }
  const src=shell?shellSource(cw):interpSource(n,cw);
  const lit=texts=>!shell&&texts.some(t=>holds(HINT,t,bound)&&holds(PROGRAMS,t,bound)||runsInput(n,t))?UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作、または引数・入力・環境変数からのprocessを起動し得る`):null;
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
@@ -1403,38 +1509,47 @@ function unknownCode(v,cmd,io,bound,text){
   if(filled(src.code))return UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`);
   return lit([src.glued?cw[src.code].slice(cw[src.code].indexOf('=')+1):cw[src.code]]);
  }
- if(src.file!==undefined)return pathUnknown(src.file,src.at)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
+ if(src.file!==undefined)return pathUnknown(src.file,src.at,src.module)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
  const s=stdinCode(cmd,piped);
  if(s?.unknown)return UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`);
  return s?.texts?lit(s.texts):null;
 }
-// M3: code of an interpreter that is not a shell which starts a process (or runs code) and reads its arguments, its
-// input or its environment, where what it starts may come from (perl -e 'system @ARGV', os.system(sys.stdin.read()),
-// execSync(process.env.C)). Code that starts a written command only (subprocess.run(['git','log'])) is not.
-const PROCESS_API=/\b(?:system|exec\w*|spawn\w*|popen|Popen|subprocess|child_process|shell_exec|passthru|proc_open|pcntl_exec|execute|Command|qx)\b/;
+// M3: code of an interpreter that is not a shell which starts a process or evaluates code (eval, Function, vm, compile,
+// exec, instance_eval, class_eval, load …) and reads its arguments, its input (also fd 0, /dev/stdin) or its environment,
+// where what it starts may come from (perl -e 'system @ARGV', os.system(sys.stdin.read()), eval(input()),
+// execSync(readFileSync(0))). Code that starts a written command only (subprocess.run(['git','log'])) is not.
+const PROCESS_API=/\b(?:system|exec\w*|spawn\w*|popen|Popen|subprocess|child_process|shell_exec|passthru|proc_open|pcntl_exec|execute|Command|qx|eval|evalFile|Function|vm|runIn\w*Context|compile|instance_eval|class_eval|module_eval|instance_exec|create_function|dofile|loadstring)\b|(?<![.\w])load\s*\(/;
 const BACKTICK=/`|%x[({[|]/;
-const OUTSIDE_INPUT=/\b(?:argv|ARGV|ARGF|args?|stdin|STDIN|environ|getenv|ENV|env|input|raw_input|readline|readlines|gets|fileinput|read)\b|<>|<STDIN>|\$_\b|@_\b|\$\d\b/;
+const OUTSIDE_INPUT=/\b(?:argv|ARGV|ARGF|args?|stdin|STDIN|environ|getenv|ENV|env|input|raw_input|readline|readlines|gets|fileinput|read|readAll)\b|<>|<STDIN>|\$_\b|@_\b|\$\d\b|readFileSync\(\s*(?:0\b|['"`]\/dev\/(?:stdin|fd\/0))|\/dev\/stdin|\bfd\s*[:=]\s*0\b|\bio\.read|\bSTDIN\b|php:\/\/stdin/;
 const runsInput=(n,t)=>(PROCESS_API.test(t)||/^(?:perl|ruby|irb|php)$/.test(n)&&BACKTICK.test(t))&&OUTSIDE_INPUT.test(t);
 // M4: a listed program whose word that a variable or the input of xargs, find or parallel fills may name a listed
 // operation: each such word (and the input that xargs or parallel appends) is tried as each word of OPERATION_WORDS (a
 // value that may be split into words: also two words, the first of GROUP_WORDS); git, whose subcommand such a value
-// gives (git $sub, xargs git), is not known (worktree remove --force, reset --hard elsewhere). At most FILL_TRIES words.
+// gives (git $sub, git "$sub", xargs git), is not known (worktree remove --force, reset --hard elsewhere). At most
+// FILL_TRIES words are tried (only the words that may be tried count). The value of an option that takes one (FILL_VALUE:
+// pnpm --filter "$pkg", docker -H "$host", kubectl --context "$c") is not tried: it is not the operation.
 const OPERATION_WORDS='apply destroy import taint untaint force-unlock up update refresh cancel deploy bootstrap sync remove rm mv delete create set patch scale restart exec cp debug reconcile attach rsync observe rsh install uninstall upgrade rollback test push publish unpublish deprecate rerun run upload edit promote replace-provider'.split(' ');
 const GROUP_WORDS='state rollout auth apps release workflow run repo image npm run-all s3 ec2 deploy'.split(' ');
 const FILL_TRIES=4;
+const RUNNER_VALUE=/^(?:--filter|-F|--cwd|-C|--dir|--prefix|-w|--workspace|--registry|--tag|--otp|--userconfig|--cache|--loglevel|--reporter)$/;
+const DOCKER_VALUE=/^(?:-H|--host|-c|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey|--url|--connection|--identity)$/;
+const FILL_VALUE=new Map([...VALUE_OPTIONS,['npm',RUNNER_VALUE],['pnpm',RUNNER_VALUE],['yarn',RUNNER_VALUE],['bun',RUNNER_VALUE],['docker',DOCKER_VALUE],
+ ['podman',DOCKER_VALUE],['gh',/^(?:-R|--repo|--hostname)$/]]);
 function filledOperation(v,text){
  const {cw}=v;
  if(!cw.length)return null;
  const n=base(cw[0]);
  if(!LISTED_PROGRAM.test(n))return null;
  const f=filler(v,text),reps=v.reps??[];
- const append=(v.xa||v.par)&&!reps.length&&!cw.some(x=>x.includes('{}'));
- const at=[];
- for(let i=1;i<cw.length&&at.length<FILL_TRIES;i++)if(f.filled(i))at.push(i);
+ // xargs appends its input without a replacement string, parallel without one of its own ({…})
+ const append=v.par?!cw.some(x=>x.includes('{')):v.xa&&!reps.length&&!cw.some(x=>x.includes('{}'));
+ const at=[],value=FILL_VALUE.get(n);
+ for(let i=1;i<cw.length&&at.length<FILL_TRIES;i++)if(f.filled(i)&&(f.bare(i)||f.split(i))&&!value?.test(cw[i-1]))at.push(i);
  if(n==='git'){
   let k=1;
   for(;k<cw.length&&cw[k].startsWith('-');k++)if(/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env))$/.test(cw[k]))k++;
-  return k>=cw.length&&append||k<cw.length&&f.filled(k)&&f.split(k)?UNKNOWN_CODE('git のsubcommandが変数・入力で決まる'):null;
+  // a variable or a substitution anywhere in it (quoted too: git "$sub"), or the input of xargs at its start
+  return k>=cw.length&&append||k<cw.length&&(f.expanded(k)||f.bare(k))?UNKNOWN_CODE('git のsubcommandが変数・入力で決まる'):null;
  }
  const tries=[];
  const words=OPERATION_WORDS.map(w=>[w]),pairs=GROUP_WORDS.flatMap(g=>OPERATION_WORDS.map(w=>[g,w]));
@@ -1507,6 +1622,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  }
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
  if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
+ // H2: the functions and aliases defined anywhere in the Bash command: a call of one runs its body, not a data command
+ if(/[(]|\b(?:function|alias)\b/.test(command))for(const m of command.matchAll(DEFINES))(bound.fns??=new Set()).add(m[1]??m[2]??m[3]);
  // B: code with npm or npx is read too, so the directory where it runs is known; so is the code of eval that may move
  // the shell (review M3).
  if(!hinted(command)&&!RUNS_CODE.test(command)&&!(depth>0&&NPX.test(command))&&!(ctx.out&&mayHold(MOVES,command)))return null;
@@ -1580,6 +1697,17 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
   const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
   if(rds.cut){bound.left=-1;return CUT;}
+  // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt: setsid sh, stdbuf -oL terraform
+  // apply, flock f git log) is read as another reading of this command, with its own wrappers
+  for(let q=0;q<rds.length;q++){
+   const rd=rds[q],k=launchAt(rd.cw);
+   if(k<0)continue;
+   if(rds.length>=MAX_READINGS){bound.left=-1;return CUT;}
+   const sub=commandReadings(rd.cw.slice(k),true);
+   if(sub.cut){bound.left=-1;return CUT;}
+   rds.calls.push(...sub.calls);rds.runs.push(...sub.runs);
+   for(const x of sub)rds.push({...x,dirs:[...rd.dirs,...x.dirs],reps:[...rd.reps,...x.reps],npx:rd.npx||x.npx});
+  }
   // rev2186f: a startup variable among the words after quote removal (#2295: not in the arguments of echo or printf when
   // nothing may read what they print)
   const live=bound.noRoute?dataFrom(words,rds,bound):words.length;
@@ -1711,7 +1839,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);
-   if(s)shellIn=s.file?s:{unknown:s.unknown??'execで入れ替えた標準入力の内容をcodeとして読む'};
+   // H2: in a group or a loop it is the input of the commands after it there (the frame's own input is replaced); after
+   // the frames that are not subshells, also of those after them
+   if(s){
+    const inn=s.file?s:{unknown:s.unknown??'execで入れ替えた標準入力の内容をcodeとして読む'};
+    if(frames.length)frames.at(-1).in=inn;
+    if(!frames.some(x=>x.kind==='('))shellIn=inn;
+   }
    if(cmd.redirs.some(x=>x.op.startsWith('<')&&x.fd!=null&&x.fd!==0))execFds=true;
   }
   if(r.deep){
