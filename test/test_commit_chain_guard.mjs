@@ -127,6 +127,14 @@ test('#2326 (review M1, L1 initial 5): -F - and other options\' values are not a
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - <<'EOF'\nmsg\nEOF`),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit --file=- < /tmp/m`),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m '-Fix typo'`),null);
+ // review M2 (re-check): -F - from a file inside the worktree or from a pipe is refused; a here-string passes.
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - < ${WT}/m`)?.decision,'deny');
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && cat ${WT}/m | git -C ${WT} commit -F -`)?.decision,'deny');
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - < /tmp/m`),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - <<< 'msg'`),null);
+ // review L1 (re-check): bundled short options, and a cd behind builtin or command.
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -am '-Fix typo'`),null);
+ assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && builtin cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m")?.decision,'deny');
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m x -F ${WT}/m`)?.decision,'deny');
  const d=decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m");
  assert.equal(d?.decision,'deny');assert.match(d.reason,/cd/);
