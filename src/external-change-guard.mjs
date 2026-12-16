@@ -1141,16 +1141,37 @@ const DATA_CONSUMERS=new Set(('grep egrep fgrep rg ag jq yq head tail sort wc ca
  'chmod chown stat basename dirname realpath readlink date pwd seq').split(' '));
 const SED_E=/(?:^|[;\n{}!]|[\d$/]\s*)\s*e(?:\s|;|$)|s(.)(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[^;\n}]*e/;
 const AWK_RUNS=/\bsystem\s*\(|\bgetline\b|\|\s*&|\bprintf?\b[^;}\n]*\|/;
-// The text of an awk program with the body of each string masked (same places; null: a string is not closed), so a |, a
-// > or a name in a string is not read as code.
+// The text of an awk program with the body of each string, regular expression (/…/ where an operand goes: after an
+// operator, a separator, an open parenthesis or a keyword such as print; not after a name, a number, ) or ]) and comment
+// masked (same places), so a |, a > or a name there is not read as code. null: the words do not read as awk (a string or
+// a regular expression is not closed on its line, or a / after ++ or -- that may be either), and the text as written is
+// read instead.
+const AWK_REGEX_AFTER=/^(?:print|printf|return|case|do|else|in|delete|getline|exit|BEGIN|END|BEGINFILE|ENDFILE)$/;
+const AWK_WORD=/[A-Za-z_]\w*|\d+(?:\.\d*)?(?:e[+-]?\d+)?|\+\+|--/iy;
 function awkCode(t){
- let code='';
+ let code='',prev='';
  for(let i=0;i<t.length;){
-  if(t[i]!=='"'){code+=t[i++];continue;}
-  let j=i+1;
-  for(;j<t.length&&t[j]!=='"';j++)if(t[j]==='\\')j++;
-  if(j>=t.length)return null;
-  code+=`"${'\x01'.repeat(j-i-1)}"`;i=j+1;
+  const c=t[i];
+  if(c==='/'&&(prev==='++'||prev==='--'))return null;
+  if(c==='"'||c==='/'&&(prev===''||/^[A-Za-z_]/.test(prev)?prev===''||AWK_REGEX_AFTER.test(prev):!/^[\w)\]$"/]$/.test(prev))){
+   let j=i+1,bracket=false;
+   for(;j<t.length;j++){
+    const d=t[j];
+    if(d==='\n')return null;
+    if(d==='\\'){j++;continue;}
+    if(c==='/'&&bracket){if(d===']')bracket=false;continue;}
+    if(c==='/'&&d==='['){bracket=true;if(t[j+1]==='^')j++;if(t[j+1]===']')j++;continue;}
+    if(d===c)break;
+   }
+   if(j>=t.length)return null;
+   code+=`${c}${'\x01'.repeat(j-i-1)}${c}`;i=j+1;prev=c;continue;
+  }
+  if(c==='#'){let j=t.indexOf('\n',i);if(j<0)j=t.length;code+='\x01'.repeat(j-i);i=j;continue;}
+  AWK_WORD.lastIndex=i;
+  const w=AWK_WORD.exec(t);
+  if(w){code+=w[0];i+=w[0].length;prev=/^\d/.test(w[0])?'0':w[0];continue;}
+  code+=c;i++;
+  if(!/[ \t]/.test(c))prev=c==='\\'&&t[i]==='\n'?prev:c;
  }
  return code;
 }
@@ -1257,10 +1278,16 @@ const tarRuns=cw=>cw.some((v,i)=>{
  // the letters of a short option group (also the first word without -: tar xIf)
  return (v.startsWith('-')||i===1)&&/[IF]/.test(v);
 });
-function consumes(cw,filled,fns){
+// The words of tar that are the value of the option before them (-f, -C and the like, also the last letter of a short
+// group or of the first word without -), not an option. A word from a variable or the input elsewhere may be any option
+// (also one that runs a program), and so may TAR_OPTIONS set in the Bash command (text).
+const TAR_VALUE_LONG=/^--(?:file|directory|files-from|exclude-from|exclude|strip-components|transform|xform|owner|group|mode|mtime|label|suffix)$/;
+const tarValue=(cw,i)=>{const p=cw[i-1]??'';return TAR_VALUE_LONG.test(p)||(i===2&&!p.startsWith('-')||/^-[^-]/.test(p))&&/[fCTXbgKNVHL]$/.test(p);};
+const tarFilled=(cw,filled,text)=>/\bTAR_OPTIONS\b/.test(text??'')||cw.some((v,i)=>i>0&&filled(i)&&!tarValue(cw,i));
+function consumes(cw,filled,fns,text){
  const n=base(cw[0]);
  if(fns?.has(cw[0]))return false;
- if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
+ if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw)&&!tarFilled(cw,filled,text);
  if(!DATA_CONSUMERS.has(n))return false;
  if(/^g?sed$/.test(n))return !cw.some((v,i)=>i>0&&(filled(i)||SED_E.test(v)));
  if(/awk$/.test(n)){
@@ -1382,6 +1409,9 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
 const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
+// The commands that take code or a command in an option (find -exec, fd -x, tar -I and --to-command, rsync -e, ssh -o
+// ProxyCommand, sort --compress-program): the input that xargs or parallel appends comes where their options are read.
+const CODE_BY_OPTION=new Set([...ITEM_RUNNERS,...Object.keys(CODE_SHORT),'gtar','bsdtar','ssh','sort']);
 const SSH_LIKE=new Set(['ssh','scp','sftp']),SSH_CODE=/^(?:Proxy|Local|KnownHosts|Remote)Command(?:=|\s)/i;
 const GENERIC_CODE=/^(?:-[ce]|--(?:eval|command|exec|execute))$/;
 // The programs whose -c or -e takes no code (a flag, a file of settings, a count): compilers, build and test tools.
@@ -1842,12 +1872,17 @@ function unknownCode(v,cmd,io,bound,text){
     for(let i=1;i<cw.length;i++)if((cw[i]==='-'||!cw[i].startsWith('-'))&&whole(i))return UNKNOWN_CODE(`${n} の引数が変数・コマンド置換・入力で決まる語で、起動するcommand・shellのcodeになり得る`);
    }
   }
+  // The input that xargs or parallel appends (no replacement string) comes where the options and the script are read: the
+  // script of sed or awk that has none in its words, and an option of a command that takes code there (CODE_BY_OPTION).
+  const appended=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
+  if(appended&&!bound.fns?.has(cw[0])&&(/^(?:g?sed|[gmn]?awk)$/.test(n)?!scriptWords(n,cw).length:CODE_BY_OPTION.has(n)))
+   return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のscript・codeを受け取るoptionになり得る`);
   // A command that gets a standard input from outside the Bash command asks unless it is known to read it as data only
   // (consumes). The command that xargs or parallel runs does not get their input on its standard input.
   if(v.xa||v.par)return null;
   const s=stdin();
   if(!s?.unknown)return null;
-  if(consumes(cw,filled,bound.fns)){
+  if(consumes(cw,filled,bound.fns,text)){
    // the files that tar or patch writes from an input from outside (their names are not known)
    if(UNPACKS.test(n))wrote(bound,'*');
    return null;
