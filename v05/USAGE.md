@@ -832,7 +832,7 @@ repositoryの根で`.git`や親に一致し得る部分glob（`.gi?`・`.g*`・`
 - `claude -p`・`claude --print`で、`-n`・`--name`の値が`自動: `か`済: 自動: `で始まらないもの（`-n`が無いものを含む）。`--no-session-persistence`、`--resume`・`--continue`での再開（`--fork-session`を除く）、`--help`・`--version`、`-p`の無い起動（`claude setup-token`等）は通す。
 - `codex exec`（`codex e`）で`--ephemeral`の無いもの。`codex exec resume`と`--help`は通す。
 
-前置き（`npm exec`・`pnpm dlx`・`npx`等を含む）・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。二重引用符の中の`$(…)`・backtickは実行されるため、PR本文等に書くときは単一引用符か引用したhere-documentを使う。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わない。安全判定で例外が起きたら確認を求める。有効にするには、環境変数`ASC_SESSION_NAMING_DENY=1`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
+前置き（`npm exec`・`pnpm dlx`・`npx`等を含む）・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。入れ子は3段まで読み、それより深いコードは、引用符・backslashを外した字句に`claude`か`codex`があれば拒否する（読み切れない起動を判定なしで通さない。名前を付けた起動も含むので、入れ子を浅くして書き直す）。二重引用符の中の`$(…)`・backtickは実行されるため、PR本文等に書くときは単一引用符か引用したhere-documentを使う。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わない。安全判定で例外が起きたら確認を求める。有効にするには、環境変数`ASC_SESSION_NAMING_DENY=1`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
 
 ### mergeの直前に期待HEADの拘束を確かめる
 
