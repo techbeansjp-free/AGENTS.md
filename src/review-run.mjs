@@ -35,10 +35,10 @@ import {sessionOptions,claudeConfigDirectory,runHostSession as defaultRunHostSes
 import {MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,reviewGroupProblem,reviewTransitions,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision} from './edit-context.mjs';
 import {reviewChangesAuthorization} from './authz-guidance.mjs';
-import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
+import {ascCli,shellArg,commitChain,fileCommit,shellInside} from './guidance-section.mjs';
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git add -A && git commit -m <msg> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git add -A && git commit -m <msg> && review-run <worktree>） | --commit-message-file <file>（shellの場所によらず、test→git -C <worktree> add -A・commit -F <file>→レビュー）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--authorization-read] [--restart] [--host claude]';
 const STATE_DIR='asc-review';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>";
@@ -50,11 +50,11 @@ export function reviewRunArgs(args){
  const o={uncertain:[],authorizationRead:false,restart:false,preCommit:false};
  if(!args.length||typeof args[0]!=='string'||!args[0].trim()||args[0].startsWith('-'))throw Error(`review-run needs the worktree first. ${REVIEW_RUN_USAGE}`);
  o.worktree=args[0];
- const once={'--base':'base','--request-file':'requestFile','--issue':'issue','--name':'name','--timeout-ms':'timeout','--test-command':'testCommand','--no-test':'noTest','--host':'host'};
+ const once={'--commit-message-file':'commitMessageFile','--base':'base','--request-file':'requestFile','--issue':'issue','--name':'name','--timeout-ms':'timeout','--test-command':'testCommand','--no-test':'noTest','--host':'host'};
  for(let i=1;i<args.length;i++){
   const a=args[i];
   // #2179 (x2179i): the commit is the Host's own `git commit` (commitChain), never this CLI's.
-  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git commit\` in the Bash call (its permission rules and hooks judge it), in the worktree (no cd in that call): review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>. ${REVIEW_RUN_USAGE}`);
+  if(a==='--commit')throw Error(`review-run has no --commit: the commit is the Host's own \`git commit\` in the Bash call (its permission rules and hooks judge it), in the worktree (no cd in that call): review-run <worktree> --pre-commit && git add -A && git commit -m '<msg>' && review-run <worktree>; where the shell does not keep its directory between calls: review-run <worktree> --commit-message-file <file>. ${REVIEW_RUN_USAGE}`);
   if(a==='--authorization-read'||a==='--restart'||a==='--pre-commit'){const k={'--restart':'restart','--pre-commit':'preCommit'}[a]??'authorizationRead';if(o[k])throw Error(`review-run option ${a} is a duplicate. ${REVIEW_RUN_USAGE}`);o[k]=true;continue;}
   const v=args[i+1];
   if(!(a in once)&&a!=='--uncertain')throw Error(`Invalid review-run option ${JSON.stringify(a)}. ${REVIEW_RUN_USAGE}`);
@@ -70,6 +70,8 @@ export function reviewRunArgs(args){
  if(o.timeout!==undefined&&!/^\d+$/.test(o.timeout))throw Error('Invalid review-run --timeout-ms');
  if(o.host!==undefined&&o.host!=='claude')throw Error(`review-run --host takes claude (this command starts Claude Code as the Reviewer; for another Host use risk-check and host-session). ${REVIEW_RUN_USAGE}`);
  if(o.testCommand!==undefined&&o.noTest!==undefined)throw Error(`review-run takes --test-command or --no-test, not both. ${REVIEW_RUN_USAGE}`);
+ // #2326: --pre-commit leaves the commit to the Host's `git commit` after it; --commit-message-file makes it here.
+ if(o.preCommit&&o.commitMessageFile!==undefined)throw Error(`review-run takes --pre-commit or --commit-message-file, not both. ${REVIEW_RUN_USAGE}`);
  return o;
 }
 
@@ -656,6 +658,86 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree);if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
+/**
+ * #2326: a commit on the default or merge-target branch is refused (the chain's --pre-commit and --commit-message-file):
+ * a detached HEAD, `main`, `master`, the base's branch, and each remote's default branch. Returns the stop line or null.
+ */
+export function commitBranchStop(worktree,base){
+ const branch=git(worktree,['symbolic-ref','-q','--short','HEAD']);
+ if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
+ const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
+ const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
+ const named=new Set(['main','master',local(base)]);
+ for(const m of remotes){const d=git(worktree,['symbolic-ref','-q','--short',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
+ if(!named.has(branch))return null;
+ return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
+}
+/** #2326: the Claude Code settings files whose permission rules would have judged the Host's own `git commit`: the user's,
+ * the project's (the worktree, its main checkout and CLAUDE_PROJECT_DIR; shared and local) and the managed one. */
+export function hostSettingsFiles(worktree,{platform=process.platform,env=process.env,configDirectory=claudeConfigDirectory()}={}){
+ const roots=new Set(),top=git(worktree,['rev-parse','--show-toplevel']),common=git(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+ if(top)roots.add(top);
+ if(common&&path.basename(common)==='.git')roots.add(path.dirname(common));
+ if(typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR))roots.add(env.CLAUDE_PROJECT_DIR);
+ const managed=platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':platform==='win32'?'C:\\Program Files\\ClaudeCode\\managed-settings.json':'/etc/claude-code/managed-settings.json';
+ return [...new Set([path.join(configDirectory,'settings.json'),...[...roots].flatMap(r=>[path.join(r,'.claude','settings.json'),path.join(r,'.claude','settings.local.json')]),managed])];
+}
+/** Whether a Claude Code permission rule (`Bash`, `Bash(<pattern>)` with `*` and a legacy `:*` prefix) matches one of the
+ * commands. A rule that is not a Bash rule does not; the matching leans to "matches" (a wider pattern stops the commit). */
+export function bashRuleMatches(rule,commands){
+ if(typeof rule!=='string')return false;
+ const r=rule.trim();
+ if(r==='Bash')return true;
+ const m=/^Bash\((.*)\)$/s.exec(r);if(!m)return false;
+ let p=m[1].trim();const prefix=p.endsWith(':*');if(prefix)p=p.slice(0,-2);
+ let re=p.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*');
+ if(prefix)re+='(?:\\s.*)?';else if(re.endsWith(' .*'))re=`${re.slice(0,-3)}(?: .*)?`;
+ const rx=new RegExp(`^${re}$`,'s');
+ return commands.some(c=>rx.test(c));
+}
+/**
+ * #2326: what --commit-message-file checks before its test and commit. The commit is made in this process (`git -C`), so
+ * the Host's permission rules and PreToolUse hooks do not see a `git commit` (4873b6f92: that is why the chain leaves the
+ * commit to the Host). Here: the message file (outside the worktree, which `git add -A` would commit; not empty), each
+ * deny or ask rule of the Host's settings that matches git add or git commit (an unreadable settings file stops too), and
+ * ASC's own guard on the same `git commit`. Returns the stop line or null.
+ */
+export function commitGuardStop({worktree,messageFile,files,decide=defaultToolDecision}){
+ const top=git(worktree,['rev-parse','--show-toplevel'])??path.resolve(worktree),file=path.resolve(messageFile),q=x=>shellArg(x);
+ const not='testしていない。commitしていない。Reviewerを起動していない。';
+ let text;
+ try{if(!fs.statSync(file).isFile())throw Object.assign(Error('not a file'),{code:'ENOTFILE'});text=fs.readFileSync(file,'utf8');}
+ catch(error){return `ASC review-run: commit messageのfile（${file}）を読めない（${error?.code??error?.message}）。${not}messageをworktreeの外のfileに書いてから同じ命令を実行する。`;}
+ if(shellInside(file,top))return `ASC review-run: commit messageのfile（${file}）がこのworktreeの中にある（git add -Aがそのfileもcommitする）。${not}worktreeの外のfileに書いてから実行する。`;
+ if(!text.trim())return `ASC review-run: commit messageのfile（${file}）が空。${not}messageを書いてから同じ命令を実行する。`;
+ const commands=['git add','git add -A',`git -C ${q(top)} add -A`,'git commit',`git commit -F ${q(file)}`,`git -C ${q(top)} commit -F ${q(file)}`];
+ for(const settings of files??hostSettingsFiles(worktree)){
+  let json;
+  try{json=JSON.parse(fs.readFileSync(settings,'utf8'));}
+  catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')continue;return `ASC review-run: Hostの設定（${settings}）を読めない（${error?.code??'JSONでない'}）。そのpermissionの規則がgit commitを止めるかを確かめられないので、commitしない。${not}設定を直すか、shellの場所を保つHostで --pre-commit の鎖を使う。`;}
+  for(const kind of ['deny','ask']){
+   const list=json?.permissions?.[kind];
+   if(list===undefined)continue;
+   if(!Array.isArray(list))return `ASC review-run: Hostの設定（${settings}）のpermissions.${kind}が配列でない。git commitを止める規則かを確かめられないので、commitしない。${not}`;
+   const hit=list.find(rule=>bashRuleMatches(rule,commands));
+   if(hit)return `ASC review-run: Hostの設定（${settings}）の${kind}の規則「${hit}」がgit add・git commitに当たる。この命令のcommitはHostの\`git commit\`を通らず、その規則が効かないので、commitしない。${not}shellの場所を保つHost（親のsession）で --pre-commit の鎖を使い、Hostに判定させる。`;
+  }
+ }
+ let d;try{d=decide({tool_name:'Bash',cwd:top,tool_input:{command:`git commit -F ${q(file)}`}});}catch{d={decision:'ask',reason:'guardの判定に失敗した'};}
+ if(d)return `ASC review-run: このcommitは、Bashで実行すればASCのguardが${d.decision==='deny'?'拒否する':'利用者の確認を求める'}（${oneLine(d.reason,200)}）。${not}`;
+ return null;
+}
+/** #2326: the commit of --commit-message-file: `git -C <wt> add -A`, the staged tree checked against the tested one, then
+ * `git -C <wt> commit -F <file>` (the repository's own Git hooks run as for the Host's commit). {stop} or {lines}. */
+export function commitStep({worktree,messageFile,tree}){
+ const add=gitRun(worktree,['add','-A']);
+ if(add.status!==0)return {stop:`ASC review-run: git add -Aが失敗した（${oneLine(add.stderr||add.error?.message||`exit ${add.status}`,160)}）。commitしていない。Reviewerを起動していない。`};
+ const staged=git(worktree,['write-tree']);
+ if(!staged||(tree&&staged!==tree))return {stop:'ASC review-run: stageした内容がtestした内容と違う（testの後に作業treeが変わった）。git add -Aまで実行した。commitしていない。Reviewerを起動していない。変更を確かめてから同じ命令を実行する。'};
+ const r=gitRun(worktree,['commit','-q','-F',path.resolve(messageFile)],{timeout:TEST_TIMEOUT_MS});
+ if(r.status!==0)return {stop:`ASC review-run: git commitが失敗した（${oneLine(`${r.stderr??''}${r.stdout??''}`.trim()||r.error?.message||`exit ${r.status}`,200)}）。stageした変更は残した。commitしていない。Reviewerを起動していない。原因を直して同じ命令を実行する。`};
+ return {lines:[`ASC review-run: commitした（${git(worktree,['symbolic-ref','-q','--short','HEAD'])} ${String(git(worktree,['rev-parse','HEAD'])).slice(0,12)}）。`]};
+}
 export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
 /**
  * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git add -A && git commit` after it in the same
@@ -668,30 +750,39 @@ export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre
  * the `git add -A` after this call stages the shell's checkout, which another checkout would make a commit there.
  * Returns {stop, lines} or {lines, record}.
  */
-export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd,forced=false}){
+export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cwd=process.cwd(),cmd,forced=false,commit=false}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
- const here=git(cwd,['rev-parse','--show-toplevel']),top=git(worktree,['rev-parse','--show-toplevel']);
- if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。\`cd ${shellArg(top??worktree)}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する（同じBashで\`cd\`の後に\`git commit\`を続けると、Claude Codeが確認を求め、headlessでは拒否する）。単独の\`cd\`の後も同じ理由で止まるなら、このHostはBashの呼出しの間で場所を保たない（サブエージェント等）。commitせずに、親（依頼者）へこの停止を報告する。`);
+ const top=git(worktree,['rev-parse','--show-toplevel']);
+ // #2326: --commit-message-file stages and commits with `git -C <worktree>`, so the shell's place does not matter there.
+ if(!commit){
+  const here=git(cwd,['rev-parse','--show-toplevel']);
+  if(!top||!here||path.resolve(here)!==path.resolve(top))return stop(`ASC review-run: このshellの場所（${cwd}）はこのworktreeではない。続く\`git add -A && git commit\`が別のcheckoutでcommitするので止めた。testしていない。commitしていない。\`cd ${shellArg(top??worktree)}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する（同じBashで\`cd\`の後に\`git commit\`を続けると、Claude Codeが確認を求め、headlessでは拒否する）。単独の\`cd\`の後も同じ理由で止まるなら（サブエージェント等、Bashの呼出しの間で場所を保たないHost）、commit messageをworktreeの外のfileに書き、どこからでも次の1つを実行する: ${cmd('filecommit')}`);
+ }
+ if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
+ const branchStop=commitBranchStop(worktree,base);
+ if(branchStop)return stop(branchStop);
  const status=git(worktree,['status','--porcelain']);
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
   const v=last?.status.review.verdict;
   if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。Reviewerを起動していない。`);
-  return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
+  // #2326: the same command again after a commit it made (a stop after it, a retry): nothing to commit, the review goes on.
+  if(commit){lines.push('ASC review-run: commitする変更が無い。commitせずにHEADをレビューする。');return {lines,record:null,tree:null,clean:true};}
+  return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('plain')}`);
  }
  const tree=worktreeTree(worktree);
  if(!tree)return stop('ASC review-run: 作業treeの内容を読めない（git add -Aを一時のindexで実行できない）。testしていない。commitしていない。Reviewerを起動していない。');
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
- if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
+ if(!plan){lines.push(`ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。${commit?'commitし、':'続けてcommitし、'}review-runが判定する。`);return {lines,record:null,tree};}
  if(plan.command!==undefined){const refused=givenTestStop(plan.command,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
- lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
- return {lines,record:{schema:PRE_COMMIT_SCHEMA,tree,base,chain:last?.outputDir??null,plan,x:{shown:x.shown,counts:x.counts,declared:x.declared,logFile:x.logFile}}};
+ lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}${commit?'この内容をcommitし、レビューではtestを繰り返さない。':'続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。'}`);
+ return {lines,tree,record:{schema:PRE_COMMIT_SCHEMA,tree,base,chain:last?.outputDir??null,plan,x:{shown:x.shown,counts:x.counts,declared:x.declared,logFile:x.logFile}}};
 }
 /**
  * #2179 (x2179i): the test --pre-commit ran, for the review-run after the commit: {x, tree, gate, head, command} when HEAD
@@ -850,8 +941,17 @@ export function reviewRunCommands({cli,worktree,args}){
   const plus=(line,flag,value)=>words.includes(flag)?line:`${line} ${flag}${value===undefined?'':` ${value}`}`;
   // #2179 (x2179i): fix, dispute and commit follow an edit: the chain of the test, the Host's own commit and this review.
   const own=words.slice(1).map(a=>shellArg(a)).join(' '),args1=own?` ${own}`:'';
-  const all={next:chain,fix:commitChain(cli,worktree,{args:hostArg}),dispute:commitChain(cli,worktree,{args:hostArg,after:`${hostArg} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),retry:given,authorization:plus(given,'--authorization-read'),
-   restart:plus(given,'--restart'),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`}),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
+  // #2326: a call with --commit-message-file came from a Host whose shell does not keep its directory: the commands that
+  // commit again stay that form (a new message file each time), and `plain` is this call without its commit.
+  const VALUED=new Set(['--base','--request-file','--issue','--name','--timeout-ms','--test-command','--no-test','--host','--uncertain','--commit-message-file']);
+  const fileAt=words.findIndex((a,i)=>i>0&&a==='--commit-message-file'&&!VALUED.has(words[i-1]));
+  const unfiled=fileAt<0?words:words.filter((a,i)=>i!==fileAt&&i!==fileAt+1);
+  const ownUnfiled=unfiled.slice(1).map(a=>shellArg(a)).join(' '),argsU=ownUnfiled?` ${ownUnfiled}`:'';
+  const committing=fileAt<0
+   ?{fix:commitChain(cli,worktree,{args:hostArg}),dispute:commitChain(cli,worktree,{args:hostArg,after:`${hostArg} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),commit:commitChain(cli,worktree,{args:args1}),authorized:commitChain(cli,worktree,{args:words.includes('--authorization-read')?args1:`${args1} --authorization-read`})}
+   :{fix:fileCommit(cli,worktree,{args:hostArg}),dispute:fileCommit(cli,worktree,{args:`${hostArg} --uncertain '<id>: 成立しない。根拠: <test名と結果>'`}),commit:fileCommit(cli,worktree,{args:argsU}),authorized:fileCommit(cli,worktree,{args:unfiled.includes('--authorization-read')?argsU:`${argsU} --authorization-read`})};
+  const all={next:chain,...committing,retry:given,authorization:plus(given,'--authorization-read'),plain:`node ${shellArg(cli)} review-run ${unfiled.map(a=>shellArg(a)).join(' ')}`,filecommit:fileCommit(cli,worktree,{args:argsU}),
+   restart:plus(given,'--restart'),host:plus(given,'--host','claude'),unbased:`node ${shellArg(cli)} review-run ${words.filter((a,i,list)=>a!=='--base'&&list[i-1]!=='--base').map(a=>shellArg(a)).join(' ')}`,
    bare,issue:`${bare} --issue <N>`,file:hasFile?fileLine:`${bare} --request-file ${FILE}`};
  return kind=>{if(!(kind in all))throw Error(`unknown review-run command kind ${kind}`);return all[kind];};
 }
@@ -1031,13 +1131,19 @@ export async function runReviewRun(args,deps={}){
  // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
  // after the commit cannot take light, so neither does the test plan before it.
  const forcedFull=Boolean(o.restart);
- if(o.preCommit){
-  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd,forced:forcedFull});
+ // #2326: --commit-message-file is the same step for a Host whose shell does not keep its directory: its checks (the
+ // message file, the Host's rules on git commit, ASC's guard), the test, then the commit here (`git -C`), and the review
+ // below in the same call.
+ const committing=o.commitMessageFile!==undefined;
+ if(o.preCommit||committing){
+  if(committing){const refused=commitGuardStop({worktree,messageFile:o.commitMessageFile,files:deps.hostSettingsFiles,...(deps.toolDecision?{decide:deps.toolDecision}:{})});if(refused){stdout.push(refused);return stopped();}}
+  const c=(deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cwd:deps.cwd,cmd,forced:forcedFull,commit:committing});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
   if(c.stop)return stopped();
   if(c.record){try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,PRE_COMMIT_FILE),JSON.stringify(c.record)+'\n',{mode:0o600});}catch{/* not recorded: the review runs the test at HEAD */}}
-  return done(0);
+  if(o.preCommit)return done(0);
+  if(!c.clean){const k=commitStep({worktree,messageFile:o.commitMessageFile,tree:c.tree});if(k.stop){stdout.push(k.stop);return stopped();}stdout.push(...k.lines);}
  }
  const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced:forcedFull});
  const r=riskCheck(worktree,base,pre?.command?{tested:{tree:pre.tree,command:pre.command,logFile:pre.x.logFile}}:undefined);

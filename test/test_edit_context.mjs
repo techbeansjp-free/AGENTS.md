@@ -1125,6 +1125,24 @@ test('the chain of review-run --pre-commit and git commit writes a commit messag
  assert.deepEqual(readCommand("cd /w && node /pkg/bin/asc-v05.mjs review-run /w --pre-commit && git add -A && git commit -m 'fix: x' && node /pkg/bin/asc-v05.mjs review-run /w").texts,['commit']);
  assert.deepEqual(readCommand("node /pkg/bin/asc-v05.mjs review-run /w --pre-commit").texts,[]);
  assert.deepEqual(readCommand('node /pkg/bin/asc-v05.mjs review-run /w').texts,[]);
+ // #2326: review-run --commit-message-file commits with the file's message: a commit message too.
+ assert.deepEqual(readCommand('node /pkg/bin/asc-v05.mjs review-run /w --commit-message-file /tmp/m.txt').texts,['commit']);
+ assert.deepEqual(readCommand('node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" review-run /w --commit-message-file /tmp/m.txt').texts,['commit']);
+ assert.deepEqual(readCommand('node /pkg/x.mjs --commit-message-file /tmp/m.txt').texts,[],'not review-run');
+});
+
+// #2326: a subagent's shell returns to its start directory at every Bash call, so the chain (whose --pre-commit needs the
+// shell in the worktree) cannot run there: its note names the one command that commits from anywhere, with no `cd`.
+test('#2326: in a subagent the note after the first write names review-run --commit-message-file, not a cd and the chain',t=>{
+ const root=tempDir('asc-review-next-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const gitDir=path.join(root,'gitdir'),top=path.join(root,'wt'),state=path.join(root,'state');
+ fs.mkdirSync(path.join(gitDir,'asc-review'),{recursive:true});fs.mkdirSync(top);
+ fs.writeFileSync(path.join(gitDir,'asc-review','origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:'sess-0001',createdAt:1,base:'main'}));
+ const git=()=>({status:0,stdout:`${gitDir}\n${top}\n`});
+ const input={session_id:'sess-0001',agent_id:'agent-1',cwd:root,tool_name:'Write',tool_input:{file_path:path.join(top,'src','b.mjs')}};
+ const note=reviewNextGuidance(input,{git,packageRoot:'/pkg',platform:'linux',captured:true,testDeclared:true,once:onceGiven(input,state)});
+ assert(note.includes(`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(top)} --commit-message-file '<commit messageのfile（worktreeの外）>'`),note);
+ assert(!note.includes('cd ')&&!note.includes('--pre-commit')&&!note.includes('git add'),note);
 });
 
 // #2313 (real Host, headless, 4 of 4): Claude Code refused `cd <wt> && … git commit` (its own check of a version-control

@@ -375,6 +375,17 @@ export function commitChain(cli,worktree,{platform=process.platform,args='',afte
  const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`;
  return `${rr}${args} --pre-commit && git add -A && git commit -m '<msg>' && ${rr}${after}`;
 }
+/**
+ * #2326: the form for a Host whose shell does not keep its directory between Bash calls (a Claude Code subagent returns
+ * to its start directory at every call, so commitChain's --pre-commit stops there): one review-run call, from any
+ * directory, that runs the test, `git -C <wt> add -A` and `git -C <wt> commit -F <file>` of the tested tree, then the
+ * review. The commit is not the Host's own, so review-run itself refuses it where the Host would have stopped one (its
+ * deny or ask rule on git commit or add) and on the default or merge-target branch. `args`: after the worktree.
+ */
+export const MESSAGE_FILE_PLACEHOLDER="'<commit messageのfile（worktreeの外）>'";
+export function fileCommit(cli,worktree,{platform=process.platform,args=''}={}){
+ return `node ${shellArg(cli,platform)} review-run ${shellArg(worktree,platform)}${args} --commit-message-file ${MESSAGE_FILE_PLACEHOLDER}`;
+}
 /** Whether the directory `cwd` is `dir` or below it (both resolved through symbolic links where they exist). */
 export function shellInside(cwd,dir){
  if(typeof cwd!=='string'||!path.isAbsolute(cwd)||typeof dir!=='string'||!path.isAbsolute(dir))return false;

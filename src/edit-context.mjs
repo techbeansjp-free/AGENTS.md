@@ -23,7 +23,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {DOCKER_WORD,changesCode,sectionsFor,textSectionsFor,guidanceOf,SECTIONS,WRITING_FULL,skillFile,isCodePath,storedDataWord,moneyWord,decisionWord} from './guidance-section.mjs';
 import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
-import {ascCli,commitChain,shellInside,cdFirst,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
+import {ascCli,commitChain,fileCommit,shellInside,cdFirst,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
 import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
@@ -792,6 +792,9 @@ export function reviewNextGuidance(input,options={}){
  let testDeclared=options.testDeclared;
  if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?origin.base:'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
  const test=testDeclared?'':TEST_PLACEHOLDER;
+ // #2326: a subagent's shell returns to its start directory at every Bash call (the chain's --pre-commit stops there):
+ // its note names the one call that commits with `git -C` from anywhere.
+ if(typeof input.agent_id==='string'&&input.agent_id)return `ASCの案内：このworktreeの編集の後は、commit messageをworktreeの外のfileに書き、次の1回のBashでcommitと独立レビューまで行う（場所はどこでもよい。利用者がcommitを禁じていれば実行せず報告する）: ${fileCommit(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（test→commit→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
  const move=shellInWorktreeAfter(input,top)?'':`このshellはこのworktreeの外にある。編集の前に、${cdFirst(top,options.platform)}。`;
  return `ASCの案内：${move}このworktreeの編集は、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
 }

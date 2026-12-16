@@ -413,6 +413,8 @@ function textOf(cw){
   const reuse=rest.some((a,j)=>NO_MESSAGE.test(a.v)&&!(a.v==='--fixup'&&/^(?:amend|reword):/.test(rest[j+1]?.v??'')));
   return rest.some(a=>MESSAGE.test(a.v))||!reuse?'commit':null;
  }
+ // #2326: `review-run <wt> --commit-message-file <file>` commits with the file's message.
+ if(n==='node'&&cw.some(a=>a.v==='review-run')&&cw.some(a=>a.v==='--commit-message-file'))return 'commit';
  if(n==='gh'){
   while(cw[k]?.v.startsWith('-')){if(cw[k].v==='-R'||cw[k].v==='--repo')k++;k++;}
   if(cw[k]?.v==='pr')return ['create','new','edit','comment'].includes(cw[k+1]?.v)?'pr':null;

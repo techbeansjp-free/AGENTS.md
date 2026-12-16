@@ -568,7 +568,7 @@ test('a re-check whose diff became light: the test risk-check ran and passed lau
 test('every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)',async t=>{
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',import.meta.url)),'utf8');
  const kinds=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)/g)].map(m=>m[1]));
- assert.equal([...source.matchAll(/review-run \$\{/g)].length,4,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
+ assert.equal([...source.matchAll(/review-run \$\{/g)].length,5,'a printed review-run command is made only in reviewRunCommands, and printed only through cmd(kind)');
  // The sites that print a command, counted in the source: cmd('…') 5 times (retryLine's retry, the line without a verdict,
  // dispute, next, authorization) and retryLine(cmd) 4 times (the stops before the run directory, before the launch, after
  // status.json was started, a failed launch). Each site has a route below; a new site fails here until it gets one.
@@ -594,7 +594,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // commit (retry, run as printed by the --pre-commit test below).
  // (split review part-03 M1) one more restart: a record that cannot be trusted, moved out after checking it (A-H2 below
  // runs it as printed: refused while the record is there, run once it is moved out).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,25,'the cmd(kind) sites');
+ // #2326: one more, filecommit in the stop of --pre-commit outside the worktree (the form that commits from anywhere);
+ // the nothing-to-commit stop prints plain (this call without its commit) where it printed retry. Both are run as
+ // printed by their tests (x2179i and the nothing-to-commit test below).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,26,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
@@ -658,7 +661,8 @@ test('every command the output prints, on every route, runs as printed: the tabl
  }
  // restart, unbased and host are run as printed by the tests of the findings they answer (A-H2, A-H3, A-H5 below).
  // next (the plain review-run) is run as printed by the test of a chain that began unverified (A-H4 below).
- assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next']),kinds,'every kind of command the source prints has its routes in this table');
+ // plain and filecommit (#2326) are run as printed by the nothing-to-commit test and the x2179i test below.
+ assert.deepEqual(new Set([...rows.map(r=>r.kind),'restart','unbased','host','next','plain','filecommit']),kinds,'every kind of command the source prints has its routes in this table');
  assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 });
 
@@ -1603,7 +1607,13 @@ test('x2179i: the commit is not this CLI\'s: --commit is refused, --pre-commit c
  assert.match(pre.stdout,/^ASC review-run: commitの前のtest 成功（.*）。続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。$/m);assert.equal(f.launches().length,0);
  // From another checkout the `git add -A` after it would stage there: stopped before the test.
  const away=await runReviewRun([f.repo,'--base','main','--pre-commit'],{...f.deps,cwd:f.root});
- assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,new RegExp(`このshellの場所（.+）はこのworktreeではない。.*\`cd ${W}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する.*サブエージェント等.*親（依頼者）へこの停止を報告する。`));
+ assert.equal(away.exitCode,2,away.stdout);assert.match(away.stdout,new RegExp(`このshellの場所（.+）はこのworktreeではない。.*\`cd ${W}\`だけを単独のBashで実行し、次のBashで同じ命令を実行する.*サブエージェント等.*どこからでも次の1つを実行する: node /pkg/bin/asc-v05\\.mjs review-run ${W} --base main --commit-message-file '<commit messageのfile（worktreeの外）>'$`,'m'));
+ assert(!away.stdout.includes('親（依頼者）へこの停止を報告する'),'#2326: the stop names the form that commits from anywhere, not a report to the parent');
+ // Run as printed (the placeholder filled with a message file outside the worktree), still from the other directory.
+ const fileLine=/次の1つを実行する: (node .*)$/m.exec(away.stdout)[1],awayMsg=path.join(f.root,'2326-away-msg.txt');fs.writeFileSync(awayMsg,'fix: from anywhere\n');
+ const committed=await runReviewRun(commandWords(`: ${fileLine.replace("'<commit messageのfile（worktreeの外）>'",shellArg(awayMsg))}`),{...f.deps,hostSettingsFiles:[],cwd:f.root});
+ assert.equal(committed.exitCode,0,committed.stdout);assert.equal(git(f.repo,'rev-parse','HEAD~1'),head);assert.equal(git(f.repo,'log','-1','--format=%s'),'fix: from anywhere');
+ assert.equal(git(f.repo,'status','--porcelain'),'');
  // Every printed command that commits: the chain, its commit the Host's own `git commit` in the worktree, with no `cd` in
  // the same call (a Host rule written as `git commit` matches it; `git -C <dir> commit` it does not).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a+0;\n');
@@ -1641,6 +1651,83 @@ test('--pre-commit chain: the test runs once before the Host\'s commit, the comm
  fs.writeFileSync(path.join(g.repo,'lib/more.mjs'),'export const more=1;\n');git(g.repo,'add','-A');git(g.repo,'commit','-qm','more than tested');
  const other=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile],g.deps);
  assert.equal(other.exitCode,0,other.stdout);assert.equal(g.testRuns(),2,'the untested tree is tested at HEAD');
+});
+
+// #2326: a Host that does not keep the shell's directory between Bash calls (a Claude Code subagent) cannot run the chain
+// (its --pre-commit stops outside the worktree). --commit-message-file does the same steps from any directory: the test,
+// `git -C <wt> add -A` and `git -C <wt> commit -F <file>` of the tested tree, then the review. What the Host would have
+// judged on its own `git commit` is judged here: a deny or ask rule of the Host on git commit/add stops it, and a commit
+// on the default or merge-target branch is refused (also in the --pre-commit chain).
+const NO_RULES={hostSettingsFiles:[]};
+test('#2326: --commit-message-file commits the tested tree from any shell directory, then reviews; the message is the file\'s',async t=>{
+ assert.equal(reviewRunArgs(['/w','--commit-message-file','/m']).commitMessageFile,'/m');
+ assert.throws(()=>reviewRunArgs(['/w','--pre-commit','--commit-message-file','/m']),/--pre-commit.*--commit-message-file|--commit-message-file.*--pre-commit/);
+ const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const before=git(f.repo,'rev-parse','HEAD'),msg=path.join(f.root,'2326-msg.txt');
+ fs.writeFileSync(msg,'fix: route 2\n\n本文の行\n');
+ fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/api/new.mjs'),'export const n=1;\n');
+ const result=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit-message-file',msg],{...f.deps,...NO_RULES,cwd:f.root});
+ assert.equal(result.exitCode,0,result.stdout);
+ assert.equal(git(f.repo,'rev-parse','HEAD~1'),before,'one commit on top of the old HEAD');
+ assert.equal(git(f.repo,'log','-1','--format=%B'),'fix: route 2\n\n本文の行');
+ assert.equal(git(f.repo,'rev-parse','--abbrev-ref','HEAD'),'feature');
+ assert.equal(git(f.repo,'status','--porcelain'),'','the untracked file is committed too');
+ assert.equal(f.testRuns(),1,'the test ran once, before the commit');
+ assert.equal(f.launches().length,1,'then the review');
+ assert.match(f.launches()[0].input,/commitの前に作業treeで実行（commitしたHEAD [0-9a-f]{40}と同じ内容）：成功/);
+ // The same command again: nothing to commit, the same HEAD already reviewed: no second commit, no second launch.
+ const again=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit-message-file',msg],{...f.deps,...NO_RULES,cwd:f.root});
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(git(f.repo,'rev-parse','HEAD~1'),before);assert.equal(f.launches().length,1);
+ // A failing test: nothing staged, nothing committed.
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ const gh=git(g.repo,'rev-parse','HEAD'),gm=path.join(g.root,'2326-msg.txt');fs.writeFileSync(gm,'fix: x\n');
+ fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');g.failTests(true);
+ const failed=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--commit-message-file',gm],{...g.deps,...NO_RULES,cwd:g.root});
+ assert.equal(failed.exitCode,2,failed.stdout);assert.equal(git(g.repo,'rev-parse','HEAD'),gh);assert.equal(git(g.repo,'diff','--cached','--name-only'),'');
+ assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない/);assert.equal(g.launches().length,0);
+});
+
+test('#2326: --commit-message-file refuses the default branch, a message file in the worktree, an empty message and a Host rule on git commit; the chain refuses the default branch too',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const msg=path.join(f.root,'2326-msg.txt');fs.writeFileSync(msg,'fix: x\n');
+ const run=(extra,args=['--commit-message-file',msg])=>runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,...args],{...f.deps,...NO_RULES,cwd:f.root,...extra});
+ const head=()=>git(f.repo,'rev-parse','HEAD'),edit=()=>{fs.mkdirSync(path.join(f.repo,'lib'),{recursive:true});fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),`export const add=(a,b)=>b+a+${Math.random()};\n`);};
+ // The default branch (here also the base): refused before the test, in both forms.
+ git(f.repo,'checkout','-q','main');edit();let h=head();
+ for(const r of [await run(),await run({cwd:f.repo},['--pre-commit'])]){
+  assert.equal(r.exitCode,2,r.stdout);assert.match(r.stdout,/branch（main）.*commitしない/);assert.equal(head(),h);
+ }
+ assert.equal(f.testRuns(),0,'stopped before the test');
+ // Detached HEAD: refused.
+ fs.rmSync(path.join(f.repo,'lib'),{recursive:true,force:true});git(f.repo,'checkout','-q','--detach','feature');edit();h=head();
+ const detached=await run();assert.equal(detached.exitCode,2,detached.stdout);assert.match(detached.stdout,/branchでない/);assert.equal(head(),h);
+ git(f.repo,'checkout','-q','--','.');git(f.repo,'checkout','-q','feature');edit();h=head();
+ // A message file inside the worktree (git add -A would commit it) and an empty one: refused.
+ const inside=path.join(f.repo,'msg.txt');fs.writeFileSync(inside,'fix: x\n');
+ const r1=await run({},['--commit-message-file',inside]);assert.equal(r1.exitCode,2,r1.stdout);assert.match(r1.stdout,/worktreeの外/);assert.equal(head(),h);fs.rmSync(inside);
+ const empty=path.join(f.root,'2326-empty.txt');fs.writeFileSync(empty,' \n');
+ const r2=await run({},['--commit-message-file',empty]);assert.equal(r2.exitCode,2,r2.stdout);assert.match(r2.stdout,/空/);assert.equal(head(),h);
+ // The Host's ask or deny rule on git commit (which this commit would not pass through): refused; an unreadable settings file too.
+ const settings=path.join(f.root,'settings.json');
+ for(const [rules,word] of [[{ask:['Bash(git commit:*)']},'Bash\\(git commit:\\*\\)'],[{deny:['Bash(git -C * commit *)']},'Bash\\(git -C \\* commit \\*\\)'],[{ask:['Bash(git *)']},'Bash\\(git \\*\\)'],[{deny:['Bash']},'Bash']]){
+  fs.writeFileSync(settings,JSON.stringify({permissions:rules}));
+  const r=await run({hostSettingsFiles:[settings]});assert.equal(r.exitCode,2,r.stdout);assert.match(r.stdout,new RegExp(`${word}.*commitしていない`));assert.equal(head(),h);
+ }
+ assert.equal(f.testRuns(),0,'every refusal comes before the test');
+ fs.writeFileSync(settings,'{not json');
+ const broken=await run({hostSettingsFiles:[settings]});assert.equal(broken.exitCode,2,broken.stdout);assert.match(broken.stdout,/読めない/);assert.equal(head(),h);
+ // Rules that do not touch git commit or add: committed.
+ fs.writeFileSync(settings,JSON.stringify({permissions:{deny:['Bash(git push * main*)','Bash(git -C * push --force*)'],ask:['Bash(git reset --hard*)'],allow:['Bash(git commit *)']}}));
+ const ok=await run({hostSettingsFiles:[settings]});assert.equal(ok.exitCode,0,ok.stdout);assert.notEqual(head(),h);
+});
+
+test('#2326: after a --commit-message-file review with a Medium open, the next command is the same form with a new message file',async t=>{
+ const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const msg=path.join(f.root,'2326-msg.txt');fs.writeFileSync(msg,'fix: x\n');fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const r=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--commit-message-file',msg],{...f.deps,...NO_RULES,cwd:f.root});
+ assert.equal(r.exitCode,0,r.stdout);
+ assert.equal(r.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --commit-message-file '<commit messageのfile（worktreeの外）>'`);
+ assert.match(r.stdout,new RegExp(`成立しない.*: node /pkg/bin/asc-v05\\.mjs review-run ${W} --uncertain '<id>: 成立しない。根拠: <test名と結果>' --commit-message-file '<commit messageのfile（worktreeの外）>'`));
 });
 
 test('--pre-commit chain: a failing test or a test that changes the tree ends the chain before the commit',async t=>{
