@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,legacyEditHookEntry,previousEditHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,legacyEditHookEntry,previousEditHookEntry,legacyContinueEditHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -494,7 +494,22 @@ test('the edit hook matches Agent and Task; an adopted earlier entry is offered 
   projectAssets(d.work,opts(d,{apply:true,noEditHook:true}));
   assert.equal(fs.readFileSync(d.settings,'utf8'),earlier);
   assert.deepEqual(record(d).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true});
-  assert.deepEqual(projectAssets(d.work,opts(d)).editHook.options,[]);
+  // #2186 (review M1): the decline covers the matcher only; onFailure is still offered on the matcher kept.
+  const p=projectAssets(d.work,opts(d)),o2=p.editHook.options[0];
+  assert.deepEqual([p.editHook.onApply,o2?.upgrade],['claude-settings',true]);
+  assert(o2.diff.includes('+            "onFailure": "continue"')&&!o2.diff.includes('Agent|Task'),o2.diff);
+  // Declining that too is recorded apart and nothing is offered again.
+  {
+   const e=fixture(t);projectAssets(e.work,opts(e,{apply:true}));fs.writeFileSync(e.settings,earlier);
+   projectAssets(e.work,opts(e,{apply:true,noEditHook:true}));projectAssets(e.work,opts(e,{apply:true,noEditHook:true}));
+   assert.equal(fs.readFileSync(e.settings,'utf8'),earlier);
+   assert.deepEqual(record(e).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true,continueDeclined:true});
+   assert.deepEqual(projectAssets(e.work,opts(e)).editHook.options,[]);
+  }
+  projectAssets(d.work,opts(d,{apply:true}));
+  assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{PreToolUse:[other,legacyContinueEditHookEntry()]}}));
+  assert.deepEqual(record(d).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true});
+  assert.deepEqual(projectAssets(d.work,opts(d)).editHook.options,[],'the matcher is not offered again');
   uninstallProjectAssets(d.work,{packageRoot:d.pkg,apply:true});
   assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
  }

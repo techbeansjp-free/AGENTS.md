@@ -402,6 +402,9 @@ export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin
 export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10,onFailure:'continue'}]});
 // The entry of the releases before onFailure (#2186): an adopted project holding it byte for byte is offered the current one.
 export const previousEditHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Task',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+// A project that declined the Agent|Task matcher (upgradeDeclined) keeps its matcher; that decline covers the matcher only,
+// so it is still offered onFailure on the entry it holds (continueDeclined records declining this one).
+export const legacyContinueEditHookEntry=()=>({...legacyEditHookEntry(),hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10,onFailure:'continue'}]});
 // The entry earlier releases added (without Agent|Task): an adopted project holding it byte for byte is offered the current one.
 // No tools on the hook: a hand-written entry without Agent still counts as present, so a second ASC entry (a second
 // hook process on every edit) is never added beside it; its owner adds Agent|Task by hand (USAGE).
@@ -488,7 +491,7 @@ export const legacyDelegationStopHookEntry=()=>({hooks:[{type:'command',command:
 // the earlier ones leave, so the diffs read in order and the file is written once. Exported only so that a test can
 // hold the human overview (v05/OVERVIEW.md) to these defaults; nothing else reads it from outside.
 export const SETTINGS_HOOKS={
- editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],name:'edit-context',label:'edit',flag:'--no-edit-hook'},
+ editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],declinedUpgrade:{entry:legacyContinueEditHookEntry,legacy:[legacyEditHookEntry]},name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
  resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
@@ -600,7 +603,10 @@ function fileDiff(name,before,after){
 function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  const result={default:hook.id,options:[]};
  // An upgrade declined once (--no-<hook>-hook while adopted) is not proposed again.
- if(state)return (state.state==='adopted'&&hook.legacy&&!state.upgradeDeclined&&upgradePlan(repo,hook,base,result))||{result:{...result,[state.state]:true,...(state.upgradeDeclined?{upgradeDeclined:true}:{})},current:null,after:null};
+ // After a declined upgrade, only the upgrade that keeps the declined change out (declinedUpgrade) is offered, once.
+ if(state)return (state.state==='adopted'&&hook.legacy&&!state.upgradeDeclined&&upgradePlan(repo,hook,base,result))
+  ||(state.state==='adopted'&&state.upgradeDeclined&&hook.declinedUpgrade&&!state.continueDeclined&&upgradePlan(repo,{...hook,...hook.declinedUpgrade},base,result))
+  ||{result:{...result,[state.state]:true,...(state.upgradeDeclined?{upgradeDeclined:true}:{})},current:null,after:null};
  const entryText=JSON.stringify({hooks:{[hook.event]:[hook.entry()]}},null,2);
  const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
  // A differently cased name (Settings.json) would collide with a new file on a case-insensitive file system.
@@ -659,7 +665,7 @@ function editHookRemoval(repo,states){
  const settings=settingsJson(current.bytes),next=structuredClone(settings);
  for(const key of adopted){
   // The current entry or one an earlier release added (not upgraded yet); exactly one of them.
-  const {event,entry,legacy=[]}=SETTINGS_HOOKS[key],texts=[entry,...legacy].map(f=>JSON.stringify(f())),list=next?.hooks?.[event];
+  const {event,entry,legacy=[],declinedUpgrade}=SETTINGS_HOOKS[key],texts=[entry,...legacy,...(declinedUpgrade?[declinedUpgrade.entry]:[])].map(f=>JSON.stringify(f())),list=next?.hooks?.[event];
   if(!Array.isArray(list)||list.filter(e=>texts.includes(JSON.stringify(e))).length!==1)return {retained:`the settings file changed shape or holds the entry other than once; remove the ${names} hook entry by hand`};
   next.hooks[event]=list.filter(e=>!texts.includes(JSON.stringify(e)));
   if(!next.hooks[event].length)delete next.hooks[event];
@@ -725,8 +731,8 @@ function distributionState(repo){
  for(const key of Object.keys(SETTINGS_HOOKS)){
   if(!parsed||!(key in parsed))continue;
   const h=parsed[key];
-  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean'))&&(!('upgradeDeclined' in h)||(h.state==='adopted'&&h.upgradeDeclined===true)),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
-  hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created,...(h.upgradeDeclined?{upgradeDeclined:true}:{})}:{})};
+  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean'))&&(!('upgradeDeclined' in h)||(h.state==='adopted'&&h.upgradeDeclined===true))&&(!('continueDeclined' in h)||(h.upgradeDeclined===true&&h.continueDeclined===true)),`Invalid ${SETTINGS_HOOKS[key].label} hook record`);
+  hookStates[key]={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created,...(h.upgradeDeclined?{upgradeDeclined:true}:{}),...(h.continueDeclined?{continueDeclined:true}:{})}:{})};
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates,assetBound};
 }
@@ -813,7 +819,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   // Declining the upgrade of an adopted entry keeps the adoption (uninstall still removes the entry) and records the
   // decline, so a later ordinary --apply does not replace the entry.
   const upgradeDeclined=declined[key]&&state?.state==='adopted'&&plan?.result.options[0]?.upgrade===true;
-  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create'}:upgradeDeclined?{...state,upgradeDeclined:true}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
+  // An upgrade applied after a declined one keeps that decline (the matcher stays as chosen); declining it again is recorded apart.
+  const next=add?{state:'adopted',path:EDIT_HOOK_PATH,created:add.upgrade?state.created:add.action==='create',...(add.upgrade&&state?.upgradeDeclined?{upgradeDeclined:true}:{})}:upgradeDeclined?{...state,upgradeDeclined:true,...(state.upgradeDeclined?{continueDeclined:true}:{})}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
   if(next)hookRecords[key]=next;
  }
  const readTriggerRecord=adoptedNext.length||declinedNext||presentNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{}),...(presentNext?{present:true}:{})}}:{};
