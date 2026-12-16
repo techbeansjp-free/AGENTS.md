@@ -2065,6 +2065,19 @@ test('a start that names another repository\'s Issue (URL or owner/repo#N) stops
  const unknown=await none.f.run([],startOnly('https://github.com/own/proj/issues/42 を実装して'));
  assert.equal(unknown.exitCode,2,unknown.stdout);assert.equal(none.calls().length,0);assert.match(unknown.stdout,/remote\.origin\.url is not set/);
 });
+test('a longer start with a request of its own that names another repository\'s Issue stops --issue of the same number',async t=>{
+ const tail=' の件。入力フォームで空欄のまま送信したときにエラーを表示して保存しないようにし、その振る舞いを確かめるテストも追加してください。既存の画面の表示は変えないこと。';
+ for(const ref of ['https://github.com/acme/lib/issues/42','acme/lib#42']){
+  const {f,calls}=fakeGh(t);f.review(CLEAN);
+  const r=await f.run(['--issue','42'],startOnly(`${ref}${tail}`));
+  assert.equal(r.exitCode,2,`${ref}\n${r.stdout}`);assert.equal(f.launches().length,0,ref);assert.equal(calls().length,0,`gh is not asked: ${ref}`);
+  assert.match(r.stdout,/別のrepository/,ref);assert.match(r.stdout,/## Issue #42 の本文/,ref);
+ }
+ // The same longer start naming this repository's Issue reads it as before.
+ const {f,calls}=fakeGh(t);f.review(CLEAN);
+ const own=await f.run(['--issue','42'],startOnly(`own/proj#42${tail}`));
+ assert.equal(own.exitCode,0,own.stdout);assert.equal(calls().length,1);assert(f.launches()[0].input.includes(OWN));
+});
 test('a start that names this repository\'s Issue (URL in any letter case, www., owner/repo#N, #N) reads it as before',async t=>{
  for(const start of ['https://GitHub.com/Own/Proj/issues/42 を実装して','https://www.github.com/own/proj/issues/42 を実装して','own/proj#42 を実装して','#42を実装して']){
   const {f,calls}=fakeGh(t);f.review(CLEAN);

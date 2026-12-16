@@ -1201,10 +1201,12 @@ export async function runReviewRun(args,deps={}){
   // A start that names the Issue's repository (a URL, owner/repo#N) is read only when that is the worktree's: the same
   // number of the worktree's repository is another Issue (foreign: why not). The worktree's repository, once.
   let own;const ownRepository=()=>{if(own===undefined){try{own={repository:repositoryOf(worktree)};}catch(error){own={error};}}if(own.error)throw own.error;return own.repository;};
-  const foreign=pointed!==null?foreignIssue(identified.start,pointed,ownRepository):null;
+  // A longer start that names --issue's number in another repository is checked the same way (not only a start that only points).
+  const named=pointed??(identified.ok&&o.issue!==undefined?o.issue:null);
+  const foreign=named!==null?foreignIssue(identified.start,named,ownRepository):null;
   if(foreign!==null&&o.issue!==undefined){
    stdout.push(`ASC review-run: 不一致：作業開始の発話は別のrepositoryのIssueを指すか、そのrepositoryをこのworktreeのrepositoryと照合できない（${oneLine(foreign,300)}）。--issue #${o.issue} はこのworktreeのrepositoryのIssueとして読むので、同じ番号の別のIssueを元要求にしない。Reviewerを起動していない。`,
-    `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(pointed)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);
+    `ASC review-run: worktreeのorigin（git -C ${shellArg(worktree)} remote get-url originで確かめる）と発話のIssueのrepositoryを確かめる。発話のIssueが要求なら、worktreeの外のfileに、作業開始の発話の原文を一字も変えずに書き、その後に「${BODY_HEADING(named)}」の行を置いて、その下にそのIssueの本文を一字も変えずに書いて、--issueを外して--request-fileで渡す: ${cmd('file')}`);
    return done(2);
   }
   // (CodeRabbit 3rd on 970122229) The start names the Issue that is the request: another --issue is not put in its place.
