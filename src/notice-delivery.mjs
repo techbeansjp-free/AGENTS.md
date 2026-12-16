@@ -13,7 +13,7 @@
  * (the call is still running, or its records are not written yet) the marker stays pending: a guidance section is not
  * given twice in the meantime, and a gated rule (merge, model selection) does not let a call through on it.
  * A marker without a call (a prompt hook) is matched by the probe in a UserPromptSubmit hook's additional context
- * written after it; a cancelled prompt hook after it means lost, an assistant record after it delivered.
+ * written after it; a cancelled prompt hook after it means lost; anything else counts as delivered (never pending).
  * Where no transcript can be read (a Host without transcript_path, or a missing file) the delivery cannot be checked:
  * the marker counts as delivered, as before #2325 (a check that can never succeed would give the notice, or refuse a
  * gated call, at every call). Lengthening the hook's timeout is not the fix (completion criterion 4).
@@ -100,6 +100,10 @@ export function deliveryOf(lines,m,{cut=false}={}){
   }else if(!m.tool&&r?.type==='assistant'&&(time(r)??0)>m.at)finished=true;
  }
  if(cancelled||(m.tool&&!seen&&later))return 'lost';
+ // A prompt's rule (no call): only a cancelled prompt hook after it shows it lost. The prompt hook's records may not be
+ // written yet at the first call of the response (or carry no timestamp), and a pending rule would refuse that call
+ // with the wrong reason (review M1 of the restarted review): delivered, as before #2325.
+ if(!m.tool)return 'delivered';
  if(finished)return 'delivered';
  return cut&&m.tool&&!seen?'unknown':'pending';
 }

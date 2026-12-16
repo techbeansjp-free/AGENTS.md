@@ -135,6 +135,21 @@ test('a prompt rule: delivered by the prompt hook\'s context, lost when the prom
  assert.equal(ctx(preToolUse(bash('p2','m2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,'deny');
 });
 
+test('restarted review M1: a prompt rule with no record of the prompt hook yet lets the first gh pr merge through; a cancelled prompt hook refuses it with the whole rule',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeしてよい',transcript_path:file});
+ const merge=sid=>bash(sid,`${sid}-m`,`gh pr merge 12 --merge --match-head-commit ${H}`,file);
+ assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+ // Neither the prompt hook's context nor an assistant record is written yet.
+ w([]);
+ assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,undefined);
+ promptContext(prompt('q2'),{stateDir,env:{}});
+ w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
+ const refused=ctx(preToolUse(merge('q2'),o));
+ assert.equal(refused.permissionDecision,'deny');
+ assert.match(refused.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+});
+
 test('deliveryOf reads the records of the marker\'s call only',()=>{
  const m={tool:'t1',pending:true,at:0,probe:'ASCの案内'};
  assert.equal(deliveryOf([],m),'pending');
