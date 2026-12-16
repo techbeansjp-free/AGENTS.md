@@ -313,7 +313,7 @@ const bash=input=>input?.tool_name==='Bash'&&typeof input.tool_input?.command===
 // The sections as additionalContext text. PreToolUse context reaches the model with the result of the call, so it
 // serves the steps after it (the PR body, the review's result), not a check before the call.
 const give=(sections,moment,options)=>sections.map(s=>({s,g:guidanceOf(s,...(options.packageRoot?[options.packageRoot]:[]))}))
- .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id)??true)))
+ .filter(({s,g})=>g&&(!s.once||(options.once?.(s.id,g.text)??true)))
  .map(({s,g})=>`ASCの案内（${g.source}。${moment}に${s.once?'このsessionで1回だけ':'毎回'}示す${s.note?`。${s.note}`:''}）\n${g.text}`).join('\n\n');
 
 /** The submission sections for a Bash command holding `gh pr create|new`, or ''. options as for mergeGuidance;
@@ -423,12 +423,13 @@ const giveRule=(id,moment,options)=>{
  if(options.once?.given?.(id))return '';
  const text=ruleText(id,{moment,read:options.read,packageRoot:options.packageRoot});
  // Marked also when every block was read already (text ''): nothing is left to give in this session.
- return (options.once?.(id)??true)?text:'';
+ // #2325: an empty text reaches nobody and needs no delivery: marked delivered.
+ return (options.once?.(id,text,{delivered:!text})??true)?text:'';
 };
 export function grantGuidance(input,options={}){
  const command=bash(input);
  if(command===null||!GH_PR_HINT.test(command))return '';
- if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant');return '';}
+ if(!STDERR_MAYBE_LOST.test(command)&&!MAY_NOT_RUN.test(command)&&input?.tool_input?.run_in_background!==true&&anyCommand(command,cw=>mergeCheckBefore(cw)&&cliPresent(cw,input?.cwd))){if(!options.once?.given?.('merge-grant'))options.once?.('merge-grant','',{delivered:true});return '';}
  return anyCommand(command,cw=>ghPrCall(cw)||ascCall('merge-check')(cw),0,true)?giveRule('merge-grant','最初の`gh pr`の操作の結果と一緒に、このsessionで1回だけ示す。mergeの許可を求める・mergeする前に従う',options):'';
 }
 export function modelGuidance(input,options={}){
@@ -491,14 +492,20 @@ export function ruleGate(input,options={}){
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
  const shown=[],siblings=[];
  for(const id of gatedRules(input,options)){
-  if(once.given(id)){
+  // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
+  // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
+  // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
+  // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
+  const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
+  if(st==='pending'){siblings.push(SIBLING[id]);continue;}
+  if(st==='delivered'){
    const earlier=once.source?.(id);
    if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
    continue;
   }
   const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
   // Marked before refusing; a marker that did not stick refuses nothing (the guidance with the result gives the rule).
-  if(!once(id)||!once.given(id)||!text)continue;
+  if(!once(id,text,{delivered:!text})||!once.given(id)||!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
  return shown.length||siblings.length?{decision:'deny',reason:[...shown,...siblings].join('\n\n')}:null;
@@ -575,5 +582,5 @@ export function entryGuidance(input,options={}){
  // The hook runs inside Claude Code: the check of the Host is met by that, whatever the hook's own environment holds.
  const text=entryOutput([dir],{env:{...env,CLAUDECODE:'1'},...(options.packageRoot?{packageRoot:options.packageRoot}:{})});
  if(!text)return '';
- return (options.once?.(ENTRY_DELIVERED)??true)?`ASCの案内（この\`worktree-create\`の出力は絞られている（pipe・redirect等）ので、stderrに出る次の文をhookが全文で示す。このsessionで1回だけ）\n${text.trimEnd()}`:'';
+ return (options.once?.(ENTRY_DELIVERED,text)??true)?`ASCの案内（この\`worktree-create\`の出力は絞られている（pipe・redirect等）ので、stderrに出る次の文をhookが全文で示す。このsessionで1回だけ）\n${text.trimEnd()}`:'';
 }
