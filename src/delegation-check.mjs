@@ -63,12 +63,43 @@ export function defaultGh(args,timeout=GH_TIMEOUT){
  return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
 }
 
-/** GitHub host and owner/repo from the configured (not insteadOf-rewritten) origin URL, or null. */
+/** GitHub host and owner/repo from a remote URL, or null. A host is a name (not an option to the ssh it may be given to). */
 export function githubRepository(url){
  const text=String(url??'').trim();
- const m=/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|git@)([A-Za-z0-9.-]+)(?::\d+)?[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(text);
+ const m=/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|git@)([A-Za-z0-9][A-Za-z0-9.-]*)(?::\d+)?[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(text);
  if(!m||m[2]==='.'||m[2]==='..'||m[3]==='.'||m[3]==='..')return null;
  return {host:m[1].toLowerCase(),repo:`${m[2]}/${m[3]}`};
+}
+
+const HOST_NAME=/^[A-Za-z0-9][A-Za-z0-9.-]*$/,GITHUB_SSH_HOSTS=new Set(['github.com','ssh.github.com']);
+/** The host an ssh host name stands for, as `ssh -G` resolves it from the ssh configuration (it connects nowhere), or null. */
+export function defaultSshHostname(host,timeout=5000){
+ if(!HOST_NAME.test(String(host)))return null;
+ const p=spawnSync('ssh',['-G',host],{encoding:'utf8',timeout,stdio:['ignore','pipe','ignore']});
+ const name=p.status===0?/^hostname[ \t]+(\S+)[ \t]*$/m.exec(p.stdout??'')?.[1]:undefined;
+ return name&&HOST_NAME.test(name)?name.toLowerCase():null;
+}
+/**
+ * The GitHub repository of a remote as git reaches it: {host, repo}, or {reason} (one line). Both the configured URL and
+ * the URL git uses (`git remote get-url`, url.<base>.insteadOf applied) are read, so a shorthand that git rewrites to
+ * GitHub and a GitHub URL that git rewrites to a local mirror both name their repository; when the two name different
+ * GitHub repositories, which one is meant is not guessed (reason). The host of an ssh URL is the host its ssh alias
+ * stands for (sshHostname, ssh -G), and ssh.github.com (GitHub's ssh over port 443) is github.com.
+ * read(args): git's trimmed stdout, or null when git fails.
+ */
+export function originRepository(read,{remote='origin',sshHostname=defaultSshHostname}={}){
+ const configured=read(['config','--get',`remote.${remote}.url`]),found=[];
+ for(const url of [configured,read(['remote','get-url',remote])]){
+  const target=githubRepository(url??'');if(!target)continue;
+  let host=target.host;
+  if(!/^https?:\/\//i.test(String(url).trim())&&!GITHUB_SSH_HOSTS.has(host))host=sshHostname(host)??host;
+  if(host==='ssh.github.com')host='github.com';
+  if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
+ }
+ const shown=url=>`「${String(url).replace(/\s+/g,' ').trim().slice(0,120)}」`;
+ if(!found.length)return {reason:`remote.${remote}.url ${configured?`${shown(configured)} is not a GitHub repository URL`:'is not set'}`};
+ if(found.length>1)return {reason:`remote.${remote}.url ${shown(configured)} names ${found.map(f=>`${f.host}/${f.repo}`).join(' and git reaches ')}`};
+ return found[0];
 }
 
 const cleanField=text=>String(text).replace(/[\p{Cc}\p{Cf}]+/gu,' ').replace(/[*_`]+/g,'').replace(/\s+/g,' ').trim();
@@ -224,7 +255,7 @@ export function branchProtection({gh,host,repo,branch,commit}){
  * Run the check for the repository at `directory`. `git(cwd,args,timeout)` and `gh(args,timeout)` return
  * {status, stdout, stderr, error}; tests pass fakes. The run stops at `deadline` milliseconds.
  */
-export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now,deadline=DEADLINE}={}){
+export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.now,deadline=DEADLINE,sshHostname=defaultSshHostname}={}){
  const end=Date.now()+deadline,timedOut={status:null,stdout:'',stderr:'',error:Object.assign(Error('deadline'),{code:'ETIMEDOUT'})};
  const runGit=(cwd,args,limit=GIT_TIMEOUT)=>{const left=end-Date.now();return left<=0?timedOut:git(cwd,args,Math.min(limit,left));};
  const runGh=args=>{const left=end-Date.now();return left<=0?timedOut:gh(args,Math.min(GH_TIMEOUT,left));};
@@ -233,8 +264,8 @@ export function delegationCheck(directory,{git=defaultGit,gh=defaultGh,now=Date.
  const top=runGit(directory,['rev-parse','--show-toplevel']);
  if(top.error||top.status!==0)return stop('UNKNOWN','Gitのrepositoryを読めない');
  const root=top.stdout.trim();
- const url=runGit(root,['config','--get',`remote.${REMOTE}.url`]),target=githubRepository(url.status===0?url.stdout:'');
- if(!target)return stop('UNKNOWN',`${REMOTE}のURLからGitHubのrepositoryを特定できない`);
+ const target=originRepository(args=>{const r=runGit(root,args);return r.error||r.status!==0?null:r.stdout.trim();},{remote:REMOTE,sshHostname});
+ if(!target.repo)return stop('UNKNOWN',`${REMOTE}のURLからGitHubのrepositoryを特定できない`);
  Object.assign(result,{host:target.host,repo:target.repo});
  // ssh must not ask for a passphrase or a host key: BatchMode fails instead. A configured core.sshCommand, or
  // GIT_SSH_COMMAND / GIT_SSH in the environment, is the user's own choice and is kept.

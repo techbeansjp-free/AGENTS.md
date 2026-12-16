@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
+import {delegationCheck,formatDelegationCheck,hookDelegationCheck,defaultGh,HOOK_CHECK_LIMIT,HOOK_BUDGET,filingGrants,grantProblems,githubRepository,originRepository,branchProtection,scopeCoverage,validIsoOffset,RECORD_PATH} from '../src/delegation-check.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
@@ -251,4 +251,19 @@ test('the GitHub repository comes from the configured origin URL only',()=>{
  assert.deepEqual(calls[0].slice(0,3),['api','--hostname','ghe.example.com']);assert.equal(calls[0].at(-1),'repos/o/r');
  const read=[];branchProtection({gh:args=>{read.push(args.at(-1));return args.at(-1)==='repos/o/r'?json({default_branch:'release/1'}):{status:1,stdout:'',stderr:''};},host:'ghe.example.com',repo:'o/r',branch:'release/1',commit:'x'});
  assert.equal(read[1],'repos/o/r/branches/release%2F1');
+});
+
+test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh.github.com; two different ones are not guessed',()=>{
+ const read=(configured,rewritten)=>args=>args[0]==='config'?configured:rewritten;
+ const sshHostname=host=>host==='github-work'?'github.com':null;
+ const at=(configured,rewritten=configured)=>originRepository(read(configured,rewritten),{sshHostname});
+ assert.deepEqual(at('gh:o/r','https://github.com/o/r'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('https://github.com/o/r.git','/srv/mirror/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('git@github-work:o/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('ssh://git@ssh.github.com:443/o/r.git'),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(at('git@unknown-alias:o/r.git'),{host:'unknown-alias',repo:'o/r'},'an alias ssh cannot resolve stays as it is (gh then fails)');
+ assert.match(at('https://github.com/o/r.git','https://github.com/evil/r.git').reason,/names github\.com\/o\/r and git reaches github\.com\/evil\/r/);
+ assert.match(at(null,null).reason,/remote\.origin\.url is not set/);
+ assert.match(at('/srv/git/r').reason,/is not a GitHub repository URL/);
+ assert.equal(githubRepository('git@-oProxyCommand=x:o/r.git'),null,'a host is never an option to ssh');
 });

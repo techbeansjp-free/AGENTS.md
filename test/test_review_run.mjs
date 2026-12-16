@@ -12,7 +12,8 @@ import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,carriedProblem,verifyEvidenceChain} from '../src/review-evidence.mjs';
 import {ghIssue} from '../src/review-run.mjs';
-import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,commitBranchStop,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
+import * as reviewRunModule from '../src/review-run.mjs';
+import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,mentionsIssue,chainStatusFiles,runVerification,commitBranchStop,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
@@ -599,7 +600,10 @@ test('every command the output prints, on every route, runs as printed: the tabl
  // commit (retry, run as printed by the --pre-commit test below).
  // (split review part-03 M1) one more restart: a record that cannot be trusted, moved out after checking it (A-H2 below
  // runs it as printed: refused while the record is there, run once it is moved out).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,25,'the cmd(kind) sites');
+ // Two more for the Issue's repository: file in the stop for a start that names another repository's Issue beside --issue,
+ // and retry in the stop on the repository of a start that only points at an Issue (both run as printed by their tests
+ // at the end of this file).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,27,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,6,'the retryLine sites');
@@ -1977,10 +1981,15 @@ function fakeGh(t,{origin='https://github.com/own/proj.git',ghRepo='evil/other',
  const calls=path.join(dir,'calls.jsonl');
  writeNodeExecutable(path.join(dir,'gh'),`import fs from 'node:fs';
 const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
-const at=args.indexOf('--repo'),given=at<0?null:args[at+1].split('/').slice(-2).join('/');
+const at=args.indexOf('--repo'),parts=at<0?[]:args[at+1].split('/'),given=at<0?null:parts.slice(-2).join('/'),host=parts.length===3?parts[0]:'github.com';
 const repo=process.env.MOCK_IGNORE_REPO||given||process.env.GH_REPO||'default-owner/default';
 const n=args[2];
-console.log(JSON.stringify({title:'t',url:'https://github.com/'+repo+'/issues/'+n,body:repo+' の Issue '+n+' の受入条件：空欄はエラー。'}));
+console.log(JSON.stringify({title:'t',url:'https://'+host+'/'+repo+'/issues/'+n,body:repo+' の Issue '+n+' の受入条件：空欄はエラー。'}));
+`);
+ // ssh -G: the alias github-work stands for github.com; any other host is itself. Reads nothing, connects nowhere.
+ writeNodeExecutable(path.join(dir,'ssh'),`import fs from 'node:fs';
+const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(path.join(dir,'ssh.jsonl'))},JSON.stringify(args)+'\\n');
+const host=args.at(-1);console.log('user git');console.log('hostname '+(host==='github-work'?'github.com':host));
 `);
  const saved={PATH:process.env.PATH,GH_REPO:process.env.GH_REPO,MOCK_IGNORE_REPO:process.env.MOCK_IGNORE_REPO};
  t.after(()=>{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;});
@@ -2030,4 +2039,73 @@ test('a start that points at an Issue: the body of another repository\'s Issue w
  const stopped=await bad.f.run([],only);
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(bad.f.launches().length,0);
  assert.match(stopped.stdout,/作業開始の発話はIssue #42 を指すだけで、その本文を読めない（gh issue view 42 returned the Issue https:\/\/github\.com\/evil\/other\/issues\/42/);
+});
+
+// The repository a reference in the start names is the worktree's, or the Issue is not read: a URL or owner/repo#N of
+// another repository (or one that cannot be read, or a worktree whose repository is unknown) stops before gh is asked.
+const startOnly=(text,extra={})=>{const e=(t2,at,uuid)=>({text:t2,at,uuid});return {session:()=>({sessionId:'s',entries:[e(text,2000,'u1')]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42}),ghIssue,...extra};};
+test('a start that names another repository\'s Issue (URL or owner/repo#N) stops without reading this repository\'s Issue of the same number',async t=>{
+ for(const start of ['https://github.com/acme/lib/issues/42 を実装して','acme/lib#42 を実装して','https://ghe.example.com/own/proj/issues/42 を実装して','https://evil.example/x/github.com/own/proj/issues/42 を実装して','github.com/own/proj/pull/7/issues/42 を実装して']){
+  const {f,calls}=fakeGh(t);f.review(CLEAN);
+  const r=await f.run([],startOnly(start));
+  assert.equal(r.exitCode,2,`${start}\n${r.stdout}`);assert.equal(f.launches().length,0,start);assert.equal(calls().length,0,`gh is not asked: ${start}`);
+  assert.match(r.stdout,/別のrepository/,start);assert.match(r.stdout,/--request-file/,start);
+  const withIssue=await f.run(['--issue','42'],startOnly(start));
+  assert.equal(withIssue.exitCode,2,`--issue: ${start}\n${withIssue.stdout}`);assert.equal(f.launches().length,0);assert.equal(calls().length,0);
+  // The printed way runs: the start and the other repository's Issue body under the heading, in a file, without --issue.
+  const file=path.join(path.dirname(f.requestFile),'foreign-request.md');
+  fs.writeFileSync(file,`${start}\n\n## Issue #42 の本文\n\n他repositoryのIssue 42 の受入条件：空欄はエラー。\n`);
+  const words=commandWords(withIssue.stdout.split('\n').at(-1)).map(w=>w==='<原文の絶対path>'?file:w);
+  assert(!words.includes('--issue'),words.join(' '));
+  const viaFile=await runReviewRun(words,{...f.deps,...startOnly(start)});
+  assert.equal(viaFile.exitCode,0,viaFile.stdout);assert.equal(f.launches().length,1);assert.equal(calls().length,0);
+  assert(f.launches()[0].input.includes('他repositoryのIssue 42 の受入条件'));assert(!f.launches()[0].input.includes(OWN));
+ }
+ const none=fakeGh(t,{origin:null});none.f.review(CLEAN);
+ const unknown=await none.f.run([],startOnly('https://github.com/own/proj/issues/42 を実装して'));
+ assert.equal(unknown.exitCode,2,unknown.stdout);assert.equal(none.calls().length,0);assert.match(unknown.stdout,/remote\.origin\.url is not set/);
+});
+test('a start that names this repository\'s Issue (URL in any letter case, www., owner/repo#N, #N) reads it as before',async t=>{
+ for(const start of ['https://GitHub.com/Own/Proj/issues/42 を実装して','https://www.github.com/own/proj/issues/42 を実装して','own/proj#42 を実装して','#42を実装して']){
+  const {f,calls}=fakeGh(t);f.review(CLEAN);
+  const r=await f.run([],startOnly(start));
+  assert.equal(r.exitCode,0,`${start}\n${r.stdout}`);assert(f.launches()[0].input.includes(OWN),start);assert.equal(calls().length,1);
+ }
+});
+test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
+ const own={host:'github.com',repo:'own/proj'};
+ assert.deepEqual(reviewRunModule.issueRefs('acme/lib#42 と #43 と https://github.com/o/r/issues/44').map(r=>[r.number,r.repository]),[['42',{host:null,repo:'acme/lib'}],['43',null],['44',{host:'github.com',repo:'o/r'}]]);
+ assert.equal(reviewRunModule.issueRefs('https://a.example/?u=https://github.com/own/proj/issues/42')[0].repository,false,'a URL inside another URL is no reference of this repository');
+ assert.equal(mentionsIssue('acme/lib#42 の件で、空欄をエラーにしてほしい。',42,own),false);
+ assert.equal(mentionsIssue('https://github.com/acme/lib/issues/42 の件で',42,own),false);
+ assert.equal(mentionsIssue('#42 の件で',42,own),true);
+ assert.equal(mentionsIssue('Own/Proj#42 の件で',42,own),true);
+ assert.equal(mentionsIssue('own/proj#42 の件で',42,null),false,'a repository that cannot be compared is not this one');
+});
+test('ghIssue resolves the origin as git and gh do: insteadOf, an ssh alias, ssh.github.com, GitHub Enterprise',t=>{
+ const cases=[['gh:own/proj','github.com/own/proj',f=>git(f.repo,'config','url.https://github.com/.insteadOf','gh:')],
+  ['git@github-work:own/proj.git','github.com/own/proj'],['ssh://git@ssh.github.com:443/own/proj.git','github.com/own/proj'],
+  ['git@github.com:own/proj.git','github.com/own/proj'],['https://GitHub.com/Own/Proj.git','github.com/Own/Proj'],
+  ['https://ghe.example.com/own/proj.git','ghe.example.com/own/proj']];
+ for(const [origin,repo,more] of cases){
+  const {f,calls}=fakeGh(t,{origin});more?.(f);
+  ghIssue(f.repo,'42');
+  assert.deepEqual(calls()[0].slice(3,5),['--repo',repo],origin);
+ }
+ // A GitHub URL rewritten to another GitHub repository: which one is meant is not guessed.
+ const {f,calls}=fakeGh(t,{origin:'https://github.com/own/proj.git'});git(f.repo,'config','url.https://github.com/evil/.insteadOf','https://github.com/own/');
+ assert.throws(()=>ghIssue(f.repo,'42'),/unknown/);assert.equal(calls().length,0);
+});
+test('a stop on the repository says what to check, not only to run the same command again',async t=>{
+ const bad=fakeGh(t,{ignoreRepo:true});bad.f.review(CLEAN);
+ const r=await bad.f.run([],startOnly('#42を実装して'));
+ assert.equal(r.exitCode,2,r.stdout);
+ assert.match(r.stdout,/remote get-url origin/);assert.doesNotMatch(r.stdout,/ghでIssueを読める状態にして同じ命令/);
+ const none=fakeGh(t,{origin:'/srv/git/proj'});none.f.review(CLEAN);
+ const u=await none.f.run([],startOnly('#42を実装して'));
+ assert.equal(u.exitCode,2,u.stdout);assert.match(u.stdout,/remote get-url origin/);
+ // The printed retry runs once origin is set right.
+ git(none.f.repo,'config','remote.origin.url','https://github.com/own/proj.git');
+ const retried=await runReviewRun(commandWords(u.stdout.split('\n').find(l=>l.includes('remote get-url origin'))),{...none.f.deps,...startOnly('#42を実装して')});
+ assert.equal(retried.exitCode,0,retried.stdout);assert(none.f.launches()[0].input.includes(OWN));
 });
