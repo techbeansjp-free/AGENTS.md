@@ -361,7 +361,7 @@ export function ascCli(packageRoot=defaultPackageRoot()){
 export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`:/^[\w@%+=:,./-]+$/.test(x)?x:`'${x.replaceAll("'","'\\''")}'`;
 /**
  * #2179: the one form of "test, commit, review" after an edit, ended onto the edit's own Bash call. The commit is the
- * Host's own Bash in that call, so the Host judges it as any command: its permission rules, the settings of the session's
+ * Host's own Bash in that call, so the Host judges it like every other command: its permission rules, the settings of the session's
  * start directory, the user's PreToolUse hooks, the default ask where no allow rule names it (#2326 M1: a commit made
  * inside an ASC CLI passed none of these). Each git names the worktree with -C (#2326): a Claude Code subagent's shell
  * returns to its start directory at every Bash call, so a bare `git add -A && git commit` would act on that checkout.

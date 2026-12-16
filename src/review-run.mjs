@@ -675,7 +675,7 @@ export function commitBranchStop(worktree,base){
 export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
 /**
  * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git -C <wt> add -A && git -C <wt> commit` after
- * it in the same Bash call does (the Host judges that commit as any command of its own). With changes: the test the next review-run
+ * it in the same Bash call does (the Host judges that commit like every other command of its own). With changes: the test the next review-run
  * would run (testPlan), on the working tree; a failure or a test that changed the tree stops (exit 2, so the && chain
  * ends before the commit). A passed test is recorded (PRE_COMMIT_FILE: the tree, the plan, the chain it belongs to), so
  * the review-run after the commit does not run it again when HEAD holds that tree. Without changes: a stop as well (`git

@@ -591,7 +591,7 @@ export function reviewWaitDecision(input,options={}){
 }
 /** #2326 (commitChainDecision): the hook's check of the chain after an edit (commitChain of src/guidance-section.mjs):
  * `review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <file> && review-run <wt>`.
- * - The add and commit are the Host's own Bash, so the Host judges them as any command (its permission rules, the
+ * - The add and commit are the Host's own Bash, so the Host judges them like every other command (its permission rules, the
  *   settings of the session's start directory, the user's PreToolUse hooks, the default ask). They name the worktree with
  *   -C, so the chain holds from any shell directory (a Claude Code subagent's shell returns to its start directory at
  *   every call).
