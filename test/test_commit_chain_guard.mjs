@@ -123,6 +123,16 @@ test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in a
  assert.equal(commitChainDecision(call(chain,start),{commitRules:{...RULES,managed:path.join(managedDir,'managed-settings.json')}})?.decision,'deny');
 });
 
+test('#2326 (review M1, L1 initial 5): -F - and other options\' values are not a file; a cd with relative paths is refused',()=>{
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - <<'EOF'\nmsg\nEOF`),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit --file=- < /tmp/m`),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m '-Fix typo'`),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m x -F ${WT}/m`)?.decision,'deny');
+ const d=decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m");
+ assert.equal(d?.decision,'deny');assert.match(d.reason,/cd/);
+ assert.equal(decide(`${rr} --pre-commit && cd /tmp && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m`),null,'absolute paths hold after a cd');
+});
+
 test('#2326 (CodeRabbit on #2335): a message file whose name begins with .. inside the worktree is refused',()=>{
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/..message && ${rr}`)?.decision,'deny');
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/../m.txt && ${rr}`),null);

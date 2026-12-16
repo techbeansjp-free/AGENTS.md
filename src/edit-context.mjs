@@ -604,6 +604,7 @@ export function reviewWaitDecision(input,options={}){
  *   keeps the written chain only. This stops a mistaken chain, not an Agent that means to commit elsewhere. */
 const HEREDOC=new Set(['<<','<<-']);
 const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{']);
+const MOVES=new Set(['cd','pushd','popd']);
 const GIT_ENV=/\bGIT_[A-Z_]+/;
 // Whether a simple command that is not git (keywords skipped) names a Git environment variable.
 const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
@@ -638,12 +639,19 @@ const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
 // CodeRabbit on #2335: a name that begins with .. (..message) is inside; only a .. segment leaves.
 const insideDir=(cwd,file,dir)=>{const r=path.relative(path.resolve(cwd,dir),path.resolve(cwd,file));return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 // The message file of `git commit -F <file>` / `--file <file>` / `--file=<file>` / `-F<file>`.
+// review M1 (initial 5): the values of other options are skipped (-m '-Fix'); `-F -` reads standard input (no file).
+const COMMIT_VALUED=new Set(['-m','--message','-C','--reuse-message','-c','--reedit-message','-t','--template','--author','--date','--cleanup','--fixup','--squash','--trailer','--pathspec-from-file']);
 function messageFile(rest){
  for(let i=0;i<rest.length;i++){
   const a=rest[i].v;
-  if(a==='-F'||a==='--file')return rest[i+1]?.v;
-  if(a.startsWith('--file='))return a.slice(7);
-  if(/^-F./.test(a))return a.slice(2);
+  if(a==='--')break;
+  if(COMMIT_VALUED.has(a)){i++;continue;}
+  let f;
+  if(a==='-F'||a==='--file')f=rest[i+1]?.v;
+  else if(a.startsWith('--file='))f=a.slice(7);
+  else if(/^-F./.test(a))f=a.slice(2);
+  else continue;
+  return f==='-'?undefined:f;
  }
  return undefined;
 }
@@ -657,11 +665,12 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false;const ran=[];
+ let wt=null,committing=false,envBefore=false,moved=false;const ran=[];
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   // #2326 (review M1, initial 4): a Git environment variable set by a command that is not git before the chain
   // (export GIT_DIR=…; review-run …) is inherited by its git too; a chain that stages or commits after it is refused.
+  if(MOVES.has(words.find(w=>!SHELL_KEYWORDS.has(w.v))?.v))moved=true;
   if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};else if(namesGitEnv(words))envBefore=true;continue;}
   // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
   // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
@@ -686,6 +695,8 @@ export function commitChainDecision(input,options={}){
   // #2326 (review M2): an empty worktree or -C resolves to the shell's own directory and would match; it is refused.
   const bound=dir&&!dir?.expand&&!wt.expand&&!g.redirected&&Boolean(dir.v)&&Boolean(wt.v)&&sameDir(cwd,dir.v,wt.v);
   const file=g.sub==='commit'?messageFile(g.rest):undefined;
+  // review L1 (initial 5): after a cd in the call, a relative worktree, -C or -F is read from another directory than here.
+  if(moved&&[wt.v,dir?.v,file].some(x=>typeof x==='string'&&!path.isAbsolute(x)))return chainDeny(wt,'`cd`の後のgitが相対pathを使っている（どのdirectoryから解くかがhookと違う）','');
   // #2326 (review M1): git -C <wt> reads a relative -F <file> from <wt>, not from the shell's directory.
   if(bound&&!(file!==undefined&&insideDir(cwd,path.resolve(cwd,dir.v,file),wt.v)))continue;
   const why=bound?`commit messageのfile（${file}）がworktreeの中にある（\`git add -A\`がそのfileもcommitする）`
