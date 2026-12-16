@@ -770,7 +770,8 @@ export const mentionsIssue=(text,number,own=null)=>issueRefs(text).some(r=>r.num
  * user@host:owner/repo (a host has a dot; false with a port), and, with words, an owner/repo word standing alone. A path
  * (src/foo) is read as such a word too: where a repository may be named, the safe side. */
 const REPO_AT=new RegExp(`(?:https?:\\/\\/)?(?:[^@\\s/:]+@)?([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)+)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
-const REPO_WORD=new RegExp(`(?<![^\\s(（「『、。,])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
+// Any character that cannot be in a name may come before the word (Japanese, brackets, ':'): the safe side.
+const REPO_WORD=new RegExp(`(?<![A-Za-z0-9_.\\/-])(${NAME})\\/(${NAME})(?![A-Za-z0-9_.\\/#-])`,'g');
 // An ssh location (user@host:owner/repo, ssh://…): its host may be an alias with no dot, which is not resolved here (false).
 const REPO_SSH=new RegExp(`(?:ssh:\\/\\/)?[^@\\s/:]+@([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\\d+)(?=\\/))?[:/](${NAME})\\/(${NAME})`,'gi');
 export const detachedRepositories=(text,{words=true}={})=>{
