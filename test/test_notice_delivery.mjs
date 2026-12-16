@@ -160,11 +160,13 @@ test('a real hook process killed after marking, before its output is taken: the 
  const sid='real-1',input=id=>({...write(sid,id,file),hook_event_name:'PreToolUse'});
  // Kill the first hook as soon as its precheck marker exists (the output, if written, is thrown away like the Host does).
  const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env,stdio:['pipe','ignore','ignore']});
+ // Listened for from the start: the hook may end before the marker is seen (then the kill does nothing).
+ const closed=new Promise(r=>p.on('close',r));
  p.stdin.end(JSON.stringify(input('t1')));
  const marked=()=>fs.existsSync(dir)&&fs.readdirSync(dir).some(n=>n.endsWith('.precheck'));
  for(let i=0;i<300&&!marked();i++)await new Promise(r=>setTimeout(r,10));
  assert.ok(marked(),'the hook marked the section');
- p.kill('SIGKILL');await new Promise(r=>p.on('close',r));
+ p.kill('SIGKILL');await closed;
  const name=fs.readdirSync(dir).find(n=>n.endsWith('.precheck'));
  assert.equal(readMarker(path.join(dir,name)).pending,true,'the marker is pending, not given');
  w([use('t1','Write'),cancelled('t1'),result('t1')]);
