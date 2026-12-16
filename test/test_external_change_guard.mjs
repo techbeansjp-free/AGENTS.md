@@ -1373,3 +1373,30 @@ test('a coprocess, a script of sed or awk and a git setting run by a shell are r
  ])
   assert.equal(decide(c),null,c);
 });
+// The options of sed (-i, -I alone are read both ways: no value, or the next word as the suffix) are read in linear time.
+test('many -i and -I options of sed are decided in linear time',t=>{
+ const {wt}=checkouts(t);
+ const R='git reset --hard';
+ for(const [make,want] of [[n=>`sed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,null],[n=>`sed ${'-I '.repeat(n)}'s/a/b/' f; ${R}`,null],
+  [n=>`gsed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,null],[n=>`sed ${'-i '.repeat(n)}"$s" f`,'ask']]){
+  const label=make(4).slice(0,40);
+  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
+ }
+});
+// What echo prints is its words as written only when no word has a backslash (zsh and the sh of macOS read \n, \0NNN), a
+// glob, a brace or a ~: else the text that a shell or an interpreter reads from the pipe is not known.
+test('echo whose words the shell or echo itself may change gives a pipe a text that is not known',()=>{
+ const UNKNOWN=/実行内容が静的に決まらない/;
+ for(const c of ["echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",'echo "ls\\\\nx" | sh',
+  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform apply\\n' | sh",'echo terraform* | sh','echo {terraform,apply} | sh','echo ~/x | sh',
+  "echo 'ls\\nx' | python3"]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,UNKNOWN,c);
+ }
+ // words as written are read as code: nothing listed runs, and a listed operation is named
+ for(const c of ["echo 'ls' | sh",'echo ls | sh',"echo 'git status' | bash"])assert.equal(decide(c),null,c);
+ const d=decide("echo 'terraform apply' | sh");
+ assert.equal(d?.decision,'ask');
+ assert.match(d.reason,/terraform apply/);
+});

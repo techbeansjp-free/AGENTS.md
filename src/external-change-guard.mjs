@@ -1142,11 +1142,16 @@ const SCRIPT_OPTIONS={
 // The words of a sed or awk command that give its script: [{i, file, value}] (i: the word; value: the code or the path,
 // also the part after = or after the option letter in the same word; file: a path to a script). Without -e, -f and the
 // like, the first word after the options is the program. sed -i alone is read both ways (GNU: no value; BSD: the next
-// word is its suffix), so the script of either is returned.
+// word is its suffix), so the script of either is returned. A reading is kept by its place and whether a script was given
+// (seen): one that reaches the same state again reads on as before, so the words are read in linear time. The other
+// reading of -i is kept in a list (todo), not in a call (a long run of -i does not deepen the stack).
 function scriptWords(n,cw){
- const spec=SCRIPT_OPTIONS[/^g?sed$/.test(n)?'sed':'awk'],out=[];
+ const spec=SCRIPT_OPTIONS[/^g?sed$/.test(n)?'sed':'awk'],out=[],seen=new Set(),todo=[[1,false]];
  const scan=(i,given)=>{
   for(;i<cw.length;i++){
+   const key=`${i} ${given}`;
+   if(seen.has(key))return;
+   seen.add(key);
    const v=cw[i];
    if(v==='--'){i++;break;}
    if(!v.startsWith('-')||v==='-')break;
@@ -1164,7 +1169,7 @@ function scriptWords(n,cw){
     if(kind===undefined)continue;
     took=true;
     const glued=j+1<v.length?v.slice(j+1):undefined;
-    if(kind==='suffix'){if(glued===undefined&&i+1<cw.length)scan(i+2,given);break;}
+    if(kind==='suffix'){if(glued===undefined&&i+1<cw.length)todo.push([i+2,given]);break;}
     // mawk -W exec file: the next word is the script
     if(v[j]==='W'&&/^e/.test(glued??cw[i+1]??'')){given=true;i+=glued===undefined?2:1;if(i<cw.length)out.push({i,file:true,value:cw[i]});break;}
     if(kind==='value'){if(glued===undefined)i++;break;}
@@ -1175,7 +1180,7 @@ function scriptWords(n,cw){
   }
   if(!given&&i<cw.length)out.push({i,file:false,value:cw[i]});
  };
- scan(1,false);
+ while(todo.length)scan(...todo.pop());
  return out;
 }
 // Whether the command cw (one reading; filled: its word i is filled by a variable or the input) only reads its standard
@@ -1417,7 +1422,8 @@ function extraCode(cw,lead,cmd){
 const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
 // What a pipe gives the command after it: {texts}, the text that the command before it prints when that is written in
 // the Bash command (cat with only a here-document or a here-string, echo with words that do not expand and no option),
-// else {unknown}. prev: the command before the pipe (a scope or nothing: not known).
+// else {unknown}. echo itself may read a backslash in its words (zsh, the sh of macOS: \n, \0NNN), and the shell may
+// change a word with a glob, a brace or a ~: what such an echo prints is not known. prev: the command before the pipe (a scope or nothing: not known).
 function pipeText(prev){
  if(!prev||prev.scope||!prev.words.length)return {unknown:'pipeの内容をcodeとして読む'};
  const w=prev.words,n=base(w[0].v);
@@ -1425,7 +1431,7 @@ function pipeText(prev){
   const s=stdinCode({redirs:prev.redirs},null);
   if(s?.texts)return {texts:s.texts};
  }
- if(n==='echo'&&w.slice(1).every(x=>!x.expand)&&!w[1]?.v.startsWith('-'))return {texts:[w.slice(1).map(word).join(' ')]};
+ if(n==='echo'&&w.slice(1).every(x=>!x.expand&&!/[\\{}]|^~/.test(x.v)&&!(x.globs??[]).some(k=>'*?['.includes(x.v[k])))&&!w[1]?.v.startsWith('-'))return {texts:[w.slice(1).map(word).join(' ')]};
  return {unknown:'pipeの内容をcodeとして読む'};
 }
 // The code that a command reads from its standard input: {unknown: why}, {texts} or {file} (null: none). piped: what
