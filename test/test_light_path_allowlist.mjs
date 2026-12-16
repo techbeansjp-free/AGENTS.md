@@ -63,18 +63,18 @@ test('the text of the whole file decides: a change far from the name is normal, 
  assert.match(riskGate([f('docs/a.mdx','','# A\n')],{enabled:true}).reasons.join(';'),/testCommand is not set/);
 });
 
-test('existing tests: every change to an existing test file is normal, whatever its shape; a new test file stays eligible',()=>{
+test('the test area: every change to a test file is normal, whatever its shape or status, a new test file included',()=>{
  const t=(was,now,o={})=>riskGate([{path:'test/a.test.mjs',status:was===''?'added':'modified',additions:1,deletions:0,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:was,newText:now,...o}],CFG);
  const base="import test from 'node:test';import {f} from '../src/f.mjs';\ntest('f',()=>assert.equal(f(1),2));\n";
  // Appending a test, extending an import, a changed expectation, a removed test: all normal by the same reason.
  for(const now of [base+"test('g',()=>assert.equal(f(2),3));\n",base.replace('import {f}','import {f, g}'),base.replace('f(1),2','f(1),3'),base.replace("test('f',()=>assert.equal(f(1),2));\n",'')])
-  assert.match(t(base,now).reasons.join(';'),/changes an existing test/,now);
+  assert.match(t(base,now).reasons.join(';'),/changes the test area/,now);
  // A test helper (TEST_INFRA, wider than TEST_FILE) is an existing test too.
- assert.match(riskGate([{path:'tests/conftest.py',status:'modified',additions:1,deletions:0,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:'x = 1\n',newText:'x = 1\ny = 2\n'}],CFG).reasons.join(';'),/changes an existing test/);
+ assert.match(riskGate([{path:'tests/conftest.py',status:'modified',additions:1,deletions:0,binary:false,submodule:false,addedLines:[],removedLines:[],oldText:'x = 1\n',newText:'x = 1\ny = 2\n'}],CFG).reasons.join(';'),/changes the test area/);
  // A removed or renamed test file is normal by its status.
  for(const status of ['removed','renamed'])assert.match(t(base,'',{status}).reasons.join(';'),new RegExp(`status ${status}`));
- // A new test file is not an existing test.
- assert.equal(t('',base).path,'light');
+ // A new test file is normal too (review M1 of the new first review: a new file can change what existing tests check).
+ assert.match(t('',base).reasons.join(';'),/changes the test area/);
 });
 
 test('a text over the light limit is still read for the authorization rules (the gate is normal; CodeRabbit)',()=>{

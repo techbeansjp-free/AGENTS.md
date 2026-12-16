@@ -11,8 +11,11 @@ const CFG={enabled:true,testCommand:['node','-e','0']};
 const has=(r,re)=>r.reasons.some(x=>re.test(x));
 
 test('a small low-risk change is light',()=>{
- const r=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{status:'added',additions:900})],CFG);
- assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:2,nonTestFiles:1,nonTestLines:3,docsOnly:false});
+ const r=riskGate([file('src/util.mjs')],CFG);
+ assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:1,nonTestFiles:1,nonTestLines:3,docsOnly:false});
+ // #2179 (design C): a test file beside it, even a new one, makes it normal (the light path rests on the tests).
+ const t=riskGate([file('src/util.mjs'),file('test/util.test.mjs',{status:'added',additions:900})],CFG);
+ assert.equal(t.path,'normal');assert(has(t,/test\/util\.test\.mjs: changes the test area/),t.reasons.join(';'));
 });
 
 test('docs only needs no testCommand',()=>{
@@ -46,9 +49,10 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
  const tests=['test/a.test.mjs','test/b.test.mjs','src/c.spec.ts','pkg/test_d.py','pkg/e_test.go','__tests__/f.js'].map(p=>file(p,{status:'added'})); // #2179: a new test file (a changed one is normal)
  // Only test files added beside a small change: light, and the count names the non-test files.
  const r=riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],CFG);
- assert.equal(r.path,'light',r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
- // At the limit (3 non-test files plus tests) still light; one more non-test file is normal.
- assert.equal(riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...tests],CFG).path,'light');
+ // #2179 (design C): the tests make it normal by themselves; the count still names the non-test files only.
+ assert.equal(r.path,'normal');assert(!has(r,/non-test files changed/),r.reasons.join(';'));assert.deepEqual(r.stats,{files:8,nonTestFiles:2,nonTestLines:6,docsOnly:false});
+ // At the limit (3 non-test files plus tests) no size reason; one more non-test file adds one.
+ assert(!has(riskGate([...['a','b','c'].map(n=>file(`src/${n}.mjs`)),...tests],CFG),/non-test files changed/));
  const over=riskGate([...['a','b','c','d'].map(n=>file(`src/${n}.mjs`)),...tests],CFG);
  assert.equal(over.path,'normal');assert(has(over,/^4 non-test files changed \(max 3/),over.reasons.join(';'));
  // Documents are counted (not tests): 2 source files and 2 docs are over the limit.
@@ -61,10 +65,10 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
  // Names only TEST_INFRA knows (FooTest.java, conftest.py, helpers) are not exempt: counted like their lines.
  assert(has(riskGate(['src/FooTest.java','pkg/conftest.py','src/spec_helper.rb','src/a.mjs'].map(p=>file(p)),CFG),/4 non-test files/));
  // A configured maxFiles counts the same way.
- assert.equal(riskGate([file('src/a.mjs'),...tests],{...CFG,maxFiles:1}).path,'light');
+ assert(!has(riskGate([file('src/a.mjs'),...tests],{...CFG,maxFiles:1}),/non-test files changed/));
  assert(has(riskGate([file('src/a.mjs'),file('src/b.mjs'),...tests],{...CFG,maxFiles:1}),/2 non-test files changed \(max 1/));
- // Only tests: light with a testCommand, normal without one (not docs only); a protected test path is still normal.
- assert.equal(riskGate(tests,CFG).path,'light');
+ // Only tests: normal by the test area (#2179 design C), and without a testCommand also by that (not docs only).
+ assert(has(riskGate(tests,CFG),/changes the test area/));
  assert(has(riskGate(tests,{enabled:true}),/testCommand is not set/));
  const prot=riskGate([file('src/a.mjs'),file('test/auth.test.mjs'),...tests],CFG);
  assert.equal(prot.path,'normal');assert(has(prot,/test\/auth\.test\.mjs: protected path/),prot.reasons.join(';'));
@@ -76,7 +80,7 @@ test('#2265: test files are not counted against maxFiles, the same isTest as the
 test('test skip markers in test files make it normal',()=>{
  for(const l of ["it.skip('x',()=>{})",'xdescribe("a")','@pytest.mark.skip','t.Skip("x")','@Disabled','#[ignore]','test.todo("a")'])
   assert.equal(riskGate([file('test/a.test.mjs',{addedLines:[l]})],CFG).path,'normal',l);
- assert.equal(riskGate([file('test/a.test.mjs',{status:'added',addedLines:["it('x',()=>{})"]})],CFG).path,'light');
+ assert(has(riskGate([file('test/a.test.mjs',{status:'added',addedLines:["it('x',()=>{})"]})],CFG),/changes the test area/));
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['it.skip(1)']})],CFG).path,'normal');
 });
 
@@ -86,7 +90,7 @@ test('test weakening: more deletions, a removed declaration, skips anywhere, wid
  for(const l of ["it('a',()=>{})",'  test("a",()=>{})','describe("a",()=>{','def test_a():','func TestA(t *testing.T){','@Test','#[test]','context ("a")'])
   t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:[l]}),/removes a test declaration/);
  // #2179 (design C): a changed line of an existing test is normal (it may weaken an expectation or a condition).
- t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes an existing test/);
+ t(file('test/a.test.mjs',{additions:5,deletions:1,removedLines:['const x=1;']}),/changes the test area/);
  for(const l of ['skip: true','todo: yes','a.only(1)','it.only("x")','@unittest.skip("x")','skipIf(true)','skipUnless(x)','pending ()'])
   t(file('src/a.mjs',{addedLines:[l]}),/skip or disable/);
  assert.equal(riskGate([file('src/a.mjs',{addedLines:['skip: false']})],CFG).path,'light');
@@ -239,7 +243,7 @@ test('re-review: test-like production names count their lines; editing a test li
  }
  // Not a removed test (no declaration is lost), but a changed expectation: normal by #2179 (design C).
  const edit=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{assert.equal(f(1),1);});"],addedLines:["test('a',()=>{assert.equal(f(1),2);});"]})],CFG);
- assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes an existing test/));
+ assert.equal(edit.path,'normal');assert(!has(edit,/removes a test declaration/),edit.reasons.join(';'));assert(has(edit,/changes the test area/));
  const gone=riskGate([file('test/a.test.mjs',{additions:1,deletions:1,removedLines:["test('a',()=>{});"],addedLines:['// moved']})],CFG);
  assert(has(gone,/removes a test declaration/));
  const gone2=riskGate([file('src/FooTest.java',{additions:0,deletions:3,removedLines:['@Test','void a(){}','']})],CFG);

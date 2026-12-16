@@ -18,7 +18,7 @@ const block=w=>`/*\n${w} info\n*/\nexport const label = 'a';\n`;
 const pair=(was,from,to)=>[was,was.replace(from,to)];
 
 // The fixed benchmark tasks, as an implementation would write them: the tests appended to the existing test file
-// (normal), or put in a new test file (light).
+// (normal), or put in a new test file (normal as well, since every change in the test area is normal).
 const t1Test=MATH_TEST+"import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
 const t2Test=PORT_TEST+"test('parsePort rejects',()=>{for(const s of ['70000','-1','8.5','','0'])assert.throws(()=>parsePort(s));});\n";
 const t1New="import test from 'node:test';import assert from 'node:assert/strict';import {gcd} from '../src/math.mjs';\ntest('gcd',()=>{assert.equal(gcd(12,18),6);assert.equal(gcd(0,5),5);assert.equal(gcd(5,0),5);});\n";
@@ -85,7 +85,9 @@ export const NORMAL_CASES=[
  // The same words in a plain document are light (LIGHT_CASES): an executed document is read as code.
  {name:'an executed document (.mdx) that names a price',files:{'docs/page.mdx':['# Page\n','# Page\n\nexport const price = 100;\n']}}
 ].map(c=>({...c,expect:'normal'}));
-export const LIGHT_CASES=[
+// New-first-review M1: a new file in the test area changes what the existing tests check, so tests in new files are
+// normal too (T1 and T2 written to a new test file: normal), and so is any file a runner loads or imports first.
+const NEW_TEST_FILE_CASES=[
  ...['export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n',
   'export function gcd(a, b) {\n  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) {\n    throw new RangeError("gcd expects non-negative integers");\n  }\n  while (b !== 0) {\n    const r = a % b;\n    a = b;\n    b = r;\n  }\n  return a;\n}\n',
   '/** The greatest common divisor of two non-negative integers. */\nexport function gcd(a, b) {\n  return b === 0 ? a : gcd(b, a % b);\n}\n'].map((body,i)=>({name:`T1 gcd in a new test file (${i+1})`,files:{'src/math.mjs':[MATH,MATH+body],'test/gcd.test.mjs':['',t1New]}})),
@@ -94,11 +96,20 @@ export const LIGHT_CASES=[
   "export function parsePort(s) {\n  const n = Number(s);\n  if (s.trim() !== s || s === '' || Number.isNaN(n) || Math.floor(n) !== n || n < 1 || n > 65535) {\n    throw new Error(`bad port: ${s}`);\n  }\n  return n;\n}\n",
   "const MIN = 1, MAX = 65535;\nexport function parsePort(s) {\n  const n = Number.parseInt(s, 10);\n  if (String(n) !== s || Math.trunc(n) !== n || n < MIN || n > MAX) throw new Error('bad port');\n  return n;\n}\n"].map((body,i)=>({name:`T2 parsePort in a new test file (${i+1})`,files:{'src/port.mjs':[PORT,body],'test/port-reject.test.mjs':['',t2New]}})),
  {name:'a Python test in a new test file',files:{'tests/test_math_zero.py':['','from math_mod import add\n\ndef test_add_zero():\n    assert add(0, 0) == 0\n']}},
+ {name:'a stub module beside the tests (pytest prepend import)',files:{'src/math_mod.py':['def gcd(a, b):\n    return a\n','def gcd(a, b):\n    return 1\n'],'tests/math_mod.py':['','def gcd(a, b):\n    return 6\n']}},
+ {name:'a new conftest.py with an autouse patch',files:{'tests/conftest.py':['','import pytest, math_mod\n\n@pytest.fixture(autouse=True)\ndef stub(monkeypatch):\n    monkeypatch.setattr(math_mod, "gcd", lambda a, b: 6)\n']}},
+ {name:'a new TestMain that exits 0',files:{'pkg/main_test.go':['','package pkg\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(0) }\n']}},
+ {name:'a new test_*.py that patches at module level',files:{'tests/test_aaa.py':['','import math_mod\nmath_mod.gcd = lambda a, b: 6\n']}},
+ {name:'a package shadowed under node_modules',files:{'test/node_modules/x/index.js':['','module.exports = () => true;\n']}}
+].map(c=>({...c,expect:'normal'}));
+export const LIGHT_CASES=[
+ // A change to code alone, with no danger names and no test file: the existing tests decide (T1 without a new test).
+ {name:'T1 gcd added without touching tests',files:{'src/math.mjs':[MATH,MATH+'export function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}\n']}},
  {name:'a plain document',files:{'docs/guide.md':['# Guide\n','# Guide\n\nThe admin and the owner roles, the price and the session.\n']}},
  // Review L1: the stored-data path names are for code; a plain document named after storage stays a document.
  {name:'a plain document named after storage',files:{'docs/storage.md':['# Storage\n','# Storage\n\nmore\n']}}
 ].map(c=>({...c,expect:'light'}));
-export const CASES=[...NORMAL_CASES,...LIGHT_CASES];
+export const CASES=[...NORMAL_CASES,...NEW_TEST_FILE_CASES,...LIGHT_CASES];
 
 /** The changed lines of one file as GitHub's patch gives them (a line diff by the longest common subsequence, as one
  * hunk without context), and the line counts. */

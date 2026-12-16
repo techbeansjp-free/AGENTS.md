@@ -162,12 +162,14 @@ export function riskGate(files,config){
    if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
    if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
-   // #2179 (design C): a change to an existing test is normal, whatever its shape. A changed expectation, a rebound
-   // name or a test double can weaken it without failing the testCommand, and reading the shape of a safe edit kept
-   // missing cases (review M1 twice, CodeRabbit). A removed or renamed test is normal by its status; a new one is read
-   // like any added file.
-   if(f.status==='modified')reasons.push(`${f.path}: changes an existing test (only a new test file can be light)`);
+   // #2179 (design C): every change in the test area is normal, whatever its shape or status. The light path rests on the
+   // existing tests passing, and a test file can change what they check without failing the testCommand: a changed
+   // expectation, a rebound name or a test double in an existing test (review M1 twice, CodeRabbit), and a new file a
+   // runner loads or imports first (a stub module beside the tests, conftest.py, TestMain, a module-level patch in a new
+   // test_*.py: review M1 of the new first review). Reading which shapes are safe kept missing cases.
+   reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
+  if(/(^|\/)node_modules\//.test(f.path))reasons.push(`${f.path}: under node_modules (it can shadow a package the tests import)`);
   const hit=PROTECTED.find(p=>p.pattern.test(f.path))??(PLAIN_DOCS.test(f.path)?undefined:STORED_CODE_PATHS.find(p=>p.pattern.test(f.path)));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
