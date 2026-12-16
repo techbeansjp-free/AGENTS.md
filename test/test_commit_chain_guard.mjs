@@ -47,8 +47,6 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
   `${rr} --pre-commit && git -C ${WT} --work-tree /r/repo add -A`,
   `${rr} --pre-commit; git commit -am x`,
   `${rr} --pre-commit || git commit -am x`,
-  // the message file inside the worktree: `git add -A` commits it
-  `${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/msg.txt && ${rr}`,
   // review M1: a git behind a wrapper, an assignment or a keyword, or written as a path or a variable
   `${rr} --pre-commit && env git add -A && env git commit -m x`,
   `${rr} --pre-commit && env git -C ${WT} add -A`,
@@ -123,27 +121,15 @@ test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in a
  assert.equal(commitChainDecision(call(chain,start),{commitRules:{...RULES,managed:path.join(managedDir,'managed-settings.json')}})?.decision,'deny');
 });
 
-test('#2326 (review M1, L1 initial 5): -F - and other options\' values are not a file; a cd with relative paths is refused',()=>{
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - <<'EOF'\nmsg\nEOF`),null);
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit --file=- < /tmp/m`),null);
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m '-Fix typo'`),null);
- // review M2 (re-check): -F - from a file inside the worktree or from a pipe is refused; a here-string passes.
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - < ${WT}/m`)?.decision,'deny');
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && cat ${WT}/m | git -C ${WT} commit -F -`)?.decision,'deny');
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - < /tmp/m`),null);
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F - <<< 'msg'`),null);
- // review L1 (re-check): bundled short options, and a cd behind builtin or command.
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -am '-Fix typo'`),null);
- assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && builtin cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m")?.decision,'deny');
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m x -F ${WT}/m`)?.decision,'deny');
- const d=decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m");
- assert.equal(d?.decision,'deny');assert.match(d.reason,/cd/);
+test('#2326 (owner decision on #2335): where the message comes from is not judged; a cd with relative paths is refused',()=>{
+ // The message source is the Host's matter (a file left in the worktree shows in the reviewed diff).
+ for(const c of [`git -C ${WT} commit -F ${WT}/msg.txt`,`git -C ${WT} commit -F - < ${WT}/m`,`cat ${WT}/m | git -C ${WT} commit -F -`,`git -C ${WT} commit -F - <<'EOF'\nmsg\nEOF`,`git -C ${WT} commit -am '-Fix typo'`,`git -C ${WT} commit -F msg.txt`])
+  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${c}`),null,c);
+ // review L1 (initial 5 and re-check): after a cd (also behind builtin), a relative worktree or -C is refused.
+ for(const c of ["node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && cd sub && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m","node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && builtin cd sub && git -C .worktrees/x add -A"]){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/cd/);
+ }
  assert.equal(decide(`${rr} --pre-commit && cd /tmp && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m`),null,'absolute paths hold after a cd');
-});
-
-test('#2326 (CodeRabbit on #2335): a message file whose name begins with .. inside the worktree is refused',()=>{
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/..message && ${rr}`)?.decision,'deny');
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/../m.txt && ${rr}`),null);
 });
 
 test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',()=>{
@@ -156,12 +142,7 @@ test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',(
  assert.equal(commitRuleDecision('/nowhere','/nowhere/w',{files:[]}),null);
 });
 
-test('#2326 (review M1, M2): a relative -F is read from the -C directory; an empty worktree or -C is refused',()=>{
- // M1: git -C <wt> commit -F msg.txt reads <wt>/msg.txt, which the git add -A before it commits.
- const rel=`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F msg.txt && ${rr}`;
- assert.equal(decide(rel,'/r/repo')?.decision,'deny');
- assert.equal(decide(rel,WT)?.decision,'deny');
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ../msg.txt && ${rr}`,'/r/repo'),null);
+test('#2326 (review M2): an empty worktree or -C is refused',()=>{
  // M2: '' and '' both resolve to the shell's directory; refused, not matched.
  assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run '' --pre-commit; git -C '' add -A; git -C '' commit -m x",'/r/repo')?.decision,'deny');
  assert.equal(decide(`${rr} --pre-commit && git -C '' add -A && git -C '' commit -m x`,'/r/repo')?.decision,'deny');
