@@ -194,7 +194,7 @@ test('what cannot be established is UNKNOWN, never AUTHORIZED',t=>{
  assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('ls-remote'),gh:fakeGh()})),/既定branchを解決できない（.*時間切れ）/);
  assert.match(formatDelegationCheck(delegationCheck('/w',{git:git('fetch'),gh:fakeGh()})),/fetchできない（時間切れ）/);
  // ssh -G for an alias runs inside the check's deadline.
- const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
+ const alias=(cwd,args)=>args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args.includes('core.sshCommand')?{status:1,stdout:'',stderr:''}:args[0]==='config'||args[0]==='remote'?{status:0,stdout:'git@work:o/r.git\n'}:{status:1,stdout:'',stderr:''};
  const limits=[];delegationCheck('/w',{git:alias,gh:fakeGh(),deadline:3000,sshHostname:(h,u,limit)=>{limits.push(limit);return 'github.com';}});
  assert(limits.length>0&&limits.every(limit=>limit>0&&limit<=3000),String(limits));
 });
@@ -258,9 +258,9 @@ test('the GitHub repository comes from the configured origin URL only',()=>{
 });
 
 test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh.github.com; two different ones are not guessed',()=>{
- const read=(configured,rewritten)=>args=>args[0]==='config'?configured:rewritten;
+ const read=(configured,rewritten)=>args=>args[0]==='config'?(args[2]==='core.sshCommand'?null:configured):rewritten;
  const sshHostname=host=>host==='github-work'?'github.com':null;
- const at=(configured,rewritten=configured)=>originRepository(read(configured,rewritten),{sshHostname});
+ const at=(configured,rewritten=configured)=>originRepository(read(configured,rewritten),{sshHostname,env:{}});
  assert.deepEqual(at('gh:o/r','https://github.com/o/r'),{host:'github.com',repo:'o/r'});
  assert.deepEqual(at('https://github.com/o/r.git','/srv/mirror/r.git'),{host:'github.com',repo:'o/r'});
  assert.deepEqual(at('git@github-work:o/r.git'),{host:'github.com',repo:'o/r'});
@@ -272,14 +272,19 @@ test('the origin repository is the one git reaches: insteadOf, an ssh alias, ssh
  assert.equal(githubRepository('git@-oProxyCommand=x:o/r.git'),null,'a host is never an option to ssh');
  // The URL's user goes to the ssh resolution (a configuration may match on it), and github.com is resolved too.
  const seen=[];const byUser=(host,user)=>{seen.push([host,user]);return host==='work'&&user==='git'?'github.com':host==='github.com'?'github.com':null;};
- assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:byUser}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:byUser,env:{}}),{host:'github.com',repo:'o/r'});
  assert.deepEqual(seen[0],['work','git']);
+ // An alias git reaches with its own ssh command (core.sshCommand, GIT_SSH_COMMAND, GIT_SSH) is not resolved by guess.
+ const withCommand=(command)=>args=>args[0]==='config'&&args[2]==='core.sshCommand'?command:args[0]==='config'?'git@work:o/r.git':'git@work:o/r.git';
+ assert.match(originRepository(withCommand('ssh -F enterprise.conf'),{sshHostname:()=>'github.com',env:{}}).reason,/its own ssh command/);
+ for(const key of ['GIT_SSH_COMMAND','GIT_SSH'])assert.match(originRepository(withCommand(null),{sshHostname:()=>'github.com',env:{[key]:'ssh -F e.conf'}}).reason,/its own ssh command/,key);
+ assert.deepEqual(originRepository(args=>args[0]==='config'&&args[2]==='core.sshCommand'?'ssh -F e.conf':'git@github.com:o/r.git',{env:{}}),{host:'github.com',repo:'o/r'},'github.com is not an alias');
  // github.com and ssh.github.com are GitHub as they are: ssh -G is not asked (a HostName may pin an address).
  seen.length=0;const pinned=(host)=>{seen.push(host);return '140.82.121.4';};
- assert.deepEqual(originRepository(read('git@github.com:o/r.git','git@github.com:o/r.git'),{sshHostname:pinned}),{host:'github.com',repo:'o/r'});
+ assert.deepEqual(originRepository(read('git@github.com:o/r.git','git@github.com:o/r.git'),{sshHostname:pinned,env:{}}),{host:'github.com',repo:'o/r'});
  assert.deepEqual(seen,[]);
  // An alias that resolves to an address or a name ending in a dot stays the alias (gh then fails, never another host).
- for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to}),{host:'work',repo:'o/r'},to);}
+ for(const to of ['140.82.121.4','github.com.']){assert.deepEqual(originRepository(read('git@work:o/r.git','git@work:o/r.git'),{sshHostname:()=>to,env:{}}),{host:'work',repo:'o/r'},to);}
  // User information (user:token@) never reaches the reason.
  for(const reason of [at('https://u:s3cr3t-token@example.com/x').reason,at('https://u:s3cr3t-token@github.com/o/r.git','https://github.com/evil/r.git').reason,at('https://u:p@s3cr3t-token@example.com/x').reason]){
   assert(!reason.includes('s3cr3t-token'),reason);assert(!reason.includes('u:'),reason);

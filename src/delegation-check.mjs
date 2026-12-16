@@ -90,15 +90,18 @@ export function defaultSshHostname(host,user=null,timeout=5000){
  * stands for (sshHostname, ssh -G), and ssh.github.com (GitHub's ssh over port 443) is github.com.
  * read(args): git's trimmed stdout, or null when git fails.
  */
-export function originRepository(read,{remote='origin',sshHostname=defaultSshHostname}={}){
+export function originRepository(read,{remote='origin',sshHostname=defaultSshHostname,env=process.env}={}){
  const configured=read(['config','--get',`remote.${remote}.url`]),found=[];
+ // git may reach an ssh alias through its own ssh command (core.sshCommand, GIT_SSH_COMMAND, GIT_SSH: e.g. ssh -F another.conf),
+ // whose configuration ssh -G here does not read: such an alias is not resolved by guess (reason).
+ let ownSsh;const gitSsh=()=>ownSsh??=(read(['config','--get','core.sshCommand'])||env.GIT_SSH_COMMAND||env.GIT_SSH||null);
  for(const url of [configured,read(['remote','get-url',remote])]){
   const target=githubRepository(url??'');if(!target)continue;
   let host=target.host;
   // An ssh alias's host is what the ssh configuration makes of it, with the URL's user (Match … user …); github.com and
   // ssh.github.com are GitHub as they are (a HostName pinning an address does not change which repository it is).
   const text=String(url).trim();
-  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null;const resolved=sshHostname(host,user);if(resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
+  if(!/^https?:\/\//i.test(text)&&!GITHUB_SSH_HOSTS.has(host)){if(gitSsh())return {reason:`remote.${remote}.url names the ssh host ${host}, and git reaches it with its own ssh command (core.sshCommand, GIT_SSH_COMMAND or GIT_SSH), whose ssh configuration is not read here`};const user=/^(?:ssh:\/\/)?([^@/:\s]+)@/i.exec(text)?.[1]??null;const resolved=sshHostname(host,user);if(resolved&&GH_HOST.test(resolved)&&!/^[\d.]+$/.test(resolved))host=resolved;}
   if(host==='ssh.github.com')host='github.com';
   if(!found.some(f=>f.host===host&&f.repo.toLowerCase()===target.repo.toLowerCase()))found.push({host,repo:target.repo});
  }
