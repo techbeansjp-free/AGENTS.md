@@ -2045,6 +2045,9 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  const items=[{status:{review:{carried:{statusSha256:[h('f')]}}}}];
  assert.match(carriedProblem(items,[],both),new RegExp(`\\(${path.join(f.root,'c').replace(/[\\/.]/g,'\\$&')}\\) left High 0 and Medium 1 open`));
  assert.equal(carriedProblem([{status:{review:{carried:{statusSha256:[h('c'),h('f')]}}}}],[],both),null);
+ // Fail closed: no first review, or an open review that names no status, is not covered.
+ assert.match(carriedProblem([],[],both),/left High 0 and Medium 2 open/);
+ assert.match(carriedProblem(items,[{statusSha256:undefined}],{dir:'x',high:0,medium:1,statusSha256:[],entries:[{dir:'x',high:0,medium:1,statusSha256:[]}]}),/\(x\) left High 0 and Medium 1 open/);
  // Another branch's record is not read; a record that is not one stops (it is not "nothing open").
  assert.deepEqual(readLedger(f.repo,['other']),[]);
  const dir=ledgerBranchDir(common,'feature'),[name]=fs.readdirSync(dir).filter(n=>n.endsWith('.json'));

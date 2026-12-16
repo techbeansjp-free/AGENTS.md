@@ -403,9 +403,10 @@ export function carriedProblem(initialItems,entries,open){
  if(!open)return null;
  // #2324: each open review (open.entries: the worktree's record and the branch's record in the Git common directory) is
  // either a review of the evidence or one every part of its first review carried.
- const given=new Set(entries.map(entry=>entry.statusSha256)),has=(set,open)=>open.statusSha256.every(hash=>set.has(hash));
+ // Fail closed: an open review that names no status, or evidence with no first review, is never taken as covered.
+ const given=new Set(entries.map(entry=>entry.statusSha256)),has=(set,open)=>Array.isArray(open.statusSha256)&&open.statusSha256.length>0&&open.statusSha256.every(hash=>set.has(hash));
  const carried=initialItems.map(item=>new Set(item.status.review.carried?.statusSha256??[]));
- const left=(open.entries??[open]).filter(one=>!has(given,one)&&!carried.every(set=>has(set,one)));
+ const left=(open.entries??[open]).filter(one=>!has(given,one)&&!(carried.length&&carried.every(set=>has(set,one))));
  if(!left.length)return null;
  const sum=key=>left.reduce((total,one)=>total+one[key],0);
  return `an earlier review of this work (${left.map(one=>one.dir).join(', ')}) left High ${sum('high')} and Medium ${sum('medium')} open, and the evidence neither continues that chain nor took those findings over: its first review was started without them. Fix them and finish that chain's re-check, or, where the decision maker allowed a new first review, start it with host-session in a worktree of this branch (it takes the open findings over) and pass that chain`;
