@@ -1382,11 +1382,11 @@ const tarRuns=cw=>cw.some((v,i)=>{
 // (also one that runs a program), and so may TAR_OPTIONS set in the Bash command (text).
 const TAR_VALUE_LONG=/^--(?:file|directory|files-from|exclude-from|exclude|strip-components|transform|xform|owner|group|mode|mtime|label|suffix)$/;
 const tarValue=(cw,i)=>{const p=cw[i-1]??'';return TAR_VALUE_LONG.test(p)||(i===2&&!p.startsWith('-')||/^-[^-]/.test(p))&&/[fCTXbgKNVHL]$/.test(p);};
-const tarFilled=(cw,filled,text)=>/\bTAR_OPTIONS\b/.test(text??'')||cw.some((v,i)=>i>0&&filled(i)&&!tarValue(cw,i));
-function consumes(cw,filled,fns,text){
+const tarFilled=(cw,filled,facts)=>facts?.tarOptions!==false||cw.some((v,i)=>i>0&&filled(i)&&!tarValue(cw,i));
+function consumes(cw,filled,fns,facts){
  const n=base(cw[0]);
  if(fns?.has(cw[0]))return false;
- if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw)&&!tarFilled(cw,filled,text);
+ if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw)&&!tarFilled(cw,filled,facts);
  if(!DATA_CONSUMERS.has(n))return false;
  // a script file named by a literal path is not read (a stream or a variable asks: unknownCode); GNU sed reads an option
  // anywhere, so a word of sed from a variable or the input may be one
@@ -1820,7 +1820,7 @@ function expands(s,{tail=false,split=false}={}){
 const filler=(v,text)=>{
  const raw=t=>t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;
  return {
-  filled:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r)||(v.reps??[]).some(x=>v.cw[i].includes(x));},
+  filled:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r)||(v.reps??[]).some(x=>v.cw[i]?.includes(x)===true);},
   // the name of the command: an expansion after its last / (H1: ${C:-/bin/sh} and $(cat /tmp/cmd) have none after them)
   name:()=>{
    const t=v.tok(0);
@@ -1838,7 +1838,7 @@ const filler=(v,text)=>{
   },
   split:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r,{split:true});},
   expanded:i=>{const r=raw(v.tok(i));return r===null||r!==undefined&&expands(r);},
-  bare:i=>{const r=raw(v.tok(i));if(r===null)return true;if(r===undefined)return (v.reps??[]).some(x=>v.cw[i].startsWith(x));return /^"?(?:\$|`)/.test(r);},
+  bare:i=>{const r=raw(v.tok(i));if(r===null)return true;if(r===undefined)return (v.reps??[]).some(x=>v.cw[i]?.startsWith(x)===true);return /^"?(?:\$|`)/.test(r);},
  };
 };
 // H3: whether the options of sudo or doas from lead[k] hold -s or -i (--shell, --login): the values of their options
@@ -1867,25 +1867,47 @@ function shellOption(w,lead,k,seen=new Set()){
 // IFS (it splits the value), or another expansion or a backquote between the first assignment and t (a command named by
 // one: $C$D "$B").
 const VAR_SETTERS=/(?:^|[^\w-])(?:read|declare|typeset|local|readonly|export|eval|mapfile|readarray|source|unset|let|getopts|select|wait|while|until|for)(?![\w-])|(?:^|[\s;&|({!`])\.(?=\s|$)|\$\{!/;
-function fixedRef(t,text){
+// The facts of a Bash command (text) that do not depend on the command read in it, found once per text (H1: a scan of
+// the whole text per command was quadratic): whether it names IFS or TAR_OPTIONS or holds a word that may set a variable
+// (setters, the names after export NAME= aside: exported), the places of each name (not $NAME) with whether each is an
+// assignment of one word of fixed text at the start of a statement, the places of the uses $NAME and ${NAME}, and the counts
+// of parentheses and of $ and backquotes before each place.
+function textFacts(bound,text){
+ const m=(bound.facts??=new Map());
+ let x=m.get(text);
+ if(x)return x;
+ const t=text??'',paren=new Uint32Array(t.length+1),dollar=new Uint32Array(t.length+1);
+ for(let i=0;i<t.length;i++){const c=t[i];paren[i+1]=paren[i]+(c==='('||c===')'?1:0);dollar[i+1]=dollar[i]+(c==='$'||c==='`'?1:0);}
+ const names=new Map(),uses=new Map(),exported=new Set();
+ const lead=/(?<=(?:^|[;&|\n])\s*(?:export\s+)?)/y;
+ const val=/=(?:'([^'\s*?[\\]*)'|"([^"\s*?[$`\\]*)"|([^\s;&|<>()$`'"\\*?[{]*))(?=\s*(?:;|&&|\|\||\n|$))/y;
+ for(const o of t.matchAll(/(?<![\w$]|\$\{)[A-Za-z_]\w*/g)){
+  lead.lastIndex=o.index;val.lastIndex=o.index+o[0].length;
+  const v=lead.test(t)&&val.exec(t),value=v?v[1]??v[2]??v[3]:'';
+  let e=names.get(o[0]);if(!e)names.set(o[0],e={at:[],ok:true});
+  e.at.push(o.index);e.ok&&=!!value&&!value.startsWith('-');
+ }
+ for(const o of t.matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/g)){const k=o[1]??o[2];if(!uses.has(k))uses.set(k,[]);uses.get(k).push(o.index);}
+ const words=t.replace(/(^|[;&|\n])(\s*)export\s+([A-Za-z_]\w*)=/g,(_,p,w,k)=>{exported.add(k);return `${p}${w}${k}=`;}).replace(/['"\\]/g,'');
+ x={ifs:/\bIFS\b/.test(t),tarOptions:/\bTAR_OPTIONS\b/.test(t),setters:VAR_SETTERS.test(words)||/\bprintf\b/.test(words)&&/(?:^|\s)-[A-Za-z]*v/.test(words),
+  exported,names,uses,paren,dollar};
+ m.set(text,x);
+ return x;
+}
+// the count of the sorted places a in [from, to)
+const placesIn=(a,from,to)=>{const lo=k=>{let l=0,h=a.length;while(l<h){const mid=(l+h)>>1;if(a[mid]<k)l=mid+1;else h=mid;}return l;};return lo(to)-lo(from);};
+function fixedRef(t,text,facts){
  if(t?.start===undefined)return false;
  const m=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(text.slice(t.start,t.adjacent));
  if(!m)return false;
- const name=m[1]??m[2],before=text.slice(0,t.start),after=text.slice(t.adjacent);
- let first=-1;
- for(const x of before.matchAll(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`,'g'))){
-  const lead=before.slice(0,x.index),rest=before.slice(x.index+name.length);
-  const val=/^=(?:'([^'\s*?[\\]*)'|"([^"\s*?[$`\\]*)"|([^\s;&|<>()$`'"\\*?[{]*))(?=\s*(?:;|&&|\|\||\n|$))/.exec(rest);
-  const value=val?val[1]??val[2]??val[3]:'';
-  if(!value||value.startsWith('-')||!/(?:^|[;&|\n]\s*|(?:^|[;&|\n]\s*)export\s+)$/.test(lead))return false;
-  if(first<0)first=x.index;
- }
- if(first<0||/[()]/.test(before.slice(first))||/\bIFS\b/.test(text))return false;
- if(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`).test(after))return false;
- const uses=new RegExp(`\\$(?:${name}(?!\\w)|\\{${name}\\})`,'g');
- if(/[$`]/.test(before.slice(first).replace(uses,'')))return false;
- const words=text.replace(new RegExp(`(^|[;&|\\n])(\\s*)export\\s+${name}=`,'g'),`$1$2${name}=`).replace(/['"\\]/g,'');
- return !VAR_SETTERS.test(words)&&!(/\bprintf\b/.test(words)&&/(?:^|\s)-[A-Za-z]*v/.test(words));
+ const name=m[1]??m[2],e=facts.names.get(name);
+ // every place of NAME is an assignment of fixed text before t, none after it (also one right after t)
+ if(!e?.ok||e.at.at(-1)>=t.start||new RegExp(`^${name}(?!\\w)`).test(text.slice(t.adjacent,t.adjacent+name.length+1)))return false;
+ const first=e.at[0];
+ if(facts.paren[t.start]-facts.paren[first]>0||facts.ifs)return false;
+ // no $ or backquote between the first assignment and t other than the uses of NAME
+ if(facts.dollar[t.start]-facts.dollar[first]!==placesIn(facts.uses.get(name)??[],first,t.start))return false;
+ return !facts.setters&&[...facts.exported].every(k=>k===name);
 }
 // Why the command (one reading, v: cw; tok(i): the token of cw[i]; lead: the wrapper words before cw) runs code that is
 // not known, or null. reps: the strings that the input of xargs, find or parallel fills; xa: xargs or parallel appends
@@ -1901,22 +1923,24 @@ function unknownCode(v,cmd,io,bound,text){
  // a stream other than a pipe or a here-document may be open (a path that a variable names may be one: /dev/fd/3)
  const streams=()=>piped!=null||io.fds||cmd.redirs.some(r=>r.op.startsWith('<'));
  // M2: a relative path is resolved where the command runs (v.at); where that is not known, it may be a stream while one
- // is open. A module name (python -m) is not a path.
- const pathUnknown=(p,i,module=false)=>{
+ // is open. A module name (python -m) is not a path. pathAt: given whether the word is filled (a word before the command,
+ // env GIT_CONFIG_GLOBAL=…, is tested by its own token: H2).
+ const pathAt=(p,isFilled,module=false)=>{
   if(streamPath(p)||bound.fifo&&!module)return true;
-  if(filled(i))return streams();
+  if(isFilled)return streams();
   if(module||/^[/~]/.test(p))return false;
   if(typeof v.at==='string')return streamPath(P.resolve(v.at,p));
   // not known where: a path that may name a stream from /dev or /proc (stdin, fd/3, 0, self/fd/0, or one going up)
   return streams()&&p.split('/').some(x=>/^(?:stdin|fd|\d+|self|thread-self|dev|proc|\.\.)$/.test(x));
  };
+ const pathUnknown=(p,i,module=false)=>pathAt(p,i<cw.length&&filled(i),module);
  // env -S runs its string as the command
  const lt=i=>v.leadTok?.(i);
  // a variable before the command that gives a shell command or the settings of git
  const leadFilled=j=>{const t=lt(j),r=t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;return r===null||r!==undefined&&expands(r);};
  if(cw.length)for(let j=0;j<lead.length;j++){
   const w=lead[j];
-  if(GIT_CONFIG_ENV.test(w)&&(!/^GIT_CONFIG(?:_GLOBAL|_SYSTEM)?=/.test(w)||leadFilled(j)||pathUnknown(w.slice(w.indexOf('=')+1),-1)))return UNKNOWN_CODE(`${w.split('=')[0]} がgitの設定を変数・stream・環境で決める`);
+  if(GIT_CONFIG_ENV.test(w)&&(!/^GIT_CONFIG(?:_GLOBAL|_SYSTEM)?=/.test(w)||leadFilled(j)||pathAt(w.slice(w.indexOf('=')+1),false)))return UNKNOWN_CODE(`${w.split('=')[0]} がgitの設定を変数・stream・環境で決める`);
   if(SHELL_ENV.test(w)&&(leadFilled(j)||stdin()?.unknown))return UNKNOWN_CODE(`${w.split('=')[0]} のshell commandが変数・コマンド置換・外からの標準入力で決まる`);
  }
  for(const s of splitStrings(lead)){
@@ -2010,7 +2034,7 @@ function unknownCode(v,cmd,io,bound,text){
   if(v.xa||v.par)return null;
   const s=stdin();
   if(!s?.unknown)return null;
-  if(consumes(cw,filled,bound.fns,text)){
+  if(consumes(cw,filled,bound.fns,textFacts(bound,text))){
    // the files that tar or patch writes from an input from outside (their names are not known)
    if(UNPACKS.test(n))wrote(bound,'*');
    return null;
@@ -2026,7 +2050,7 @@ function unknownCode(v,cmd,io,bound,text){
  // path), and so is the script named by $NAME set before it in the Bash command to one word of fixed text (fixedRef).
  const last=src.file!==undefined?src.at:src.code!==undefined?src.code-1:cw.length-1;
  for(let i=1;i<=last&&i<cw.length;i++)
-  if(f.split(i)&&!(i===src.at&&fixedRef(v.tok(i),text))||(v.xa||v.par)&&(v.reps??[]).some(x=>x&&cw[i].startsWith(x)))
+  if(f.split(i)&&!(i===src.at&&fixedRef(v.tok(i),text,textFacts(bound,text)))||(v.xa||v.par)&&(v.reps??[]).some(x=>x&&cw[i].startsWith(x)))
    return UNKNOWN_CODE(`${n} のoptionになり得る語が、分割される展開・xargs等の入力で決まる`);
  const appends=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
  if(appends&&src.stdin)return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のoption・codeになり得る`);
@@ -2035,6 +2059,8 @@ function unknownCode(v,cmd,io,bound,text){
   if(filled(src.code))return UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`);
   return lit([src.glued?cw[src.code].slice(cw[src.code].indexOf('=')+1):cw[src.code]]);
  }
+ // python3 -m or php -f as the last word: the input that xargs or parallel append gives the module or the file (H2)
+ if(src.file!==undefined&&src.at>=cw.length)return appends?UNKNOWN_CODE(`xargs・parallel が末尾に足す入力が ${n} のmodule・fileになり得る`):null;
  if(src.file!==undefined)return pathUnknown(src.file,src.at,src.module)?UNKNOWN_CODE(`${n} が標準入力・process substitution・変数で決まるpathのcodeを読む`):null;
  const s=stdin();
  if(s?.unknown)return UNKNOWN_CODE(`${n} が標準入力からcodeを読む：${s.unknown}`);
@@ -2256,8 +2282,9 @@ function wrote(bound,key,texts,raw){
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
   if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
-  // else its name and its name without the extension (python3 -m t loads t.py) are matched by the later words
-  else if(key!=='*'){const names=(bound.unknownNames??=new Set()),d=key.lastIndexOf('.');names.add(key);if(d>0)names.add(key.slice(0,d));}
+  // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
+  // t.py)
+  else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0)(bound.unknownModules??=new Set()).add(key.slice(0,d));}
   // N2: a file that git reads by default (.git/config, .git/hooks/*, a gitconfig)
   if(raw!==undefined&&GIT_PATH.test(raw))bound.gitRead=true;
  }
@@ -2275,11 +2302,13 @@ const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
 // openers, database clients, converters, rsync and scp, nor ssh-keygen -D, openssl -engine and gpg --load-extension; of
 // curl, wget, zip and install the options that load a file or run a program, LOADS). A function or a program named by a
 // path is not one. git asks also after content not known is written to a file that it reads (.git/…, a gitconfig).
-// Content not known that is not from a fetch (echo "$c" > p.awk) asks when a later word or option value names the file
-// (by its last part, the value after = or after the letter of a short option, the part after the last .: pkg.mod), also by
-// its name without the extension: the operands of a data command and the arguments after a script of a shell or an
-// interpreter (node report.js out.log) are not matched, the script files of sed and awk, the --x=… values and the values
-// of git -c are. A file that the command itself writes again is not loaded by it.
+// Content not known that is not from a fetch (echo "$c" > p.awk) asks when a later word or option value names the file by
+// its whole last part (the word, the value after = or after the letter of a short option), or a module name of an
+// interpreter (python3 -m, node and ruby -r, perl -M, lua -l; each part of pkg.mod) names it without its extension; a part
+// of a word is not matched (make > make.log; make install passes). The operands of a data command and the arguments after
+// a script of a shell or an interpreter (node report.js out.log) are not matched, the script files of sed and awk, the
+// --x=… values and the values of git -c are (of git only the values of -c: git commit --file=m.txt reads a message). A
+// file that the command itself writes again is not loaded by it.
 const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
 const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
 const AFTER_WRITE_SAFE=new Set(('kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
@@ -2299,13 +2328,27 @@ function afterWriteData(cw,bound){
 }
 const useKeys=w=>{
  const out=[];
- const add=x=>{const k=pathKey(x);if(k==='*')return;out.push(k);const d=k.lastIndexOf('.');if(d>0)out.push(k.slice(d+1));};
+ const add=x=>{const k=pathKey(x);if(k!=='*')out.push(k);};
  add(w);
  const e=w.indexOf('=');
  if(e>=0)add(w.slice(e+1));
  if(/^-[^-]./.test(w))add(w.slice(2));
  return out;
 };
+// The module names that an interpreter n loads by its options in ws (python3 -m pkg.mod: pkg and mod; node -r ./w: w; ruby
+// -rlib; perl -MFoo::Bar: Foo and Bar; lua -l x), each without a directory or an extension.
+const MODULE_OPTIONS={python:/^-[A-Za-z]*m$/,node:/^(?:-r|--(?:require|import|loader|experimental-loader))$/,ruby:/^-r$/,lua:/^-l$/};
+const MODULE_GLUED={python:/^-[A-Za-z]*m(.+)$/,node:/^--(?:require|import|loader|experimental-loader)=(.+)$/,ruby:/^-r(.+)$/,perl:/^-M-?([^=]+)/,lua:/^-l(.+)$/};
+function moduleNames(n,ws){
+ const kind=interpKind(n),out=[];
+ const add=x=>{const k=pathKey(x);if(k==='*')return;for(const p of k.split(/\.|::/))if(p)out.push(p);};
+ for(let i=1;i<ws.length;i++){
+  const g=MODULE_GLUED[kind]?.exec(ws[i]);
+  if(g)add(g[1]);
+  else if(MODULE_OPTIONS[kind]?.test(ws[i])&&i+1<ws.length)add(ws[++i]);
+ }
+ return out;
+}
 function writtenUse(cmd,v,bound,text){
  const {cw}=v;
  if(!cw.length)return null;
@@ -2320,10 +2363,12 @@ function writtenUse(cmd,v,bound,text){
  if(!fn&&DATA_CONSUMERS.has(n)){
   ws=cw.slice(1).filter(w=>/^--?[\w-]+=/.test(w));
   if(/^(?:g?sed|[gmn]?awk)$/.test(n))for(const x of scriptWords(n,cw))if(x.file)ws.push(x.value);
-  if(n==='git')for(const p of gitSettings(cw).pairs)if(p.value!==undefined)ws.push(p.value);
+  if(n==='git'){ws=[];for(const p of gitSettings(cw).pairs)if(p.value!==undefined)ws.push(p.value);}
  }else if(!fn&&(SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n))){
   const src=SHELL.test(n)||OTHER_SHELL.test(n)?shellSource(cw):interpSource(n,cw);
   if(src.at!==undefined)ws=cw.slice(0,src.at+1);
+  const mods=bound.unknownModules;
+  if(mods?.size&&INTERP.test(n)&&moduleNames(n,ws).some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_NAME;
  }
  return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
 }

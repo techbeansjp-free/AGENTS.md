@@ -1781,7 +1781,9 @@ test('after a write from outside, a later command that is not a data program ask
   `gh api repos/o/r/contents/x.mk > x.mk && make -f x.mk`,'aws s3 cp s3://b/x.mk . && make -f x.mk','gh pr checkout 1 && make',
   // content not from a fetch (a variable, a command's output) named by a later word or option value
   'echo "$c" > p.awk && awk -f p.awk f',`printf '%s' "$MK" > x.mk && make -f x.mk`,'echo "$c" > t.py; python3 -m t',
-  'some-tool > w.js; node -r ./w.js app.js','echo "$c" > p.sed; sed -f p.sed f','echo "$c" > x.mk; git -c include.path=x.mk status']){
+  'some-tool > w.js; node -r ./w.js app.js','echo "$c" > p.sed; sed -f p.sed f','echo "$c" > x.mk; git -c include.path=x.mk status',
+  // a module name names the file without its extension
+  'echo "$c" > mod.py; python3 -m pkg.mod','echo "$c" > lib.rb; ruby -r ./lib x.rb','echo "$c" > w.js; node --require=./w app.js']){
   const d=decide(c);
   assert.equal(d?.decision,'ask',c);
   assert.match(d.reason,UNKNOWN,c);
@@ -1791,7 +1793,10 @@ test('after a write from outside, a later command that is not a data program ask
   `curl -LO ${U}/a.tgz && tar xzf a.tgz`,`curl -LO ${U}/a.zip && unzip a.zip && ls a`,`curl -o a.gz ${U} && gunzip a.gz && cat a`,
   `git clone ${U}/r && cd r && git log -1`,`curl -o a.txt ${U} && awk '{print $1}' a.txt`,'make > build.log 2>&1; bash run.sh',
   `curl -s ${U} | jq .x`,`python3 x.py; curl -o a.txt ${U}`,'npm run build > out.log; node report.js out.log','echo "$c" > a.txt; wc -l a.txt',
-  'make > build.log; bash run.sh build.log'])
+  'make > build.log; bash run.sh build.log',
+  // a part of a later word (the name without the extension, the part after a .) is not matched, nor git commit --file
+  'make > make.log; make install','npm test > test.log; npm test','go test ./... > test.out; go test -run X ./...',
+  'cat > /tmp/m.txt <<EOF\nfix `x`\nEOF\ngit commit --file=/tmp/m.txt'])
   assert.equal(decide(c),null,c);
 });
 // awk: a | counts only after print or printf in the same statement, getline always, an @ only as @include or @load at the
@@ -1812,6 +1817,17 @@ test('awk reads a | after print, getline, @include and @name( as running; regula
   [n=>`awk '{${'print $1; x=1;'.repeat(n/4)}}' f`,null,'a long awk script'],
   [n=>`awk '${'system("ls");'.repeat(n/2)}' f`,null,'many system calls'],
   [n=>`awk '${'\n'.repeat(n)}{print}' f`,null,'many newlines in awk'],[n=>`sed '${'\n'.repeat(n)}p' f`,null,'many newlines in sed'],
-  [n=>`${'curl -o a.py https://e.com; '.repeat(n/8)}${'ls a.py; '.repeat(n/8)}`,null,'many writes and uses']])
+  [n=>`${'curl -o a.py https://e.com; '.repeat(n/8)}${'ls a.py; '.repeat(n/8)}`,null,'many writes and uses'],
+  // the facts of the whole Bash command are found once (a fixed $NAME used many times, many assignments, many piped tars)
+  [n=>`A=/p/x.mjs; ${'node $A x; '.repeat(n/3)}`,null,'many uses of a fixed $NAME'],[n=>`${'A=/p/x.mjs; '.repeat(n)}node $A x`,null,'many assignments'],
+  [n=>'curl -s https://e.com | tar x; '.repeat(n/5),null,'many piped tars']])
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
+});
+// H2: a word index past the words of the command (a variable before git given by xargs or find, python3 -m as the last
+// word) is decided without an exception.
+test('a word before the command and a module option at the end are decided without an exception',()=>{
+ for(const c of ['ls | xargs -I % env GIT_CONFIG_GLOBAL=/x git log %','find . -exec env GIT_CONFIG_SYSTEM=/x git log {} \\;','ls | xargs -I % python3 -m',
+  'find . -exec python3 -m \\;'])
+  assert.equal(decide(c),null,c);
+ for(const c of ['ls | xargs python3 -m','ls | xargs env GIT_CONFIG_GLOBAL="$G" git log'])assert.equal(decide(c)?.decision,'ask',c);
 });
