@@ -1171,7 +1171,7 @@ test('claude: the first review asks for other places of the same kind and record
  assert.equal(first.result.status,'completed');
  const result=fs.readFileSync(path.join(first.outputDir,'result.txt'));
  assert.deepEqual(first.status.review,{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:f.branch,previous:[],worktreeClean:true,worktree:{tracked:0,untracked:0},verdict:{high:1,medium:0,low:1},resultSha256:sha(result),remediationNoteSha256:sha(result.toString('utf8').trimEnd().split('\n').at(-2))});
- assert(first.sent.includes('the same kind of problem occurs')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
+ assert(first.sent.includes('the same kind of problem occurs')&&first.sent.includes('name the class of inputs the decision must handle')&&first.sent.endsWith('ASC-REVIEW high=<n> medium=<n> low=<n>\n'));
  assert(!first.sent.includes('## ASC re-check after remediation'));
  // A result without the line keeps a completed run (status.json stays compatible) with no verdict.
  const plain=await f.review('No verdict here.\nASC-REVIEW high=0 medium=0 low=0 trailing\n',{diffBase:f.branch});
@@ -1188,7 +1188,7 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  const text=fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8'),lines=text.trimEnd().split('\n');
  assert.equal(lines.at(-1),'ASC-REVIEW high=1 medium=0 low=1');assert.deepEqual(first.status.review.verdict,{high:1,medium:0,low:1});assert.equal(first.status.review.resultSha256,sha(text));
  const note=lines.at(-2),next=`${fs.realpathSync(first.outputDir)}-recheck1`;
- assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('1回だけ再確認をする: node '),note);
+ assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('反例を列挙に足さず')&&note.includes('1回だけ再確認をする: node '),note);
  assert.equal(first.status.review.remediationNoteSha256,sha(note));
  assert.match(note,/testだけ.*probe pre .*同じ検証を通してcommit.*probe post .*1回だけ再確認/);
  // #2268: the order (the test uncommitted at pre) and the places of the same kind (a test with --where, or a reason).
@@ -1325,7 +1325,7 @@ test('claude: --previous-review sends the previous findings, the fix diff since 
  assert.deepEqual(second.status.review.previous,[{outputDir:fs.realpathSync(first.outputDir),statusSha256:sha(fs.readFileSync(path.join(first.outputDir,'status.json'))),targetHead:f.head}]);
  assert.deepEqual([second.status.review.kind,second.status.review.round,second.status.review.base,second.status.review.verdict],['remediation',1,f.branch,{high:0,medium:0,low:1}]);
  const at=second.sent.indexOf('## ASC re-check after remediation');
- assert(at>0&&at<second.sent.indexOf('## ASC review diff')&&second.sent.includes('H1 marker is wrong; same kind: none.')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('report only new High or Medium')&&second.sent.includes('+FIXED'));
+ assert(at>0&&at<second.sent.indexOf('## ASC review diff')&&second.sent.includes('H1 marker is wrong; same kind: none.')&&second.sent.includes('whether the fix handles the whole class of inputs')&&second.sent.includes('Do not redo the whole review')&&second.sent.includes('report only new High or Medium')&&second.sent.includes('+FIXED'));
  assert(!second.sent.includes('-PRIMARY'),'Only the remediation since the previous HEAD is attached');
  // An uncommitted change to a tracked file stops a re-check before it runs (it could not be used as evidence).
  fs.writeFileSync(path.join(f.target,'other.txt'),'x\n');git(f.target,'add','other.txt');git(f.target,'commit','-m','other');
