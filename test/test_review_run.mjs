@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {runHostSession} from '../src/host-session.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,carriedProblem,verifyEvidenceChain} from '../src/review-evidence.mjs';
-import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
+import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,commitBranchStop,UNSURE_HEADING,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
@@ -1957,4 +1957,18 @@ test('#2313 (CR4 review-run:177): two re-checks of the same review, the older le
   assert.equal(r.exitCode,2,r.stdout);assert.doesNotMatch(r.stdout,/--restart/,args.join(' '));
   assert.match(r.stdout,/同じレビューへの再確認が2件/);assert.match(r.stdout,/外へ移し/);assert.equal(f.launches().length,launched);
  }
+});
+
+test('#2326 (review L3): commitBranchStop names a base other than main, master and the remote\'s default branch',()=>{
+ const root=tempDir('asc-2326-l3-'),repo=path.join(root,'r'),g=(...a)=>{const r=spawnSync('git',['-C',repo,...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ fs.mkdirSync(repo);g('init','-q','-b','trunk');g('config','user.email','t@example.invalid');g('config','user.name','t');
+ fs.writeFileSync(path.join(repo,'a'),'1');g('add','a');g('commit','-q','-m','a');
+ for(const b of ['develop','master','work','prod'])g('branch',b);
+ g('update-ref','refs/remotes/origin/prod',g('rev-parse','HEAD'));g('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/prod');
+ fs.writeFileSync(path.join(repo,'.git','config'),fs.readFileSync(path.join(repo,'.git','config'),'utf8')+'[remote "origin"]\n\turl = /nowhere\n');
+ const at=(branch,base)=>{g('checkout','-q',branch);return commitBranchStop(repo,base);};
+ assert.match(at('develop','origin/develop')??'',/branch（develop）/,'the base\'s branch');
+ assert.match(at('master','origin/develop')??'',/branch（master）/,'master');
+ assert.match(at('prod','origin/develop')??'',/branch（prod）/,'the remote\'s default branch');
+ assert.equal(at('work','origin/develop'),null,'a work branch');
 });

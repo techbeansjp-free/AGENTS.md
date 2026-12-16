@@ -16,7 +16,9 @@ import {commitChain} from '../src/guidance-section.mjs';
 process.env.CLAUDE_CONFIG_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-config-'));
 const WT='/r/repo/.worktrees/20261216_000000-1-x';
 const call=(command,cwd='/r/repo')=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const decide=(command,cwd)=>commitChainDecision(call(command,cwd));
+// Review L2: the settings the hook reads are fixed here (no CLAUDE_PROJECT_DIR, no managed file of the machine).
+const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
+const decide=(command,cwd)=>commitChainDecision(call(command,cwd),{commitRules:RULES});
 const rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
 
 test('#2326: the printed chain passes from any shell directory, with or without other arguments',()=>{
@@ -93,4 +95,23 @@ test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',(
  assert.equal(bashRuleMatches('Bash(git push:*)',['git commit']),false);
  assert.equal(bashRuleMatches('Edit(*)',['git commit']),false);
  assert.equal(commitRuleDecision('/nowhere','/nowhere/w',{files:[]}),null);
+});
+
+test('#2326 (review M1, M2): a relative -F is read from the -C directory; an empty worktree or -C is refused',()=>{
+ // M1: git -C <wt> commit -F msg.txt reads <wt>/msg.txt, which the git add -A before it commits.
+ const rel=`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F msg.txt && ${rr}`;
+ assert.equal(decide(rel,'/r/repo')?.decision,'deny');
+ assert.equal(decide(rel,WT)?.decision,'deny');
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ../msg.txt && ${rr}`,'/r/repo'),null);
+ // M2: '' and '' both resolve to the shell's directory; refused, not matched.
+ assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run '' --pre-commit; git -C '' add -A; git -C '' commit -m x",'/r/repo')?.decision,'deny');
+ assert.equal(decide(`${rr} --pre-commit && git -C '' add -A && git -C '' commit -m x`,'/r/repo')?.decision,'deny');
+});
+
+test('#2326 (review L1): the settings rules are applied only to a chain that stages or commits',()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'asc-2326-l1-')),start=path.join(root,'start');
+ fs.mkdirSync(path.join(start,'.claude'),{recursive:true});
+ fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git commit:*)']}}));
+ assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'ask');
 });

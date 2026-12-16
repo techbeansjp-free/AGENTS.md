@@ -639,22 +639,25 @@ function messageFile(rest){
  }
  return undefined;
 }
-export function commitChainDecision(input){
+export function commitChainDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null;
+ let wt=null,committing=false;
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
   if(v[0]!=='git')continue;
   const g=gitCall(words);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
+  committing=true;
   const dir=g.dirs.length===1?g.dirs[0]:null;
-  const bound=dir&&!dir?.expand&&!wt.expand&&!g.redirected&&sameDir(cwd,dir.v,wt.v);
+  // #2326 (review M2): an empty worktree or -C resolves to the shell's own directory and would match; it is refused.
+  const bound=dir&&!dir?.expand&&!wt.expand&&!g.redirected&&Boolean(dir.v)&&Boolean(wt.v)&&sameDir(cwd,dir.v,wt.v);
   const file=g.sub==='commit'?messageFile(g.rest):undefined;
-  if(bound&&!(file!==undefined&&insideDir(cwd,file,wt.v)))continue;
+  // #2326 (review M1): git -C <wt> reads a relative -F <file> from <wt>, not from the shell's directory.
+  if(bound&&!(file!==undefined&&insideDir(cwd,path.resolve(cwd,dir.v,file),wt.v)))continue;
   const q=shellArg(wt.v||'<worktree>');
   const why=bound?`commit messageのfile（${file}）がworktreeの中にある（\`git add -A\`がそのfileもcommitする）`
    :`\`git ${g.sub}\`が\`git -C <review-runと同じworktree>\`で書かれていない（-Cの無い\`git add\`・\`git commit\`は、shellの場所（サブエージェントでは開始のdirectory）のcheckoutでstage・commitする。testしたworktreeとは限らない）`;
@@ -663,17 +666,18 @@ export function commitChainDecision(input){
  // #2326 (review M1, re-check): Claude Code matches a rule written as `Bash(git commit:*)` against the command's start,
  // so it does not stop the chain's `git -C <wt> commit`. A deny or ask rule that would stop a bare git add or commit in
  // any settings file the Host reads is applied here to the chain (an unreadable settings file asks).
- if(wt&&!wt.expand)return commitRuleDecision(cwd,wt.v);
+ // Only for a chain that stages or commits (review L1); a relative worktree is read from the shell's directory (review M1).
+ if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),options.commitRules??{});
  return null;
 }
 /** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
  * directory's, the worktree's and its main checkout's (shared and local), CLAUDE_PROJECT_DIR's and the managed one. */
-export function commitSettingsFiles(cwd,worktree,{env=process.env,platform=process.platform}={}){
+export function commitSettingsFiles(cwd,worktree,{env=process.env,platform=process.platform,managed:managedFile}={}){
  const roots=new Set([cwd,worktree]);
  try{const m=/^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(worktree,'.git'),'utf8'));if(m){const g=path.resolve(worktree,m[1].trim());const i=g.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`);if(i>=0)roots.add(g.slice(0,i));}}catch{/* a main checkout, or no worktree: its own root is read */}
  if(typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR))roots.add(env.CLAUDE_PROJECT_DIR);
  const config=env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');
- const managed=platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':platform==='win32'?'C:\\Program Files\\ClaudeCode\\managed-settings.json':'/etc/claude-code/managed-settings.json';
+ const managed=managedFile??(platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':platform==='win32'?'C:\\Program Files\\ClaudeCode\\managed-settings.json':'/etc/claude-code/managed-settings.json');
  return [...new Set([path.join(config,'settings.json'),...[...roots].flatMap(r=>[path.join(r,'.claude','settings.json'),path.join(r,'.claude','settings.local.json')]),managed])];
 }
 /** Whether a Claude Code permission rule (`Bash`, `Bash(<pattern>)` with `*` and a legacy `:*` prefix) matches one of the
