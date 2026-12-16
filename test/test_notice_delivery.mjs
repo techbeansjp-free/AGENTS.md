@@ -1,0 +1,156 @@
+/** #2325: a once-per-session notice counts as given only when the transcript shows it reached the model. The Host
+ * cancels a hook at its timeout (10 s) even after the hook wrote its output (Claude Code 2.1.337: the Bash ran, the
+ * text was lost), so a marker made by that hook must not use the notice up, and must not let a gated call (merge,
+ * model selection) through. Fixtures follow the records Claude Code writes: an attachment of type
+ * hook_additional_context (toolUseID, content: [the additionalContext]), hook_cancelled (timedOut) for a cancelled hook,
+ * and a refused call's tool_result holding the reason. */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawn} from 'node:child_process';
+import {editContext,preToolUse,defaultStateDir} from '../src/edit-context.mjs';
+import {promptContext} from '../src/prompt-context.mjs';
+import {deliveryOf,readMarker,pendingContent} from '../src/notice-delivery.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {passedEvidence} from './helpers/merge-evidence.mjs';
+
+const root=fileURLToPath(new URL('..',import.meta.url));
+const cli=path.join(root,'bin/asc-v05.mjs');
+const H='0123456789abcdef0123456789abcdef01234567';
+const setup=t=>{
+ const d=tempDir('asc-notice-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
+ const file=path.join(d,'transcript.jsonl');fs.writeFileSync(file,'');
+ return {d,file,stateDir:path.join(d,'state'),write:lines=>fs.writeFileSync(file,lines.map(l=>JSON.stringify(l)).join('\n')+'\n')};
+};
+const use=(id,name='Bash')=>({type:'assistant',message:{id:`m-${id}`,role:'assistant',content:[{type:'tool_use',id,name,input:{}}]}});
+const added=(id,text)=>({type:'attachment',attachment:{type:'hook_additional_context',hookName:'PreToolUse:Bash',hookEvent:'PreToolUse',toolUseID:id,content:[text]}});
+const cancelled=id=>({type:'attachment',attachment:{type:'hook_cancelled',hookName:'PreToolUse:Bash',hookEvent:'PreToolUse',toolUseID:id,timedOut:true,timeoutMs:10000}});
+const result=(id,content='ok')=>({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
+const ctx=output=>output?JSON.parse(output).hookSpecificOutput:{};
+const write=(sid,id,file)=>({session_id:sid,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},tool_use_id:id,transcript_path:file});
+
+test('a section whose hook was cancelled after marking is given again by the next call; a delivered one is not',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const first=editContext(write('s1','t1',file),o);
+ assert.deepEqual(first.sections,['precheck','method','implementation']);
+ // The Host cancelled the hook at 10 s: the Write ran, no additional context reached the model.
+ w([use('t1','Write'),cancelled('t1'),result('t1')]);
+ const again=editContext(write('s1','t2',file),o);
+ assert.deepEqual(again.sections,['precheck','method','implementation'],'lost: given again');
+ // This time it arrived: the next call gives nothing more.
+ w([use('t1','Write'),cancelled('t1'),result('t1'),use('t2','Write'),added('t2',ctx(again.output).additionalContext),result('t2')]);
+ assert.equal(editContext(write('s1','t3',file),o).output,'');
+ // The delivered marker is kept as delivered (no transcript read later).
+ const marker=fs.readdirSync(stateDir).find(n=>n.endsWith('.precheck'));
+ assert.equal(readMarker(path.join(stateDir,marker)).pending,false);
+});
+
+test('a call over without the text (its result there, no context) counts as lost; a call still running counts as given',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ editContext(write('s2','t1',file),o);
+ // t1 not in the transcript yet (still running, or its records not written): a concurrent call does not repeat it.
+ assert.equal(editContext(write('s2','t2',file),o).output,'');
+ w([use('t1','Write')]);
+ assert.equal(editContext(write('s2','t2',file),o).output,'');
+ // t1's result is in without the text: lost.
+ w([use('t1','Write'),result('t1')]);
+ assert.deepEqual(editContext(write('s2','t3',file),o).sections,['precheck','method','implementation']);
+});
+
+test('no transcript to check: as before #2325 (the marker counts as given)',t=>{
+ const {stateDir}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
+ const input=id=>({session_id:'s3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'},tool_use_id:id});
+ assert.ok(editContext(input('t1'),o).output);
+ assert.equal(editContext(input('t2'),o).output,'');
+ assert.equal(pendingContent({tool_use_id:'t1'},'x'),'t1','without a transcript the marker is the plain tool_use_id');
+});
+
+const bash=(sid,id,command,file)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:id,transcript_path:file});
+const agent=(sid,id,file)=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},tool_use_id:id,transcript_path:file});
+
+test('criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
+ const first=ctx(preToolUse(bash('g1','t1',merge,file),o));
+ assert.equal(first.permissionDecision,'deny');
+ // Cancelled: the Host ran the merge command anyway, and its result holds no rule.
+ w([use('t1'),cancelled('t1'),result('t1','merged')]);
+ const second=ctx(preToolUse(bash('g1','t2',merge,file),o));
+ assert.equal(second.permissionDecision,'deny');
+ assert.match(second.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/,'the whole rule again, not the short reason');
+ // Delivered this time (the refusal's reason is the call's result): the next response's merge runs.
+ w([use('t1'),cancelled('t1'),result('t1','merged'),use('t2'),result('t2',`PreToolUse:Bash hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
+ assert.equal(ctx(preToolUse(bash('g1','t3',merge,file),o)).permissionDecision,undefined);
+});
+
+test('criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{}}};
+ assert.equal(ctx(preToolUse(agent('a1','t1',file),o)).permissionDecision,'deny');
+ w([use('t1','Agent'),cancelled('t1'),result('t1','launched')]);
+ const again=ctx(preToolUse(agent('a1','t2',file),o));
+ assert.match(again.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/);
+ // t2's call is not over yet (its records not written): a third launch is refused with the short reason.
+ const third=ctx(preToolUse(agent('a1','t3',file),o));
+ assert.equal(third.permissionDecision,'deny');assert.match(third.permissionDecisionReason,/同じ応答/);
+ // gh pr view gives the merge rule with its result; lost (cancelled), then the merge is refused with the whole rule.
+ const view=ctx(preToolUse(bash('a2','v1','gh pr view 12',file),o));
+ assert.match(view.additionalContext,/許可の段階と範囲/);
+ w([use('v1'),cancelled('v1'),result('v1','pr')]);
+ const merge=ctx(preToolUse(bash('a2','v2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),{...o,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}}));
+ assert.match(merge.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+});
+
+test('a prompt rule: delivered by the prompt hook\'s context, lost when the model answered without it',t=>{
+ const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
+ const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeしてよい',transcript_path:file});
+ const given=ctx(promptContext(prompt('p1'),{stateDir,env:{}}));
+ assert.match(given.additionalContext,/許可の段階と範囲/);
+ const later=new Date(Date.now()+5000).toISOString();
+ w([{type:'attachment',timestamp:later,attachment:{type:'hook_additional_context',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u',content:[given.additionalContext]}},{...use('x1'),timestamp:later}]);
+ assert.equal(ctx(preToolUse(bash('p1','m1',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,undefined,'delivered: not refused');
+ // Another session: the prompt hook's output never arrived, and the model answered.
+ promptContext(prompt('p2'),{stateDir,env:{}});
+ w([{...use('x2'),timestamp:later}]);
+ assert.equal(ctx(preToolUse(bash('p2','m2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,'deny');
+});
+
+test('deliveryOf reads the records of the marker\'s call only',()=>{
+ const m={tool:'t1',pending:true,at:0,probe:'ASCの案内'};
+ assert.equal(deliveryOf([],m),'pending');
+ assert.equal(deliveryOf([JSON.stringify(added('t9','ASCの案内')),JSON.stringify(result('t9'))],m),'pending','another call');
+ assert.equal(deliveryOf([JSON.stringify(added('t1','other text')),JSON.stringify(result('t1'))],m),'lost','another hook\'s context of the same call');
+ assert.equal(deliveryOf([JSON.stringify(cancelled('t1')),JSON.stringify(added('t1','x ASCの案内 y'))],m),'delivered','another hook of the call cancelled, ours arrived');
+ assert.equal(deliveryOf([JSON.stringify(result('t1',[{type:'text',text:'hook error: ASCの案内'}]))],m),'delivered');
+ // Only the end of a long transcript was read and the call is not in it: unknown (counted as delivered, as before).
+ assert.equal(deliveryOf([JSON.stringify(result('t9'))],m,{cut:true}),'unknown');
+ assert.equal(deliveryOf([JSON.stringify(result('t1'))],m,{cut:true}),'lost');
+});
+
+// The real process: the hook makes its markers, then the Host kills it before taking its output (as at the timeout),
+// and the next call's hook (another real process) gives the section again. Two concurrent hooks give it once.
+const runHook=(input,env)=>new Promise(resolve=>{
+ const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env,stdio:['pipe','pipe','ignore']});
+ let out='';p.stdout.on('data',c=>{out+=c;});p.on('close',()=>resolve(out));p.stdin.end(JSON.stringify(input));
+});
+test('a real hook process killed after marking, before its output is taken: the next call gives the section again; concurrent calls give it once',async t=>{
+ const {d,file,write:w}=setup(t),tmp=path.join(d,'tmp');fs.mkdirSync(tmp);
+ const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
+ const dir=path.join(tmp,path.basename(defaultStateDir()));
+ const sid='real-1',input=id=>({...write(sid,id,file),hook_event_name:'PreToolUse'});
+ // Kill the first hook as soon as its precheck marker exists (the output, if written, is thrown away like the Host does).
+ const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env,stdio:['pipe','ignore','ignore']});
+ p.stdin.end(JSON.stringify(input('t1')));
+ const marked=()=>fs.existsSync(dir)&&fs.readdirSync(dir).some(n=>n.endsWith('.precheck'));
+ for(let i=0;i<300&&!marked();i++)await new Promise(r=>setTimeout(r,10));
+ assert.ok(marked(),'the hook marked the section');
+ p.kill('SIGKILL');await new Promise(r=>p.on('close',r));
+ const name=fs.readdirSync(dir).find(n=>n.endsWith('.precheck'));
+ assert.equal(readMarker(path.join(dir,name)).pending,true,'the marker is pending, not given');
+ w([use('t1','Write'),cancelled('t1'),result('t1')]);
+ // Two concurrent hooks of the next calls: exactly one gives the section.
+ const outs=await Promise.all([runHook(input('t2'),env),runHook(input('t3'),env)]);
+ const giving=outs.filter(o=>o.includes('変更前の確認'));
+ assert.equal(giving.length,1,'given once by the concurrent hooks');
+});
