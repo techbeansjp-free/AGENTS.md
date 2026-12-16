@@ -325,10 +325,11 @@ test('#2186: code below the depth bound with a listed word asks; without one it 
   assert.equal(decide(nest(3,WRAPS[w],'terraform plan')),null,w);
  }
  assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
- // the refusal of an unnamed session reads innerCode as before: 3 deep is read, 4 deep is not
+ // the refusal of an unnamed session reads 3 deep; 4 deep is not read and is refused when it may hold claude (#2332)
  const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
  assert.equal(session(nest(3,WRAPS.eval,'claude -p x')),'deny');
- assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),null);
+ assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),'deny');
+ assert.equal(session(nest(4,WRAPS.eval,'echo ok')),null);
  assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
 });
 
