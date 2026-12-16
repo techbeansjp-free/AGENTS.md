@@ -46,8 +46,8 @@ const isTest=p=>TEST_FILE.some(r=>r.test(p)),isTestInfra=p=>TEST_INFRA.some(r=>r
 // #2179 (design C, re-check M2): the test area the light path never takes, whatever the status: TEST_INFRA and the wider
 // TEST_PATH of the guidance (__mocks__/, __snapshots__/, testdata/, e2e/, cypress/, .cy., .snap), node_modules/, and a
 // text pytest collects as a doctest by default (test*.txt, its --doctest-glob default; review M1: it runs in the tests'
-// process and can replace what they call).
-const isTestArea=p=>isTestInfra(p)||TEST_PATH.test(p)||/(^|\/)node_modules\//.test(p)||/(^|\/)test[^/]*\.txt$/.test(p);
+// process and can replace what they call; any case, as fnmatch on Windows and PLAIN_DOCS are).
+const isTestArea=p=>isTestInfra(p)||TEST_PATH.test(p)||/(^|\/)node_modules\//.test(p)||/(^|\/)test[^/]*\.txt$/i.test(p);
 // #2179 (design C, re-checks M2 and M3): the only kind of file the light path takes is a plain document outside the test
 // area and not a dotfile. Any other file is normal: a runner's configuration (pytest.ini, .mocharc.yml), a golden file,
 // data, a dotfile, and code of any kind, since any code file can be what a runner loads before the tests (jest.setup.js
