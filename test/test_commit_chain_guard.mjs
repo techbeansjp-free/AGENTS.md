@@ -109,10 +109,23 @@ test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in a
  // An unreadable settings file asks; the whole hook combines it with the others.
  fs.writeFileSync(path.join(wt,'.claude','settings.json'),'{not json');
  assert.equal(decide(chain,start)?.decision,'ask');
- assert.equal(toolDecision(call(chain,start))?.decision,'ask');
+ assert.equal(toolDecision(call(chain,start),{commitRules:RULES})?.decision,'ask');
  // Rules that do not name git add or commit are not applied.
  put(wt,{permissions:{deny:['Bash(git push * main*)','Read(./secrets/**)']}});
  assert.equal(decide(chain,start),null);
+ // CodeRabbit on #2335: a rule with the chain's own arguments is matched, and the managed-settings.d/ drop-ins are read.
+ const msg=/-F (\S+)/.exec(chain)?.[1];
+ put(wt,{permissions:{deny:[`Bash(git commit -F ${msg})`]}});
+ assert.equal(decide(chain,start)?.decision,'deny');
+ put(wt,{});
+ const managedDir=tempDir('asc-2326-managed-');fs.mkdirSync(path.join(managedDir,'managed-settings.d'));
+ fs.writeFileSync(path.join(managedDir,'managed-settings.d','10-git.json'),JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
+ assert.equal(commitChainDecision(call(chain,start),{commitRules:{...RULES,managed:path.join(managedDir,'managed-settings.json')}})?.decision,'deny');
+});
+
+test('#2326 (CodeRabbit on #2335): a message file whose name begins with .. inside the worktree is refused',()=>{
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/..message && ${rr}`)?.decision,'deny');
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/../m.txt && ${rr}`),null);
 });
 
 test('#2326: bashRuleMatches reads Bash rules with * and the legacy :* prefix',()=>{

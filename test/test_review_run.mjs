@@ -1715,6 +1715,12 @@ test('--pre-commit chain: a failing test or a test that changes the tree ends th
  assert.equal(changed.exitCode,2,changed.stdout);assert.equal(git(g.repo,'rev-parse','HEAD'),head,'no commit');
  assert.match(changed.stdout,/作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない/);
  assert.equal(g.launches().length,0);
+ // CodeRabbit on #2335: a test that switches to main at the same HEAD (the tree unchanged) ends the chain as well.
+ const h=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);
+ fs.writeFileSync(path.join(h.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const switcher=`${JSON.stringify(process.execPath)} -e ${JSON.stringify("require('child_process').execFileSync('git',['checkout','-q','-B','main']);console.log('ℹ tests 1')")}`;
+ const switched=await runReviewRun([h.repo,'--base','main','--request-file',h.requestFile,'--test-command',switcher,'--pre-commit'],{...h.deps,cwd:h.repo});
+ assert.equal(switched.exitCode,2,switched.stdout);assert.match(switched.stdout,/branch（main）/);assert.match(switched.stdout,/testの後に確かめた/);
 });
 
 // The test before the commit is the one the committed path runs: none for a docs-only change (risk-check runs no test
@@ -1971,4 +1977,7 @@ test('#2326 (review L3): commitBranchStop names a base other than main, master a
  assert.match(at('master','origin/develop')??'',/branch（master）/,'master');
  assert.match(at('prod','origin/develop')??'',/branch（prod）/,'the remote\'s default branch');
  assert.equal(at('work','origin/develop'),null,'a work branch');
+ // CodeRabbit on #2335: a tag named like the branch does not hide it (symbolic-ref --short would say heads/master).
+ g('tag','master');
+ assert.match(at('master','origin/develop')??'',/branch（master）/,'master with a tag of the same name');
 });

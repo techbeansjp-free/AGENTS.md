@@ -635,7 +635,8 @@ function gitCall(words){
  return {dirs,redirected,sub:words[i]?.v,rest:words.slice(i+1)};
 }
 const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
-const insideDir=(cwd,file,dir)=>{const r=path.relative(path.resolve(cwd,dir),path.resolve(cwd,file));return r===''||(!r.startsWith('..')&&!path.isAbsolute(r));};
+// CodeRabbit on #2335: a name that begins with .. (..message) is inside; only a .. segment leaves.
+const insideDir=(cwd,file,dir)=>{const r=path.relative(path.resolve(cwd,dir),path.resolve(cwd,file));return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 // The message file of `git commit -F <file>` / `--file <file>` / `--file=<file>` / `-F<file>`.
 function messageFile(rest){
  for(let i=0;i<rest.length;i++){
@@ -656,7 +657,7 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false;
+ let wt=null,committing=false,envBefore=false;const ran=[];
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   // #2326 (review M1, initial 4): a Git environment variable set by a command that is not git before the chain
@@ -678,6 +679,8 @@ export function commitChainDecision(input,options={}){
   const g=gitCall(own);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
+  // CodeRabbit on #2335: a rule written with the chain's own arguments (Bash(git commit -F /tmp/m.txt)) is matched too.
+  ran.push(['git',g.sub,...g.rest.map(w=>w.v)].join(' '));
   if(envBefore)return chainDeny(wt,'gitの環境変数（GIT_DIR等）が鎖の前に書かれている（鎖のgitが別のrepositoryやindexを読む）','その変数を使わずに');
   const dir=g.dirs.length===1?g.dirs[0]:null;
   // #2326 (review M2): an empty worktree or -C resolves to the shell's own directory and would match; it is refused.
@@ -693,7 +696,7 @@ export function commitChainDecision(input,options={}){
  // so it does not stop the chain's `git -C <wt> commit`. A deny or ask rule that would stop a bare git add or commit in
  // any settings file the Host reads is applied here to the chain (an unreadable settings file asks).
  // Only for a chain that stages or commits (review L1); a relative worktree is read from the shell's directory (review M1).
- if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),options.commitRules??{});
+ if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),{...options.commitRules,commands:ran});
  return null;
 }
 /** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
@@ -704,7 +707,10 @@ export function commitSettingsFiles(cwd,worktree,{env=process.env,platform=proce
  if(typeof env.CLAUDE_PROJECT_DIR==='string'&&path.isAbsolute(env.CLAUDE_PROJECT_DIR))roots.add(env.CLAUDE_PROJECT_DIR);
  const config=env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');
  const managed=managedFile??(platform==='darwin'?'/Library/Application Support/ClaudeCode/managed-settings.json':platform==='win32'?'C:\\Program Files\\ClaudeCode\\managed-settings.json':'/etc/claude-code/managed-settings.json');
- return [...new Set([path.join(config,'settings.json'),...[...roots].flatMap(r=>[path.join(r,'.claude','settings.json'),path.join(r,'.claude','settings.local.json')]),managed])];
+ // CodeRabbit on #2335: the managed-settings.d/ drop-ins beside the managed file (*.json, no dotfiles, in name order).
+ let dropIns=[];
+ try{const d=path.join(path.dirname(managed),'managed-settings.d');dropIns=fs.readdirSync(d).filter(n=>n.endsWith('.json')&&!n.startsWith('.')).sort().map(n=>path.join(d,n));}catch{/* none */}
+ return [...new Set([path.join(config,'settings.json'),...[...roots].flatMap(r=>[path.join(r,'.claude','settings.json'),path.join(r,'.claude','settings.local.json')]),managed,...dropIns])];
 }
 /** Whether a Claude Code permission rule (`Bash`, `Bash(<pattern>)` with `*` and a legacy `:*` prefix) matches one of the
  * commands. A rule that is not a Bash rule does not; the matching leans to "matches" (a wider pattern stops the commit). */
@@ -721,7 +727,7 @@ export function bashRuleMatches(rule,commands){
 }
 /** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form; null if none. */
 export function commitRuleDecision(cwd,worktree,options={}){
- const commands=['git add','git add -A','git commit','git commit -F x','git commit -m x'];
+ const commands=['git add','git add -A','git commit','git commit -F x','git commit -m x',...(options.commands??[])];
  let ask=null;
  for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
   let json;

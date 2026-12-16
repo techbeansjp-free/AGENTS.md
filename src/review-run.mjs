@@ -663,12 +663,13 @@ export function testPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  * a detached HEAD, `main`, `master`, the base's branch, and each remote's default branch. Returns the stop line or null.
  */
 export function commitBranchStop(worktree,base){
- const branch=git(worktree,['symbolic-ref','-q','--short','HEAD']);
+ // CodeRabbit on #2335: the full ref (a tag named main would make --short say heads/main).
+ const full=git(worktree,['symbolic-ref','-q','HEAD']),branch=full?.startsWith('refs/heads/')?full.slice(11):null;
  if(!branch)return 'ASC review-run: このworktreeのHEADはbranchでない（detached）ので、commitしない。testしていない。commitしていない。Reviewerを起動していない。作業のbranchへ切り替えてから同じ命令を実行する（無ければworktree-createで専用のworktreeを作る）。';
  const remotes=(git(worktree,['remote'])??'').split('\n').filter(Boolean);
  const local=ref=>{const r=String(ref??'').replace(/^refs\/heads\//,'').replace(/^refs\/remotes\//,'');const m=remotes.find(x=>r.startsWith(`${x}/`));return m?r.slice(m.length+1):r;};
  const named=new Set(['main','master',local(base)]);
- for(const m of remotes){const d=git(worktree,['symbolic-ref','-q','--short',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
+ for(const m of remotes){const d=git(worktree,['symbolic-ref','-q',`refs/remotes/${m}/HEAD`]);if(d)named.add(local(d));}
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
 }
@@ -708,6 +709,9 @@ export function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd
  const x=execTest({worktree,declared:plan.declared,command:plan.command,run});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
+ const branchAfter=commitBranchStop(worktree,base);
+ if(branchAfter)return stop(branchAfter.replace('testしていない。',`testの後に確かめた（log: ${x.logFile}）。`));
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
  return {lines,record:{schema:PRE_COMMIT_SCHEMA,tree,base,chain:last?.outputDir??null,plan,x:{shown:x.shown,counts:x.counts,declared:x.declared,logFile:x.logFile}}};
