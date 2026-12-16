@@ -1514,6 +1514,8 @@ const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
 // option that gives code or a file of it (the input after the script is not read as an option). sed (GNU sed reads an
 // option anywhere: an appended `-e e` runs the input), prettier and eslint (--plugin, -c load code) pass only with `--`
 // before the input, after which no option is read.
+// The files an interpreter loads as a module by name (python -m, node -r, ruby -r, perl -M, lua -l): a log or data file is none.
+const MODULE_EXT=/^\.(?:py|pyc|pyw|js|mjs|cjs|ts|mts|cts|jsx|tsx|json|node|rb|pm|pl|lua|so|dylib|dll|wasm)$/i;
 const APPEND_SAFE=new Set('rm ls cat grep egrep fgrep wc head tail stat file du chmod chown touch mkdir rmdir echo printf jq gzip gunzip bzip2 xz'.split(' '));
 const APPEND_AFTER_END=/^(?:g?sed|prettier|eslint)$/;
 const APPEND_GIT=new Set('add rm mv restore checkout branch ls-files status diff log show blame'.split(' '));
@@ -1937,7 +1939,8 @@ function unknownCode(v,cmd,io,bound,text){
  // env -S runs its string as the command
  const lt=i=>v.leadTok?.(i);
  // a variable before the command that gives a shell command or the settings of git
- const leadFilled=j=>{const t=lt(j),r=t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;return r===null||r!==undefined&&expands(r);};
+ // A lead word that holds the replacement string of xargs -I or find -exec takes its value from the input.
+ const leadFilled=j=>{if((v.reps??[]).some(x=>String(lead[j]).includes(x)))return true;const t=lt(j),r=t?.expand===true?t.start===undefined?null:text.slice(t.start,t.adjacent):undefined;return r===null||r!==undefined&&expands(r);};
  if(cw.length)for(let j=0;j<lead.length;j++){
   const w=lead[j];
   if(GIT_CONFIG_ENV.test(w)&&(!/^GIT_CONFIG(?:_GLOBAL|_SYSTEM)?=/.test(w)||leadFilled(j)||pathAt(w.slice(w.indexOf('=')+1),false)))return UNKNOWN_CODE(`${w.split('=')[0]} がgitの設定を変数・stream・環境で決める`);
@@ -2284,7 +2287,7 @@ function wrote(bound,key,texts,raw){
   if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
   // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
   // t.py)
-  else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0)(bound.unknownModules??=new Set()).add(key.slice(0,d));}
+  else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0&&MODULE_EXT.test(key.slice(d)))(bound.unknownModules??=new Set()).add(key.slice(0,d));}
   // N2: a file that git reads by default (.git/config, .git/hooks/*, a gitconfig)
   if(raw!==undefined&&GIT_PATH.test(raw))bound.gitRead=true;
  }

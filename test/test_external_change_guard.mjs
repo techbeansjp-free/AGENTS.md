@@ -1795,7 +1795,7 @@ test('after a write from outside, a later command that is not a data program ask
   `curl -s ${U} | jq .x`,`python3 x.py; curl -o a.txt ${U}`,'npm run build > out.log; node report.js out.log','echo "$c" > a.txt; wc -l a.txt',
   'make > build.log; bash run.sh build.log',
   // a part of a later word (the name without the extension, the part after a .) is not matched, nor git commit --file
-  'make > make.log; make install','npm test > test.log; npm test','go test ./... > test.out; go test -run X ./...',
+  'make > make.log; make install','npm test > test.log; npm test','python3 -m pytest > pytest.log; python3 -m pytest -k x','python3 -m unittest > unittest.log; python3 -m unittest','make > config.log; node -r dotenv/config app.js','go test ./... > test.out; go test -run X ./...',
   'cat > /tmp/m.txt <<EOF\nfix `x`\nEOF\ngit commit --file=/tmp/m.txt'])
   assert.equal(decide(c),null,c);
 });
@@ -1829,5 +1829,5 @@ test('a word before the command and a module option at the end are decided witho
  for(const c of ['ls | xargs -I % env GIT_CONFIG_GLOBAL=/x git log %','find . -exec env GIT_CONFIG_SYSTEM=/x git log {} \\;','ls | xargs -I % python3 -m',
   'find . -exec python3 -m \\;'])
   assert.equal(decide(c),null,c);
- for(const c of ['ls | xargs python3 -m','ls | xargs env GIT_CONFIG_GLOBAL="$G" git log'])assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['ls | xargs python3 -m','ls | xargs env GIT_CONFIG_GLOBAL="$G" git log','ls | xargs -I % env GIT_CONFIG_GLOBAL=% git log','find . -exec env GIT_CONFIG_SYSTEM={} git log \\;','ls | xargs -I % env GIT_SSH_COMMAND=% git fetch'])assert.equal(decide(c)?.decision,'ask',c);
 });
