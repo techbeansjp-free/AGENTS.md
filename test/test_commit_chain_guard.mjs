@@ -59,6 +59,15 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
   `${rr} --pre-commit && if true; then git add -A; git commit -m x; fi`,
   `${rr} --pre-commit && { git add -A; }`,
   `${rr} --pre-commit && $G -C ${WT} add -A`,
+  // review M1 re-check: a wrapper with values or one not listed, a keyword with options, an exported Git variable, code
+  `${rr} --pre-commit && nice -n 5 git add -A && nice -n 5 git commit -m x`,
+  `${rr} --pre-commit && sudo -u x git commit -m x`,
+  `${rr} --pre-commit && xargs git add`,
+  `${rr} --pre-commit && noglob git commit -m x`,
+  `${rr} --pre-commit && time -p git commit -m x`,
+  `${rr} --pre-commit && export GIT_DIR=/r/repo/.git && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m`,
+  `${rr} --pre-commit && declare -x GIT_INDEX_FILE=/tmp/i && git -C ${WT} add -A`,
+  `${rr} --pre-commit && sh -c 'git add -A && git commit -m x'`,
  ];
  for(const c of deny){
   const d=decide(c);assert.equal(d?.decision,'deny',c);

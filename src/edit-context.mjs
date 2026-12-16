@@ -603,7 +603,9 @@ export function reviewWaitDecision(input,options={}){
  * - Limits: only the top level of the command is read (not code inside sh -c, eval or $(…)), and a Host without the hook
  *   keeps the written chain only. This stops a mistaken chain, not an Agent that means to commit elsewhere. */
 const HEREDOC=new Set(['<<','<<-']);
-const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{','time']);
+const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{']);
+const GIT_ENV=/\bGIT_[A-Z_]+/;
+const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: their words (lexed), redirection targets left out.
 function simpleCommands(command){
  const out=[];let cur=[],skip=false;
@@ -656,14 +658,16 @@ export function commitChainDecision(input,options={}){
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
-  // #2326 (review M1): a git behind a keyword is read as written; one behind an assignment (GIT_DIR=…), a wrapper (env,
-  // command, …) or written as a path, and a command name that expands, cannot be bound here and is refused.
+  // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named anywhere after
+  // --pre-commit (GIT_DIR=…, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
+  // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
+  // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
+  if(words.some(w=>GIT_ENV.test(w.v)))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   const own=words.slice(k);
   if(!own.length)continue;
   if(own[0].v!=='git'||own[0].expand){
-   const head=commandWords(own)[0];
-   if(own[0].expand||head?.expand||(head&&head.v.split('/').at(-1)==='git'))return chainDeny(wt,'gitが、代入・wrapper・path・変数の付いた形で書かれている（どのcheckoutでstage・commitするかを読めない）','前に何も付けずに');
+   if(own[0].expand||commandWords(own)[0]?.expand||own.some(w=>RUNS_GIT.test(w.v)))return chainDeny(wt,'gitが、代入・wrapper・path・変数・別のshellの付いた形で書かれている（どのcheckoutでstage・commitするかを読めない）','前に何も付けずに');
    continue;
   }
   const g=gitCall(own);
