@@ -658,15 +658,16 @@ export function commitChainDecision(input,options={}){
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
-  // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named anywhere after
-  // --pre-commit (GIT_DIR=…, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
+  // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
+  // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
-  if(words.some(w=>GIT_ENV.test(w.v)))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   const own=words.slice(k);
   if(!own.length)continue;
   if(own[0].v!=='git'||own[0].expand){
+   // Only outside git's own words (review N1: a commit message or -F path that names GIT_DIR is git's argument).
+   if(own.some(w=>GIT_ENV.test(w.v)))return chainDeny(wt,'gitの環境変数（GIT_DIR等）が書かれている（gitが別のrepositoryやindexを読む）','その変数を使わずに');
    if(own[0].expand||commandWords(own)[0]?.expand||own.some(w=>RUNS_GIT.test(w.v)))return chainDeny(wt,'gitが、代入・wrapper・path・変数・別のshellの付いた形で書かれている（どのcheckoutでstage・commitするかを読めない）','前に何も付けずに');
    continue;
   }

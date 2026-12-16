@@ -74,6 +74,9 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
   assert.match(d.reason,/^ASCの鎖：.*git -C/,c);
   assert(d.reason.includes(`git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
+ // review N1: GIT_DIR in git's own arguments (a message, a message file) is not a Git variable.
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m 'fix: GIT_DIRを拒否' && ${rr}`),null);
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/GIT_msg && ${rr}`),null);
  // A keyword before a bound git is read as written.
  assert.equal(decide(`${rr} --pre-commit && if true; then git -C ${WT} add -A; git -C ${WT} commit -F /tmp/m; fi`),null);
  // A relative worktree and a relative -C name the same directory when written the same.
