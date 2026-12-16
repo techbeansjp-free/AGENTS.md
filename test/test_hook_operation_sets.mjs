@@ -7,7 +7,9 @@
  *    stdin or a stdin left open (the hook's own timeout) never gives exit 2 or a deny/block.
  * Claude Code reads exit 2 of a PreToolUse, UserPromptSubmit or Stop hook as a blocking error (stderr goes to the model
  * and the tool call, prompt or stop is blocked; https://code.claude.com/docs/en/hooks "Exit code 2 behavior"), so the
- * hooks must never end with 2.
+ * hooks must never end with 2. A failure or a timeout (the registered `timeout`) is a non-blocking error, except that on
+ * Windows without Git Bash a failed or timed-out PreToolUse hook with onFailure unset blocks the call (same page, "Failed
+ * hooks on Windows without Git Bash"; read 2026-12-16), so ASC's PreToolUse entries set onFailure "continue".
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +22,7 @@ import {fileURLToPath} from 'node:url';
 import {preToolUse,toolDecision,DECISIONS,runEditContextHook} from '../src/edit-context.mjs';
 import {detectSecrets} from '../src/secret-guard.mjs';
 import {stopDecision} from '../src/delegation-stop.mjs';
-import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND} from '../src/project-assets.mjs';
+import {EDIT_HOOK_COMMAND,SECRET_HOOK_COMMAND,DELEGATION_STOP_HOOK_COMMAND,SETTINGS_HOOKS} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
@@ -190,5 +192,13 @@ test('3. the registered commands exit 0 without a decision when the launcher thr
    const r=spawnSync('/bin/sh',['-c',command],{input,encoding:'utf8',env:{PATH,CLAUDE_PROJECT_DIR:project}});
    assert.equal(r.status,0,`${command.slice(0,40)} ${project} ${PATH}`);assert.ok(!blocked(r.stdout));
   }
+ }
+});
+test('3. a failed or timed-out run of a registered PreToolUse hook lets the call go ahead, also on Windows without Git Bash',()=>{
+ const pre=Object.values(SETTINGS_HOOKS).filter(h=>h.event==='PreToolUse');
+ assert.ok(pre.length);
+ for(const h of pre)for(const c of h.entry().hooks){
+  assert.equal(c.onFailure,'continue',h.name);
+  assert.ok(Number.isInteger(c.timeout)&&c.timeout>0,h.name);
  }
 });
