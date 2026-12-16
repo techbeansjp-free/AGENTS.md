@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,legacyEditHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,legacyEditHookEntry,previousEditHookEntry,legacyContinueEditHookEntry,specHookEntry,resumeHookEntry,legacyResumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -44,7 +44,7 @@ test('the plan shows creating .claude/settings.json with the entry and writes no
  assert.equal(plan.editHook.onApply,'claude-settings');
  const o=plan.editHook.options[0];
  assert.deepEqual([o.id,o.path,o.action,o.beforeSha256],['claude-settings',EDIT_HOOK_PATH,'create','absent']);
- assert.match(o.diff,/^--- \/dev\/null\n\+\+\+ b\/\.claude\/settings\.json\n@@ -0,0 \+1,16 @@\n/);
+ assert.match(o.diff,/^--- \/dev\/null\n\+\+\+ b\/\.claude\/settings\.json\n@@ -0,0 \+1,17 @@\n/);
  assert(o.diff.includes('edit-context --hook 2>/dev/null || :'));
  assert(!fs.existsSync(f.settings),'the plan writes nothing');
  const applied=projectAssets(f.work,opts(f,{apply:true}));
@@ -494,7 +494,22 @@ test('the edit hook matches Agent and Task; an adopted earlier entry is offered 
   projectAssets(d.work,opts(d,{apply:true,noEditHook:true}));
   assert.equal(fs.readFileSync(d.settings,'utf8'),earlier);
   assert.deepEqual(record(d).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true});
-  assert.deepEqual(projectAssets(d.work,opts(d)).editHook.options,[]);
+  // #2186 (review M1): the decline covers the matcher only; onFailure is still offered on the matcher kept.
+  const p=projectAssets(d.work,opts(d)),o2=p.editHook.options[0];
+  assert.deepEqual([p.editHook.onApply,o2?.upgrade],['claude-settings',true]);
+  assert(o2.diff.includes('+            "onFailure": "continue"')&&!o2.diff.includes('Agent|Task'),o2.diff);
+  // Declining that too is recorded apart and nothing is offered again.
+  {
+   const e=fixture(t);projectAssets(e.work,opts(e,{apply:true}));fs.writeFileSync(e.settings,earlier);
+   projectAssets(e.work,opts(e,{apply:true,noEditHook:true}));projectAssets(e.work,opts(e,{apply:true,noEditHook:true}));
+   assert.equal(fs.readFileSync(e.settings,'utf8'),earlier);
+   assert.deepEqual(record(e).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true,continueDeclined:true});
+   assert.deepEqual(projectAssets(e.work,opts(e)).editHook.options,[]);
+  }
+  projectAssets(d.work,opts(d,{apply:true}));
+  assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{PreToolUse:[other,legacyContinueEditHookEntry()]}}));
+  assert.deepEqual(record(d).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true,upgradeDeclined:true});
+  assert.deepEqual(projectAssets(d.work,opts(d)).editHook.options,[],'the matcher is not offered again');
   uninstallProjectAssets(d.work,{packageRoot:d.pkg,apply:true});
   assert.equal(fs.readFileSync(d.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
  }
@@ -508,6 +523,24 @@ test('the edit hook matches Agent and Task; an adopted earlier entry is offered 
  assert.deepEqual(projectAssets(f.work,opts(f)).editHook.options,[]);
  uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
  assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
+});
+
+// #2186: on Windows without Git Bash, Claude Code runs the hook in PowerShell, where the command fails and a PreToolUse hook
+// without onFailure blocks the call; "continue" lets it go ahead there as everywhere else.
+test('the edit hook goes ahead on failure; an adopted entry without onFailure is offered it in place, and uninstall removes either',t=>{
+ assert.deepEqual({...editHookEntry(),hooks:editHookEntry().hooks.map(h=>{const c={...h};delete c.onFailure;return c;})},previousEditHookEntry());
+ const other={matcher:'Bash',hooks:[{type:'command',command:'echo mine'}]};
+ const earlier=canonical({hooks:{PreToolUse:[other,previousEditHookEntry()]}});
+ const f=fixture(t);projectAssets(f.work,opts(f,{apply:true}));fs.writeFileSync(f.settings,earlier);
+ const plan=projectAssets(f.work,opts(f)),o=plan.editHook.options[0];
+ assert.deepEqual([plan.editHook.onApply,o.action,o.upgrade],['claude-settings','update',true]);
+ assert(o.diff.includes('+            "onFailure": "continue"'),o.diff);
+ projectAssets(f.work,opts(f,{apply:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[other,editHookEntry()]}}));
+ assert.deepEqual(projectAssets(f.work,opts(f)).editHook.options,[]);
+ const u=fixture(t);projectAssets(u.work,opts(u,{apply:true}));fs.writeFileSync(u.settings,earlier);
+ uninstallProjectAssets(u.work,{packageRoot:u.pkg,apply:true});
+ assert.equal(fs.readFileSync(u.settings,'utf8'),canonical({hooks:{PreToolUse:[other]}}));
 });
 
 test('a hand-registered edit-context entry counts as present with any matcher (never a second ASC entry beside it)',t=>{
