@@ -2054,3 +2054,19 @@ test('#2324: reviews completing at once each keep their own record; only what a 
  fs.writeFileSync(path.join(dir,name),'{');
  assert.throws(()=>openChain(f.repo),e=>e.code==='ASC_CHAIN_BROKEN');
 });
+// #2324 review M1: the record is written before the status says completed; a review whose record cannot be written is
+// not completed (a single review and every part of a split review), so no usable evidence leaves its Medium unrecorded.
+test('#2324 review M1: when the record of open findings cannot be written, the review (single, and each part of a split one) is failed, never completed',async t=>{
+ // The branch's directory can be read (the launch reads it) and not written.
+ const {ledgerBranchDir}=await import('../src/review-ledger.mjs');
+ const blocked=f=>{const dir=ledgerBranchDir(path.join(f.repo,'.git'),'feature');fs.mkdirSync(dir,{recursive:true});fs.chmodSync(dir,0o500);t.after(()=>{if(fs.existsSync(dir))fs.chmodSync(dir,0o700);});};
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);blocked(f);
+ const one=await hostReview(f,f.repo,path.join(f.root,'blocked'));
+ assert.equal(one.status,'failed');assert.equal(one.failure.cause,'review-ledger');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.root,'blocked','status.json'),'utf8')).status,'failed');
+ const g=splitSetup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);blocked(g);
+ const split=await hostReview(g,g.repo,path.join(g.root,'blocked-split'));
+ assert.equal(split.status,'failed');
+ for(const part of split.parts)assert.equal(JSON.parse(fs.readFileSync(path.join(g.root,'blocked-split',part.dir,'status.json'),'utf8')).status,'failed',part.dir);
+ assert.doesNotMatch(String(verifyEvidenceChain(loadReviewStatus([path.join(g.root,'blocked-split')])).ok),/true/,'not usable evidence');
+});

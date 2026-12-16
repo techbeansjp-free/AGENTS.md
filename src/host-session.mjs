@@ -1045,22 +1045,26 @@ export function withRemediationNote(text,state,cli=ascCli()){
  return text;
 }
 /**
- * #2324: a completed review of a branch updates the branch's record of open findings (review-ledger.mjs): its own when it
- * left High or Medium open, minus the reviews it continued or carried. Read from the files as saved (their hashes are what
- * a re-check and merge-check name). A record that cannot be written fails the review: an open finding kept nowhere
- * would let a review elsewhere pass over it.
+ * #2324: the last status.json of a review, after the branch's record of open findings (review-ledger.mjs) took it: its
+ * own record when it left High or Medium open (the hash of this very text, with a copy of result.txt), minus the reviews
+ * it continued or carried. The record is written before the status says completed, so no completed review is missing
+ * from it (a stop between the two leaves a record of a review that never completed: more owed, never less). A part of a
+ * split review is recorded as its own review: a re-check names every part, and a new first review carries them all.
+ * A record that cannot be written fails the review.
  */
-function ledgerRecord({state,files}){
- const review=state.review,verdict=review?.verdict;
- if(!verdict||!state.branch||!state.gitCommonDir)return;
- recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:supersededBy(review),review:{dir:state.outputDir,targetHead:state.targetHead,files,
-  statusSha256:files.map(file=>sha256(fs.readFileSync(file))),high:verdict.high,medium:verdict.medium,results:files.map(file=>fs.readFileSync(path.join(path.dirname(file),'result.txt'),'utf8'))}});
-}
-const ledgerFailure=error=>`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
-function ledgerAfter(state,save){
- if(state.status!=='completed'||!state.review)return;
- try{ledgerRecord({state,files:[path.join(state.outputDir,'status.json')]});}
- catch(error){state.status='failed';state.error=ledgerFailure(error);state.failure={cause:'review-ledger',action:state.error};save();}
+function finalStatusText(state){
+ const text=JSON.stringify(state,null,2)+'\n',verdict=state.review?.verdict;
+ if(state.status!=='completed'||!verdict||!state.branch||!state.gitCommonDir)return text;
+ try{
+  const file=path.join(state.outputDir,'status.json');
+  recordReview({commonDir:state.gitCommonDir,branch:state.branch,supersedes:supersededBy(state.review),review:{dir:state.outputDir,targetHead:state.targetHead,files:[file],
+   statusSha256:[sha256(text)],high:verdict.high,medium:verdict.medium,results:[fs.readFileSync(path.join(state.outputDir,'result.txt'),'utf8')]}});
+  return text;
+ }catch(error){
+  state.status='failed';state.error=`the record of open review findings of this branch could not be updated (${error.code??error.message}), so this review is not used. Fix the cause (for example the disk or the permissions of the Git directory), then run the same review again with a new --output-dir`;
+  state.failure={cause:'review-ledger',action:state.error};
+  return JSON.stringify(state,null,2)+'\n';
+ }
 }
 async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
  const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
@@ -1091,8 +1095,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   if(resultText!==response){fs.writeFileSync(resultFile,resultText,{mode:0o600});completeReviewRecord(state.review,resultText);}
   state.status='completed';
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
- state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);save();
- if(!state.split)ledgerAfter(state,save);
+ state.completedAt=new Date().toISOString();withAuthorizationRemediation(state);fs.writeFileSync(statusFile,finalStatusText(state),{mode:0o600});
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1542,9 +1545,7 @@ export async function runHostSession(options){
  }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});
   // #2179: route 2 after a failed re-check continues the same chain; an initial review there would restart it.
   if(host==='claude'&&previous&&/host-session claude-subagent/.test(state.failure.action??''))state.failure.action+=` この実行は再確認なので、経路2の用意にも--diff-baseでなく同じ${previous.items.map(item=>`--previous-review ${JSON.stringify(item.outputDir)}`).join(' ')}を付ける。`;}
- finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);save();for(const fd of Object.values(files))fs.closeSync(fd);}
- // A part is recorded with its split review (runSplitReview).
- if(!part)ledgerAfter(state,save);
+ finally{await rpc?.close();state.finishedAt=new Date().toISOString();withAuthorizationRemediation(state);fs.writeFileSync(path.join(outputDir,'status.json'),finalStatusText(state),{mode:0o600});for(const fd of Object.values(files))fs.closeSync(fd);}
  }catch(error){throw startedError(error,outputDir);}
  return state;
 }
@@ -1635,11 +1636,6 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   text+=`\n${line}\n`;
  }
  fs.writeFileSync(path.join(outputDir,'result.txt'),text,{flag:'wx',mode:0o600});
- // #2324: the split review is recorded as all its parts (each part's status.json and result.txt), before its index.
- if(completed&&verdict){
-  try{ledgerRecord({state:{...first,outputDir,review:{...first.review,verdict}},files:names.map(name=>path.join(outputDir,name,'status.json'))});}
-  catch(error){state.status='failed';state.failure={cause:'review-ledger',action:ledgerFailure(error)};}
- }
  fs.writeFileSync(path.join(outputDir,SPLIT_INDEX_FILE),JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});
  return state;
 }

@@ -260,11 +260,13 @@ export function openChain(worktree,{stateDir=reviewStateDir(worktree),required=f
  return joinOpen([{dir:owed.outputDir,files,statusSha256:files.map(file=>sha256Of(fs.readFileSync(file))),high:v.high,medium:v.medium,
   results:files.map(file=>{const result=path.join(path.dirname(file),'result.txt');try{return fs.readFileSync(result,'utf8');}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',`${result} cannot be read (${error.code??error.message}); the findings it left open would be lost. Restore it, then run the same command again`);}})},...ledger]);
 }
-/** #2324: the open reviews as one carried record (each review once, by its status hashes); `entries` keeps each review,
+/** #2324: the open reviews as one carried record (each review once); `entries` keeps each review,
  * which merge-check judges one by one (carriedProblem). */
 function joinOpen(list){
  const seen=new Set(),entries=[];
- for(const {dir,files,statusSha256,high,medium,results} of list){const key=[...statusSha256].sort().join(' ');if(seen.has(key))continue;seen.add(key);entries.push({dir,files,statusSha256,high,medium,results});}
+ // A review already named (the worktree's record of a split review first, then the branch's record of each of its parts)
+ // is carried once.
+ for(const {dir,files,statusSha256,high,medium,results} of list){if(statusSha256.every(hash=>seen.has(hash)))continue;for(const hash of statusSha256)seen.add(hash);entries.push({dir,files,statusSha256,high,medium,results});}
  if(!entries.length)return null;
  if(entries.length===1)return {...entries[0],entries};
  const sum=key=>entries.reduce((total,open)=>total+open[key],0);
