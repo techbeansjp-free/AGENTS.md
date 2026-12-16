@@ -732,7 +732,7 @@ function readTail(file,bytes=16384){
 }
 // The lines Claude Code itself writes into an error result. The result can also be a model's text (a review that ended
 // as an error), so any other line names no cause and the failure stays host-error-result.
-const CLAUDE_ERROR_LINE=/^(?:API Error\b|Not logged in\b|Invalid API key(?: ·|$)|OAuth token has expired\b|Claude AI usage limit reached\b)/;
+const CLAUDE_ERROR_LINE=/^(?:API Error\b|Not logged in\b|Please run \/login\b|Failed to authenticate\b|Invalid API key(?: ·|$)|OAuth token has expired\b|Claude(?: AI)? usage limit reached\b)/;
 /**
  * The error texts of one Host output record: Claude Code's own lines of an error result (errors such as "Not logged in"
  * are in its result text), and Codex's error response, final error notification and failed turn. A normal response and
