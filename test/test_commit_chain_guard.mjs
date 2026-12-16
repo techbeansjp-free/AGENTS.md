@@ -49,12 +49,24 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
   `${rr} --pre-commit || git commit -am x`,
   // the message file inside the worktree: `git add -A` commits it
   `${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F ${WT}/msg.txt && ${rr}`,
+  // review M1: a git behind a wrapper, an assignment or a keyword, or written as a path or a variable
+  `${rr} --pre-commit && env git add -A && env git commit -m x`,
+  `${rr} --pre-commit && env git -C ${WT} add -A`,
+  `${rr} --pre-commit && command git commit -m x`,
+  `${rr} --pre-commit && /usr/bin/git commit -m x`,
+  `${rr} --pre-commit && GIT_DIR=/r/repo/.git git -C ${WT} add -A`,
+  `${rr} --pre-commit && git -c core.worktree=/r/repo -C ${WT} add -A`,
+  `${rr} --pre-commit && if true; then git add -A; git commit -m x; fi`,
+  `${rr} --pre-commit && { git add -A; }`,
+  `${rr} --pre-commit && $G -C ${WT} add -A`,
  ];
  for(const c of deny){
   const d=decide(c);assert.equal(d?.decision,'deny',c);
   assert.match(d.reason,/^ASCの鎖：.*git -C/,c);
   assert(d.reason.includes(`git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
+ // A keyword before a bound git is read as written.
+ assert.equal(decide(`${rr} --pre-commit && if true; then git -C ${WT} add -A; git -C ${WT} commit -F /tmp/m; fi`),null);
  // A relative worktree and a relative -C name the same directory when written the same.
  assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m.txt"),null);
 });

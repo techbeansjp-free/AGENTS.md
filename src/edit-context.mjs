@@ -27,7 +27,7 @@ import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHO
 import {requestCaptured} from './review-run.mjs';
 import {localConfig} from './risk-check.mjs';
 import {hasTestCommand} from './probe.mjs';
-import {readCommand,bareSedInPlaceScript,commandBody,lex} from './bash-writes.mjs';
+import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -603,6 +603,7 @@ export function reviewWaitDecision(input,options={}){
  * - Limits: only the top level of the command is read (not code inside sh -c, eval or $(…)), and a Host without the hook
  *   keeps the written chain only. This stops a mistaken chain, not an Agent that means to commit elsewhere. */
 const HEREDOC=new Set(['<<','<<-']);
+const SHELL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{','time']);
 // The simple commands of the top level, in order: their words (lexed), redirection targets left out.
 function simpleCommands(command){
  const out=[];let cur=[],skip=false;
@@ -623,6 +624,8 @@ function gitCall(words){
   if(a==='-C'){dirs.push(words[i+1]);i++;continue;}
   if(a==='--git-dir'||a==='--work-tree'){redirected=true;i++;continue;}
   if(a.startsWith('--git-dir=')||a.startsWith('--work-tree='))redirected=true;
+  // #2326 (review M1): a configured work tree or Git directory names another place too.
+  else if(a==='-c'||a==='--config-env'){if(/^core\.(?:worktree|bare)\b/i.test(words[i+1]?.v??'')||words[i+1]?.expand)redirected=true;i++;}
   else if(GIT_VALUED.has(a))i++;
  }
  return {dirs,redirected,sub:words[i]?.v,rest:words.slice(i+1)};
@@ -639,6 +642,11 @@ function messageFile(rest){
  }
  return undefined;
 }
+// The refusal of a chain, with the chain to write.
+function chainDeny(wt,why,how){
+ const q=shellArg(wt.v||'<worktree>');
+ return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、${how}worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
+}
 export function commitChainDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
@@ -648,8 +656,17 @@ export function commitChainDecision(input,options={}){
  for(const words of simpleCommands(command)){
   const v=words.map(w=>w.v),at=v.indexOf('review-run');
   if(wt===null){if(at>=0&&v.includes('--pre-commit'))wt=words[at+1]??{v:'',expand:true};continue;}
-  if(v[0]!=='git')continue;
-  const g=gitCall(words);
+  // #2326 (review M1): a git behind a keyword is read as written; one behind an assignment (GIT_DIR=…), a wrapper (env,
+  // command, …) or written as a path, and a command name that expands, cannot be bound here and is refused.
+  let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
+  const own=words.slice(k);
+  if(!own.length)continue;
+  if(own[0].v!=='git'||own[0].expand){
+   const head=commandWords(own)[0];
+   if(own[0].expand||head?.expand||(head&&head.v.split('/').at(-1)==='git'))return chainDeny(wt,'gitが、代入・wrapper・path・変数の付いた形で書かれている（どのcheckoutでstage・commitするかを読めない）','前に何も付けずに');
+   continue;
+  }
+  const g=gitCall(own);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
   const dir=g.dirs.length===1?g.dirs[0]:null;
@@ -658,10 +675,9 @@ export function commitChainDecision(input,options={}){
   const file=g.sub==='commit'?messageFile(g.rest):undefined;
   // #2326 (review M1): git -C <wt> reads a relative -F <file> from <wt>, not from the shell's directory.
   if(bound&&!(file!==undefined&&insideDir(cwd,path.resolve(cwd,dir.v,file),wt.v)))continue;
-  const q=shellArg(wt.v||'<worktree>');
   const why=bound?`commit messageのfile（${file}）がworktreeの中にある（\`git add -A\`がそのfileもcommitする）`
    :`\`git ${g.sub}\`が\`git -C <review-runと同じworktree>\`で書かれていない（-Cの無い\`git add\`・\`git commit\`は、shellの場所（サブエージェントでは開始のdirectory）のcheckoutでstage・commitする。testしたworktreeとは限らない）`;
-  return {decision:'deny',reason:`ASCの鎖：\`review-run --pre-commit\`の後の${why}。testした内容を同じworktreeでcommitするように、worktreeの絶対pathのまま書き直して続ける（変数・\`cd\`は使わない）: review-run ${q} --pre-commit && git -C ${q} add -A && git -C ${q} commit -F <worktreeの外のfile> && review-run ${q}`};
+  return chainDeny(wt,why,'');
  }
  // #2326 (review M1, re-check): Claude Code matches a rule written as `Bash(git commit:*)` against the command's start,
  // so it does not stop the chain's `git -C <wt> commit`. A deny or ask rule that would stop a bare git add or commit in

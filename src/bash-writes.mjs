@@ -325,7 +325,7 @@ export function codeWrites(lang,code){
 }
 const nonOptions=args=>{const r=[];let end=false;for(const a of args){if(!end&&a.v==='--'){end=true;continue;}if(!end&&a.v.startsWith('-')&&a.v!=='-')continue;r.push(a);}return r;};
 // The command words after env assignments and wrappers (sudo, env, nohup, timeout N, ...).
-function commandWords(words){
+export function commandWords(words){
  let k=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].v))k++;
