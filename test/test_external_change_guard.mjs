@@ -1665,8 +1665,13 @@ test('the input that xargs appends to sed or awk without a script or to a comman
   assert.equal(d?.decision,'ask',c);
   assert.match(d.reason,UNKNOWN,c);
  }
- for(const c of [`git ls-files | xargs sed -i 's/a/b/'`,`ls | xargs awk '{print}'`,'ls | xargs wc -l','ls | xargs -I{} tar -xf {}'])
+ for(const c of [`git ls-files | xargs sed -i 's/a/b/' --`,`ls | xargs awk '{print}'`,'ls | xargs wc -l','ls | xargs -I{} tar -xf {}'])
   assert.equal(decide(c),null,c);
+ // GNU sed reads an option anywhere (an appended `-e e` runs the input); prettier and eslint load code from options:
+ // without `--` before the input they ask.
+ for(const c of [`git ls-files | xargs sed -i 's/a/b/'`,'git ls-files | xargs eslint','ls | xargs prettier --write','ls | xargs eslint -- x'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['git ls-files | xargs eslint --','ls | xargs prettier --write --'])assert.equal(decide(c),null,c);
 });
 // tar on a pipe with an option from a variable or with TAR_OPTIONS set may run a program, so it asks.
 test('tar on a pipe with an option from a variable or with TAR_OPTIONS asks',()=>{
@@ -1711,8 +1716,8 @@ test('awk with a command or a write, xargs to a program not known, and a variabl
   assert.match(d.reason,UNKNOWN,c);
  }
  for(const c of [`awk '{print (a+b)/2}' f`,`awk 'BEGIN{system("ls")}' "$f"`,`awk '$1>2 || $2<1 {print $3}' f`,`ls | xargs awk '{print}'`,
-  'git ls-files | xargs rm','ls | xargs grep foo','xargs jq . < f','git ls-files | xargs eslint','git ls-files | xargs git add','ls | xargs chmod +x',
-  `git ls-files | xargs sed -i 's/a/b/'`,'ls | xargs wc -l','ls | xargs -I{} tar -xf {}'])
+  'git ls-files | xargs rm','ls | xargs grep foo','xargs jq . < f','git ls-files | xargs eslint --','git ls-files | xargs git add','ls | xargs chmod +x',
+  `git ls-files | xargs sed -i 's/a/b/' --`,'ls | xargs wc -l','ls | xargs -I{} tar -xf {}'])
   assert.equal(decide(c),null,c);
  const {wt}=checkouts(t);
  assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,null),n=>`A=/p/x.mjs;${' '.repeat(n)}node $A x`,'spaces after an assignment');

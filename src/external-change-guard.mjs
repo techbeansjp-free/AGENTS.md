@@ -1362,12 +1362,17 @@ const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
 // code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
 // -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
 // command in an option; sed with a script in its words without e; awk with a script word that awkRuns passes and no
-// option that gives code or a file of it (the input after the script is not read as an option).
-const APPEND_SAFE=new Set('rm ls cat grep egrep fgrep wc head tail stat file du chmod chown touch mkdir rmdir echo printf prettier eslint jq gzip gunzip bzip2 xz'.split(' '));
+// option that gives code or a file of it (the input after the script is not read as an option). sed (GNU sed reads an
+// option anywhere: an appended `-e e` runs the input), prettier and eslint (--plugin, -c load code) pass only with `--`
+// before the input, after which no option is read.
+const APPEND_SAFE=new Set('rm ls cat grep egrep fgrep wc head tail stat file du chmod chown touch mkdir rmdir echo printf jq gzip gunzip bzip2 xz'.split(' '));
+const APPEND_AFTER_END=/^(?:g?sed|prettier|eslint)$/;
 const APPEND_GIT=new Set('add rm mv restore checkout branch ls-files status diff log show blame'.split(' '));
 function appendSafe(n,cw){
  if(APPEND_SAFE.has(n))return true;
  if(n==='git')return APPEND_GIT.has(cw[1]??'');
+ if(APPEND_AFTER_END.test(n)&&cw.at(-1)!=='--')return false;
+ if(n==='prettier'||n==='eslint')return true;
  if(!/^(?:g?sed|[gmn]?awk)$/.test(n))return false;
  const s=scriptWords(n,cw);
  if(!s.length||s.some(x=>x.file||scriptRunsUnknown(n,x.value)))return false;
